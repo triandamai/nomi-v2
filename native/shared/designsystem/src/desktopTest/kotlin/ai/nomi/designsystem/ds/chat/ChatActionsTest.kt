@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
@@ -146,6 +147,50 @@ class ChatActionsTest {
         radio("3 days before").performClick().requestFocus()
         radio("3 days before").performKeyInput { pressKey(Key.DirectionDown) }
         radio("On the day").assertIsSelected()
+    }
+
+    @Test
+    fun `wraps the arrow keys from the last choice to the first, selection and focus together`() {
+        bed.show { DecisionCard("When?", whenOptions, {}) }
+        radio("Both").performClick().requestFocus()
+        radio("Both").performKeyInput { pressKey(Key.DirectionDown) }
+        radio("3 days before").assertIsSelected().assertIsFocused()
+        radio("3 days before").performKeyInput { pressKey(Key.DirectionUp) }
+        radio("Both").assertIsSelected().assertIsFocused()
+    }
+
+    @Test
+    fun `moves the arrow keys from the focused choice, not the selected one`() {
+        bed.show { DecisionCard("When?", whenOptions, {}) }
+        radio("Both").requestFocus()
+        radio("Both").performKeyInput { pressKey(Key.DirectionUp) }
+        radio("On the day").assertIsSelected().assertIsFocused()
+    }
+
+    @Test
+    fun `goes on with Enter from a focused choice`() {
+        bed.show { ClarifyCard(Crew.Nomi, "Before I plan", questions, {}, {}) }
+        radio("Whoosh").requestFocus()
+        radio("Whoosh").performKeyInput { pressKey(Key.Enter) }
+        text("2 of 2").assertExists()
+    }
+
+    @Test
+    fun `goes on with Enter typed in the something else field`() {
+        bed.show { ClarifyCard(Crew.Nomi, "Before I plan", questions, {}, {}) }
+        rule.onNode(hasSetTextAction()).performTextInput("Fly")
+        rule.onNode(hasSetTextAction()).requestFocus()
+        rule.onNode(hasSetTextAction()).performKeyInput { pressKey(Key.Enter) }
+        text("2 of 2").assertExists()
+    }
+
+    @Test
+    fun `runs the plan with Enter from a focused choice`() {
+        var ran: Pair<Int?, String?>? = null
+        bed.show { PlanApproval(runOptions, { choice, keep -> ran = choice to keep }) }
+        radio("Research only").performClick().requestFocus()
+        radio("Research only").performKeyInput { pressKey(Key.Enter) }
+        assertEquals(1 to null, ran)
     }
 
     private val subscriptions = listOf(

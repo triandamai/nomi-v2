@@ -33,6 +33,7 @@ import ai.nomi.designsystem.ds.MinTouch
 import ai.nomi.designsystem.ds.blinkAlpha
 import ai.nomi.designsystem.ds.dsOutline
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.designsystem.icon.NomiGlyph
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -106,6 +107,9 @@ private const val LEVEL_RANGE_DP = 24
 private const val PERCENT = 100
 private val SESSION_WIDTH = 420.dp
 private val JUMP_HEIGHT = 30.dp
+private val JUMP_PAD = 11.dp
+private val MEMORY_LIST_INDENT = 18.dp
+private val MEMORY_LIST_GAP = 4.dp
 
 enum class AttachSource { File, Photo, Drive, Link }
 
@@ -352,7 +356,7 @@ fun ReplyText(
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (status == ReplyStatus.Interrupted) 10.dp else 8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(text, style = Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), color = Ds.text2, modifier = Modifier.weight(1f, fill = false))
+            DsText(text, Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), Ds.text2, Modifier.weight(1f, fill = false))
             if (status == ReplyStatus.Streaming) {
                 Box(Modifier.padding(start = 2.dp, bottom = 4.dp).width(8.dp).height(16.dp).alpha(blinkAlpha()).background(Ds.accent).semantics { contentDescription = "Writing…" })
             }
@@ -424,7 +428,7 @@ fun JumpToLatest(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier)
     val hovered by interaction.collectIsHoveredAsState()
     Row(
         modifier.dsShadow(DsShapes.full).height(targetHeight(JUMP_HEIGHT)).clip(DsShapes.full).background(if (hovered) Ds.border else Ds.surface2).border(Hairline, Ds.borderStrong, DsShapes.full)
-            .hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick).padding(horizontal = 11.dp),
+            .hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick).padding(horizontal = JUMP_PAD),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -653,20 +657,20 @@ fun MemoryUsed(fact: String, modifier: Modifier = Modifier, onManage: (() -> Uni
             Row(
                 Modifier.then(
                     if (more.isEmpty()) Modifier
-                    else Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                    else (if (NomiTheme.coarsePointer) Modifier.heightIn(min = MinTouch) else Modifier).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
                 ),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsIcon(Lucide.Bookmark, 12.dp, Ds.text3)
-                Text(if (more.isEmpty()) "From memory: $fact" else "From memory: $fact and ${more.size} more", style = Ds.caption, color = Ds.text3)
+                DsText(if (more.isEmpty()) "From memory: $fact" else "From memory: $fact and ${more.size} more", Ds.caption, Ds.text3)
                 if (more.isNotEmpty()) DsChevron(open, 12.dp, Ds.text3)
             }
             if (onManage != null) DsTextAction("Manage", onManage)
         }
         AnimatedVisibility(open && more.isNotEmpty()) {
-            Column(Modifier.padding(start = 18.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                more.forEach { Text(it, style = Ds.caption, color = Ds.text3) }
+            Column(Modifier.padding(start = MEMORY_LIST_INDENT, top = MEMORY_LIST_GAP), verticalArrangement = Arrangement.spacedBy(MEMORY_LIST_GAP)) {
+                more.forEach { DsText(it, Ds.caption, Ds.text3) }
             }
         }
     }

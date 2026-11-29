@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
@@ -61,6 +62,14 @@ class ConversationTest {
         assertColor(c(light.surface2), bubble.pixelAt(rule, (-BUBBLE_PADDING + 3.5f).dp, (-8 + 3.5f).dp), "filled corner")
         val right = with(rule.density) { bubble.fetchSemanticsNode().boundsInRoot.right.toDp() } + BUBBLE_PADDING.dp
         assertEquals((HARNESS_PADDING + HARNESS_WIDTH).toFloat(), right.value, 0.5f)
+    }
+
+    @Test
+    fun `still offers delete on a sent message with nothing else to show`() {
+        var deleted = 0
+        bed.show { MessageUser("Kirim", onDelete = { deleted++ }) }
+        rule.onNodeWithContentDescription("Delete message").performClick()
+        assertEquals(1, deleted)
     }
 
     @Test

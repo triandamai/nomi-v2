@@ -336,7 +336,7 @@ fun MessageUser(
                             if (version != null) VersionSwitcher(version.current, version.total, version.onPrev, version.onNext)
                         }
                         // Nothing to copy or edit to offer, and no time to show: nothing extra once sent.
-                        time == null && onEdit == null -> Unit
+                        time == null && onEdit == null && onDelete == null -> Unit
                         else -> {
                             DsBareIcon(Lucide.Copy, if (copier.copied) "Copied" else "Copy message", { copier.copy(text) }, size = 13.dp)
                             if (onEdit != null) DsBareIcon(Lucide.Pencil, "Edit message", onEdit, size = 13.dp)

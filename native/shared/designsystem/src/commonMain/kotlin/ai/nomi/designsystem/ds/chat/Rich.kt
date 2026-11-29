@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
+private val MENTION_PAD = 6.dp
 private const val CODE_LINE_HEIGHT = 1.7f
 private const val OUT_OF_STOCK_ALPHA = 0.4f
 
@@ -371,10 +372,10 @@ private fun TableCell(index: Int, text: String, style: androidx.compose.ui.text.
 fun Hyperlink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    Text(
+    DsText(
         label,
-        style = Ds.body.copy(textDecoration = if (hovered) TextDecoration.Underline else TextDecoration.None),
-        color = Ds.text,
+        Ds.body.copy(textDecoration = if (hovered) TextDecoration.Underline else TextDecoration.None),
+        Ds.text,
         modifier = modifier.clip(DsShapes.xs).hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
     )
 }
@@ -398,7 +399,7 @@ fun LinkPreview(host: String, title: String, onOpen: () -> Unit, modifier: Modif
 /** A crew member mentioned in a message: "@Koda" on their tint. */
 @Composable
 fun MentionCrew(agent: Crew, name: String, modifier: Modifier = Modifier) {
-    Text("@$name", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = agent.ink, modifier = modifier.clip(DsShapes.xs).background(agent.tint).padding(horizontal = 6.dp))
+    DsText("@$name", Ds.ui.copy(fontWeight = FontWeight.Medium), agent.ink, modifier.clip(DsShapes.xs).background(agent.tint).padding(horizontal = MENTION_PAD))
 }
 
 /** A file mentioned in a message, in mono with its icon. */
