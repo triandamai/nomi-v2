@@ -239,10 +239,10 @@ fun PhoneDecision(question: String, options: List<DecisionOption>, onConfirm: (I
 
 /** One answer on a phone: a 14-round card with its number, title at 16, the tradeoff and a 22 radio on the right; the chosen one takes the accent. */
 @Composable
-private fun PhoneChoice(title: String, checked: Boolean, onSelect: () -> Unit, key: Int, detail: String?, recommended: Boolean) {
+internal fun PhoneChoice(title: String, checked: Boolean, onSelect: () -> Unit, key: Int, detail: String?, recommended: Boolean, modifier: Modifier = Modifier) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .dsFocusRing(focused, DsShapes.xl, Ds.focus, OptionRing, OptionRing)
             .clip(DsShapes.xl)
