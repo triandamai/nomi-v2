@@ -34,6 +34,9 @@ class NewChatViewModel(
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError.asStateFlow()
 
+    /** The chat made by a start whose message didn't go, so the retry sends to it instead of making another. */
+    private var createdId: String? = null
+
     fun onDraftChange(text: String) {
         mutableDraft.value = text
         mutableError.value = null
@@ -46,8 +49,8 @@ class NewChatViewModel(
         mutableBusy.value = true
         mutableError.value = null
         viewModelScope.launch {
-            val id = try {
-                create()
+            val id = createdId ?: try {
+                create().also { createdId = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -56,13 +59,16 @@ class NewChatViewModel(
                 mutableError.value = START_FAILED
                 return@launch
             }
-            // The chat exists now: a message that didn't go is the chat's own failed-message state, never a second chat.
+            // send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
             try {
                 send(id, text)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log("new chat: first message failed: $e")
+                mutableBusy.value = false
+                mutableError.value = START_FAILED
+                return@launch
             }
             mutableDraft.value = ""
             mutableBusy.value = false

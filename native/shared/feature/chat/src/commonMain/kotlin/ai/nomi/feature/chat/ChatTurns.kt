@@ -266,7 +266,7 @@ internal fun crewOf(message: Message): Crew =
 
 /**
  * The person's message. On a phone: its files, then the bubble, or the pending bubble with what happened under it
- * (not sent, with Retry; on its way, with Cancel). On a desktop: `MessageUser` with its files above, the time, and
+ * (not sent, with Retry; on its way, just the bubble). On a desktop: `MessageUser` with its files above, the time, and
  * retry and discard while it isn't sent, delete once it is.
  */
 @Composable
@@ -424,7 +424,7 @@ internal fun ThreadOverlays(
         if (target.name != null) {
             DeleteReplyDialog(true, target.name, onDelete = delete, onDismiss = dismiss)
         } else {
-            // `MessageDeleteSheet.svelte`, short: the person's message goes with the crew's reply to it.
+            // The web has no copy for this (en.json only has delete_reply_*), so it's ours: the person's message goes with the crew's reply to it.
             DsDialog(
                 open = true,
                 onDismiss = dismiss,
@@ -472,7 +472,12 @@ internal fun ThreadOverlays(
             dislike?.let { target ->
                 replies.sendDislike(target.message.id, Dislike(reasons.map { reason -> DislikeReason.entries[reason.ordinal] }, note, includeChat))
                 // The sheet stays, with what was picked, until the server took it; a failure leaves it to send again.
-                scope.launch { if (dislikeSettled(target.message.id) && state.sheet == target) close() }
+                scope.launch {
+                    if (dislikeSettled(target.message.id) && state.sheet == target) {
+                        replies.closeDislike(target.message.id)
+                        close()
+                    }
+                }
             }
         },
         onClose = {

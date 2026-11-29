@@ -22,6 +22,7 @@ import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
@@ -98,6 +99,16 @@ class ChatContentTest {
     }
 
     @Test
+    fun longReplyKeepsPhoneComposerAndReplyBarReachable() {
+        val long = (1..PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
+        show(chat(message("u1", "user", "Plan my Saturday", 1), message("r1", "assistant", long, 2)), phone = true)
+
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Reply actions"))
+        rule.onNode(hasContentDescription("Reply actions")).assertIsDisplayed()
+        rule.onNodeWithTag(PHONE_COMPOSER_TAG).assertIsDisplayed()
+    }
+
+    @Test
     fun failedSendRetriesOnce() {
         val retried = mutableListOf<String>()
         var state by mutableStateOf(chat(message("local-a", "user", "Book the 8am train", 1, MESSAGE_STATUS_FAILED)))
@@ -138,9 +149,11 @@ class ChatContentTest {
     fun aFineWindowDrawsTheDesktopEvenInANarrowPane() {
         rule.setContent {
             NomiTheme(reducedMotion = true, coarsePointer = false) {
-                Row(Modifier.size(DeskWindowWidth, DeskHeight)) {
-                    Spacer(Modifier.width(SidebarWidth))
-                    Box(Modifier.weight(1f)) { Screen(chat(message("u1", "user", "Plan my Saturday", 1)), {}) }
+                CompositionLocalProvider(LocalChatWindowWidth provides DeskWindowWidth) {
+                    Row(Modifier.size(DeskWindowWidth, DeskHeight)) {
+                        Spacer(Modifier.width(SidebarWidth))
+                        Box(Modifier.weight(1f)) { Screen(chat(message("u1", "user", "Plan my Saturday", 1)), {}) }
+                    }
                 }
             }
         }
@@ -177,6 +190,35 @@ class ChatContentTest {
 
         assertTrue(scrolled() >= before, "scrolled back from $before to ${scrolled()}")
         rule.onNodeWithText("Second question").assertIsDisplayed()
+    }
+
+    @Test
+    fun streamingChunksDoNotCountAsNewReplies() {
+        val long = (1..FOLLOW_PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
+        val first = listOf(message("u1", "user", "First question", 1), message("r1", "assistant", long, 2))
+        var state by mutableStateOf(chat(*first.toTypedArray()).copy(draft = Draft("t1", "Looking", phase = null, updatedAt = 3)))
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = false) {
+                Box(Modifier.size(DeskWidth, DeskHeight)) { Screen(state, {}) }
+            }
+        }
+        // Back in the long reply (the thread's second row), so the reader is neither at the end nor at the very top.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Paragraph 3 of", substring = true))
+        rule.waitForIdle()
+        rule.onNodeWithText("Jump to latest").assertExists()
+
+        // Three more chunks of the same reply: still no new reply.
+        listOf("Looking at", "Looking at the stalls", "Looking at the stalls on Saturday").forEachIndexed { i, text ->
+            state = state.copy(draft = Draft("t1", text, phase = null, updatedAt = 4L + i))
+            rule.waitForIdle()
+        }
+        rule.onNodeWithText("Jump to latest").assertExists()
+        rule.onAllNodesWithText("new repl", substring = true).assertCountEquals(0)
+
+        // A real new message does count.
+        state = chat(*(first + message("r2", "assistant", "Done.", 9)).toTypedArray()).copy(draft = state.draft)
+        rule.waitForIdle()
+        rule.onNodeWithText("1 new reply").assertExists()
     }
 
     private fun scrolled(): Float =

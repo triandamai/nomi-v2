@@ -260,8 +260,8 @@ fun ChatContent(
                 }
             }
             val notices = listOfNotNull(
-                chat?.lastError?.let { "Something went wrong — try sending again." },
-                if (chat?.accessLost == true) "This chat is no longer available." else null,
+                chat?.lastError?.let { "Something went wrong" },
+                if (chat?.accessLost == true) "This chat isn’t here" else null,
                 composer.error,
             )
             if (phone) {
@@ -357,9 +357,13 @@ private fun Thread(
     val scope = rememberCoroutineScope()
     // Follow the conversation: new messages and streaming text keep the newest line in view, unless the reader
     // scrolled back to read; then what arrives is counted on the jump button instead.
+    // Only a new row is a new reply: the words of one already streaming in keep it followed but are not counted again.
+    var counted by remember { mutableIntStateOf(count) }
     LaunchedEffect(count, chat.draft?.text?.length) {
+        val added = count != counted
+        counted = count
         if (count <= NO_ITEMS) return@LaunchedEffect
-        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.followToEnd(count - LAST_OFFSET) else unseen++
+        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.followToEnd(count - LAST_OFFSET) else if (added) unseen++
     }
     LaunchedEffect(atEnd) { if (atEnd) unseen = NO_ITEMS }
     Box(Modifier.fillMaxSize()) {

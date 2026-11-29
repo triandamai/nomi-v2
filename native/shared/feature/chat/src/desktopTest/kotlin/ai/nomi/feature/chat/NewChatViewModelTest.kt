@@ -107,7 +107,7 @@ class NewChatViewModelTest {
     }
 
     @Test
-    fun sendFailureStillOpensChat() = runTest {
+    fun sendFailureKeepsDraftAndRetriesSameChat() = runTest {
         val calls = Calls().apply { sendFails = true }
         val model = model(calls)
         var started: String? = null
@@ -116,7 +116,16 @@ class NewChatViewModelTest {
         model.start { started = it }
 
         assertEquals(listOf("create", "send $NEW_ID $DRAFT"), calls.log)
-        assertEquals(NEW_ID, started)
+        assertNull(started)
+        assertNotNull(model.error.value)
+        assertEquals(DRAFT, model.draft.value)
         assertEquals(false, model.busy.value)
+
+        calls.sendFails = false
+        model.start { started = it }
+
+        assertEquals(listOf("create", "send $NEW_ID $DRAFT", "send $NEW_ID $DRAFT"), calls.log)
+        assertEquals(NEW_ID, started)
+        assertEquals("", model.draft.value)
     }
 }
