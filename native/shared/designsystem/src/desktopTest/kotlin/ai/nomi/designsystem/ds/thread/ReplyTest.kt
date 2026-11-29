@@ -25,6 +25,13 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -101,26 +108,21 @@ class ReplyTest {
     @Test
     fun `wraps a long link and an unbroken word in a reply`() {
         bed.show(width = PHONE_COLUMN) { Box(Modifier.testTag("column")) { Prose("Buka [$LONG_URL]($LONG_URL) lalu cek ${"Rp249.000".repeat(12)}", phone = true) } }
-        assertFits()
+        assertNothingPastColumn()
     }
 
-    @Test
-    fun `fits a wide picture to the column`() {
-        bed.show(width = PHONE_COLUMN) { Box(Modifier.testTag("column")) { Prose("![Menu](data:image/gif;base64,R0lGODlhAQABAAAAACw=)", phone = true) } }
-        assertFits()
-    }
+    // N/A: "fits a wide picture to the column". The app has no image loader, so markdown images draw nothing and there is
+    // no width to fit; recorded in the task report.
 
     @Test
     fun `scrolls a long code line inside its own block, not the thread`() {
         bed.show(width = PHONE_COLUMN) { Box(Modifier.testTag("column")) { Prose("```\nconst url = \"$LONG_URL\";\n```", phone = true) } }
-        assertFits(textsToo = false)
+        rule.onNode(SemanticsMatcher("scrolls sideways") { node -> (node.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 0f }).assertExists()
+        assertNothingPastColumn()
     }
 
-    private fun assertFits(textsToo: Boolean = true) {
-        val column = rule.onNodeWithTag("column").width()
-        assertTrue(column <= PHONE_COLUMN, "the reply is $column wide in a $PHONE_COLUMN column")
-        if (!textsToo) return
-        // A long word that didn't break would lay out wider than the column it sits in.
+    private fun assertNothingPastColumn() {
+        // A line that didn't break (or a block that didn't scroll) would lay out wider than the column it sits in.
         val edge = rule.onNodeWithTag("column").fetchSemanticsNode().boundsInRoot.right
         rule.onAllNodes(hasText("", substring = true), useUnmergedTree = true).fetchSemanticsNodes().forEach {
             assertTrue(it.boundsInRoot.right <= edge + 1f, "a line runs past the column: ${it.boundsInRoot.right} > $edge")
@@ -214,9 +216,11 @@ class ReplyTest {
         val picked = mutableListOf<RegenerateChoice.Style>()
         bed.show { ReplyBar("x", onFeedback = { true }, onDislike = { true }, onRegenerate = { picked += it }) }
         named("Regenerate").performClick()
-        text("Try again", false).assertExists()
+        text("Try again", false).assertIsFocused()
         rule.onAllNodesWithText("With another model", substring = true, ignoreCase = true).assertCountEquals(0)
-        text("Shorter", false).performClick()
+        text("Try again", false).performKeyInput { pressKey(Key.DirectionDown) }
+        text("Shorter", false).assertIsFocused()
+        text("Shorter", false).performKeyInput { pressKey(Key.Enter) }
         assertEquals(listOf(RegenerateChoice.Style.Shorter), picked)
         named("Regenerate").performClick()
         text("Try again", false).performKeyInput { pressKey(Key.Escape) }
@@ -235,9 +239,39 @@ class ReplyTest {
             )
         }
         text("DeepSeek is having trouble right now.").assertExists()
-        text("Provider unavailable").assertExists()
+        rule.onNode(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive) and hasAnyDescendant(hasText("Provider unavailable"))).assertExists()
         text("Retry", false).performClick()
         assertEquals(1, retried)
+    }
+
+    @Test
+    fun `offers Retry first only when it can retry`() {
+        var retried = 0
+        var retryable by mutableStateOf<(() -> Unit)?>({ retried++ })
+        bed.show { FailedReply("It failed.", "Provider unavailable", onRetry = retryable) }
+        text("Retry", false).performClick()
+        assertEquals(1, retried)
+        retryable = null
+        rule.onAllNodesWithText("Retry", substring = true).assertCountEquals(0)
+    }
+
+    // The pen's prose styles that the web draws in CSS
+
+    @Test
+    fun `draws strong in text colour at 600, a list's markers in text-3, and a quote behind a border-strong hairline`() {
+        bed.show { Prose("Rp **food**.\n\n- GoFood\n\n> Quoted") }
+        val strong = rule.onNodeWithText("Rp food.", substring = true, useUnmergedTree = true).fetchSemanticsNode().config[SemanticsProperties.Text].first()
+        val span = strong.spanStyles.single { it.start == 3 }.item
+        assertEquals(listOf(androidx.compose.ui.text.font.FontWeight.SemiBold, c(light.text)), listOf(span.fontWeight, span.color))
+        assertEquals(c(light.text3), text("•").textStyle().color)
+        assertEquals(c(light.text3), text("Quoted").textStyle().color)
+        assertColor(c(light.borderStrong), text("Quoted").pixelAtMiddle(rule, (-13.5).dp), "quote bar")
+    }
+
+    @Test
+    fun `keeps a phone's headings at the 15 body size`() {
+        bed.show { Prose("# Heading", phone = true) }
+        assertEquals(15.sp, text("Heading").textStyle().fontSize)
     }
 
     private companion object {

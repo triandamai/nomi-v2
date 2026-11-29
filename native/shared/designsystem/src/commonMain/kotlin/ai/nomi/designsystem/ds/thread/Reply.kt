@@ -66,7 +66,21 @@ import com.mikepenz.markdown.model.DefaultMarkdownColors
 import com.mikepenz.markdown.model.DefaultMarkdownTypography
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownPadding
+import com.mikepenz.markdown.annotator.AnnotatorSettings
+import com.mikepenz.markdown.annotator.DefaultAnnotatorSettings
+import com.mikepenz.markdown.annotator.buildMarkdownAnnotatedString
+import com.mikepenz.markdown.compose.LocalMarkdownColors
+import com.mikepenz.markdown.compose.LocalMarkdownTypography
+import com.mikepenz.markdown.compose.elements.MarkdownBlockQuote
+import com.mikepenz.markdown.model.MarkdownAnnotator
+import com.mikepenz.markdown.model.markdownAnnotator
 import kotlinx.coroutines.launch
+import org.intellij.markdown.MarkdownElementTypes
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 
 /** `opacity-40`, and a phone's `opacity-35` (Message controls bRx3K). */
 private const val DIMMED_ALPHA = 0.4f
@@ -85,7 +99,8 @@ private val BlockGap = 12.dp
 private val ListItemGap = 2.dp
 private val ListIndent = 20.dp
 private val QuoteIndent = 14.dp
-private val CodeBlockGap = 0.dp
+private val NoPadding = 0.dp
+private val QuoteBar = PaddingValues.Absolute(left = Hairline / 2)
 private val NoteRowGap = 8.dp
 private val NoteRowPad = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
 private val NoteLineGap = 6.dp
@@ -276,32 +291,71 @@ private fun NoteAction(action: TurnNoteAction) {
 fun Prose(markdown: String, modifier: Modifier = Modifier, dimmed: Boolean = false, phone: Boolean = false) {
     val ink = if (phone) Ds.text else Ds.text2
     val base: TextStyle = (if (phone) PhoneType.body.copy(lineHeight = PhoneType.body.fontSize * PHONE_LEADING) else Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT)).copy(color = ink)
-    val heading = base.copy(fontWeight = FontWeight.SemiBold, color = Ds.text)
+    val heading = base.copy(fontSize = Ds.body.fontSize, fontWeight = FontWeight.SemiBold, color = Ds.text)
     val code = Ds.mono.copy(color = Ds.text)
+    val quote = base.copy(color = Ds.text3)
+    // The list's own text is the paragraph; `ordered` and `bullet` style only the marker.
+    val marker = base.copy(color = Ds.text3)
+    val link = TextLinkStyles(style = SpanStyle(color = Ds.text, textDecoration = TextDecoration.Underline))
+    val strong = SpanStyle(fontWeight = FontWeight.SemiBold, color = Ds.text)
+    val inlineCode = code.copy(fontSize = INLINE_CODE_EM.em)
+    val colors = DefaultMarkdownColors(
+        text = ink, codeBackground = Ds.surface, inlineCodeBackground = Ds.surface2,
+        dividerColor = Ds.border, tableBackground = Color.Transparent,
+    )
+    val typography = DefaultMarkdownTypography(
+        h1 = heading, h2 = heading, h3 = heading, h4 = heading, h5 = heading, h6 = heading,
+        text = base, code = code, inlineCode = inlineCode,
+        quote = quote, paragraph = base, ordered = marker, bullet = marker, list = base,
+        textLink = link, table = Ds.ui.copy(color = ink),
+    )
+    val uriHandler = LocalUriHandler.current
+    val strongAnnotator = remember(strong, link, inlineCode, uriHandler) { strongAnnotator(strong, link, inlineCode.toSpanStyle(), uriHandler) }
+    val borderStrong = Ds.borderStrong
     val fade by animateFloatAsState(if (dimmed) DIMMED_ALPHA else 1f, DsMotion.effects(), label = "prose-dim")
     ProseMarkdown(
         content = markdown,
-        colors = DefaultMarkdownColors(
-            text = ink, codeBackground = Ds.surface, inlineCodeBackground = Ds.surface2,
-            dividerColor = Ds.border, tableBackground = Color.Transparent,
-        ),
-        typography = DefaultMarkdownTypography(
-            h1 = heading, h2 = heading, h3 = heading, h4 = heading, h5 = heading, h6 = heading,
-            text = base, code = code, inlineCode = code.copy(fontSize = INLINE_CODE_EM.em),
-            quote = base.copy(color = Ds.text3), paragraph = base, ordered = base, bullet = base, list = base,
-            textLink = TextLinkStyles(style = SpanStyle(color = Ds.text, textDecoration = TextDecoration.Underline)),
-            table = Ds.ui.copy(color = ink),
-        ),
+        colors = colors,
+        typography = typography,
+        annotator = strongAnnotator,
         padding = markdownPadding(
-            block = BlockGap, list = CodeBlockGap, listItemTop = ListItemGap, listItemBottom = ListItemGap, listIndent = ListIndent,
-            codeBlock = PaddingValues(CodeBlockGap),
-            blockQuote = PaddingValues(start = QuoteIndent), blockQuoteText = PaddingValues(CodeBlockGap),
+            block = BlockGap, list = NoPadding, listItemTop = ListItemGap, listItemBottom = ListItemGap, listIndent = ListIndent,
+            codeBlock = PaddingValues(NoPadding),
+            blockQuote = PaddingValues(start = QuoteIndent), blockQuoteText = PaddingValues(NoPadding), blockQuoteBar = QuoteBar,
         ),
         dimens = markdownDimens(dividerThickness = Hairline, blockQuoteThickness = Hairline),
         components = markdownComponents(
+            // The bar is border-strong while the quote's own text is text-3: the library draws the bar in the quote's text colour.
+            blockQuote = { model ->
+                val quoted = model.typography as DefaultMarkdownTypography
+                CompositionLocalProvider(
+                    LocalMarkdownColors provides colors.copy(text = borderStrong),
+                    LocalMarkdownTypography provides quoted.copy(paragraph = quote, quote = quote.copy(color = Color.Unspecified)),
+                ) { MarkdownBlockQuote(model.content, model.node, quote.copy(color = Color.Unspecified)) }
+            },
             codeFence = { model -> MarkdownCodeFence(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language) } },
             codeBlock = { model -> MarkdownCodeBlock(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language) } },
         ),
         modifier = modifier.alpha(fade),
     )
+}
+
+/**
+ * Strong text in the pen is 600 in the text colour (the library's own is bold, in the paragraph's colour). What's inside
+ * it (links, code) is built the library's way, with the same styles.
+ */
+private fun strongAnnotator(strong: SpanStyle, link: TextLinkStyles, code: SpanStyle, uriHandler: UriHandler): MarkdownAnnotator {
+    lateinit var settings: AnnotatorSettings
+    val annotator = markdownAnnotator { content, child ->
+        if (child.type != MarkdownElementTypes.STRONG) return@markdownAnnotator false
+        pushStyle(strong)
+        buildMarkdownAnnotatedString(content, child, settings)
+        pop()
+        true
+    }
+    settings = DefaultAnnotatorSettings(
+        linkTextSpanStyle = link, codeSpanStyle = code, annotator = annotator,
+        linkInteractionListener = LinkInteractionListener { target -> (target as? LinkAnnotation.Url)?.let { uriHandler.openUri(it.url) } },
+    )
+    return annotator
 }

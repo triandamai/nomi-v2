@@ -6,10 +6,12 @@ import androidx.compose.ui.Modifier
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponents
 import com.mikepenz.markdown.compose.components.markdownComponents
+import com.mikepenz.markdown.model.MarkdownAnnotator
 import com.mikepenz.markdown.model.MarkdownColors
 import com.mikepenz.markdown.model.MarkdownDimens
 import com.mikepenz.markdown.model.MarkdownPadding
 import com.mikepenz.markdown.model.MarkdownTypography
+import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownPadding
 import com.mikepenz.markdown.model.rememberMarkdownState
@@ -34,6 +36,7 @@ fun ProseMarkdown(
     padding: MarkdownPadding = markdownPadding(),
     dimens: MarkdownDimens = markdownDimens(),
     components: MarkdownComponents = markdownComponents(),
+    annotator: MarkdownAnnotator = markdownAnnotator(),
 ) {
     val state = rememberMarkdownState(content, retainState = true, immediate = content.length <= IMMEDIATE_PARSE_MAX_CHARS)
     Markdown(
@@ -43,6 +46,7 @@ fun ProseMarkdown(
         padding = padding,
         dimens = dimens,
         components = components,
+        annotator = annotator,
         modifier = modifier.fillMaxWidth(),
     )
 }
