@@ -1,6 +1,7 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.ChatState
+import ai.nomi.designsystem.ds.ComposerAgent
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsIconButton
@@ -38,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
@@ -53,6 +55,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -67,9 +71,10 @@ import kotlinx.datetime.TimeZone
 const val CHAT_SCREEN_TAG = "chat-screen"
 
 private const val NO_ITEMS = 0
+private const val USER_ROLE = "user"
+/** `chat_nav_working`: "{name} · thinking". */
+private const val WORKING_SUFFIX = " · thinking"
 private const val LAST_OFFSET = 1
-/** Scrolled to the last row's end, not its top: a long reply ends in its reply bar. */
-private const val TO_ITS_END = Int.MAX_VALUE
 private const val UNTITLED = "New chat"
 /** `mobile_message`: what the composer asks on a phone. */
 private const val PLACEHOLDER = "Message Nomi"
@@ -92,6 +97,8 @@ private val DeskPadTop = 24.dp
 private val WidePadX = 48.dp
 private val WidePadTop = 40.dp
 private val DeskPadBottom = 32.dp
+/** A project's pane: `px-5 pt-5`. */
+private val PanePad = 20.dp
 private val DeskDockBottom = 16.dp
 private val WideDockBottom = 24.dp
 private val DockGap = 8.dp
@@ -121,6 +128,13 @@ private val PhoneStarterList = listOf(
  * instead.
  */
 val LocalShareText = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
+/** The app window's width, which decides the phone's layout; null reads the platform's window (screenshots give theirs). */
+val LocalChatWindowWidth = staticCompositionLocalOf<Dp?> { null }
+
+@Composable
+private fun chatWindowWidth(): Dp =
+    LocalChatWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** [onBack] adds a back action for shells without a system back gesture (desktop); null hides it. */
 @Composable
@@ -212,15 +226,19 @@ fun ChatContent(
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
-        val phone = NomiTheme.coarsePointer || maxWidth < PhoneBreakpoint
-        val wide = !phone && maxWidth >= WideBreakpoint
+        // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
+        // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
+        val phone = NomiTheme.coarsePointer || chatWindowWidth() < PhoneBreakpoint
+        val pane = !phone && !showAppBar
+        val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { UNTITLED }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (showAppBar) {
-                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
             }
             val pad = when {
                 phone -> PaddingValues(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom)
+                pane -> PaddingValues(start = PanePad, end = PanePad, top = PanePad, bottom = DeskPadBottom)
                 wide -> PaddingValues(start = WidePadX, end = WidePadX, top = WidePadTop, bottom = DeskPadBottom)
                 else -> PaddingValues(start = DeskPadX, end = DeskPadX, top = DeskPadTop, bottom = DeskPadBottom)
             }
@@ -335,7 +353,7 @@ private fun Thread(
     // scrolled back to read; then what arrives is counted on the jump button instead.
     LaunchedEffect(count, chat.draft?.text?.length) {
         if (count <= NO_ITEMS) return@LaunchedEffect
-        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.animateScrollToItem(count - LAST_OFFSET, TO_ITS_END) else unseen++
+        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.followToEnd(count - LAST_OFFSET) else unseen++
     }
     LaunchedEffect(atEnd) { if (atEnd) unseen = NO_ITEMS }
     Box(Modifier.fillMaxSize()) {
@@ -367,8 +385,34 @@ private fun Thread(
             enter = slideInVertically(DsMotion.spatial()) { it } + fadeIn(DsMotion.effects()),
             exit = slideOutVertically(DsMotion.fast()) { it } + fadeOut(DsMotion.fast()),
         ) {
-            JumpToLatest(unseen, onClick = { scope.launch { list.animateScrollToItem(count - LAST_OFFSET, TO_ITS_END) } })
+            JumpToLatest(unseen, onClick = { scope.launch { list.followToEnd(count - LAST_OFFSET) } })
         }
     }
-    ThreadOverlays(phone, state, replies)
+    ThreadOverlays(phone, state, replies, onDiscardSend, dislikeSettled)
+}
+
+/** Past any row's height: snapping to it lands on the row's end, which the list then clamps to the content's end. */
+private const val ROW_END = Int.MAX_VALUE
+
+/**
+ * Follows the thread down to [last]'s end, not its top, so a long reply ends on its reply bar. Off screen, the row is
+ * scrolled to first; then the list snaps to its end. Nothing is added to an offset, so a row already on screen is never
+ * scrolled back.
+ */
+internal suspend fun LazyListState.followToEnd(last: Int) {
+    if (layoutInfo.visibleItemsInfo.none { it.index == last }) animateScrollToItem(last)
+    scrollToItem(last, ROW_END)
+}
+
+/**
+ * Who answers in the chat, under the phone's title (`answering` in `ChatView.svelte`): whoever is at it ("Koda is
+ * working…"), else the last of the crew to reply, else Nomi.
+ */
+private fun answering(chat: ChatState): ComposerAgent {
+    chat.activeAgent?.let { active ->
+        val crew = Crew.forAgentType(active.agentType)
+        return ComposerAgent(crew, "${crew.displayName}$WORKING_SUFFIX")
+    }
+    val last = chat.messages.lastOrNull { it.role != USER_ROLE && it.agentDisplayName != null } ?: return ComposerAgent(Crew.Nomi, Crew.Nomi.displayName)
+    return ComposerAgent(crewOf(last), last.agentDisplayName ?: Crew.Nomi.displayName)
 }
