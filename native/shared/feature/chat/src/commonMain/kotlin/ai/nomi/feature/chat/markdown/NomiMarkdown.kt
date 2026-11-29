@@ -1,10 +1,10 @@
 package ai.nomi.feature.chat.markdown
 
 import ai.nomi.designsystem.brand.brandStyle
+import ai.nomi.designsystem.ds.thread.ProseMarkdown
 import ai.nomi.designsystem.generated.NomiCorners
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -22,18 +22,10 @@ import androidx.compose.ui.unit.sp
 import com.mikepenz.markdown.compose.components.markdownComponents
 import com.mikepenz.markdown.compose.elements.MarkdownCodeBlock
 import com.mikepenz.markdown.compose.elements.MarkdownCodeFence
-import com.mikepenz.markdown.m3.Markdown
 import com.mikepenz.markdown.m3.markdownColor
 import com.mikepenz.markdown.m3.markdownTypography
 import com.mikepenz.markdown.model.markdownDimens
 import com.mikepenz.markdown.model.markdownPadding
-import com.mikepenz.markdown.model.rememberMarkdownState
-
-/**
- * Texts up to this long are parsed during composition, so a message has its final height on its first frame (no
- * jump while the thread scrolls); longer ones parse off the main thread.
- */
-private const val IMMEDIATE_PARSE_MAX_CHARS = 6_000
 
 private const val H1_SP = 24f
 private const val H2_SP = 20f
@@ -73,9 +65,8 @@ fun NomiMarkdown(
     fun heading(size: Float) = brand.copy(fontSize = size.sp, lineHeight = (size * HEADING_LINE_HEIGHT).sp)
     val minor = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight(MINOR_HEADING_WEIGHT), color = color)
 
-    val state = rememberMarkdownState(content, retainState = true, immediate = content.length <= IMMEDIATE_PARSE_MAX_CHARS)
-    Markdown(
-        markdownState = state,
+    ProseMarkdown(
+        content = content,
         colors = markdownColor(
             text = color,
             codeBackground = colors.surfaceContainerHighest,
@@ -121,7 +112,7 @@ fun NomiMarkdown(
             },
         ),
         dimens = markdownDimens(codeBackgroundCornerSize = NomiCorners.small.dp, tableCornerSize = NomiCorners.largeIncreased.dp),
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier,
     )
 }
 

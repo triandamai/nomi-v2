@@ -8,6 +8,7 @@ kotlin {
         api(projects.shared.core)
         api(libs.compose.material3)
         api(libs.graphics.shapes)
+        api(libs.markdown.renderer)
         api(compose.components.resources)
     }
     sourceSets.named("desktopTest").configure {
