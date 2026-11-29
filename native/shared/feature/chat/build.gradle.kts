@@ -18,6 +18,7 @@ kotlin {
             implementation(compose.desktop.currentOs)
             implementation(compose.desktop.uiTestJUnit4)
             implementation(libs.junit4)
+            implementation(libs.coroutines.test)
         }
     }
 }

@@ -10,6 +10,11 @@ fun MutableList<NomiRoute>.back(): Boolean {
 /** A chat opened from a chat (the list-detail pane, a link inside a chat) replaces it instead of stacking up. */
 fun MutableList<NomiRoute>.openChat(sessionId: String) = open(Chat(sessionId))
 
+/** The chat just made from [NewChat] takes its place on the stack, so back doesn't return to the blank one. */
+fun MutableList<NomiRoute>.replaceWithChat(sessionId: String) {
+    if (lastOrNull() is NewChat) set(lastIndex, Chat(sessionId)) else openChat(sessionId)
+}
+
 /** Goes to [route]: a [Chat] on top of a chat replaces it, a top-level route resets to Home + it. */
 fun MutableList<NomiRoute>.open(route: NomiRoute) {
     when {

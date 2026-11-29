@@ -84,7 +84,7 @@ private const val BACK_LABEL = "Back"
 private const val LOADING = "Loading messages"
 
 /** Below this width (or on a finger) the chat is the phone's (`phone` in `ChatView.svelte`). */
-private val PhoneBreakpoint = 768.dp
+internal val PhoneBreakpoint = 768.dp
 /** `lg:` — the desktop's roomier padding. */
 private val WideBreakpoint = 1024.dp
 /** `max-w-180`: the conversation reads in a 720 column. */
@@ -108,7 +108,7 @@ private val TopBarGap = 4.dp
 private val LoadingSize = 20.dp
 
 /** The blank chat's starters (`STARTERS`, App / Home → Suggestions Ce004), each to who owns it. */
-private val DeskStarters = listOf(
+internal val DeskStarters = listOf(
     Crew.Dana to "Summarize this week’s spending",
     Crew.Rena to "Plan my Saturday",
     Crew.Koda to "Start a small website project",
@@ -116,7 +116,7 @@ private val DeskStarters = listOf(
 )
 
 /** A phone's New chat (`PHONE_STARTERS`, kEp8c): the pen's own four. */
-private val PhoneStarterList = listOf(
+internal val PhoneStarterList = listOf(
     Crew.Koda to "Build a menu page for my warung",
     Crew.Maya to "Turn a photo of my price list into an order form",
     Crew.Nomi to "What can I build in 10 minutes?",
@@ -132,8 +132,12 @@ val LocalShareText = staticCompositionLocalOf<((String) -> Unit)?> { null }
 /** The app window's width, which decides the phone's layout; null reads the platform's window (screenshots give theirs). */
 val LocalChatWindowWidth = staticCompositionLocalOf<Dp?> { null }
 
+/** Whether the chat draws as a phone's: on a finger, or in a window narrower than 768. */
 @Composable
-private fun chatWindowWidth(): Dp =
+internal fun chatIsPhone(): Boolean = NomiTheme.coarsePointer || chatWindowWidth() < PhoneBreakpoint
+
+@Composable
+internal fun chatWindowWidth(): Dp =
     LocalChatWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** [onBack] adds a back action for shells without a system back gesture (desktop); null hides it. */
@@ -228,7 +232,7 @@ fun ChatContent(
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
         // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
         // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
-        val phone = NomiTheme.coarsePointer || chatWindowWidth() < PhoneBreakpoint
+        val phone = chatIsPhone()
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { UNTITLED }
@@ -321,7 +325,7 @@ private fun EmptyThread(phone: Boolean, onSuggestion: (String) -> Unit, modifier
 }
 
 /** `withMention`: a starter asked of its owner ("@Dana …"); Nomi's are asked as they are. */
-private fun withMention(text: String, crew: Crew): String =
+internal fun withMention(text: String, crew: Crew): String =
     if (crew == Crew.Nomi || text.trimStart().lowercase().startsWith("@${crew.displayName.lowercase()}")) text else "@${crew.displayName} $text"
 
 /** The conversation: day dividers, each turn, the reply on its way, and Jump to latest once the reader scrolls back. */
