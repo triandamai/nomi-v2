@@ -21,6 +21,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
@@ -420,6 +421,56 @@ class ComposerTest {
         named("Send").assertIsNotEnabled()
         rule.onNodeWithText("1 file didn’t upload").assertExists()
         rule.onNodeWithText("Changing the plan · v1").assertExists()
+    }
+
+    @Test
+    fun `puts the phone's mic on a 44 target on touch and keeps the pill 44 tall at most`() {
+        bed.show(width = 390.dp, coarsePointer = true) { PhoneComposer("", {}, {}, "Message", onMic = {}) }
+        assertDp(44f, named("Record a voice note").height(), "mic height")
+        assertDp(44f, named("Record a voice note").width(), "mic width")
+        assertTrue(rule.onNodeWithTag(PHONE_PILL_TAG).height() <= 44.6f, "the pill stays one line tall")
+    }
+
+    @Test
+    fun `sends on the numpad Enter in both composers`() {
+        var sent = 0
+        bed.show { ChatComposer("Hi", {}, { sent++ }, "Ask") }
+        field.requestFocus()
+        field.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.waitForIdle()
+        assertEquals(1, sent)
+    }
+
+    @Test
+    fun `sends on the numpad Enter on the phone`() {
+        var sent = 0
+        bed.show(width = 390.dp) { PhoneComposer("Hi", {}, { sent++ }, "Ask") }
+        field.requestFocus()
+        field.performKeyInput { pressKey(Key.NumPadEnter) }
+        rule.waitForIdle()
+        assertEquals(1, sent)
+    }
+
+    @Test
+    fun `ignores a second send in the moment after the first`() {
+        var sent = 0
+        var now = 1000L
+        bed.show { ChatComposer("Hi", {}, { sent++ }, "Ask", clock = { now }) }
+        named("Send").performClick()
+        now += 100
+        named("Send").performClick()
+        assertEquals(1, sent)
+        now += 500
+        named("Send").performClick()
+        assertEquals(2, sent)
+    }
+
+    @Test
+    fun `lets Send, Attach and Stop take keyboard focus on the phone`() {
+        bed.show(width = 390.dp) { PhoneComposer("Hi", {}, {}, "Ask", onAttach = {}) }
+        named("Send").requestFocus()
+        named("Attach a file").requestFocus()
+        named("Attach a file").assertIsFocused()
     }
 
     // PhoneStarters

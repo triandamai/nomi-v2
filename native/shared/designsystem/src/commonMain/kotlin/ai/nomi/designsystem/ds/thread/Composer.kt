@@ -99,20 +99,20 @@ import kotlin.time.TimeSource
 // is written, and a chat's own top bars (frontend-new `ds/thread`). Sizes are the web's, in dp; the web's CSS border is a stroke that takes
 // 1 off each side, so it is added to the padding here.
 
-private const val SETTLE_MS = 500L
-private const val NEVER_SENT = Long.MIN_VALUE / 2
+internal const val SETTLE_MS = 500L
+internal const val NEVER_SENT = Long.MIN_VALUE / 2
 private const val NOMI_CREDITS = "Nomi credits"
 private const val THINKING_TITLE = "Thinking"
-private const val FIELD_LABEL = "Message"
-private const val ATTACH_LABEL = "Attach a file"
-private const val RECORD_LABEL = "Record a voice note"
-private const val SEND_LABEL = "Send"
-private const val STOP_LABEL = "Stop reply"
+internal const val FIELD_LABEL = "Message"
+internal const val ATTACH_LABEL = "Attach a file"
+internal const val RECORD_LABEL = "Record a voice note"
+internal const val SEND_LABEL = "Send"
+internal const val STOP_LABEL = "Stop reply"
 private const val BACK_LABEL = "Back"
 private const val OPTIONS_LABEL = "Chat options"
 private const val SHARE_LABEL = "Share whole chat"
 private const val STARTERS_TITLE = "Try"
-private const val CREW_LABEL = "Crew"
+internal const val CREW_LABEL = "Crew"
 private const val SEND_HINT = "send"
 private const val NEWLINE_HINT = "new line"
 private const val MENTION_QUERY = """(^|\s)@(\w*)$"""
@@ -143,34 +143,6 @@ private val StopHintGap = 6.dp
 private val StopRing = 2.dp
 private val StopRingOffset = 1.dp
 
-private val PhoneBarSide = 12.dp
-private val PhoneBarTop = 7.dp
-private val PhoneBarBottom = 8.dp
-private val PhoneGap = 8.dp
-private val PhoneButton = 38.dp
-private val PhoneButtonGlyph = 20.dp
-private val PhoneStopGlyph = 14.dp
-private val PhonePillTop = 9.dp
-private val PhonePillBottom = 9.dp
-private val PhonePillStart = 14.dp
-private val PhonePillEnd = 10.dp
-private val PhonePillGap = 8.dp
-private val PhoneMaxField = 128.dp
-private val PhoneMicGlyph = 20.dp
-private val PhonePickerInset = 12.dp
-private val PhoneNoticeInset = 4.dp
-private val PhoneNoticeGap = 6.dp
-private val PhoneNoticeGlyph = 12.dp
-private val PhoneToolsInset = 2.dp
-private val PhoneToolsGap = 8.dp
-private val PhoneChipHeight = 28.dp
-private val PhoneChipPad = 10.dp
-private val PhoneChipGap = 6.dp
-private val PhoneCrewGap = 4.dp
-private val PhoneChipGlyph = 12.dp
-private val PhoneCrewGlyph = 13.dp
-private val PhoneModelMax = 160.dp
-private val PhoneFieldLine = 20.sp
 
 private val TopBarGap = 12.dp
 private val TopBarTitleGap = 10.dp
@@ -181,6 +153,8 @@ private val StarterPadX = 12.dp
 private val StarterPadY = 10.dp
 private val StarterGap = 12.dp
 private val StarterMascot = 20.dp
+private val StarterRing = 2.dp
+private val StarterRingOffset = 1.dp
 private val StartersTwoColumns = 768.dp
 private val PhoneStartersTop = 8.dp
 private val PhoneStartersGap = 8.dp
@@ -197,10 +171,6 @@ private val NavMascot = 20.dp
 
 private const val ONE_COLUMN = 1
 private const val TWO_COLUMNS = 2
-private const val PILL_LINES_ONE = 1
-private const val PILL_LINES_TWO = 2
-private const val PILL_LINES_THREE = 3
-private const val PILL_LINES_FOUR = 4
 
 /** A model the composer's chip can offer, who pays for it named in [source]; [chosen] marks the one in use. */
 data class ModelMenuOption(val key: String, val label: String, val source: String, val chosen: Boolean)
@@ -216,8 +186,10 @@ data class ThinkingChoice(val label: String, val value: String, val levels: List
 /** Something to ask, with who it goes to ("→ dana"): the owner's mascot, the words, the route. */
 data class Starter(val agent: Crew, val label: String, val route: String)
 
-private val Origin = TimeSource.Monotonic.markNow()
-private fun monotonicMillis(): Long = Origin.elapsedNow().inWholeMilliseconds
+internal val Origin = TimeSource.Monotonic.markNow()
+internal fun monotonicMillis(): Long = Origin.elapsedNow().inWholeMilliseconds
+
+internal fun Key.isEnter() = this == Key.Enter || this == Key.NumPadEnter
 
 private data class Mention(val start: Int, val query: String)
 private val MentionPattern = Regex(MENTION_QUERY)
@@ -234,7 +206,7 @@ private fun findMention(text: String, caret: Int): Mention? {
  * picker's state, which the web keeps in the textarea.
  */
 @Stable
-private class ComposerField(var onChange: (String) -> Unit) {
+internal class ComposerField(var onChange: (String) -> Unit) {
     var input by mutableStateOf(TextFieldValue())
     var focused by mutableStateOf(false)
     var mentions: List<ComposerAgent> = emptyList()
@@ -294,7 +266,7 @@ private class ComposerField(var onChange: (String) -> Unit) {
 }
 
 @Composable
-private fun rememberComposerField(value: String, onValueChange: (String) -> Unit, mentions: List<ComposerAgent>): ComposerField {
+internal fun rememberComposerField(value: String, onValueChange: (String) -> Unit, mentions: List<ComposerAgent>): ComposerField {
     val state = remember { ComposerField(onValueChange).also { it.input = TextFieldValue(value, TextRange(value.length)) } }
     state.onChange = onValueChange
     state.mentions = mentions
@@ -303,7 +275,7 @@ private fun rememberComposerField(value: String, onValueChange: (String) -> Unit
 }
 
 @Composable
-private fun MentionPopup(state: ComposerField, above: Boolean, startInset: Dp) {
+internal fun MentionPopup(state: ComposerField, above: Boolean, startInset: Dp) {
     if (!state.picking) return
     val gap = with(LocalDensity.current) { PickerGap.roundToPx() }
     val inset = with(LocalDensity.current) { startInset.roundToPx() }
@@ -332,18 +304,18 @@ private class AnchoredPopup(val above: Boolean, val inset: Int, val gap: Int) : 
  * right after sending isn't one (`SETTLE_MS`).
  */
 @Stable
-private class SendGuard(var clock: () -> Long) {
+internal class SendGuard(var clock: () -> Long) {
     private var sentAt = NEVER_SENT
     fun sent() { sentAt = clock() }
     fun settled(): Boolean = clock() - sentAt >= SETTLE_MS
 }
 
 @Composable
-private fun rememberSendGuard(clock: () -> Long): SendGuard = remember { SendGuard(clock) }.also { it.clock = clock }
+internal fun rememberSendGuard(clock: () -> Long): SendGuard = remember { SendGuard(clock) }.also { it.clock = clock }
 
 /** The field, the placeholder over it and the pen's caret. */
 @Composable
-private fun ComposerTextField(
+internal fun ComposerTextField(
     state: ComposerField,
     placeholder: String,
     style: androidx.compose.ui.text.TextStyle,
@@ -442,7 +414,7 @@ fun ChatComposer(
     val guard = rememberSendGuard(clock)
     val canSend = (value.isNotBlank() || attached) && blocked == null && !waiting
     fun send() {
-        if (!canSend) return
+        if (!canSend || !guard.settled()) return
         guard.sent()
         onSend()
     }
@@ -467,7 +439,7 @@ fun ChatComposer(
                 Modifier.fillMaxWidth().heightIn(max = ComposerMaxField).padding(horizontal = ComposerFieldInset),
                 onKey = { event ->
                     when {
-                        event.type != KeyEventType.KeyDown || event.key != Key.Enter || event.isShiftPressed -> false
+                        event.type != KeyEventType.KeyDown || !event.key.isEnter() || event.isShiftPressed -> false
                         !enterSends && !event.isCtrlPressed && !event.isMetaPressed -> false
                         else -> { send(); true }
                     }
@@ -528,180 +500,18 @@ private fun ThinkingChip(thinking: ThinkingChoice?, onThinking: ((String) -> Uni
     DsMenu(items, title = THINKING_TITLE) { open, expanded -> DsChip(ChipKind.Option, thinking.label, icon = Lucide.Lightbulb, expanded = expanded, onClick = open) }
 }
 
-private fun pillShape(lines: Int): Shape = when {
-    lines <= PILL_LINES_ONE -> DsShapes.full
-    lines == PILL_LINES_TWO -> RoundedCornerShape(NomiPenRadius.xl3.dp)
-    lines == PILL_LINES_THREE -> DsShapes.xl2
-    lines == PILL_LINES_FOUR -> DsShapes.xl
-    else -> DsShapes.lg
-}
-
-/** A phone's round 38 button: [fill] with [glyph] at 20; Stop's is the square at 14. A finger gets 44 around it. */
-@Composable
-private fun PhoneRound(label: String, fill: androidx.compose.ui.graphics.Color, enabled: Boolean = true, onClick: () -> Unit, content: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .size(targetHeight(PhoneButton))
-            .focusProperties { canFocus = false }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label; if (!enabled) disabled() },
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Box(Modifier.size(PhoneButton).clip(DsShapes.full).background(fill), contentAlignment = Alignment.Center) { content() }
-    }
-}
-
-/**
- * The phone's composer, on the ground over a top stroke: attach on the left, the message in a round pill (16pt so iOS doesn't zoom,
- * the mic inside it), and Send (mint) only once there is text; while a reply streams ([sending]) Stop takes its place. The pill's corners
- * come in line by line as the message grows. While the person writes, the toolbar shows under it: the model chip and "@ Crew", each
- * opening the page's sheet. "@" opens the crew picker over the composer. [notice] says what the next message is for; [fix] is the model fix
- * line; while Send is [blocked] the line says why. A control with no data behind it isn't drawn.
- */
-@Composable
-fun PhoneComposer(
-    value: String,
-    onValueChange: (String) -> Unit,
-    onSend: () -> Unit,
-    placeholder: String,
-    modifier: Modifier = Modifier,
-    sending: Boolean = false,
-    onStop: (() -> Unit)? = null,
-    onAttach: (() -> Unit)? = null,
-    onMic: (() -> Unit)? = null,
-    model: String? = null,
-    onModel: (() -> Unit)? = null,
-    onCrew: (() -> Unit)? = null,
-    mentions: List<ComposerAgent> = emptyList(),
-    files: (@Composable () -> Unit)? = null,
-    fix: (@Composable () -> Unit)? = null,
-    attached: Boolean = false,
-    blocked: String? = null,
-    waiting: Boolean = false,
-    notice: String? = null,
-    clock: () -> Long = ::monotonicMillis,
-) {
-    val state = rememberComposerField(value, onValueChange, mentions)
-    val guard = rememberSendGuard(clock)
-    val ready = value.isNotBlank() || attached
-    val off = blocked != null || waiting
-    fun send() {
-        if (!ready || off) return
-        guard.sent()
-        onSend()
-    }
-    fun stop() {
-        if (guard.settled()) onStop?.invoke()
-    }
-    var lines by remember { mutableIntStateOf(PILL_LINES_ONE) }
-    val writing = state.focused || ready
-    Box(modifier.fillMaxWidth()) {
-        Column(Modifier.testTag(PHONE_BAR_TAG).fillMaxWidth().background(Ds.bg)) {
-            DsRule()
-            Column(
-                Modifier.fillMaxWidth().padding(start = PhoneBarSide, end = PhoneBarSide, top = PhoneBarTop, bottom = PhoneBarBottom),
-                verticalArrangement = Arrangement.spacedBy(PhoneGap),
-            ) {
-                files?.invoke()
-                if (notice != null) {
-                    Row(Modifier.padding(horizontal = PhoneNoticeInset), horizontalArrangement = Arrangement.spacedBy(PhoneNoticeGap), verticalAlignment = Alignment.CenterVertically) {
-                        DsIcon(Lucide.FilePen, PhoneNoticeGlyph, Ds.text3)
-                        DsText(notice, Ds.label, Ds.text3, Modifier.weight(1f), singleLine = true)
-                    }
-                }
-                when {
-                    fix != null -> fix()
-                    blocked != null -> Row(Modifier.padding(horizontal = PhoneNoticeInset), horizontalArrangement = Arrangement.spacedBy(PhoneNoticeGap), verticalAlignment = Alignment.CenterVertically) {
-                        DsIcon(Lucide.Alert, PhoneNoticeGlyph, Ds.danger)
-                        DsText(blocked, Ds.caption, Ds.text2)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(PhoneGap), verticalAlignment = Alignment.Bottom) {
-                    if (onAttach != null) PhoneRound(ATTACH_LABEL, Ds.surface2, onClick = onAttach) { DsIcon(Lucide.Plus, PhoneButtonGlyph, Ds.text2) }
-                    Row(
-                        Modifier
-                            .testTag(PHONE_PILL_TAG)
-                            .weight(1f)
-                            .heightIn(min = PhoneButton)
-                            .clip(pillShape(lines))
-                            .background(Ds.surface)
-                            .border(Hairline, Ds.borderStrong, pillShape(lines))
-                            .padding(start = PhonePillStart, end = PhonePillEnd, top = PhonePillTop, bottom = PhonePillBottom),
-                        horizontalArrangement = Arrangement.spacedBy(PhonePillGap),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        ComposerTextField(
-                            state, placeholder, Ds.phone.copy(lineHeight = PhoneFieldLine),
-                            Modifier.weight(1f).heightIn(max = PhoneMaxField),
-                            onKey = { event ->
-                                if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && !event.isShiftPressed) { send(); true } else false
-                            },
-                            onLines = { lines = it },
-                        )
-                        if (onMic != null) {
-                            Box(
-                                Modifier.size(PhoneMicGlyph).clickable(role = Role.Button, onClick = onMic).semantics { contentDescription = RECORD_LABEL },
-                                contentAlignment = Alignment.Center,
-                            ) { DsIcon(Lucide.Mic, PhoneMicGlyph, Ds.text2) }
-                        }
-                    }
-                    when {
-                        sending && onStop != null -> PhoneRound(STOP_LABEL, Ds.text, onClick = ::stop) { DsIcon(Lucide.Square, PhoneStopGlyph, Ds.bg) }
-                        off -> PhoneRound(SEND_LABEL, Ds.surface2, enabled = false, onClick = {}) { DsIcon(Lucide.ArrowUp, PhoneButtonGlyph, Ds.text3) }
-                        ready -> PhoneRound(SEND_LABEL, Ds.accent, onClick = ::send) { DsIcon(Lucide.ArrowUp, PhoneButtonGlyph, Ds.accentInk) }
-                    }
-                }
-                if (writing && ((onModel != null && model != null) || onCrew != null)) {
-                    Row(Modifier.padding(horizontal = PhoneToolsInset), horizontalArrangement = Arrangement.spacedBy(PhoneToolsGap), verticalAlignment = Alignment.CenterVertically) {
-                        if (onModel != null && model != null) {
-                            PhoneChip("Model: $model", onModel) {
-                                DsIcon(Lucide.Cpu, PhoneChipGlyph, Ds.text2)
-                                DsText(model, Ds.label, Ds.text2, Modifier.widthIn(max = PhoneModelMax), singleLine = true)
-                                DsIcon(Lucide.ChevronDown, PhoneChipGlyph, Ds.text3)
-                            }
-                        }
-                        if (onCrew != null) {
-                            PhoneChip(CREW_LABEL, onCrew, gap = PhoneCrewGap) {
-                                DsIcon(Lucide.AtSign, PhoneCrewGlyph, Ds.text2)
-                                DsText(CREW_LABEL, Ds.ui, Ds.text2)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        MentionPopup(state, above = true, startInset = PhonePickerInset)
-    }
-}
-
-/** A toolbar chip: 28 tall in the pen, a finger's 44 around it; it keeps focus in the field. */
-@Composable
-private fun PhoneChip(label: String, onClick: () -> Unit, gap: Dp = PhoneChipGap, content: @Composable () -> Unit) {
-    Box(
-        Modifier
-            .height(targetHeight(PhoneChipHeight))
-            .focusProperties { canFocus = false }
-            .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = label },
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            Modifier.height(PhoneChipHeight).clip(DsShapes.full).background(Ds.surface2).padding(horizontal = PhoneChipPad),
-            horizontalArrangement = Arrangement.spacedBy(gap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { content() }
-    }
-}
-
 /** One starter row: the owner's mascot, the words in [body], and who it goes to in mono; it lifts onto the surface on hover. */
 @Composable
 private fun StarterRow(item: Starter, body: androidx.compose.ui.text.TextStyle, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    var focused by remember { mutableStateOf(false) }
     Row(
         modifier
             .fillMaxWidth()
+            .dsFocusRing(focused, DsShapes.sm, Ds.focus, StarterRing, StarterRingOffset)
             .clip(DsShapes.sm)
+            .onFocusChanged { focused = it.isFocused }
             .background(if (hovered) Ds.surface else androidx.compose.ui.graphics.Color.Transparent)
             .border(Hairline, if (hovered) Ds.borderStrong else Ds.border, DsShapes.sm)
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)
