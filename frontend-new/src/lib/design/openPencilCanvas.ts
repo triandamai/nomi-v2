@@ -804,28 +804,180 @@ function pageOfFrame(
 	return pages.find((p) => p.path === frame.id) ?? pages.find((p) => !!frame.name && p.title === frame.name) ?? pages[index];
 }
 
+function normalizeVariableValue(value: unknown): unknown {
+	if (!Array.isArray(value)) return value;
+	return value
+		.filter((entry): entry is Record<string, unknown> => entry !== null && typeof entry === 'object')
+		.map((entry) => {
+			if (entry.theme !== undefined) {
+				if (!entry.theme || typeof entry.theme !== 'object' || Array.isArray(entry.theme) || Object.keys(entry.theme as Record<string, unknown>).length === 0) {
+					const copy = { ...entry };
+					delete copy.theme;
+					return copy;
+				}
+			}
+			return entry;
+		});
+}
+
 function normalizeRawPenDocument(
 	doc: Record<string, unknown>,
 	builtVariables: Record<string, PenVariable> | undefined,
 	dir: StudioDirection | null,
 	device: Device = 'desktop'
 ): void {
-	if (builtVariables) {
-		const rawVars =
-			doc.variables && typeof doc.variables === 'object' && !Array.isArray(doc.variables)
-				? (doc.variables as Record<string, unknown>)
-				: {};
-		const normalizedVars: Record<string, PenVariable> = { ...builtVariables };
-		for (const [k, v] of Object.entries(rawVars)) {
-			if (!v) continue;
-			if (typeof v === 'string') {
-				const isHex = /^#[0-9a-fA-F]{3,8}$/.test(v.trim());
-				normalizedVars[k] = isHex ? { type: 'color', value: v.trim() } : { type: 'string', value: v };
-			} else if (typeof v === 'object' && 'value' in v) {
-				normalizedVars[k] = v as PenVariable;
+	if (doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)) {
+		const cleanThemes: Record<string, string[]> = {};
+		for (const [axis, values] of Object.entries(doc.themes as Record<string, unknown>)) {
+			if (Array.isArray(values)) {
+				const list = values.filter((v): v is string => typeof v === 'string' && v.length > 0);
+				if (list.length > 0) cleanThemes[axis] = list;
+			} else if (typeof values === 'string' && values.length > 0) {
+				cleanThemes[axis] = [values];
 			}
 		}
-		doc.variables = normalizedVars;
+		if (Object.keys(cleanThemes).length > 0) doc.themes = cleanThemes;
+		else delete doc.themes;
+	} else if (doc.themes !== undefined) {
+		delete doc.themes;
+	}
+
+	const rawVarRecord: Record<string, unknown> = {};
+	if (Array.isArray(doc.variables)) {
+		for (const entry of doc.variables) {
+			if (entry && typeof entry === 'object' && typeof (entry as { name?: unknown }).name === 'string') {
+				rawVarRecord[(entry as { name: string }).name] = entry;
+			}
+		}
+	} else if (doc.variables && typeof doc.variables === 'object') {
+		Object.assign(rawVarRecord, doc.variables as Record<string, unknown>);
+	}
+
+	const normalizedVars: Record<string, PenVariable> = { ...(builtVariables ?? {}) };
+	for (const [k, v] of Object.entries(rawVarRecord)) {
+		if (!v) continue;
+		if (typeof v === 'string') {
+			const isHex = /^#[0-9a-fA-F]{3,8}$/.test(v.trim());
+			normalizedVars[k] = isHex ? { type: 'color', value: v.trim() } : { type: 'string', value: v };
+		} else if (typeof v === 'object' && 'value' in v) {
+			const varObj = v as Record<string, unknown>;
+			if (varObj.value === null || varObj.value === undefined) continue;
+			normalizedVars[k] = {
+				...(varObj as unknown as PenVariable),
+				value: normalizeVariableValue(varObj.value) as PenVariable['value']
+			};
+		}
+	}
+	doc.variables = normalizedVars;
+
+	function sanitizeFill(raw: unknown): unknown {
+		if (raw === null || raw === undefined) return undefined;
+		if (typeof raw === 'string') return raw;
+		if (Array.isArray(raw)) {
+			const cleaned = raw.map(sanitizeFill).filter((item) => item !== undefined);
+			return cleaned.length > 0 ? cleaned : undefined;
+		}
+		if (typeof raw === 'object') {
+			const obj = raw as Record<string, unknown>;
+			if (typeof obj.color === 'string') return obj;
+			if (typeof obj.value === 'string') return { ...obj, color: obj.value };
+			if (Array.isArray(obj.colors)) {
+				const first = obj.colors.find((stop) => stop && typeof stop === 'object' && typeof (stop as { color?: unknown }).color === 'string') as
+					| { color: string }
+					| undefined;
+				if (first) return first.color;
+			}
+			return undefined;
+		}
+		return undefined;
+	}
+
+	function sanitizeStroke(raw: unknown): Record<string, unknown> | undefined {
+		if (raw === null || raw === undefined) return undefined;
+		if (typeof raw === 'string') return { fill: raw, thickness: 1 };
+		if (Array.isArray(raw)) {
+			for (const entry of raw) {
+				const cleaned = sanitizeStroke(entry);
+				if (cleaned) return cleaned;
+			}
+			return undefined;
+		}
+		if (typeof raw !== 'object') return undefined;
+		const stroke = { ...(raw as Record<string, unknown>) };
+		if (stroke.fill && typeof stroke.fill === 'object' && typeof (stroke.fill as { color?: unknown }).color === 'string') {
+			stroke.fill = (stroke.fill as { color: string }).color;
+		} else if (stroke.fill === undefined && typeof stroke.color === 'string') {
+			stroke.fill = stroke.color;
+		}
+		if (typeof stroke.fill !== 'string' || !stroke.fill) return undefined;
+		if (stroke.thickness === null || stroke.thickness === undefined) {
+			const alt = stroke.width ?? stroke.strokeWidth;
+			stroke.thickness = typeof alt === 'number' && Number.isFinite(alt) ? alt : 1;
+		} else if (typeof stroke.thickness === 'string') {
+			const parsed = Number(stroke.thickness);
+			stroke.thickness = Number.isFinite(parsed) ? parsed : 1;
+		} else if (typeof stroke.thickness === 'object') {
+			const entries = Object.entries(stroke.thickness as Record<string, unknown>).filter(([, v]) => typeof v === 'number' && Number.isFinite(v));
+			stroke.thickness = entries.length > 0 ? Object.fromEntries(entries) : 1;
+		} else if (typeof stroke.thickness !== 'number') {
+			stroke.thickness = 1;
+		}
+		return stroke;
+	}
+
+	function sanitizeSize(raw: unknown): number | string | undefined {
+		if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+		if (typeof raw === 'string' && raw.length > 0) return raw;
+		return undefined;
+	}
+
+	function sanitizeCornerRadius(raw: unknown): number | string | Array<number | string> | undefined {
+		if (raw === null || raw === undefined) return undefined;
+		if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+		if (typeof raw === 'string' && raw.length > 0) return raw;
+		if (Array.isArray(raw)) {
+			return raw.map((item) => sanitizeSize(item) ?? 0);
+		}
+		if (typeof raw === 'object') {
+			const obj = raw as Record<string, unknown>;
+			return [
+				sanitizeSize(obj.topLeft ?? obj.tl) ?? 0,
+				sanitizeSize(obj.topRight ?? obj.tr) ?? 0,
+				sanitizeSize(obj.bottomRight ?? obj.br) ?? 0,
+				sanitizeSize(obj.bottomLeft ?? obj.bl) ?? 0
+			];
+		}
+		return undefined;
+	}
+
+	function sanitizePadding(raw: unknown): number | string | Array<number | string> | undefined {
+		if (raw === null || raw === undefined) return undefined;
+		if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+		if (typeof raw === 'string' && raw.length > 0) return raw;
+		if (Array.isArray(raw)) {
+			const list = raw.map((item) => sanitizeSize(item) ?? 0);
+			return list.length > 0 ? list : undefined;
+		}
+		if (typeof raw === 'object') {
+			const obj = raw as Record<string, unknown>;
+			return [
+				sanitizeSize(obj.top) ?? 0,
+				sanitizeSize(obj.right) ?? 0,
+				sanitizeSize(obj.bottom) ?? 0,
+				sanitizeSize(obj.left) ?? 0
+			];
+		}
+		return undefined;
+	}
+
+	function sanitizeEffect(raw: unknown): unknown {
+		if (raw === null || raw === undefined) return undefined;
+		if (Array.isArray(raw)) {
+			const list = raw.filter((item) => item !== null && typeof item === 'object');
+			return list.length > 0 ? list : undefined;
+		}
+		if (typeof raw === 'object') return raw;
+		return undefined;
 	}
 
 	function normalizeNode(node: Record<string, unknown>, depth: number, isTopLevel: boolean): void {
@@ -882,11 +1034,11 @@ function normalizeRawPenDocument(
 					? node.name
 					: '');
 			node.content = String(textCandidate ?? '');
-			if (node.fontSize === undefined) node.fontSize = 14;
-			if (node.fontFamily === undefined) node.fontFamily = 'Inter';
+			if (node.fontSize === undefined || node.fontSize === null) node.fontSize = 14;
+			if (node.fontFamily === undefined || node.fontFamily === null) node.fontFamily = 'Inter';
 		}
 
-		// 3. Normalize background / fill property aliases
+		// 3. Normalize background / fill property aliases and sanitize paint/layout fields
 		if (node.fill === undefined) {
 			const altFill =
 				node.background ??
@@ -895,6 +1047,53 @@ function normalizeRawPenDocument(
 				(node.type === 'text' ? node.color : undefined);
 			if (altFill !== undefined) {
 				node.fill = altFill;
+			}
+		}
+		if (node.fill !== undefined) {
+			const cleanFill = sanitizeFill(node.fill);
+			if (cleanFill === undefined) delete node.fill;
+			else node.fill = cleanFill;
+		}
+		if (node.stroke !== undefined) {
+			const cleanStroke = sanitizeStroke(node.stroke);
+			if (cleanStroke === undefined) delete node.stroke;
+			else node.stroke = cleanStroke;
+		}
+		if (node.effect !== undefined) {
+			const cleanEffect = sanitizeEffect(node.effect);
+			if (cleanEffect === undefined) delete node.effect;
+			else node.effect = cleanEffect;
+		}
+		if (node.width !== undefined) {
+			const cleanW = sanitizeSize(node.width);
+			if (cleanW === undefined) delete node.width;
+			else node.width = cleanW;
+		}
+		if (node.height !== undefined) {
+			const cleanH = sanitizeSize(node.height);
+			if (cleanH === undefined) delete node.height;
+			else node.height = cleanH;
+		}
+		if (node.gap !== undefined) {
+			const cleanGap = sanitizeSize(node.gap);
+			if (cleanGap === undefined) delete node.gap;
+			else node.gap = cleanGap;
+		}
+		if (node.cornerRadius !== undefined) {
+			const cleanRadius = sanitizeCornerRadius(node.cornerRadius);
+			if (cleanRadius === undefined) delete node.cornerRadius;
+			else node.cornerRadius = cleanRadius;
+		}
+		if (node.padding !== undefined) {
+			const cleanPadding = sanitizePadding(node.padding);
+			if (cleanPadding === undefined) delete node.padding;
+			else node.padding = cleanPadding;
+		}
+		if (node.theme !== undefined) {
+			if (typeof node.theme === 'string' && node.theme.length > 0) {
+				node.theme = { theme: node.theme };
+			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
+				delete node.theme;
 			}
 		}
 
@@ -908,28 +1107,69 @@ function normalizeRawPenDocument(
 			}
 		}
 
-		// 5. Component references
+		// 5. Component references and descendant overrides
 		if (node.type === 'ref') {
 			if (node.componentId && !node.ref) {
 				node.ref = node.componentId;
+			}
+			if (node.descendants !== undefined) {
+				if (!node.descendants || typeof node.descendants !== 'object' || Array.isArray(node.descendants)) {
+					delete node.descendants;
+				} else {
+					const cleanDescendants: Record<string, Record<string, unknown>> = {};
+					for (const [key, override] of Object.entries(node.descendants as Record<string, unknown>)) {
+						if (!override || typeof override !== 'object' || Array.isArray(override)) continue;
+						const copy = { ...(override as Record<string, unknown>) };
+						if (copy.fill !== undefined) {
+							const cleanFill = sanitizeFill(copy.fill);
+							if (cleanFill === undefined) delete copy.fill;
+							else copy.fill = cleanFill;
+						}
+						if (copy.width !== undefined) {
+							const cleanW = sanitizeSize(copy.width);
+							if (cleanW === undefined) delete copy.width;
+							else copy.width = cleanW;
+						}
+						if (copy.height !== undefined) {
+							const cleanH = sanitizeSize(copy.height);
+							if (cleanH === undefined) delete copy.height;
+							else copy.height = cleanH;
+						}
+						if (Array.isArray(copy.children)) {
+							copy.children = copy.children.filter((c): c is Record<string, unknown> => c !== null && typeof c === 'object');
+							for (const child of copy.children as Array<Record<string, unknown>>) {
+								normalizeNode(child, depth + 1, false);
+							}
+						}
+						cleanDescendants[key] = copy;
+					}
+					if (Object.keys(cleanDescendants).length > 0) node.descendants = cleanDescendants;
+					else delete node.descendants;
+				}
 			}
 		}
 
 		// 6. Recurse into children
 		if (Array.isArray(node.children)) {
-			for (const child of node.children as Array<Record<string, unknown>>) {
+			const validChildren = (node.children as unknown[]).filter(
+				(child): child is Record<string, unknown> => child !== null && typeof child === 'object'
+			);
+			node.children = validChildren;
+			for (const child of validChildren) {
 				normalizeNode(child, depth + 1, false);
 			}
 		}
 	}
 
 	if (Array.isArray(doc.children)) {
-		const topFrames = (doc.children as Array<Record<string, unknown>>).filter(
-			(c) => c && (c.type === 'frame' || !c.type || c.type === 'component')
+		const validTop = (doc.children as unknown[]).filter(
+			(child): child is Record<string, unknown> => child !== null && typeof child === 'object'
 		);
-		for (const frame of topFrames) {
-			normalizeNode(frame, 0, true);
+		doc.children = validTop;
+		for (const node of validTop) {
+			normalizeNode(node, 0, true);
 		}
+		const topFrames = validTop.filter((c) => c.type === 'frame' || c.type === 'COMPONENT');
 		// Auto-arrange top-level frames if all stacked at 0
 		const allAtZero = topFrames.length > 1 && topFrames.every((f) => !f.x || f.x === 0);
 		if (allAtZero) {
@@ -976,7 +1216,8 @@ export function buildStudioSceneModel(options: {
 			graph = parsePenFile(json);
 			normalizedPenJson = json;
 			penDocument = parsed as unknown as PenDocument;
-		} catch {
+		} catch (err) {
+			console.error('[openPencilCanvas] Failed to parse .pen document:', err);
 			penUnreadable = true;
 		}
 	}

@@ -126,3 +126,72 @@ async fn projects_without_a_database_or_a_publish_say_so(pool: PgPool) {
     let owner = plain.login("owner@acme.test").await;
     assert_ne!(plain.get(&format!("/api/projects/{project}/database/tables"), &owner).await.0, StatusCode::OK);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn relay_projects_list_tables_and_query_through_relay(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let owner = app.person("owner@acme.test").await;
+    let (project, _) = app.project(&owner, "Relay App").await;
+    sqlx::query("UPDATE projects SET backend = 'relay' WHERE id = $1").bind(project).execute(&pool).await.unwrap();
+
+    // Even with a frontend-only package.json (no Drizzle), Relay projects have a database.
+    let relay_server = MockServer::start().await;
+    let relay_base = format!("/control/projects/{project}");
+    Mock::given(method("GET"))
+        .and(path(relay_base.clone()))
+        .respond_with(ok(json!({
+            "id": project,
+            "slug": "relay-app",
+            "tier": "free",
+            "environments": {
+                "dev": {"url": "https://relay-app-dev.relay.test", "anon_key": "dev-anon", "service_key": "dev-service"},
+                "production": {"url": "https://relay-app.relay.test", "anon_key": "prod-anon", "service_key": "prod-service"}
+            }
+        })))
+        .mount(&relay_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{relay_base}/environments/dev/query")))
+        .respond_with(ok(json!({
+            "columns": ["schema", "name", "rows_estimate", "primary_key"],
+            "rows": [["public", "todos", 5, ["id"]]],
+            "truncated": false
+        })))
+        .mount(&relay_server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(format!("{relay_base}/environments/production/query")))
+        .respond_with(ok(json!({
+            "columns": ["id", "title"],
+            "rows": [[1, "Ship it"]],
+            "truncated": false
+        })))
+        .mount(&relay_server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("{relay_base}/environments/production/schema")))
+        .respond_with(ok(json!({"tables": [{"name": "todos"}]})))
+        .mount(&relay_server)
+        .await;
+
+    nomi_server::relay_connection::save(&pool, &nomi_test_support::TEST_SETTINGS_KEY, &relay_server.uri(), Some("relay-key"), owner.id)
+        .await
+        .unwrap();
+
+    let base = format!("/api/projects/{project}/database");
+    let (status, info) = app.get(&base, &owner).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["source"], "development");
+    assert_eq!(info["host"], "relay-app-dev.relay.test");
+
+    let (status, tables) = app.get(&format!("{base}/tables?source=development"), &owner).await;
+    assert_eq!(status, StatusCode::OK, "{tables}");
+    assert_eq!(tables, json!([{"schema": "public", "name": "todos", "rows_estimate": 5, "primary_key": ["id"]}]));
+
+    let (status, read) = app
+        .send("POST", &format!("{base}/query"), &owner, json!({"sql": "SELECT id, title FROM \"public\".\"todos\" LIMIT 50", "source": "production"}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{read}");
+    assert_eq!(read["columns"], json!(["id", "title"]));
+    assert_eq!(read["rows"], json!([[1, "Ship it"]]));
+}
