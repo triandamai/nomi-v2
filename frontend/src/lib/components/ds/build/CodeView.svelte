@@ -607,7 +607,34 @@
 				<Icon icon={MessageSquare} size={14} />{m.code_ask_file({ name: 'Koda' })}
 			</button>
 		</header>
-		{#if editing && content !== null}
+		{#if !path && !editing}
+			<div class="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+				<p class="text-body font-semibold text-text">{m.workspace_no_files_title()}</p>
+				<p class="max-w-sm text-ui text-text-2">{m.workspace_no_files_body()}</p>
+				{#if editable}
+					<div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+						{#if oncreate}
+							<button
+								type="button"
+								class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm bg-text px-3 text-caption font-medium text-bg"
+								onclick={openAddFile}
+							>
+								<Icon icon={FilePlus} size={13} />{m.code_new_file()}
+							</button>
+						{/if}
+						{#if canImport}
+							<button
+								type="button"
+								class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-3 text-caption text-text hover:bg-surface-2"
+								onclick={() => openImport('upload')}
+							>
+								<Icon icon={Upload} size={13} />{m.code_import()}
+							</button>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		{:else if editing && content !== null}
 			<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg">
 				<div
 					bind:this={editorGutter}

@@ -3828,5 +3828,7 @@
 	"code_importing": "Importing…",
 	"code_import_done": "Imported {count} file(s)",
 	"code_editable_hint": "Edit directly and click Save (⌘S / Ctrl+S) to update, or ask {name} in the chat.",
-	"action_failed": "That didn’t go through. Try again."
+	"action_failed": "That didn’t go through. Try again.",
+	"workspace_no_files_title": "No files yet",
+	"workspace_no_files_body": "Koda writes the project’s files as it builds. Ask in the chat to get it started."
 }
