@@ -21,6 +21,7 @@ private const val DRAFT = "Plan my Saturday"
 private class Calls {
     val log = mutableListOf<String>()
     var createFails = false
+    var sendFails = false
     var gate: CompletableDeferred<Unit>? = null
 
     suspend fun create(): String {
@@ -32,6 +33,7 @@ private class Calls {
 
     suspend fun send(sessionId: String, text: String) {
         log += "send $sessionId $text"
+        if (sendFails) error("offline")
     }
 }
 
@@ -102,5 +104,19 @@ class NewChatViewModelTest {
         assertNull(started)
         model.onDraftChange("$DRAFT!")
         assertNull(model.error.value)
+    }
+
+    @Test
+    fun sendFailureStillOpensChat() = runTest {
+        val calls = Calls().apply { sendFails = true }
+        val model = model(calls)
+        var started: String? = null
+        model.onDraftChange(DRAFT)
+
+        model.start { started = it }
+
+        assertEquals(listOf("create", "send $NEW_ID $DRAFT"), calls.log)
+        assertEquals(NEW_ID, started)
+        assertEquals(false, model.busy.value)
     }
 }

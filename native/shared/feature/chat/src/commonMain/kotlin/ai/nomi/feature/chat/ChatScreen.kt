@@ -70,6 +70,8 @@ import kotlinx.datetime.TimeZone
 
 const val CHAT_SCREEN_TAG = "chat-screen"
 
+/** One share of the free space: `weight(FILL)`. */
+internal const val FILL = 1f
 private const val NO_ITEMS = 0
 private const val USER_ROLE = "user"
 /** `chat_nav_working`: "{name} · thinking". */
@@ -77,31 +79,31 @@ private const val WORKING_SUFFIX = " · thinking"
 private const val LAST_OFFSET = 1
 private const val UNTITLED = "New chat"
 /** `mobile_message`: what the composer asks on a phone. */
-private const val PLACEHOLDER = "Message Nomi"
+internal const val PLACEHOLDER = "Message Nomi"
 /** `chat_placeholder`: what it asks on a desktop. */
-private const val DESK_PLACEHOLDER = "Ask anything…"
+internal const val DESK_PLACEHOLDER = "Ask anything…"
 private const val BACK_LABEL = "Back"
 private const val LOADING = "Loading messages"
 
 /** Below this width (or on a finger) the chat is the phone's (`phone` in `ChatView.svelte`). */
 internal val PhoneBreakpoint = 768.dp
 /** `lg:` — the desktop's roomier padding. */
-private val WideBreakpoint = 1024.dp
+internal val WideBreakpoint = 1024.dp
 /** `max-w-180`: the conversation reads in a 720 column. */
 internal val ColumnMaxWidth = 720.dp
-private val PhonePadX = 16.dp
-private val PhonePadTop = 16.dp
-private val PhonePadBottom = 20.dp
-private val DeskPadX = 16.dp
-private val DeskPadTop = 24.dp
-private val WidePadX = 48.dp
-private val WidePadTop = 40.dp
-private val DeskPadBottom = 32.dp
+internal val PhonePadX = 16.dp
+internal val PhonePadTop = 16.dp
+internal val PhonePadBottom = 20.dp
+internal val DeskPadX = 16.dp
+internal val DeskPadTop = 24.dp
+internal val WidePadX = 48.dp
+internal val WidePadTop = 40.dp
+internal val DeskPadBottom = 32.dp
 /** A project's pane: `px-5 pt-5`. */
 private val PanePad = 20.dp
-private val DeskDockBottom = 16.dp
-private val WideDockBottom = 24.dp
-private val DockGap = 8.dp
+internal val DeskDockBottom = 16.dp
+internal val WideDockBottom = 24.dp
+internal val DockGap = 8.dp
 private val JumpLift = 12.dp
 private val TopBarPadY = 10.dp
 private val TopBarGap = 4.dp
@@ -246,7 +248,7 @@ fun ChatContent(
                 wide -> PaddingValues(start = WidePadX, end = WidePadX, top = WidePadTop, bottom = DeskPadBottom)
                 else -> PaddingValues(start = DeskPadX, end = DeskPadX, top = DeskPadTop, bottom = DeskPadBottom)
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(Modifier.weight(FILL).fillMaxWidth()) {
                 when {
                     chat == null -> DsSpinner(LoadingSize, Ds.text3, Modifier.align(Alignment.Center).semantics { contentDescription = LOADING })
                     chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null ->
@@ -307,7 +309,7 @@ private fun DeskTopBar(title: String, onBack: (() -> Unit)?, padX: Dp) {
         ) {
             if (onBack != null) DsIconButton(Lucide.ChevronLeft, BACK_LABEL, onBack, variant = DsIconButtonVariant.Ghost)
             // Rename, pin, move and the chat's menu wait for data native doesn't have yet: left out, not drawn dead.
-            ChatTopBar(title, Modifier.weight(1f))
+            ChatTopBar(title, Modifier.weight(FILL))
         }
         DsRule()
     }

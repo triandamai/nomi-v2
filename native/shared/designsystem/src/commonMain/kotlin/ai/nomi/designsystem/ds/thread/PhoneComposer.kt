@@ -31,6 +31,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Shape
@@ -135,6 +137,8 @@ fun PhoneComposer(
     blocked: String? = null,
     waiting: Boolean = false,
     notice: String? = null,
+    /** Lets the screen put the caret in the field. */
+    focus: FocusRequester? = null,
     clock: () -> Long = ::monotonicMillis,
 ) {
     val state = rememberComposerField(value, onValueChange, mentions)
@@ -188,7 +192,7 @@ fun PhoneComposer(
                     ) {
                         ComposerTextField(
                             state, placeholder, Ds.phone.copy(lineHeight = PhoneFieldLine),
-                            Modifier.weight(1f).heightIn(max = PhoneMaxField).padding(top = PhonePillTop, bottom = PhonePillBottom),
+                            Modifier.weight(1f).heightIn(max = PhoneMaxField).padding(top = PhonePillTop, bottom = PhonePillBottom).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
                             onKey = { event ->
                                 if (event.type == KeyEventType.KeyDown && event.key.isEnter() && !event.isShiftPressed) { send(); true } else false
                             },

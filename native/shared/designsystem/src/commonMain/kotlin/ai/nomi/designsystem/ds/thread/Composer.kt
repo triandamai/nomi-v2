@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
@@ -408,6 +410,8 @@ fun ChatComposer(
     attached: Boolean = false,
     blocked: String? = null,
     waiting: Boolean = false,
+    /** Lets the screen put the caret in the field (the web's `bind:field` + `focus()`). */
+    focus: FocusRequester? = null,
     clock: () -> Long = ::monotonicMillis,
 ) {
     val state = rememberComposerField(value, onValueChange, mentions)
@@ -436,7 +440,7 @@ fun ChatComposer(
             files?.invoke()
             ComposerTextField(
                 state, placeholder, if (coarse) Ds.phone else Ds.body,
-                Modifier.fillMaxWidth().heightIn(max = ComposerMaxField).padding(horizontal = ComposerFieldInset),
+                Modifier.fillMaxWidth().heightIn(max = ComposerMaxField).padding(horizontal = ComposerFieldInset).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
                 onKey = { event ->
                     when {
                         event.type != KeyEventType.KeyDown || !event.key.isEnter() || event.isShiftPressed -> false
