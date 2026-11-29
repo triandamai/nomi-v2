@@ -335,12 +335,16 @@
 					/>
 				{/if}
 			{:else if ws.view === 'code'}
-				{#if ws.project.files.length && ws.codePath}
+				{#if (ws.project.files.length && ws.codePath) || ws.canEditCode}
 					<CodeView
 						tree={ws.tree}
-						path={ws.codePath}
-						meta={ws.codeBinary ? m.code_binary() : ws.codeText === null ? m.code_reading() : ws.codeText.split('\n').length === 1 ? m.code_meta_one() : m.code_meta({ count: ws.codeText.split('\n').length })}
+						path={ws.codePath ?? ''}
+						meta={ws.codePath ? (ws.codeBinary ? m.code_binary() : ws.codeText === null ? m.code_reading() : ws.codeText.split('\n').length === 1 ? m.code_meta_one() : m.code_meta({ count: ws.codeText.split('\n').length })) : ''}
 						lines={ws.codeText === null ? [] : (ws.codeLines ?? plainLines(ws.codeText))}
+						editable={ws.canEditCode}
+						content={ws.codeText}
+						binary={ws.codeBinary}
+						saving={ws.codeSaving}
 						onopen={(index) => {
 							const entry = ws.tree[index];
 							if (entry && entry.kind !== 'folder') {
@@ -349,6 +353,12 @@
 						}}
 						onask={() => ws.codePath && ws.quoteFile(ws.codePath)}
 						onasklines={ws.askAbout}
+						onsave={ws.saveFile}
+						oncreate={ws.createFile}
+						ondelete={ws.deleteFile}
+						onimportfiles={ws.importFiles}
+						onimporturl={ws.importFromUrl}
+						onimportgit={ws.importFromGit}
 					/>
 				{:else}
 					<EmptyState icon={MonitorX} title={m.workspace_no_files_title()} body={m.workspace_no_files_body()} />

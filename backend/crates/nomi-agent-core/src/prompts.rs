@@ -843,11 +843,20 @@ pub const SUMMARY_INPUT_TRIMMED_NOTE: &str = "(Some of the oldest messages are l
 /// ({summary}).
 pub const SUMMARY_IN_HISTORY: &str = "(Summary of the earlier part of this chat, whose messages are no longer sent:)\n{summary}";
 
-/// The make_file tool: what the Files agent (Maya) makes a file with.
-pub const MAKE_FILE_TOOL_DESCRIPTION: &str = "Make a file for the person and put it in the chat: a CSV or spreadsheet from rows, or a text, \
-     Markdown or JSON file from text. Use it when they ask for a file, an export or a download (\"put this in a spreadsheet\", \
-     \"make me a CSV of May's spending\"). Give it a short name with the right extension, a one-line summary of what's in it, \
-     and the ids of the attachments it was made from. It tells the person the file is being made and shows it when it's ready.";
+/// The make_file tool: available to every agent to put Markdown docs, reports, CSVs, or spreadsheets in the chat.
+pub const MAKE_FILE_TOOL_DESCRIPTION: &str = "Make a file for the person and put it in the chat: a Markdown document (.md) for plans, \
+     reports, specs, guides, or any long write-up, or a CSV, spreadsheet, text, or JSON file. Give it a short name with the \
+     right extension, a one-line summary of what's in it, and (if applicable) the ids of the attachments it was made from. \
+     It tells the person the file is being made and shows a compact card they can open and read.";
+
+/// Universal guidance for every agent: put plans, specs, reports, and other long text in a
+/// Markdown file (`make_file`) instead of dumping a wall of text in the chat bubble.
+pub const LONG_CONTENT_AS_MD_GUIDANCE: &str = "Keep chat bubbles compact and easy to scan. Whenever you produce a plan, \
+     specification, detailed report, guide, analysis, or any long structured text (more than a few short paragraphs), \
+     put the full content into a Markdown file with make_file (format: \"md\", a clear descriptive .md filename, and a \
+     one-line summary) instead of pasting all of it into the chat bubble. Then write a short 1–3 sentence summary in \
+     your reply pointing to the file so the chat stays tidy. (When you have write_plan for an interactive plan card, \
+     use write_plan for the plan card and make_file for any other long write-up or document.)";
 
 /// What the Files agent is told about making files, added to its prompt.
 pub const FILES_MAKE_FILE_GUIDANCE: &str = "\nWhen the user wants a file made (a spreadsheet, a CSV, a text or Markdown file), call make_file with the \

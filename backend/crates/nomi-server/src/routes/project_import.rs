@@ -368,6 +368,142 @@ pub async fn import_github(
     Ok(Json(import_files(&state, project_id, files, skipped).await?))
 }
 
+#[derive(Deserialize)]
+pub struct UrlImportRequest {
+    pub url: String,
+    #[serde(default)]
+    pub path: Option<String>,
+}
+
+fn is_disallowed_host(host: &str) -> bool {
+    let lower = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    if lower.is_empty() || lower == "localhost" || lower.ends_with(".localhost") || lower.ends_with(".local") || lower.ends_with(".internal") {
+        return true;
+    }
+    if let Ok(ip) = lower.trim_matches(|c| c == '[' || c == ']').parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => {
+                v4.is_private() || v4.is_loopback() || v4.is_link_local() || v4.is_unspecified() || v4.is_broadcast() || v4.is_multicast()
+            }
+            std::net::IpAddr::V6(v6) => v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() || v6.is_unique_local() || v6.is_unicast_link_local(),
+        };
+    }
+    false
+}
+
+/// Validates an external http(s) URL and rewrites GitHub blob URLs to raw.githubusercontent.com.
+pub fn normalize_import_url(raw: &str) -> Result<reqwest::Url, String> {
+    let parsed = reqwest::Url::parse(raw.trim()).map_err(|_| "enter a valid http or https link".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("only http and https links are supported".to_string());
+    }
+    let host = parsed.host_str().ok_or_else(|| "link is missing a host".to_string())?;
+    if is_disallowed_host(host) {
+        return Err("that link host isn't allowed".to_string());
+    }
+    if host.eq_ignore_ascii_case("github.com") {
+        let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+        if segs.len() >= 5 && segs[2] == "blob" {
+            let rewritten = format!("https://raw.githubusercontent.com/{}/{}/{}/{}", segs[0], segs[1], segs[3], segs[4..].join("/"));
+            return reqwest::Url::parse(&rewritten).map_err(|_| "couldn't read that GitHub link".to_string());
+        }
+    }
+    Ok(parsed)
+}
+
+pub fn default_path_from_url(url: &reqwest::Url) -> String {
+    url.path_segments()
+        .and_then(|s| s.filter(|p| !p.is_empty()).next_back())
+        .map(|seg| seg.trim().to_string())
+        .filter(|seg| !seg.is_empty() && !seg.contains(".."))
+        .unwrap_or_else(|| "imported.txt".to_string())
+}
+
+fn is_bare_github_repo_url(raw: &str) -> bool {
+    let Ok(parsed) = reqwest::Url::parse(raw.trim()) else {
+        return false;
+    };
+    if !parsed.host_str().is_some_and(|h| h.eq_ignore_ascii_case("github.com")) {
+        return false;
+    }
+    let segs: Vec<&str> = parsed.path_segments().map(|s| s.filter(|p| !p.is_empty()).collect()).unwrap_or_default();
+    segs.len() == 2
+}
+
+/// `POST /api/projects/:id/import/url` `{ url, path? }`: imports a file, zip archive, or GitHub repo from a link.
+pub async fn import_url(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<UrlImportRequest>,
+) -> Result<Json<ImportResult>, ApiError> {
+    if is_bare_github_repo_url(&req.url) {
+        return import_github(
+            State(state),
+            AuthClaims(claims),
+            Path(project_id),
+            Json(RepoRequest { repo: req.url, git_ref: None }),
+        )
+        .await;
+    }
+    crate::routes::deploy::require_builder(&state.pool, project_id, claims.sub).await?;
+    let url = normalize_import_url(&req.url).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let response = state
+        .http_client
+        .get(url.as_str())
+        .header("user-agent", "nomi")
+        .timeout(std::time::Duration::from_secs(60))
+        .send()
+        .await
+        .map_err(|_| (StatusCode::BAD_GATEWAY, "couldn't reach that link".to_string()))?;
+    match response.status().as_u16() {
+        200..=299 => {}
+        404 => return Err((StatusCode::NOT_FOUND, "that link wasn't found".to_string())),
+        status => return Err((StatusCode::BAD_GATEWAY, format!("that link answered with HTTP {status}"))),
+    }
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let is_zip = content_type.contains("zip") || url.path().to_ascii_lowercase().ends_with(".zip");
+    let max_bytes = if is_zip { MAX_ARCHIVE_BYTES } else { MAX_BINARY_FILE_BYTES };
+    if response.content_length().is_some_and(|n| n as usize > max_bytes) {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "that file is too large to import".to_string()));
+    }
+    let bytes = response.bytes().await.map_err(|_| (StatusCode::BAD_GATEWAY, "the download was cut off".to_string()))?;
+    if bytes.len() > max_bytes {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "that file is too large to import".to_string()));
+    }
+    if is_zip {
+        let (files, skipped) = read_archive(&bytes).map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
+        return Ok(Json(import_files(&state, project_id, files, skipped).await?));
+    }
+    let target_path = req
+        .path
+        .as_deref()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| default_path_from_url(&url));
+    nomi_agent_coding::validate_path(&target_path).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let mut conn = state.pool.acquire().await.map_err(internal("failed to import the code"))?;
+    refuse_over_storage(&mut conn, project_id, &target_path, bytes.len()).await?;
+    nomi_agent_coding::files::save_bytes(&mut conn, &state.project_storage, project_id, &target_path, &bytes)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    nomi_agent_coding::files::bump_files_version_by(&mut conn, project_id, claims.sub)
+        .await
+        .map_err(internal("failed to import the code"))?;
+    let stack: String = sqlx::query_scalar("SELECT stack FROM projects WHERE id = $1")
+        .bind(project_id)
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap_or_else(|_| "static".to_string());
+    Ok(Json(ImportResult { imported: 1, skipped: 0, stack }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,5 +552,19 @@ mod tests {
         assert_eq!(parse_repo("https://gitlab.com/a/b"), None);
         assert_eq!(parse_repo("../etc"), None);
         assert_eq!(parse_repo("a"), None);
+    }
+
+    #[test]
+    fn normalizes_import_urls_and_blocks_private_hosts() {
+        let blob = normalize_import_url("https://github.com/acme/demo/blob/main/src/app.ts").unwrap();
+        assert_eq!(blob.as_str(), "https://raw.githubusercontent.com/acme/demo/main/src/app.ts");
+        assert_eq!(default_path_from_url(&blob), "app.ts");
+
+        assert!(normalize_import_url("http://127.0.0.1/secret.txt").is_err());
+        assert!(normalize_import_url("http://localhost:8080/a.js").is_err());
+        assert!(normalize_import_url("http://10.0.0.1/internal").is_err());
+        assert!(normalize_import_url("file:///etc/passwd").is_err());
+        assert!(is_bare_github_repo_url("https://github.com/acme/demo"));
+        assert!(!is_bare_github_repo_url("https://github.com/acme/demo/blob/main/a.ts"));
     }
 }

@@ -10,13 +10,14 @@ pub(super) const USER_DENIED_RESULT: &str =
 
 /// The loop's own tools that are never permission-gated: engine bookkeeping (complete_task,
 /// delegate_to_agent, show, update_todos…) touches nothing a person would want to approve.
-const UNGATED_LOOP_TOOLS: [&str; 11] = [
+const UNGATED_LOOP_TOOLS: [&str; 12] = [
     COMPLETE_TASK_TOOL_NAME,
     DELEGATE_TOOL_NAME,
     crate::views::SHOW_TOOL_NAME,
     ASK_USER_TOOL_NAME,
     READ_PLAN_TOOL_NAME,
     RENAME_CHAT_TOOL_NAME,
+    crate::made_files::MAKE_FILE_TOOL_NAME,
     UPDATE_TODOS_TOOL_NAME,
     WRITE_PLAN_TOOL_NAME,
     // Looking through the tool catalog changes nothing.
@@ -367,7 +368,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                     }
                     Err(err) => (err, true, None),
                 }
-            } else if name.as_str() == crate::made_files::MAKE_FILE_TOOL_NAME && agent.agent_type().as_ref() == crate::attachments::FILES_AGENT_TYPE {
+            } else if name.as_str() == crate::made_files::MAKE_FILE_TOOL_NAME {
                 match crate::made_files::make_file(conn, mqtt.map(|(p, _)| p), session_id, user_id, agent.agent_type().as_ref(), input).await {
                     Ok(text) => (text, false, None),
                     Err(err) => (err, true, None),

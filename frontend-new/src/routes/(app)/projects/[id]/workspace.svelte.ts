@@ -622,7 +622,9 @@ export class Workspace {
 	/** The file's lines as the server highlighted them; null until it's read (or when it couldn't be). */
 	codeLines = $state<CodeLine[] | null>(null);
 	codeBinary = $state(false);
+	codeSaving = $state(false);
 	quote = $state<ReturnType<typeof quoteLines> | null>(null);
+	readonly canEditCode = $derived(this.people ? this.people.my_role !== 'viewer' : true);
 	readonly tree = $derived(fileTree(this.project.files, this.codePath));
 	/** The phone's Code screen is open on a file (the desktop's Code view reads `view`). */
 	phoneFile = $state(false);
@@ -633,7 +635,7 @@ export class Workspace {
 		this.codeText = null;
 		this.codeLines = null;
 		this.codePath = path;
-	}
+	};
 	async readFile(path: string) {
 		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}`).catch(() => null);
 		const file = response?.ok ? ((await response.json()) as { content?: string; binary: boolean; lines?: CodeLine[] }) : null;
@@ -642,6 +644,118 @@ export class Workspace {
 		this.codeText = file && !file.binary ? (file.content ?? '') : null;
 		this.codeLines = file?.lines ?? null;
 	}
+	saveFile = async (path: string, content: string): Promise<boolean> => {
+		this.codeSaving = true;
+		try {
+			const response = await fetch(`/projects/${this.project.id}/file`, {
+				method: 'PUT',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ path, content })
+			}).catch(() => null);
+			if (!response?.ok) return false;
+			const saved = (await response.json().catch(() => null)) as { lines?: CodeLine[] } | null;
+			if (this.codePath === path) {
+				this.codeText = content;
+				this.codeBinary = false;
+				this.codeLines = saved?.lines ?? null;
+			}
+			await invalidate('app:workspace-project');
+			return true;
+		} finally {
+			this.codeSaving = false;
+		}
+	};
+	createFile = async (path: string): Promise<boolean> => {
+		const ok = await this.saveFile(path, '');
+		if (ok) {
+			this.codePath = path;
+			this.codeText = '';
+			this.codeBinary = false;
+			this.codeLines = [];
+		}
+		return ok;
+	};
+	deleteFile = async (path: string): Promise<boolean> => {
+		const response = await fetch(`/projects/${this.project.id}/file?path=${encodeURIComponent(path)}`, {
+			method: 'DELETE'
+		}).catch(() => null);
+		if (!response?.ok) return false;
+		await invalidate('app:workspace-project');
+		if (this.codePath === path) {
+			const remaining = this.project.files.filter((f) => f.path !== path);
+			const next = firstFile(remaining);
+			this.codePath = next;
+			this.codeText = null;
+			this.codeLines = null;
+			this.codeBinary = false;
+		}
+		return true;
+	};
+	importFiles = async (fileList: FileList, folder: string): Promise<{ ok: boolean; imported?: number; error?: string }> => {
+		const list = Array.from(fileList);
+		if (list.length === 1 && list[0].name.toLowerCase().endsWith('.zip')) {
+			const buffer = await list[0].arrayBuffer();
+			const response = await fetch(`/projects/${this.project.id}/import`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/zip' },
+				body: buffer
+			}).catch(() => null);
+			const data = (await response?.json().catch(() => null)) as { imported?: number; error?: string } | null;
+			if (!response?.ok) return { ok: false, error: data?.error };
+			await invalidate('app:workspace-project');
+			if (!this.codePath) this.codePath = firstFile(this.project.files);
+			return { ok: true, imported: data?.imported ?? 1 };
+		}
+		const prefix = folder.replace(/^\/+|\/+$/g, '');
+		const payload: { path: string; content: string; encoding?: 'base64' }[] = [];
+		for (const file of list) {
+			const rel = (file.webkitRelativePath || file.name).replace(/^\/+/, '');
+			const target = prefix ? `${prefix}/${rel}` : rel;
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			const isBinary = bytes.includes(0);
+			if (isBinary) {
+				let binaryStr = '';
+				for (let i = 0; i < bytes.length; i++) binaryStr += String.fromCharCode(bytes[i]);
+				payload.push({ path: target, content: btoa(binaryStr), encoding: 'base64' });
+			} else {
+				payload.push({ path: target, content: new TextDecoder().decode(bytes) });
+			}
+		}
+		const response = await fetch(`/projects/${this.project.id}/import`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ mode: 'files', files: payload, finish: true })
+		}).catch(() => null);
+		const data = (await response?.json().catch(() => null)) as { imported?: number; error?: string } | null;
+		if (!response?.ok) return { ok: false, error: data?.error };
+		await invalidate('app:workspace-project');
+		if (payload[0]) this.openFile(payload[0].path);
+		return { ok: true, imported: data?.imported ?? payload.length };
+	};
+	importFromUrl = async (url: string, path: string): Promise<{ ok: boolean; imported?: number; error?: string }> => {
+		const response = await fetch(`/projects/${this.project.id}/import`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ mode: 'url', url, path })
+		}).catch(() => null);
+		const data = (await response?.json().catch(() => null)) as { imported?: number; error?: string } | null;
+		if (!response?.ok) return { ok: false, error: data?.error };
+		await invalidate('app:workspace-project');
+		if (!this.codePath) this.codePath = firstFile(this.project.files);
+		return { ok: true, imported: data?.imported ?? 1 };
+	};
+	importFromGit = async (repo: string, ref: string): Promise<{ ok: boolean; imported?: number; error?: string }> => {
+		const response = await fetch(`/projects/${this.project.id}/import`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ mode: 'github', repo, ref })
+		}).catch(() => null);
+		const data = (await response?.json().catch(() => null)) as { imported?: number; error?: string } | null;
+		if (!response?.ok) return { ok: false, error: data?.error };
+		await invalidate('app:workspace-project');
+		if (!this.codePath) this.codePath = firstFile(this.project.files);
+		return { ok: true, imported: data?.imported ?? 1 };
+	};
 	/** A whole file quoted above the composer (its own Ask, or dropped on the chat from the tree), on the chat. */
 	quoteFile = (path: string) => {
 		this.quote = { file: path, range: m.code_whole_file(), snippet: '', text: m.code_about_file({ file: path }) };
@@ -651,12 +765,12 @@ export class Workspace {
 		if (!this.codePath || this.codeText === null) return;
 		this.quote = quoteLines(this.codePath, this.codeText.split('\n'), from, to);
 		this.workspaceView = 'chat';
-	}
+	};
 	askAboutFile = () => {
 		if (!this.codePath) return;
 		this.quote = { file: this.codePath, range: m.code_whole_file(), snippet: '', text: m.code_about_file({ file: this.codePath }) };
 		this.workspaceView = 'chat';
-	}
+	};
 
 
 	// ── Building together ─────────────────────────────────────────────────────────────────────
