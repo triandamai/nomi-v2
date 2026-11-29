@@ -9,7 +9,6 @@ import ai.nomi.designsystem.ds.DsButton
 import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsCard
 import ai.nomi.designsystem.ds.DsCardTitle
-import ai.nomi.designsystem.ds.DsFold
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsMotion
 import ai.nomi.designsystem.ds.DsShapes
@@ -36,6 +35,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
@@ -64,6 +66,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
@@ -209,8 +222,11 @@ fun ChoiceOption(
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val chosen = !multiple && checked
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     val edge by animateColorAsState(if (chosen) Ds.accent else Ds.borderStrong, DsMotion.fast(), label = "choice-edge")
-    val fill by animateColorAsState(if (chosen) Ds.accentBg else Color.Transparent, DsMotion.fast(), label = "choice-fill")
+    // A chosen radio fills in the accent container; any other lifts to the surface under the pointer (no ripple).
+    val fill by animateColorAsState(if (chosen) Ds.accentBg else if (hovered) Ds.surface else Color.Transparent, DsMotion.fast(), label = "choice-fill")
     val mark: @Composable () -> Unit = { if (multiple) CheckMark(checked, null) else RadioMark(checked) }
     Column(modifier.fillMaxWidth().clip(DsShapes.sm).background(fill).border(Hairline, edge, DsShapes.sm)) {
         Row(
@@ -218,8 +234,8 @@ fun ChoiceOption(
                 .fillMaxWidth()
                 .heightIn(min = MinTouch)
                 .then(
-                    if (multiple) Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange)
-                    else Modifier.selectable(checked, role = Role.RadioButton) { onChange(true) },
+                    if (multiple) Modifier.toggleable(checked, interactionSource = interaction, indication = null, role = Role.Checkbox, onValueChange = onChange)
+                    else Modifier.selectable(checked, interactionSource = interaction, indication = null, role = Role.RadioButton) { onChange(true) },
                 )
                 .padding(horizontal = 11.dp, vertical = 9.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -298,13 +314,41 @@ fun ClarifyCard(
     val answer = answers[step]
     val last = step == questions.lastIndex
     val keys = question.options.size + if (question.other && !question.multiple) 1 else 0
+    val otherField = remember { FocusRequester() }
+    var typing by remember { mutableStateOf(false) }
     fun go(index: Int) {
         visited[step] = true
         step = index
     }
     fun next() = if (last) onFinish(answers.toList()) else go(step + 1)
+    fun pick(at: Int, index: Int, on: Boolean) {
+        val q = questions[at]
+        answers[at] = if (q.multiple) {
+            val current = (answers[at] as? ClarifyAnswer.Choices)?.indices ?: emptyList()
+            ClarifyAnswer.Choices(if (on) (current + index).distinct().sorted() else current - index)
+        } else {
+            ClarifyAnswer.Choice(index)
+        }
+    }
+    // The number keys pick, Enter goes on, Escape skips them all; anywhere inside the card (not while typing).
+    val keyboard = Modifier
+        .onPreviewKeyEvent { event ->
+            val digit = if (event.type == KeyEventType.KeyDown) digitOf(event.key) else null
+            when {
+                event.type != KeyEventType.KeyDown -> false
+                event.key == Key.Escape -> { onSkipAll(); true }
+                typing || digit == null || digit > keys -> false
+                digit - 1 == question.options.size -> { otherField.requestFocus(); true }
+                else -> {
+                    val on = if (question.multiple) (answer as? ClarifyAnswer.Choices)?.indices?.contains(digit - 1) != true else true
+                    pick(step, digit - 1, on)
+                    true
+                }
+            }
+        }
+        .onKeyEvent { event -> if (event.type == KeyEventType.KeyDown && event.key == Key.Enter) { next(); true } else false }
     DsCard(
-        modifier,
+        modifier.then(keyboard),
         header = {
             Mascot(agent, 20.dp)
             DsCardTitle(title)
@@ -313,7 +357,7 @@ fun ClarifyCard(
         footer = {
             val selected = (answer as? ClarifyAnswer.Choices)?.indices?.size ?: 0
             Text(
-                if (question.multiple) "$selected selected · ↵ review" else "1–$keys to pick · ↵ next",
+                if (question.multiple) "$selected selected · space to toggle · ↵ review" else "1–$keys to pick · ↵ next · esc skip all",
                 style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this),
             )
             DsButton("Skip", { if (!question.multiple) answers[step] = null; next() }, variant = DsButtonVariant.Ghost)
@@ -362,14 +406,7 @@ fun ClarifyCard(
                         ChoiceOption(
                             multiple = q.multiple, checked = checked, title = option.title, detail = option.detail,
                             tag = if (option.recommended) "Recommended" else null, key = index + 1,
-                            onChange = { on ->
-                                answers[at] = if (q.multiple) {
-                                    val current = (a as? ClarifyAnswer.Choices)?.indices ?: emptyList()
-                                    ClarifyAnswer.Choices(if (on) (current + index).distinct().sorted() else current - index)
-                                } else {
-                                    ClarifyAnswer.Choice(index)
-                                }
-                            },
+                            onChange = { on -> pick(at, index, on) },
                         )
                     }
                     if (q.other && !q.multiple) {
@@ -379,7 +416,10 @@ fun ClarifyCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             KeyBadge(q.options.size + 1)
-                            DsBareField((a as? ClarifyAnswer.Other)?.text ?: "", { answers[at] = ClarifyAnswer.Other(it) }, "Something else…", Ds.ui, Modifier.weight(1f).height(30.dp))
+                            DsBareField(
+                                (a as? ClarifyAnswer.Other)?.text ?: "", { answers[at] = ClarifyAnswer.Other(it) }, "Something else…", Ds.ui,
+                                Modifier.weight(1f).height(30.dp).focusRequester(otherField).onFocusChanged { typing = it.isFocused },
+                            )
                             DsIcon(Lucide.CornerDownLeft, 14.dp, Ds.text3, Modifier.padding(end = 6.dp))
                         }
                     }
@@ -390,6 +430,13 @@ fun ClarifyCard(
 }
 
 private const val SLIDE_FRACTION = 6
+
+/** The number a digit key stands for (1–9), else null. */
+private fun digitOf(key: Key): Int? = when (key) {
+    Key.One -> 1; Key.Two -> 2; Key.Three -> 3; Key.Four -> 4; Key.Five -> 5
+    Key.Six -> 6; Key.Seven -> 7; Key.Eight -> 8; Key.Nine -> 9
+    else -> null
+}
 
 data class ReviewAnswer(val topic: String, val value: String, val isDefault: Boolean = false)
 
@@ -452,6 +499,7 @@ data class DecisionOption(val title: String, val detail: String? = null, val sug
 fun DecisionCard(question: String, options: List<DecisionOption>, onConfirm: (Int) -> Unit, modifier: Modifier = Modifier) {
     var chosen by remember { mutableIntStateOf(-1) }
     val value = if (chosen >= 0) chosen else maxOf(0, options.indexOfFirst { it.suggested })
+    val focus = LocalFocusManager.current
     DsCard(
         modifier,
         header = {
@@ -463,7 +511,18 @@ fun DecisionCard(question: String, options: List<DecisionOption>, onConfirm: (In
             DsButton("Use ${options.getOrNull(value)?.title ?: ""}", { onConfirm(value) }, iconEnd = Lucide.Check)
         },
     ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Arrow keys move between the choices, like any radio group.
+        val arrows = Modifier.onPreviewKeyEvent { event ->
+            val step = when (event.key) { Key.DirectionDown, Key.DirectionRight -> 1; Key.DirectionUp, Key.DirectionLeft -> -1; else -> 0 }
+            if (event.type != KeyEventType.KeyDown || step == 0 || options.isEmpty()) {
+                false
+            } else {
+                chosen = (value + step + options.size) % options.size
+                focus.moveFocus(if (step > 0) FocusDirection.Down else FocusDirection.Up)
+                true
+            }
+        }
+        Column(Modifier.padding(14.dp).selectableGroup().then(arrows), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEachIndexed { index, option ->
                 ChoiceOption(
                     multiple = false, checked = index == value, title = option.title, detail = option.detail,
@@ -507,10 +566,10 @@ data class RunOption(val title: String, val detail: String? = null, val recommen
 
 /** How to run a plan, with "keep planning" last; picking it opens a field for what to change. */
 @Composable
-fun RunOptions(options: List<RunOption>, who: String, value: Int, onValue: (Int) -> Unit, changes: String, onChanges: (String) -> Unit, modifier: Modifier = Modifier) {
+fun RunOptions(options: List<RunOption>, who: String, value: Int, onValue: (Int) -> Unit, changes: String, onChanges: (String) -> Unit, modifier: Modifier = Modifier, onTyping: (Boolean) -> Unit = {}) {
     val chosen = if (value >= 0) value else maxOf(0, options.indexOfFirst { it.recommended })
     val keep = chosen == options.size
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         options.forEachIndexed { index, option ->
             ChoiceOption(
                 multiple = false, checked = index == chosen, title = option.title, detail = option.detail,
@@ -518,12 +577,11 @@ fun RunOptions(options: List<RunOption>, who: String, value: Int, onValue: (Int)
             )
         }
         ChoiceOption(multiple = false, checked = keep, title = "Keep planning", key = options.size + 1, onChange = { if (it) onValue(options.size) }) {
-            DsFold(keep) {
-                DsBareField(
-                    changes, { onChanges(it); onValue(options.size) }, "Tell $who what to change…", Ds.ui,
-                    Modifier.padding(bottom = 9.dp).fillMaxWidth().clip(DsShapes.sm).background(Ds.surface).border(Hairline, Ds.borderStrong, DsShapes.sm).padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
+            DsBareField(
+                changes, { onChanges(it); onValue(options.size) }, "Tell $who what to change…", Ds.caption,
+                Modifier.padding(bottom = 9.dp).fillMaxWidth().height(32.dp).clip(DsShapes.sm).background(Ds.surface).border(Hairline, Ds.border, DsShapes.sm)
+                    .padding(horizontal = 9.dp).onFocusChanged { onTyping(it.isFocused) },
+            )
         }
     }
 }
@@ -535,8 +593,17 @@ fun PlanApproval(options: List<RunOption>, onRun: (choice: Int?, keepPlanning: S
     var changes by rememberSaveable { mutableStateOf("") }
     val chosen = if (value >= 0) value else maxOf(0, options.indexOfFirst { it.recommended })
     val keep = chosen == options.size
+    var typing by remember { mutableStateOf(false) }
+    fun run() = if (keep) onRun(null, changes.trim()) else onRun(chosen, null)
+    // Keys work anywhere inside the card: Enter runs it, a number picks (not while typing).
+    val keyboard = Modifier
+        .onPreviewKeyEvent { event ->
+            val digit = if (event.type == KeyEventType.KeyDown) digitOf(event.key) else null
+            if (typing || digit == null || digit > options.size + 1) false else { value = digit - 1; true }
+        }
+        .onKeyEvent { event -> if (event.type == KeyEventType.KeyDown && event.key == Key.Enter && (!keep || changes.isNotBlank())) { run(); true } else false }
     DsCard(
-        modifier,
+        modifier.then(keyboard),
         header = {
             DsIcon(Lucide.Play, 14.dp, Ds.text2)
             DsCardTitle("Ready to run this plan?")
@@ -553,7 +620,7 @@ fun PlanApproval(options: List<RunOption>, onRun: (choice: Int?, keepPlanning: S
             }
         },
     ) {
-        RunOptions(options, who, value, { value = it }, changes, { changes = it }, Modifier.padding(14.dp))
+        RunOptions(options, who, value, { value = it }, changes, { changes = it }, Modifier.padding(14.dp), onTyping = { typing = it })
     }
 }
 

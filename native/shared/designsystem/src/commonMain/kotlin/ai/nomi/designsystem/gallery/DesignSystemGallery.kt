@@ -628,7 +628,7 @@ private fun SectionsBuilder.chatResponses() {
         DataTable(
             "Coffee, by month", listOf("Month", "Spent", "Change"),
             listOf(listOf(Cell("September"), Cell("Rp 982.000"), Cell("—")), listOf(Cell("October"), Cell("Rp 1.088.000"), Cell("+11%", CellTone.Bad)), listOf(Cell("November"), Cell("Rp 1.284.000"), Cell("+18%", CellTone.Bad))),
-            total = listOf(Cell("Total"), Cell("Rp 3.354.000"), Cell("")), source = "Rp · from Dana · 142 transactions", linkLabel = "Open in Sheets", onLink = {}, onDownload = {},
+            total = listOf(Cell("Total"), Cell("Rp 3.354.000"), Cell("")), source = "Rp · from Dana · 142 transactions", linkLabel = "Open in Sheets", onLink = {}, onDownload = { _, _ -> },
         )
         LinkPreview("kompas.com", "Coffee prices in Jakarta, 2026", {}, description = "What a cup costs across the city, from kaki lima to cafés.")
         var active by remember { mutableIntStateOf(0) }

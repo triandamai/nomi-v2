@@ -2,6 +2,10 @@ package ai.nomi.designsystem.ds.chat
 
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.DsCard
+import ai.nomi.designsystem.ds.RELAXED_LINE_HEIGHT
+import ai.nomi.designsystem.ds.DsChevron
+import ai.nomi.designsystem.ds.dsShadow
+import ai.nomi.designsystem.ds.targetHeight
 import ai.nomi.designsystem.ds.DsCardTitle
 import ai.nomi.designsystem.ds.DsRule
 import ai.nomi.designsystem.ds.Ds
@@ -44,6 +48,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,13 +92,20 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+
+/** One bar of the voice recorder's level meter. */
+const val DS_LEVEL_BAR_TAG = "ds-level-bar"
 
 private const val LEVEL_MIN_DP = 4
 private const val LEVEL_RANGE_DP = 24
 private const val PERCENT = 100
+private val SESSION_WIDTH = 420.dp
+private val JUMP_HEIGHT = 30.dp
 
 enum class AttachSource { File, Photo, Drive, Link }
 
@@ -261,7 +275,7 @@ fun StopHint(onStop: () -> Unit, modifier: Modifier = Modifier) {
 fun VoiceRecorder(elapsed: String, levels: List<Float>, language: String, onCancel: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, fading: Int = 0) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 56.dp).clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md).padding(horizontal = 6.dp)
-            .semantics { contentDescription = "Recording a voice note" },
+            .semantics { contentDescription = "Recording" },
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -271,7 +285,7 @@ fun VoiceRecorder(elapsed: String, levels: List<Float>, language: String, onCanc
         Row(Modifier.weight(1f).height(28.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
             levels.forEachIndexed { index, level ->
                 val height by animateDpAsState((LEVEL_MIN_DP + level.coerceIn(0f, 1f) * LEVEL_RANGE_DP).dp, DsMotion.spatial(), label = "level")
-                Box(Modifier.width(3.dp).height(height).clip(DsShapes.full).background(if (index >= levels.size - fading) Ds.borderStrong else Ds.text2))
+                Box(Modifier.testTag(DS_LEVEL_BAR_TAG).width(3.dp).height(height).clip(DsShapes.full).background(if (index >= levels.size - fading) Ds.borderStrong else Ds.text2))
             }
         }
         Text(language, style = Ds.label, color = Ds.text3)
@@ -338,9 +352,9 @@ fun ReplyText(
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(if (status == ReplyStatus.Interrupted) 10.dp else 8.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(text, style = Ds.body, color = Ds.text2, modifier = Modifier.weight(1f, fill = false))
+            Text(text, style = Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), color = Ds.text2, modifier = Modifier.weight(1f, fill = false))
             if (status == ReplyStatus.Streaming) {
-                Box(Modifier.padding(start = 2.dp, bottom = 4.dp).width(8.dp).height(16.dp).alpha(blinkAlpha()).background(Ds.text2).semantics { contentDescription = "Writing…" })
+                Box(Modifier.padding(start = 2.dp, bottom = 4.dp).width(8.dp).height(16.dp).alpha(blinkAlpha()).background(Ds.accent).semantics { contentDescription = "Writing…" })
             }
         }
         AnimatedVisibility(status == ReplyStatus.Stopped, enter = fadeIn(DsMotion.effects()), exit = fadeOut(DsMotion.fast())) {
@@ -352,7 +366,7 @@ fun ReplyText(
         }
         AnimatedVisibility(status == ReplyStatus.Interrupted, enter = fadeIn(DsMotion.effects()) + slideInVertically(DsMotion.spatial()) { -it / 2 }, exit = fadeOut(DsMotion.fast()) + slideOutVertically(DsMotion.fast()) { -it / 2 }) {
             FlowRow(
-                Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.surface).dsOutline(Ds.border).padding(horizontal = 12.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.warningBg).padding(start = 12.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 itemVerticalAlignment = Alignment.CenterVertically,
             ) {
@@ -386,16 +400,17 @@ fun ChatMenu(onPick: (ChatAction) -> Unit, modifier: Modifier = Modifier, pinned
 
 /** A day in the thread: a rule, the date in mono capitals, a rule. */
 @Composable
-fun DateDivider(label: String, modifier: Modifier = Modifier) = Divider(label.uppercase(), Ds.border, Ds.text3, modifier)
+fun DateDivider(label: String, modifier: Modifier = Modifier) = Divider(label, label.uppercase(), Ds.border, Ds.text3, modifier)
 
 /** Where the replies you missed start, in the accent. */
 @Composable
 fun NewDivider(count: Int, modifier: Modifier = Modifier) =
-    Divider(if (count == 1) "NEW · 1 reply while you were away" else "NEW · $count replies while you were away", Ds.accent, Ds.accent, modifier)
+    (if (count == 1) "NEW · 1 reply while you were away" else "NEW · $count replies while you were away").let { Divider(it, it, Ds.accent, Ds.accent, modifier) }
 
+/** A rule, a label, a rule: it is named [name] (the label as written), and drawn as [label] (capitals, as the web's CSS does). */
 @Composable
-private fun Divider(label: String, line: Color, ink: Color, modifier: Modifier) {
-    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = label }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Divider(name: String, label: String, line: Color, ink: Color, modifier: Modifier) {
+    Row(modifier.fillMaxWidth().semantics(mergeDescendants = true) { contentDescription = name }, horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.weight(1f).height(Hairline).background(line))
         Text(label, style = Ds.labelCaps, color = ink)
         Box(Modifier.weight(1f).height(Hairline).background(line))
@@ -405,9 +420,11 @@ private fun Divider(label: String, line: Color, ink: Color, modifier: Modifier) 
 /** Back to the bottom of the thread, saying how many replies came in meanwhile. Slides up when it appears. */
 @Composable
 fun JumpToLatest(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
     Row(
-        modifier.heightIn(min = 36.dp).clip(DsShapes.full).background(Ds.surface).border(Hairline, Ds.borderStrong, DsShapes.full)
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp),
+        modifier.dsShadow(DsShapes.full).height(targetHeight(JUMP_HEIGHT)).clip(DsShapes.full).background(if (hovered) Ds.border else Ds.surface2).border(Hairline, Ds.borderStrong, DsShapes.full)
+            .hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick).padding(horizontal = 11.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -624,15 +641,34 @@ fun MemorySaved(fact: String, modifier: Modifier = Modifier, onEdit: (() -> Unit
     }
 }
 
-/** A fact from memory this reply used, and where to manage memory. */
+/**
+ * A fact from memory this reply used, and where to manage memory. An answer that used several folds them into one
+ * line ("From memory: Sari is vegetarian and 3 more") that opens to list the rest.
+ */
 @Composable
-fun MemoryUsed(fact: String, modifier: Modifier = Modifier, onManage: (() -> Unit)? = null) {
-    FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsIcon(Lucide.Bookmark, 12.dp, Ds.text3)
-            Text("From memory: $fact", style = Ds.caption, color = Ds.text3)
+fun MemoryUsed(fact: String, modifier: Modifier = Modifier, onManage: (() -> Unit)? = null, more: List<String> = emptyList()) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.then(
+                    if (more.isEmpty()) Modifier
+                    else Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                ),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(Lucide.Bookmark, 12.dp, Ds.text3)
+                Text(if (more.isEmpty()) "From memory: $fact" else "From memory: $fact and ${more.size} more", style = Ds.caption, color = Ds.text3)
+                if (more.isNotEmpty()) DsChevron(open, 12.dp, Ds.text3)
+            }
+            if (onManage != null) DsTextAction("Manage", onManage)
         }
-        if (onManage != null) DsTextAction("Manage", onManage, underline = true)
+        AnimatedVisibility(open && more.isNotEmpty()) {
+            Column(Modifier.padding(start = 18.dp, top = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                more.forEach { Text(it, style = Ds.caption, color = Ds.text3) }
+            }
+        }
     }
 }
 
@@ -640,7 +676,8 @@ fun MemoryUsed(fact: String, modifier: Modifier = Modifier, onManage: (() -> Uni
 @Composable
 fun SessionExpired(onSignIn: () -> Unit, modifier: Modifier = Modifier, draft: String? = null) {
     DsCard(
-        modifier,
+        modifier.widthIn(max = SESSION_WIDTH),
+        background = Ds.surface,
         footer = {
             Box(Modifier.footerNote(this))
             DsButton("Sign in again", onSignIn, iconEnd = Lucide.ArrowRight)
@@ -655,7 +692,7 @@ fun SessionExpired(onSignIn: () -> Unit, modifier: Modifier = Modifier, draft: S
             )
             if (draft != null) {
                 Row(
-                    Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.surface).padding(horizontal = 10.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.bg).dsOutline(Ds.border).padding(horizontal = 10.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

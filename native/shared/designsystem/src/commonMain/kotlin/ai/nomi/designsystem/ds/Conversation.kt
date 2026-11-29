@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,10 +36,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 private const val COPIED_MS = 1500L
 private const val UNSENT_ALPHA = 0.85f
+
+/** `leading-relaxed` on the 15 body: a reply's prose sits on 24. */
+val RELAXED_LINE_HEIGHT = 24.sp
 
 /** Copies text and says "Copied" for a moment (web createCopier). */
 class Copier internal constructor(private val copyText: (String) -> Unit, private val flag: androidx.compose.runtime.MutableState<Boolean>) {
@@ -105,7 +107,7 @@ fun ActivityBlock(title: String, files: List<ActivityFile>, modifier: Modifier =
                 ActivityState.Working -> DsSpinner(14.dp, Ds.text2)
             }
             DsText(title, Ds.caption, Ds.text, Modifier.weight(1f), singleLine = true)
-            if (total != null) Text(total, style = Ds.label, color = Ds.text2)
+            if (total != null) DsText(total, style = Ds.label, color = Ds.text2)
         },
     ) {
         Column(Modifier.padding(vertical = 2.dp)) { files.forEach { FileRow(it.path, change = it.change) } }
@@ -140,21 +142,21 @@ fun ErrorCallout(
             DsIcon(Lucide.Alert, 14.dp, Ds.danger)
             DsText(title, Ds.ui, Ds.danger, weight = FontWeight.Medium)
             if (code != null) DsText(code, Ds.label, Ds.text3, singleLine = true)
-            if (requestId != null) Text(requestId, style = Ds.label, color = Ds.text3)
+            if (requestId != null) DsText(requestId, style = Ds.label, color = Ds.text3)
         }
-        HorizontalDivider(thickness = Hairline, color = Ds.border)
+        DsRule()
         if (details.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().background(Ds.surface).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 details.forEach { detail ->
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(detail.key, style = Ds.label, color = Ds.text3, modifier = Modifier.width(96.dp))
-                        Text(detail.value, style = Ds.label, color = if (detail.strong) Ds.text else Ds.text2, modifier = Modifier.weight(1f))
+                        DsText(detail.key, style = Ds.label, color = Ds.text3, modifier = Modifier.width(96.dp))
+                        DsText(detail.value, style = Ds.label, color = if (detail.strong) Ds.text else Ds.text2, modifier = Modifier.weight(1f))
                     }
                 }
             }
         }
         if (actions.isNotEmpty()) {
-            HorizontalDivider(thickness = Hairline, color = Ds.border)
+            DsRule()
             FlowRow(
                 Modifier.fillMaxWidth().background(Ds.surface).padding(CardFooterPadding),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -180,7 +182,7 @@ fun EventRow(kind: EventKind, text: String, time: String, modifier: Modifier = M
     ) {
         DsIcon(kind.glyph, 14.dp, Ds.text2)
         DsText(text, Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
-        Text(time, style = Ds.label, color = Ds.text3)
+        DsText(time, style = Ds.label, color = Ds.text3)
     }
 }
 
@@ -207,8 +209,8 @@ fun FileRow(path: String, modifier: Modifier = Modifier, change: String? = null,
         }
         DsText(path, Ds.label, if (state == FileState.Writing) Ds.text else Ds.text2, Modifier.weight(1f), singleLine = true)
         when {
-            state == FileState.Writing -> Text("writing", style = Ds.label, color = Ds.text2)
-            change != null -> Text(change, style = Ds.label, color = Ds.text3)
+            state == FileState.Writing -> DsText("writing", style = Ds.label, color = Ds.text2)
+            change != null -> DsText(change, style = Ds.label, color = Ds.text3)
         }
     }
 }
@@ -218,7 +220,7 @@ fun FileRow(path: String, modifier: Modifier = Modifier, change: String? = null,
 fun KVRow(label: String, value: String, modifier: Modifier = Modifier, icon: NomiGlyph? = null) {
     Row(modifier.fillMaxWidth().padding(vertical = 7.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) DsIcon(icon, 14.dp, Ds.text3)
-        Text(label, style = Ds.ui, color = Ds.text2, modifier = Modifier.width(72.dp))
+        DsText(label, style = Ds.ui, color = Ds.text2, modifier = Modifier.width(72.dp))
         DsText(value, Ds.label, Ds.text, Modifier.weight(1f), singleLine = true)
     }
 }
@@ -235,7 +237,7 @@ fun LiveStep(step: String, modifier: Modifier = Modifier, elapsed: String? = nul
         AnimatedContent(step, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, label = "live-step") {
             DsText(it, Ds.label, Ds.text, singleLine = true)
         }
-        if (elapsed != null) Text(elapsed, style = Ds.label, color = Ds.text3)
+        if (elapsed != null) DsText(elapsed, style = Ds.label, color = Ds.text3)
         if (stopLabel != null && onStop != null) DsButton(stopLabel, onStop, variant = DsButtonVariant.Ghost, iconStart = Lucide.Square)
     }
 }
@@ -245,7 +247,7 @@ fun LiveStep(step: String, modifier: Modifier = Modifier, elapsed: String? = nul
 fun MessageAgent(agent: Crew, name: String, modifier: Modifier = Modifier, meta: String? = null, text: String? = null, working: Boolean = false, content: (@Composable ColumnScope.() -> Unit)? = null) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         AgentByline(agent, name, meta = meta, working = working)
-        if (text != null) Text(text, style = Ds.body, color = Ds.text2)
+        if (text != null) DsText(text, style = Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), color = Ds.text2)
         content?.invoke(this)
     }
 }
@@ -297,7 +299,7 @@ fun MessageUser(
                 }
             }
         }
-        if (text.isNotEmpty()) Text(
+        if (text.isNotEmpty()) DsText(
             text,
             style = Ds.body,
             color = Ds.text,
@@ -314,30 +316,32 @@ fun MessageUser(
                 when (now) {
                     SendStatus.Sending -> {
                         DsSpinner(12.dp, Ds.text3)
-                        Text("sending…", style = Ds.label, color = Ds.text3)
+                        DsText("sending…", style = Ds.label, color = Ds.text3)
                     }
                     SendStatus.Queued -> {
                         DsIcon(Lucide.Hourglass, 12.dp, Ds.text3)
-                        Text("queued · sends when you're back online", style = Ds.label, color = Ds.text3)
+                        DsText("queued · sends when you're back online", style = Ds.label, color = Ds.text3)
                         if (onCancel != null) DsTextAction("Cancel", onCancel)
                     }
                     SendStatus.Failed -> {
                         DsIcon(Lucide.Alert, 12.dp, Ds.danger)
-                        Text("not sent", style = Ds.label, color = Ds.danger)
+                        DsText("not sent", style = Ds.label, color = Ds.danger)
                         if (onRetry != null) DsTextAction("Retry", onRetry)
                         if (onEdit != null) DsTextAction("Edit", onEdit)
                         if (onDiscard != null) DsTextAction("Discard", onDiscard)
                     }
                     SendStatus.Sent -> when {
                         edited || version != null -> {
-                            if (edited && time != null) Text("edited · $time", style = Ds.label, color = Ds.text3)
+                            if (edited && time != null) DsText("edited · $time", style = Ds.label, color = Ds.text3)
                             if (version != null) VersionSwitcher(version.current, version.total, version.onPrev, version.onNext)
                         }
+                        // Nothing to copy or edit to offer, and no time to show: nothing extra once sent.
+                        time == null && onEdit == null -> Unit
                         else -> {
                             DsBareIcon(Lucide.Copy, if (copier.copied) "Copied" else "Copy message", { copier.copy(text) }, size = 13.dp)
                             if (onEdit != null) DsBareIcon(Lucide.Pencil, "Edit message", onEdit, size = 13.dp)
                             if (onDelete != null) DsBareIcon(Lucide.Trash, "Delete message", onDelete, size = 13.dp)
-                            if (time != null) Text(time, style = Ds.label, color = Ds.text3)
+                            if (time != null) DsText(time, style = Ds.label, color = Ds.text3)
                         }
                     }
                 }
@@ -351,7 +355,7 @@ fun MessageUser(
 fun VersionSwitcher(current: Int, total: Int, onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         DsBareIcon(Lucide.ChevronLeft, "Previous version", onPrev, size = 12.dp, tint = Ds.text2, enabled = current > 1)
-        AnimatedContent(current, label = "version") { Text("$it / $total", style = Ds.label, color = Ds.text2) }
+        AnimatedContent(current, label = "version") { DsText("$it / $total", style = Ds.label, color = Ds.text2) }
         DsBareIcon(Lucide.ChevronRight, "Next version", onNext, size = 12.dp, tint = Ds.text2, enabled = current < total)
     }
 }
