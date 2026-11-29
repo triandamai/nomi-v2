@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -134,8 +133,6 @@ private val NoteBottom = 8.dp
 private val NoteGap = 8.dp
 private val NoteGlyph = 13.dp
 private val NoteGlyphTop = 2.dp
-private const val NO_FOCUS = 0
-
 /** A progress bar's steps are the stops between its two ends. */
 private const val PROGRESS_ENDS = 2
 
@@ -160,16 +157,15 @@ fun PhoneClarifySheet(
     var state by remember(questions) { mutableStateOf(progress ?: startProgress(questions)) }
     var typing by remember { mutableStateOf(false) }
     var announcement by remember { mutableStateOf("") }
-    var radioFocus by remember { mutableIntStateOf(NO_FOCUS) }
     val ownField = remember { FocusRequester() }
-    val firstRadio = remember { FocusRequester() }
+    val pick = remember { FocusRequester() }
 
     val total = questions.size
-    val reviewing = state.step >= total
-    val question = questions[minOf(state.step, total - 1)]
+    val question = questions.getOrNull(state.step)
     val answer = state.answers.getOrNull(state.step)
     val other = (answer as? ClarifyAnswer.Other)?.text.orEmpty()
     val ticked = (answer as? ClarifyAnswer.Choices)?.indices?.size ?: 0
+    val reviewing = question == null
 
     fun set(next: ClarifyProgress) {
         state = next
@@ -184,7 +180,7 @@ fun PhoneClarifySheet(
         if (isAnswered(answer)) go(state.step + 1)
     }
     fun skip() {
-        set(state.withAnswer(question.skipAnswer(), skip = true))
+        set(state.withAnswer(question?.skipAnswer(), skip = true))
         go(state.step + 1)
     }
     fun openOther() {
@@ -193,8 +189,7 @@ fun PhoneClarifySheet(
     }
     fun showSuggestions() {
         typing = false
-        if (answer is ClarifyAnswer.Other && answer.text.isBlank()) set(state.withAnswer(initialAnswer(question)))
-        radioFocus += 1
+        if (question != null && answer is ClarifyAnswer.Other && answer.text.isBlank()) set(state.withAnswer(initialAnswer(question)))
     }
 
     DsBottomSheet(
@@ -206,29 +201,35 @@ fun PhoneClarifySheet(
         if (announcement.isNotEmpty()) Box(Modifier.size(0.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announcement })
         Column(
             Modifier.fillMaxWidth().padding(horizontal = BodySide),
-            verticalArrangement = Arrangement.spacedBy(if (reviewing) 0.dp else if (question.multiple) TickRowsGap else OptionsGap),
+            verticalArrangement = Arrangement.spacedBy(if (question == null) 0.dp else if (question.multiple) TickRowsGap else OptionsGap),
         ) {
-            if (reviewing) Review(questions, state, onGo = ::go, onBack = { go(total - 1) }, onFinish = { onFinish(state) })
+            if (question == null) Review(questions, state, onGo = ::go, onBack = { go(total - 1) }, onFinish = { onFinish(state) })
             else {
+                // The web's focusFirst: the own-answer field while typing, else the checked choice, else the first.
+                LaunchedEffect(state.step, typing) { runCatching { (if (typing) ownField else pick).requestFocus() } }
                 Segments(state.step, total)
                 Column(Modifier.padding(top = QuestionTop, bottom = QuestionBottom), verticalArrangement = Arrangement.spacedBy(QuestionGap)) {
                     DsText(question.title, Ds.heading, Ds.text, Modifier.semantics { heading() })
                     if (question.helper != null) DsText(question.helper, Ds.phoneSm.copy(lineHeight = QuestionHelperLine), Ds.text3)
                 }
+                val focusAt = when (answer) {
+                    is ClarifyAnswer.Choice -> answer.index
+                    is ClarifyAnswer.Choices -> answer.indices.firstOrNull() ?: 0
+                    else -> 0
+                }
                 if (question.multiple) {
                     question.options.forEachIndexed { index, option ->
                         val checked = (answer as? ClarifyAnswer.Choices)?.indices?.contains(index) == true
-                        TickRow(index + 1, option.title, option.detail, option.recommended, checked) { set(state.withAnswer(toggledChoices(answer, index))) }
+                        TickRow(index + 1, option.title, option.detail, option.recommended, checked, if (index == focusAt) Modifier.focusRequester(pick) else Modifier) { set(state.withAnswer(toggledChoices(answer, index))) }
                     }
                 } else {
                     if (!typing) {
-                        LaunchedEffect(radioFocus) { if (radioFocus > NO_FOCUS) runCatching { firstRadio.requestFocus() } }
                         Column(Modifier.selectableGroup().semantics { contentDescription = question.title }, verticalArrangement = Arrangement.spacedBy(OptionsGap)) {
                             question.options.forEachIndexed { index, option ->
                                 PhoneChoice(
                                     option.title, (answer as? ClarifyAnswer.Choice)?.index == index, { set(state.withAnswer(ClarifyAnswer.Choice(index))) },
                                     key = index + 1, detail = option.detail, recommended = option.recommended,
-                                    modifier = if (index == 0) Modifier.focusRequester(firstRadio) else Modifier,
+                                    modifier = if (index == focusAt) Modifier.focusRequester(pick) else Modifier,
                                 )
                             }
                         }
@@ -282,10 +283,10 @@ private fun NumberBubble(number: Int) {
 
 /** Many of many: a plain row with its number, title, detail and a 22 box, ticked in text with a check in bg, unticked on surface with a border-strong stroke. */
 @Composable
-private fun TickRow(number: Int, title: String, detail: String?, recommended: Boolean, checked: Boolean, onToggle: () -> Unit) {
+private fun TickRow(number: Int, title: String, detail: String?, recommended: Boolean, checked: Boolean, modifier: Modifier, onToggle: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .dsFocusRing(focused, DsShapes.xl, Ds.focus, RowRing, RowRing)
             .clip(DsShapes.xl)
@@ -338,7 +339,6 @@ private fun OtherRow(number: Int, onClick: () -> Unit) {
 /** The person's own answer: the row in accent, the field at 16 so nothing zooms; Enter goes on. */
 @Composable
 private fun OwnAnswer(number: Int, value: String, focus: FocusRequester, onChange: (String) -> Unit, onNext: () -> Unit) {
-    LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
         Modifier.fillMaxWidth().clip(DsShapes.xl).background(Ds.accentBg).border(Hairline, Ds.accent, DsShapes.xl).padding(RowPad),
         horizontalArrangement = Arrangement.spacedBy(RowGap),

@@ -25,6 +25,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -53,6 +54,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -430,16 +432,69 @@ class PhoneSheetsTest {
     // Your message lifted over its sheet (Message controls nzT7f)
 
     @Test
-    fun `holds the bubble right-aligned 12 above the sheet, 16 from the edge`() {
+    fun `holds the bubble right-aligned 12 above the sheet, 16 from the edge, stroked border-strong with the lift shadow`() {
+        var dismissed = 0
         bed.show(width = 390.dp) {
-            DsBottomSheet(true, {}, "Message", lifted = { PhoneMessageBubble("How much did I spend on food in October? @Dana", lifted = true) }) { Box {} }
+            DsBottomSheet(true, { dismissed++ }, "Message", lifted = { PhoneMessageBubble("How much did I spend on food in October? @Dana", lifted = true) }) { Box {} }
         }
-        val bubble = rule.onNodeWithTag(PHONE_BUBBLE_TAG, useUnmergedTree = true).rect()
+        val node = rule.onNodeWithTag(PHONE_BUBBLE_TAG, useUnmergedTree = true)
+        val bubble = node.rect()
         val sheet = rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange), useUnmergedTree = true).rect()
         val frame = rule.onNodeWithContentDescription("Message").rect()
         assertDp(12f, (sheet.top - bubble.bottom).inDp(), "12 above the sheet")
         assertDp(16f, (frame.right - bubble.right).inDp(), "16 from the edge")
-        assertTrue(bubble.width.inDp() <= 278.6f, "at most 278 wide")
+        assertDp(278f, bubble.width.inDp(), "278 wide")
+        assertColor(c(light.borderStrong), pixel(node, 100.dp, 0.dp), "border-strong stroke")
+        assertColor(c(light.surface2), pixel(node, 6.dp, 30.dp), "surface-2 fill")
+        val corner = pixel(node, 1.dp, 1.dp)
+        assertNotEquals(c(light.surface2), corner, "the 18 radius leaves the corner unfilled")
+        assertNotEquals(c(light.borderStrong), corner, "the 18 radius leaves the corner unstroked")
+        // A tap beside the bubble closes the sheet, as the scrim does.
+        // (Touch injection doesn't reach a dialog window here, so the row's click action stands for the tap.)
+        val beside = rule.onAllNodes(hasClickAction(), useUnmergedTree = true).fetchSemanticsNodes()
+            .single { it.boundsInRoot.top == frame.top && it.boundsInRoot.height < frame.height }
+        beside.config[SemanticsActions.OnClick].action?.invoke()
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun `an empty question list goes straight to the review without crashing`() {
+        bed.show(width = 390.dp) { PhoneClarifySheet(true, "Trip", emptyList(), onFinish = {}, onClose = {}) }
+        rule.onNodeWithContentDescription("Your answers").assertExists()
+        button("Make the plan").assertExists()
+    }
+
+    @Test
+    fun `focuses the checked radio on open, then the next question's after Next, and the one a review row changes`() {
+        bed.show(width = 390.dp) { PhoneClarifySheet(true, "Trip", questions, onFinish = {}, onClose = {}) }
+        rule.onAllNodes(hasRole(Role.RadioButton))[0].assertIsFocused()
+        text("Drive").performClick()
+        button("Next").performClick()
+        radio("1–2 Nov").assertIsFocused()
+    }
+
+    @Test
+    fun `focuses the question a review row changes, on its checked radio`() {
+        val done = ClarifyProgress(3, listOf(ClarifyAnswer.Choice(1), ClarifyAnswer.Choice(1), ClarifyAnswer.Choices(listOf(0))), listOf(false, false, false))
+        bed.show(width = 390.dp) { PhoneClarifySheet(true, "Trip", questions, onFinish = {}, onClose = {}, progress = done) }
+        rule.onNodeWithContentDescription("Change Which weekend?: 8–9 Nov").performClick()
+        radio("8–9 Nov").assertIsFocused()
+    }
+
+    @Test
+    fun `the form’s menu trigger takes the accent edge when focused`() {
+        bed.show(width = 390.dp) {
+            PhoneFormSheet(
+                true, "Plan", listOf(PhoneFormField("what", "What", PhoneFormFieldType.Text, required = false), PhoneFormField("repeat", "Repeat", PhoneFormFieldType.Select, required = false, options = listOf("Once", "Daily", "Weekly", "Monthly", "Yearly"))),
+                onSubmit = {}, onClose = {},
+            )
+        }
+        val trigger = rule.onNode(hasContentDescription("Repeat") and hasClickAction())
+        field("What").assertIsFocused()
+        assertColor(c(light.borderStrong), pixel(trigger, 60.dp, 0.dp), "rest edge")
+        trigger.performSemanticsAction(SemanticsActions.RequestFocus)
+        trigger.assertIsFocused()
+        assertColor(c(light.accent), pixel(trigger, 60.dp, 0.dp), "focused edge")
     }
 
     private companion object {

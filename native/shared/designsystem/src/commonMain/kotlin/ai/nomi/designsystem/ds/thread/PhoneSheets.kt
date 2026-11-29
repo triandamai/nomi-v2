@@ -15,8 +15,6 @@ import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.MenuEntry
 import ai.nomi.designsystem.ds.chat.DislikeReason
 import ai.nomi.designsystem.ds.chat.MoveProject
-import ai.nomi.designsystem.ds.chat.ShareScope
-import ai.nomi.designsystem.ds.chat.ShareSettings
 import ai.nomi.designsystem.ds.dsFocusRing
 import ai.nomi.designsystem.ds.targetHeight
 import ai.nomi.designsystem.icon.Lucide
@@ -41,14 +39,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,7 +58,6 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -72,12 +68,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-// Flow / Mobile Chat (frontend-new `ds/thread/Phone{Approval,Connect,Dislike,Form,Move,Run,Share,SignedOut}Sheet.svelte`): the phone chat's
+// Flow / Mobile Chat (frontend-new `ds/thread/Phone{Approval,Connect,Dislike,Form,Move,Run,SignedOut}Sheet.svelte`): the phone chat's
 // bottom sheets, on phase 1's DsBottomSheet. The clarify sheet is in PhoneClarifySheet.kt. Where the web posts a form or follows a link (Connect,
 // Sign in) the sheet takes the callback; the share targets open through the platform's URI handler, and the phone's own share ("More") is
 // drawn only when the page gives it.
@@ -85,7 +79,7 @@ import androidx.compose.ui.unit.sp
 /** Finds the move sheet's search box in tests. */
 const val PHONE_MOVE_SEARCH_TAG = "phone-move-search"
 
-private val BodySide = 16.dp
+internal val PhoneSheetSide = 16.dp
 private val ApprovalGap = 10.dp
 private val ApprovalFieldTop = 8.dp
 private val ApprovalFieldBottom = 7.dp
@@ -151,20 +145,8 @@ private val MoveNoteTop = 6.dp
 private val MoveNoteBottom = 4.dp
 private val MoveNoteGlyph = 14.dp
 private val MoveNoteGlyphTop = 2.dp
-private val SheetRing = 2.dp
+internal val PhoneSheetRing = 2.dp
 
-private val ShareGap = 12.dp
-private val ShareExcerptPad = 12.dp
-private val ShareExcerptLine = 20.sp
-private const val SHARE_EXCERPT_LINES = 3
-private val ShareRowGap = 12.dp
-private val ShareRowLines = 2.dp
-private val ShareTargetsTop = 4.dp
-private val ShareTargetsGap = 8.dp
-private val ShareTargetWidth = 65.dp
-private val ShareTargetTile = 52.dp
-private val ShareTargetGlyph = 22.dp
-private val ShareTargetGap = 6.dp
 
 private val GrabberRow = 20.dp
 private val GrabberWidth = 36.dp
@@ -181,7 +163,7 @@ private val DraftGlyph = 14.dp
 private val RunGap = 8.dp
 private val RunFooterTop = 8.dp
 
-private val Sheet = Modifier.fillMaxWidth().padding(horizontal = BodySide)
+internal val PhoneSheetBody = Modifier.fillMaxWidth().padding(horizontal = PhoneSheetSide)
 
 // Approval
 
@@ -208,7 +190,7 @@ fun PhoneApprovalSheet(
     busy: Boolean = false,
 ) {
     DsBottomSheet(open, onClose, title, modifier, subtitle) {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(ApprovalGap)) {
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(ApprovalGap)) {
             fields.forEach { field ->
                 Column {
                     Row(Modifier.padding(top = ApprovalFieldTop, bottom = ApprovalFieldBottom), horizontalArrangement = Arrangement.spacedBy(ApprovalFieldGap)) {
@@ -270,7 +252,7 @@ fun PhoneConnectSheet(
 ) {
     val title = if (provider == PhoneConnectProvider.Google) "Connect Google $service" else "Connect $service"
     DsBottomSheet(open, onClose, title, modifier, subtitle = "$agentName needs it to answer you") {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(ConnectGap)) {
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(ConnectGap)) {
             Row(horizontalArrangement = Arrangement.spacedBy(ConnectLeadGap), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(ConnectTile).clip(DsShapes.lg).background(agent.tint), contentAlignment = Alignment.Center) {
                     DsIcon(serviceGlyph(services.firstOrNull()), ConnectTileGlyph, agent.ink)
@@ -287,7 +269,7 @@ fun PhoneConnectSheet(
                     { onConnect(services, resume) }, icon = Lucide.ArrowUpRight,
                 )
             }
-            PhonePenButton("I’ll tell $agentName myself", { onClose(); onAnswer() }, secondary = true)
+            PhonePenButton("I’ll tell $agentName myself", { onAnswer(); onClose() }, secondary = true)
         }
     }
 }
@@ -326,15 +308,17 @@ fun PhoneDislikeSheet(
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
     DsBottomSheet(open, onClose, DISLIKE_TITLE, modifier, subtitle = DISLIKE_PICK_ANY) {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(DislikeGap)) {
-            FlowRow(
-                Modifier.semantics { contentDescription = DISLIKE_TITLE },
-                horizontalArrangement = Arrangement.spacedBy(DislikeChipGap),
-                verticalArrangement = Arrangement.spacedBy(DislikeChipGap),
-            ) {
-                PhoneReasons.forEach { reason ->
-                    val chosen = reason in reasons
-                    DislikeChip(reason.label, chosen) { if (chosen) reasons.remove(reason) else reasons.add(reason) }
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(DislikeGap)) {
+            DsHitArea {
+                FlowRow(
+                    Modifier.semantics { contentDescription = DISLIKE_TITLE },
+                    horizontalArrangement = Arrangement.spacedBy(DislikeChipGap),
+                    verticalArrangement = Arrangement.spacedBy(DislikeChipGap),
+                ) {
+                    PhoneReasons.forEach { reason ->
+                        val chosen = reason in reasons
+                        DislikeChip(reason.label, chosen) { if (chosen) reasons.remove(reason) else reasons.add(reason) }
+                    }
                 }
             }
             Box(
@@ -369,8 +353,8 @@ private fun DislikeChip(label: String, chosen: Boolean, onToggle: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
         Modifier
-            .height(targetHeight(DislikeChipHeight))
-            .dsFocusRing(focused, DsShapes.full, Ds.focus, SheetRing, SheetRing)
+            .height(DislikeChipHeight)
+            .dsFocusRing(focused, DsShapes.full, Ds.focus, PhoneSheetRing, PhoneSheetRing)
             .clip(DsShapes.full)
             .then(if (chosen) Modifier.background(Ds.text) else Modifier.border(Hairline, Ds.borderStrong, DsShapes.full))
             .onFocusChanged { focused = it.isFocused }
@@ -436,19 +420,19 @@ fun PhoneFormSheet(
         if (!blocked) onSubmit(current)
     }
     val first = remember { FocusRequester() }
-    val firstTyped = fields.indexOfFirst { it.type in TYPED }
+    val firstFocus = fields.indexOfFirst { it.type != PhoneFormFieldType.Checkbox }
     DsBottomSheet(open, onClose, title, modifier, subtitle) {
-        LaunchedEffect(Unit) { if (firstTyped >= 0) runCatching { first.requestFocus() } }
-        Column(Sheet.padding(top = FormTop), verticalArrangement = Arrangement.spacedBy(FormGap)) {
+        LaunchedEffect(Unit) { if (firstFocus >= 0) runCatching { first.requestFocus() } }
+        Column(PhoneSheetBody.padding(top = FormTop), verticalArrangement = Arrangement.spacedBy(FormGap)) {
             fields.forEachIndexed { index, field ->
                 val error = if (passed(field)) PAST_DATE else null
                 when {
                     field.type == PhoneFormFieldType.Checkbox -> FormCheckbox(field.label, current[field.key] == true) { set(field.key, it) }
                     field.type == PhoneFormFieldType.Select && field.options.size in 2..SEGMENT_MAX -> Column(verticalArrangement = Arrangement.spacedBy(FormLabelGap)) {
                         DsText(field.label, Ds.title, Ds.text)
-                        PhoneSegments(field.label, field.options.map { it to it }, text(field.key)) { set(field.key, it) }
+                        PhoneSegments(field.label, field.options.map { it to it }, text(field.key), if (index == firstFocus) Modifier.focusRequester(first) else Modifier) { set(field.key, it) }
                     }
-                    else -> FormField(field, text(field.key), error, if (index == firstTyped) Modifier.focusRequester(first) else Modifier, { set(field.key, it) }, ::submit)
+                    else -> FormField(field, text(field.key), error, if (index == firstFocus) Modifier.focusRequester(first) else Modifier, { set(field.key, it) }, ::submit)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FooterGap)) {
@@ -459,8 +443,6 @@ fun PhoneFormSheet(
     }
 }
 
-private val TYPED = setOf(PhoneFormFieldType.Text, PhoneFormFieldType.Textarea, PhoneFormFieldType.Number, PhoneFormFieldType.Date, PhoneFormFieldType.Time)
-
 @Composable
 private fun FormCheckbox(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
@@ -468,7 +450,7 @@ private fun FormCheckbox(label: String, checked: Boolean, onChange: (Boolean) ->
         Modifier
             .fillMaxWidth()
             .heightIn(min = targetHeight(0.dp))
-            .dsFocusRing(focused, DsShapes.xs, Ds.focus, SheetRing, SheetRing)
+            .dsFocusRing(focused, DsShapes.xs, Ds.focus, PhoneSheetRing, PhoneSheetRing)
             .onFocusChanged { focused = it.isFocused }
             .toggleable(checked, null, indication = null, role = Role.Checkbox, onValueChange = onChange),
         horizontalArrangement = Arrangement.spacedBy(FormCheckGap),
@@ -490,7 +472,9 @@ private fun FormCheckbox(label: String, checked: Boolean, onChange: (Boolean) ->
 @Composable
 private fun FormField(field: PhoneFormField, value: String, error: String?, modifier: Modifier, onChange: (String) -> Unit, onEnter: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    val focused by interaction.collectIsFocusedAsState()
+    val typedFocus by interaction.collectIsFocusedAsState()
+    var menuFocus by remember { mutableStateOf(false) }
+    val focused = typedFocus || menuFocus
     val menu = field.type == PhoneFormFieldType.Select || field.type == PhoneFormFieldType.Multiselect
     val frame = Modifier
         .fillMaxWidth()
@@ -507,7 +491,7 @@ private fun FormField(field: PhoneFormField, value: String, error: String?, modi
                 items = field.options.map { option -> MenuEntry.Item(option, icon = if (option == value) Lucide.Check else null) { onChange(option) } },
                 trigger = { open, _ ->
                     Row(
-                        frame.clickable(role = Role.DropdownList, onClick = open).semantics { contentDescription = field.label },
+                        modifier.then(frame).onFocusChanged { menuFocus = it.isFocused }.clickable(role = Role.DropdownList, onClick = open).semantics { contentDescription = field.label },
                         horizontalArrangement = Arrangement.spacedBy(FormFieldGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -543,7 +527,7 @@ private fun FormField(field: PhoneFormField, value: String, error: String?, modi
 
 /** The pen's segment on a phone: [options] as (value, label) in a 10-round surface-2 track, the chosen half on bg at 600, each 34 tall with a 44 target on a finger. */
 @Composable
-private fun PhoneSegments(label: String, options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+internal fun PhoneSegments(label: String, options: List<Pair<String, String>>, selected: String, modifier: Modifier = Modifier, onSelect: (String) -> Unit) {
     DsHitArea {
         Row(
             Modifier
@@ -555,14 +539,15 @@ private fun PhoneSegments(label: String, options: List<Pair<String, String>>, se
                 .padding(SegmentsPad),
             horizontalArrangement = Arrangement.spacedBy(SegmentsPad),
         ) {
-            options.forEach { (value, text) ->
+            val focusAt = options.indexOfFirst { it.first == selected }.coerceAtLeast(0)
+            options.forEachIndexed { index, (value, text) ->
                 val checked = value == selected
                 var focused by remember { mutableStateOf(false) }
                 Box(
-                    Modifier
+                    (if (index == focusAt) modifier else Modifier)
                         .weight(1f)
                         .height(SegmentHeight)
-                        .dsFocusRing(focused, DsShapes.inner, Ds.focus, SheetRing, SegmentRing)
+                        .dsFocusRing(focused, DsShapes.inner, Ds.focus, PhoneSheetRing, SegmentRing)
                         .clip(DsShapes.inner)
                         .background(if (checked) Ds.bg else Color.Transparent)
                         .onFocusChanged { focused = it.isFocused }
@@ -596,7 +581,7 @@ fun PhoneMoveSheet(
     val target = projects.firstOrNull { it.id == chosen }
     val canMove = target != null && target.id != current
     DsBottomSheet(open, onClose, MOVE_TITLE, modifier) {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(MoveGap)) {
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(MoveGap)) {
             Row(
                 Modifier
                     .testTag(PHONE_MOVE_SEARCH_TAG)
@@ -633,7 +618,7 @@ private fun MoveRow(project: MoveProject, picked: Boolean, onPick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(targetHeight(MoveRowHeight))
-            .dsFocusRing(focused, DsShapes.lg, Ds.focus, SheetRing, SheetRing)
+            .dsFocusRing(focused, DsShapes.lg, Ds.focus, PhoneSheetRing, PhoneSheetRing)
             .clip(DsShapes.lg)
             .then(if (picked) Modifier.background(Ds.surface2) else Modifier)
             .onFocusChanged { focused = it.isFocused }
@@ -672,7 +657,7 @@ fun PhoneRunSheet(
     val start = options.indexOfFirst { it.recommended }.coerceAtLeast(0)
     var chosen by remember(open, options) { mutableStateOf(start) }
     DsBottomSheet(open, onClose, RUN_TITLE, modifier, subtitle) {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(RunGap)) {
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(RunGap)) {
             Column(Modifier.selectableGroup().semantics { contentDescription = RUN_TITLE }, verticalArrangement = Arrangement.spacedBy(RunGap)) {
                 options.forEachIndexed { index, option ->
                     PhoneChoice(option.title, chosen == index, { chosen = index }, key = index + 1, detail = option.detail, recommended = option.recommended)
@@ -683,113 +668,6 @@ fun PhoneRunSheet(
                 PhonePenButton(RUN_RUN, { onRun(chosen) }, Modifier.weight(1f), icon = Lucide.Play)
             }
         }
-    }
-}
-
-// Share
-
-/** The characters JavaScript's `encodeURIComponent` leaves alone. */
-private const val URI_UNRESERVED = "-_.!~*'()"
-private const val HEX = "0123456789ABCDEF"
-private const val BYTE_MASK = 0xFF
-private const val ASCII_LIMIT = 0x80
-private const val NIBBLE_SHIFT = 4
-private const val NIBBLE_MASK = 0xF
-
-/** The web's `encodeURIComponent`: UTF-8 percent-encoding of everything but letters, digits and `-_.!~*'()`. */
-internal fun encodeUriComponent(value: String): String = buildString {
-    for (byte in value.encodeToByteArray()) {
-        val code = byte.toInt() and BYTE_MASK
-        val char = code.toChar()
-        if (code < ASCII_LIMIT && (char.isLetterOrDigit() || char in URI_UNRESERVED)) append(char)
-        else append('%').append(HEX[code shr NIBBLE_SHIFT]).append(HEX[code and NIBBLE_MASK])
-    }
-}
-
-/**
- * Share & delete → Share sheet: a read-only link from a phone. What to share (This reply · Whole chat), what the link shows (the excerpt,
- * masked while Hide amounts and names is on), the two switches, then where to send it: tiles for Copy link (accent), WhatsApp, Telegram and
- * Mail, and More (the phone's own share) when [onMore] is given. When it expires sits at the foot in mono, in lower case; tapping it changes
- * it when [onExpiry] is given.
- */
-@Composable
-fun PhoneShareSheet(
-    open: Boolean,
-    excerpt: String,
-    chatMessages: Int,
-    url: String,
-    expiry: String,
-    settings: ShareSettings,
-    onChange: (ShareSettings) -> Unit,
-    onCopy: () -> Unit,
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier,
-    onExpiry: (() -> Unit)? = null,
-    onMore: (() -> Unit)? = null,
-) {
-    val uri = LocalUriHandler.current
-    val link = encodeUriComponent(url)
-    DsBottomSheet(open, onClose, SHARE_TITLE, modifier, subtitle = SHARE_READ_ONLY) {
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(ShareGap)) {
-            PhoneSegments(
-                SHARE_SCOPE,
-                listOf(ShareScope.Reply.name to SHARE_REPLY, ShareScope.Chat.name to "$SHARE_CHAT · $chatMessages"),
-                settings.scope.name,
-            ) { onChange(settings.copy(scope = ShareScope.valueOf(it))) }
-            BasicText(
-                excerpt,
-                Modifier.fillMaxWidth().clip(DsShapes.lg).background(Ds.bg).border(Hairline, Ds.border, DsShapes.lg).padding(ShareExcerptPad),
-                style = Ds.phoneSm.copy(color = Ds.text2, lineHeight = ShareExcerptLine),
-                maxLines = SHARE_EXCERPT_LINES,
-                overflow = TextOverflow.Ellipsis,
-            )
-            ShareSwitch(SHARE_MASK, SHARE_MASK_HELP, settings.mask) { onChange(settings.copy(mask = it)) }
-            ShareSwitch(SHARE_ANYONE, SHARE_ANYONE_HELP, settings.anyone) { onChange(settings.copy(anyone = it)) }
-            Row(Modifier.padding(top = ShareTargetsTop), horizontalArrangement = Arrangement.spacedBy(ShareTargetsGap)) {
-                ShareTarget(SHARE_COPY, Lucide.Link, accent = true, onClick = onCopy)
-                ShareTarget("WhatsApp", Lucide.MessageCircle) { uri.openUri("https://wa.me/?text=$link") }
-                ShareTarget("Telegram", Lucide.Send) { uri.openUri("https://t.me/share/url?url=$link") }
-                ShareTarget(SHARE_MAIL, Lucide.Mail) { uri.openUri("mailto:?body=$link") }
-                if (onMore != null) ShareTarget(MORE, Lucide.Ellipsis, onClick = onMore)
-            }
-            val foot = Ds.label.copy(color = Ds.text3)
-            if (onExpiry != null) {
-                Box(Modifier.heightIn(min = targetHeight(0.dp)).clickable(role = Role.Button, onClick = onExpiry), contentAlignment = Alignment.CenterStart) {
-                    BasicText(expiry.lowercase(), style = foot)
-                }
-            } else BasicText(expiry.lowercase(), style = foot)
-        }
-    }
-}
-
-@Composable
-private fun ShareSwitch(title: String, help: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(ShareRowGap), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ShareRowLines)) {
-            DsText(title, Ds.body, Ds.text)
-            DsText(help, Ds.ui, Ds.text3)
-        }
-        DsHitArea { DsToggle(title, checked, onChange) }
-    }
-}
-
-/** Where to send the link: a 52 round tile (accent for Copy link) over its name, 65 wide. */
-@Composable
-private fun ShareTarget(label: String, icon: NomiGlyph, accent: Boolean = false, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Column(
-        Modifier
-            .width(ShareTargetWidth)
-            .dsFocusRing(focused, DsShapes.xl2, Ds.focus, SheetRing, SheetRing)
-            .onFocusChanged { focused = it.isFocused }
-            .clickable(role = Role.Button, onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(ShareTargetGap),
-    ) {
-        Box(Modifier.size(ShareTargetTile).clip(DsShapes.xl2).background(if (accent) Ds.accent else Ds.surface2), contentAlignment = Alignment.Center) {
-            DsIcon(icon, ShareTargetGlyph, if (accent) Ds.accentInk else Ds.text)
-        }
-        DsText(label, Ds.label, Ds.text2)
     }
 }
 
@@ -812,13 +690,13 @@ fun PhoneSignedOutSheet(open: Boolean, onSignIn: () -> Unit, modifier: Modifier 
                 }
                 DsText(
                     SIGNED_OUT_TITLE, Ds.phoneTitle, Ds.text,
-                    Modifier.padding(start = BodySide, end = BodySide, top = SignedOutTitleTop, bottom = SignedOutTitleBottom).semantics { heading() },
+                    Modifier.padding(start = PhoneSheetSide, end = PhoneSheetSide, top = SignedOutTitleTop, bottom = SignedOutTitleBottom).semantics { heading() },
                 )
             }
         },
     ) {
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-        Column(Sheet, verticalArrangement = Arrangement.spacedBy(SignedOutGap)) {
+        Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(SignedOutGap)) {
             DsText(SIGNED_OUT_BODY, Ds.body.copy(lineHeight = SignedOutBodyLine), Ds.text2)
             if (!draft.isNullOrEmpty()) {
                 Row(
@@ -854,18 +732,6 @@ private const val MOVE_CONFIRM = "Move chat"
 private const val RUN_TITLE = "Run this plan?"
 private const val RUN_NOT_NOW = "Not now"
 private const val RUN_RUN = "Run plan"
-private const val SHARE_TITLE = "Share"
-private const val SHARE_READ_ONLY = "Read-only link"
-private const val SHARE_SCOPE = "What to share"
-private const val SHARE_REPLY = "This reply"
-private const val SHARE_CHAT = "Whole chat"
-private const val SHARE_MASK = "Hide amounts and names"
-private const val SHARE_MASK_HELP = "Shows Rp ••• and initials"
-private const val SHARE_ANYONE = "Anyone with the link"
-private const val SHARE_ANYONE_HELP = "Read-only, no sign-in"
-private const val SHARE_COPY = "Copy link"
-private const val SHARE_MAIL = "Mail"
-private const val MORE = "More"
 private const val SIGNED_OUT_TITLE = "You've been signed out"
 private const val SIGNED_OUT_BODY = "Your session ended, so this message wasn’t sent. It’s saved on this phone and goes out after you sign in. Running crew tasks keep going."
 private const val KEPT = "kept"
