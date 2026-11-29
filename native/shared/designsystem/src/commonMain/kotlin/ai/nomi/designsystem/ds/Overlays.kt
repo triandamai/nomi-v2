@@ -160,14 +160,14 @@ private const val FOCUS_SHADOW = "focus"
 
 /** Moves focus into an overlay as it opens, so the keyboard works inside it (Tab reaches its controls next). */
 @Composable
-private fun Modifier.takesFocus(): Modifier {
+internal fun Modifier.takesFocus(): Modifier {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { requester.requestFocus() }
     return focusRequester(requester).focusable()
 }
 
 /** Escape closes the overlay this wraps, wherever focus is inside it. */
-private fun Modifier.closesOnEscape(close: () -> Unit): Modifier = onPreviewKeyEvent { event ->
+internal fun Modifier.closesOnEscape(close: () -> Unit): Modifier = onPreviewKeyEvent { event ->
     if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
         close()
         true

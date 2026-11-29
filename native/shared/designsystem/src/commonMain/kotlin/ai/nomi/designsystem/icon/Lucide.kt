@@ -166,4 +166,12 @@ object Lucide {
     val Heart = glyph("M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z")
     val Signal = glyph("M2 20h.01", "M7 20v-4", "M12 20v-8", "M17 20V8")
     val Battery = glyph(rect(2f, 7f, 16f, 10f, 2f), "M22 11v2")
+    val TriangleAlert = glyph("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01")
+    val FileX = glyph(FILE, FILE_FOLD, "m14.5 12.5-5 5", "m9.5 12.5 5 5")
+    val ImageOff = glyph(
+        "M2 2l20 20", "M10.41 10.41a2 2 0 1 1-2.83-2.83", "M13.5 13.5 6 21", "M18 12l3 3",
+        "M3.59 3.59A1.99 1.99 0 0 0 3 5v14a2 2 0 0 0 2 2h14c.55 0 1.052-.22 1.41-.59", "M21 15V5a2 2 0 0 0-2-2H9",
+    )
+    val ZoomIn = glyph(circle(11f, 11f, 8f), "m21 21-4.3-4.3", "M11 8v6", "M8 11h6")
+    val ZoomOut = glyph(circle(11f, 11f, 8f), "m21 21-4.3-4.3", "M8 11h6")
 }
