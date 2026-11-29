@@ -14,6 +14,7 @@ import ai.nomi.designsystem.ds.mobile.PhoneType
 import ai.nomi.designsystem.ds.RELAXED_LINE_HEIGHT
 import ai.nomi.designsystem.ds.VersionSwitcher
 import ai.nomi.designsystem.ds.chat.CodeBlock
+import ai.nomi.designsystem.ds.chat.codeTokens
 import ai.nomi.designsystem.ds.chat.DislikeFeedback
 import ai.nomi.designsystem.ds.chat.DislikeReason
 import ai.nomi.designsystem.ds.chat.FeedbackSent
@@ -333,8 +334,8 @@ fun Prose(markdown: String, modifier: Modifier = Modifier, dimmed: Boolean = fal
                     LocalMarkdownTypography provides quoted.copy(paragraph = quote, quote = quote.copy(color = Color.Unspecified)),
                 ) { MarkdownBlockQuote(model.content, model.node, quote.copy(color = Color.Unspecified)) }
             },
-            codeFence = { model -> MarkdownCodeFence(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language) } },
-            codeBlock = { model -> MarkdownCodeBlock(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language) } },
+            codeFence = { model -> MarkdownCodeFence(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language, tokens = remember(text) { codeTokens(text) }) } },
+            codeBlock = { model -> MarkdownCodeBlock(model.content, model.node, model.typography.code) { text, language, _ -> CodeBlock(text, language = language, tokens = remember(text) { codeTokens(text) }) } },
         ),
         modifier = modifier.alpha(fade),
     )

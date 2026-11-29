@@ -121,6 +121,15 @@ class ReplyTest {
         assertNothingPastColumn()
     }
 
+    @Test
+    fun `colours the keywords of a fenced code block`() {
+        bed.show(width = PHONE_COLUMN) { Prose("```kotlin\nval x = 1\n```", phone = true) }
+        val colours = rule.onAllNodes(hasText("val", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().flatMap { it.spanStyles } }
+            .mapNotNull { it.item.color.takeIf { colour -> colour != Color.Unspecified } }
+        assertTrue(c(light.codeKeyword) in colours, "the keyword keeps the plain text colour: $colours")
+    }
+
     private fun assertNothingPastColumn() {
         // A line that didn't break (or a block that didn't scroll) would lay out wider than the column it sits in.
         val edge = rule.onNodeWithTag("column").fetchSemanticsNode().boundsInRoot.right
