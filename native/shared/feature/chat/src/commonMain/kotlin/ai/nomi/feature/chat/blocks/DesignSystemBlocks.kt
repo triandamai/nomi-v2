@@ -23,7 +23,7 @@ import ai.nomi.feature.chat.ApprovalState
 import ai.nomi.feature.chat.views.ChatView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
+import ai.nomi.designsystem.ds.DsText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +77,7 @@ internal fun ApprovalBlock(block: ContentBlock.Approval, agent: String?, state: 
         )
         val note = state.error ?: if (block.status == ApprovalStatus.Pending && state.expired) EXPIRED else null
         if (note != null) {
-            Text(note, style = Ds.caption, color = if (state.error != null) Ds.danger else Ds.text2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            DsText(note, Ds.caption, if (state.error != null) Ds.danger else Ds.text2, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }
@@ -156,7 +156,7 @@ internal fun ReasoningBlock(text: String) {
 internal fun FollowUpsBlock(view: ChatView.Suggestions, answered: Boolean, onSend: ((String) -> Unit)?) {
     var sent by rememberSaveable(view) { mutableStateOf<String?>(null) }
     if (answered || sent != null || onSend == null) {
-        sent?.let { Text(it, style = Ds.caption, color = Ds.text2) }
+        sent?.let { DsText(it, Ds.caption, Ds.text2) }
         return
     }
     FollowUps(view.items, onPick = { item -> sent = item; onSend(item) })

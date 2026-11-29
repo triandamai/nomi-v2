@@ -3,7 +3,7 @@ package ai.nomi.app.screens
 import ai.nomi.data.ChatState
 import ai.nomi.data.Message
 import ai.nomi.feature.chat.ChatComposerState
-import ai.nomi.designsystem.shape.agentIdentity
+import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.chat.ChatContent
 import ai.nomi.feature.chat.blocks.MessageBlocks
@@ -58,9 +58,9 @@ class ViewsScreenshotTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             NomiTheme(dark = dark) {
-                Box(Modifier.background(NomiTheme.extendedColors.ground).width(if (wide) 760.dp else 390.dp).padding(16.dp)) {
+                Box(Modifier.background(Ds.bg).width(if (wide) 760.dp else 390.dp).padding(16.dp)) {
                     MessageBlocks(
-                        parseContentBlocks("[$block]"), "Dana", agentIdentity("money"), "(view)", null, { _, _ -> },
+                        parseContentBlocks("[$block]"), "Dana", "(view)", null, { _, _ -> },
                         answered = false, onSend = {}, timeZone = TimeZone.UTC,
                     )
                 }

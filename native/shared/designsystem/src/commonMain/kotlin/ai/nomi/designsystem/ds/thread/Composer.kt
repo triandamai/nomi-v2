@@ -599,17 +599,17 @@ fun ChatTopBar(
 
 /**
  * The phone's top bar in a chat: back and the chat's menu on 44 targets, the title and who answers in it, centred, 52 tall over a stroke.
- * Who answers wears their 20 mascot. Without [onMenu] the right side stays empty.
+ * Who answers wears their 20 mascot. Without [onMenu] the right side stays empty; without [onBack] (a shell with its own back) the left does.
  */
 @Composable
-fun PhoneChatNavBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, who: ComposerAgent? = null, onMenu: (() -> Unit)? = null) {
+fun PhoneChatNavBar(title: String, onBack: (() -> Unit)?, modifier: Modifier = Modifier, who: ComposerAgent? = null, onMenu: (() -> Unit)? = null) {
     Column(modifier.testTag(PHONE_NAV_TAG).fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().height(NavHeight).padding(horizontal = NavSide),
             horizontalArrangement = Arrangement.spacedBy(NavGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            NavTarget(Lucide.ChevronLeft, BACK_LABEL, NavBackGlyph, onBack)
+            if (onBack != null) NavTarget(Lucide.ChevronLeft, BACK_LABEL, NavBackGlyph, onBack) else Spacer(Modifier.size(NavTarget))
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(NavTitleGap)) {
                 DsText(title, Ds.phone, Ds.text, Modifier.semantics { heading() }, singleLine = true, weight = FontWeight.SemiBold)
                 if (who != null) {

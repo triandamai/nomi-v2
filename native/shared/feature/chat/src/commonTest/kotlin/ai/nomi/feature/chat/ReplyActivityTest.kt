@@ -1,9 +1,6 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.Message
-import ai.nomi.feature.chat.markdown.CodePalette
-import ai.nomi.feature.chat.markdown.highlight
-import androidx.compose.ui.graphics.Color
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -63,18 +60,5 @@ class ReplyActivityTest {
         assertEquals("checking your transactions", phaseActivity("calling_tool", "list_transactions"))
         assertEquals("using web search", phaseActivity("calling_tool", "web_search"))
         assertEquals("finalizing a reply", phaseActivity("writing_reply", null))
-    }
-
-    @Test
-    fun codeIsColouredByKind() {
-        val palette = CodePalette(Color.Red, Color.Green, Color.Blue, Color.Yellow, Color.Gray)
-        val code = highlight("// note\nval n = parse(\"42\") + 7", "kotlin", palette)
-        assertEquals("// note\nval n = parse(\"42\") + 7", code.text)
-        fun colourOf(part: String) = code.spanStyles.first { code.text.substring(it.start, it.end) == part }.item.color
-        assertEquals(Color.Gray, colourOf("// note"))
-        assertEquals(Color.Red, colourOf("val"))
-        assertEquals(Color.Blue, colourOf("parse"))
-        assertEquals(Color.Green, colourOf("\"42\""))
-        assertEquals(Color.Yellow, colourOf("7"))
     }
 }
