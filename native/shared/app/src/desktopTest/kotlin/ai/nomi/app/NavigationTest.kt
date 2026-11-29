@@ -3,12 +3,15 @@ package ai.nomi.app
 import ai.nomi.app.nav.Chat
 import ai.nomi.app.nav.Chats
 import ai.nomi.app.nav.Home
+import ai.nomi.app.nav.NewChat
 import ai.nomi.app.nav.NomiNavDisplay
 import ai.nomi.app.nav.NomiRoute
 import ai.nomi.app.nav.Notifications
 import ai.nomi.app.nav.Settings
 import ai.nomi.app.nav.back
+import ai.nomi.app.nav.open
 import ai.nomi.app.nav.openChat
+import ai.nomi.app.nav.replaceWithChat
 import ai.nomi.app.nav.selectTopLevel
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.chat.CHAT_SCREEN_TAG
@@ -71,6 +74,15 @@ class NavigationTest {
         assertEquals(Home, NomiRoute.fromLink("nomi://"))
         assertEquals(Chat("a b/c"), NomiRoute.fromLink("/chat/a%20b%2Fc"))
         assertEquals(Chat("abc"), NomiRoute.fromLink("http://localhost:8080/chat/abc#latest"))
+    }
+
+    @Test
+    fun a_new_chat_opened_from_a_chat_replaces_both() {
+        val stack = mutableStateListOf<NomiRoute>(Home, Chats, Chat("a"))
+        stack.open(NewChat)
+        assertEquals(listOf(Home, Chats, Chat("a"), NewChat), stack.toList())
+        stack.replaceWithChat("b")
+        assertEquals(listOf(Home, Chats, Chat("b")), stack.toList())
     }
 
     @Test

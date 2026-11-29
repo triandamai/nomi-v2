@@ -87,7 +87,7 @@ fun NomiNavDisplay(
                     selectedId = (backStack.lastOrNull() as? Chat)?.sessionId,
                 )
             }
-            entry<NewChat> {
+            entry<NewChat>(metadata = DetailPaneMetadata) {
                 NewChatScreen(
                     viewModel = koinViewModel(),
                     // Like the web's replaceState: the new chat takes this screen's place.
