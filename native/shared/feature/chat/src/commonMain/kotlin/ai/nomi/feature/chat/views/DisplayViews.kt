@@ -1,12 +1,12 @@
 package ai.nomi.feature.chat.views
 
-import ai.nomi.designsystem.component.NomiWavyProgress
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.shape.AgentShape
-import ai.nomi.designsystem.shape.NomiIdentity
-import ai.nomi.designsystem.shape.agentIdentity
-import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.DsRule
+import ai.nomi.designsystem.ds.DsShapes
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.ds.Mascot
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,10 +33,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +56,8 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -105,28 +103,28 @@ private const val SMALL_SP = 13f
 private const val ROW_SP = 15f
 private const val LINE_HEIGHT = 1.4f
 
-@Composable internal fun detailStyle() = MaterialTheme.typography.bodyMedium.copy(fontSize = DETAIL_SP.sp, lineHeight = (DETAIL_SP * LINE_HEIGHT).sp)
-@Composable internal fun rowStyle() = MaterialTheme.typography.bodyLarge.copy(fontSize = ROW_SP.sp, lineHeight = (ROW_SP * LINE_HEIGHT).sp)
-@Composable internal fun smallStyle() = MaterialTheme.typography.bodySmall.copy(fontSize = SMALL_SP.sp)
+@Composable internal fun detailStyle() = Ds.ui.copy(fontSize = DETAIL_SP.sp, lineHeight = (DETAIL_SP * LINE_HEIGHT).sp)
+@Composable internal fun rowStyle() = Ds.body.copy(fontSize = ROW_SP.sp, lineHeight = (ROW_SP * LINE_HEIGHT).sp)
+@Composable internal fun smallStyle() = Ds.caption.copy(fontSize = SMALL_SP.sp)
 
 /** `ViewFrame.svelte`: the surface every view sits on — extra-large corner, a hairline, the card colour. */
 @Composable
 internal fun ViewFrame(title: String?, modifier: Modifier = Modifier, flush: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val shape = MaterialTheme.shapes.extraLarge
+    val shape = DsShapes.lg
     Column(
         modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .border(Hairline, MaterialTheme.colorScheme.outlineVariant, shape)
+            .background(Ds.surface)
+            .border(Hairline, Ds.border, shape)
             .padding(if (flush) 0.dp else FramePadding),
         verticalArrangement = Arrangement.spacedBy(GapL),
     ) {
         title?.let {
-            Text(
+            ViewText(
                 it,
-                style = MaterialTheme.typography.bodyLarge.copy(fontSize = TITLE_SP.sp, fontWeight = TitleWeight),
-                color = MaterialTheme.colorScheme.onSurface,
+                style = Ds.body.copy(fontSize = TITLE_SP.sp, fontWeight = TitleWeight),
+                color = Ds.text,
                 modifier = if (flush) Modifier.padding(start = FramePadding, end = FramePadding, top = InsetM) else Modifier,
             )
         }
@@ -136,7 +134,7 @@ internal fun ViewFrame(title: String?, modifier: Modifier = Modifier, flush: Boo
 
 /** A list row's separator (`border-top: 1px outline-variant`). */
 @Composable
-internal fun Rule() = HorizontalDivider(thickness = Hairline, color = MaterialTheme.colorScheme.outlineVariant)
+internal fun Rule() = DsRule()
 
 private val MarkSize = 22.dp
 private val BulletSize = 6.dp
@@ -145,7 +143,6 @@ private val ListRowPadding = 10.dp
 
 @Composable
 internal fun ListViewBlock(view: ChatView.List, timeZone: TimeZone) {
-    val colors = MaterialTheme.colorScheme
     val uri = LocalUriHandler.current
     ViewFrame(view.title) {
         Column {
@@ -159,9 +156,9 @@ internal fun ListViewBlock(view: ChatView.List, timeZone: TimeZone) {
                     Box(
                         Modifier.padding(top = Hairline).size(MarkSize).clip(CircleShape).then(
                             when {
-                                done -> Modifier.background(colors.primary)
-                                view.style == ChatView.ListStyle.Check -> Modifier.border(GapS, colors.outline, CircleShape)
-                                view.style == ChatView.ListStyle.Numbered -> Modifier.background(colors.surfaceContainerHigh)
+                                done -> Modifier.background(Ds.accent)
+                                view.style == ChatView.ListStyle.Check -> Modifier.border(GapS, Ds.borderStrong, CircleShape)
+                                view.style == ChatView.ListStyle.Numbered -> Modifier.background(Ds.surface2)
                                 else -> Modifier
                             },
                         ),
@@ -169,26 +166,26 @@ internal fun ListViewBlock(view: ChatView.List, timeZone: TimeZone) {
                     ) {
                         when {
                             view.style == ChatView.ListStyle.Numbered ->
-                                Text("${i + 1}", style = MaterialTheme.typography.labelSmall.copy(fontWeight = TitleWeight), color = colors.onSurfaceVariant)
-                            done -> NomiIcon(NomiIcons.Check, null, tint = colors.onPrimary, size = CheckSize)
-                            view.style == ChatView.ListStyle.Bullet -> Box(Modifier.size(BulletSize).clip(CircleShape).background(colors.onSurfaceVariant))
+                                ViewText("${i + 1}", style = Ds.label.copy(fontWeight = TitleWeight), color = Ds.text2)
+                            done -> DsIcon(Lucide.Check, CheckSize, Ds.accentInk)
+                            view.style == ChatView.ListStyle.Bullet -> Box(Modifier.size(BulletSize).clip(CircleShape).background(Ds.text2))
                         }
                     }
                     Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(GapS)) {
                         val url = item.url
-                        Text(
+                        ViewText(
                             item.title,
                             style = rowStyle().copy(fontWeight = StrongWeight, textDecoration = if (done) TextDecoration.LineThrough else null),
                             color = when {
-                                url != null -> colors.primary
-                                done -> colors.onSurfaceVariant
-                                else -> colors.onSurface
+                                url != null -> Ds.accent
+                                done -> Ds.text2
+                                else -> Ds.text
                             },
                             modifier = if (url != null) Modifier.clickable(role = Role.Button) { uri.openUri(url) } else Modifier,
                         )
-                        item.detail?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
+                        item.detail?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
                     }
-                    item.meta?.let { Text(formatValue(it, item.format, timeZone), style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface) }
+                    item.meta?.let { ViewText(formatValue(it, item.format, timeZone), style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text) }
                 }
             }
         }
@@ -203,7 +200,6 @@ private val TableMinColumn = 96.dp
 
 @Composable
 internal fun TableViewBlock(title: String?, columns: List<ChatView.Column>, rows: List<Map<String, Scalar?>>, timeZone: TimeZone) {
-    val colors = MaterialTheme.colorScheme
     fun cell(row: Map<String, Scalar?>, column: ChatView.Column) = row[column.key]?.let { formatValue(it, column.format, timeZone) }.orEmpty()
     val body: @Composable () -> Unit = {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -212,16 +208,16 @@ internal fun TableViewBlock(title: String?, columns: List<ChatView.Column>, rows
                 val trailing = parts.trailing
                 val headline = parts.headline
                 val supporting = listOfNotNull(parts.category) + parts.supporting
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow).padding(vertical = GapXs)) {
+                Column(Modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.surface2).padding(vertical = GapXs)) {
                     rows.forEachIndexed { i, row ->
                         if (i > 0) Rule()
                         Row(Modifier.fillMaxWidth().heightIn(min = TableRowMin).padding(horizontal = GapL, vertical = GapM), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapL)) {
                             Column(Modifier.weight(FILL)) {
-                                headline?.let { Text(cell(row, it), style = rowStyle(), color = colors.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                                headline?.let { ViewText(cell(row, it), style = rowStyle(), color = Ds.text, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                 val line = supporting.map { cell(row, it) }.filter { it.isNotEmpty() }.joinToString(" · ")
-                                if (line.isNotEmpty()) Text(line, style = detailStyle(), color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                if (line.isNotEmpty()) ViewText(line, style = detailStyle(), color = Ds.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             }
-                            trailing?.let { Text(cell(row, it), style = detailStyle().copy(fontWeight = StrongWeight), color = colors.onSurface) }
+                            trailing?.let { ViewText(cell(row, it), style = detailStyle().copy(fontWeight = StrongWeight), color = Ds.text) }
                         }
                     }
                 }
@@ -229,17 +225,17 @@ internal fun TableViewBlock(title: String?, columns: List<ChatView.Column>, rows
                 val width = maxOf(TableMinColumn, maxWidth / columns.size.coerceAtLeast(1))
                 Column(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                     Row {
-                        columns.forEach { Text(it.label, style = smallStyle().copy(fontWeight = StrongWeight), color = colors.onSurfaceVariant, modifier = Modifier.width(width).padding(CellPadding)) }
+                        columns.forEach { ViewText(it.label, style = smallStyle().copy(fontWeight = StrongWeight), color = Ds.text2, modifier = Modifier.width(width).padding(CellPadding)) }
                     }
                     rows.forEach { row ->
                         Rule()
                         Row(Modifier.height(IntrinsicSize.Min)) {
                             columns.forEach { column ->
                                 val numeric = column.format == ValueFormat.Money || column.format == ValueFormat.Number || column.format == ValueFormat.Percent
-                                Text(
+                                ViewText(
                                     cell(row, column),
                                     style = rowStyle().copy(fontWeight = if (numeric) StrongWeight else null),
-                                    color = colors.onSurface,
+                                    color = Ds.text,
                                     modifier = Modifier.width(width).padding(CellPadding),
                                 )
                             }
@@ -258,7 +254,6 @@ private const val COMPARE_LABEL_SHARE = 0.8f
 
 @Composable
 internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) {
-    val colors = MaterialTheme.colorScheme
     fun value(row: ChatView.ComparisonRow, i: Int) = row.values.getOrNull(i)?.let { formatValue(it, null, timeZone) }.orEmpty()
     ViewFrame(view.title) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -267,19 +262,19 @@ internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) 
                     view.options.forEachIndexed { i, option ->
                         val best = view.recommended == i
                         Column(
-                            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow)
-                                .then(if (best) Modifier.border(GapS, colors.primary, MaterialTheme.shapes.large) else Modifier)
+                            Modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.surface2)
+                                .then(if (best) Modifier.border(GapS, Ds.accent, DsShapes.md) else Modifier)
                                 .padding(horizontal = InsetM, vertical = GapL),
                             verticalArrangement = Arrangement.spacedBy(GapSm),
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(GapM), verticalAlignment = Alignment.CenterVertically) {
-                                Text(option, style = rowStyle().copy(fontWeight = TitleWeight))
+                                ViewText(option, style = rowStyle().copy(fontWeight = TitleWeight))
                                 if (best) RecommendedBadge()
                             }
                             view.rows.forEach { row ->
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(GapL)) {
-                                    Text(row.label, style = rowStyle(), color = colors.onSurfaceVariant, modifier = Modifier.weight(FILL))
-                                    Text(value(row, i), style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface)
+                                    ViewText(row.label, style = rowStyle(), color = Ds.text2, modifier = Modifier.weight(FILL))
+                                    ViewText(value(row, i), style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text)
                                 }
                             }
                         }
@@ -294,11 +289,11 @@ internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) 
                             val best = view.recommended == i
                             Column(
                                 Modifier.weight(FILL).fillMaxHeight()
-                                    .then(if (best) Modifier.clip(RoundedCornerShape(topStart = GapL, topEnd = GapL)).background(colors.surfaceContainerLow) else Modifier)
+                                    .then(if (best) Modifier.clip(RoundedCornerShape(topStart = GapL, topEnd = GapL)).background(Ds.surface2) else Modifier)
                                     .padding(horizontal = CellPadding, vertical = CellPaddingV),
                                 verticalArrangement = Arrangement.spacedBy(GapXs),
                             ) {
-                                Text(option, style = rowStyle().copy(fontWeight = TitleWeight), color = colors.onSurface)
+                                ViewText(option, style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
                                 if (best) RecommendedBadge()
                             }
                         }
@@ -306,14 +301,14 @@ internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) 
                     view.rows.forEach { row ->
                         Rule()
                         Row(Modifier.height(IntrinsicSize.Min)) {
-                            Text(row.label, style = detailStyle(), color = colors.onSurfaceVariant, modifier = Modifier.width(labelWidth).padding(horizontal = CellPadding, vertical = CellPaddingV))
+                            ViewText(row.label, style = detailStyle(), color = Ds.text2, modifier = Modifier.width(labelWidth).padding(horizontal = CellPadding, vertical = CellPaddingV))
                             view.options.indices.forEach { i ->
-                                Text(
+                                ViewText(
                                     value(row, i),
                                     style = rowStyle(),
-                                    color = colors.onSurface,
+                                    color = Ds.text,
                                     modifier = Modifier.weight(FILL).fillMaxHeight()
-                                        .then(if (view.recommended == i) Modifier.background(colors.surfaceContainerLow) else Modifier)
+                                        .then(if (view.recommended == i) Modifier.background(Ds.surface2) else Modifier)
                                         .padding(horizontal = CellPadding, vertical = CellPaddingV),
                                 )
                             }
@@ -322,17 +317,17 @@ internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) 
                 }
             }
         }
-        view.verdict?.let { Text(it, style = rowStyle(), color = colors.onSurface) }
+        view.verdict?.let { ViewText(it, style = rowStyle(), color = Ds.text) }
     }
 }
 
 @Composable
 internal fun RecommendedBadge() {
-    Text(
+    ViewText(
         "Recommended",
-        style = MaterialTheme.typography.labelSmall.copy(fontWeight = StrongWeight),
-        color = MaterialTheme.colorScheme.onPrimaryContainer,
-        modifier = Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = GapM, vertical = GapS),
+        style = Ds.label.copy(fontWeight = StrongWeight),
+        color = Ds.accent,
+        modifier = Modifier.clip(CircleShape).background(Ds.accentBg).padding(horizontal = GapM, vertical = GapS),
     )
 }
 
@@ -342,7 +337,6 @@ private val StepGap = 16.dp
 
 @Composable
 internal fun StepperViewBlock(view: ChatView.Stepper) {
-    val colors = MaterialTheme.colorScheme
     ViewFrame(view.title) {
         Column {
             view.steps.forEachIndexed { i, step ->
@@ -350,25 +344,25 @@ internal fun StepperViewBlock(view: ChatView.Stepper) {
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(GapL)) {
                     Column(Modifier.width(DotSize).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
                         val (fill, ring, ink) = when (step.status) {
-                            ChatView.StepStatus.Done -> Triple(colors.primary, null, colors.onPrimary)
-                            ChatView.StepStatus.Current -> Triple(colors.primaryContainer, colors.primary, colors.onPrimaryContainer)
-                            ChatView.StepStatus.Failed -> Triple(colors.errorContainer, null, colors.onErrorContainer)
-                            else -> Triple(Color.Transparent, colors.outlineVariant, colors.onSurfaceVariant)
+                            ChatView.StepStatus.Done -> Triple(Ds.accent, null, Ds.accentInk)
+                            ChatView.StepStatus.Current -> Triple(Ds.accentBg, Ds.accent, Ds.accent)
+                            ChatView.StepStatus.Failed -> Triple(Ds.dangerBg, null, Ds.danger)
+                            else -> Triple(Color.Transparent, Ds.border, Ds.text2)
                         }
                         Box(
                             Modifier.size(DotSize).clip(CircleShape).background(fill).then(if (ring != null) Modifier.border(GapS, ring, CircleShape) else Modifier),
                             contentAlignment = Alignment.Center,
                         ) {
                             when (step.status) {
-                                ChatView.StepStatus.Done -> NomiIcon(NomiIcons.Check, null, tint = ink, size = CheckSize)
-                                ChatView.StepStatus.Failed -> NomiIcon(NomiIcons.Close, null, tint = ink, size = CheckSize)
-                                else -> Text("${i + 1}", style = smallStyle().copy(fontWeight = TitleWeight), color = ink)
+                                ChatView.StepStatus.Done -> DsIcon(Lucide.Check, CheckSize, ink)
+                                ChatView.StepStatus.Failed -> DsIcon(Lucide.X, CheckSize, ink)
+                                else -> ViewText("${i + 1}", style = smallStyle().copy(fontWeight = TitleWeight), color = ink)
                             }
                         }
                         if (!last) {
                             Box(
                                 Modifier.padding(vertical = GapS).width(StepLine).weight(FILL).clip(RoundedCornerShape(Hairline))
-                                    .background(if (step.status == ChatView.StepStatus.Done) colors.primary else colors.outlineVariant),
+                                    .background(if (step.status == ChatView.StepStatus.Done) Ds.accent else Ds.border),
                             )
                         }
                     }
@@ -379,15 +373,15 @@ internal fun StepperViewBlock(view: ChatView.Stepper) {
                         verticalArrangement = Arrangement.spacedBy(GapS),
                     ) {
                         val quiet = step.status == ChatView.StepStatus.Upcoming || step.status == ChatView.StepStatus.Skipped
-                        Text(
+                        ViewText(
                             step.title,
                             style = rowStyle().copy(
                                 fontWeight = if (quiet) FontWeight.Medium else StrongWeight,
                                 textDecoration = if (step.status == ChatView.StepStatus.Skipped) TextDecoration.LineThrough else null,
                             ),
-                            color = if (quiet) colors.onSurfaceVariant else colors.onSurface,
+                            color = if (quiet) Ds.text2 else Ds.text,
                         )
-                        step.detail?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
+                        step.detail?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
                     }
                 }
             }
@@ -402,7 +396,6 @@ private val EventRing = 3.dp
 
 @Composable
 internal fun TimelineViewBlock(view: ChatView.Timeline, timeZone: TimeZone) {
-    val colors = MaterialTheme.colorScheme
     val whens = view.events.map { formatWhen(it.at, timeZone) }
     ViewFrame(view.title) {
         Column {
@@ -413,16 +406,16 @@ internal fun TimelineViewBlock(view: ChatView.Timeline, timeZone: TimeZone) {
                 val last = i == view.events.lastIndex
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(GapL)) {
                     Column(Modifier.width(WhenWidth), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(Hairline)) {
-                        day?.let { Text(it, style = smallStyle().copy(fontWeight = StrongWeight), color = colors.onSurfaceVariant, maxLines = 1) }
-                        w.time?.let { Text(it, style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface, maxLines = 1) }
+                        day?.let { ViewText(it, style = smallStyle().copy(fontWeight = StrongWeight), color = Ds.text2, maxLines = 1) }
+                        w.time?.let { ViewText(it, style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text, maxLines = 1) }
                     }
                     Column(Modifier.width(EventDot).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.padding(top = DotNudge).size(EventDot).clip(CircleShape).background(colors.surfaceContainerLowest).border(EventRing, colors.primary, CircleShape))
-                        if (!last) Box(Modifier.width(StepLine).weight(FILL).background(colors.outlineVariant))
+                        Box(Modifier.padding(top = DotNudge).size(EventDot).clip(CircleShape).background(Ds.surface).border(EventRing, Ds.accent, CircleShape))
+                        if (!last) Box(Modifier.width(StepLine).weight(FILL).background(Ds.border))
                     }
                     Column(Modifier.weight(FILL).padding(bottom = if (last) 0.dp else StepGap), verticalArrangement = Arrangement.spacedBy(GapS)) {
-                        Text(event.title, style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface)
-                        event.detail?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
+                        ViewText(event.title, style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text)
+                        event.detail?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
                     }
                 }
             }
@@ -436,14 +429,14 @@ private const val BRAND_LINE_HEIGHT = 1.1f
 
 @Composable
 internal fun toneInk(tone: Tone): Color = when (tone) {
-    Tone.Positive -> MaterialTheme.colorScheme.primary
-    Tone.Negative -> MaterialTheme.colorScheme.error
-    Tone.Warning -> MaterialTheme.colorScheme.tertiary
-    Tone.Neutral -> MaterialTheme.colorScheme.onSurface
+    Tone.Positive -> Ds.accent
+    Tone.Negative -> Ds.danger
+    Tone.Warning -> Ds.warning
+    Tone.Neutral -> Ds.text
 }
 
 @Composable
-internal fun brandFigure(size: Float) = MaterialTheme.typography.displaySmall.copy(
+internal fun brandFigure(size: Float) = Ds.display.copy(
     fontSize = size.sp,
     lineHeight = (size * BRAND_LINE_HEIGHT).sp,
     fontWeight = FontWeight(BRAND_WEIGHT),
@@ -453,12 +446,11 @@ internal fun brandFigure(size: Float) = MaterialTheme.typography.displaySmall.co
 /** One result that should stand out: a large value, what it is, a line of context. */
 @Composable
 internal fun AnswerViewBlock(view: ChatView.Answer, timeZone: TimeZone) {
-    val colors = MaterialTheme.colorScheme
     ViewFrame(null) {
         Column(verticalArrangement = Arrangement.spacedBy(GapXs)) {
-            view.label?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
-            Text(formatValue(view.value, view.format, timeZone), style = brandFigure(ANSWER_SP), color = toneInk(view.tone))
-            view.detail?.let { Text(it, style = rowStyle(), color = colors.onSurfaceVariant) }
+            view.label?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
+            ViewText(formatValue(view.value, view.format, timeZone), style = brandFigure(ANSWER_SP), color = toneInk(view.tone))
+            view.detail?.let { ViewText(it, style = rowStyle(), color = Ds.text2) }
         }
     }
 }
@@ -496,24 +488,23 @@ private const val DONUT_CAPTION_DROP = 16f
 
 /** The chart's series colours: the chart colour (primary), then tertiary, secondary, error, outline, inverse primary. */
 @Composable
-private fun seriesColors(): List<Color> = with(MaterialTheme.colorScheme) { listOf(primary, tertiary, secondary, error, outline, inversePrimary) }
+private fun seriesColors(): List<Color> = listOf(Ds.accent, Ds.warning, Ds.text3, Ds.danger, Ds.borderStrong, Ds.heat2)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChartViewBlock(view: ChatView.Chart) {
-    val colors = MaterialTheme.colorScheme
     val palette = seriesColors()
     val measurer = rememberTextMeasurer()
-    val tickStyle = TextStyle(fontSize = TICK_SP.sp, color = colors.onSurfaceVariant, fontFamily = NomiTheme.metaStyle.fontFamily)
+    val tickStyle = TextStyle(fontSize = TICK_SP.sp, color = Ds.text2, fontFamily = Ds.label.fontFamily)
     ViewFrame(view.title) {
         if (view.kind == ChatView.ChartKind.Donut) {
             val values = view.labels.indices.map { i -> (view.series.firstOrNull()?.values?.getOrNull(i) ?: 0.0).coerceAtLeast(0.0) }
             val total = values.sum()
             val n = view.labels.size
-            val sliceColors = view.labels.indices.map { i -> lerpColor(colors.surfaceContainerLowest, colors.primary, 1f - (i * DONUT_FADE) / maxOf(1, n - 1)) }
+            val sliceColors = view.labels.indices.map { i -> lerpColor(Ds.surface, Ds.accent, 1f - (i * DONUT_FADE) / maxOf(1, n - 1)) }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(GapXxl), verticalArrangement = Arrangement.spacedBy(GapXl), itemVerticalAlignment = Alignment.CenterVertically) {
-                val totalStyle = TextStyle(fontSize = DONUT_TOTAL_SP.sp, fontWeight = FontWeight(BRAND_WEIGHT), color = colors.onSurface)
-                val track = colors.surfaceContainerHigh
+                val totalStyle = TextStyle(fontSize = DONUT_TOTAL_SP.sp, fontWeight = FontWeight(BRAND_WEIGHT), color = Ds.text)
+                val track = Ds.surface2
                 Canvas(Modifier.size(DonutSize).semantics { contentDescription = view.title ?: view.series.firstOrNull()?.name.orEmpty() }) {
                     val unit = size.minDimension / DONUT_BOX
                     val radius = DONUT_RADIUS * unit
@@ -541,6 +532,7 @@ internal fun ChartViewBlock(view: ChatView.Chart) {
             val low = minOf(0.0, all.minOrNull() ?: 0.0)
             val ticks = chartScale((all.maxOrNull() ?: 0.0).coerceAtLeast(0.0) - low).map { it + low }
             val top = ticks.lastOrNull() ?: 1.0
+            val grid = Ds.border
             Canvas(Modifier.fillMaxWidth().height(ChartHeight).semantics { contentDescription = view.title ?: view.series.joinToString(", ") { it.name } }) {
                 val left = ChartPadLeft.toPx()
                 val plotW = (size.width - left - ChartPadRight.toPx()).coerceAtLeast(MIN_PLOT_PX)
@@ -549,7 +541,7 @@ internal fun ChartViewBlock(view: ChatView.Chart) {
                 val band = plotW / view.labels.size.coerceAtLeast(1)
                 fun x(i: Int) = left + band * i + band / 2
                 ticks.forEach { t ->
-                    drawLine(colors.outlineVariant, Offset(left, y(t)), Offset(left + plotW, y(t)), Hairline.toPx(), pathEffect = if (t == 0.0) null else PathEffect.dashPathEffect(DashIntervals.map { it * density }.toFloatArray()))
+                    drawLine(grid, Offset(left, y(t)), Offset(left + plotW, y(t)), Hairline.toPx(), pathEffect = if (t == 0.0) null else PathEffect.dashPathEffect(DashIntervals.map { it * density }.toFloatArray()))
                     val label = measurer.measure(AnnotatedString(formatTick(t, view.format)), tickStyle)
                     drawText(label, topLeft = Offset(left - GapM.toPx() - label.size.width, y(t) - label.size.height / 2))
                 }
@@ -597,8 +589,8 @@ private val Swatch = 10.dp
 private fun LegendRow(color: Color, name: String, value: String?) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapM)) {
         Box(Modifier.size(Swatch).clip(RoundedCornerShape(TextNudge)).background(color))
-        Text(name, style = smallStyle(), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        value?.let { Text(it, style = smallStyle().copy(fontWeight = StrongWeight), color = MaterialTheme.colorScheme.onSurface) }
+        ViewText(name, style = smallStyle(), color = Ds.text2)
+        value?.let { ViewText(it, style = smallStyle().copy(fontWeight = StrongWeight), color = Ds.text) }
     }
 }
 
@@ -623,28 +615,26 @@ private val TaskAvatar = 32.dp
 /** Work going on in the background: what it is, who has it, where it stands, how far along. */
 @Composable
 internal fun TaskViewBlock(view: ChatView.Task, agent: String?) {
-    val colors = MaterialTheme.colorScheme
     val who = view.agent ?: agent
-    val identity = who?.let { agentIdentity(it) } ?: NomiIdentity
     ViewFrame(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapL)) {
-            AgentShape(identity, TaskAvatar, working = view.status == ChatView.TaskStatus.Running, face = identity == NomiIdentity)
+            Mascot(crewFor(who), TaskAvatar, working = view.status == ChatView.TaskStatus.Running)
             Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(GapS)) {
-                Text(view.title, style = rowStyle().copy(fontWeight = TitleWeight), color = colors.onSurface)
-                view.detail?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
+                ViewText(view.title, style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
+                view.detail?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
             }
             val (bg, ink) = when (view.status) {
-                ChatView.TaskStatus.Running -> colors.primaryContainer to colors.onPrimaryContainer
-                ChatView.TaskStatus.Done -> colors.secondaryContainer to colors.onSecondaryContainer
-                ChatView.TaskStatus.Failed -> colors.errorContainer to colors.onErrorContainer
-                ChatView.TaskStatus.Queued -> colors.surfaceContainerHigh to colors.onSurfaceVariant
+                ChatView.TaskStatus.Running -> Ds.accentBg to Ds.accent
+                ChatView.TaskStatus.Done -> Ds.surface2 to Ds.text
+                ChatView.TaskStatus.Failed -> Ds.dangerBg to Ds.danger
+                ChatView.TaskStatus.Queued -> Ds.surface2 to Ds.text2
             }
-            Text(view.status.label, style = smallStyle().copy(fontWeight = StrongWeight), color = ink, modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = GapMd, vertical = GapXs))
+            ViewText(view.status.label, style = smallStyle().copy(fontWeight = StrongWeight), color = ink, modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = GapMd, vertical = GapXs))
         }
         val progress = view.progress
         if (progress != null && view.status != ChatView.TaskStatus.Failed) {
             val shown = if (view.status == ChatView.TaskStatus.Done) 1f else progress.toFloat().coerceIn(0f, 1f)
-            NomiWavyProgress(progress = { shown }, contentDescription = view.title, modifier = Modifier.fillMaxWidth())
+            TaskTrack(shown, view.title)
         }
     }
 }
@@ -658,3 +648,16 @@ private const val BAR_INK_ALPHA = 0.14f
 private const val CWD_ALPHA = 0.7f
 private val ShellCopySize = 44.dp
 
+
+private val TrackHeight = 4.dp
+
+/** How far a task is along: the accent over a surface-2 track, fully rounded. */
+@Composable
+private fun TaskTrack(share: Float, label: String) {
+    Box(
+        Modifier.fillMaxWidth().height(TrackHeight).clip(DsShapes.full).background(Ds.surface2)
+            .semantics { contentDescription = label; progressBarRangeInfo = ProgressBarRangeInfo(share, 0f..1f) },
+    ) {
+        Box(Modifier.fillMaxWidth(share).height(TrackHeight).clip(DsShapes.full).background(Ds.accent))
+    }
+}
