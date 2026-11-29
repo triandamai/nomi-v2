@@ -49,6 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -67,7 +68,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -96,8 +96,6 @@ private const val NONE_ADD = "Add one in Models & providers"
 private const val MODELS_PROVIDERS = "Models & providers"
 private const val SEND_TEXT_ONLY = "Send text only"
 private const val ELAPSED_PREFIX = "· "
-private const val PERCENT = 100
-private const val NO_STEP = -1
 
 private val ZoomSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private const val ZOOM_START = 2
@@ -232,9 +230,7 @@ fun FileViewer(
     val broken = status == FileViewerStatus.Error || (status == FileViewerStatus.Ready && text == null && content == null)
     val shown = error ?: FileViewerError(ERROR_BODY)
     val frame = modifier
-        .onPreviewKeyEvent { event ->
-            if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) { onClose(); true } else false
-        }
+        .closesOnEscape(onClose)
         .swipeDownCloses(phone, onClose)
         .semantics { contentDescription = name }
     val body: @Composable ColumnScope.() -> Unit = {
@@ -445,7 +441,7 @@ fun PhotoViewer(
                 }
                 DsRule()
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().background(Ds.surface2).padding(if (phone) PhotoPhonePad else PhotoDeskPad),
+                    Modifier.weight(1f).fillMaxWidth().clipToBounds().background(Ds.surface2).padding(if (phone) PhotoPhonePad else PhotoDeskPad),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
@@ -705,7 +701,7 @@ private fun VisionSheet(
                     DsIcon(Lucide.ArrowUpRight, SheetLinkGlyph, Ds.text3)
                 }
             }
-            PhoneErrorTextOnly(focus.requesters[index], onTextOnly)
+            SheetTextOnly(focus.requesters[index], onTextOnly)
         } else {
             groups.forEach { group ->
                 group.models.forEach { model ->
@@ -758,7 +754,7 @@ private fun SheetRow(index: Int, focus: MenuFocus, onClick: () -> Unit, content:
 
 /** The sheet's Send text only: a full-width outlined 46 button, no icon. */
 @Composable
-private fun PhoneErrorTextOnly(requester: FocusRequester, onClick: () -> Unit) {
+private fun SheetTextOnly(requester: FocusRequester, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().padding(start = SheetButtonPadX, end = SheetButtonPadX, top = SheetButtonTop)) {
         Box(

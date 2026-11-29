@@ -19,12 +19,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -35,6 +37,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.platform.ViewConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -73,6 +77,26 @@ private const val PILL_LOADING_OPACITY = 0.6f
 /** The web's `h-…` on a fine pointer, 44 (`pointer-coarse:min-h-11`) on a finger. */
 @Composable
 internal fun targetHeight(fine: Dp): Dp = if (NomiTheme.coarsePointer) maxOf(fine, CoarseTarget) else fine
+
+/**
+ * The web's `pointer-coarse:after:-inset-*`: on a finger, the controls inside [content] take a 44 touch target around what they draw,
+ * without taking any layout space (Compose widens the hit area of every pointer input to the view configuration's minimum touch target,
+ * and the pen's chips must stay as drawn). On a fine pointer [content] is drawn as it is.
+ */
+@Composable
+internal fun DsHitArea(content: @Composable () -> Unit) {
+    if (!NomiTheme.coarsePointer) {
+        content()
+        return
+    }
+    val base = LocalViewConfiguration.current
+    val widened = remember(base) {
+        object : ViewConfiguration by base {
+            override val minimumTouchTargetSize: DpSize = DpSize(CoarseTarget, CoarseTarget)
+        }
+    }
+    CompositionLocalProvider(LocalViewConfiguration provides widened, content = content)
+}
 
 /**
  * The pen's focus ring: [width] of `focus` drawn [offset] outside [shape] while focused. It takes no layout space and

@@ -1,6 +1,7 @@
 package ai.nomi.designsystem.ds.thread
 
 import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsHitArea
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsShapes
 import ai.nomi.designsystem.ds.DsText
@@ -90,8 +91,11 @@ private const val FIX_PHONE_LABEL = "Switch to a model that can see images, or s
 private const val SWITCH_MODEL_LABEL = "Switch model"
 private const val TEXT_ONLY_LABEL = "Send text only"
 
-private const val PERCENT = 100
+internal const val PERCENT = 100
 private const val BYTES_PER_STEP = 1024L
+private const val ONE_PLACE = 1
+private const val NO_PLACES = 0
+private const val ONE_PLACE_SCALE = 10.0
 private const val SMALL_FRACTION_LIMIT = 10
 private const val PAIR = 2
 
@@ -187,7 +191,7 @@ data class ThreadFile(val name: String, val sizeBytes: Long, val mime: String, v
 }
 
 private fun decimal(value: Double, places: Int): String {
-    val scale = if (places == 0) 1.0 else 10.0
+    val scale = if (places == NO_PLACES) 1.0 else ONE_PLACE_SCALE
     val rounded = (value * scale).roundToInt() / scale
     return (if (rounded == rounded.toLong().toDouble()) rounded.toLong().toString() else rounded.toString()).replace('.', ',')
 }
@@ -197,14 +201,21 @@ fun formatFileSize(bytes: Long): String {
     val mb = BYTES_PER_STEP * BYTES_PER_STEP
     return when {
         bytes < BYTES_PER_STEP -> "$bytes B"
-        bytes < mb -> "${decimal(bytes.toDouble() / BYTES_PER_STEP, if (bytes < SMALL_FRACTION_LIMIT * BYTES_PER_STEP) 1 else 0)} KB"
-        else -> "${decimal(bytes.toDouble() / mb, if (bytes < SMALL_FRACTION_LIMIT * mb) 1 else 0)} MB"
+        bytes < mb -> "${decimal(bytes.toDouble() / BYTES_PER_STEP, if (bytes < SMALL_FRACTION_LIMIT * BYTES_PER_STEP) ONE_PLACE else NO_PLACES)} KB"
+        else -> "${decimal(bytes.toDouble() / mb, if (bytes < SMALL_FRACTION_LIMIT * mb) ONE_PLACE else NO_PLACES)} MB"
     }
 }
 
 /** A pen type role in the mono family (`font-mono text-ui`). */
 @Composable
 internal fun monoStyle(base: TextStyle): TextStyle = base.copy(fontFamily = NomiTheme.families.mono)
+
+/** The keyboard ring of a small control inside a chip. */
+@Composable
+private fun Modifier.chipRing(shape: Shape): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return this.dsFocusRing(focused, shape, Ds.focus, ChipRing, IconRingOffset).onFocusChanged { focused = it.isFocused }
+}
 
 /** A square icon button the file pieces share: [side] drawn (44 on a finger), a [glyph] in [tint], surface-2 under the pointer. */
 @Composable
@@ -269,7 +280,7 @@ fun ComposerFile(
     var within by remember { mutableStateOf(false) }
     val hover = remember { MutableInteractionSource() }
     val hovered by hover.collectIsHoveredAsState()
-    Box(
+    DsHitArea { Box(
         modifier
             .dsFocusRing(focused, DsShapes.sm, Ds.focus, ChipRing, ChipRing)
             .hoverable(hover)
@@ -287,7 +298,7 @@ fun ComposerFile(
             status == FileStatus.Ready && thumb != null -> AttachmentImage(name, onRemove = onRemove) {}
             else -> ChipBox(name, status, detail, progress, thumb, phone, onRetry, onRemove, onMore, onPreview)
         }
-    }
+    } }
 }
 
 /** A ready picture that opens its preview: a 44 square button, its remove badge on the pointer, focus or a finger. */
@@ -297,6 +308,7 @@ private fun PreviewPicture(name: String, badge: Boolean, onPreview: () -> Unit, 
         Box(
             Modifier
                 .size(ChipPictureSide)
+                .chipRing(DsShapes.sm)
                 .clip(DsShapes.sm)
                 .background(Ds.surface2)
                 .dsOutline(Ds.borderStrong)
@@ -309,6 +321,7 @@ private fun PreviewPicture(name: String, badge: Boolean, onPreview: () -> Unit, 
                     .align(Alignment.TopEnd)
                     .offset(ChipBadgeOut, -ChipBadgeOut)
                     .size(ChipBadge)
+                    .chipRing(DsShapes.full)
                     .clip(DsShapes.full)
                     .background(Ds.surface)
                     .border(Hairline, Ds.borderStrong, DsShapes.full)
@@ -353,7 +366,7 @@ private fun ChipBox(
     ) {
         if (onPreview != null) {
             Row(
-                Modifier.weight(1f).clickable(role = Role.Button, onClick = onPreview).semantics { contentDescription = "$OPEN_PREFIX$name" },
+                Modifier.weight(1f, fill = false).chipRing(DsShapes.xs).clickable(role = Role.Button, onClick = onPreview).semantics { contentDescription = "$OPEN_PREFIX$name" },
                 horizontalArrangement = Arrangement.spacedBy(ChipGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) { ChipBody(name, status, detail, progress, thumb) }
@@ -365,7 +378,8 @@ private fun ChipBox(
                 if (onRemove != null) RemoveX(if (status == FileStatus.Uploading) "$CANCEL_PREFIX$name" else "$REMOVE_PREFIX$name", onRemove)
             phone && onMore != null -> Box(
                 Modifier
-                    .size(targetHeight(ChipMoreSide))
+                    .size(ChipMoreSide)
+                    .chipRing(DsShapes.xs)
                     .clip(DsShapes.xs)
                     .clickable(role = Role.Button, onClick = onMore)
                     .semantics { contentDescription = "$MORE_PREFIX$name" },
@@ -387,7 +401,7 @@ private fun ChipBox(
 private fun ChipAction(label: String, description: String, color: Color, weight: FontWeight?, onClick: () -> Unit) {
     Box(
         Modifier
-            .heightIn(min = targetHeight(0.dp))
+            .chipRing(DsShapes.xs)
             .clip(DsShapes.xs)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description },
@@ -399,7 +413,8 @@ private fun ChipAction(label: String, description: String, color: Color, weight:
 private fun RemoveX(label: String, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(targetHeight(ChipRemoveGlyph + ChipRemovePad * PAIR))
+            .size(ChipRemoveGlyph + ChipRemovePad * PAIR)
+            .chipRing(DsShapes.xs)
             .clip(DsShapes.xs)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },

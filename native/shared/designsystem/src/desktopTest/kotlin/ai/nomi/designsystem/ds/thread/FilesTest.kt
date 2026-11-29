@@ -9,7 +9,10 @@ import ai.nomi.designsystem.ds.textStyle
 import ai.nomi.designsystem.icon.IconGlyph
 import ai.nomi.designsystem.icon.Lucide
 import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -148,6 +151,7 @@ class FilesTest {
         assertEquals(listOf(1, 0), listOf(previewed, removed))
         named("Open bca-sep-2026.pdf").performClick()
         assertEquals(listOf(11, 0), listOf(previewed, removed))
+        assertTrue(rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, FILE_CHIP_BOX_TAG))[0].width() < 300.dp, "the file chip keeps to its words")
     }
 
     // ModelFix
@@ -187,7 +191,7 @@ class FilesTest {
         pressable("gemini-flash").performKeyInput { pressKey(Key.NumPadEnter) }
         assertEquals(listOf("n1"), picked)
         pressable("gemini-flash").performKeyInput { pressKey(Key.Escape) }
-        assertTrue(closed > 0)
+        assertEquals(1, closed)
     }
 
     @Test
@@ -332,7 +336,7 @@ class FilesTest {
         pressable("Try again").performClick()
         assertEquals(1, retried)
         named("Close").performKeyInput { pressKey(Key.Escape) }
-        assertTrue(closed > 0)
+        assertEquals(1, closed)
     }
 
     @Test
@@ -366,7 +370,7 @@ class FilesTest {
         text("125%").assertExists()
         text("esc closes").assertExists()
         named("Close").performKeyInput { pressKey(Key.Escape) }
-        assertTrue(closed > 0)
+        assertEquals(1, closed)
     }
 
     // gate 3
@@ -437,5 +441,52 @@ class FilesTest {
         assertEquals("18 KB", formatFileSize(18 * 1024))
         assertEquals("15 MB", formatFileSize(15L * 1024 * 1024))
         assertTrue(ThreadFile("struk.jpg", 70, "image/jpeg", null).isImage)
+    }
+
+    @Test
+    fun `keeps every chip 43 high on a finger and still takes a tap outside the drawn button`() {
+        var removed = 0
+        var more = 0
+        bed.show(coarsePointer = true) {
+            Column {
+                ComposerFile("kasir-setup.dmg", FileStatus.Rejected, ".dmg files can’t be read", onRemove = { removed++ })
+                ComposerFile("bca-oct-2026.pdf", FileStatus.Failed, "Upload failed · connection lost", phone = true, onRetry = {}, onRemove = {}, onMore = { more++ })
+                ComposerFile("bca-sep-2026.pdf", FileStatus.Ready, "PDF · 4,2 MB", onRemove = {})
+            }
+        }
+        val boxes = rule.onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.TestTag, FILE_CHIP_BOX_TAG))
+        (0 until 3).forEach { assertDp(43f, boxes[it].height().value, "chip $it on a finger") }
+        val remove = named("Remove kasir-setup.dmg")
+        assertTrue(remove.height() < 30.dp, "the button is drawn small")
+        remove.performTouchInput { click(Offset(width / 2f, -10.dp.toPx())) }
+        assertEquals(1, removed)
+        named("Retry or remove bca-oct-2026.pdf").performTouchInput { click(Offset(-10.dp.toPx(), height / 2f)) }
+        assertEquals(1, more)
+    }
+
+    @Test
+    fun `a previewable file chip stays as wide as its words`() {
+        bed.show { ComposerFile("bca-sep-2026.pdf", FileStatus.Ready, "PDF · 4,2 MB", onPreview = {}, onRemove = {}) }
+        assertTrue(rule.onNodeWithTag(FILE_CHIP_BOX_TAG).width() < 300.dp)
+    }
+
+    @Test
+    fun `draws a picture’s remove badge 20 and takes a finger outside it`() {
+        var removed = 0
+        bed.show(coarsePointer = true) { ComposerFile("struk.jpg", FileStatus.Ready, "JPG · 70 B", thumb = picture, onPreview = {}, onRemove = { removed++ }) }
+        val badge = named("Remove struk.jpg")
+        assertEquals(20.dp, badge.width())
+        badge.performTouchInput { click(Offset(width + 10.dp.toPx(), height / 2f)) }
+        assertEquals(1, removed)
+    }
+
+    @Test
+    fun `clips the zoomed photo to its stage`() {
+        bed.show { PhotoViewer("struk.jpg", "JPG", picture, "1 of 1 photo", onClose = {}) }
+        repeat(4) { named("Zoom in").performClick() }
+        text("200%").assertExists()
+        val header = named("Close").fetchSemanticsNode().boundsInWindow
+        val photo = rule.onNode(SemanticsMatcher("the photo") { it.config.getOrNull(SemanticsProperties.Role) == Role.Image }).fetchSemanticsNode().boundsInWindow
+        assertTrue(photo.top >= header.bottom, "photo top ${photo.top} under the header ${header.bottom}")
     }
 }
