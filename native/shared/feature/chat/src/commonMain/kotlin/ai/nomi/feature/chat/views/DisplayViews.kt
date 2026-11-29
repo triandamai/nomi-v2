@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -140,6 +141,8 @@ private val MarkSize = 22.dp
 private val BulletSize = 6.dp
 private val CheckSize = 14.dp
 private val ListRowPadding = 10.dp
+/** A link's own height on a mouse; a finger gets the touch floor. */
+private val LinkMinHeight = 0.dp
 
 @Composable
 internal fun ListViewBlock(view: ChatView.List, timeZone: TimeZone) {
@@ -181,7 +184,12 @@ internal fun ListViewBlock(view: ChatView.List, timeZone: TimeZone) {
                                 done -> Ds.text2
                                 else -> Ds.text
                             },
-                            modifier = if (url != null) Modifier.clickable(role = Role.Button) { uri.openUri(url) } else Modifier,
+                            modifier = if (url != null) {
+                                Modifier.heightIn(min = touchHeight(LinkMinHeight)).viewFocusRing(DsShapes.xs)
+                                    .clickable(role = Role.Button) { uri.openUri(url) }.wrapContentHeight(Alignment.CenterVertically)
+                            } else {
+                                Modifier
+                            },
                         )
                         item.detail?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
                     }

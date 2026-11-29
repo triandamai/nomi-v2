@@ -17,12 +17,16 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.theme.NomiTheme
 
 // What the generative views draw with, in the pen's terms: text in a pen role and colour, the keyboard ring, and who
 // a view is from. The views have no pen frame of their own; they keep their layout and take the pen's tokens.
 
 private val RingWidth = 2.dp
+/** The pen's touch floor on a finger. */
+private val CoarseTarget = 44.dp
 private val RingOffset = 2.dp
 
 /** A view's text: [style] in [color] (the style's own when unspecified). */
@@ -47,6 +51,10 @@ internal fun ViewText(
 }
 
 private inline fun Color.takeOrElse(block: () -> Color): Color = if (this != Color.Unspecified) this else block()
+
+/** [fine] on a mouse; at least the 44 touch floor on a finger (`pointer-coarse:min-h-11`). */
+@Composable
+internal fun touchHeight(fine: Dp): Dp = if (NomiTheme.coarsePointer) maxOf(fine, CoarseTarget) else fine
 
 /** The pen's keyboard ring around a control of [shape], drawn while it has focus. */
 internal fun Modifier.viewFocusRing(shape: Shape): Modifier = composed {

@@ -49,12 +49,12 @@ fun MessageBlocks(
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BlockGap)) {
         blocks.forEachIndexed { index, block ->
             when (block) {
-                is ContentBlock.Approval -> ApprovalBlock(block, agent, approval ?: ApprovalState(), onResolveApproval)
+                is ContentBlock.Approval -> ApprovalBlock(block, agent, approval ?: ApprovalState(), onResolveApproval, phone)
                 is ContentBlock.TodoList -> TodoBlock(block, agent)
                 is ContentBlock.Plan -> PlanBlock(block, agent)
                 is ContentBlock.FileChange -> FileChangeBlock(block)
                 is ContentBlock.Reasoning -> ReasoningBlock(block.text)
-                is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone)
+                is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone, phone)
                 is ContentBlock.Questions -> ai.nomi.feature.chat.views.QuestionsBlock(block.block, agent, answered, onSend)
                 is ContentBlock.Unknown -> if (index == firstUnknown) FallbackCard(fallbackText, phone)
             }

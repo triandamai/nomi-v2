@@ -122,12 +122,12 @@ private fun ChoiceChip(label: String, picked: Boolean, enabled: Boolean, onClick
     val shape = DsShapes.xs
     Row(
         Modifier
-            .heightIn(min = ChoiceMinHeight)
+            .heightIn(min = touchHeight(ChoiceMinHeight))
             .alpha(if (enabled || picked) ENABLED_ALPHA else DISABLED_ALPHA)
             .viewFocusRing(shape)
             .clip(shape)
-            .background(if (picked) Ds.surface2 else Ds.surface)
-            .border(Hairline, if (picked) Ds.surface2 else Ds.border, shape)
+            .background(if (picked) Ds.accentBg else Ds.surface)
+            .border(Hairline, if (picked) Ds.accent else Ds.border, shape)
             .semantics { selected = picked }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = GapMd, end = InsetM, top = GapSm, bottom = GapSm),
@@ -135,10 +135,10 @@ private fun ChoiceChip(label: String, picked: Boolean, enabled: Boolean, onClick
         horizontalArrangement = Arrangement.spacedBy(GapSm),
     ) {
         when {
-            picked -> DsIcon(Lucide.Check, GapXl, Ds.text)
+            picked -> DsIcon(Lucide.Check, GapXl, Ds.accent)
             leadingArrow -> DsIcon(Lucide.ArrowRight, GapXl, Ds.accent)
         }
-        ViewText(label, style = rowStyle(), color = if (picked) Ds.text else Ds.text)
+        ViewText(label, style = rowStyle(), color = if (picked) Ds.text else Ds.text2)
     }
 }
 
@@ -169,8 +169,8 @@ internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered
                             .alpha(if (!done || chosen) ENABLED_ALPHA else DISABLED_ALPHA)
                             .viewFocusRing(shape)
                             .clip(shape)
-                            .background(if (chosen) Ds.surface2 else Ds.surface2)
-                            .border(Hairline, when { chosen -> Ds.surface2; option.recommended -> Ds.accent; else -> Ds.border }, shape)
+                            .background(if (chosen) Ds.accentBg else Ds.surface2)
+                            .border(Hairline, when { chosen || option.recommended -> Ds.accent; else -> Ds.border }, shape)
                             .clickable(enabled = !done && onSend != null, role = Role.Button) {
                                 onSend?.invoke(option.label)
                                 picked = option.label
@@ -178,12 +178,12 @@ internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered
                             .padding(horizontal = OptionPaddingH, vertical = GapL),
                         verticalArrangement = Arrangement.spacedBy(GapSm),
                     ) {
-                        val ink = if (chosen) Ds.text else Ds.text
+                        val ink = Ds.text
                         Row(horizontalArrangement = Arrangement.spacedBy(GapM), verticalAlignment = Alignment.CenterVertically) {
                             ViewText(option.label, style = rowStyle().copy(fontWeight = TitleWeight), color = ink)
                             if (option.recommended) RecommendedBadge()
                         }
-                        option.detail?.let { ViewText(it, style = detailStyle(), color = if (chosen) ink else Ds.text2) }
+                        option.detail?.let { ViewText(it, style = detailStyle(), color = if (chosen) Ds.text else Ds.text2) }
                         option.pros.forEach { Point("+", Ds.accent, it, ink) }
                         option.cons.forEach { Point("−", Ds.danger, it, ink) }
                     }
@@ -331,7 +331,7 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
 
 /** Draws a parsed view (`ViewBlock.svelte` + the registry). */
 @Composable
-fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?, timeZone: TimeZone) {
+fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?, timeZone: TimeZone, phone: Boolean = false) {
     when (view) {
         is ChatView.List -> ListViewBlock(view, timeZone)
         is ChatView.Table -> TableViewBlock(view.title, view.columns, view.rows, timeZone)
@@ -342,8 +342,8 @@ fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((S
         is ChatView.Chart -> ChartViewBlock(view)
         is ChatView.Answer -> AnswerViewBlock(view, timeZone)
         is ChatView.Suggestions -> ai.nomi.feature.chat.blocks.FollowUpsBlock(view, answered, onSend)
-        is ChatView.Decision -> DecisionViewBlock(view, agent, answered, onSend)
-        is ChatView.Form -> FormViewBlock(view, answered, onSend)
+        is ChatView.Decision -> if (phone) PhoneDecisionView(view, agent, answered, onSend) else DecisionViewBlock(view, agent, answered, onSend)
+        is ChatView.Form -> if (phone) PhoneFormView(view, agent, answered, onSend) else FormViewBlock(view, answered, onSend)
         is ChatView.LinkPreview -> ai.nomi.feature.chat.blocks.LinkBlock(view)
         is ChatView.Task -> TaskViewBlock(view, agent)
         is ChatView.Shell -> ai.nomi.feature.chat.blocks.ShellBlock(view)
@@ -353,6 +353,6 @@ fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((S
         is ChatView.Selection -> SelectionViewBlock(view, agent, answered, onSend, timeZone)
         is ChatView.Cart -> CartViewBlock(view, answered, onSend, timeZone)
         is ChatView.Boundary -> BoundaryViewBlock(view, answered, onSend)
-        is ChatView.QuickReplies -> QuickRepliesViewBlock(view, answered, onSend)
+        is ChatView.QuickReplies -> if (phone) PhoneQuickRepliesView(view, answered, onSend) else QuickRepliesViewBlock(view, answered, onSend)
     }
 }
