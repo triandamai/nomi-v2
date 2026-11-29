@@ -28,6 +28,7 @@ object Lucide {
     val Alert = glyph(circle(12f, 12f, 10f), "M12 8v4", "M12 16h.01")
     val Info = glyph(circle(12f, 12f, 10f), "M12 16v-4", "M12 8h.01")
     val Circle = glyph(circle(12f, 12f, 10f))
+    val AtSign = glyph(circle(12f, 12f, 4f), "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8")
     val CircleDashed = NomiGlyph(listOf(GlyphStroke(circle(12f, 12f, 9f), dash = floatArrayOf(3.2f, 3.9f))))
     val Square = glyph(rect(3f, 3f, 18f, 18f, 2f))
     val Pencil = glyph(

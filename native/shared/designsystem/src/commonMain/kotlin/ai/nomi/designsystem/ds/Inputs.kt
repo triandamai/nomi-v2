@@ -625,8 +625,8 @@ fun DsSelect(
     )
 }
 
-/** Who a composer's message goes to. */
-data class ComposerAgent(val crew: Crew, val name: String)
+/** Who a composer's message goes to; [role] is the line the "@" picker shows after the name. */
+data class ComposerAgent(val crew: Crew, val name: String, val role: String = "")
 
 /**
  * Design System / Nomi → Composer: one component for chat, home and project; the agent chip and placeholder change.
