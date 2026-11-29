@@ -93,6 +93,8 @@ object Lucide {
     val FileCode = glyph(FILE, FILE_FOLD, "m10 13-2 2 2 2", "m14 17 2-2-2-2")
     val FileDiff = glyph(FILE, FILE_FOLD, "M9 10h6", "M12 13V7", "M9 17h6")
     val FilePen = glyph("M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5", FILE_FOLD, "M13.38 15.62a1 1 0 0 0-3-3L5.37 17.63a2 2 0 0 0-.5.83l-.84 2.84a.5.5 0 0 0 .62.62l2.84-.84a2 2 0 0 0 .83-.5z")
+    val FilePenLine = glyph("m18 5-2.414-2.414A2 2 0 0 0 14.172 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2", "M21.378 12.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z", "M8 18h1")
+    val ClipboardList = glyph(rect(8f, 2f, 8f, 4f, 1f), "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M12 11h4", "M12 16h4", "M8 11h.01", "M8 16h.01")
     val Folder = glyph(FOLDER)
     val FolderInput = glyph("M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1", "M2 13h10", "m9 16 3-3-3-3")
     val Hourglass = glyph(
