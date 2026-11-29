@@ -521,12 +521,12 @@
 		</div>
 	</div>
 	<div class="flex min-w-0 flex-1 flex-col">
-		<header class="flex h-10 shrink-0 items-center gap-2 border-b border-border px-4">
+		<header class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-1.5">
 			<span class="inline-flex text-text-2"><Icon icon={FileCode} size={14} /></span>
 			<span class="truncate font-mono text-caption text-text">
 				{path}{#if dirty}<span class="ml-1 text-accent" title={m.code_unsaved()}>●</span>{/if}
 			</span>
-			<span class="min-w-0 flex-1 truncate font-mono text-caption text-text-3">
+			<span class="mr-auto shrink-0 font-mono text-caption text-text-3">
 				{#if saveStatus === 'saved'}
 					<span class="text-accent">{m.code_saved()}</span>
 				{:else if saveStatus === 'error'}
@@ -558,28 +558,19 @@
 				{:else}
 					<button
 						type="button"
-						class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-2.25 text-caption text-text hover:bg-surface-2"
+						class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-border-strong px-2 text-caption text-text hover:bg-surface-2"
 						onclick={startEditing}
 					>
 						<Icon icon={Pencil} size={13} />{m.code_edit()}
 					</button>
 				{/if}
 			{/if}
-			{#if canImport}
-				<button
-					type="button"
-					class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm border border-border-strong px-2.25 text-caption text-text hover:bg-surface-2"
-					onclick={() => openImport('upload')}
-				>
-					<Icon icon={Upload} size={13} />{m.code_import()}
-				</button>
-			{/if}
 			{#if editable && ondelete && path}
 				{#if confirmDeletePath === path}
 					<button
 						type="button"
 						disabled={deletingPath === path}
-						class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1 rounded-sm bg-danger px-2.25 text-caption font-medium text-bg"
+						class="inline-flex h-6.5 shrink-0 cursor-pointer items-center gap-1 rounded-sm bg-danger px-2 text-caption font-medium text-bg"
 						onclick={() => void confirmDelete(path)}
 					>
 						<Icon icon={Trash2} size={13} />{m.code_delete_file()}
