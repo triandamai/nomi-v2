@@ -3827,5 +3827,6 @@
 	"code_import_action": "Impor kode",
 	"code_importing": "Mengimpor…",
 	"code_import_done": "Berhasil mengimpor {count} file",
-	"code_editable_hint": "Edit langsung lalu klik Simpan (⌘S / Ctrl+S) untuk memperbarui, atau minta {name} di chat."
+	"code_editable_hint": "Edit langsung lalu klik Simpan (⌘S / Ctrl+S) untuk memperbarui, atau minta {name} di chat.",
+	"action_failed": "Belum berhasil. Coba lagi."
 }

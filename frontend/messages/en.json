@@ -3827,5 +3827,6 @@
 	"code_import_action": "Import code",
 	"code_importing": "Importing…",
 	"code_import_done": "Imported {count} file(s)",
-	"code_editable_hint": "Edit directly and click Save (⌘S / Ctrl+S) to update, or ask {name} in the chat."
+	"code_editable_hint": "Edit directly and click Save (⌘S / Ctrl+S) to update, or ask {name} in the chat.",
+	"action_failed": "That didn’t go through. Try again."
 }
