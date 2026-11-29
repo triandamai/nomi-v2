@@ -14,6 +14,7 @@ import ai.nomi.designsystem.ds.DsTag
 import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.Mascot
+import ai.nomi.designsystem.ds.RadioMark
 import ai.nomi.designsystem.ds.TagKind
 import ai.nomi.designsystem.ds.chat.DecisionOption
 import ai.nomi.designsystem.ds.chat.StoppedTask
@@ -54,6 +55,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -102,8 +104,6 @@ private val OptionKey = 26.dp
 private val OptionTextGap = 3.dp
 private val OptionDetailLine = 18.sp
 private val RadioSize = 22.dp
-private val RadioRing = 1.5.dp
-private val RadioChosenRing = 6.dp
 private val OptionRing = 3.dp
 private const val FIRST_KEY = 1
 private const val NONE = -1
@@ -205,7 +205,6 @@ private fun PlanStep(index: Int, step: PhonePlanStep) {
             Row(
                 Modifier
                     .height(OwnerHeight)
-                    .widthIn(max = Dp.Infinity)
                     .clip(DsShapes.sm)
                     .border(Hairline, Ds.borderStrong, DsShapes.sm)
                     .padding(start = OwnerStart, end = OwnerEnd),
@@ -247,7 +246,7 @@ private fun PhoneChoice(title: String, checked: Boolean, onSelect: () -> Unit, k
             .fillMaxWidth()
             .dsFocusRing(focused, DsShapes.xl, Ds.focus, OptionRing, OptionRing)
             .clip(DsShapes.xl)
-            .background(if (checked) Ds.accentBg else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (checked) Ds.accentBg else Color.Transparent)
             .border(Hairline, if (checked) Ds.accent else Ds.borderStrong, DsShapes.xl)
             .onFocusChanged { focused = it.isFocused }
             .selectable(checked, role = Role.RadioButton, onClick = onSelect)
@@ -261,17 +260,12 @@ private fun PhoneChoice(title: String, checked: Boolean, onSelect: () -> Unit, k
             if (detail != null) DsText(detail, Ds.ui.copy(lineHeight = OptionDetailLine), Ds.text3)
             if (recommended) DsTag(TagKind.Go, "Recommended")
         }
-        Box(
-            Modifier
-                .size(RadioSize)
-                .clip(CircleShape)
-                .border(if (checked) RadioChosenRing else RadioRing, if (checked) Ds.accent else Ds.borderStrong, CircleShape),
-        )
+        RadioMark(checked, Modifier.size(RadioSize))
     }
 }
 
 /** A button under a failure card: [onClick] is the page's; the pen's [icon] follows the label. */
-data class PhoneErrorAction(val label: String, val icon: NomiGlyph? = null, val onClick: () -> Unit, val enabled: Boolean = true)
+data class PhoneErrorAction(val label: String, val icon: NomiGlyph? = null, val onClick: (() -> Unit)? = null, val enabled: Boolean = true)
 
 /**
  * Why a turn failed, on a phone: the backend's own [sentence] above a card with the [title] on danger-bg, the model (and the person's key)
@@ -300,14 +294,14 @@ fun PhoneErrorCard(
                 DsText(title, Ds.body, Ds.danger, Modifier.weight(1f), weight = FontWeight.SemiBold)
                 if (tag != null) DsTag(TagKind.Neutral, tag)
             }
-            if (meta != null || primary != null || secondary != null) {
+            if (meta != null || primary?.onClick != null || secondary?.onClick != null) {
                 DsRule()
                 Column(Modifier.fillMaxWidth().padding(ErrorBodyPad), verticalArrangement = Arrangement.spacedBy(ErrorGap)) {
                     if (meta != null) DsText(meta, Ds.label, Ds.text3)
-                    if (primary != null || secondary != null) {
+                    if (primary?.onClick != null || secondary?.onClick != null) {
                         Column(verticalArrangement = Arrangement.spacedBy(ErrorActionsGap)) {
-                            if (primary != null) PhonePenButton(primary.label, primary.onClick, icon = primary.icon, enabled = primary.enabled)
-                            if (secondary != null) PhonePenButton(secondary.label, secondary.onClick, secondary = true, icon = secondary.icon, enabled = secondary.enabled)
+                            if (primary?.onClick != null) PhonePenButton(primary.label, primary.onClick, icon = primary.icon, enabled = primary.enabled)
+                            if (secondary?.onClick != null) PhonePenButton(secondary.label, secondary.onClick, secondary = true, icon = secondary.icon, enabled = secondary.enabled)
                         }
                     }
                 }
@@ -415,7 +409,7 @@ private fun ResumeButton(onClick: () -> Unit) {
             .height(ResumeHeight)
             .dsFocusRing(focused, DsShapes.sm, Ds.focus, ResumeRing, ResumeRingOffset)
             .clip(DsShapes.sm)
-            .background(if (hovered || pressed) Ds.surface2 else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (hovered || pressed) Ds.surface2 else Color.Transparent)
             .border(Hairline, Ds.borderStrong, DsShapes.sm)
             .onFocusChanged { focused = it.isFocused }
             .clickable(interaction, indication = null, role = Role.Button, onClick = onClick)

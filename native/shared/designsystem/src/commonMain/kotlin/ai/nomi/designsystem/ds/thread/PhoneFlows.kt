@@ -36,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
@@ -142,7 +144,7 @@ internal fun PhonePenButton(label: String, onClick: () -> Unit, modifier: Modifi
             .height(targetHeight(ButtonHeight))
             .dsFocusRing(focused, DsShapes.lg, Ds.focus, ButtonRing, ButtonRingOffset)
             .clip(DsShapes.lg)
-            .background(if (secondary) androidx.compose.ui.graphics.Color.Transparent else Ds.accent)
+            .background(if (secondary) Color.Transparent else Ds.accent)
             .then(if (secondary) Modifier.border(Hairline, Ds.borderStrong, DsShapes.lg) else Modifier)
             .onFocusChanged { focused = it.isFocused }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
@@ -168,6 +170,7 @@ private fun PhonePill(
     enabled: Boolean = true,
     icon: NomiGlyph? = null,
     iconSize: Dp = SendArrow,
+    iconFirst: Boolean = false,
 ) {
     var focused by remember { mutableStateOf(false) }
     val ink = if (filled) Ds.accentInk else Ds.text
@@ -183,8 +186,9 @@ private fun PhonePill(
         horizontalArrangement = Arrangement.spacedBy(PillGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (icon != null && iconFirst) DsIcon(icon, iconSize, ink)
         DsText(label, Ds.body, ink, weight = weight)
-        if (icon != null) DsIcon(icon, iconSize, ink)
+        if (icon != null && !iconFirst) DsIcon(icon, iconSize, ink)
     }
 }
 
@@ -242,7 +246,7 @@ private fun Bubble(text: String, max: Dp, lifted: Boolean = false, danger: Boole
 }
 
 @Composable
-private fun NoteLine(icon: NomiGlyph, note: String, tint: androidx.compose.ui.graphics.Color) {
+private fun NoteLine(icon: NomiGlyph, note: String, tint: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(NoteGap), verticalAlignment = Alignment.CenterVertically) {
         DsIcon(icon, NoteGlyph, tint)
         DsText(note, Ds.label, tint)
@@ -392,8 +396,9 @@ fun PhoneQuickReplies(replies: List<String>, onPick: (String) -> Unit, modifier:
         modifier.fillMaxWidth().then(if (label != null) Modifier.semantics { contentDescription = label } else Modifier),
         verticalArrangement = Arrangement.spacedBy(RepliesGap),
     ) {
-        replies.forEach { reply ->
+        replies.forEach { reply -> key(reply) {
             var focused by remember { mutableStateOf(false) }
+            val interaction = remember { MutableInteractionSource() }
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -402,11 +407,11 @@ fun PhoneQuickReplies(replies: List<String>, onPick: (String) -> Unit, modifier:
                     .clip(DsShapes.full)
                     .border(Hairline, Ds.borderStrong, DsShapes.full)
                     .onFocusChanged { focused = it.isFocused }
-                    .clickable(MutableInteractionSource(), indication = null, role = Role.Button) { onPick(reply) }
+                    .clickable(interaction, indication = null, role = Role.Button) { onPick(reply) }
                     .padding(horizontal = ReplyInset),
                 verticalAlignment = Alignment.CenterVertically,
-            ) { DsText(reply, Ds.body, Ds.text) }
-        }
+                        ) { DsText(reply, Ds.body, Ds.text) }
+        } }
     }
 }
 
@@ -424,7 +429,7 @@ fun PhoneFlowBar(label: String, action: String, onClick: () -> Unit, modifier: M
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DsText(label, Ds.phoneSm, Ds.text2, Modifier.weight(1f), singleLine = true)
-            DsHitArea { PhonePill(action, onClick, BarPillHeight, BarPillInset, filled = true, weight = FontWeight.Medium, icon = icon, iconSize = BarGlyph) }
+            DsHitArea { PhonePill(action, onClick, BarPillHeight, BarPillInset, filled = true, weight = FontWeight.Medium, icon = icon, iconSize = BarGlyph, iconFirst = true) }
         }
     }
 }

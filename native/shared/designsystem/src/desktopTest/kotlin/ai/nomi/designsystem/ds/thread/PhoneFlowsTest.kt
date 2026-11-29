@@ -90,6 +90,20 @@ class PhoneFlowsTest {
         assertEquals(2, clicks)
     }
 
+    @Test
+    fun `draws the flow bar’s icon before its label`() {
+        bed.show { PhoneFlowBar("3 steps", "Review & run", {}, icon = Lucide.Play) }
+        val glyph = rule.onNode(hasGlyph(Lucide.Play), useUnmergedTree = true).rect()
+        assertTrue(glyph.left < text("Review & run").rect().left, "the icon comes first")
+    }
+
+    @Test
+    fun `draws an error action only when it has something to do`() {
+        bed.show { PhoneErrorCard("Out of credits", primary = PhoneErrorAction("Switch"), secondary = PhoneErrorAction("Retry", onClick = {})) }
+        button("Switch").assertDoesNotExist()
+        button("Retry").assertExists()
+    }
+
     // PhoneDraftPlan
 
     @Test
