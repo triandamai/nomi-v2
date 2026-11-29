@@ -587,4 +587,59 @@ describe('a .pen version the canvas could not read', () => {
 		expect(model.penJson).not.toContain('click anywhere');
 		expect(model.penUnreadable).toBe(true);
 	});
+
+	it('sanitizes nullable and shorthand .pen properties instead of marking the canvas unreadable', () => {
+		const rawPenJson = JSON.stringify({
+			version: '1.0',
+			themes: { theme: ['light', 'dark'] },
+			variables: {
+				'color-bg': { type: 'color', value: [{ theme: {}, value: '#FFFFFF' }, { theme: { theme: 'dark' }, value: '#111111' }] },
+				'unused-null': null
+			},
+			children: [
+				{
+					id: 'btn-comp',
+					type: 'frame',
+					reusable: true,
+					width: 120,
+					height: 44,
+					fill: '#111111',
+					children: [{ id: 'btn-label', type: 'text', content: 'Save', fill: '#FFFFFF' }]
+				},
+				{
+					id: 'home-phone',
+					type: 'frame',
+					name: 'Home',
+					width: 390,
+					height: null,
+					fill: null,
+					stroke: { fill: '#DDDDDD' },
+					cornerRadius: { topLeft: 12, topRight: 12, bottomRight: 0, bottomLeft: 0 },
+					padding: { top: 16, right: 16, bottom: 16, left: 16 },
+					effect: [null, { type: 'shadow', color: '#0000001A', blur: 12 }],
+					children: [
+						null,
+						{
+							id: 'card-1',
+							type: 'frame',
+							width: null,
+							height: 120,
+							fill: [null, { type: 'gradient', colors: [{ color: '#F5F2EB', position: 0 }] }],
+							stroke: [{ fill: { color: '#CCCCCC' }, width: 2 }],
+							cornerRadius: null
+						},
+						{
+							id: 'save-btn',
+							type: 'ref',
+							ref: 'btn-comp',
+							descendants: { 'btn-label': { content: 'Continue' }, broken: null }
+						}
+					]
+				}
+			]
+		});
+		const model = buildStudioSceneModel({ directions, preview: penVersion, activeDirection: directions[0], rawPenJson });
+		expect(model.penUnreadable).toBe(false);
+		expect(model.frames.length).toBeGreaterThanOrEqual(2);
+	});
 });

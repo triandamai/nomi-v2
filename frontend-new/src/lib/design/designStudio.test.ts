@@ -260,6 +260,18 @@ describe('the .pen canvas', () => {
 		expect(loaded).toEqual({ state: 'failed', reason: 'unreadable', status: null });
 	});
 
+	it('falls back to canvas.pen when a .pen preview omits pen_files and strips BOM / multi-page wrappers', async () => {
+		const bomMultiPage = `\uFEFF${JSON.stringify({
+			version: '1.0',
+			pages: [{ id: 'p1', name: 'Main', children: [null, { id: 'home', type: 'frame', width: 390, height: 800 }] }]
+		})}`;
+		const fetchFn = vi.fn(async () => new Response(bomMultiPage));
+		const loaded = await loadPenDocument({ ...base, pages: [{ path: 'home', title: 'Home' }] }, fetchFn);
+		expect(fetchFn).toHaveBeenCalledWith('/design-preview/ab/canvas.pen');
+		if (loaded.state !== 'ready') throw new Error(`expected ready, got ${loaded.state}`);
+		expect(JSON.parse(loaded.json).children.map((c: { id: string }) => c.id)).toEqual(['home']);
+	});
+
 	it('draws a version on the canvas unless it is made of HTML pages', () => {
 		expect(isPenPreview({ ...base, pages: [{ path: 'design-system', title: 'System' }] })).toBe(true);
 		expect(isPenPreview({ ...base, pages: [{ path: 'index.html', title: 'Home' }], pen_files: ['canvas.pen'] })).toBe(true);

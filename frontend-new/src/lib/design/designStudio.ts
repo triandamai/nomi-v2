@@ -129,15 +129,24 @@ export function mergePenDocuments(contents: string[]): string | null {
 	for (const content of contents) {
 		let doc: unknown;
 		try {
-			doc = JSON.parse(content);
+			doc = JSON.parse(content.replace(/^\uFEFF/, ''));
 		} catch {
 			continue;
 		}
 		if (typeof doc !== 'object' || doc === null) continue;
-		const pen = doc as { version?: unknown; children?: unknown; variables?: unknown; themes?: unknown };
-		if (!Array.isArray(pen.children) || pen.children.length === 0) continue;
+		const pen = doc as { version?: unknown; children?: unknown; pages?: unknown; variables?: unknown; themes?: unknown };
+		let docChildren: unknown[] = Array.isArray(pen.children) ? pen.children : [];
+		if (docChildren.length === 0 && Array.isArray(pen.pages)) {
+			docChildren = pen.pages.flatMap((page) =>
+				page && typeof page === 'object' && Array.isArray((page as { children?: unknown }).children)
+					? ((page as { children: unknown[] }).children)
+					: []
+			);
+		}
+		const validChildren = docChildren.filter((child) => child !== null && typeof child === 'object');
+		if (validChildren.length === 0) continue;
 		if (typeof pen.version === 'string') version = pen.version;
-		children.push(...pen.children);
+		children.push(...validChildren);
 		if (Array.isArray(pen.variables)) variables = [...(Array.isArray(variables) ? variables : []), ...pen.variables];
 		else if (pen.variables && typeof pen.variables === 'object') variables = { ...(variables && !Array.isArray(variables) ? variables : {}), ...(pen.variables as Record<string, unknown>) };
 		if (pen.themes && typeof pen.themes === 'object' && !Array.isArray(pen.themes)) {
@@ -172,8 +181,9 @@ export async function loadPenDocument(
 	preview: StudioPreview,
 	fetchFn: (url: string) => Promise<Response> = fetch
 ): Promise<Exclude<PenLoad, { state: 'loading' }>> {
+	const paths = (preview.pen_files?.length ?? 0) > 0 ? preview.pen_files! : isPenPreview(preview) ? ['canvas.pen'] : [];
 	const contents: string[] = [];
-	for (const path of preview.pen_files ?? []) {
+	for (const path of paths) {
 		let answer: Response;
 		try {
 			answer = await fetchFn(penUrl(preview, path));
