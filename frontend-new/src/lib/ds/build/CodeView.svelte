@@ -528,7 +528,7 @@
 			</span>
 			<span class="min-w-0 flex-1 truncate font-mono text-caption text-text-3">
 				{#if saveStatus === 'saved'}
-					<span class="text-ok">{m.code_saved()}</span>
+					<span class="text-accent">{m.code_saved()}</span>
 				{:else if saveStatus === 'error'}
 					<span class="text-danger">{saveMessage}</span>
 				{:else}
@@ -770,7 +770,7 @@
 					<p class="text-caption text-danger">{importError}</p>
 				{/if}
 				{#if importSuccess}
-					<p class="text-caption text-ok">{importSuccess}</p>
+					<p class="text-caption text-accent">{importSuccess}</p>
 				{/if}
 
 				<div class="flex items-center justify-end gap-2 pt-1">
