@@ -286,7 +286,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The three sheets, as on the web's /design-system. */
-enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build") }
+enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build"), Thread("Thread") }
 
 private val SheetMaxWidth = 760.dp
 
@@ -338,6 +338,7 @@ fun gallerySections(sheet: GallerySheet, toasts: DsToasts): List<GallerySection>
         GallerySheet.Primitives -> primitives(toasts)
         GallerySheet.Chat -> chatResponses()
         GallerySheet.Build -> buildSheet()
+        GallerySheet.Thread -> thread()
     }
 }.sections
 
