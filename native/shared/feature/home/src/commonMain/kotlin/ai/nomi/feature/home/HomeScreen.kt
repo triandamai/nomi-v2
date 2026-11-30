@@ -35,6 +35,7 @@ import ai.nomi.designsystem.theme.toFittedBrush
 import ai.nomi.feature.files.ComposerFiles
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.UploadStatus
+import ai.nomi.feature.files.blockedLine
 import ai.nomi.feature.files.blockedReason
 import ai.nomi.feature.files.rememberFilePicker
 import ai.nomi.network.CrewMemberDto
@@ -127,10 +128,12 @@ fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val files by viewModel.files.collectAsStateWithLifecycle()
+    val removedLine by viewModel.removedLine.collectAsStateWithLifecycle()
     val picker = rememberFilePicker(viewModel::attach)
     HomeContent(
         state = state,
         files = files,
+        filesNote = removedLine,
         onAttach = picker.takeIf { viewModel.canAttach },
         onRetryFile = viewModel::retryFile,
         onRemoveFile = viewModel::removeFile,
@@ -162,13 +165,15 @@ fun HomeContent(
     onStartWith: (String) -> Unit = { text -> onDraftChange(text); onSend() },
     /** The files picked for the chat's first message (the phone's ask card). */
     files: List<ComposerUpload> = emptyList(),
+    /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
+    filesNote: String? = null,
     /** Opens the system's file picker from the phone's ask card; null leaves Attach out. */
     onAttach: (() -> Unit)? = null,
     onRetryFile: (String) -> Unit = {},
     onRemoveFile: (String) -> Unit = {},
 ) {
     if (isPhoneLayout()) {
-        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier, PhoneFiles(files, onAttach, onRetryFile, onRemoveFile))
+        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier, PhoneFiles(files, filesNote, onAttach, onRetryFile, onRemoveFile))
         return
     }
     BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(HOME_SCREEN_TAG)) {
@@ -236,7 +241,7 @@ private fun withMention(text: String, name: String): String =
     if (name == NOMI_NAME || text.trimStart().startsWith("@$name", ignoreCase = true)) text else "@$name $text"
 
 /** The ask card's files and what its + , Retry and Remove do. */
-private class PhoneFiles(val list: List<ComposerUpload>, val onAttach: (() -> Unit)?, val onRetry: (String) -> Unit, val onRemove: (String) -> Unit)
+private class PhoneFiles(val list: List<ComposerUpload>, val note: String?, val onAttach: (() -> Unit)?, val onRetry: (String) -> Unit, val onRemove: (String) -> Unit)
 
 /**
  * Home on a phone, as the web's: Nomi and the greeting over a fading grid with the starters, centred, and the ask card held at the foot
@@ -289,8 +294,13 @@ private fun PhoneHome(
                 onAttach = files.onAttach,
                 attached = files.list.any { it.status == UploadStatus.Ready },
                 blocked = blockedReason(files.list) != null,
-                files = if (files.list.isEmpty()) null else {
-                    { ComposerFiles(files.list, note = null, phone = true, onRetry = files.onRetry, onRemove = files.onRemove) }
+                files = if (files.list.isEmpty() && files.note == null) null else {
+                    {
+                        ComposerFiles(
+                            files.list, files.note, phone = true, onRetry = files.onRetry, onRemove = files.onRemove,
+                            blocked = blockedLine(blockedReason(files.list)),
+                        )
+                    }
                 },
             )
         }

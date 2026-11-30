@@ -18,7 +18,10 @@ import platform.Foundation.dataWithContentsOfURL
 import platform.UIKit.UIApplication
 import platform.UIKit.UIDocumentPickerDelegateProtocol
 import platform.UIKit.UIDocumentPickerViewController
+import platform.UIKit.UISceneActivationStateForegroundActive
 import platform.UIKit.UIViewController
+import platform.UIKit.UIWindow
+import platform.UIKit.UIWindowScene
 import platform.UniformTypeIdentifiers.UTType
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.darwin.NSObject
@@ -52,9 +55,14 @@ private class PickerDelegate(private val onPicked: (List<PickedFile>) -> Unit) :
     }
 }
 
-/** The controller on top, to present the sheet from. */
+/** The controller on top of the foreground scene's key window (else its first), to present the sheet from. */
 private fun topController(): UIViewController? {
-    var top = UIApplication.sharedApplication.keyWindow?.rootViewController
+    val scene = UIApplication.sharedApplication.connectedScenes
+        .filterIsInstance<UIWindowScene>()
+        .firstOrNull { it.activationState == UISceneActivationStateForegroundActive }
+    val windows = scene?.windows.orEmpty().filterIsInstance<UIWindow>()
+    val window = windows.firstOrNull { it.isKeyWindow() } ?: windows.firstOrNull()
+    var top = window?.rootViewController
     while (top?.presentedViewController != null) top = top.presentedViewController
     return top
 }

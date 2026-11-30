@@ -1,5 +1,8 @@
 package ai.nomi.feature.files
 
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.thread.ComposerFile
 import ai.nomi.designsystem.ds.thread.FileNote
 import ai.nomi.designsystem.ds.thread.FileStatus
@@ -26,6 +29,8 @@ private val DeskStackGap = 6.dp
 private val RowPadTop = 6.dp
 private val RowPadEnd = 6.dp
 private val PhoneNotePadX = 4.dp
+private val BlockedGap = 6.dp
+private val BlockedGlyph = 12.dp
 
 /** A chip's widest: the row scrolls sideways, so each chip needs its own bound for its name to lay out (`max-w-full`). */
 private val ChipMaxWidth = 300.dp
@@ -37,9 +42,19 @@ private fun UploadStatus.shown(): FileStatus = when (this) {
     UploadStatus.Rejected -> FileStatus.Rejected
 }
 
-/** The composer's [files] and the [note] after one was taken out; Retry and Remove name a file by its key. */
+/**
+ * The composer's [files] and the [note] after one was taken out; Retry and Remove name a file by its key. [blocked] is why Send
+ * is off, for a composer with no line of its own for it (Home's ask card), drawn as the phone composer draws it.
+ */
 @Composable
-fun ComposerFiles(files: List<ComposerUpload>, note: String?, phone: Boolean, onRetry: (String) -> Unit, onRemove: (String) -> Unit) {
+fun ComposerFiles(
+    files: List<ComposerUpload>,
+    note: String?,
+    phone: Boolean,
+    onRetry: (String) -> Unit,
+    onRemove: (String) -> Unit,
+    blocked: String? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(if (phone) PhoneStackGap else DeskStackGap)) {
         if (files.isNotEmpty()) {
             Row(
@@ -62,6 +77,12 @@ fun ComposerFiles(files: List<ComposerUpload>, note: String?, phone: Boolean, on
         }
         if (note != null) {
             FileNote(note, if (phone) Modifier.padding(horizontal = PhoneNotePadX) else Modifier, icon = if (phone) Lucide.Check else null, mono = true)
+        }
+        if (blocked != null) {
+            Row(Modifier.padding(horizontal = PhoneNotePadX), horizontalArrangement = Arrangement.spacedBy(BlockedGap), verticalAlignment = Alignment.CenterVertically) {
+                DsIcon(Lucide.Alert, BlockedGlyph, Ds.danger)
+                DsText(blocked, Ds.caption, Ds.text2)
+            }
         }
     }
 }
