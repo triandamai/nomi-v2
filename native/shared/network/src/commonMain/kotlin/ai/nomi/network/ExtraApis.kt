@@ -259,8 +259,27 @@ interface ProjectsApi {
 }
 
 
+/**
+ * A file the backend took from the composer (`POST /api/attachments`): [kind] is the backend's (`pdf`, `image`, …) and
+ * [reference] the `<attachment …/>` tag a message carries to point at it.
+ */
+data class UploadedAttachmentDto(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val mime: String,
+    val size: Long,
+    val reference: String,
+)
+
 /** Files people attached to their messages. */
 interface AttachmentsApi {
+    /** Uploads a picked file as it is; [kind] only for a voice note (`voice`). Refusals are [ApiException]s with the status. */
+    suspend fun upload(name: String, mime: String, bytes: ByteArray, kind: String? = null): UploadedAttachmentDto
+
+    /** Deletes a file taken out of the composer before its message went. */
+    suspend fun discard(id: String)
+
     /** A small preview of an attached image, as the encoded image. */
     suspend fun preview(id: String): ByteArray
 

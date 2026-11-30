@@ -272,6 +272,11 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
 
     override suspend fun deleteProject(projectId: String) = sdk.deleteProject(projectId)
 
+    override suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, kind: String?): AttachmentRef =
+        sdk.uploadAttachment(name, mime, bytes, kind)
+
+    override suspend fun discardAttachment(id: String) = sdk.discardAttachment(id)
+
     override suspend fun attachmentPreview(id: String): ByteArray = sdk.attachmentPreview(id)
 
     override suspend fun attachmentContent(id: String): ByteArray = sdk.attachmentContent(id)

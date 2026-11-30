@@ -305,6 +305,12 @@ interface NomiClient {
     /** Deletes the project for good. */
     suspend fun deleteProject(projectId: String)
 
+    /** Uploads a file picked in the composer (`POST /api/attachments`); [kind] only for a voice note (`voice`). */
+    suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, kind: String?): AttachmentRef
+
+    /** Deletes a file taken out of the composer before its message was sent. */
+    suspend fun discardAttachment(id: String)
+
     /** A small preview of an attached image, as the encoded image. */
     suspend fun attachmentPreview(id: String): ByteArray
 

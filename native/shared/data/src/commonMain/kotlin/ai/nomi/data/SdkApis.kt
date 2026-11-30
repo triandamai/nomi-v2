@@ -35,6 +35,7 @@ import ai.nomi.network.TodayItemDto
 import ai.nomi.network.TransactionDto
 import ai.nomi.network.TransactionItemDto
 import ai.nomi.network.UpdatePreferencesDto
+import ai.nomi.network.UploadedAttachmentDto
 import ai.nomi.network.UsageApi
 import ai.nomi.network.UsageBriefDto
 import ai.nomi.network.UsagePlanDto
@@ -256,6 +257,12 @@ class SdkProjectsApi(private val engine: NomiEngine) : ProjectsApi {
 }
 
 class SdkAttachmentsApi(private val engine: NomiEngine) : AttachmentsApi {
+    override suspend fun upload(name: String, mime: String, bytes: ByteArray, kind: String?): UploadedAttachmentDto =
+        translated { engine.get().uploadAttachment(name, mime, bytes, kind) }
+            .let { UploadedAttachmentDto(it.id, it.name, it.kind, it.mime, it.size.toLong(), it.reference) }
+
+    override suspend fun discard(id: String) = translated { engine.get().discardAttachment(id) }
+
     override suspend fun preview(id: String): ByteArray = translated { engine.get().attachmentPreview(id) }
 
     override suspend fun content(id: String): ByteArray = translated { engine.get().attachmentContent(id) }
