@@ -29,11 +29,14 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -79,8 +82,10 @@ fun PhoneAskBar(
     onSend: ((String) -> Unit)? = null,
     onAsk: (() -> Unit)? = null,
 ) {
+    // The web reads the typing field as `placeholder ?? label` and the button as `label ?? placeholder`.
     val words = placeholder ?: label
     if (onSend != null) {
+        val requester = remember { FocusRequester() }
         var own by rememberSaveable { mutableStateOf(value) }
         val text = if (onValueChange != null) value else own
         fun change(next: String) = if (onValueChange != null) onValueChange(next) else own = next
@@ -94,7 +99,7 @@ fun PhoneAskBar(
             DsRule()
             Box(Modifier.padding(start = FormSide, end = FormSide, top = FormTop, bottom = FormBottom)) {
                 Row(
-                    Modifier.fillMaxWidth().height(BarHeight).bar().padding(start = TypingStart, end = TypingEnd),
+                    Modifier.fillMaxWidth().height(BarHeight).bar().clickable(interactionSource = null, indication = null) { requester.requestFocus() }.padding(start = TypingStart, end = TypingEnd),
                     horizontalArrangement = Arrangement.spacedBy(BarGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -104,7 +109,7 @@ fun PhoneAskBar(
                         BasicTextField(
                             text,
                             ::change,
-                            Modifier.fillMaxWidth().semantics { contentDescription = words.orEmpty() }.onPreviewKeyEvent {
+                            Modifier.fillMaxWidth().focusRequester(requester).semantics { contentDescription = words.orEmpty() }.onPreviewKeyEvent {
                                 val enter = it.key == Key.Enter && it.type == KeyEventType.KeyDown
                                 if (enter) send()
                                 enter
@@ -134,7 +139,7 @@ fun PhoneAskBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Mascot(Crew.Koda, BarMascot)
-            DsText(words ?: ASK_BAR, Ds.body, Ds.text3, Modifier.weight(FILL), singleLine = true)
+            DsText(label ?: placeholder ?: ASK_BAR, Ds.body, Ds.text3, Modifier.weight(FILL), singleLine = true)
         }
     }
 }

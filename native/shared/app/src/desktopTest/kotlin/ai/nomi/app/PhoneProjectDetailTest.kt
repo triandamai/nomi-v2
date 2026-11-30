@@ -73,7 +73,7 @@ class PhoneProjectDetailTest {
         id: String = "p1",
         onBack: () -> Unit = {},
         onOpenChat: (String) -> Unit = {},
-        onAsk: (String, String) -> Unit = { _, _ -> },
+        onAsk: (String, String, () -> Unit) -> Unit = { _, _, _ -> },
         onRetry: (() -> Unit)? = null,
         webUrl: String? = "https://nomi.test",
     ) = rule.setContent {
@@ -102,13 +102,22 @@ class PhoneProjectDetailTest {
     fun the_buttons_and_the_ask_bar_reach_the_project_chat() {
         val opened = mutableListOf<String>()
         val asked = mutableListOf<Pair<String, String>>()
-        showContent(ProjectsUiState.Ready(listOf(Live)), onOpenChat = { opened += it }, onAsk = { id, text -> asked += id to text })
+        showContent(ProjectsUiState.Ready(listOf(Live)), onOpenChat = { opened += it }, onAsk = { id, text, _ -> asked += id to text })
         rule.onNode(hasText("Open workspace") and hasClickAction()).performClick()
         rule.onNode(hasText("Building it with Koda") and hasClickAction()).performClick()
         assertEquals(listOf("s1", "s1"), opened)
         rule.onNodeWithContentDescription("Ask Koda to change something").performTextInput("Add a Maghrib reminder")
         rule.onNodeWithContentDescription("Send").performClick()
         assertEquals(listOf("s1" to "Add a Maghrib reminder"), asked)
+    }
+
+    @Test
+    fun an_ask_that_fails_to_send_says_so_and_keeps_the_words() {
+        showContent(ProjectsUiState.Ready(listOf(Live)), onAsk = { _, _, failed -> failed() })
+        rule.onNodeWithContentDescription("Ask Koda to change something").performTextInput("Add a Maghrib reminder")
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.onNodeWithText("That didn’t go through. Try again.").assertIsDisplayed()
+        rule.onNodeWithText("Add a Maghrib reminder").assertIsDisplayed()
     }
 
     @Test

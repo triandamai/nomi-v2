@@ -260,7 +260,7 @@ private fun Buttons(onOpenWorkspace: (() -> Unit)?, url: String?, onVisit: ((Str
 @Composable
 private fun Parts(parts: ProjectParts, onExport: (() -> Unit)?) {
     Column(Modifier.fillMaxWidth()) {
-        DsText(PARTS, Ds.labelCaps, Ds.text3, Modifier.semantics { heading() })
+        DsText(PARTS.uppercase(), Ds.labelCaps, Ds.text3, Modifier.semantics { heading() })
         parts.rows().forEach { row ->
             Row(
                 Modifier.testTag(PHONE_PROJECT_PART_TAG).fillMaxWidth().height(RowHeight).ruled(),
@@ -297,7 +297,7 @@ private fun Parts(parts: ProjectParts, onExport: (() -> Unit)?) {
 private fun Chats(chats: List<PhoneProjectChat>) {
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            DsText(CHATS, Ds.labelCaps, Ds.text3, Modifier.semantics { heading() })
+            DsText(CHATS.uppercase(), Ds.labelCaps, Ds.text3, Modifier.semantics { heading() })
             DsText(chats.size.toString(), Ds.label, Ds.text3)
         }
         chats.forEach { chat ->

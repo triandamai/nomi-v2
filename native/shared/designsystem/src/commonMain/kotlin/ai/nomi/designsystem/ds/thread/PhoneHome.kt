@@ -1,5 +1,6 @@
 package ai.nomi.designsystem.ds.thread
 
+import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsIcon
@@ -218,7 +219,7 @@ fun PhoneAskCard(
                         .clip(DsShapes.full)
                         .background(Ds.surface2)
                         .clickable(role = Role.Button, onClick = onTo)
-                        .semantics { contentDescription = TO_LABEL.format(to.name) }
+                        .semantics { contentDescription = TO_LABEL.fill(to.name) }
                         .padding(horizontal = CardPillPad),
                     horizontalArrangement = Arrangement.spacedBy(CardPillGap),
                     verticalAlignment = Alignment.CenterVertically,

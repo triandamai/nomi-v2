@@ -35,7 +35,7 @@ private const val TABULAR_NUMBERS = "tnum"
 @Composable
 fun PhoneTile(label: String, value: String?, notMeasured: String, modifier: Modifier = Modifier, note: String? = null) {
     Column(modifier.clip(DsShapes.lg).background(Ds.surface2).padding(TilePad), verticalArrangement = Arrangement.spacedBy(TileGap)) {
-        DsText(label, Ds.labelCaps, Ds.text3, singleLine = true)
+        DsText(label.uppercase(), Ds.labelCaps, Ds.text3, singleLine = true)
         if (value == null) {
             DsText(notMeasured, Ds.phoneSm, Ds.text3)
         } else {

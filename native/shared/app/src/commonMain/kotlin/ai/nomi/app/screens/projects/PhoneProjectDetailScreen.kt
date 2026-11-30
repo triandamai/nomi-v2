@@ -1,8 +1,12 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.core.fill
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
+import ai.nomi.designsystem.ds.DsPhoneToastRegion
+import ai.nomi.designsystem.ds.DsToasts
+import ai.nomi.designsystem.ds.ToastKind
 import ai.nomi.designsystem.ds.builds.ExportPanel
 import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.projects.PhoneAskBar
@@ -29,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -58,6 +63,7 @@ private const val STATUS_FAILED = "Deploy failed" // projects_status_failed
 private const val CHANGING = "Koda is changing it · #%d stays live" // projects_detail_changing
 private const val LIVE_WORD = "live" // projects_live_word
 private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
+private const val ASK_FAILED = "That didn’t go through. Try again." // action_failed
 private const val ACTION_FIX = "Ask Koda to fix" // projects_action_fix
 private const val CHAT_OWN = "Building it with Koda" // projects_chat_own
 private const val PART_UNKNOWN = "couldn’t be read" // projects_part_unknown
@@ -75,16 +81,6 @@ private const val TIME_WEEKS = "%dw" // time_weeks
 private const val TIME_DATE = "%d %s" // the sidebar's "2 Aug"
 private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 private val STACKS = mapOf("sveltekit" to "SvelteKit", "react" to "React", "vue" to "Vue", "astro" to "Astro", "static" to STACK_STATIC)
-
-/** Puts [values] in the `%d` and `%s` of a copy string, in order (common code has no `String.format`). */
-private fun String.fill(vararg values: Any): String {
-    var out = this
-    values.forEach { value ->
-        val at = listOf(out.indexOf("%d"), out.indexOf("%s")).filter { it >= 0 }.minOrNull() ?: return out
-        out = out.substring(0, at) + value + out.substring(at + 2)
-    }
-    return out
-}
 
 /** `ago`: how long ago [iso] was in the short form: now, 5m, 2h, 3d, 2w, then "2 Aug". */
 internal fun shortAgo(iso: String, nowMs: Long): String {
@@ -138,6 +134,8 @@ internal fun ProjectDto.parts(): ProjectParts = ProjectParts(
     deploys = deploysCount?.let { if (it == 0L) PART_NONE else it.toString() } ?: PART_UNKNOWN,
 )
 
+// Ages use the web's short form ("4h", "2w", "2 Aug"), which `ai.nomi.core.timeAgo` ("4h ago", "yesterday") does not give, so `shortAgo` stays.
+
 /** The project screen over what `ProjectsViewModel` reads: the project when it's there, else a back bar over the wait or the reason. */
 @Composable
 fun PhoneProjectDetailScreen(
@@ -158,7 +156,7 @@ fun PhoneProjectDetailContent(
     projectId: String,
     onBack: () -> Unit,
     onOpenChat: (String) -> Unit,
-    onAsk: (sessionId: String, text: String) -> Unit,
+    onAsk: (sessionId: String, text: String, onFailed: () -> Unit) -> Unit,
     onRetry: (() -> Unit)?,
     webUrl: String?,
     modifier: Modifier = Modifier,
@@ -167,9 +165,11 @@ fun PhoneProjectDetailContent(
     val project = (state as? ProjectsUiState.Ready)?.projects?.firstOrNull { it.id == projectId }
     // Moved or deleted since the list was read: nothing left to show, so back to the list.
     LaunchedEffect(state is ProjectsUiState.Ready && project == null) { if (state is ProjectsUiState.Ready && project == null) onBack() }
-    Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    val toasts = remember { DsToasts() }
+    Box(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize()) {
         when {
-            project != null -> Detail(project, onBack, onOpenChat, onAsk, webUrl, nowMs)
+            project != null -> Detail(project, onBack, onOpenChat, onAsk, toasts, webUrl, nowMs)
             state is ProjectsUiState.Error -> {
                 PhoneBackBar(BACK, onBack)
                 Box(Modifier.padding(horizontal = ErrorSide)) { PhoneLoadError(state.message, onRetry = onRetry) }
@@ -180,10 +180,12 @@ fun PhoneProjectDetailContent(
             }
         }
     }
+    DsPhoneToastRegion(toasts, Modifier.align(Alignment.TopCenter))
+    }
 }
 
 @Composable
-private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String) -> Unit, onAsk: (String, String) -> Unit, webUrl: String?, nowMs: Long) {
+private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String) -> Unit, onAsk: (String, String, () -> Unit) -> Unit, toasts: DsToasts, webUrl: String?, nowMs: Long) {
     val uri = LocalUriHandler.current
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
@@ -211,7 +213,7 @@ private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String)
         onVisit = visit,
         onExport = export,
         onMore = { menuOpen = true },
-        ask = if (chat != null) ({ PhoneAskBar(placeholder = ASK, value = question, onValueChange = { question = it }, onSend = { onAsk(project.sessionId, it) }) }) else null,
+        ask = if (chat != null) ({ PhoneAskBar(placeholder = ASK, value = question, onValueChange = { question = it }, onSend = { text -> onAsk(project.sessionId, text) { if (question.isBlank()) question = text; toasts.show(ToastKind.Error, ASK_FAILED) } }) }) else null,
     )
     DsBottomSheet(menuOpen, { menuOpen = false }, project.name, subtitle = project.detailLine(nowMs)) {
         PhoneProjectMenu(

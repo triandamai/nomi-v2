@@ -1,5 +1,6 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
 import ai.nomi.designsystem.ds.DsSheetOption
@@ -132,16 +133,16 @@ internal fun ProjectDto.phoneStatus() = when (state()) {
 internal fun ProjectDto.phoneDetail(): String? {
     val deploys = deploysCount ?: 0
     return when (state()) {
-        ProjectState.Working -> deployUrl?.let { LIVE_STAYS.format(deploys) }
-        ProjectState.Failed -> if (deployUrl != null) FAILED_LIVE.format(deploys) else FAILED_FIRST
+        ProjectState.Working -> deployUrl?.let { LIVE_STAYS.fill(deploys) }
+        ProjectState.Failed -> if (deployUrl != null) FAILED_LIVE.fill(deploys) else FAILED_FIRST
         ProjectState.Live -> null
-        ProjectState.Idle -> filesCount?.takeIf { it > 0 }?.let { DRAFT_FILES.format(if (it == 1L) FILES_ONE else FILES_MANY.format(it)) } ?: DRAFT_EMPTY
+        ProjectState.Idle -> filesCount?.takeIf { it > 0 }?.let { DRAFT_FILES.fill(if (it == 1L) FILES_ONE else FILES_MANY.fill(it)) } ?: DRAFT_EMPTY
     }
 }
 
 /** The card's line: the description, or who started it. */
 private fun ProjectDto.phoneDescription(): String? =
-    description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { STARTED_BY.format(it) }
+    description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { STARTED_BY.fill(it) }
 
 @Composable
 internal fun PhoneProjectsContent(
@@ -213,7 +214,7 @@ internal fun PhoneProjectsContent(
                         shown.isEmpty() -> item(key = "empty") {
                             if (state.query.isNotBlank()) {
                                 PhoneProjectEmpty(
-                                    Lucide.SearchX, NO_MATCH_TITLE.format(state.query.trim()), NO_MATCH_BODY,
+                                    Lucide.SearchX, NO_MATCH_TITLE.fill(state.query.trim()), NO_MATCH_BODY,
                                     action = PhoneEmptyAction(CLEAR_SEARCH, { onQuery("") }, Lucide.X),
                                 )
                             } else {
@@ -231,7 +232,7 @@ internal fun PhoneProjectsContent(
                                 tone = toneFor(project.name),
                                 status = project.phoneStatus(),
                                 footer = project.meta(nowMs),
-                                meta = project.deploysCount?.takeIf { it > 0 && project.state() == ProjectState.Live }?.let { DEPLOY_NUMBER.format(it) },
+                                meta = project.deploysCount?.takeIf { it > 0 && project.state() == ProjectState.Live }?.let { DEPLOY_NUMBER.fill(it) },
                                 detail = project.phoneDetail(),
                                 url = project.host().takeIf { project.state() == ProjectState.Live },
                                 onOpen = open,

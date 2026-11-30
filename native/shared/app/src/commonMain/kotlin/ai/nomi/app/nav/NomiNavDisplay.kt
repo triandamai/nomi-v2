@@ -55,6 +55,8 @@ fun NomiNavDisplay(
 ) {
     val listDetail = remember(wide) { ListDetailSceneStrategy<NomiRoute>(enabled = wide, placeholder = { NoChatSelected() }) }
     val openLink: (String) -> Unit = { link -> NomiRoute.fromLink(link)?.let(backStack::open) }
+    // One Projects list for the list and a project's screen: opening a project shows it at once, with no second fetch or spinner.
+    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel()
     val density = LocalDensity.current
     val reducedMotion = NomiTheme.reducedMotion
     val pages = remember(density, reducedMotion) { PageTransitions(density, reducedMotion) }
@@ -106,16 +108,19 @@ fun NomiNavDisplay(
                 )
             }
             entry<Projects> {
-                ai.nomi.app.screens.projects.ProjectsScreen(koinViewModel(), onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
+                LaunchedEffect(Unit) { projects.refresh() }
+                ai.nomi.app.screens.projects.ProjectsScreen(projects, onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
             }
             entry<ProjectDetail> { key ->
-                // The detail is a phone's screen: a window that has grown past it goes back to the list, which shows it as a sheet.
+                // Pops only while this is the top screen: a chat opened over it, or a pop already made, is left alone.
+                val leave = { if (backStack.lastOrNull() == key) backStack.back() }
+                // The detail is a phone's screen: a window that has grown past it goes back to the project list.
                 if (isPhoneLayout()) {
                     ai.nomi.app.screens.projects.PhoneProjectDetailScreen(
-                        koinViewModel(), key.projectId, onBack = { backStack.back() }, onOpenChat = backStack::openChat, webUrl = koinInject<ApiConfig>().webUrl,
+                        projects, key.projectId, onBack = { leave() }, onOpenChat = backStack::openChat, webUrl = koinInject<ApiConfig>().webUrl,
                     )
                 } else {
-                    LaunchedEffect(Unit) { backStack.back() }
+                    LaunchedEffect(Unit) { leave() }
                 }
             }
             entry<Money> { MoneyScreen(koinViewModel()) }

@@ -75,6 +75,8 @@ class PhoneProjectDetailTest {
         rule.onNode(hasText("Ask Koda to fix") and hasClickAction()).performClick()
         assertEquals(1, fix)
         close(46f, rule.onNode(hasText("Open workspace") and hasClickAction()).height())
+        rule.onNodeWithText("WHAT’S IN THIS PROJECT").assertExists()
+        rule.onNodeWithText("CHATS IN THIS PROJECT").assertExists()
         rule.onAllNodesWithTag(PHONE_PROJECT_PART_TAG).assertCountEquals(5)
         close(52f, rule.onAllNodesWithTag(PHONE_PROJECT_PART_TAG)[0].height())
         rule.onNode(hasText("Projects") and hasClickAction()).performClick()
@@ -176,6 +178,7 @@ class PhoneProjectDetailTest {
         }
         assertEquals(22f, rule.onNodeWithText("128", useUnmergedTree = true).textStyle().fontSize.value)
         rule.onNodeWithText("today").assertIsDisplayed()
+        rule.onNodeWithText("REQUESTS").assertIsDisplayed()
     }
 
     @Test

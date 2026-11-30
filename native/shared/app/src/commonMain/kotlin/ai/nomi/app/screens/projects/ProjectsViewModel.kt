@@ -118,9 +118,9 @@ class ProjectsViewModel(
 
     /**
      * The detail screen's ask bar: [text] goes to the project's chat for Koda. The engine's outbox keeps a message it couldn't send, to retry in
-     * the chat; the list is read again so the card shows the work.
+     * the chat; the list is read again so the card shows the work. A send that fails is told to [onFailed] so the screen can say so.
      */
-    fun ask(sessionId: String, text: String) {
+    fun ask(sessionId: String, text: String, onFailed: () -> Unit = {}) {
         val trimmed = text.trim()
         if (sessionId.isBlank() || trimmed.isEmpty()) return
         viewModelScope.launch {
@@ -129,7 +129,8 @@ class ProjectsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                // Kept for a retry in the chat, as a first message is.
+                onFailed()
+                return@launch
             }
             refresh()
         }

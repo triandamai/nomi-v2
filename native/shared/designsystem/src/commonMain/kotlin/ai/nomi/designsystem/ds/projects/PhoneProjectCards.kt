@@ -1,5 +1,6 @@
 package ai.nomi.designsystem.ds.projects
 
+import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsButton
@@ -192,7 +193,7 @@ private fun PhoneProjectStatus.label(questions: Int) = when (this) {
     PhoneProjectStatus.Failed -> STATUS_FAILED
     PhoneProjectStatus.Draft -> STATUS_DRAFT
     PhoneProjectStatus.Importing -> STATUS_IMPORTING
-    PhoneProjectStatus.Attention -> if (questions == 1) STATUS_QUESTION else STATUS_QUESTIONS.format(questions)
+    PhoneProjectStatus.Attention -> if (questions == 1) STATUS_QUESTION else STATUS_QUESTIONS.fill(questions)
     PhoneProjectStatus.Down -> STATUS_DOWN
 }
 
@@ -266,7 +267,7 @@ fun PhoneProjectCard(
                             .ringed(DsShapes.full)
                             .clip(DsShapes.full)
                             .clickable(role = Role.Button, onClick = onMore)
-                            .semantics { contentDescription = CARD_ACTIONS.format(name) },
+                            .semantics { contentDescription = CARD_ACTIONS.fill(name) },
                         contentAlignment = Alignment.Center,
                     ) { DsIcon(Lucide.Ellipsis, CardMoreGlyph, Ds.text3) }
                 }
@@ -444,7 +445,7 @@ fun PhoneProjectComposer(
             ) {
                 ProvisionChip(Lucide.GitBranch, PROVISION_REPO, lit = false)
                 if (domain.isNotEmpty()) ProvisionChip(Lucide.Globe, "*.$domain", lit = false)
-                ProvisionChip(Lucide.Database, PROVISION_DATABASE.format(database ?: PROVISION_OPTIONAL), lit = database != null)
+                ProvisionChip(Lucide.Database, PROVISION_DATABASE.fill(database ?: PROVISION_OPTIONAL), lit = database != null)
             }
         }
         if (error != null) DsText(error, Ds.caption, Ds.danger)
