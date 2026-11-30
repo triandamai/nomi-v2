@@ -91,6 +91,10 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE messages ADD COLUMN my_feedback TEXT;
     ALTER TABLE messages ADD COLUMN steps_json TEXT;
     ",
+    // The project a chat belongs to, so the Chats list can leave project chats out.
+    "
+    ALTER TABLE sessions ADD COLUMN project_id TEXT;
+    ",
 ];
 
 /// The version a fully migrated database reports.
@@ -172,7 +176,7 @@ mod tests {
         let mut connection = Connection::open_in_memory().unwrap();
         migrate(&mut connection).unwrap();
         connection
-            .execute("INSERT INTO sessions VALUES ('s1', 't', 'p', 1, 0)", [])
+            .execute("INSERT INTO sessions VALUES ('s1', 't', 'p', 1, 0, NULL)", [])
             .unwrap();
         migrate(&mut connection).unwrap();
         let count: i64 = connection

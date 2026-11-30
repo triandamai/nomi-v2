@@ -20,7 +20,7 @@ class ChatsViewModel(
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
     val chats: StateFlow<List<Session>?> =
-        sessions.observeAll().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), null)
+        sessions.observeChats().stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), null)
 
     private val mutableRefreshing = MutableStateFlow(false)
     val refreshing: StateFlow<Boolean> = mutableRefreshing.asStateFlow()

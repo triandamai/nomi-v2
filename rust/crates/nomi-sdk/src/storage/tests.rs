@@ -46,6 +46,7 @@ fn session(id: &str, updated_at: i64, unread: bool) -> Session {
         last_message_preview: String::new(),
         updated_at,
         unread,
+        project_id: None,
     }
 }
 
