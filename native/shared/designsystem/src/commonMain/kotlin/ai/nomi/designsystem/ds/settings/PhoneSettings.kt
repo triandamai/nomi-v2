@@ -11,6 +11,7 @@ import ai.nomi.designsystem.ds.dsFocusRing
 import ai.nomi.designsystem.ds.dsOutline
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
+import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +40,8 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
@@ -47,6 +51,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -75,13 +80,15 @@ private val PersonLines = 2.dp
 private val PersonChevron = 16.dp
 private val RingWidth = 2.dp
 private val RingOffset = (-1).dp
+// A row's focus ring (outline 2, offset 2) is drawn inside it: the card clips what is outside.
+private val RowRingOffset = (-2).dp
 
 // Plan card: inset 14, 10 apart, the meter 6 high.
 private val PlanPad = 14.dp
 private val PlanGap = 10.dp
 private val PlanRowGap = 8.dp
 private val PlanMeter = 6.dp
-private val PlanLinkPad = 12.dp
+private val PlanLinkPadY = 12.dp // the link's `pointer-coarse:py-3`
 
 // Group: the label inset 4, 8 above the card; rows 52, or 12 above and below with a second line.
 private val GroupGap = 8.dp
@@ -181,7 +188,7 @@ fun PhonePlanCard(
                         link,
                         Ds.phoneSm,
                         Ds.text,
-                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClick = onLink).padding(vertical = PlanLinkPad / 2),
+                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClick = onLink).padding(vertical = if (NomiTheme.coarsePointer) PlanLinkPadY else 0.dp),
                         singleLine = true,
                         weight = FontWeight.Medium,
                     )
@@ -250,6 +257,7 @@ private fun SettingsRowItem(row: SettingsRow, last: Boolean) {
         Modifier
             .fillMaxWidth()
             .then(if (last) Modifier else Modifier.drawBehind { drawRect(divider, Offset(0f, size.height - Hairline.toPx()), Size(size.width, Hairline.toPx())) })
+            .dsFocusRing(focused, RectangleShape, Ds.focus, RingWidth, RowRingOffset)
             .onFocusChanged { focused = it.isFocused }
             .then(if (row.busy) Modifier.alpha(BUSY_ALPHA) else Modifier)
             .then(
@@ -271,8 +279,8 @@ private fun SettingsRowItem(row: SettingsRow, last: Boolean) {
         ) {
             if (row.icon != null) DsIcon(row.icon, RowGlyph, if (row.danger) Ds.danger else Ds.text2)
             Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(RowLines)) {
-                Text2(row.label, Ds.phone, if (row.danger) Ds.danger else Ds.text)
-                if (row.sub != null) Text2(row.sub, Ds.phoneSm, Ds.text3)
+                ClampedText(row.label, Ds.phone, if (row.danger) Ds.danger else Ds.text)
+                if (row.sub != null) ClampedText(row.sub, Ds.phoneSm, Ds.text3)
             }
             if (row.meta != null) {
                 val tint = when (row.tone) {
@@ -295,8 +303,8 @@ private fun SettingsRowItem(row: SettingsRow, last: Boolean) {
 
 /** A line of at most two, ellipsized. */
 @Composable
-private fun Text2(text: String, style: androidx.compose.ui.text.TextStyle, color: androidx.compose.ui.graphics.Color) {
-    androidx.compose.foundation.text.BasicText(
+private fun ClampedText(text: String, style: TextStyle, color: Color) {
+    BasicText(
         text,
         style = style.copy(color = color),
         maxLines = ROW_LABEL_LINES,

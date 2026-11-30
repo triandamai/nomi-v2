@@ -140,8 +140,8 @@ internal fun YouContent(
 }
 
 /**
- * The You tab on a phone. Opens General (today's settings screen), Memory, Connections, Money and Reminders over itself; [onOpenProfile] stays
- * null until Profile has a screen. Log out signs out.
+ * The You tab on a phone. Opens General (today's settings screen), Memory, Connections, Money and Reminders over itself, and Profile through
+ * [onOpenProfile] (when null the person card and the Profile row aren't drawn as links). Log out signs out.
  */
 @Composable
 fun YouScreen(

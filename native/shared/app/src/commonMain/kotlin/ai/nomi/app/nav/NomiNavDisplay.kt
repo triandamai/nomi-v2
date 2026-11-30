@@ -141,9 +141,22 @@ fun NomiNavDisplay(
                         onOpenConnections = { backStack.openFromYou(Connections) },
                         onOpenMoney = { backStack.openFromYou(Money) },
                         onOpenReminders = { backStack.openFromYou(Reminders) },
+                        onOpenProfile = { backStack.openFromYou(Profile) },
                     )
                 } else {
                     SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
+                }
+            }
+            entry<Profile> {
+                // A phone's screen over You, with its own back bar; a window that has grown past a phone goes back to the settings screen.
+                if (isPhoneLayout()) {
+                    ai.nomi.app.screens.profile.ProfileScreen(
+                        koinViewModel(),
+                        onBack = { backStack.back() },
+                        webHost = koinInject<ApiConfig>().webUrl.substringAfter("://"),
+                    )
+                } else {
+                    LaunchedEffect(Unit) { if (backStack.lastOrNull() == Profile) backStack.back() }
                 }
             }
             entry<GeneralSettings> {
@@ -168,10 +181,11 @@ fun NomiNavDisplay(
 
 private const val FILL = 1f
 private const val YOU_LABEL = "You" // nav_you
+private const val HOME_LABEL = "Home" // nav_home
 
 /**
  * A page opened from You: on a phone it sits under the status bar with the back bar ("‹ You") over it, since the tab bar is hidden; on a
- * wide window it's the page as it was.
+ * wide window it's the page as it was. Reached by a link (stack [Home, Money]) it goes back to Home, and says so.
  */
 @Composable
 private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable () -> Unit) {
@@ -179,8 +193,9 @@ private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable 
         content()
         return
     }
+    val below = backStack.getOrNull(backStack.lastIndex - 1)
     Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
-        PhoneBackBar(YOU_LABEL, onBack = { backStack.back() })
+        PhoneBackBar(if (below == Settings) YOU_LABEL else HOME_LABEL, onBack = { backStack.back() })
         Box(Modifier.weight(FILL)) { content() }
     }
 }

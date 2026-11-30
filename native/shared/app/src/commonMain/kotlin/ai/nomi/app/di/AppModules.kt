@@ -153,6 +153,7 @@ val featureModule: Module = module {
     viewModel { MoneyViewModel(get()) }
     viewModel { RemindersViewModel(get()) }
     viewModel { MemoryViewModel(get()) }
+    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get()) }
     viewModel { ConnectionsViewModel(get()) }
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()

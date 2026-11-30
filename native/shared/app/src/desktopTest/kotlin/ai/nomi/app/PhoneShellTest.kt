@@ -130,8 +130,6 @@ class PhoneShellTest {
         tab("You").assertIsSelected()
         listOf("ACCOUNT", "AI", "WORKSPACE", "LIFE").forEach { rule.onNodeWithText(it).assertExists() }
         listOf("General", "Memory & context", "Connections", "Money", "Reminders", "Log out").forEach { rule.onNodeWithText(it).assertExists() }
-        // Profile has no screen yet, so its row isn't drawn.
-        rule.onNodeWithText("Profile").assertDoesNotExist()
     }
 
     @Test
@@ -153,6 +151,14 @@ class PhoneShellTest {
         rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
         rule.onNodeWithText("You").performClick()
         rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
+    }
+
+    @Test
+    fun a_page_reached_by_a_link_names_home_in_its_back_bar_and_goes_there() {
+        show({ PhoneWidth }, coarse = true, start = listOf(Home, Money))
+        rule.onNodeWithText("Home").performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        tab("Home").assertIsSelected()
     }
 
     @Test

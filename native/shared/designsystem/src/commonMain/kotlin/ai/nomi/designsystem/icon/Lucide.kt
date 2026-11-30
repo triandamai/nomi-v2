@@ -146,6 +146,7 @@ object Lucide {
     val Link = glyph("M9 17H7A5 5 0 0 1 7 7h2", "M15 7h2a5 5 0 1 1 0 10h-2", "M8 12h8")
     val Users = glyph(PERSON, circle(9f, 7f, 4f), "M22 21v-2a4 4 0 0 0-3-3.87", "M16 3.13a4 4 0 0 1 0 7.75")
     val User = glyph("M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2", circle(12f, 7f, 4f))
+    val UserRound = glyph(circle(12f, 8f, 5f), "M20 21a8 8 0 0 0-16 0")
     val UserPlus = glyph(PERSON, circle(9f, 7f, 4f), "M19 8v6", "M22 11h-6")
     val HardDrive = glyph("M22 12H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z", "M6 16h.01", "M10 16h.01")
     val PanelLeft = glyph(rect(3f, 3f, 18f, 18f, 2f), "M9 3v18")
