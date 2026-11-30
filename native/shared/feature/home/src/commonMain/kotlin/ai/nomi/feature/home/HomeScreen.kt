@@ -124,7 +124,8 @@ fun HomeScreen(
     HomeContent(
         state = state,
         onDraftChange = viewModel::onDraftChange,
-        onSend = { viewModel.startChat(onOpenChat) },
+        onSend = { viewModel.startChat(onStarted = onOpenChat) },
+        onStartWith = { text -> viewModel.startChat(text, onOpenChat) },
         onSuggestion = viewModel::useSuggestion,
         onOpenChat = onOpenChat,
         onOpenChats = onOpenChats,
@@ -147,9 +148,10 @@ fun HomeContent(
     onOpenReminders: () -> Unit = {},
     onOpenPlans: () -> Unit = {},
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    onStartWith: (String) -> Unit = { text -> onDraftChange(text); onSend() },
 ) {
     if (isPhoneLayout()) {
-        PhoneHome(state, onDraftChange, onSend, modifier)
+        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier)
         return
     }
     BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(HOME_SCREEN_TAG)) {
@@ -226,6 +228,7 @@ private fun PhoneHome(
     state: HomeUiState,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
+    onStartWith: (String) -> Unit,
     modifier: Modifier,
 ) {
     var to by remember { mutableStateOf<String?>(null) }
@@ -233,18 +236,23 @@ private fun PhoneHome(
     val members = state.crew.filter { it.name != NOMI_NAME }
     val target = to?.takeIf { name -> members.any { it.name == name } } ?: NOMI_NAME
     var lastStartMs by remember { mutableStateOf(0L) }
-    fun start(text: String, settle: Boolean = false) {
-        val now = Clock.System.now().toEpochMilliseconds()
-        if (settle && now - lastStartMs < START_SETTLE_MS) return
-        if (settle) lastStartMs = now
+    fun start(text: String) {
         onDraftChange(withMention(text, target))
         onSend()
+    }
+    // A starter goes to its own crew member, whoever the To chip names, and leaves the typed draft alone (`start(picks[i].text)`).
+    fun startStarter(index: Int) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (now - lastStartMs < START_SETTLE_MS) return
+        lastStartMs = now
+        val (text, owner) = Suggestions[index]
+        onStartWith(withMention(text, owner.name))
     }
     val starters = remember { Suggestions.map { (text, crew) -> Starter(crew, text, "→ ${crew.name.lowercase()}") } }
     Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().imePadding().testTag(HOME_SCREEN_TAG)) {
         Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             PhoneHomeHero(state.greeting, state.subtitle)
-            Starters(starters, onPick = { start(starters[it].label, settle = true) }, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
+            Starters(starters, onPick = ::startStarter, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
         }
         Column(Modifier.fillMaxWidth().background(Ds.bg).padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom)) {
             state.error?.let { DsText(it, Ds.caption, Ds.danger, Modifier.padding(bottom = PhoneAskTop)) }

@@ -54,6 +54,7 @@ class PhoneHomeTest {
                             state = state().copy(draft = draft, homeLayout = "stage"),
                             onDraftChange = { draft = it },
                             onSend = { started += draft.trim(); draft = "" },
+                            onStartWith = { started += it },
                             onSuggestion = {},
                             onOpenChat = {},
                             onOpenChats = {},
@@ -101,7 +102,28 @@ class PhoneHomeTest {
         show()
         rule.onNodeWithText("Plan my Saturday").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("Plan my Saturday"), started)
+        assertEquals(listOf("@Rena Plan my Saturday"), started)
+    }
+
+    @Test
+    fun a_starter_goes_to_its_own_crew_member_and_leaves_the_typed_draft() {
+        show()
+        rule.onNode(hasSetTextAction()).performTextInput("Draft untuk Budi")
+        rule.onNodeWithContentDescription("Send to Nomi, change").performClick()
+        rule.onNodeWithText("Dana").performClick()
+        rule.onNodeWithText("Plan my Saturday").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("@Rena Plan my Saturday"), started)
+        assertEquals("Draft untuk Budi", draft)
+    }
+
+    @Test
+    fun the_dana_starter_sends_an_at_dana_message() {
+        show()
+        rule.onNodeWithText("Summarize this week’s spending").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("@Dana Summarize this week’s spending"), started)
+        assertEquals("", draft)
     }
 
     @Test
@@ -129,7 +151,7 @@ class PhoneHomeTest {
         rule.onNodeWithText("Plan my Saturday").performClick()
         rule.onNodeWithText("Plan my Saturday").performClick()
         rule.waitForIdle()
-        assertEquals(listOf("Plan my Saturday"), started)
+        assertEquals(listOf("@Rena Plan my Saturday"), started)
     }
 
     @Test
