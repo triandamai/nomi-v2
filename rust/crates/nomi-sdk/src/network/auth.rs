@@ -99,6 +99,34 @@ pub struct Profile {
     /// When the account was made (RFC 3339), as the backend writes it.
     #[serde(default)]
     pub joined_at: Option<String>,
+    /// The person's numbers; all zero when the backend sends none.
+    #[serde(default)]
+    pub stats: ProfileStats,
+    /// Tokens per day (`YYYY-MM-DD`, in the person's zone), only the days with any.
+    #[serde(default)]
+    pub activity: Vec<ProfileDayActivity>,
+}
+
+/// `ProfileStats` in the backend's `routes/profile.rs`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct ProfileStats {
+    pub lifetime_tokens: i64,
+    pub peak_day_tokens: i64,
+    pub peak_day_date: Option<String>,
+    pub longest_task_secs: Option<i64>,
+    pub longest_task_name: Option<String>,
+    pub longest_streak_days: i32,
+    pub longest_streak_range: Option<String>,
+    pub current_streak_days: i32,
+    pub best_streak_target: i32,
+}
+
+/// `ProfileDayActivity` in the backend's `routes/profile.rs`: one day's tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct ProfileDayActivity {
+    pub date: String,
+    pub tokens: i64,
 }
 
 #[derive(Serialize)]
