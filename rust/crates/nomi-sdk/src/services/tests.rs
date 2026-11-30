@@ -1128,3 +1128,55 @@ async fn a_workspace_that_cant_be_switched_to_is_not_picked() {
     assert!(matches!(error, NomiError::Http { status: 404, .. }));
     assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn a_switch_answered_after_someone_else_signed_in_keeps_their_session() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = default_sdk_config(server.uri(), dir.path().display().to_string());
+    let store = MemoryCredentials::holding(credentials(USER, "a"));
+    let sdk = NomiSdk::new(config, store.boxed()).unwrap();
+    let other = credentials("7c1f-other", "b");
+    Mock::given(method("PUT"))
+        .and(path("/api/auth/active-org"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "access_token": crate::test_support::token(USER, "o2") }))
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/auth/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": other.access_token, "refresh_token": other.refresh_token
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/preferences/project-org"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+
+    let switching = {
+        let sdk = sdk.clone();
+        tokio::spawn(async move { sdk.choose_project_workspace("o2".into()).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    sdk.sign_in("b@nomi.test".into(), "pw".into())
+        .await
+        .unwrap();
+    let outcome = switching.await.unwrap();
+
+    assert_eq!(store.get(), Some(other));
+    assert!(outcome.is_err());
+    let picked = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/preferences/project-org")
+        .count();
+    assert_eq!(picked, 0);
+}

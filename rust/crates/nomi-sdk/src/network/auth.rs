@@ -443,18 +443,24 @@ impl Auth {
     }
 
     /// `PUT /api/auth/active-org`: makes `org_id` the active workspace and keeps the access token
-    /// the backend issues for it; the refresh token stays.
+    /// the backend issues for it; the refresh token stays. A sign-in or sign-out while the request
+    /// was out means the token is for a session nobody holds any more: it isn't kept, and the
+    /// switch fails ([`NomiError::Unauthorized`], or [`NomiError::NotSignedIn`] once signed out).
     pub async fn switch_active_org(&self, org_id: &str) -> Result<(), NomiError> {
+        let asked = self.credentials().ok_or(NomiError::NotSignedIn)?;
         let url = self.http.url(ACTIVE_ORG_PATH);
         let body = ActiveOrgRequest { org_id };
         let response = self
             .send(|client| client.put(url.clone()).json(&body))
             .await?;
         let access_token = http::json::<AccessToken>(response).await?.access_token;
-        let current = self.credentials().ok_or(NomiError::NotSignedIn)?;
+        let latest = self.credentials().ok_or(NomiError::NotSignedIn)?;
+        if latest.refresh_token != asked.refresh_token {
+            return Err(NomiError::Unauthorized);
+        }
         self.save(Credentials {
             access_token,
-            refresh_token: current.refresh_token,
+            refresh_token: latest.refresh_token,
         });
         Ok(())
     }
