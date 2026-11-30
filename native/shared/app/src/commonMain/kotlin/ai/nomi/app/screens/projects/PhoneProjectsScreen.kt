@@ -3,7 +3,10 @@ package ai.nomi.app.screens.projects
 import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
+import ai.nomi.designsystem.ds.DsPhoneToastRegion
 import ai.nomi.designsystem.ds.DsSheetOption
+import ai.nomi.designsystem.ds.DsToasts
+import ai.nomi.designsystem.ds.ToastKind
 import ai.nomi.designsystem.ds.projects.PhoneEmptyAction
 import ai.nomi.designsystem.ds.projects.PhoneFilterOption
 import ai.nomi.designsystem.ds.projects.PhoneFilters
@@ -18,9 +21,12 @@ import ai.nomi.designsystem.ds.projects.PhoneProjectSearch
 import ai.nomi.designsystem.ds.projects.PhoneProjectStatus
 import ai.nomi.designsystem.ds.projects.PhoneProjectsHeader
 import ai.nomi.designsystem.ds.projects.PhoneProjectsLabels
+import ai.nomi.designsystem.ds.projects.PhoneWorkspace
+import ai.nomi.designsystem.ds.projects.PhoneWorkspaceList
 import ai.nomi.designsystem.ds.projects.ProjectActions
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.network.ProjectDto
+import ai.nomi.network.WorkspaceDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -36,15 +42,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 
-// Projects on a phone: the `phone.current` branch of frontend-new `(app)/projects/+page.svelte`. Native has no workspaces, people or Invite yet, so the header
-// draws only the title, New and the theme; the card menu holds what the app can do (open the workspace, visit the live site).
+// Projects on a phone: the `phone.current` branch of frontend-new `(app)/projects/+page.svelte`. The header draws the workspace chip (its sheet
+// switches where projects come from), the title, New and the theme; native has no people count, Invite or workspace settings yet, so the sheet
+// leaves out "Create a workspace" and "Workspace settings & members". The card menu holds what the app can do (open the workspace, visit the live site).
 
 private val ListSide = 16.dp
 private val ListGap = 12.dp
@@ -91,8 +100,33 @@ private const val FAILED_LIVE = "The last deploy failed · #%d is still live" //
 private const val FAILED_FIRST = "The first deploy failed" // projects_failed_first
 private const val STARTED_BY = "Started by %s" // projects_started_by
 private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
+private const val WORKSPACE = "Workspace: %s" // projects_phone_workspace
+private const val WORKSPACES_TITLE = "Workspaces" // projects_phone_workspaces
+private const val WORKSPACES_BODY = "Projects and their chats live in a workspace" // projects_phone_workspaces_body
+private const val WORKSPACE_CHOSEN = "Projects now come from %s" // workspace_chosen
+private const val WORKSPACE_CHOOSE_FAILED = "Couldn’t change where projects come from" // workspace_choose_failed
+private const val ROLE_OWNER = "Owner" // workspace_role_owner
+private const val ROLE_ADMIN = "Admin" // workspace_role_admin
+private const val ROLE_MEMBER = "Member" // workspace_role_member
+private const val ONLY_YOU = "only you" // workspace_only_you
+private const val MEMBERS = "%d members" // workspace_members
+private const val PROJECTS_ONE = "1 project" // workspace_projects_one
+private const val PROJECTS_MANY = "%d projects" // workspace_projects
+private const val META_SEPARATOR = " · "
 
-private enum class PhoneSheet { None, New, Sort, Card }
+private enum class PhoneSheet { None, New, Sort, Card, Workspace }
+
+/** A workspace row's line, as the web's `workspaceRows` says it: the role, who's in it and how many projects. */
+internal fun workspaceMeta(workspace: WorkspaceDto): String = listOf(
+    when (workspace.role) {
+        "owner" -> ROLE_OWNER
+        "admin" -> ROLE_ADMIN
+        "member" -> ROLE_MEMBER
+        else -> workspace.role
+    },
+    if (workspace.members == 1L) ONLY_YOU else MEMBERS.fill(workspace.members),
+    if (workspace.projects == 1L) PROJECTS_ONE else PROJECTS_MANY.fill(workspace.projects),
+).joinToString(META_SEPARATOR)
 
 private fun ProjectFilter.phoneLabel() = when (this) {
     ProjectFilter.All -> FILTER_ALL
@@ -161,8 +195,14 @@ internal fun PhoneProjectsContent(
     onThemeMode: ((String) -> Unit)?,
     nowMs: Long,
     modifier: Modifier = Modifier,
+    /** The workspaces and the one projects come from; the chip is drawn only when there's one to name. */
+    workspaces: WorkspacesState = WorkspacesState(),
+    /** The sheet's pick: the workspace's id, then what to say once it's chosen (its name) or couldn't be. */
+    onChooseWorkspace: ((id: String, onChosen: (String) -> Unit, onFailed: () -> Unit) -> Unit)? = null,
 ) {
     val uri = LocalUriHandler.current
+    val toasts = remember { DsToasts() }
+    val workspace = workspaces.chosen.takeIf { onChooseWorkspace != null }
     var sheet by rememberSaveable { mutableStateOf(PhoneSheet.None) }
     var menuId by rememberSaveable { mutableStateOf<String?>(null) }
     // The search and filters stay while the list loads or fails; there is no list to find in, so they keep their own words.
@@ -180,11 +220,14 @@ internal fun PhoneProjectsContent(
     }
     fun openChat(project: ProjectDto) = if (project.sessionId.isNotBlank()) { { onOpenChat(project.sessionId) } } else null
 
-    Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().testTag(PROJECTS_SCREEN_TAG)) {
+    Box(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().testTag(PROJECTS_SCREEN_TAG)) {
         Column(Modifier.background(Ds.bg)) {
             PhoneProjectsHeader(
                 title = TITLE,
-                labels = PhoneProjectsLabels(new = NEW),
+                labels = PhoneProjectsLabels(workspace = workspace?.let { WORKSPACE.fill(it.name) }.orEmpty(), new = NEW),
+                workspace = workspace?.name,
+                onWorkspace = workspace?.let { { sheet = PhoneSheet.Workspace } },
                 onNew = { sheet = PhoneSheet.New },
                 themeMode = themeMode,
                 onThemeMode = onThemeMode,
@@ -257,6 +300,8 @@ internal fun PhoneProjectsContent(
             }
         }
     }
+    DsPhoneToastRegion(toasts, Modifier.align(Alignment.TopCenter))
+    }
 
     val close = { sheet = PhoneSheet.None }
     DsBottomSheet(sheet == PhoneSheet.New, { close() }, NEW_TITLE, subtitle = NEW_BODY) {
@@ -267,6 +312,20 @@ internal fun PhoneProjectsContent(
     DsBottomSheet(sheet == PhoneSheet.Sort, { close() }, SORT_TITLE) {
         DsSheetOption(SORT_UPDATED, { onSort?.invoke(ProjectSort.Updated); close() }, icon = Lucide.Clock, chosen = ready?.sort == ProjectSort.Updated)
         DsSheetOption(SORT_NAME, { onSort?.invoke(ProjectSort.Name); close() }, icon = Lucide.ArrowDownAZ, chosen = ready?.sort == ProjectSort.Name)
+    }
+    DsBottomSheet(sheet == PhoneSheet.Workspace, { close() }, WORKSPACES_TITLE, subtitle = WORKSPACES_BODY) {
+        PhoneWorkspaceList(
+            workspaces.workspaces.map { PhoneWorkspace(it.id, it.name, workspaceMeta(it)) },
+            { id ->
+                close()
+                onChooseWorkspace?.invoke(
+                    id,
+                    { name -> toasts.show(ToastKind.Success, WORKSPACE_CHOSEN.fill(name)) },
+                    { toasts.show(ToastKind.Error, WORKSPACE_CHOOSE_FAILED) },
+                )
+            },
+            chosen = workspaces.chosenId,
+        )
     }
     val menu = ready?.projects?.firstOrNull { it.id == menuId }
     if (menu != null) {

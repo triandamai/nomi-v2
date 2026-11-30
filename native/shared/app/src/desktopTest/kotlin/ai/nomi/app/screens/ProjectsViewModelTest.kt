@@ -7,6 +7,9 @@ import ai.nomi.data.ProjectsRepository
 import ai.nomi.data.SessionScope
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.ProjectsApi
+import ai.nomi.network.WorkspaceDto
+import ai.nomi.network.WorkspaceListDto
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.filterIsInstance
@@ -51,8 +54,33 @@ class FakeProjectsApi : ProjectsApi {
         )
     )
 
-    override suspend fun list(orgId: String?): List<ProjectDto> = projects
+    var listed = 0
+
+    override suspend fun list(orgId: String?): List<ProjectDto> {
+        listed++
+        return projects
+    }
+
+    var workspaceList: Result<WorkspaceListDto> = Result.success(WorkspaceListDto(emptyList(), null))
+    var nextChoose: Result<Unit> = Result.success(Unit)
+    val chosen = mutableListOf<String>()
+
+    override suspend fun workspaces(): WorkspaceListDto = workspaceList.getOrThrow()
+
+    override suspend fun chooseWorkspace(orgId: String) {
+        chosen += orgId
+        nextChoose.getOrThrow()
+        workspaceList = workspaceList.map { it.copy(projectWorkspaceId = orgId) }
+    }
 }
+
+private val BudiWorkspaces = WorkspaceListDto(
+    listOf(
+        WorkspaceDto("o1", "Budi Santoso", "owner", members = 1, projects = 3),
+        WorkspaceDto("o2", "Warung Kopi Budi", "member", members = 4, projects = 1),
+    ),
+    projectWorkspaceId = "o1",
+)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectsViewModelTest {
@@ -162,5 +190,83 @@ class ProjectsViewModelTest {
         assertEquals(false, vm.newProject.value.starting)
         assertEquals("Couldn't start a new project. Try again.", vm.newProject.value.error)
         assertEquals("x", vm.newProject.value.prompt)
+    }
+
+    @Test
+    fun theChipNamesTheWorkspaceProjectsComeFrom() = runTest {
+        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+
+        val state = vm.workspaces.first { it.workspaces.isNotEmpty() }
+        assertEquals("Budi Santoso", state.chosen?.name)
+        assertEquals(listOf("o1", "o2"), state.workspaces.map { it.id })
+    }
+
+    @Test
+    fun noWorkspacesOrAListThatFailsHasNoChip() = runTest {
+        val empty = ProjectsViewModel(ProjectsRepository(FakeProjectsApi(), SessionScope(backgroundScope).also { it.open() }))
+        empty.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
+        assertEquals(null, empty.workspaces.value.chosen)
+
+        val api = FakeProjectsApi().apply { workspaceList = Result.failure(IllegalStateException("offline")) }
+        val failed = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        // The projects still load when the workspaces can't.
+        assertEquals(2, failed.uiState.filterIsInstance<ProjectsUiState.Ready>().first().projects.size)
+        assertEquals(null, failed.workspaces.value.chosen)
+        assertTrue(failed.workspaces.value.workspaces.isEmpty())
+    }
+
+    @Test
+    fun choosingAWorkspaceListsItsProjectsAndSaysSo() = runTest {
+        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
+        vm.workspaces.first { it.workspaces.isNotEmpty() }
+        val listedBefore = api.listed
+        api.projects = api.projects.take(1)
+
+        val said = CompletableDeferred<String>()
+        vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
+
+        assertEquals("Warung Kopi Budi", said.await())
+        assertEquals(listOf("o2"), api.chosen)
+        assertEquals("Warung Kopi Budi", vm.workspaces.first { it.chosenId == "o2" }.chosen?.name)
+        vm.uiState.first { (it as? ProjectsUiState.Ready)?.projects?.size == 1 }
+        assertTrue(api.listed > listedBefore)
+    }
+
+    @Test
+    fun aWorkspaceThatCantBeChosenSaysSoAndKeepsTheList() = runTest {
+        val api = FakeProjectsApi().apply {
+            workspaceList = Result.success(BudiWorkspaces)
+            nextChoose = Result.failure(IllegalStateException("404"))
+        }
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
+        vm.workspaces.first { it.workspaces.isNotEmpty() }
+
+        val said = CompletableDeferred<String>()
+        vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
+
+        assertEquals("failed", said.await())
+        assertEquals("o1", vm.workspaces.value.chosenId)
+    }
+
+    @Test
+    fun choosingTheWorkspaceAlreadyChosenDoesNothing() = runTest {
+        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        vm.workspaces.first { it.workspaces.isNotEmpty() }
+
+        vm.chooseWorkspace("o1", onChosen = {}, onFailed = {})
+
+        assertTrue(api.chosen.isEmpty())
+    }
+
+    @Test
+    fun aWorkspaceRowSaysTheRoleWhoIsInItAndHowManyProjects() {
+        assertEquals("Owner · only you · 3 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o1", "Budi Santoso", "owner", 1, 3)))
+        assertEquals("Member · 4 members · 1 project", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o2", "Warung Kopi Budi", "member", 4, 1)))
+        assertEquals("guest · 2 members · 0 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o3", "Toko Batik", "guest", 2, 0)))
     }
 }

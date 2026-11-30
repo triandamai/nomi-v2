@@ -27,6 +27,8 @@ import ai.nomi.network.CrewMemberDto
 import ai.nomi.network.ProfileDayDto
 import ai.nomi.network.ProfileStatsDto
 import ai.nomi.network.ProjectDto
+import ai.nomi.network.WorkspaceDto
+import ai.nomi.app.screens.projects.WorkspacesState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
@@ -35,7 +37,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import io.github.takahirom.roborazzi.captureRoboImage
@@ -78,8 +84,16 @@ private val BudiProjects = listOf(
     ),
 )
 
-/** Captures [screen] at the phone's 375 x 812, on a finger, in light or dark. */
-private fun ComposeContentTestRule.capturePhone(name: String, dark: Boolean, screen: @Composable () -> Unit) {
+private val BudiWorkspaces = WorkspacesState(
+    listOf(
+        WorkspaceDto("o1", "Budi Santoso", "owner", members = 1, projects = 3),
+        WorkspaceDto("o2", "Warung Kopi Budi", "member", members = 4, projects = 1),
+    ),
+    chosenId = "o1",
+)
+
+/** Captures [screen] at the phone's 375 x 812, on a finger, in light or dark; [act] runs first (opens a sheet), and an open sheet is what's captured. */
+private fun ComposeContentTestRule.capturePhone(name: String, dark: Boolean, act: (ComposeContentTestRule.() -> Unit)? = null, screen: @Composable () -> Unit) {
     mainClock.autoAdvance = false
     setContent {
         NomiTheme(accent = "green", dark = dark, reducedMotion = false, coarsePointer = true) {
@@ -87,7 +101,12 @@ private fun ComposeContentTestRule.capturePhone(name: String, dark: Boolean, scr
         }
     }
     mainClock.advanceTimeBy(SETTLE_MS)
-    onRoot().captureRoboImage("src/desktopTest/snapshots/phone_${name}_${if (dark) "dark" else "light"}.png")
+    if (act != null) {
+        act()
+        mainClock.advanceTimeBy(SETTLE_MS)
+    }
+    val target = if (act != null) onAllNodes(isRoot()).onLast() else onRoot()
+    target.captureRoboImage("src/desktopTest/snapshots/phone_${name}_${if (dark) "dark" else "light"}.png")
 }
 
 /** The phone's screens at 375 x 812, light and dark (frontend-new's `phone.current` branches), each tab screen over the tab bar. */
@@ -110,19 +129,25 @@ class PhoneScreenshotTest {
         }
     }
 
-    private fun homeScreen(dark: Boolean) = rule.capturePhone("home", dark, tabbed("home") { m ->
+    private fun homeScreen(dark: Boolean) = rule.capturePhone("home", dark, screen = tabbed("home") { m ->
         HomeContent(home, {}, {}, {}, {}, {}, m, nowMs = SNAPSHOT_NOW)
     })
 
-    private fun projects(name: String, dark: Boolean, state: ProjectsUiState) = rule.capturePhone(name, dark, tabbed("projects") { m ->
-        PhoneProjectsContent(state, NewProjectState(), {}, {}, {}, {}, {}, {}, {}, null, "system", {}, SNAPSHOT_NOW, m)
-    })
+    private fun projects(name: String, dark: Boolean, state: ProjectsUiState, act: (ComposeContentTestRule.() -> Unit)? = null) =
+        rule.capturePhone(name, dark, act, tabbed("projects") { m ->
+            PhoneProjectsContent(
+                state, NewProjectState(), {}, {}, {}, {}, {}, {}, {}, null, "system", {}, SNAPSHOT_NOW, m,
+                workspaces = BudiWorkspaces, onChooseWorkspace = { _, _, _ -> },
+            )
+        })
+
+    private val openWorkspaces: ComposeContentTestRule.() -> Unit = { onNodeWithContentDescription("Workspace: Budi Santoso").performClick() }
 
     private fun detail(dark: Boolean) = rule.capturePhone("project_detail", dark) {
         PhoneProjectDetailContent(ProjectsUiState.Ready(BudiProjects), "p1", {}, {}, { _, _, _ -> }, null, "https://nomi.test", nowMs = SNAPSHOT_NOW)
     }
 
-    private fun you(dark: Boolean) = rule.capturePhone("you", dark, tabbed("you") { m ->
+    private fun you(dark: Boolean) = rule.capturePhone("you", dark, screen = tabbed("you") { m ->
         YouContent(
             YouPerson("Budi Santoso", "@budi · Profile"), YouPlan("Free plan", 0.0218f, "21.8K / 1M tokens this month"),
             YouActions({}, {}, {}, {}, {}, {}, {}), "system", {}, m,
@@ -133,6 +158,8 @@ class PhoneScreenshotTest {
     @Test fun homeDark() = homeScreen(true)
     @Test fun projectsLight() = projects("projects", false, ProjectsUiState.Ready(BudiProjects))
     @Test fun projectsDark() = projects("projects", true, ProjectsUiState.Ready(BudiProjects))
+    @Test fun projectsWorkspacesLight() = projects("projects_workspaces", false, ProjectsUiState.Ready(BudiProjects), openWorkspaces)
+    @Test fun projectsWorkspacesDark() = projects("projects_workspaces", true, ProjectsUiState.Ready(BudiProjects), openWorkspaces)
     @Test fun projectsEmptyLight() = projects("projects_empty", false, ProjectsUiState.Ready(emptyList()))
     @Test fun projectsEmptyDark() = projects("projects_empty", true, ProjectsUiState.Ready(emptyList()))
     @Test fun projectDetailLight() = detail(false)

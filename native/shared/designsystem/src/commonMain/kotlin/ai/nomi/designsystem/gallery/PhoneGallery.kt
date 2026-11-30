@@ -1,7 +1,10 @@
 package ai.nomi.designsystem.gallery
 
 import ai.nomi.designsystem.ds.Crew
+import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsPhonePill
+import ai.nomi.designsystem.ds.DsShapes
+import ai.nomi.designsystem.ds.mobile.SheetHeader
 import ai.nomi.designsystem.ds.mobile.LargeTitle
 import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.mobile.Tab
@@ -27,6 +30,8 @@ import ai.nomi.designsystem.ds.projects.PhoneProjectSearch
 import ai.nomi.designsystem.ds.projects.PhoneProjectStatus
 import ai.nomi.designsystem.ds.projects.PhoneProjectsHeader
 import ai.nomi.designsystem.ds.projects.PhoneProjectsLabels
+import ai.nomi.designsystem.ds.projects.PhoneWorkspace
+import ai.nomi.designsystem.ds.projects.PhoneWorkspaceList
 import ai.nomi.designsystem.ds.projects.ProjectActions
 import ai.nomi.designsystem.ds.projects.ProjectParts
 import ai.nomi.designsystem.ds.profile.HEAT_LEVELS
@@ -43,7 +48,10 @@ import ai.nomi.designsystem.ds.thread.PhoneAskCard
 import ai.nomi.designsystem.ds.thread.PhoneAskTarget
 import ai.nomi.designsystem.ds.thread.PhoneHomeHero
 import ai.nomi.designsystem.icon.Lucide
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.getValue
@@ -51,10 +59,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
 private val HeroHeight = 300.dp
 private val DetailHeight = 640.dp
+private val WorkspaceSheetBottom = 8.dp
 
 private val GalleryTabs = listOf(
     Tab("home", "Home", Lucide.House),
@@ -111,6 +121,19 @@ internal fun SectionsBuilder.phone() {
         PhoneProjectMenu(
             ProjectActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}), live = true,
         )
+    }
+    section("Workspaces") {
+        // The workspace sheet as it opens over Projects: its header, the workspaces and what stays personal.
+        Column(Modifier.fillMaxWidth().clip(DsShapes.sheet).background(Ds.surface).padding(bottom = WorkspaceSheetBottom)) {
+            SheetHeader("Workspaces", {}, subtitle = "Projects and their chats live in a workspace")
+            PhoneWorkspaceList(
+                listOf(
+                    PhoneWorkspace("o1", "Budi Santoso", "Owner · only you · 3 projects"),
+                    PhoneWorkspace("o2", "Warung Kopi Budi", "Member · 4 members · 1 project"),
+                ),
+                {}, chosen = "o1",
+            )
+        }
     }
     section("Projects empty") {
         PhoneProjectEmpty(

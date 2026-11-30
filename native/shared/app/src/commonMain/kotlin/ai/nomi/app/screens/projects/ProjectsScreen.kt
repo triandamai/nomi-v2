@@ -157,6 +157,7 @@ fun ProjectsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val newProject by viewModel.newProject.collectAsStateWithLifecycle()
+    val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
     val appearance = koinInject<AppearanceRepository>()
     val themeMode by appearance.theme.collectAsStateWithLifecycle()
     ProjectsContent(
@@ -174,6 +175,8 @@ fun ProjectsScreen(
         themeMode = themeMode,
         onThemeMode = appearance::selectTheme,
         onOpenProjectScreen = onOpenProject,
+        workspaces = workspaces,
+        onChooseWorkspace = viewModel::chooseWorkspace,
     )
 }
 
@@ -198,6 +201,9 @@ fun ProjectsContent(
     onThemeMode: ((String) -> Unit)? = null,
     /** A phone's project screen: a tap on a project goes here on a phone; without it the phone shows the details sheet too. */
     onOpenProjectScreen: ((String) -> Unit)? = null,
+    /** The phone's workspace chip and sheet; with none, or no [onChooseWorkspace], there is no chip. */
+    workspaces: WorkspacesState = WorkspacesState(),
+    onChooseWorkspace: ((id: String, onChosen: (String) -> Unit, onFailed: () -> Unit) -> Unit)? = null,
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     val phone = isPhoneLayout()
@@ -206,6 +212,8 @@ fun ProjectsContent(
     if (phone) {
         PhoneProjectsContent(
             state, newProject, onPrompt, onStartBuilding, onQuery, onFilter, onSort, onOpenChat, onOpenProject, onRetry, themeMode, onThemeMode, nowMs, modifier,
+            workspaces = workspaces,
+            onChooseWorkspace = onChooseWorkspace,
         )
     } else BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).safeDrawingPadding().testTag(PROJECTS_SCREEN_TAG), contentAlignment = Alignment.TopCenter) {
         val columns = if (maxWidth >= TwoColumnWidth) 2 else 1
