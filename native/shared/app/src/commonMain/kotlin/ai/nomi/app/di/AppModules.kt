@@ -27,6 +27,7 @@ import ai.nomi.data.SessionRepository
 import ai.nomi.data.SessionScope
 import ai.nomi.feature.auth.SignInViewModel
 import ai.nomi.feature.chat.ChatViewModel
+import ai.nomi.feature.chat.NewChatViewModel
 import ai.nomi.feature.chats.ChatsViewModel
 import ai.nomi.feature.home.HomeViewModel
 import ai.nomi.feature.notifications.NotificationsViewModel
@@ -144,6 +145,7 @@ val coreModule: Module = module {
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
     viewModel { HomeViewModel(get(), get(), get(), getOrNull(), log = ::appLog) }
+    viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), log = ::appLog) }
     viewModel { ChatsViewModel(get(), log = ::appLog) }
     viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), log = ::appLog) }
     viewModel { NotificationsViewModel(get(), log = ::appLog) }

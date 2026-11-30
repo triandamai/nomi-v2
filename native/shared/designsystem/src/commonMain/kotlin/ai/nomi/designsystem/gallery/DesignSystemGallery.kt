@@ -286,7 +286,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The three sheets, as on the web's /design-system. */
-enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build") }
+enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build"), Thread("Thread") }
 
 private val SheetMaxWidth = 760.dp
 
@@ -338,6 +338,7 @@ fun gallerySections(sheet: GallerySheet, toasts: DsToasts): List<GallerySection>
         GallerySheet.Primitives -> primitives(toasts)
         GallerySheet.Chat -> chatResponses()
         GallerySheet.Build -> buildSheet()
+        GallerySheet.Thread -> thread()
     }
 }.sections
 
@@ -628,7 +629,7 @@ private fun SectionsBuilder.chatResponses() {
         DataTable(
             "Coffee, by month", listOf("Month", "Spent", "Change"),
             listOf(listOf(Cell("September"), Cell("Rp 982.000"), Cell("—")), listOf(Cell("October"), Cell("Rp 1.088.000"), Cell("+11%", CellTone.Bad)), listOf(Cell("November"), Cell("Rp 1.284.000"), Cell("+18%", CellTone.Bad))),
-            total = listOf(Cell("Total"), Cell("Rp 3.354.000"), Cell("")), source = "Rp · from Dana · 142 transactions", linkLabel = "Open in Sheets", onLink = {}, onDownload = {},
+            total = listOf(Cell("Total"), Cell("Rp 3.354.000"), Cell("")), source = "Rp · from Dana · 142 transactions", linkLabel = "Open in Sheets", onLink = {}, onDownload = { _, _ -> },
         )
         LinkPreview("kompas.com", "Coffee prices in Jakarta, 2026", {}, description = "What a cup costs across the city, from kaki lima to cafés.")
         var active by remember { mutableIntStateOf(0) }

@@ -1,50 +1,21 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.Message
-import ai.nomi.designsystem.ds.DsChevron
-import ai.nomi.designsystem.ds.DsFold
-import ai.nomi.designsystem.ds.DsSpinner
-import ai.nomi.designsystem.ds.StepMark
 import ai.nomi.designsystem.ds.StepState
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.ds.chat.Reasoning
+import ai.nomi.designsystem.ds.chat.ThoughtStep
+import ai.nomi.designsystem.ds.chat.ThoughtSteps
 import ai.nomi.feature.chat.blocks.ContentBlock
 import ai.nomi.feature.chat.blocks.parseContentBlocks
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -177,150 +148,32 @@ fun phaseActivity(phase: String, detail: String?): String = when (phase) {
 /** An agent type as a name, for hand-offs (`agentTypeFallbackLabel`). */
 private fun agentLabel(agentType: String): String = agentType.replaceFirstChar { it.uppercase() }
 
-private const val LONG_THOUGHT_CHARS = 240
-private const val LONG_THOUGHT_LINES = 3
-private const val CLAMPED_LINES = 3
-private const val TOGGLE_WEIGHT = 600
-private val ToggleMinHeight = 36.dp
-private val TogglePaddingStart = 10.dp
-private val TogglePaddingEnd = 12.dp
-private val ToggleGap = 6.dp
-private val ToggleIcon = 16.dp
-private val TimelineIndent = 18.dp
-private val TimelineGap = 10.dp
-private val DotSize = 7.dp
-private val DotTop = 7.dp
-private val MarkTop = 3.dp
-private val StepMarkSize = 14.dp
-private val ItemLineGap = 2.dp
-private val RailWidth = 2.dp
-private val OutputPadding = 10.dp
-private val OutputMaxHeight = 220.dp
+/** `reasoning_thinking`: the reasoning's label while it runs, and when how long it took isn't known. */
+private const val THINKING = "Thinking"
+private const val PARAGRAPH_BREAK = "\n\n"
+private const val ONE_STEP = 1
+private val ActivityGap = 12.dp
 
 /**
- * `ActivityDisclosure.svelte`: how a reply came about, as one quiet pill ("Thought it through · 3 steps") that opens
- * in place into a timeline of the thinking and the steps. [live]: no reply yet, the agent may still be thinking.
+ * How a reply came about, drawn by the design system: the thinking as [Reasoning] (live while no reply has landed), then
+ * the tools used as [ThoughtSteps], each done or failed. Nothing is drawn when there was neither.
  */
 @Composable
 fun ActivityDisclosure(thinking: List<String>, steps: List<ReplyStep>, live: Boolean, modifier: Modifier = Modifier) {
     if (thinking.isEmpty() && steps.isEmpty() && !live) return
-    val colors = MaterialTheme.colorScheme
-    var open by rememberSaveable(thinking.size, steps.size) { mutableStateOf(false) }
-    val summary = listOfNotNull(
-        when {
-            live -> "Thinking…"
-            thinking.isNotEmpty() -> "Thought it through"
-            else -> null
-        },
-        when (steps.size) {
-            0 -> null
-            1 -> "1 step"
-            else -> "${steps.size} steps"
-        },
-    )
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(ToggleGap)) {
-        Row(
-            Modifier
-                .heightIn(min = ToggleMinHeight)
-                .clip(if (open) MaterialTheme.shapes.medium else RoundedCornerShape(percent = 50))
-                .background(colors.surfaceContainer)
-                .clickable(onClickLabel = if (open) "Hide how it got there" else "Show how it got there") { open = !open }
-                .semantics(mergeDescendants = true) { stateDescription = if (open) "expanded" else "collapsed" }
-                .padding(start = TogglePaddingStart, end = TogglePaddingEnd),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ToggleGap),
-        ) {
-            if (live) DsSpinner(ToggleIcon, colors.onSurfaceVariant) else NomiIcon(NomiIcons.Lightbulb, null, size = ToggleIcon, tint = colors.onSurfaceVariant)
-            Text(
-                summary.joinToString(" · "),
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight(TOGGLE_WEIGHT)),
-                color = colors.onSurfaceVariant,
+    var thoughtOpen by rememberSaveable(thinking.size) { mutableStateOf(false) }
+    var stepsOpen by rememberSaveable(steps.size) { mutableStateOf(false) }
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ActivityGap)) {
+        if (thinking.isNotEmpty() || live) {
+            Reasoning(THINKING, thinking.joinToString(PARAGRAPH_BREAK), thoughtOpen, { thoughtOpen = !thoughtOpen }, live = live)
+        }
+        if (steps.isNotEmpty()) {
+            ThoughtSteps(
+                label = if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps",
+                steps = steps.map { ThoughtStep(stepLabel(it), if (it.ok) StepState.Done else StepState.Failed, it.detail) },
+                open = stepsOpen,
+                onToggle = { stepsOpen = !stepsOpen },
             )
-            DsChevron(open, ToggleIcon, colors.onSurfaceVariant)
-        }
-        DsFold(open) { Timeline(thinking, steps) }
-    }
-}
-
-@Composable
-private fun Timeline(thinking: List<String>, steps: List<ReplyStep>) {
-    val colors = MaterialTheme.colorScheme
-    val rail = colors.outlineVariant
-    val expanded = remember { mutableStateMapOf<Int, Boolean>() }
-    val outputs = remember { mutableStateMapOf<Int, Boolean>() }
-    Column(
-        // The rail runs through the dots' centres.
-        Modifier.drawBehind {
-            val x = TimelineIndent.toPx() / 2
-            drawLine(rail, Offset(x, DotTop.toPx()), Offset(x, size.height), RailWidth.toPx())
-        },
-        verticalArrangement = Arrangement.spacedBy(TimelineGap),
-    ) {
-        thinking.forEachIndexed { i, text ->
-            val long = text.length > LONG_THOUGHT_CHARS || text.lines().size > LONG_THOUGHT_LINES
-            val open = expanded[i] == true
-            TimelineItem(colors.outline) {
-                Text(
-                    text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = if (long && !open) CLAMPED_LINES else Int.MAX_VALUE,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (long) MoreToggle(if (open) "Show less" else "Show more") { expanded[i] = !open }
-            }
-        }
-        steps.forEachIndexed { i, step ->
-            TimelineItem(if (step.ok) colors.primary else colors.error, mark = if (step.ok) StepState.Done else StepState.Failed) {
-                Text(stepLabel(step), style = MaterialTheme.typography.bodyMedium, color = colors.onSurface)
-                if (step.detail != null && step.tool != TOOL_DELEGATE) {
-                    Text(step.detail, style = NomiTheme.metaStyle, color = colors.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                }
-                if (!step.ok) Text("didn't work", style = NomiTheme.metaStyle, color = colors.error)
-                step.output?.let { output ->
-                    val shown = outputs[i] == true
-                    MoreToggle(if (shown) "Hide output" else "Show output") { outputs[i] = !shown }
-                    DsFold(shown) {
-                        Text(
-                            output,
-                            style = NomiTheme.metaStyle,
-                            color = colors.onSurface,
-                            modifier = Modifier
-                                .heightIn(max = OutputMaxHeight)
-                                .clip(MaterialTheme.shapes.small)
-                                .background(colors.surfaceContainerHigh)
-                                .horizontalScroll(rememberScrollState())
-                                .padding(OutputPadding),
-                        )
-                    }
-                }
-            }
         }
     }
 }
-
-@Composable
-private fun TimelineItem(dot: Color, mark: StepState? = null, content: @Composable () -> Unit) {
-    Row {
-        Box(Modifier.width(TimelineIndent).padding(top = if (mark != null) MarkTop else DotTop), contentAlignment = Alignment.TopCenter) {
-            // A step shows its mark (done or failed) on a ground-coloured disc so the rail stops behind it.
-            if (mark != null) Box(Modifier.background(MaterialTheme.colorScheme.surface, CircleShape)) { StepMark(mark, StepMarkSize) }
-            else Box(Modifier.size(DotSize).background(dot, CircleShape))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(ItemLineGap)) { content() }
-    }
-}
-
-@Composable
-private fun MoreToggle(label: String, onClick: () -> Unit) {
-    Text(
-        label,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.clickable(onClick = onClick).padding(vertical = ItemLineGap),
-    )
-}
-
-/** A small turning loader, for "still at it" (the design system's spinner). */
-@Composable
-internal fun Spinner(tint: Color, size: Dp = ToggleIcon) = DsSpinner(size, tint)

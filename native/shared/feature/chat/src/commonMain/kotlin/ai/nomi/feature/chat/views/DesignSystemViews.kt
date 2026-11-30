@@ -19,7 +19,7 @@ import ai.nomi.designsystem.ds.chat.SourceKind
 import ai.nomi.designsystem.ds.chat.Sources
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Text
+import ai.nomi.designsystem.ds.DsText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -43,7 +43,7 @@ private fun money(amount: Double, timeZone: TimeZone) = formatValue(Scalar.Num(a
 /** Under a card the person has answered: what they sent, or just that they answered. */
 @Composable
 private fun AnsweredNote(text: String) {
-    Text(text, style = Ds.caption, color = Ds.text2, modifier = Modifier.padding(top = AnsweredGap))
+    DsText(text, Ds.caption, Ds.text2, Modifier.padding(top = AnsweredGap))
 }
 
 /** Code in a reply (`CodeView.svelte`): its language and file, Copy, numbered lines. */

@@ -1,97 +1,41 @@
 package ai.nomi.feature.chat.blocks
 
-import ai.nomi.designsystem.brand.brandStyle
-import ai.nomi.designsystem.component.NomiButton
-import ai.nomi.designsystem.component.NomiButtonVariant
-import ai.nomi.designsystem.component.NomiWavyProgress
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.shape.AgentIdentity
-import ai.nomi.designsystem.shape.AgentShape
-import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.ds.Crew
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsCard
+import ai.nomi.designsystem.ds.DsCardTitle
+import ai.nomi.designsystem.ds.DsText
+import ai.nomi.designsystem.ds.Mascot
+import ai.nomi.designsystem.ds.thread.Prose
 import ai.nomi.feature.chat.ApprovalState
-import ai.nomi.feature.chat.markdown.NomiMarkdown
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
-private const val FILL = 1f
 private const val FALLBACK_AGENT = "Nomi"
 
-/** The widest a card reads in the conversation column (`.checklist { max-width: 540px }`). */
+/** The widest a card reads in the conversation column. */
 private val CardMaxWidth = 540.dp
-private val BlockGap = 8.dp
-private val CardPaddingH = 18.dp
-private val CardPaddingTop = 16.dp
-private val CardPaddingBottom = 14.dp
-private val CardGap = 12.dp
-private val SmallGap = 6.dp
-private val RowMinHeight = 38.dp
-private val TouchTarget = 48.dp
-
-private const val CARD_TITLE_SP = 18f
-private const val CARD_TITLE_LINE_HEIGHT = 1.3f
-private const val CARD_TITLE_WEIGHT = 650
-private const val HEADING_WEIGHT = 700
-private const val EMPHASIS_WEIGHT = 650
-private const val ITEM_SP = 15f
-private const val ITEM_LINE_HEIGHT = 1.35f
-private const val QUIET_ALPHA = 0.8f
+private val BlockGap = 12.dp
+private val CardBodyPadding = 14.dp
+private val CardBodyGap = 6.dp
+private val CardMascot = 20.dp
 
 /**
- * A message's content blocks, in order (`ContentBlockView.svelte`). Any kind this build doesn't draw shows once, as
- * a quiet card carrying the message's own text ([fallbackText]). Views and questions that answer for the person send
- * through [onSend]; [answered] (the person replied since) settles them.
+ * A message's content blocks, in order (`ReplyBlocks.svelte`). Any kind this build doesn't draw shows once, as a quiet
+ * card carrying the message's own text ([fallbackText]). Views and questions that answer for the person send through
+ * [onSend]; [answered] (the person replied since) settles them. [phone] sets the fallback's prose at the phone's size.
  */
 @Composable
 fun MessageBlocks(
     blocks: List<ContentBlock>,
     agent: String?,
-    identity: AgentIdentity,
     fallbackText: String,
     approval: ApprovalState?,
     onResolveApproval: (approve: Boolean, remember: Boolean) -> Unit,
@@ -99,162 +43,50 @@ fun MessageBlocks(
     answered: Boolean = false,
     onSend: ((String) -> Unit)? = null,
     timeZone: kotlinx.datetime.TimeZone = kotlinx.datetime.TimeZone.currentSystemDefault(),
+    phone: Boolean = false,
 ) {
     val firstUnknown = blocks.indexOfFirst { it is ContentBlock.Unknown }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BlockGap)) {
         blocks.forEachIndexed { index, block ->
             when (block) {
-                is ContentBlock.Approval -> ApprovalBlock(block, agent, approval ?: ApprovalState(), onResolveApproval)
+                is ContentBlock.Approval -> ApprovalBlock(block, agent, approval ?: ApprovalState(), onResolveApproval, phone)
                 is ContentBlock.TodoList -> TodoBlock(block, agent)
-                is ContentBlock.Plan -> PlanCard(block, agent, identity)
+                is ContentBlock.Plan -> PlanBlock(block, agent)
                 is ContentBlock.FileChange -> FileChangeBlock(block)
                 is ContentBlock.Reasoning -> ReasoningBlock(block.text)
-                is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone)
+                is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone, phone)
                 is ContentBlock.Questions -> ai.nomi.feature.chat.views.QuestionsBlock(block.block, agent, answered, onSend)
-                is ContentBlock.Unknown -> if (index == firstUnknown) FallbackCard(fallbackText)
+                is ContentBlock.Unknown -> if (index == firstUnknown) FallbackCard(fallbackText, phone)
             }
         }
     }
 }
-
-@Composable
-private fun cardTitleStyle() =
-    brandStyle(CARD_TITLE_SP.sp, (CARD_TITLE_SP * CARD_TITLE_LINE_HEIGHT).sp).copy(fontWeight = FontWeight(CARD_TITLE_WEIGHT))
-
-private val ApprovalPaddingV = 16.dp
-private val ApprovalPaddingH = 18.dp
-private val ApprovalGap = 10.dp
-private val ResultIconSize = 18.dp
-private val StoppedMarkSize = 12.dp
-private val StoppedMarkCorner = 3.dp
-
-/** `.checklist`'s background: the agent's tone at 16% over the lowest surface. */
-private const val TINT_SHARE = 0.16f
-private val ChecklistAvatar = 26.dp
-private val MarkSize = 22.dp
-private val MarkCorner = 7.dp
-private val MarkBorder = 2.dp
-private val MarkIcon = 14.dp
-private const val PENDING_MARK_ALPHA = 0.45f
 
 private fun possessive(agent: String?) = "${agent ?: FALLBACK_AGENT}’s"
 
-private const val PLAN_TITLE_SP = 15f
-
-/** `PlanBlock.svelte`'s bubble: the plan's title and version (its steps open on the web). */
+/** `PlanBlock.svelte`'s card: whose draft, its version, and the plan's title (its steps open on the web). */
 @Composable
-private fun PlanCard(block: ContentBlock.Plan, agent: String?, identity: AgentIdentity) {
-    ChecklistCard(identity, "${possessive(agent)} draft", emptyList()) {
-        Text(
-            block.title,
-            style = MaterialTheme.typography.bodyLarge.copy(fontSize = PLAN_TITLE_SP.sp, fontWeight = FontWeight(EMPHASIS_WEIGHT)),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Text("VERSION ${block.version}", style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-/** `ChecklistBubble.svelte`: the posting agent's shape and name, a wavy progress line and the steps, in its tint. */
-@Composable
-private fun ChecklistCard(identity: AgentIdentity, heading: String, items: List<TodoItem>, extra: @Composable ColumnScope.() -> Unit = {}) {
-    val colors = MaterialTheme.colorScheme
-    val gradient = NomiTheme.gradients.all[identity.tone]
-    val tint = gradient?.stops?.lastOrNull()?.second?.let(::Color) ?: colors.primaryContainer
-    val done = items.count { it.status == TodoStatus.Done }
-    val working = items.any { it.status == TodoStatus.InProgress }
-    Column(
-        Modifier
-            .widthIn(max = CardMaxWidth)
-            .fillMaxWidth()
-            .background(lerp(colors.surfaceContainerLowest, tint, TINT_SHARE), NomiTheme.bubbleShapes.start)
-            .padding(start = CardPaddingH, end = CardPaddingH, top = CardPaddingTop, bottom = CardPaddingBottom),
-        verticalArrangement = Arrangement.spacedBy(CardGap),
+private fun PlanBlock(block: ContentBlock.Plan, agent: String?) {
+    DsCard(
+        Modifier.widthIn(max = CardMaxWidth),
+        strong = false,
+        header = {
+            Mascot(Crew.forAgentType(agent), CardMascot)
+            DsCardTitle("${possessive(agent)} draft", singleLine = true)
+            DsText("VERSION ${block.version}", Ds.labelCaps, Ds.text3)
+        },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ApprovalGap)) {
-            AgentShape(identity, ChecklistAvatar, working = working, face = true)
-            Text(
-                heading,
-                style = cardTitleStyle().copy(fontWeight = FontWeight(HEADING_WEIGHT)),
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(FILL).semantics { heading() },
-            )
-            if (items.isNotEmpty()) Text("$done / ${items.size}", style = NomiTheme.metaStyle, color = colors.onSurface)
-        }
-        if (items.isNotEmpty()) {
-            val share = done.toFloat() / items.size
-            NomiWavyProgress(progress = { share }, contentDescription = "$done of ${items.size} done", modifier = Modifier.fillMaxWidth())
-        }
-        extra()
-        if (items.isNotEmpty()) {
-            Column {
-                items.forEach { ChecklistRow(it) }
-            }
-        }
+        DsText(block.title, Ds.ui, Ds.text, Modifier.padding(CardBodyPadding), weight = FontWeight.Medium)
     }
 }
-
-@Composable
-private fun ChecklistRow(item: TodoItem) {
-    val colors = MaterialTheme.colorScheme
-    val state = when (item.status) {
-        TodoStatus.Done -> "done"
-        TodoStatus.InProgress -> "current step"
-        TodoStatus.Pending -> "not started"
-    }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = RowMinHeight).semantics(mergeDescendants = true) { stateDescription = state },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(CardGap),
-    ) {
-        val markShape = RoundedCornerShape(MarkCorner)
-        val mark = when (item.status) {
-            TodoStatus.Done -> Modifier.background(colors.primary, markShape)
-            TodoStatus.InProgress -> Modifier.border(MarkBorder, colors.primary, markShape)
-            TodoStatus.Pending -> Modifier.border(MarkBorder, colors.primary.copy(alpha = PENDING_MARK_ALPHA), markShape)
-        }
-        Box(Modifier.size(MarkSize).then(mark), contentAlignment = Alignment.Center) {
-            if (item.status == TodoStatus.Done) NomiIcon(NomiIcons.Check, contentDescription = null, tint = colors.onPrimary, size = MarkIcon)
-        }
-        Text(
-            item.text,
-            style = MaterialTheme.typography.bodyLarge.copy(
-                fontSize = ITEM_SP.sp,
-                lineHeight = (ITEM_SP * ITEM_LINE_HEIGHT).sp,
-                fontWeight = if (item.status == TodoStatus.InProgress) FontWeight(EMPHASIS_WEIGHT) else null,
-            ),
-            color = if (item.status == TodoStatus.Pending) colors.onSurfaceVariant else colors.onSurface,
-            modifier = Modifier.weight(FILL),
-        )
-    }
-}
-
-private val FileAvatar = 20.dp
-private val FileRowPaddingH = 12.dp
-private val FilePaddingV = 6.dp
-private val CodePadding = 12.dp
-private const val CHEVRON_OPEN_DEG = 90f
-private const val NO_ROTATION = 0f
-private const val PREVIEW_MAX_LINES = 40
-private const val BADGE_MAX_CHARS = 3
-private const val NO_LINES = 0
-
-private val FallbackPadding = 14.dp
 
 /** A block this build can't draw: the message's own text in a quiet card, and where to see the rest. */
 @Composable
-private fun FallbackCard(text: String) {
-    val colors = MaterialTheme.colorScheme
-    Column(
-        Modifier
-            .widthIn(max = CardMaxWidth)
-            .fillMaxWidth()
-            .background(colors.surfaceContainerLow, MaterialTheme.shapes.large)
-            .padding(FallbackPadding),
-        verticalArrangement = Arrangement.spacedBy(SmallGap),
-    ) {
-        if (text.isNotBlank()) NomiMarkdown(text, MaterialTheme.typography.bodyMedium, colors.onSurface)
-        Text("SHOWN IN FULL ON THE WEB", style = NomiTheme.metaStyle, color = colors.onSurfaceVariant)
+private fun FallbackCard(text: String, phone: Boolean) {
+    DsCard(Modifier.widthIn(max = CardMaxWidth), strong = false) {
+        Column(Modifier.padding(CardBodyPadding), verticalArrangement = Arrangement.spacedBy(CardBodyGap)) {
+            if (text.isNotBlank()) Prose(text, phone = phone)
+            DsText("SHOWN IN FULL ON THE WEB", Ds.labelCaps, Ds.text3)
+        }
     }
 }

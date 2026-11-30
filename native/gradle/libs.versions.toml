@@ -60,6 +60,7 @@ atomicfu = { module = "org.jetbrains.kotlinx:atomicfu", version.ref = "atomicfu"
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "androidx-annotation" }
 roborazzi-compose-desktop = { module = "io.github.takahirom.roborazzi:roborazzi-compose-desktop", version.ref = "roborazzi" }
 junit4 = { module = "junit:junit", version.ref = "junit4" }
+markdown-renderer = { module = "com.mikepenz:multiplatform-markdown-renderer", version.ref = "markdown-renderer" }
 markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown-renderer" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
 

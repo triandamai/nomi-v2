@@ -9,6 +9,7 @@ import ai.nomi.app.nav.Home
 import ai.nomi.app.nav.Memory
 import ai.nomi.app.nav.Money
 import ai.nomi.app.nav.NomiNavDisplay
+import ai.nomi.app.nav.NewChat
 import ai.nomi.app.nav.NomiRoute
 import ai.nomi.app.nav.Notifications
 import ai.nomi.app.nav.Reminders
@@ -323,8 +324,8 @@ private fun NomiShell(signedIn: Boolean) {
 
     val sidebarNavItems = SidebarRoutes.mapNotNull { it.navItem(unread) }
     var collapsed by rememberSaveable { mutableStateOf(false) }
-    // Starting a conversation happens in Home's composer (the server saves a chat on its first message).
-    val newChat = { backStack.selectTopLevel(Home) }
+    // The blank chat: its first message makes the chat and opens it in place.
+    val newChat = { backStack.open(NewChat) }
 
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val coroutineScope = rememberCoroutineScope()
@@ -333,7 +334,7 @@ private fun NomiShell(signedIn: Boolean) {
         bubbleEnabled &&
         !dismissedInApp &&
         companionState !is CompanionUiState.Snoozed &&
-        backStack.lastOrNull() !is Chat
+        backStack.lastOrNull().let { it !is Chat && it !is NewChat }
 
     val mainAppContent: @Composable () -> Unit = {
         Row(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground)) {
@@ -357,7 +358,7 @@ private fun NomiShell(signedIn: Boolean) {
                 )
             }
             Column(Modifier.weight(FILL).fillMaxHeight()) {
-                val phoneTopBar = inApp && !wide && backStack.lastOrNull() !is Chat
+                val phoneTopBar = inApp && !wide && backStack.lastOrNull().let { it !is Chat && it !is NewChat }
                 if (phoneTopBar) {
                     Row(
                         modifier = Modifier
@@ -433,7 +434,7 @@ private fun NomiShell(signedIn: Boolean) {
     if (inApp && !wide) {
         ModalNavigationDrawer(
             drawerState = drawerState,
-            gesturesEnabled = backStack.lastOrNull() !is Chat,
+            gesturesEnabled = backStack.lastOrNull().let { it !is Chat && it !is NewChat },
             drawerContent = {
                 ModalDrawerSheet(
                     drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,

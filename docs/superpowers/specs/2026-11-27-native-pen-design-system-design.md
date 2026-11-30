@@ -107,3 +107,22 @@ source. Each phase still needs an active verified contract before its UI edits, 
 - How the screenshot tests are organised.
 - How the web's hover-only states map to touch (pressed states) and the breakpoint width on
   desktop windows.
+
+## Screens (decided 2026-11-29)
+
+Phases 2–6 port every frontend-new page under `(app)` and `(auth)` to native. A native screen whose
+page exists is redrawn to match it. A page with no native screen gets a new one:
+- `chat/new` and `chat/[id]/design`
+- the settings sub-pages: general, profile, crew, models, memory, plan, workspaces (and a workspace's
+  own page), with connections redrawn
+- auth: register, forgot and reset password, verify, invite, first run
+- `welcome`, `shared/[token]` and `maintenance`
+
+Decisions:
+- **Admin is not ported.** The 30 `admin/` pages stay web-only.
+- **Screens that exist only on native are kept and redrawn** with the pen components: Money,
+  Reminders, Memory (the tab) and More.
+- **One PR per phase from main**, each merged before the next phase opens its PR.
+- **The UX gate is bypassed per phase** and logged in `docs/ux/bypass-log.md`, as in phase 1. The
+  web pages and the pen frames are the verified source.
+- The `design-system/` docs routes aren't screens; the native gallery covers them.

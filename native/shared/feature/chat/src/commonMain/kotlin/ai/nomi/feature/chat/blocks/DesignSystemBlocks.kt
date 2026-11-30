@@ -23,7 +23,11 @@ import ai.nomi.feature.chat.ApprovalState
 import ai.nomi.feature.chat.views.ChatView
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Text
+import ai.nomi.designsystem.ds.DsText
+import ai.nomi.designsystem.ds.mobile.MobileApprovalCard
+import ai.nomi.designsystem.ds.thread.ApprovalField
+import ai.nomi.designsystem.ds.thread.PhoneApprovalSheet
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +45,10 @@ import androidx.compose.ui.unit.dp
 // draws them: approvals, to-do lists, file changes as diffs, thinking, follow-ups, link previews and shell output.
 
 private val NoteGap = 6.dp
+/** `approval_approve`, `approval_reject`. */
+private const val APPROVE = "Approve"
+private const val DECLINE = "Decline"
+private const val TOOL = "Tool"
 private const val REMEMBER_LABEL = "Remember this decision for next time"
 private const val EXPIRED = "This request expired. Ask again and the agent will ask for your OK again."
 /** A file diffed past this many lines shows the first ones only, like the web's collapsed diff. */
@@ -50,7 +58,13 @@ private const val MAX_DIFF_CELLS = 160_000L
 
 /** `ApprovalCard`: what the agent wants to do and with which tool; approve (remembered or not) or deny. */
 @Composable
-internal fun ApprovalBlock(block: ContentBlock.Approval, agent: String?, state: ApprovalState, onResolve: (approve: Boolean, remember: Boolean) -> Unit) {
+internal fun ApprovalBlock(
+    block: ContentBlock.Approval,
+    agent: String?,
+    state: ApprovalState,
+    onResolve: (approve: Boolean, remember: Boolean) -> Unit,
+    phone: Boolean = false,
+) {
     val busy = state.sending || state.sent
     val status = when (block.status) {
         ApprovalStatus.Pending -> DsApprovalStatus.Pending
@@ -59,7 +73,9 @@ internal fun ApprovalBlock(block: ContentBlock.Approval, agent: String?, state: 
     }
     val open = status == DsApprovalStatus.Pending && !state.expired
     Column(verticalArrangement = Arrangement.spacedBy(NoteGap)) {
-        DsApprovalCard(
+        if (phone && open) {
+            PhoneApproval(block, agent, busy, onResolve)
+        } else DsApprovalCard(
             agent = Crew.forAgentType(agent),
             title = block.description,
             status = status,
@@ -77,7 +93,7 @@ internal fun ApprovalBlock(block: ContentBlock.Approval, agent: String?, state: 
         )
         val note = state.error ?: if (block.status == ApprovalStatus.Pending && state.expired) EXPIRED else null
         if (note != null) {
-            Text(note, style = Ds.caption, color = if (state.error != null) Ds.danger else Ds.text2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            DsText(note, Ds.caption, if (state.error != null) Ds.danger else Ds.text2, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
 }
@@ -156,7 +172,7 @@ internal fun ReasoningBlock(text: String) {
 internal fun FollowUpsBlock(view: ChatView.Suggestions, answered: Boolean, onSend: ((String) -> Unit)?) {
     var sent by rememberSaveable(view) { mutableStateOf<String?>(null) }
     if (answered || sent != null || onSend == null) {
-        sent?.let { Text(it, style = Ds.caption, color = Ds.text2) }
+        sent?.let { DsText(it, Ds.caption, Ds.text2) }
         return
     }
     FollowUps(view.items, onPick = { item -> sent = item; onSend(item) })
@@ -186,3 +202,38 @@ internal fun ShellBlock(view: ChatView.Shell) {
         failureTitle = if (failed) "Exited with ${view.exitCode}" else null,
     )
 }
+
+/**
+ * A pending approval on a phone (`PhoneApprovalCard` + `PhoneApprovalSheet`): who asks and what, Decline and Approve
+ * side by side, and the card opens the sheet with the details. A phone has no "remember": each is decided once.
+ */
+@Composable
+private fun PhoneApproval(block: ContentBlock.Approval, agent: String?, busy: Boolean, onResolve: (approve: Boolean, remember: Boolean) -> Unit) {
+    var preview by rememberSaveable(block.id) { mutableStateOf(false) }
+    val name = agent ?: Crew.Nomi.displayName
+    Column(Modifier.semantics { contentDescription = "$name needs your OK" }) {
+        MobileApprovalCard(
+            agent = crewNamed(agent),
+            title = block.description,
+            approveLabel = APPROVE,
+            rejectLabel = DECLINE,
+            onApprove = { if (!busy) onResolve(true, false) },
+            onReject = { if (!busy) onResolve(false, false) },
+            onOpen = { preview = true },
+        )
+    }
+    PhoneApprovalSheet(
+        open = preview,
+        title = block.description,
+        fields = listOf(ApprovalField(TOOL, block.toolName)),
+        approveLabel = APPROVE,
+        onApprove = { preview = false; if (!busy) onResolve(true, false) },
+        onClose = { preview = false },
+        subtitle = name,
+        busy = busy,
+    )
+}
+
+/** The crew member a name ("Koda") or agent type ("coding") is; Nomi otherwise. */
+internal fun crewNamed(agent: String?): Crew =
+    Crew.entries.firstOrNull { it.displayName.equals(agent?.trim(), ignoreCase = true) } ?: Crew.forAgentType(agent)

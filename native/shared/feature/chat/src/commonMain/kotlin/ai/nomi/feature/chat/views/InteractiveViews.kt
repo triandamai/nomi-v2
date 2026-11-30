@@ -1,15 +1,16 @@
 package ai.nomi.feature.chat.views
 
-import ai.nomi.designsystem.component.NomiButton
-import ai.nomi.designsystem.component.NomiButtonSize
-import ai.nomi.designsystem.component.NomiButtonVariant
-import ai.nomi.designsystem.component.NomiTextField
-import ai.nomi.designsystem.component.nomiFocusRing
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.shape.AgentShape
-import ai.nomi.designsystem.shape.NomiIdentity
-import ai.nomi.designsystem.shape.agentIdentity
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.DsRule
+import ai.nomi.designsystem.ds.DsShapes
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.ds.CheckMark
+import ai.nomi.designsystem.ds.DsButton
+import ai.nomi.designsystem.ds.DsButtonVariant
+import ai.nomi.designsystem.ds.DsTextField
+import ai.nomi.designsystem.ds.Mascot
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,10 +26,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -56,13 +53,10 @@ import kotlinx.datetime.TimeZone
 private const val DISABLED_ALPHA = 0.55f
 private const val ENABLED_ALPHA = 1f
 private val ChoiceMinHeight = 36.dp
-private val ButtonMinHeight = 44.dp
 private val HeadAvatar = 28.dp
 private const val HIGHLIGHT_SP = 32f
 private const val CARD_TITLE_SP = 17f
 private const val ANSWERED = "Answered"
-private const val TEXTAREA_ROWS = 3
-private const val NOTE_ROWS = 2
 
 private val CardFieldPaddingH = 12.dp
 private val CardFieldPaddingV = 4.dp
@@ -72,49 +66,47 @@ private val CardFieldRow = 8.dp
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CardViewBlock(view: ChatView.Card, timeZone: TimeZone, answered: Boolean, onSend: ((String) -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     val uri = LocalUriHandler.current
     var sent by rememberSaveable { mutableStateOf<String?>(null) }
     val done = answered || sent != null
     ViewFrame(null) {
         Column(verticalArrangement = Arrangement.spacedBy(InsetM)) {
             Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-                view.eyebrow?.let { Text(it, style = smallStyle(), color = colors.onSurfaceVariant) }
-                Text(view.title, style = MaterialTheme.typography.bodyLarge.copy(fontSize = CARD_TITLE_SP.sp(), fontWeight = TitleWeight), color = colors.onSurface)
-                view.subtitle?.let { Text(it, style = detailStyle(), color = colors.onSurfaceVariant) }
+                view.eyebrow?.let { ViewText(it, style = smallStyle(), color = Ds.text2) }
+                ViewText(view.title, style = Ds.body.copy(fontSize = CARD_TITLE_SP.sp(), fontWeight = TitleWeight), color = Ds.text)
+                view.subtitle?.let { ViewText(it, style = detailStyle(), color = Ds.text2) }
             }
             view.highlight?.let { h ->
                 Column(verticalArrangement = Arrangement.spacedBy(GapS)) {
-                    Text(h.label, style = smallStyle(), color = colors.onSurfaceVariant)
-                    Text(formatValue(h.value, h.format, timeZone), style = brandFigure(HIGHLIGHT_SP), color = toneInk(view.tone))
+                    ViewText(h.label, style = smallStyle(), color = Ds.text2)
+                    ViewText(formatValue(h.value, h.format, timeZone), style = brandFigure(HIGHLIGHT_SP), color = toneInk(view.tone))
                 }
             }
             if (view.fields.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(colors.surfaceContainerLow).padding(horizontal = CardFieldPaddingH, vertical = CardFieldPaddingV)) {
+                Column(Modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.surface2).padding(horizontal = CardFieldPaddingH, vertical = CardFieldPaddingV)) {
                     view.fields.forEachIndexed { i, field ->
                         if (i > 0) Rule()
                         Row(Modifier.fillMaxWidth().padding(vertical = CardFieldRow), horizontalArrangement = Arrangement.spacedBy(GapXl)) {
-                            Text(field.label, style = rowStyle(), color = colors.onSurfaceVariant, modifier = Modifier.weight(FILL))
-                            Text(formatValue(field.value, field.format, timeZone), style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface)
+                            ViewText(field.label, style = rowStyle(), color = Ds.text2, modifier = Modifier.weight(FILL))
+                            ViewText(formatValue(field.value, field.format, timeZone), style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text)
                         }
                     }
                 }
             }
-            view.body?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = colors.onSurface) }
+            view.body?.let { ViewText(it, style = Ds.body, color = Ds.text) }
             if (view.link != null || view.actions.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(GapM), verticalArrangement = Arrangement.spacedBy(GapM)) {
                     view.link?.let { link ->
-                        NomiButton(onClick = { uri.openUri(link.url) }, variant = NomiButtonVariant.Filled, size = NomiButtonSize.Small, modifier = Modifier.heightIn(min = ButtonMinHeight)) { Text(link.label) }
+                        DsButton(link.label, { uri.openUri(link.url) }, variant = DsButtonVariant.Primary, iconEnd = Lucide.ArrowUpRight)
                     }
                     view.actions.forEach { action ->
                         val picked = sent == action.message
-                        NomiButton(
-                            onClick = { if (!done && onSend != null) { onSend(action.message); sent = action.message } },
-                            variant = NomiButtonVariant.Tonal,
-                            size = NomiButtonSize.Small,
+                        DsButton(
+                            action.label,
+                            { if (!done && onSend != null) { onSend(action.message); sent = action.message } },
+                            variant = DsButtonVariant.Secondary,
                             enabled = !done && onSend != null || picked,
-                            modifier = Modifier.heightIn(min = ButtonMinHeight),
-                        ) { Text(action.label) }
+                        )
                     }
                 }
             }
@@ -127,16 +119,15 @@ private fun Float.sp() = androidx.compose.ui.unit.TextUnit(this, androidx.compos
 /** A choice chip: outlined, filled with the secondary container (and a check) when picked. */
 @Composable
 private fun ChoiceChip(label: String, picked: Boolean, enabled: Boolean, onClick: () -> Unit, leadingArrow: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.small
+    val shape = DsShapes.xs
     Row(
         Modifier
-            .heightIn(min = ChoiceMinHeight)
+            .heightIn(min = touchHeight(ChoiceMinHeight))
             .alpha(if (enabled || picked) ENABLED_ALPHA else DISABLED_ALPHA)
-            .nomiFocusRing(shape)
+            .viewFocusRing(shape)
             .clip(shape)
-            .background(if (picked) colors.secondaryContainer else colors.surfaceContainerLowest)
-            .border(Hairline, if (picked) colors.secondaryContainer else colors.outlineVariant, shape)
+            .background(if (picked) Ds.accentBg else Ds.surface)
+            .border(Hairline, if (picked) Ds.accent else Ds.border, shape)
             .semantics { selected = picked }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(start = GapMd, end = InsetM, top = GapSm, bottom = GapSm),
@@ -144,10 +135,10 @@ private fun ChoiceChip(label: String, picked: Boolean, enabled: Boolean, onClick
         horizontalArrangement = Arrangement.spacedBy(GapSm),
     ) {
         when {
-            picked -> NomiIcon(NomiIcons.Check, null, tint = colors.onSecondaryContainer, size = GapXl)
-            leadingArrow -> NomiIcon(NomiIcons.ArrowForward, null, tint = colors.primary, size = GapXl)
+            picked -> DsIcon(Lucide.Check, GapXl, Ds.accent)
+            leadingArrow -> DsIcon(Lucide.ArrowRight, GapXl, Ds.accent)
         }
-        Text(label, style = rowStyle(), color = if (picked) colors.onSecondaryContainer else colors.onSurface)
+        ViewText(label, style = rowStyle(), color = if (picked) Ds.text else Ds.text2)
     }
 }
 
@@ -157,14 +148,12 @@ private val OptionPaddingH = 14.dp
 /** A choice between a few options with what speaks for and against each; picking one sends it. */
 @Composable
 internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     var picked by rememberSaveable { mutableStateOf<String?>(null) }
     val done = answered || picked != null
     ViewFrame(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapMd)) {
-            val identity = agent?.let { agentIdentity(it) } ?: NomiIdentity
-            AgentShape(identity, HeadAvatar, face = true)
-            Text(view.question, style = rowStyle().copy(fontWeight = TitleWeight), color = colors.onSurface)
+            Mascot(crewFor(agent), HeadAvatar)
+            ViewText(view.question, style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val columns = (maxWidth / OptionMinWidth).toInt().coerceIn(1, maxOf(1, view.options.size))
@@ -173,15 +162,15 @@ internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered
             FlowRow(horizontalArrangement = Arrangement.spacedBy(GapM), verticalArrangement = Arrangement.spacedBy(GapM)) {
                 view.options.forEach { option ->
                     val chosen = picked == option.label
-                    val shape = MaterialTheme.shapes.large
+                    val shape = DsShapes.md
                     Column(
                         Modifier
                             .width(width)
                             .alpha(if (!done || chosen) ENABLED_ALPHA else DISABLED_ALPHA)
-                            .nomiFocusRing(shape)
+                            .viewFocusRing(shape)
                             .clip(shape)
-                            .background(if (chosen) colors.secondaryContainer else colors.surfaceContainerLow)
-                            .border(Hairline, when { chosen -> colors.secondaryContainer; option.recommended -> colors.primary; else -> colors.outlineVariant }, shape)
+                            .background(if (chosen) Ds.accentBg else Ds.surface2)
+                            .border(Hairline, when { chosen || option.recommended -> Ds.accent; else -> Ds.border }, shape)
                             .clickable(enabled = !done && onSend != null, role = Role.Button) {
                                 onSend?.invoke(option.label)
                                 picked = option.label
@@ -189,27 +178,27 @@ internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered
                             .padding(horizontal = OptionPaddingH, vertical = GapL),
                         verticalArrangement = Arrangement.spacedBy(GapSm),
                     ) {
-                        val ink = if (chosen) colors.onSecondaryContainer else colors.onSurface
+                        val ink = Ds.text
                         Row(horizontalArrangement = Arrangement.spacedBy(GapM), verticalAlignment = Alignment.CenterVertically) {
-                            Text(option.label, style = rowStyle().copy(fontWeight = TitleWeight), color = ink)
+                            ViewText(option.label, style = rowStyle().copy(fontWeight = TitleWeight), color = ink)
                             if (option.recommended) RecommendedBadge()
                         }
-                        option.detail?.let { Text(it, style = detailStyle(), color = if (chosen) ink else colors.onSurfaceVariant) }
-                        option.pros.forEach { Point("+", colors.primary, it, ink) }
-                        option.cons.forEach { Point("−", colors.error, it, ink) }
+                        option.detail?.let { ViewText(it, style = detailStyle(), color = if (chosen) Ds.text else Ds.text2) }
+                        option.pros.forEach { Point("+", Ds.accent, it, ink) }
+                        option.cons.forEach { Point("−", Ds.danger, it, ink) }
                     }
                 }
             }
         }
-        if (done) Text(ANSWERED, style = detailStyle(), color = colors.onSurfaceVariant)
+        if (done) ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
     }
 }
 
 @Composable
 private fun Point(mark: String, markColor: androidx.compose.ui.graphics.Color, text: String, ink: androidx.compose.ui.graphics.Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(GapSm)) {
-        Text(mark, style = detailStyle().copy(fontWeight = TitleWeight), color = markColor, modifier = Modifier.width(InsetM))
-        Text(text, style = detailStyle(), color = ink)
+        ViewText(mark, style = detailStyle().copy(fontWeight = TitleWeight), color = markColor, modifier = Modifier.width(InsetM))
+        ViewText(text, style = detailStyle(), color = ink)
     }
 }
 
@@ -217,7 +206,6 @@ private fun Point(mark: String, markColor: androidx.compose.ui.graphics.Color, t
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun FormViewBlock(view: ChatView.Form, answered: Boolean, onSend: ((String) -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     fun initial(f: ChatView.FormField) = when (val d = f.default) {
         is Scalar.Text -> d.value
         is Scalar.Num -> formatValue(d, null, TimeZone.UTC).replace(",", "")
@@ -241,12 +229,12 @@ internal fun FormViewBlock(view: ChatView.Form, answered: Boolean, onSend: ((Str
     val message = composeForm(view.title, view.fields.map { it.key to it.label }, view.fields.associate { it.key to answer(it) })
 
     ViewFrame(view.title) {
-        view.intro?.let { Text(it, style = rowStyle(), color = colors.onSurfaceVariant) }
+        view.intro?.let { ViewText(it, style = rowStyle(), color = Ds.text2) }
         view.fields.forEach { field ->
             val label = if (field.required) "${field.label} *" else field.label
             when (field.type) {
                 ChatView.FieldType.Select, ChatView.FieldType.Multiselect -> Column(verticalArrangement = Arrangement.spacedBy(GapSm)) {
-                    Text(label, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                    ViewText(label, style = Ds.caption, color = Ds.text2)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(GapM), verticalArrangement = Arrangement.spacedBy(GapM)) {
                         field.options.forEach { option ->
                             val on = picks[field.key].orEmpty().contains(option)
@@ -262,33 +250,29 @@ internal fun FormViewBlock(view: ChatView.Form, answered: Boolean, onSend: ((Str
                     }
                 }
                 ChatView.FieldType.Checkbox -> Row(verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(checked = checks[field.key] == true, onCheckedChange = { checks[field.key] = it }, enabled = !done)
-                    Text(label, style = rowStyle(), color = colors.onSurface)
+                    CheckMark(checks[field.key] == true, { checks[field.key] = it }, enabled = !done)
+                    ViewText(label, Modifier.padding(start = GapM), style = rowStyle(), color = Ds.text)
                 }
-                else -> NomiTextField(
+                else -> DsTextField(
+                    label = label,
                     value = values[field.key].orEmpty(),
                     onValueChange = { values[field.key] = it },
-                    label = label,
-                    placeholder = field.placeholder ?: when (field.type) { ChatView.FieldType.Date -> "YYYY-MM-DD"; ChatView.FieldType.Time -> "HH:MM"; else -> null },
-                    enabled = !done,
-                    singleLine = field.type != ChatView.FieldType.Textarea,
-                    minLines = TEXTAREA_ROWS,
-                    keyboardOptions = KeyboardOptions(keyboardType = if (field.type == ChatView.FieldType.Number) KeyboardType.Decimal else KeyboardType.Text),
                     modifier = Modifier.fillMaxWidth(),
+                    placeholder = field.placeholder ?: when (field.type) { ChatView.FieldType.Date -> "YYYY-MM-DD"; ChatView.FieldType.Time -> "HH:MM"; else -> "" },
+                    enabled = !done,
+                    keyboard = if (field.type == ChatView.FieldType.Number) KeyboardType.Decimal else KeyboardType.Text,
                 )
             }
         }
         if (done) {
-            Text(ANSWERED, style = detailStyle(), color = colors.onSurfaceVariant)
+            ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
         } else {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                NomiButton(
-                    onClick = { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
-                    variant = NomiButtonVariant.Filled,
-                    size = NomiButtonSize.Small,
+                DsButton(
+                    view.submitLabel ?: "Send",
+                    { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
                     enabled = !missing && message.isNotEmpty() && onSend != null,
-                    modifier = Modifier.heightIn(min = ButtonMinHeight),
-                ) { Text(view.submitLabel ?: "Send") }
+                )
             }
         }
     }
@@ -301,7 +285,6 @@ data class Question(val question: String, val options: List<Pair<String, String?
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?) {
-    val colors = MaterialTheme.colorScheme
     val picked = remember(block) { mutableStateListOf<List<String>>().apply { repeat(block.questions.size) { add(emptyList()) } } }
     var note by rememberSaveable { mutableStateOf("") }
     var sent by rememberSaveable { mutableStateOf(false) }
@@ -309,14 +292,13 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
     val message = composeAnswers(block.questions.map { it.question }, picked, note)
     ViewFrame(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapMd)) {
-            val identity = agent?.let { agentIdentity(it) } ?: NomiIdentity
-            AgentShape(identity, HeadAvatar, face = true)
-            Text(block.intro ?: "A few questions first", style = rowStyle().copy(fontWeight = TitleWeight), color = colors.onSurface)
+            Mascot(crewFor(agent), HeadAvatar)
+            ViewText(block.intro ?: "A few questions first", style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
         }
         block.questions.forEachIndexed { q, question ->
             Column(verticalArrangement = Arrangement.spacedBy(GapSm)) {
-                Text(question.question, style = rowStyle().copy(fontWeight = StrongWeight), color = colors.onSurface)
-                if (question.multiple) Text("Pick any that apply", style = smallStyle(), color = colors.onSurfaceVariant)
+                ViewText(question.question, style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text)
+                if (question.multiple) ViewText("Pick any that apply", style = smallStyle(), color = Ds.text2)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(GapM), verticalArrangement = Arrangement.spacedBy(GapM)) {
                     question.options.forEach { (label, _) ->
                         val on = picked[q].contains(label)
@@ -333,17 +315,15 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
             }
         }
         if (done) {
-            Text(ANSWERED, style = detailStyle(), color = colors.onSurfaceVariant)
+            ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
         } else {
-            NomiTextField(value = note, onValueChange = { note = it }, label = "Anything else", placeholder = "Anything else, or your own answer…", singleLine = false, minLines = NOTE_ROWS, modifier = Modifier.fillMaxWidth())
+            DsTextField("Anything else", note, { note = it }, Modifier.fillMaxWidth(), placeholder = "Anything else, or your own answer…")
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-                NomiButton(
-                    onClick = { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
-                    variant = NomiButtonVariant.Filled,
-                    size = NomiButtonSize.Small,
+                DsButton(
+                    "Send answers",
+                    { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
                     enabled = message.isNotEmpty() && onSend != null,
-                    modifier = Modifier.heightIn(min = ButtonMinHeight),
-                ) { Text("Send answers") }
+                )
             }
         }
     }
@@ -351,7 +331,7 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
 
 /** Draws a parsed view (`ViewBlock.svelte` + the registry). */
 @Composable
-fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?, timeZone: TimeZone) {
+fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((String) -> Unit)?, timeZone: TimeZone, phone: Boolean = false) {
     when (view) {
         is ChatView.List -> ListViewBlock(view, timeZone)
         is ChatView.Table -> TableViewBlock(view.title, view.columns, view.rows, timeZone)
@@ -362,8 +342,8 @@ fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((S
         is ChatView.Chart -> ChartViewBlock(view)
         is ChatView.Answer -> AnswerViewBlock(view, timeZone)
         is ChatView.Suggestions -> ai.nomi.feature.chat.blocks.FollowUpsBlock(view, answered, onSend)
-        is ChatView.Decision -> DecisionViewBlock(view, agent, answered, onSend)
-        is ChatView.Form -> FormViewBlock(view, answered, onSend)
+        is ChatView.Decision -> if (phone) PhoneDecisionView(view, agent, answered, onSend) else DecisionViewBlock(view, agent, answered, onSend)
+        is ChatView.Form -> if (phone) PhoneFormView(view, agent, answered, onSend) else FormViewBlock(view, answered, onSend)
         is ChatView.LinkPreview -> ai.nomi.feature.chat.blocks.LinkBlock(view)
         is ChatView.Task -> TaskViewBlock(view, agent)
         is ChatView.Shell -> ai.nomi.feature.chat.blocks.ShellBlock(view)
@@ -373,6 +353,6 @@ fun ChatViewBlock(view: ChatView, agent: String?, answered: Boolean, onSend: ((S
         is ChatView.Selection -> SelectionViewBlock(view, agent, answered, onSend, timeZone)
         is ChatView.Cart -> CartViewBlock(view, answered, onSend, timeZone)
         is ChatView.Boundary -> BoundaryViewBlock(view, answered, onSend)
-        is ChatView.QuickReplies -> QuickRepliesViewBlock(view, answered, onSend)
+        is ChatView.QuickReplies -> if (phone) PhoneQuickRepliesView(view, answered, onSend) else QuickRepliesViewBlock(view, answered, onSend)
     }
 }

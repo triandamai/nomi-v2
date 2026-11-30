@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -60,6 +61,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -160,14 +162,14 @@ private const val FOCUS_SHADOW = "focus"
 
 /** Moves focus into an overlay as it opens, so the keyboard works inside it (Tab reaches its controls next). */
 @Composable
-private fun Modifier.takesFocus(): Modifier {
+internal fun Modifier.takesFocus(): Modifier {
     val requester = remember { FocusRequester() }
     LaunchedEffect(Unit) { requester.requestFocus() }
     return focusRequester(requester).focusable()
 }
 
 /** Escape closes the overlay this wraps, wherever focus is inside it. */
-private fun Modifier.closesOnEscape(close: () -> Unit): Modifier = onPreviewKeyEvent { event ->
+internal fun Modifier.closesOnEscape(close: () -> Unit): Modifier = onPreviewKeyEvent { event ->
     if (event.type == KeyEventType.KeyDown && event.key == Key.Escape) {
         close()
         true
@@ -631,7 +633,11 @@ fun DsBottomSheet(
 ) {
     SheetFrame(open, onDismiss, title) {
         if (lifted != null) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = ToastInset).padding(bottom = SheetLiftedBottom), horizontalArrangement = Arrangement.End) { lifted() }
+            // A tap beside what is lifted closes the sheet, as the scrim does; the lifted thing itself keeps its taps.
+            Row(
+                Modifier.fillMaxWidth().clickable(interactionSource = null, indication = null, onClick = onDismiss).padding(horizontal = ToastInset).padding(bottom = SheetLiftedBottom),
+                horizontalArrangement = Arrangement.End,
+            ) { Box(Modifier.pointerInput(Unit) { detectTapGestures { } }) { lifted() } }
         }
         Column(
             modifier

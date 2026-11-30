@@ -17,6 +17,7 @@ import ai.nomi.app.screens.projects.ChatDestination
 import ai.nomi.data.ProjectWorkspaceRepository
 import org.koin.compose.koinInject
 import ai.nomi.feature.chats.ChatsScreen
+import ai.nomi.feature.chat.NewChatScreen
 import ai.nomi.feature.home.HomeScreen
 import ai.nomi.app.screens.connections.ConnectionsScreen
 import ai.nomi.app.screens.memory.MemoryScreen
@@ -84,6 +85,14 @@ fun NomiNavDisplay(
                     koinViewModel(),
                     onOpenChat = backStack::openChat,
                     selectedId = (backStack.lastOrNull() as? Chat)?.sessionId,
+                )
+            }
+            entry<NewChat>(metadata = DetailPaneMetadata) {
+                NewChatScreen(
+                    viewModel = koinViewModel(),
+                    // Like the web's replaceState: the new chat takes this screen's place.
+                    onStarted = { id -> backStack.replaceWithChat(id) },
+                    onBack = { backStack.back() },
                 )
             }
             entry<Chat>(metadata = DetailPaneMetadata) { key ->
