@@ -1,5 +1,6 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.data.ChatState
 import ai.nomi.data.Draft
 import ai.nomi.data.MESSAGE_STATUS_FAILED
@@ -149,7 +150,7 @@ class ChatContentTest {
     fun aFineWindowDrawsTheDesktopEvenInANarrowPane() {
         rule.setContent {
             NomiTheme(reducedMotion = true, coarsePointer = false) {
-                CompositionLocalProvider(LocalChatWindowWidth provides DeskWindowWidth) {
+                CompositionLocalProvider(LocalWindowWidth provides DeskWindowWidth) {
                     Row(Modifier.size(DeskWindowWidth, DeskHeight)) {
                         Spacer(Modifier.width(SidebarWidth))
                         Box(Modifier.weight(1f)) { Screen(chat(message("u1", "user", "Plan my Saturday", 1)), {}) }

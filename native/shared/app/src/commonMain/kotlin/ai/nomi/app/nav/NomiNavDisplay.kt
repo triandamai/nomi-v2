@@ -1,5 +1,6 @@
 package ai.nomi.app.nav
 
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.gallery.DesignSystemGallery
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -27,7 +28,6 @@ import ai.nomi.feature.notifications.NotificationsScreen
 import ai.nomi.feature.settings.SettingsScreen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -37,7 +37,6 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import androidx.window.core.layout.WindowSizeClass
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 
@@ -121,10 +120,9 @@ fun NomiNavDisplay(
 
 /** Keeps a chat's workspace view model apart from its chat view model on the same entry. */
 private const val PROJECT_KEY_PREFIX = "project:"
-/** Medium width and up: room for two panes. */
+/** Room for two panes: the window is not a phone's (the one [isPhoneLayout] rule the screens share). */
 @Composable
-fun isWideWindow(): Boolean =
-    currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+fun isWideWindow(): Boolean = !isPhoneLayout()
 
 private val NoChatAvatar = 56.dp
 private val NoChatGap = 12.dp

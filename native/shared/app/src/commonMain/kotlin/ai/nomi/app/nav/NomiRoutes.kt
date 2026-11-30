@@ -114,8 +114,25 @@ sealed interface NomiRoute : NavKey {
 /** The design system's components, as on the web's /design-system sheets (from Settings › About). */
 @Serializable data object DesignSystem : NomiRoute
 
-/** The destinations of the navigation bar on phones. */
-val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Money, Reminders, Settings)
+/** The routes that sit directly on Home: choosing one resets the back stack to Home + it. */
+val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Money, Reminders, Settings)
+
+/** The phone tab bar's five tabs, in order (`tabs` in frontend-new's `(app)/+layout.svelte`). */
+val PhoneTabs: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Settings)
+
+/** Reached from the You tab on a phone, so You stays the current tab while one is open. */
+private val YouRoutes: Set<NomiRoute> = setOf(Settings, Money, Reminders, Memory, Connections, DesignSystem)
+
+/**
+ * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (a project opens as
+ * its chat) is a screen inside a tab, with its own bar. The one place to add a route that hides it (Profile, in Task 7).
+ */
+val List<NomiRoute>.hidesTabBar: Boolean
+    get() = lastOrNull().let { it is Chat || it is NewChat }
+
+/** The phone tab this back stack is on: the route right above Home, folding the You pages into You. */
+val List<NomiRoute>.currentPhoneTab: NomiRoute
+    get() = getOrNull(1)?.let { if (it in PhoneTabs) it else if (it in YouRoutes) Settings else null } ?: Home
 
 /** The full list of destinations shown in the wide-window sidebar and mobile drawer. */
 val SidebarRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Money, Reminders, Memory, Notifications, Connections, Settings)

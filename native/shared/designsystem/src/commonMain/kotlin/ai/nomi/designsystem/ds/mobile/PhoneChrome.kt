@@ -14,6 +14,7 @@ import ai.nomi.designsystem.ds.dsFocusRing
 import ai.nomi.designsystem.ds.targetHeight
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
+import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,16 +32,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 // Phone chrome (frontend-new `ds/chrome/{TabBar,LargeTitle,PhoneBackBar,ThemePickerButton}.svelte`), in dp (1 Tailwind unit = 4).
@@ -77,6 +82,20 @@ private const val THEME_LABEL = "Theme" // account_theme
 private const val THEME_SYSTEM = "System" // theme_system
 private const val THEME_LIGHT = "Light" // theme_light
 private const val THEME_DARK = "Dark" // theme_dark
+/** Below this width (or on a finger) every screen is a phone's (`phone` in frontend-new's `phoneView`). */
+val PhoneBreakpoint = 768.dp
+
+/** The app window's width, which decides the phone layout; null reads the platform's window (screenshots give theirs). */
+val LocalWindowWidth = staticCompositionLocalOf<Dp?> { null }
+
+/** The window's width: [LocalWindowWidth] when set, else the platform window's. */
+@Composable
+fun windowWidth(): Dp = LocalWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+
+/** Whether screens draw as a phone's: on a finger, or in a window narrower than [PhoneBreakpoint]. One rule for the shell and every screen. */
+@Composable
+fun isPhoneLayout(): Boolean = NomiTheme.coarsePointer || windowWidth() < PhoneBreakpoint
+
 const val THEME_MODE_SYSTEM = "system"
 const val THEME_MODE_LIGHT = "light"
 const val THEME_MODE_DARK = "dark"

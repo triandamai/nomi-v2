@@ -1,6 +1,7 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.designsystem.ds.ComposerAgent
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.ErrorCallout
@@ -87,7 +88,7 @@ fun NewChatContent(
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val phone = chatIsPhone()
+    val phone = isPhoneLayout()
     // The page focuses its field on open, except on a finger (it would raise the keyboard).
     val field = remember { FocusRequester() }
     val focusOnOpen: @Composable () -> Unit = { FocusOnOpen(field) }

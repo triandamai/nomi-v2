@@ -1,0 +1,117 @@
+package ai.nomi.app
+
+import ai.nomi.app.nav.Chat
+import ai.nomi.app.nav.Home
+import ai.nomi.app.nav.NewChat
+import ai.nomi.app.nav.NomiRoute
+import ai.nomi.app.screens.projects.PROJECTS_SCREEN_TAG
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
+import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.feature.chat.CHAT_SCREEN_TAG
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import org.junit.Rule
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+private const val TEST_ACCOUNT = "test-user"
+private val PhoneWidth = 390.dp
+private val DesktopWidth = 1024.dp
+private const val TAB_BAR = "Main"
+private val TabLabels = listOf("Home", "Chats", "Projects", "Inbox", "You")
+
+/** The phone shell: the tab bar under the content in place of the top bar and drawer, and the desktop's sidebar unchanged. */
+class PhoneShellTest {
+    @get:Rule val rule = createComposeRule()
+
+    @BeforeTest
+    fun start() {
+        val app = startKoin { modules(TestGraph().modules) }
+        app.koin.get<ai.nomi.data.SessionScope>().open()
+        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount(TEST_ACCOUNT) }
+    }
+
+    @AfterTest
+    fun stop() {
+        kotlinx.coroutines.runBlocking {
+            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
+        }
+        stopKoin()
+    }
+
+    private fun show(width: () -> Dp, coarse: Boolean, start: List<NomiRoute> = listOf(Home)) = rule.setContent {
+        NomiTheme(reducedMotion = true, coarsePointer = coarse) {
+            CompositionLocalProvider(LocalWindowWidth provides width()) { NomiShell(signedIn = true, initialBackStack = start) }
+        }
+    }
+
+    private fun tab(label: String) = rule.onNode(hasText(label) and hasClickAction())
+
+    @Test
+    fun a_phone_window_shows_the_five_tabs_in_order_and_no_drawer_button_or_wordmark() {
+        show({ PhoneWidth }, coarse = true)
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        val lefts = TabLabels.map { tab(it).fetchSemanticsNode().boundsInRoot.left }
+        assertEquals(lefts.sorted(), lefts)
+        tab("Home").assertIsSelected()
+        rule.onNodeWithContentDescription("Open navigation menu").assertDoesNotExist()
+        rule.onNodeWithText("nomi").assertDoesNotExist()
+    }
+
+    @Test
+    fun selecting_projects_shows_projects() {
+        show({ PhoneWidth }, coarse = true)
+        tab("Projects").performClick()
+        rule.onNodeWithTag(PROJECTS_SCREEN_TAG).assertExists()
+        tab("Projects").assertIsSelected()
+    }
+
+    @Test
+    fun an_open_chat_hides_the_tab_bar() {
+        show({ PhoneWidth }, coarse = true, start = listOf(Home, Chat("abc")))
+        rule.onNodeWithTag(CHAT_SCREEN_TAG).assertExists()
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_blank_chat_hides_the_tab_bar() {
+        show({ PhoneWidth }, coarse = true, start = listOf(Home, NewChat))
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+    }
+
+    @Test
+    fun a_wide_window_with_a_fine_pointer_shows_the_sidebar_and_no_tab_bar() {
+        show({ DesktopWidth }, coarse = false)
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+        rule.onNodeWithText("Money").assertExists()
+    }
+
+    @Test
+    fun resizing_from_a_phone_to_a_desktop_on_projects_keeps_projects() {
+        var width by mutableStateOf(PhoneWidth)
+        show({ width }, coarse = false)
+        tab("Projects").performClick()
+        rule.onNodeWithTag(PROJECTS_SCREEN_TAG).assertExists()
+
+        rule.runOnIdle { width = DesktopWidth }
+        rule.waitForIdle()
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+        rule.onNodeWithTag(PROJECTS_SCREEN_TAG).assertExists()
+    }
+}
