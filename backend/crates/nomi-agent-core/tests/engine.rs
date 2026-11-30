@@ -504,6 +504,54 @@ async fn agents_see_the_chats_files_even_after_they_scroll_out(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn agents_see_the_chats_earlier_parts_and_can_read_one_again(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    sqlx::query("INSERT INTO messages (session_id, agent_display_name, content, created_at) VALUES ($1, 'Dana', 'Total pengeluaran Rp 12.450.000.', now() - interval '3 days')")
+        .bind(session_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO chat_episodes (session_id, position, starts_at, ends_at, message_count, title, summary) \
+         VALUES ($1, 1, now() - interval '4 days', now() - interval '2 days', 1, 'Kategori BCA September', 'Total Rp 12.450.000.')",
+    )
+    .bind(session_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let provider = FakeLlmProvider::sequence(vec![
+        tool_use_response("t1", "read_chat_history", serde_json::json!({ "part": 1 })),
+        text_response("Di bagian 1, total pengeluaran Rp 12.450.000.", StopReason::EndTurn),
+    ]);
+    let mut conn = pool.acquire().await.unwrap();
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+        .await
+        .unwrap();
+
+    let requests = provider.received_requests.lock().unwrap();
+    let system = requests[0].system.clone().unwrap();
+    assert!(system.contains(nomi_agent_core::prompts::CHAT_EPISODES_HEADING), "{system}");
+    assert!(system.contains("1 message — Kategori BCA September\nTotal Rp 12.450.000."), "{system}");
+    assert!(requests[0].tools.iter().any(|t| t.name == "read_chat_history"), "offered while the chat has parts");
+    let result = requests[1].messages.iter().flat_map(|m| m.content.iter()).find_map(|b| match b {
+        ContentBlock::ToolResult { content, .. } => Some(content.clone()),
+        _ => None,
+    });
+    assert!(result.as_deref().is_some_and(|r| r.starts_with("Part 1, characters 0 to ") && r.contains("Dana · ") && r.contains("Total pengeluaran Rp 12.450.000.")), "{result:?}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_chat_without_earlier_parts_is_not_offered_its_history(pool: PgPool) {
+    let provider = FakeLlmProvider::sequence(vec![text_response("Hi!", StopReason::EndTurn)]);
+    run_test_agent(&pool, &provider).await;
+    let requests = provider.received_requests.lock().unwrap();
+    assert!(!requests[0].tools.iter().any(|t| t.name == "read_chat_history"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn agents_see_what_the_person_did_lately_across_chats(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;

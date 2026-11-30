@@ -888,3 +888,27 @@ FILE 2: what file 2 is, and so on for every file.";
 pub const CHAT_FILES_HEADING: &str = "Files in this chat, oldest first. You only see the latest messages in full, so \
 this is how you know which files came earlier and what was done with them. When the person asks about earlier \
 work, or for a summary of the chat, cover these files too. To look at one again, call read_attachment with its id.";
+
+/// What the memory worker asks for when it keeps one part of a long chat (chat_episodes). The
+/// reply is parsed line by line, so its shape matters.
+pub const CHAT_EPISODE_SYSTEM_PROMPT: &str = "You keep the record of one part of a long chat between a person and \
+their assistant crew, so the crew can still tell what happened in it after its messages are no longer sent. Reply \
+in exactly this form, in the language of the chat, and nothing else:\n\
+TITLE: what this part was about, in a few words (for example \"Categorising the September BCA statement\")\n\
+SUMMARY: at most 150 words as short plain lines: what the person asked for, the files they gave by name, what the \
+crew did, found or made, the figures, names, dates and decisions that matter, and what is unfinished or waiting on \
+the person. Drop greetings and small talk.";
+
+/// How every agent's system prompt introduces a long chat's earlier parts (chat_episodes).
+pub const CHAT_EPISODES_HEADING: &str = "Earlier in this chat, in parts, oldest first (the newest parts in full, the \
+oldest by title). When the person asks about earlier work or for a summary of the whole chat, cover every part; to \
+read a part's messages again in full, call read_chat_history with its number.";
+
+/// How the summariser of "Summarise and continue" is given the parts of a chat too long to read whole.
+pub const SUMMARY_INPUT_PARTS_NOTE: &str = "(The oldest messages are too many to read here, so they are given as the summaries of their parts:)";
+
+/// The read_chat_history tool: every agent in a chat with earlier parts.
+pub const READ_CHAT_HISTORY_TOOL_DESCRIPTION: &str = "Read this chat's earlier history, which is no longer sent to \
+you in full. Without a part: the outline of every earlier part (its title and summary) and the files in the chat. \
+With a part's number: that part's messages in full, read on with `offset` when they are long. Use it when the \
+person asks what happened earlier, or for a summary of the whole chat, and the summaries you have are not enough.";

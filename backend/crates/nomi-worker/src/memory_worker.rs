@@ -1,8 +1,8 @@
 //! Learns from chats and keeps working memory tidy: saves what people tell Nomi from the
-//! exchanges turns queue (nomi_agent_core::memory::queue_learning), folds long chats into their
-//! running summaries (nomi_agent_core::working_memory), notes the files people attach in each
-//! chat (nomi_agent_core::chat_files), rewrites each person's "recently" note
-//! when one of their chats goes quiet (nomi_agent_core::recent_activity), and consolidates each
+//! exchanges turns queue (nomi_agent_core::memory::queue_learning), folds long chats into parts,
+//! each summarised once (nomi_agent_core::working_memory, chat_episodes), notes the files people
+//! attach in each chat (nomi_agent_core::chat_files), rewrites each person's "recently" note when
+//! one of their chats goes quiet (nomi_agent_core::recent_activity), and consolidates each
 //! person's memories about once a day.
 
 use std::time::Duration;
@@ -153,9 +153,9 @@ pub async fn sweep(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest
             for (session_id, user_id) in sessions {
                 let provider = build_llm_provider_for_user(pool, user_id, settings_key, http_client.clone()).await;
                 match working_memory::summarize_session(pool, provider.as_ref(), session_id).await {
-                    Ok(true) => tracing::info!(%session_id, "memory worker: chat summary updated"),
+                    Ok(true) => tracing::info!(%session_id, "memory worker: chat folded into parts"),
                     Ok(false) => {}
-                    Err(e) => tracing::warn!(error = %e, %session_id, "memory worker: chat summary failed"),
+                    Err(e) => tracing::warn!(error = %e, %session_id, "memory worker: folding the chat into parts failed"),
                 }
             }
         }

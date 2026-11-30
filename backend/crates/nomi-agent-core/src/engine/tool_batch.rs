@@ -10,7 +10,7 @@ pub(super) const USER_DENIED_RESULT: &str =
 
 /// The loop's own tools that are never permission-gated: engine bookkeeping (complete_task,
 /// delegate_to_agent, show, update_todos…) touches nothing a person would want to approve.
-const UNGATED_LOOP_TOOLS: [&str; 12] = [
+const UNGATED_LOOP_TOOLS: [&str; 13] = [
     COMPLETE_TASK_TOOL_NAME,
     DELEGATE_TOOL_NAME,
     crate::views::SHOW_TOOL_NAME,
@@ -20,8 +20,9 @@ const UNGATED_LOOP_TOOLS: [&str; 12] = [
     crate::made_files::MAKE_FILE_TOOL_NAME,
     UPDATE_TODOS_TOOL_NAME,
     WRITE_PLAN_TOOL_NAME,
-    // Looking through the tool catalog changes nothing.
+    // Looking through the tool catalog, or this chat's own history, changes nothing.
     FIND_TOOLS_TOOL_NAME,
+    crate::chat_episodes::READ_CHAT_HISTORY_TOOL_NAME,
     // Talking with the crew stays in the chat.
     crate::crew_talk::ASK_AGENT_TOOL_NAME,
     crate::crew_talk::NOTE_TOOL_NAME,
@@ -381,6 +382,18 @@ pub(super) async fn resolve_tool_batch_in_reply(
             } else if name.as_str() == crate::crew_talk::NOTE_TOOL_NAME {
                 match crate::crew_talk::write_note(conn, session_id, agent.agent_type().as_ref(), input).await {
                     Ok(text) => (text, false, None),
+                    Err(err) => (err, true, None),
+                }
+            } else if name.as_str() == crate::chat_episodes::READ_CHAT_HISTORY_TOOL_NAME {
+                match crate::chat_episodes::read_chat_history(conn, session_id, input).await {
+                    Ok(text) => {
+                        // The chat shows what is read, not the history itself.
+                        posted_text = Some(match input.get("part").and_then(|p| p.as_u64()) {
+                            Some(part) => locale.tf("engine.read_history_part", &[("part", &part.to_string())]),
+                            None => locale.t("engine.read_history"),
+                        });
+                        (text, false, None)
+                    }
                     Err(err) => (err, true, None),
                 }
             } else if name.as_str() == RENAME_CHAT_TOOL_NAME {
