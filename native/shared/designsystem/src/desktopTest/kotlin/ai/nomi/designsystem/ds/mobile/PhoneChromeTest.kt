@@ -1,7 +1,10 @@
 package ai.nomi.designsystem.ds.mobile
 
 import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.assertColor
 import ai.nomi.designsystem.ds.chat.ChatHarness
+import ai.nomi.designsystem.ds.pixelAt
+import ai.nomi.designsystem.generated.NomiPenColors
 import ai.nomi.designsystem.ds.textStyle
 import ai.nomi.designsystem.icon.Lucide
 import androidx.compose.foundation.layout.Box
@@ -74,6 +77,18 @@ class PhoneChromeTest {
         assertEquals(FontWeight.SemiBold, rule.onNodeWithText("Obrolan").textStyle().fontWeight)
         assertTrue(rule.onNodeWithText("Beranda").textStyle().fontWeight != FontWeight.SemiBold)
     }
+
+    private fun assertTabBarGround(dark: Boolean, bg: Long) {
+        bed.show(width = 390.dp, dark = dark) { TabBar("Main", tabs, {}) }
+        // Just under the top stroke, in the gutter left of the first tab.
+        assertColor(Color(bg), rule.onNodeWithContentDescription("Main").pixelAt(rule, 4.dp, 4.dp), "tab bar ground, dark=$dark")
+    }
+
+    @Test
+    fun `tab bar ground is the pen bg in light`() = assertTabBarGround(false, NomiPenColors.light.bg)
+
+    @Test
+    fun `tab bar ground is the dark pen bg in dark`() = assertTabBarGround(true, NomiPenColors.dark.bg)
 
     @Test
     fun `tab bar draws the current tab in text and the others in text 3 at 10`() {
