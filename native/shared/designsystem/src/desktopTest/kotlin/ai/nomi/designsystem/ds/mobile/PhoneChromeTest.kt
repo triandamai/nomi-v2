@@ -54,6 +54,20 @@ class PhoneChromeTest {
         Tab("you", "Saya", Lucide.User),
     )
 
+    @Test
+    fun the_phone_layout_follows_the_window_width_alone() {
+        val seen = mutableMapOf<String, Boolean>()
+        rule.setContent {
+            listOf("tablet on a finger" to (TABLET to true), "phone on a mouse" to (PHONE to false)).forEach { (name, case) ->
+                ai.nomi.designsystem.theme.NomiTheme(coarsePointer = case.second, reducedMotion = true) {
+                    androidx.compose.runtime.CompositionLocalProvider(LocalWindowWidth provides case.first) { seen[name] = isPhoneLayout() }
+                }
+            }
+        }
+        assertEquals(false, seen["tablet on a finger"])
+        assertEquals(true, seen["phone on a mouse"])
+    }
+
     private fun SemanticsNodeInteraction.rect() = fetchSemanticsNode().boundsInRoot
     private fun Float.inDp(): Float = with(rule.density) { toDp().value }
     private fun SemanticsNodeInteraction.width() = rect().width.inDp()
@@ -196,5 +210,7 @@ class PhoneChromeTest {
     private companion object {
         /** The harness pads the page by 8. */
         const val HARNESS_PAD = 8f
+        val TABLET = 820.dp
+        val PHONE = 390.dp
     }
 }

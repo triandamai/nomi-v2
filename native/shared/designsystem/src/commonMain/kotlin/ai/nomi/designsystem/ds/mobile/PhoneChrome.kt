@@ -82,7 +82,7 @@ private const val THEME_LABEL = "Theme" // account_theme
 private const val THEME_SYSTEM = "System" // theme_system
 private const val THEME_LIGHT = "Light" // theme_light
 private const val THEME_DARK = "Dark" // theme_dark
-/** Below this width (or on a finger) every screen is a phone's (`phone` in frontend-new's `phoneView`). */
+/** Below this width every screen is a phone's (the web's PHONE query: `max-width: 767px`). */
 val PhoneBreakpoint = 768.dp
 
 /** The app window's width, which decides the phone layout; null reads the platform's window (screenshots give theirs). */
@@ -92,9 +92,12 @@ val LocalWindowWidth = staticCompositionLocalOf<Dp?> { null }
 @Composable
 fun windowWidth(): Dp = LocalWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
-/** Whether screens draw as a phone's: on a finger, or in a window narrower than [PhoneBreakpoint]. One rule for the shell and every screen. */
+/**
+ * Whether screens draw as a phone's: a window narrower than [PhoneBreakpoint], whatever the pointer (a tablet gets the desktop shell). One rule for the
+ * shell and every screen; a coarse pointer only sizes touch targets.
+ */
 @Composable
-fun isPhoneLayout(): Boolean = NomiTheme.coarsePointer || windowWidth() < PhoneBreakpoint
+fun isPhoneLayout(): Boolean = windowWidth() < PhoneBreakpoint
 
 const val THEME_MODE_SYSTEM = "system"
 const val THEME_MODE_LIGHT = "light"

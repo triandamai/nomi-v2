@@ -20,6 +20,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import kotlin.test.Test
@@ -84,6 +87,26 @@ class PhoneProjectsScreenTest {
         rule.onAllNodesWithContentDescription("Loading a project").assertCountEquals(3)
         rule.onNodeWithContentDescription("Search projects").assertIsDisplayed()
         rule.onNodeWithContentDescription("Show projects").assertIsDisplayed()
+    }
+
+    @Test
+    fun a_search_and_filter_typed_while_loading_carry_into_the_list() {
+        var state by androidx.compose.runtime.mutableStateOf<ProjectsUiState>(ProjectsUiState.Loading)
+        var query = ""
+        var filter: ProjectFilter? = null
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(LocalWindowWidth provides 390.dp) {
+                    ProjectsContent(state, NewProjectState(), {}, {}, { query = it }, { filter = it }, {}, {}, onThemeMode = {})
+                }
+            }
+        }
+        rule.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("kasir")
+        rule.onNode(hasText("Live") and androidx.compose.ui.test.isSelectable()).performClick()
+        rule.runOnIdle { state = ProjectsUiState.Ready(listOf(Live, Failed)) }
+        rule.waitForIdle()
+        assertEquals("kasir", query)
+        assertEquals(ProjectFilter.Live, filter)
     }
 
     @Test

@@ -1,5 +1,6 @@
 package ai.nomi.app.screens.profile
 
+import ai.nomi.app.nav.PhoneInsideEffect
 import ai.nomi.core.fill
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
@@ -34,6 +35,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -115,6 +118,7 @@ internal fun ProfileDto.handle(): String =
  * The person's Profile on a phone, over You: [onBack] is the back bar's "You". [webHost] (the web app's authority, no path) makes the username's link in
  * its helper.
  */
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Modifier = Modifier, webHost: String? = null) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
@@ -124,6 +128,10 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
     val toasts = remember { DsToasts() }
     var field by rememberSaveable { mutableStateOf<Field?>(null) }
     val current = profile
+    // The field form is a screen of its own: it hides the tab bar, and system back closes it before it leaves Profile.
+    val formOpen = current != null && field != null
+    PhoneInsideEffect(formOpen)
+    BackHandler(enabled = formOpen) { viewModel.clearFailure(); field = null }
     Box(modifier.fillMaxSize().background(Ds.bg).testTag(PROFILE_SCREEN_TAG)) {
         if (current != null) {
             val open = field

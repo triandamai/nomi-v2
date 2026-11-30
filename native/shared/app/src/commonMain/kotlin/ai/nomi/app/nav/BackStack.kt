@@ -54,9 +54,9 @@ fun MutableList<NomiRoute>.resetTo(route: NomiRoute) {
     add(route)
 }
 
-/** The top-level tab a back stack belongs to (the route right above Home, or Home). */
+/** The sidebar item a back stack belongs to (the route right above Home when the sidebar lists it, or Home). */
 val List<NomiRoute>.currentTopLevel: NomiRoute
-    get() = getOrNull(TAB_INDEX)?.takeIf { it in TopLevelRoutes } ?: Home
+    get() = getOrNull(TAB_INDEX)?.takeIf { it in SidebarRoutes } ?: Home
 
 private const val ROOT_ONLY = 1
 private const val TAB_INDEX = 1

@@ -20,7 +20,9 @@ import ai.nomi.app.nav.TopLevelRoutes
 import ai.nomi.app.nav.currentTopLevel
 import ai.nomi.app.nav.PhoneTabs
 import ai.nomi.app.nav.currentPhoneTab
+import ai.nomi.app.nav.hidesBubble
 import ai.nomi.app.nav.hidesTabBar
+import ai.nomi.app.nav.LocalPhoneInside
 import ai.nomi.designsystem.ds.mobile.Tab
 import ai.nomi.designsystem.ds.mobile.TabBar
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
@@ -320,11 +322,12 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         bubbleEnabled &&
         !dismissedInApp &&
         companionState !is CompanionUiState.Snoozed &&
-        !backStack.hidesTabBar
+        !backStack.hidesBubble
 
     // The keyboard covers the tab bar, as on iOS and the web: hide it so Home's ask card sits right above the keys.
     val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val tabBarShown = inApp && phone && !backStack.hidesTabBar && !keyboardUp
+    var insideScreen by remember { mutableStateOf(false) }
+    val tabBarShown = inApp && phone && !backStack.hidesTabBar && !insideScreen && !keyboardUp
     val tabs = PhoneTabs.map { route -> Tab(route, route.tabLabel(), route.tabIcon(), current = route == backStack.currentPhoneTab) }
 
     Row(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground)) {
@@ -356,6 +359,7 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                     LocalNomiPageTopPadding provides if (phone) PageTopUnderBar else PageTopPadding,
                     LocalAttachmentPreviews provides attachmentPreviews::preview,
                     LocalShareText provides rememberShareText(),
+                    LocalPhoneInside provides { insideScreen = it },
                 ) {
                     NomiNavDisplay(backStack, Modifier.fillMaxSize(), wide = wide)
                 }

@@ -81,12 +81,12 @@ class ProfileScreenTest {
     private fun save() = rule.onNode(hasText("Save") and hasClickAction())
 
     @Test
-    fun the_you_person_opens_profile_with_the_tab_bar_hidden_and_back_returns_to_you() {
+    fun the_you_person_opens_profile_with_the_tab_bar_kept_and_back_returns_to_you() {
         show()
         rule.onNodeWithText("Ana Lima").performClick()
         rule.onNodeWithTag(PROFILE_SCREEN_TAG).assertExists()
-        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
-        rule.onNodeWithText("You").performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        rule.onNode(hasText("You") and hasClickAction() and !androidx.compose.ui.test.isSelectable()).performClick()
         rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
         rule.onNodeWithContentDescription(TAB_BAR).assertExists()
     }

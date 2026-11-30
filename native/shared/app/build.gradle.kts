@@ -31,6 +31,7 @@ kotlin {
             implementation(libs.compose.material3)
             implementation(libs.compose.adaptive)
             implementation(libs.navigation3.ui)
+            implementation(libs.compose.ui.backhandler)
             implementation(libs.lifecycle.viewmodel.navigation3)
             implementation(libs.lifecycle.viewmodel.compose)
             implementation(libs.lifecycle.runtime.compose)

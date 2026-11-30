@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -168,6 +169,15 @@ internal fun PhoneProjectsContent(
     var waitingQuery by rememberSaveable { mutableStateOf("") }
     var waitingFilter by rememberSaveable { mutableStateOf(ProjectFilter.All.name) }
     val ready = state as? ProjectsUiState.Ready
+    // What was typed or chosen while there was no list goes to the list once it's there.
+    val listReady = ready != null
+    LaunchedEffect(listReady) {
+        if (!listReady) return@LaunchedEffect
+        if (waitingQuery.isNotEmpty()) onQuery(waitingQuery)
+        if (waitingFilter != ProjectFilter.All.name) onFilter(ProjectFilter.valueOf(waitingFilter))
+        waitingQuery = ""
+        waitingFilter = ProjectFilter.All.name
+    }
     fun openChat(project: ProjectDto) = if (project.sessionId.isNotBlank()) { { onOpenChat(project.sessionId) } } else null
 
     Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().testTag(PROJECTS_SCREEN_TAG)) {

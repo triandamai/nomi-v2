@@ -125,7 +125,7 @@ sealed interface NomiRoute : NavKey {
 @Serializable data object DesignSystem : NomiRoute
 
 /** The routes that sit directly on Home: choosing one resets the back stack to Home + it. */
-val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Money, Reminders, Settings)
+val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Money, Reminders, Settings)
 
 /** The phone tab bar's five tabs, in order (`tabs` in frontend-new's `(app)/+layout.svelte`). */
 val PhoneTabs: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Settings)
@@ -135,10 +135,15 @@ private val YouRoutes: Set<NomiRoute> = setOf(Settings, GeneralSettings, Profile
 
 /**
  * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (its detail, or its chat) is a
- * screen inside a tab, with its own bar. The one place to add a route that hides it.
+ * screen inside a tab, with its own bar. The pages under You keep the five tabs, as on the web; one that opens a screen of its own says so
+ * through [LocalPhoneInside]. The one place to add a route that hides it.
  */
 val List<NomiRoute>.hidesTabBar: Boolean
-    get() = lastOrNull().let { it is Chat || it is NewChat || it is ProjectDetail || (it in YouRoutes && it != Settings) }
+    get() = lastOrNull().let { it is Chat || it is NewChat || it is ProjectDetail }
+
+/** Whether the in-app companion bubble is hidden: on a chat or a blank chat only. */
+val List<NomiRoute>.hidesBubble: Boolean
+    get() = lastOrNull().let { it is Chat || it is NewChat }
 
 /** The phone tab this back stack is on: the route right above Home, folding the You pages into You. */
 val List<NomiRoute>.currentPhoneTab: NomiRoute

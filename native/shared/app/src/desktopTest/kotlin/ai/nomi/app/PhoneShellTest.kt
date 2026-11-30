@@ -4,6 +4,9 @@ import ai.nomi.app.nav.Chat
 import ai.nomi.app.nav.Connections
 import ai.nomi.app.nav.GeneralSettings
 import ai.nomi.app.nav.Money
+import ai.nomi.app.nav.currentPhoneTab
+import ai.nomi.app.nav.hidesTabBar
+import ai.nomi.app.screens.profile.PROFILE_SCREEN_TAG
 import ai.nomi.app.nav.Settings
 import ai.nomi.app.screens.you.YOU_SCREEN_TAG
 import ai.nomi.feature.settings.SETTINGS_SCREEN_TAG
@@ -21,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -61,13 +65,17 @@ class PhoneShellTest {
         stopKoin()
     }
 
+    private val systemBack = androidx.navigationevent.DirectNavigationEventInput()
+
     private fun show(width: () -> Dp, coarse: Boolean, start: List<NomiRoute> = listOf(Home)) = rule.setContent {
+        androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner.current!!.navigationEventDispatcher.addInput(systemBack)
         NomiTheme(reducedMotion = true, coarsePointer = coarse) {
             CompositionLocalProvider(LocalWindowWidth provides width()) { NomiShell(signedIn = true, initialBackStack = start) }
         }
     }
 
-    private fun tab(label: String) = rule.onNode(hasText(label) and hasClickAction())
+    private fun tab(label: String) = rule.onNode(hasText(label) and hasClickAction() and isSelectable())
+    private fun back(label: String) = rule.onNode(hasText(label) and hasClickAction() and !isSelectable())
 
     @Test
     fun a_phone_window_shows_the_five_tabs_in_order_and_no_drawer_button_or_wordmark() {
@@ -133,30 +141,59 @@ class PhoneShellTest {
     }
 
     @Test
-    fun opening_general_from_you_hides_the_tab_bar_and_the_back_bar_returns_to_you() {
+    fun opening_general_from_you_keeps_the_tab_bar_with_you_current_and_the_back_bar_returns_to_you() {
         show({ PhoneWidth }, coarse = true)
         tab("You").performClick()
         rule.onNodeWithText("General").performClick()
         rule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertExists()
-        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
-        rule.onNodeWithText("You").performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        tab("You").assertIsSelected()
+        back("You").performClick()
         rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
         rule.onNodeWithContentDescription(TAB_BAR).assertExists()
     }
 
     @Test
-    fun money_opened_from_you_hides_the_tab_bar_and_goes_back_to_you() {
+    fun money_opened_from_you_keeps_the_tab_bar_and_goes_back_to_you() {
         show({ PhoneWidth }, coarse = true, start = listOf(Home, Settings))
         rule.onNodeWithText("Money").performClick()
-        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
-        rule.onNodeWithText("You").performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        tab("You").assertIsSelected()
+        back("You").performClick()
         rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
+    }
+
+    @Test
+    fun the_pages_under_you_keep_the_five_tabs_with_you_current() {
+        listOf<NomiRoute>(ai.nomi.app.nav.Profile, ai.nomi.app.nav.Memory, Connections, GeneralSettings).forEach { page ->
+            assertEquals(false, listOf(Home, Settings, page).hidesTabBar, "$page")
+            assertEquals(Settings, listOf(Home, Settings, page).currentPhoneTab, "$page")
+        }
+        assertEquals(true, listOf(Home, Chat("abc")).hidesTabBar)
+        assertEquals(true, listOf(Home, NewChat).hidesTabBar)
+        assertEquals(true, listOf(Home, ai.nomi.app.nav.Projects, ai.nomi.app.nav.ProjectDetail("p1")).hidesTabBar)
+    }
+
+    @Test
+    fun a_profile_page_shows_the_tab_bar_until_a_field_form_opens_and_system_back_closes_the_form_first() {
+        show({ PhoneWidth }, coarse = true, start = listOf(Home, Settings, ai.nomi.app.nav.Profile))
+        rule.onNodeWithTag(PROFILE_SCREEN_TAG).assertExists()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        rule.onNode(hasText("Display name") and hasClickAction()).performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+
+        // What the platform's back (Android's gesture, the desktop window's Escape) sends the scene's navigation event dispatcher.
+        rule.runOnIdle { systemBack.backCompleted() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(PROFILE_SCREEN_TAG).assertExists()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+        rule.onNode(hasText("Display name") and hasClickAction()).assertExists()
     }
 
     @Test
     fun a_page_reached_by_a_link_names_home_in_its_back_bar_and_goes_there() {
         show({ PhoneWidth }, coarse = true, start = listOf(Home, Money))
-        rule.onNodeWithText("Home").performClick()
+        back("Home").performClick()
         rule.onNodeWithContentDescription(TAB_BAR).assertExists()
         tab("Home").assertIsSelected()
     }
