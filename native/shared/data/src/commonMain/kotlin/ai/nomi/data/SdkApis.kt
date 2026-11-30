@@ -23,7 +23,9 @@ import ai.nomi.network.MoneySummaryDto
 import ai.nomi.network.OutItemDto
 import ai.nomi.network.PlanItemDto
 import ai.nomi.network.PreferencesDto
+import ai.nomi.network.ProfileDayDto
 import ai.nomi.network.ProfileDto
+import ai.nomi.network.ProfileStatsDto
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.ProjectsApi
 import ai.nomi.network.ReminderActionRequestDto
@@ -43,6 +45,7 @@ import ai.nomi.sdk.NewReminder
 import ai.nomi.sdk.NewTransaction
 import ai.nomi.sdk.NewTransactionItem
 import ai.nomi.sdk.PreferencesUpdate
+import ai.nomi.sdk.Profile
 import ai.nomi.sdk.ProfileUpdate
 import ai.nomi.sdk.ReminderAction
 
@@ -55,14 +58,30 @@ private const val ACTION_SNOOZE = "snooze"
 /** The backend's snooze when none is given. */
 private const val DEFAULT_SNOOZE_MINUTES = 10L
 
+/** The engine's profile as the screens read it. */
+internal fun Profile.toDto(): ProfileDto = ProfileDto(
+    displayName, username, email, avatarUrl, joinedAt,
+    stats = ProfileStatsDto(
+        lifetimeTokens = stats.lifetimeTokens,
+        peakDayTokens = stats.peakDayTokens,
+        peakDayDate = stats.peakDayDate,
+        longestTaskSecs = stats.longestTaskSecs,
+        longestTaskName = stats.longestTaskName,
+        longestStreakDays = stats.longestStreakDays,
+        longestStreakRange = stats.longestStreakRange,
+        currentStreakDays = stats.currentStreakDays,
+        bestStreakTarget = stats.bestStreakTarget,
+    ),
+    activity = activity.map { ProfileDayDto(it.date, it.tokens) },
+)
+
 class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
     override suspend fun profile(): ProfileDto = translated {
-        engine.get().fetchProfile().let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
+        engine.get().fetchProfile().toDto()
     }
 
     override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto = translated {
-        engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username))
-            .let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
+        engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username)).toDto()
     }
 
     override suspend fun crew(): List<CrewMemberDto> = translated {
