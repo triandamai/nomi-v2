@@ -24,6 +24,7 @@ const LOGOUT_PATH: &str = "/api/auth/logout";
 const PROFILE_PATH: &str = "/api/profile";
 const FORGOT_PATH: &str = "/api/auth/forgot";
 const GOOGLE_CALLBACK_PATH: &str = "/api/auth/google/callback";
+const ACTIVE_ORG_PATH: &str = "/api/auth/active-org";
 const API_ROOT: &str = "/api";
 const JWT_SEGMENTS: usize = 3;
 
@@ -174,6 +175,11 @@ struct RefreshRequest<'a> {
 struct TokenPair {
     access_token: String,
     refresh_token: String,
+}
+
+#[derive(Serialize)]
+struct ActiveOrgRequest<'a> {
+    org_id: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -434,6 +440,23 @@ impl Auth {
             .expect("an http(s) base URL has a path")
             .extend(segments);
         url
+    }
+
+    /// `PUT /api/auth/active-org`: makes `org_id` the active workspace and keeps the access token
+    /// the backend issues for it; the refresh token stays.
+    pub async fn switch_active_org(&self, org_id: &str) -> Result<(), NomiError> {
+        let url = self.http.url(ACTIVE_ORG_PATH);
+        let body = ActiveOrgRequest { org_id };
+        let response = self
+            .send(|client| client.put(url.clone()).json(&body))
+            .await?;
+        let access_token = http::json::<AccessToken>(response).await?.access_token;
+        let current = self.credentials().ok_or(NomiError::NotSignedIn)?;
+        self.save(Credentials {
+            access_token,
+            refresh_token: current.refresh_token,
+        });
+        Ok(())
     }
 
     pub async fn profile(&self) -> Result<Profile, NomiError> {

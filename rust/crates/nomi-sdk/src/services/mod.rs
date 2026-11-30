@@ -10,6 +10,7 @@ pub(crate) mod attachments;
 pub(crate) mod devices;
 pub(crate) mod home;
 pub(crate) mod money;
+pub(crate) mod orgs;
 pub(crate) mod project_tools;
 pub(crate) mod projects;
 pub(crate) mod reminders;

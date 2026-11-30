@@ -1010,3 +1010,121 @@ async fn shares_a_reply_as_the_webs_dialog_does_by_default() {
     let link = h.sdk.share_reply("s1".into(), "m2".into()).await.unwrap();
     assert_eq!(link.token, "Ab12");
 }
+
+fn orgs_json(project_org_id: Option<&str>) -> Value {
+    json!({
+        "orgs": [
+            { "id": "o1", "name": "Budi Santoso", "role": "owner", "members": 1, "projects": 3,
+              "is_personal": true, "member_avatars": [], "last_activity": null },
+            { "id": "o2", "name": "Warung Kopi Budi", "role": "member", "members": 4, "projects": 1,
+              "is_personal": false, "member_avatars": [], "last_activity": null }
+        ],
+        "project_org_id": project_org_id,
+        "open_org_id": null
+    })
+}
+
+#[tokio::test]
+async fn lists_the_workspaces_and_the_one_projects_come_from() {
+    let h = Harness::new().await;
+    h.answer("GET", "/api/orgs", 200, Some(orgs_json(Some("o2"))))
+        .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert_eq!(list.project_workspace_id.as_deref(), Some("o2"));
+    let first = &list.workspaces[0];
+    assert_eq!(
+        (first.id.as_str(), first.name.as_str(), first.role.as_str()),
+        ("o1", "Budi Santoso", "owner")
+    );
+    assert_eq!((first.members, first.projects), (1, 3));
+    assert_eq!(list.workspaces.len(), 2);
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_first_workspace_is_picked_for_projects_until_someone_picks_one() {
+    let h = Harness::new().await;
+    h.answer("GET", "/api/orgs", 200, Some(orgs_json(None)))
+        .await;
+    h.expect_body(
+        "PUT",
+        "/api/preferences/project-org",
+        json!({ "org_id": "o1" }),
+        204,
+    )
+    .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert_eq!(list.project_workspace_id.as_deref(), Some("o1"));
+}
+
+#[tokio::test]
+async fn no_workspaces_picks_nothing() {
+    let h = Harness::new().await;
+    h.answer(
+        "GET",
+        "/api/orgs",
+        200,
+        Some(json!({ "orgs": [], "project_org_id": null, "open_org_id": null })),
+    )
+    .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert!(list.workspaces.is_empty());
+    assert_eq!(list.project_workspace_id, None);
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn choosing_a_workspace_switches_to_it_and_lists_projects_from_it() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = default_sdk_config(server.uri(), dir.path().display().to_string());
+    let store = MemoryCredentials::holding(credentials(USER, "a"));
+    let sdk = NomiSdk::new(config, store.boxed()).unwrap();
+    let switched = crate::test_support::token(USER, "o2");
+    Mock::given(method("PUT"))
+        .and(path("/api/auth/active-org"))
+        .and(body_json(json!({ "org_id": "o2" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "access_token": switched })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/preferences/project-org"))
+        .and(body_json(json!({ "org_id": "o2" })))
+        .and(wiremock::matchers::header(
+            "authorization",
+            format!("Bearer {switched}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    sdk.choose_project_workspace("o2".into()).await.unwrap();
+    let kept = store.get().unwrap();
+    assert_eq!(kept.access_token, switched);
+    assert_eq!(kept.refresh_token, "refresh-a");
+}
+
+#[tokio::test]
+async fn a_workspace_that_cant_be_switched_to_is_not_picked() {
+    let h = Harness::new().await;
+    h.answer(
+        "PUT",
+        "/api/auth/active-org",
+        404,
+        Some(json!({ "error": "not_a_member" })),
+    )
+    .await;
+
+    let error = h
+        .sdk
+        .choose_project_workspace("o9".into())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, NomiError::Http { status: 404, .. }));
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}

@@ -23,6 +23,7 @@ use crate::services::home::{
     CrewMember, HomeSummary, Preferences, PreferencesUpdate, ProfileUpdate,
 };
 use crate::services::money::{MoneySummary, NewTransaction};
+use crate::services::orgs::WorkspaceList;
 use crate::services::project_tools::{
     ContainerUsage, DataSource, DatabaseTable, DomainChange, DomainCheck, ProjectDomain,
     ProjectLogs, ProjectShowcase, ProjectTraffic, QueryResult, RelayOverview, TransferOrg,
@@ -912,6 +913,21 @@ impl NomiSdk {
     pub async fn projects(&self, org_id: Option<String>) -> Result<Vec<Project>, NomiError> {
         let services = self.services.clone();
         self.on_runtime(async move { services.projects(org_id).await })
+            .await
+    }
+
+    /// The person's workspaces and the one projects come from; the first is picked for projects
+    /// while none is.
+    pub async fn workspaces(&self) -> Result<WorkspaceList, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.workspaces().await })
+            .await
+    }
+
+    /// Lists and starts projects from `org_id`, switching the active workspace to it.
+    pub async fn choose_project_workspace(&self, org_id: String) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.choose_project_workspace(&org_id).await })
             .await
     }
 

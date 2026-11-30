@@ -44,6 +44,7 @@ pub use services::money::{
     Budget, CategoryTotal, DayTotal, MoneySummary, NewTransaction, NewTransactionItem, Transaction,
     TransactionItem,
 };
+pub use services::orgs::{Workspace, WorkspaceList};
 pub use services::project_tools::{
     ContainerUsage, DataSource, DatabaseTable, DomainChange, DomainCheck, DomainSuggestion,
     ProjectDomain, ProjectLogs, ProjectShowcase, ProjectTraffic, QueryResult, RelayColumn,
