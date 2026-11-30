@@ -265,7 +265,14 @@ async fn run_agent_turn_in_reply(
         Vec::new()
     });
     let skills = nomi_tools_skills::merged_index(agent.builtin_skills(), mine);
-    let inputs = OfferInputs { mentions_files: crate::attachments::mentions_files(&messages), not_ready, off, switches, skills };
+    // The chat's files and what came of each (chat_files): shown to every agent, so a file that
+    // scrolled out of the latest messages is still known and can be read again.
+    let file_ledger = crate::chat_files::ledger(&mut **conn, session_id).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, %session_id, "can't load the chat's file ledger");
+        None
+    });
+    let mentions_files = crate::attachments::mentions_files(&messages) || file_ledger.is_some();
+    let inputs = OfferInputs { mentions_files, not_ready, off, switches, skills };
     tools.extend(engine_tools_for(agent, registry, &inputs));
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
@@ -340,6 +347,10 @@ async fn run_agent_turn_in_reply(
         .flatten();
     let system_prompt = match summary.filter(|s| !s.trim().is_empty()) {
         Some(summary) => format!("{system_prompt}\n\nEarlier in this chat (summary):\n{}", summary.trim()),
+        None => system_prompt,
+    };
+    let system_prompt = match file_ledger {
+        Some(ledger) => format!("{system_prompt}\n\n{ledger}"),
         None => system_prompt,
     };
 

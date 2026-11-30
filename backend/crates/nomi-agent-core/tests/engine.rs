@@ -463,6 +463,47 @@ async fn agents_see_the_chats_running_summary(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn agents_see_the_chats_files_even_after_they_scroll_out(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    // A file attached long ago, its message no longer among the latest: only the ledger knows it.
+    let message_id: Uuid = sqlx::query_scalar("INSERT INTO messages (session_id, content, created_at) VALUES ($1, 'kategorikan', now() - interval '3 days') RETURNING id")
+        .bind(session_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let file_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO attachments (user_id, session_id, message_id, name, mime, kind, size_bytes, storage_key, status) \
+         VALUES ($1, $2, $3, 'bca-sep-2026.pdf', 'application/pdf', 'pdf', 1000, 'k', 'ready') RETURNING id",
+    )
+    .bind(user_id)
+    .bind(session_id)
+    .bind(message_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO chat_file_notes (attachment_id, session_id, message_id, ask, outcome) VALUES ($1, $2, $3, 'Kategorikan pengeluaran', 'Total Rp 12.450.000')")
+        .bind(file_id)
+        .bind(session_id)
+        .bind(message_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let provider = FakeLlmProvider::sequence(vec![text_response("Sure!", StopReason::EndTurn)]);
+    let mut conn = pool.acquire().await.unwrap();
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100)
+        .await
+        .unwrap();
+
+    let system = provider.received_requests.lock().unwrap()[0].system.clone().unwrap();
+    assert!(system.contains(nomi_agent_core::prompts::CHAT_FILES_HEADING), "{system}");
+    assert!(system.contains("1. bca-sep-2026.pdf · pdf · attached") && system.contains(&format!("id {file_id}")), "{system}");
+    assert!(system.contains("   Asked: Kategorikan pengeluaran\n   Result: Total Rp 12.450.000"), "{system}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn agents_see_what_the_person_did_lately_across_chats(pool: PgPool) {
     let session_id = seed_session(&pool).await;
     let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
