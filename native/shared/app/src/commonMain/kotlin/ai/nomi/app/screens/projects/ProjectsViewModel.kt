@@ -40,6 +40,9 @@ sealed interface ProjectsUiState {
     ) : ProjectsUiState {
         fun count(filter: ProjectFilter): Int = projects.count { it.matches(filter) }
 
+        /** How many projects [filter] holds among those the search finds (the phone's chips count what the search finds). */
+        fun searchCount(filter: ProjectFilter): Int = projects.count { it.matches(filter) && it.matches(query) }
+
         val filteredProjects: List<ProjectDto>
             get() {
                 val shown = projects.filter { it.matches(filter) && it.matches(query) }
@@ -108,6 +111,8 @@ class ProjectsViewModel(
     fun setSearchQuery(query: String) = updateReady { it.copy(query = query) }
 
     fun setFilter(filter: ProjectFilter) = updateReady { it.copy(filter = filter) }
+
+    fun setSort(sort: ProjectSort) = updateReady { it.copy(sort = sort) }
 
     fun toggleSort() = updateReady { it.copy(sort = if (it.sort == ProjectSort.Updated) ProjectSort.Name else ProjectSort.Updated) }
 

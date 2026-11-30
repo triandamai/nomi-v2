@@ -27,7 +27,11 @@ import ai.nomi.designsystem.ds.SegmentOption
 import ai.nomi.designsystem.ds.SkeletonRow
 import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.layout.LocalNomiPageTopPadding
+import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.THEME_SYSTEM
+import org.koin.compose.koinInject
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.ProjectDto
 import androidx.compose.animation.AnimatedVisibility
@@ -122,7 +126,7 @@ private const val HASH_SHIFT = 5
 /** `toneFor`: the crew colours a project's letter can take, picked by a hash of its name. */
 private val Tones = listOf(Crew.Nomi, Crew.Dana, Crew.Kala, Crew.Koda, Crew.Rena, Crew.Supervisor)
 
-private fun toneFor(name: String): Crew {
+internal fun toneFor(name: String): Crew {
     var hash = 0
     for (c in name) hash = (hash shl HASH_SHIFT) - hash + c.code
     return Tones[kotlin.math.abs(hash % Tones.size)]
@@ -136,7 +140,7 @@ private fun ProjectFilter.label() = when (this) {
 }
 
 /** "2 chats · deploy #3 · 4h ago" under a card. */
-private fun ProjectDto.meta(nowMs: Long): String {
+internal fun ProjectDto.meta(nowMs: Long): String {
     val chats = chatsCount ?: 1
     val deploys = deploysCount?.takeIf { it > 0 }?.let { "deploy #$it" } ?: "draft"
     val updated = runCatching { timeAgo(Instant.parse(updatedAt).toEpochMilliseconds(), nowMs) }.getOrDefault(updatedAt)
@@ -151,6 +155,8 @@ fun ProjectsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val newProject by viewModel.newProject.collectAsStateWithLifecycle()
+    val appearance = koinInject<AppearanceRepository>()
+    val themeMode by appearance.theme.collectAsStateWithLifecycle()
     ProjectsContent(
         state = state,
         newProject = newProject,
@@ -161,6 +167,10 @@ fun ProjectsScreen(
         onToggleSort = viewModel::toggleSort,
         onOpenChat = onOpenChat,
         modifier = modifier,
+        onSort = viewModel::setSort,
+        onRetry = viewModel::refresh,
+        themeMode = themeMode,
+        onThemeMode = appearance::selectTheme,
     )
 }
 
@@ -176,9 +186,22 @@ fun ProjectsContent(
     onOpenChat: (String) -> Unit,
     modifier: Modifier = Modifier,
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    /** The phone's sort sheet; without it the phone has no Sort. */
+    onSort: ((ProjectSort) -> Unit)? = null,
+    /** The phone's Retry on a failed load; without it there is none. */
+    onRetry: (() -> Unit)? = null,
+    themeMode: String = THEME_SYSTEM,
+    /** The phone header's theme picker; without it there is none. */
+    onThemeMode: ((String) -> Unit)? = null,
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).safeDrawingPadding().testTag(PROJECTS_SCREEN_TAG), contentAlignment = Alignment.TopCenter) {
+    // A project's tap goes through here, so the phone's project screen can take it over.
+    val onOpenProject: (String) -> Unit = { selectedId = it }
+    if (isPhoneLayout()) {
+        PhoneProjectsContent(
+            state, newProject, onPrompt, onStartBuilding, onQuery, onFilter, onSort, onOpenChat, onOpenProject, onRetry, themeMode, onThemeMode, nowMs, modifier,
+        )
+    } else BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).safeDrawingPadding().testTag(PROJECTS_SCREEN_TAG), contentAlignment = Alignment.TopCenter) {
         val columns = if (maxWidth >= TwoColumnWidth) 2 else 1
         LazyColumn(
             Modifier.widthIn(max = PageMaxWidth).fillMaxSize(),
@@ -215,7 +238,7 @@ fun ProjectsContent(
                                         project,
                                         nowMs,
                                         selected = project.id == selectedId,
-                                        onSelect = { selectedId = project.id },
+                                        onSelect = { onOpenProject(project.id) },
                                         onOpen = { if (project.sessionId.isNotBlank()) onOpenChat(project.sessionId) },
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )
