@@ -13,10 +13,24 @@ import { chatHref } from './shell';
 // the page agree.
 
 const BY_NAME = new Map<string, CrewId>(CREW.map((member) => [member.name.toLowerCase(), member.id]));
+BY_NAME.set('inspector', 'iris');
+BY_NAME.set('design', 'sora');
 
 /** The mascot a message wears, from the name it carries ("Dana"); Nomi's for anyone else. */
 export function crewIdOf(name: string | null | undefined): CrewId {
 	return (name && BY_NAME.get(name.trim().toLowerCase())) || 'nomi';
+}
+
+/**
+ * Who a plan step is for: the crew member it names at its end ("Build the booking page (Koda)"),
+ * that name taken off the label; else whoever made the plan. The backend doesn't assign steps, so
+ * the plan's author used to stand on every one of them (issue #334).
+ */
+export function stepOwner(label: string, author: string): { label: string; agent: CrewId; name: string } {
+	const named = /^(.*\S)\s*\(([^()]+)\)\s*$/.exec(label);
+	const id = named ? BY_NAME.get(named[2].trim().toLowerCase()) : undefined;
+	if (named && id) return { label: named[1], agent: id, name: CREW.find((member) => member.id === id)?.name ?? named[2].trim() };
+	return { label, agent: crewIdOf(author), name: author };
 }
 
 export type Starter = { agent: CrewId; label: string; route: string; text: string };
@@ -29,10 +43,27 @@ const STARTERS: { owner: string; label: () => string }[] = [
 	{ owner: 'Kala', label: m.starter_stretch },
 ];
 
+/** A phone's New chat (Flow / Mobile Chat — Start & answer, step 2: kEp8c): the pen's own four. */
+const PHONE_STARTERS: { owner: string; label: () => string }[] = [
+	{ owner: 'Koda', label: m.phone_starter_warung },
+	{ owner: 'Maya', label: m.phone_starter_price_list },
+	{ owner: 'Nomi', label: m.phone_starter_ten_minutes },
+	{ owner: 'Rena', label: m.phone_starter_preorders },
+];
+
+/** The phone's New chat starters whose owner is on the crew, asked as the desktop's are. */
+export function phoneStarters(crew: { name: string }[]): Starter[] {
+	return pickStarters(PHONE_STARTERS, crew);
+}
+
 /** The starters whose owner is on the crew. Picking one asks it of them (an @mention). */
 export function starters(crew: { name: string }[]): Starter[] {
+	return pickStarters(STARTERS, crew);
+}
+
+function pickStarters(list: { owner: string; label: () => string }[], crew: { name: string }[]): Starter[] {
 	const names = new Set(crew.map((member) => member.name));
-	return STARTERS.filter((starter) => names.has(starter.owner)).map((starter) => {
+	return list.filter((starter) => names.has(starter.owner)).map((starter) => {
 		const agent = crewIdOf(starter.owner);
 		return { agent, label: starter.label(), route: `→ ${agent}`, text: withMention(starter.label(), starter.owner) };
 	});

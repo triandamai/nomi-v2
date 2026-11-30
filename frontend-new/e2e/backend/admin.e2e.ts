@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '../support/test';
 import { api, createAccount, signInAgain, signInAs, type Account } from './support/accounts';
 import { deleteAdminModel, deleteConnection, deleteDynamicAgent, makePlatformAdmin, seedSharedEndpoint } from './support/db';
 import { APP_URL } from './support/env';
@@ -43,7 +43,7 @@ test('a platform admin sees every area, and the overview of how Nomi is doing', 
 	await signInAs(context, admin);
 	await open(page, '/admin');
 
-	for (const area of ['Overview', 'Live agents', 'Usage', 'Users & access', 'Plans', 'Notifications', 'Models', 'Providers', 'Embedding', 'Tools', 'Custom agents', 'Support', 'Maintenance', 'Integrations', 'Configuration']) {
+	for (const area of ['Overview', 'Live agents', 'Usage', 'Users & access', 'Notifications', 'Plans', 'Billing terms', 'Coupons', 'Payments', 'Models', 'Providers', 'Embedding', 'Tools', 'Agent switches', 'Custom agents', 'Projects', 'Sandboxes', 'Support', 'Maintenance', 'Integrations', 'Configuration']) {
 		await expect(nav(page).getByRole('link', { name: area, exact: true })).toBeVisible();
 	}
 	await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toBeVisible();
@@ -74,6 +74,40 @@ test('usage shows a month and moves between months', async ({ page, context }) =
 	await page.getByRole('link', { name: 'Previous month' }).click();
 	await expect(page).toHaveURL(/\/admin\/usage\?month=\d{4}-\d{2}$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Usage' })).toBeVisible();
+});
+
+test('the pages carried over from the old console load: crew switches, projects, sandboxes, billing', async ({ page, context }) => {
+	const admin = await platformAdmin();
+	await signInAs(context, admin);
+
+	for (const [path, heading, failed] of [
+		['/admin/crew', 'Agent switches', 'The crew couldn’t be loaded'],
+		['/admin/projects', 'Projects', 'The projects couldn’t be loaded'],
+		['/admin/sandboxes', 'Sandboxes', 'The sandboxes couldn’t be loaded'],
+		['/admin/billing/terms', 'Billing terms', 'The terms couldn’t be loaded'],
+		['/admin/billing/coupons', 'Coupons', 'The coupons couldn’t be loaded'],
+		['/admin/billing/payments', 'Payments', 'The payments couldn’t be loaded'],
+	]) {
+		await open(page, path);
+		await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+		await expect(page.getByText(failed)).toHaveCount(0);
+	}
+});
+
+test('a platform admin adds a billing term and deletes it again', async ({ page, context }) => {
+	const admin = await platformAdmin();
+	await signInAs(context, admin);
+	const months = String(30 + Math.floor(Math.random() * 60));
+	await open(page, '/admin/billing/terms/new');
+	await page.getByLabel('Months').fill(months);
+	await page.getByLabel('Discount (%)').fill('15');
+	await page.getByRole('button', { name: 'Add term' }).click();
+	await expect(page).toHaveURL(/\/admin\/billing\/terms$/);
+	await page.getByRole('link', { name: `${months} months`, exact: true }).click();
+	await page.getByRole('button', { name: 'Delete term' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Delete term' }).click();
+	await expect(page).toHaveURL(/\/admin\/billing\/terms$/);
+	await expect(page.getByRole('link', { name: `${months} months`, exact: true })).toHaveCount(0);
 });
 
 test.describe('users & access', () => {
@@ -408,10 +442,10 @@ test.describe('tools', () => {
 		const name = (await switchable.getAttribute('aria-label'))!.replace('Turn off ', '');
 		try {
 			await switchable.click();
-			await expect(page.getByRole('button', { name: `Turn on ${name}` })).toBeVisible();
+			await expect(page.getByRole('button', { name: `Turn on ${name}`, exact: true })).toBeVisible();
 			expect((await tools(admin)).find((tool) => tool.name === name)?.enabled).toBe(false);
-			await page.getByRole('button', { name: `Turn on ${name}` }).click();
-			await expect(page.getByRole('button', { name: `Turn off ${name}` })).toBeVisible();
+			await page.getByRole('button', { name: `Turn on ${name}`, exact: true }).click();
+			await expect(page.getByRole('button', { name: `Turn off ${name}`, exact: true })).toBeVisible();
 		} finally {
 			await api(admin, `/api/admin/tools/${name}`, { method: 'PUT', body: JSON.stringify({ enabled: true }) });
 		}
@@ -547,6 +581,13 @@ test.describe('configuration', () => {
 	type View = { sections: { name: string; fields: { name: string; value: string | null; source: string }[] }[] };
 	const field = async (admin: Account, section: string, name: string) =>
 		((await (await api(admin, '/api/admin/configuration')).json()) as View).sections.find((one) => one.name === section)!.fields.find((one) => one.name === name)!;
+	// "Saved" stays on screen from the save before, so each save waits for its own answer instead.
+	const save = async (page: Page, section: Locator) => {
+		const answered = page.waitForResponse((response) => response.url().includes('?/save') && response.request().method() === 'POST');
+		await section.getByRole('button', { name: 'Save' }).click();
+		await answered;
+		await expect(section.getByText('Saved', { exact: true })).toBeVisible();
+	};
 
 	test('a value is saved here, then emptied back to the environment’s', async ({ page, context }) => {
 		const admin = await platformAdmin();
@@ -556,13 +597,11 @@ test.describe('configuration', () => {
 		const relay = page.getByRole('region', { name: 'Relay' });
 		try {
 			await relay.getByLabel('CLI version').fill('9.9.9-e2e');
-			await relay.getByRole('button', { name: 'Save' }).click();
-			await expect(relay.getByText('Saved', { exact: true })).toBeVisible();
+			await save(page, relay);
 			expect(await field(admin, 'relay', 'cli_version')).toMatchObject({ value: '9.9.9-e2e', source: 'saved' });
 
 			await relay.getByLabel('CLI version').fill('');
-			await relay.getByRole('button', { name: 'Save' }).click();
-			await expect(relay.getByText('Saved', { exact: true })).toBeVisible();
+			await save(page, relay);
 			expect((await field(admin, 'relay', 'cli_version')).source).not.toBe('saved');
 		} finally {
 			await api(admin, '/api/admin/configuration/relay', { method: 'PUT', body: JSON.stringify({ values: { cli_version: '' } }) });

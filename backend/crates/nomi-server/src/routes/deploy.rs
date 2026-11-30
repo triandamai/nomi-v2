@@ -38,6 +38,17 @@ pub(crate) fn shipyard_error(e: ShipyardError) -> ApiError {
         // Busy (a publish is running, the name is taken) is a conflict; anything else Shipyard
         // refused (a bad manifest, a missing secret, a plan or billing limit) can't be done as asked.
         ShipyardError::Rejected { status: 409, message, .. } => (StatusCode::CONFLICT, message),
+        ShipyardError::Rejected { status: 413, message, .. } => {
+            tracing::warn!(%message, "Shipyard rejected payload as too large");
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                if message.is_empty() || message == "Payload Too Large" {
+                    "The project files are too large to publish. Remove large media or data files and try again.".to_string()
+                } else {
+                    format!("The project files are too large to publish: {message}")
+                },
+            )
+        }
         ShipyardError::Rejected { message, .. } => (StatusCode::UNPROCESSABLE_ENTITY, message),
         ShipyardError::NotFound(message) => (StatusCode::NOT_FOUND, message),
         ShipyardError::Unauthorized(message) => {
@@ -199,10 +210,12 @@ pub struct DeployOverview {
     pub unpublished_changes: Option<i64>,
 }
 
-/// How many of the project's files changed after its newest successful production publish.
+/// How many of the project's versions/stages finished after its newest successful production publish.
 pub async fn unpublished_changes(pool: &sqlx::PgPool, project_id: Uuid) -> Result<Option<i64>, sqlx::Error> {
     sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM project_files f WHERE f.project_id = $1 AND f.updated_at > last.created_at) \
+        "SELECT (SELECT count(*) FROM project_versions v \
+                 WHERE v.project_id = $1 AND v.created_at > last.created_at \
+                   AND NOT EXISTS (SELECT 1 FROM projects p WHERE p.id = $1 AND p.status = 'building' AND p.version = v.version)) \
          FROM (SELECT created_at FROM project_publishes WHERE project_id = $1 AND environment = $2 AND status = 'succeeded' \
                ORDER BY created_at DESC LIMIT 1) last",
     )
@@ -371,7 +384,16 @@ async fn send_publish(
     .await
     .map_err(internal("failed to record the publish"))?;
 
-    match client.publish(&target.org_key(), app, environment, &manifest, Some(source)).await {
+    let publish_result = match state.project_storage().presign_get(&source_key, std::time::Duration::from_secs(900)).await {
+        Ok(Some(source_url)) => client.publish_from_url(&target.org_key(), app, environment, &manifest, &source_url).await,
+        Ok(None) => client.publish(&target.org_key(), app, environment, &manifest, Some(source)).await,
+        Err(e) => {
+            tracing::warn!(%source_key, error = %e, "failed to presign publish archive; falling back to multipart upload");
+            client.publish(&target.org_key(), app, environment, &manifest, Some(source)).await
+        }
+    };
+
+    match publish_result {
         Ok(accepted) => {
             sqlx::query("UPDATE project_publishes SET shipyard_publish_id = $2, url = $3 WHERE id = $1")
                 .bind(id)
@@ -570,6 +592,51 @@ pub struct PublishDetail {
     pub deployments: Vec<Value>,
 }
 
+/// `DELETE /api/projects/:id/deploy/publishes/:publish_id`: stops a running publish. Shipyard has
+/// no way to abort one, so it's marked cancelled here: the webhook and the overview only update
+/// publishes that are still running, so whatever Shipyard finishes later doesn't revive it, and the
+/// project can be published again at once. 409 when it already finished; cancelling twice is fine.
+pub async fn cancel_publish(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path((project_id, publish_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<PublishRow>, ApiError> {
+    require_admin(&state.pool, project_id, claims.sub).await?;
+    let status: String = sqlx::query_scalar("SELECT status FROM project_publishes WHERE project_id = $1 AND id = $2")
+        .bind(project_id)
+        .bind(publish_id)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(internal("failed to load publish"))?
+        .ok_or((StatusCode::NOT_FOUND, "publish not found".to_string()))?;
+    match cancel_verdict(&status) {
+        CancelVerdict::TooLate => return Err((StatusCode::CONFLICT, "the publish already finished".to_string())),
+        CancelVerdict::AlreadyStopped => {}
+        CancelVerdict::Stop => {
+            // The status in the WHERE keeps a publish that finished in the meantime finished.
+            let stopped = sqlx::query("UPDATE project_publishes SET status = 'cancelled', finished_at = now() WHERE id = $1 AND project_id = $2 AND status = 'running'")
+                .bind(publish_id)
+                .bind(project_id)
+                .execute(&state.pool)
+                .await
+                .map_err(internal("failed to cancel the publish"))?;
+            if stopped.rows_affected() == 0 {
+                let now: String = sqlx::query_scalar("SELECT status FROM project_publishes WHERE id = $1")
+                    .bind(publish_id)
+                    .fetch_one(&state.pool)
+                    .await
+                    .map_err(internal("failed to load publish"))?;
+                if cancel_verdict(&now) == CancelVerdict::TooLate {
+                    return Err((StatusCode::CONFLICT, "the publish already finished".to_string()));
+                }
+            } else {
+                crate::project_events::changed(project_id, "publish.cancelled");
+            }
+        }
+    }
+    Ok(Json(publish_row(&state.pool, project_id, publish_id).await?))
+}
+
 /// `GET /api/projects/:id/deploy/publishes/:publish_id`: the publish, asking Shipyard for its
 /// state while it's still running (in case a webhook went missing).
 pub async fn get_publish(
@@ -675,6 +742,25 @@ pub async fn get_publish(
     }
     let publish = publish_row(&state.pool, project_id, publish_id).await?;
     Ok(Json(PublishDetail { publish, deployments }))
+}
+
+/// What asking to cancel a publish comes to, from where it stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CancelVerdict {
+    /// Still running: stop it.
+    Stop,
+    /// Already cancelled: asking again changes nothing.
+    AlreadyStopped,
+    /// It finished (succeeded or failed) before the cancel: too late.
+    TooLate,
+}
+
+pub(crate) fn cancel_verdict(status: &str) -> CancelVerdict {
+    match status {
+        "running" => CancelVerdict::Stop,
+        "cancelled" => CancelVerdict::AlreadyStopped,
+        _ => CancelVerdict::TooLate,
+    }
 }
 
 #[derive(Deserialize)]
@@ -1012,4 +1098,18 @@ pub async fn admin_register_webhook(State(state): State<AppState>, AuthClaims(cl
         }
     }
     Ok(Json(admin_status(&state).await?))
+}
+
+#[cfg(test)]
+mod cancel_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_publish_can_be_stopped() {
+        assert_eq!(cancel_verdict("running"), CancelVerdict::Stop);
+        assert_eq!(cancel_verdict("succeeded"), CancelVerdict::TooLate);
+        assert_eq!(cancel_verdict("failed"), CancelVerdict::TooLate);
+        // Asking again after it was stopped is a no-op, not a conflict.
+        assert_eq!(cancel_verdict("cancelled"), CancelVerdict::AlreadyStopped);
+    }
 }

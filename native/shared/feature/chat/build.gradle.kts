@@ -12,6 +12,13 @@ kotlin {
         implementation(libs.coroutines.core)
         implementation(libs.datetime)
         implementation(libs.serialization.json)
-        implementation(libs.markdown.renderer.m3)
+    }
+    sourceSets.named("desktopTest").configure {
+        dependencies {
+            implementation(compose.desktop.currentOs)
+            implementation(compose.desktop.uiTestJUnit4)
+            implementation(libs.junit4)
+            implementation(libs.coroutines.test)
+        }
     }
 }

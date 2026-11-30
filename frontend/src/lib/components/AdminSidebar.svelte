@@ -61,18 +61,21 @@
 			{ href: '/admin', label: m.admin_overview(), icon: IconDashboard, area: 'dashboard' },
 			{ href: '/admin/agents', label: m.admin_live_agents(), icon: IconAgents, area: 'dashboard' },
 			{ href: '/admin/usage', label: m.admin_usage(), icon: IconBarChart, area: 'dashboard' },
+			{ href: '/admin/crew', label: m.admin_agent_switches(), icon: IconAgents, area: 'agents' },
 			{ href: '/admin/dynamic-agents', label: m.admin_custom_agents(), icon: IconSparkle, area: 'agents' },
 			{ href: '/admin/tools', label: m.admin_tools(), icon: IconTool, area: 'tools' },
 			{ href: '/admin/settings/providers', label: m.prov_title(), icon: IconLink, area: 'models' },
 			{ href: '/admin/settings/llm', label: m.admin_models(), icon: IconChip, area: 'models' },
 			{ href: '/admin/settings/embedding', label: m.admin_embeddings(), icon: IconMemory, area: 'models' },
+			{ href: '/admin/projects', label: m.admin_projects(), icon: IconRocket, area: 'projects' },
+			{ href: '/admin/sandboxes', label: m.admin_sandboxes(), icon: IconChip, area: 'projects' },
 			{ href: '/admin/integrations', label: m.admin_integrations(), icon: IconRocket, area: 'integrations' },
 			{ href: '/admin/configuration', label: m.admin_configuration(), icon: IconSliders, area: 'configuration' },
 			{ href: '/admin/support', label: m.admin_support(), icon: IconChatBubble, area: 'support' },
 			{ href: '/admin/users', label: m.admin_users(), icon: IconPerson, area: 'user' },
 			{ href: '/admin/plans', label: m.admin_plans(), icon: IconWallet, area: 'plans' },
 			{ href: '/admin/billing', label: m.admin_billing(), icon: IconReceipt, area: 'plans' },
-			{ href: '/admin/payment/xendit', label: m.admin_payment(), icon: IconCard, area: 'configuration' },
+			{ href: '/admin/payment', label: m.admin_payment(), icon: IconCard, area: 'configuration' },
 			{ href: '/admin/notifications', label: m.admin_notifications(), icon: IconInbox, area: 'notifications' },
 			{ href: '/admin/maintenance', label: m.admin_maintenance(), icon: IconSettings, area: 'maintenance' },
 		].filter((item) => can(access, item.area)),
@@ -96,7 +99,7 @@
 >
 	<div class="flex w-full items-center gap-2 px-4 pt-5 pb-3" class:justify-center={rail} class:justify-between={!rail}>
 		<a href="/admin" class="brand" aria-label={m.admin_brand()} onclick={() => (mobileOpen = false)}>
-			<AgentShape size={40} face />
+			<AgentShape size={40} face live />
 			{#if !rail}
 				<span class="brand__word">nomi</span>
 				<span class="brand__tag">{m.admin_tag()}</span>

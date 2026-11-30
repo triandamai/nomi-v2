@@ -58,12 +58,12 @@ export async function seedUsage(email: string, usage: { model: string; input: nu
 }
 
 /** A memory the crew kept, as its turn would have (a zero vector stands in for the embedding). */
-export async function seedMemory(email: string, memory: { content: string; kind: string; weight?: number }): Promise<string> {
+export async function seedMemory(email: string, memory: { content: string; kind: string; weight?: number; learnedBy?: string }): Promise<string> {
 	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
 	try {
 		const [row] = await sql`
-			INSERT INTO memory_items (user_id, content, kind, weight, embedding)
-			SELECT user_id, ${memory.content}, ${memory.kind}, ${memory.weight ?? 1}, array_fill(0::real, ARRAY[1536])::vector
+			INSERT INTO memory_items (user_id, content, kind, weight, embedding, learned_by)
+			SELECT user_id, ${memory.content}, ${memory.kind}, ${memory.weight ?? 1}, array_fill(0::real, ARRAY[1536])::vector, ${memory.learnedBy ?? null}
 			FROM web_credentials WHERE email = ${email}
 			RETURNING id`;
 		return row.id as string;
@@ -101,6 +101,102 @@ export async function seedPersonality(email: string, descriptions: string[]): Pr
 		for (const [index, description] of descriptions.entries()) {
 			await sql`INSERT INTO user_personality_versions (user_id, version, description) VALUES (${person.user_id}, ${index + 1}, ${description})`;
 		}
+	} finally {
+		await sql.end();
+	}
+}
+
+/** A project's state as Koda's build leaves it (`building` once files are written, `ready` when it reports done). */
+export async function setProjectStatus(id: string, status: 'planning' | 'building' | 'ready'): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`UPDATE projects SET status = ${status} WHERE id = ${id}`;
+	} finally {
+		await sql.end();
+	}
+}
+
+/** Marks a project as published on Shipyard (its app named), as a first publish would. */
+export async function markPublished(projectId: string): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`UPDATE projects SET shipyard_app = ${`e2e-${projectId.slice(0, 8)}`} WHERE id = ${projectId}`;
+	} finally {
+		await sql.end();
+	}
+}
+
+/** What a published site has reported about itself: its visits (with where from) and forms sent. */
+export async function siteHits(projectId: string): Promise<{ kind: string; referrer_host: string | null }[]> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		return (await sql`SELECT kind, referrer_host FROM site_hits WHERE project_id = ${projectId} ORDER BY id`) as unknown as { kind: string; referrer_host: string | null }[];
+	} finally {
+		await sql.end();
+	}
+}
+
+/**
+ * A publish of a project as Shipyard's webhook leaves it (Mobile Build — Workspace tools, step 4):
+ * live or failed, with the failure's step, message and log where it failed. No Shipyard runs in
+ * e2e, so a publish can't be started from the app; the deploy overview reads these rows as it is.
+ */
+export async function seedPublish(projectId: string, publish: { version: number; status: 'succeeded' | 'failed' | 'running'; url?: string; error?: string; failure?: Record<string, unknown>; minutesAgo?: number }): Promise<string> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		const at = new Date(Date.now() - (publish.minutesAgo ?? 0) * 60_000);
+		const finished = publish.status === 'running' ? null : new Date(at.getTime() + 41_000);
+		const [row] = await sql`
+			INSERT INTO project_publishes (project_id, environment, status, url, error, manifest, files_version, version, created_at, finished_at, failure)
+			VALUES (${projectId}, 'production', ${publish.status}, ${publish.url ?? null}, ${publish.error ?? null}, ${sql.json({})}, ${publish.version}, ${publish.version}, ${at}, ${finished}, ${publish.failure ? sql.json(publish.failure as never) : null})
+			RETURNING id`;
+		return row.id as string;
+	} finally {
+		await sql.end();
+	}
+}
+
+/** A plan a crew member wrote in a chat, one row per version (its markdown checklist), as the planning turn keeps them. */
+export async function seedPlan(sessionId: string, email: string, plan: { title: string; versions: string[] }): Promise<{ agentSessionId: string; planId: string }> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		const agentSessionId = crypto.randomUUID();
+		let planId = '';
+		for (const [index, content] of plan.versions.entries()) {
+			const [row] = await sql`
+				INSERT INTO agent_plans (session_id, agent_session_id, user_id, title, content, version)
+				SELECT ${sessionId}, ${agentSessionId}, user_id, ${plan.title}, ${content}, ${index + 1}
+				FROM web_credentials WHERE email = ${email}
+				RETURNING id`;
+			planId = row.id as string;
+		}
+		return { agentSessionId, planId };
+	} finally {
+		await sql.end();
+	}
+}
+
+/** A crew session paused on an approval in a message, as the crew's turn leaves it (so deciding it is accepted). */
+export async function seedPendingApproval(sessionId: string, email: string, messageId: string, agentType = 'workspace'): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`
+			INSERT INTO agent_sessions (session_id, sender_channel_identity_id, agent_type, status, state)
+			SELECT ${sessionId}, ci.id, ${agentType}, 'awaiting_approval', ${sql.json({ pending_approval_message_id: messageId, paused_for_approval: true })}
+			FROM channel_identities ci JOIN web_credentials w ON w.user_id = ci.user_id
+			WHERE w.email = ${email} LIMIT 1`;
+	} finally {
+		await sql.end();
+	}
+}
+
+/** A Hevy connection, as connecting a key would leave it (the key itself is never read back). */
+export async function seedHevy(email: string, accountName = 'e2e-lifts'): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`
+			INSERT INTO health_connections (user_id, provider, api_key_encrypted, account_name)
+			SELECT user_id, 'hevy', ''::bytea, ${accountName} FROM web_credentials WHERE email = ${email}`;
 	} finally {
 		await sql.end();
 	}

@@ -71,7 +71,7 @@ The old `frontend/` will use the same endpoints.
     - It's public when `anyone` is on; otherwise any signed-in person may open it.
     - A revoked, expired or unknown link is a 404.
   - Only the chat's owner shares it.
-- **Still open:** masking hides amounts ("Rp •••"), email addresses and phone numbers. SharePanel's help text also promises names as initials; the server has no reliable way to tell a name from other words, so names aren't masked yet.
+- **Still open:** masking hides amounts ("Rp •••"), email addresses and phone numbers. SharePanel's help text also promises names as initials; the server has no reliable way to tell a name from other words, so names aren't masked yet. File names in a shared message aren't masked either (they can carry a name: UXP-001, M3).
 
 ### Export a project to GitHub — done
 - **Needed by:** *Build / Export*: ExportPanel push.
@@ -120,12 +120,14 @@ Found while planning the working v2 (sign in, chat and build against the real AP
   - `POST /api/auth/verify` now also returns `is_new`. A new account has no password (`password_login` off), its email confirmed, and a personal workspace ("{name}'s space", `is_personal`), or the invite's workspace.
   - Password `login` and `register` work as before. Migration `0109_email_code_sign_in.sql`.
   - `frontend/`: the login page has "Email me a code instead"; `/verify` finishes it and sends new accounts to first run.
+  - v2: `/sign-in` starts with the email alone; "Use a password instead" keeps the password form.
 
 ### Change the password while signed in — done
 - **Needed by:** *Settings / General*: "Password · Not set. Add one to sign in without Google".
 - **Built:** `PUT /api/auth/password {current_password?, new_password}` → 204. `current_password` is required when a password is set (403 `wrong_password`; 400 `too_short` under 8 characters). Setting one turns password sign-in on; other devices stay signed in.
   - The emailed reset now turns password sign-in on too.
   - `frontend/`: Account › Sign-in methods has a set/change password form.
+  - v2: Settings › General's password row opens a dialog to set or change it.
 
 ### Switch the active workspace — done
 - **Needed by:** *Workspace switcher* (`pKiO2`) and the account menu.
@@ -178,6 +180,7 @@ Found while building sign in and create account (Phase 1, 2026-11-10).
   - The reminders worker pushes each reminder as it goes off (`kind: "reminder"`, opens its chat) unless `push_reminders` is off.
   - A reminder due inside quiet hours is held (`reminders.held_until`) until they end, then goes off; its schedule (`due_at`) doesn't move. Changing quiet hours lets held reminders go by the new ones.
   - `frontend/`: the Inbox's settings have "Push for reminders" and "Quiet hours" with From and Until.
+  - v2: Settings › General's Notifications has Reminders and Quiet hours.
 
 Found while building the Inbox (2026-11-12).
 
@@ -198,6 +201,9 @@ Found while building Settings › Profile (2026-11-12).
   - `DELETE /api/account` with `{ password }` or `{ challenge_id, code }` (from `POST /api/account/delete/code`) → `204`. The account is kept as a row (chats, projects and usage others share point at it), with `users.deleted_at` set and its sign-in, refresh tokens, devices (each hears `DeviceSignedOut`), memberships, profile, memories, reminders, connections and own keys removed; the address is free again. A workspace only they're in closes with it; one they're the only owner of with other people in it answers `409 { error: "sole_owner", orgs: [{ id, name }] }` until it's handed over or closed.
   - `frontend/`: Account has Change email (with the code step), Formats and the chat rows (the composer follows Enter sends), and Delete account with a confirmation and the password or an emailed code.
   - **Still open:** the old frontend shows no tokens under replies, so `show_reply_tokens` is kept but nothing reads it there; a closed account's live apps aren't taken down.
+  - v2: General's Chat group has "New chats start with" (Home's To) and "Enter sends" (every composer). Formats and tokens under replies wait for v2 to follow them.
+  - v2: General's Email row changes the address with the code; Delete account closes it with the password or an emailed code, naming workspaces to hand over.
+  - **Still open (backend):** the turn's routing doesn't read `default_agent`, so a chat started elsewhere (a phone app, the API) still starts with Nomi.
 
 Found while building Settings › General (2026-11-12).
 
@@ -233,6 +239,7 @@ Found while building Settings › Models & providers (2026-11-13).
   - `GET|PUT /api/memory/profile` → `{ text, tokens, updated_at }`. Nothing kept a summary of the person before (personality is how Nomi talks), so it's new: every agent that uses memory reads it while `keep_profile` is on, the memory worker rewrites it about daily from the profile so far and the strongest memories (prompt in `prompts.rs`, so the person's own edits carry over), and PUT is the person's wording (`400 too_long` past the budget; empty clears it).
   - Each memory in `GET /api/memory` has `learned_by` (the agent type whose reply it came from; null for older ones).
   - `frontend/`: Memory has a "You" profile editor with its size, and Memory settings (the three switches, both budgets with a use bar); each memory says "Learned by Raga".
+  - v2: Memory & context has You (the profile, edited in place), Learned by on each topic and memory, and the Learning and Budget column.
 
 Found while building Settings › Memory & context (2026-11-13).
 
@@ -284,6 +291,21 @@ Found while building Settings › Workspace (2026-11-13).
 
 Found while building Projects (2026-11-14).
 
+### Projects: a card's progress, a build's allowance, moving with approval — done
+- **Needed by:** *Flow / Projects — Act from the card* (syolc) and *Card menu* (M9O0iU): "3 of 6" and "writing routes/menu/+page.svelte" on a building card, the Deploy dialog's "Uses · 1 build · 26 of 30 left in Oct", Stop on a deploying card, the failed card's "build error in src/lib/pdf.ts · #5 still live", and "Waiting on the owner" after Move.
+- **Why:** the list says a project is building, not how far along it is; publishes can't be cancelled; and a move happens at once, with the target workspace's owner taking the project.
+- **Built:** project summaries carry `build: { step, steps, doing } | null` (only while a turn is running in the project's chat) and `last_deploy: { status, error, at, number }`; `DELETE /api/projects/:id/deploy/publishes/:id` marks a running publish `cancelled` (409 once finished; Shipyard can't abort, so a cancelled publish may still finish, and the row stays cancelled); `GET /api/me/plan` gives the build allowance (`plans.max_builds_month`, null = unlimited); `POST /api/projects/:id/transfer` to a workspace the caller doesn't own answers 202 with a pending request its owner approves or declines (migrations 0163–0164).
+- **Still open:** the old `frontend/` still treats a pending move as done.
+
+Found while building the Projects page's card actions (2026-11-15).
+
+### Import from GitHub: a person's repos, private ones, and what Koda found — done
+- **Needed by:** *Flow / Projects — Import from GitHub* (qJxWu): Connect GitHub (once), Pick a repo (the person's repos newest first, ones Nomi can't see with Grant access), Koda reads it, What Koda found (app, tests, data, secrets it couldn't find, what it will set up), Set up & deploy.
+- **Why:** people with an app already on GitHub can only bring it in as a public repo by name, and nothing says what Koda made of it before it's built.
+- **Built:** `GET /api/connections/github/repos?q=` (newest first, `accessible`; `q` filters the first 500 repos); `import/github` uses the connected token for private repos (public ones still work without); `GET /api/projects/:id/import/review` → `{ stack, build, tests, database, secrets_missing, plan }`, read from the imported files (the plan's steps are English only).
+
+Found while building the Projects page's card actions (2026-11-15).
+
 ### A project's own domain (DNS) — done
 - **Built:** `GET|POST /api/projects/:id/domains` (`{hostname}` → 201), `POST /api/projects/:id/domains/:hostname/check`, `PUT …/:hostname/primary`, `DELETE …/:hostname` (204); migration `0140_project_domains.sql`.
   - A domain is `{ hostname, records: [{ type, name, value, status: "found" | "waiting" }], checked_at, verified_at, primary, https: "pending" | "issued", created_at }`. Records: a CNAME to the app's live address (a bare domain like `warung.co.id` gets A records to the same ingress's addresses instead) and a TXT `_nomi-verify.<hostname>` = `nomi-verify=<token>`. Looked up with hickory-resolver when added, on Check now, and every 5 minutes by the scheduler loop; the page hears `domain.*` on the project stream.
@@ -316,11 +338,178 @@ Found while building the Landing page flow (2026-11-14).
 
 Found while building Invite & build together (2026-11-14).
 
-### When an ask started running, and what a change to publish holds
+### When an ask started running, and what a change to publish holds — done
 - **Needed by:** *Flow / Build — Invite & build together* (TnwQT) step 9 ("Mario · running · 00:21") and step 10 (the event "Sari's ask built in the preview · 2 files · tests pass" and the request's "Makanan section · 2 files · built and tested in the preview").
 - **Why:** the line can't say how long the running ask has run, and a request to publish can't say which change it is, which files it touches or whether its tests passed.
-- **What exists today:** `GET /api/sessions/:id/queue` gives each ask's `created_at` (when it was asked), not when it started; `GET /api/projects/:id/deploy/requests` gives the note, who asked and when; the deploy overview counts the files waiting to go live (`unpublished_changes`) for the whole project, not per request; nothing records a turn's tests.
-- **Proposed contract:** `started_at` on a running ask in the queue; on a request, the ask (turn job or message) it follows and the files changed since the live deploy; and a chat event when Koda finishes an ask in the preview (`{ kind: "AskBuilt", job_id, files, tests: "passed" | "failed" | null }`).
-- **Until then:** a running ask says "running" without its time; a request's meta is its note, the project's waiting files (where publishing is set up) and when it was asked; the "built in the preview" event isn't drawn.
+- **Built:** a running ask in `GET /api/sessions/:id/queue` has `started_at`; the chat event `AskBuilt { job_id, files, tests }` when a coding ask finishes with files changed (`tests` from the turn's test run, else null); a publish request carries `ask: { job_id, text, asked_at }` and `files` changed since the live deploy, snapshotted when asked (migration 0165).
+- **Still open:** no `AskBuilt` for a turn resumed after an approval; deleted files aren't counted.
 
 Found while building Invite & build together, steps 9–10 (2026-11-15).
+
+### Who last answered in each chat — done
+- **Needed by:** *Flow / Mobile Chat — Start & answer* (FvlVs) step 1, Chats on a phone: each row's avatar is the crew member who last answered, in their tint, its line starts with their name ("Dana: Rp 2,1 jt on food…"), and the filters above the list (All, Dana, Kala, Tara) narrow the list to the chats each one answered in.
+- **Built:** `GET /api/sessions` rows carry `last_message.agent_type` (null for the person's own) and `agents: string[]` in order of first reply.
+
+Found while building the phone's Chats (2026-11-16).
+
+
+### A project's workspace on a phone: the line a teammate is on, cancelling a publish, web push
+- **Needed by:** *Flow / Mobile Build* — Invite & build together (L8dgcS) step 8 (following draws a "Sari" tag on the line she's on); Workspace tools (tJh5G) steps 3–4 and Sign in → live URL (zM0xh) step 5 (a publish that's running, and a build, offer Stop); Sign in → live URL step 6 (the lock-screen notification "warung-kopi-menu is live").
+- **Why:** following on a phone (and the desktop) can go to the file a teammate has open but not the line; a publish, once started, can't be stopped; and "We'll notify you" reaches a phone's lock screen only in the native apps.
+- **What exists today:** presence (`POST/GET /api/projects/:id/presence`) carries `view` and `path`, not a line; there's no route to cancel a running publish (`project_publishes` goes from `running` to `succeeded`/`failed` only); a published app's notice goes to the Inbox and by email (`notify_admins("published")`), and pushes only to native iOS and Android devices through FCM/APNs (`push.rs`).
+- **Proposed contract:** `line: number | null` (and optionally `to`) on a person's presence; `DELETE /api/projects/:id/deploy/publishes/:id` to cancel a running publish (already proposed under "Projects: a card's progress"); Web Push as proposed under "Web Push for a phone's browser" below, also sending the published notice (`notify_admins("published")`) the native apps get.
+- **Until then:** following has no line tag; the phone's publishing pill shows the time with no Stop; the web app says "We'll notify you" (true through the Inbox and email) and draws no lock screen.
+
+Found while building the workspace on a phone (2026-11-18).
+
+### How many messages each chat holds
+- **Needed by:** *Flow / Mobile Chat — Manage chat* (W3a8j) step 1, the chat's sheet (G8cFz: "14 messages · Dana"), opened from the Chats list's long press as well as from inside the chat.
+- **Why:** from the Chats list the sheet can't say how big the chat is, and inside a long chat (older messages not loaded yet) neither can the chat's own sheet.
+- **What exists today:** `GET /api/sessions` gives `last_message` without a count; `GET /api/sessions/:id/messages` pages with `has_more`, no total. A share link carries `chat_messages`, only once one is made.
+- **Proposed contract:** `message_count` on each item of `GET /api/sessions` (and on the session itself).
+- **Until then:** the list's sheet says when the chat last moved, as before; the chat's own sheet says "N messages · Dana" once every message is loaded, and only who answers while older ones aren't.
+
+Found while matching the phone's chat screens to the pen (phone-fidelity, 2026-11-18).
+
+### How long a reply thought
+- **Needed by:** *Flow / Mobile Chat — Start & answer* (FvlVs) step 6 and the desktop's Ask → think → answer: a finished reply's reasoning row reads "Thought for 8s" (k8JkX2).
+- **Why:** after a reload the app can't say how long the crew thought, so the row reads "Thinking" on a reply that's done.
+- **What exists today:** a message's `reasoning` content block is `{ kind: "reasoning", text }`; the live feed's phase changes give the time only while the turn runs (the app shows "Thought for Ns" for a reply it watched).
+- **Proposed contract:** `duration_ms` on the `reasoning` block (from the first thinking delta to the first reply delta).
+- **Until then:** "Thought for Ns" on a reply timed live; "Thinking" on one loaded later.
+
+Found while matching the phone's chat screens to the pen (phone-fidelity, 2026-11-18).
+
+### Save a reply to memory
+- **Needed by:** *Flow / Mobile Chat — Like & dislike* (M0VaJC) step 1, the reply's sheet: "Save to memory" (bookmark-plus, XPHtc).
+- **Why:** a person can't keep what a reply said as a memory of their own; memories only come from what the crew learns.
+- **What exists today:** `GET /api/memory` lists, `PUT`/`DELETE /api/memory/:id` edit or forget, `POST /api/memory/:id/confirm` confirms; `GET /api/sessions/:id/messages/:message_id/memories` lists what a message taught. Nothing creates one.
+- **Proposed contract:** `POST /api/sessions/:id/messages/:message_id/memories` → `201 { memory }` (the crew sums the reply up as one memory, with its kind), or `POST /api/memory` with `{ text, kind }`.
+- **Until then:** the reply's sheet leaves Save to memory out.
+
+Found while matching the phone's chat screens to the pen (phone-fidelity, 2026-11-18).
+
+### Bring a deleted reply back
+- **Needed by:** *Flow / Mobile Chat — Share & delete* (yoVD6) step 5: "Reply deleted · Undo within 10 seconds", and the placeholder's Undo and Regenerate.
+- **Why:** `DELETE` removes a reply and what its cards made at once and for good, so Undo can only work by holding the delete back; a tab closed in those ten seconds deletes it straight away (the app sends it on `pagehide`), and a reply that's gone can't be asked again in its place.
+- **What exists today:** `GET /api/sessions/:id/messages/:message_id/delete` (what goes with it) and `DELETE /api/sessions/:id/messages/:message_id`; `POST …/regenerate` works on a reply that still exists.
+- **Proposed contract:** a soft delete (`deleted_at` on the message and what it lists) with `POST /api/sessions/:id/messages/:message_id/restore` inside a window, and `POST /api/sessions/:id/messages/:message_id/rerun` (on the person's message) to answer it again once its reply is gone.
+- **Until then:** the app waits ten seconds before it deletes, with Undo on the toast and the placeholder; the placeholder has no Regenerate.
+
+Found while matching the phone's chat screens to the pen (phone-fidelity, 2026-11-18).
+
+### Chat files: what the composer and the reply still need (UXP-001, audit-chat-files) — done
+Checked against `backend/crates/nomi-server/src/app.rs`, `routes/attachments.rs`, `routes/shares.rs` and
+`nomi-agent-core/src/views.rs` on 16 Nov 2026. The UX contract is
+`docs/ux/work/audit-chat-files/40-ux-contract.md`; each part below is left out of the UI until it lands.
+
+- **Upload failure codes (G3) — done.**
+  - **Needed by:** *Flow / Chat — Attachments, voice & limits*, step 8 (D8 · M9).
+  - **What exists today:** `POST /api/attachments` answers plain strings (`413 file is too big`, `507 storage is full`, `400 upload was interrupted`, `415 programs can't be attached`). The chip says why from the status.
+  - **Proposed contract:** errors as `{ "error": "too_large" | "storage_full" | "unsupported_type" | "interrupted" | "server_error", "message": "…" }`, with `max_bytes` on `too_large`.
+  - **Built:** errors are `{ error, message }` with `too_large` (+ `max_bytes`), `storage_full`, `unsupported_type` (+ `extension`), `interrupted`, `server_error`; an empty file is `empty_file`.
+- **Resumable uploads (G3, M1) — done.**
+  - **Needed by:** step 9 (D9 · M11), "Resuming · 41%" and "picks up at 41%".
+  - **What exists today:** one streamed request per file; a retry starts again.
+  - **Proposed contract:** `POST /api/attachments/uploads` → `{ upload_id, offset: 0 }`; `PATCH /api/attachments/uploads/:upload_id` with `Content-Range: bytes <from>-<to>/<total>` → `{ offset }`; `HEAD` the same to read the offset after a drop; the last chunk answers the usual `AttachmentResponse`.
+  - **Until then:** the restart copy ("Uploading again · 0% · 0 of 5 MB", "starts the upload again").
+  - **Built:** as proposed (`POST /api/attachments/uploads`, `PATCH` with `Content-Range`, `HEAD`; a wrong offset is 409 `offset_mismatch` with the current one; unfinished uploads expire after 24 h) (migration 0163). Chunks wait on the server's disk, so several backend servers need a shared temp folder or sticky routing.
+- **The accepted types (G4) — done.**
+  - **Needed by:** step 10 (D10 · M12) and Errors D6 · M5: the type check before any upload, and the helper "Maya reads PDF, images, sheets and zip."
+  - **What exists today:** `GET /api/attachments/limits` gives sizes and counts; the server takes any file but programs (415).
+  - **Proposed contract:** `GET /api/attachments/limits` adds `accepted: { kinds: ["pdf","image","spreadsheet","archive",…], extensions: [".pdf",".jpg",…], mimes: [...] }`, and a refused upload answers `415 { "error": "unsupported_type", "extension": ".dmg" }`.
+  - **Until then:** a file is refused only when the server refuses it (the Rejected chip, after its upload); no helper line.
+  - **Built:** `GET /api/attachments/limits` adds `accepted: { kinds, extensions, mimes }` (the composer's check; the server still refuses only programs), and a refused upload answers `415 { error: "unsupported_type", extension }`.
+- **A pre-send estimate (G7, and `Read as images`) — done.**
+  - **Needed by:** steps 15–16 (D15–D16 · M17–M18), Errors D18 · M20.
+  - **Proposed contract:** `POST /api/attachments/estimate` `{ attachment_ids: [...], model_key }` → `{ files: [{ id, pages, tokens }], tokens, payer: "credits" | "byok", provider_label, cost_idr?, plan: { used_pct, after_pct }? , threshold_tokens }`.
+  - **Until then:** no estimate row; nothing shown.
+  - **Built:** `POST /api/attachments/estimate` as proposed (a picture or scanned page counts 1,600 tokens; `threshold_tokens` is half the model's context, else 50,000).
+  - **Still open:** it doesn't check that the model is allowed on the person's plan.
+- **A read result per file (G9) — done.**
+  - **Needed by:** steps 17–20 (D17–D20 · M19–M22), Errors D7 · M6.
+  - **What exists today:** `status` (`pending | ready | failed`) and `details.scanned`; a scanned PDF is read by the files model, so "couldn't read" would be false.
+  - **Proposed contract:** on `GET /api/attachments/:id` and in the reply's content blocks: `read: { result: "ok" | "locked" | "no_text" | "damaged" | "partial", read?: number, total?: number, skipped?: [{ name, reason }] }`, and `replaces: <attachment id>` on an upload sent as a replacement.
+  - **Built:** `read` on `GET /api/attachments/:id` (null while it's being read) and `replaces`, set by sending `X-Replaces: <attachment id>` with the upload (migration 0162). Not in the reply's content blocks.
+- **Files Maya makes (G11) — done.**
+  - **Needed by:** steps 21–26 (D21–D26 · M23–M28).
+  - **Proposed contract:** reply events `file_generating { file_id, name, step, started_at }`, `file_ready { file_id, name, mime, size, rows?, summary }`, `file_failed { file_id, code: "write_failed" | "stopped" }`; `GET /api/sessions/:id/files/:file_id/content` (signed or auth'd download), `…/preview?rows=20`, `DELETE …/:file_id` (keeps `deleted_at`, and whether its sources still exist), `POST …/:file_id/remake`; saving goes through `PUT /api/projects/:id/files/*path`, whose 402 should carry `{ "error": "storage_full" }`.
+  - **Built:** Maya's `make_file` tool (CSV, XLSX); the events `file_generating`, `file_ready`, `file_failed`; `GET …/files/:file_id/content` (signed in, not signed), `…/preview?rows=`, `DELETE` (keeps the row with `deleted_at`, then 410), `POST …/remake` (202, a new file with `replaces`); the project files' 402 is `{ error: "storage_full", message }` (migration 0166).
+  - **Still open:** `file_failed` with `stopped` is never sent; only the file's owner can open it.
+- **Citations to a file's page and rows (G12) — done.**
+  - **Needed by:** step 27 (D27 · M29): `[3]` opens the file at the cited page with the rows highlighted.
+  - **What exists today:** the `sources` view numbers citations `{ title, url?, detail?, kind: web | file }`; `GET /api/attachments/:id/content` serves the whole file.
+  - **Proposed contract:** a file citation adds `{ file_id, pages: [3, 8], spans: [{ page, rects: [[x,y,w,h]…], label, total_idr? }] }`; `GET /api/attachments/:id/pages/:n` → a rendered page image (so the viewer can draw highlights over it).
+  - **Until then:** a sent PDF opens at page 1 in the browser's own reader, with no cite bar or highlights.
+  - **Built:** file citations carry `file_id`, `pages` and `spans` (Maya fills them when she knows the page; `rects` stay empty); `GET /api/attachments/:id/pages/:n` (404 past the last page).
+  - **Still open:** no PDF renderer: page 1 is the stored preview and other pages answer `501 { error: "page_render_unavailable" }`.
+- **Files in a shared link (G16) — done.**
+  - **Needed by:** *Flow / Chat — Share & delete*, steps 6–8 (Share D6–D8 · M6–M8); *Shared link*, steps 6–7 (Link D6–D7).
+  - **What exists today:** shares keep `mask`, `anyone` and `expires_in_days`; `GET /api/shared/:token` returns the messages, whose reference tags name the files. No file can be opened from a link.
+  - **Proposed contract:** `POST`/`PUT /api/sessions/:id/shares` take `files_open: bool` (default false), refused with `400 { "error": "mask_and_files_open" }` when `mask` is also true; `GET /api/shared/:token` adds `files_open` and `files: [{ message_index, name, kind, size, pages?, made_by_crew: bool, url? }]`, with signed `url`s only when `files_open`.
+  - **Until then:** the dialog has no files row (its switch would do nothing); the shared page names each file with a lock, "private".
+  - **Built:** as proposed (migration 0160), files Maya made included; a file's `url` is the link's own `/api/shared/:token/files/:id` (nothing signs file URLs), served only while `files_open`. A `PUT` without `files_open` sets it off.
+- **"Sent without" kept on the message (G6) — done.**
+  - **Needed by:** step 14 (D14 · M16): the bubble's note `Sent without struk-belanja-nov.jpg · deepseek-v3 can't see images`.
+  - **Proposed contract:** `POST /api/sessions/:id/messages` takes `left_out: [{ name, reason: "model_cannot_see", model_label }]`, kept on the message and passed to the crew (so Maya can say she didn't get the photo).
+  - **Until then:** the note shows on this visit only.
+  - **Built:** `left_out` is kept on the message (migration 0157), returned with it, and each file is named to the crew in the message's history.
+
+### Questions: a recommended answer, and a helper line — done
+- **Needed by:** *Flow / Mobile Chat — Clarify → plan* (GCvfD) steps 1 and 3: an option tagged RECOMMENDED and picked to start; Skip takes it as a DEFAULT ("You skipped the weekend, so I picked 1–2 Nov."); a line under the question ("You and Sari, from Jakarta.").
+- **Built:** `options[].recommended` and `questions[].helper` on the `questions` block, which the crew can now set.
+
+### A plan's steps: who does each, how it's going, how long it'll take — done
+- **Needed by:** *Flow / Mobile Chat — Plan → approve → act* (G1tK6L) steps 1, 2 and 6: each step's owner, a per-step line ("running · 00:12", "will ask you first"), the foot "~4 min · Maya, Dana, Kala", and "Finished in 3m 40s".
+- **Built:** each version has `steps[{ text, owner_agent_type, status, status_detail, started_at, finished_at }]` and the plan `estimate_seconds`.
+- **Still open:** steps are read from the checklist, so the owner is the plan's own agent, times are null, and the estimate is a minute per open step.
+
+### Run a proposed plan, or only research it — done
+- **Needed by:** *Flow / Mobile Chat — Clarify → plan* step 7 ("Run this plan?": Run it, ask before anything leaves Nomi / Research only / Keep planning).
+- **Built:** `POST /api/sessions/:id/agent-plans/:agent_session_id/run { mode: "run" | "research" }` → 202 (400 for another mode).
+
+### An approval sent with the person's edits, and a link to what was sent — done
+- **Needed by:** *Flow / Mobile Chat — Approvals & background* (xvntx) steps 1–2 (Edit the draft, Sent with your edits) and *Plan → approve → act* step 6 (View in Gmail).
+- **Built:** `{ decision: "approve", input }` runs the tool on the edited input (checked against the tool's schema, 400 otherwise); `result_url` on the approval block once the tool returns a link.
+
+### Undo a deny, and discard after a stop — done
+- **Needed by:** *Flow / Mobile Chat — Approvals & background* step 3 (Undo on "Not sent") and step 6 (Discard on the Supervisor's report).
+- **Built:** `POST …/messages/:mid/approval/undo` within 10 s of a deny (409 after; the crew carries on only once the window ends); `POST /api/sessions/:id/stopped/:message_id/discard` drops the stopped tasks' partial output and marks the block `discarded` (a second call does nothing; files already written aren't reverted) (migration 0158).
+
+### "Don't ask again" scoped to a recipient — done
+- **Needed by:** *Flow / Mobile Chat — Plan → approve → act* step 5 ("Don't ask again for Bu Sri").
+- **Built:** `remember: { scope: "recipient", value }` allows that tool for that recipient only; `remember: true` still allows the whole tool.
+
+### A failed turn's status, provider and the provider's words; a content-filter kind — done
+- **Needed by:** *Flow / Mobile Chat — Errors & recovery* (AyrHG): the card's code badge (402, 429…), "DEEPSEEK SAID · Insufficient Balance", and scenario 8.5 (Blocked by provider, with Rephrase).
+- **Built:** `run_failed { retry, failure_kind, status, provider, provider_message, model }` (`kind` is the block's own tag, so the failure's is `failure_kind`; values include `content_filter`).
+- **Still open:** `model` is always null: the turn doesn't pass it to the failure yet.
+
+### Summarise older messages and carry on — done
+- **Needed by:** *Flow / Mobile Chat — Errors & recovery* scenario 3 (Chat too long → Summarise & continue, Summarised).
+- **Built:** `POST /api/sessions/:id/summarize` → 202 (409 `already_summarizing` or `nothing_to_summarise`): a `summary` message replaces all but the newest 6 messages for the crew (they stay in the chat), then the failed turn is retried; a failure shows as `run_failed` (migration 0159).
+
+### Web Push for a phone's browser — done
+- **Needed by:** *Flow / Mobile Chat — Approvals & background* step 5 (the lock screen: "Tara needs your OK"), and plans finishing while the person is away.
+- **Built:** `GET /api/devices/web-push/key` (the VAPID public key; 404 when push is off) and `POST /api/devices/web-push { endpoint, keys }`; needs-you, approval and plan-finished pushes go to it too (migration 0161; keys in `.env.example`).
+
+Found while building the phone's chat flows (2026-11-18).
+
+### A chat's hand-off, and a code change to apply from a reply
+- **Needed by:** *Flow / Mobile Chat — Crew, memory & connections* (YuWzO) step 1 ("Nomi handed this to Dana · Ask Nomi" over the reply), and *Rich replies* (XO7DI) step 4 (a diff card with `+3 −1`, its hunk, Reject and Apply change), on both layouts (hiAY1, y2Qxt2).
+- **What exists today:** a reply names who answered (`agent_display_name`), but nothing says Nomi routed the question there, or why. A reply can carry a `code` block (a file and its lines), but no diff, and there's no route to apply or reject one.
+- **Proposed contract:**
+  - A `handoff` content block on the reply that took over: `{ kind: 'handoff', from: 'Nomi', to: 'Dana', reason?: string }`. "Ask Nomi" would send the next message to Nomi as it does today.
+  - A `diff` block: `{ kind: 'diff', file, added, removed, hunks: [{ header, lines: [{ old?, new?, kind: 'add'|'remove'|'same', text }] }], change_id }`, with `POST /api/sessions/:id/changes/:change_id` taking `{ decision: 'apply'|'reject' }`.
+- **Until then:** the reply shows who answered without the hand-off line, and code shows as a code block with no Apply or Reject.
+
+Found while building the rest of a chat on a phone (2026-11-19).
+
+### A public waitlist
+- **Needed by:** the landing page (Figma, Nomi Builder → "Landing v2 · Playful (ID)" 170:2766), its Waitlist CTA (170:2948): "Jadi yang pertama punya kru sendiri", an email field and "Gabung waitlist", with "Cuma 1 email pas rilis" under it.
+- **Why:** a visitor can't leave an address to hear when Nomi opens without making an account.
+- **What exists today:** `POST /api/plans/:id/waitlist` (`plan_checkout::join_waitlist`), which needs a signed-in person and a plan; nothing for someone without an account.
+- **Proposed contract:** `POST /api/waitlist` `{ email: string, locale?: 'en' | 'id' }` → `202 {}` (the same answer whether or not the address was already on it), rate-limited by address and IP, with one email sent when access opens and a way to leave the list.
+- **Until then:** the landing page leaves the waitlist section out (and its nav link); Try it free goes to register.
+
+Found while building the landing page (2026-11-21).

@@ -1,5 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import type {
+	AgentStatus,
 	HomeSummary,
 	MessageItem,
 	MessageVersion,
@@ -76,22 +77,9 @@ export async function messagePage(event: ApiEvent, sessionId: string, before: st
 	return { status: response.status, messages: await Promise.all(page.messages.map(render)), hasOlder: Boolean(page.has_more) };
 }
 
-/**
- * One message, rendered (a live update fetches what changed). The backend names a teammate's
- * message in a shared project chat only in the list, so a person's message is looked up there too
- * (BACKEND_TODO.md): without it, a teammate's new message would look like the person's own.
- */
+/** One message, rendered (a live update fetches what changed); a teammate's carries their name. */
 export async function message(event: ApiEvent, sessionId: string, messageId: string): Promise<Outcome<RenderedMessage>> {
-	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}`), async (response) => {
-		const found = (await response.json()) as MessageItem;
-		if (found.sender === 'user' && !found.author_name) {
-			const listed = await call(event, `/api/sessions/${sessionId}/messages?limit=20`);
-			const page = listed.ok ? ((await listed.json()) as { messages: MessageItem[] }) : null;
-			const author = page?.messages.find((one) => one.id === found.id)?.author_name;
-			if (author) found.author_name = author;
-		}
-		return render(found);
-	});
+	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}`), async (response) => render((await response.json()) as MessageItem));
 }
 
 /** The person's chats, latest first; [] when they can't be read. */
@@ -198,6 +186,25 @@ export async function retryRun(event: ApiEvent, sessionId: string, messageId: st
 	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}/retry`, { method: 'POST' }), nothing);
 }
 
+/** What deleting a message takes with it (`GET …/delete`): the messages, and what their cards made. */
+export type DeletePreview = {
+	message_ids: string[];
+	transactions: { id: string; label: string }[];
+	reminders: { id: string; label: string }[];
+	plans: { id: string; label: string }[];
+	tasks: { id: string; label: string }[];
+	files: { id: string; label: string }[];
+};
+
+export async function deletePreview(event: ApiEvent, sessionId: string, messageId: string): Promise<Outcome<DeletePreview>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}/delete`), (response) => response.json() as Promise<DeletePreview>);
+}
+
+/** Deletes a message and everything `deletePreview` listed, for good. */
+export async function deleteMessage(event: ApiEvent, sessionId: string, messageId: string): Promise<Outcome<void>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/messages/${messageId}`, { method: 'DELETE' }), nothing);
+}
+
 /** The chat's thinking level; null (the picker hides) when it can't be read. */
 export async function thinkingLevel(event: ApiEvent, sessionId: string): Promise<ThinkingLevel | null> {
 	const response = await call(event, `/api/sessions/${sessionId}/thinking`);
@@ -297,6 +304,11 @@ export async function resolveApproval(event: ApiEvent, sessionId: string, messag
 /** A crew member's plan in this chat, each version newest last, and its build when it has one. */
 export async function agentPlans(event: ApiEvent, sessionId: string, agentSessionId: string): Promise<Outcome<unknown>> {
 	return outcome(await call(event, `/api/sessions/${sessionId}/agent-plans/${agentSessionId}`), (response) => response.json());
+}
+
+/** Who of the crew is working in a chat now (the latest active session), or null. */
+export async function agentStatus(event: ApiEvent, sessionId: string): Promise<Outcome<AgentStatus | null>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/agent-status`), (response) => response.json());
 }
 
 /** A step of a plan ticked off, or back on. */

@@ -154,7 +154,7 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
         .await
         .unwrap();
         let id: Uuid = sqlx::query_scalar(
-            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, created_at) VALUES ($1, $2, $3, $4, now() - make_interval(mins => $5)) RETURNING id",
+            "INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, created_at, claimed_at) VALUES ($1, $2, $3, $4, now() - make_interval(mins => $5), CASE WHEN $4 = 'processing' THEN now() - interval '21 seconds' END) RETURNING id",
         )
         .bind(session)
         .bind(identity)
@@ -172,6 +172,9 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
         order(&queue),
         vec![("Add a menu page".into(), "running".into()), ("Make it blue".into(), "next".into()), ("Add opening hours".into(), "queued".into())]
     );
+    // Only the running ask says when it started.
+    assert!(queue["asks"][0]["started_at"].is_string());
+    assert!(queue["asks"][1]["started_at"].is_null());
     assert_eq!(queue["asks"][2]["who"], "ben");
     assert_eq!(queue["asks"][2]["mine"], true);
 
@@ -184,9 +187,16 @@ async fn asks_wait_in_line_and_one_can_be_moved_up(pool: PgPool) {
     sqlx::query("UPDATE turn_jobs SET status = 'completed' WHERE id = $1").bind(ids[0]).execute(&pool).await.unwrap();
     assert_eq!(nomi_turn::queue::claim_next(&pool).await.unwrap().unwrap().text, "Add opening hours");
 
-    // The running one can't move.
+    // The running one can't move or be removed.
     let (status, _) = request(t.router.clone(), "POST", &format!("/api/sessions/{session}/queue/{}/first", ids[0]), Some(&t.ben), None).await;
     assert_eq!(status, StatusCode::CONFLICT);
+    let (status, _) = request(t.router.clone(), "DELETE", &format!("/api/sessions/{session}/queue/{}", ids[2]), Some(&t.ben), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "the newly claimed ask is processing and cannot be removed");
+
+    // A waiting ask can be removed from the queue.
+    let (status, after_remove) = request(t.router.clone(), "DELETE", &format!("/api/sessions/{session}/queue/{}", ids[1]), Some(&t.ben), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(order(&after_remove), vec![("Add opening hours".into(), "running".into())]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -230,4 +240,121 @@ async fn inviting_someone_to_build_puts_them_on_the_project_when_they_accept(poo
         .await
         .unwrap();
     assert_eq!(joined, vec!["ben".to_string(), "dee".to_string()]);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_request_to_publish_holds_the_ask_it_follows_and_the_files_changed_since_the_live_deploy(pool: PgPool) {
+    let t = team(&pool).await;
+    let session = project_session(&pool, t.project_id).await;
+    let ben_id = user_id(&pool, "ben@acme.test").await;
+    let ana_id = user_id(&pool, "ana@acme.test").await;
+    for (who, text) in [(ben_id, "Add the Makanan section"), (ana_id, "Something Ana asked")] {
+        let identity: Uuid = sqlx::query_scalar(
+            "INSERT INTO channel_identities (user_id, channel, channel_user_id) VALUES ($1, 'web', $2) \
+             ON CONFLICT (channel, channel_user_id) DO UPDATE SET user_id = EXCLUDED.user_id RETURNING id",
+        )
+        .bind(who)
+        .bind(format!("a-{who}"))
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status) VALUES ($1, $2, $3, 'completed')")
+            .bind(session)
+            .bind(identity)
+            .bind(text)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // A file from before the live deploy, then the deploy, then two changes after it.
+    request(t.router.clone(), "PUT", &format!("/api/projects/{}/files/old.html", t.project_id), Some(&t.ana), Some(json!({ "content": "<p>old</p>" }))).await;
+    sqlx::query("UPDATE project_files SET updated_at = now() - interval '2 hours' WHERE project_id = $1").bind(t.project_id).execute(&pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO project_publishes (project_id, environment, status, manifest, created_at) VALUES ($1, 'production', 'succeeded', '{}'::jsonb, now() - interval '1 hour')",
+    )
+    .bind(t.project_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for file in ["menu.html", "css/site.css"] {
+        let (status, _) = request(t.router.clone(), "PUT", &format!("/api/projects/{}/files/{file}", t.project_id), Some(&t.ana), Some(json!({ "content": "x" }))).await;
+        assert_eq!(status, StatusCode::OK, "{file}");
+    }
+
+    let (status, asked) = request(t.router.clone(), "POST", &format!("/api/projects/{}/deploy/requests", t.project_id), Some(&t.ben), Some(json!({ "note": "Makanan section" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{asked}");
+    assert_eq!(asked["files"], json!(["css/site.css", "menu.html"]));
+    assert_eq!(asked["ask"]["text"], "Add the Makanan section", "his own latest ask, not Ana's");
+    assert!(asked["ask"]["job_id"].is_string());
+
+    // The list says the same; a job from another chat is refused.
+    let (_, listed) = request(t.router.clone(), "GET", &format!("/api/projects/{}/deploy/requests", t.project_id), Some(&t.ana), None).await;
+    assert_eq!(listed["requests"][0]["ask"]["text"], "Add the Makanan section");
+    assert_eq!(listed["requests"][0]["files"], json!(["css/site.css", "menu.html"]));
+    request(t.router.clone(), "POST", &format!("/api/projects/{}/deploy/requests/{}", t.project_id, asked["id"].as_str().unwrap()), Some(&t.ben), Some(json!({ "action": "cancel" }))).await;
+    let (status, _) = request(t.router.clone(), "POST", &format!("/api/projects/{}/deploy/requests", t.project_id), Some(&t.ben), Some(json!({ "job_id": Uuid::new_v4() }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn attachments_are_accessible_to_project_members_in_shared_chat(pool: PgPool) {
+    let t = team(&pool).await;
+    let session = project_session(&pool, t.project_id).await;
+    let ana_id = user_id(&pool, "ana@acme.test").await;
+
+    let file_id = Uuid::new_v4();
+    let key = format!("test/attachments/{file_id}");
+    let content = b"screenshot png content".to_vec();
+    nomi_storage::blob::attachment_store()
+        .put_bytes(&key, content.clone(), "image/png")
+        .await
+        .unwrap();
+
+    sqlx::query(
+        "INSERT INTO attachments (id, user_id, session_id, name, mime, kind, size_bytes, storage_key, status) \
+         VALUES ($1, $2, $3, 'screenshot.png', 'image/png', 'image', $4, $5, 'ready')",
+    )
+    .bind(file_id)
+    .bind(ana_id)
+    .bind(session)
+    .bind(content.len() as i64)
+    .bind(&key)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    // Ben is a project member and can retrieve the attachment info and content
+    let (status, info) = request(t.router.clone(), "GET", &format!("/api/attachments/{file_id}"), Some(&t.ben), None).await;
+    assert_eq!(status, StatusCode::OK, "{info}");
+    assert_eq!(info["name"], "screenshot.png");
+    assert_eq!(info["id"], file_id.to_string());
+
+    let (status, bytes) = {
+        let req = Request::builder()
+            .method("GET")
+            .uri(format!("/api/attachments/{file_id}/content"))
+            .header("authorization", format!("Bearer {}", t.ben))
+            .body(Body::empty())
+            .unwrap();
+        let resp = t.router.clone().oneshot(req).await.unwrap();
+        (resp.status(), resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    };
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, content);
+
+    // Cy is not in the organization/project and cannot see the attachment
+    let (status, _) = request(t.router.clone(), "GET", &format!("/api/attachments/{file_id}"), Some(&t.cy), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, _) = {
+        let req = Request::builder()
+            .method("GET")
+            .uri(format!("/api/attachments/{file_id}/content"))
+            .header("authorization", format!("Bearer {}", t.cy))
+            .body(Body::empty())
+            .unwrap();
+        let resp = t.router.oneshot(req).await.unwrap();
+        (resp.status(), resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    };
+    assert_eq!(status, StatusCode::NOT_FOUND);
 }

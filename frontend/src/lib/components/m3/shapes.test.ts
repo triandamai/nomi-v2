@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agentLook, registerAgentLooks, SHAPE_NAMES, shapePath, shapePoints } from './shapes';
+import { validateAvatar } from 'open-bot-avatar';
+import { agentLook, liveDefinition, registerAgentLooks, SHAPE_NAMES, shapePath, shapePoints } from './shapes';
 
 const SHAPES = SHAPE_NAMES;
 
@@ -23,6 +24,13 @@ describe('shapes', () => {
 	it('builds a closed SVG path', () => {
 		expect(shapePath('cookie9')).toMatch(/^M[\d.]+ [\d.]+( L[\d.]+ [\d.]+)+Z$/);
 	});
+
+	it('produces a valid open-bot-avatar definition for every shape', () => {
+		for (const name of SHAPES) {
+			const res = validateAvatar(liveDefinition(name, name));
+			expect(res.ok ? [] : res.errors, name).toEqual([]);
+		}
+	});
 });
 
 describe('agentLook', () => {
@@ -33,6 +41,10 @@ describe('agentLook', () => {
 		expect(agentLook('Planning')).toMatchObject({ shape: 'clover4', tone: 'sky' });
 		expect(agentLook('personality')).toMatchObject({ shape: 'flower5', tone: 'bloom' });
 		expect(agentLook('Supervisor')).toEqual({ shape: 'sunny12', tone: 'dusk', motion: 'orbit' });
+		expect(agentLook('Iris')).toEqual({ shape: 'clover3', tone: 'dusk', motion: 'orbit' });
+		expect(agentLook('inspector')).toEqual({ shape: 'clover3', tone: 'dusk', motion: 'orbit' });
+		expect(agentLook('design')).toEqual({ shape: 'wave10', tone: 'dusk', motion: 'spin' });
+		expect(agentLook('Sora')).toEqual({ shape: 'wave10', tone: 'dusk', motion: 'spin' });
 	});
 
 	it('falls back to Nomi for chitchat, unknown agents and missing names', () => {

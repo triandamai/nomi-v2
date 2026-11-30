@@ -3,11 +3,9 @@ name = "nomi-server"
 version = "0.1.0"
 edition = "2021"
 
-[[bin]]
-name = "nomi-orchestrator"
-path = "src/main.rs"
-
 [dependencies]
+nomi-skills = { path = "../nomi-skills" }
+nomi-tools-skills = { path = "../nomi-tools-skills" }
 nomi-i18n = { path = "../nomi-i18n" }
 nomi-mail = { path = "../nomi-mail" }
 nomi-llm = { path = "../nomi-llm" }
@@ -32,6 +30,8 @@ nomi-agent-personality = { path = "../nomi-agent-personality" }
 nomi-agent-supervisor = { path = "../nomi-agent-supervisor" }
 nomi-agent-planning = { path = "../nomi-agent-planning" }
 nomi-agent-inspector = { path = "../nomi-agent-inspector" }
+nomi-agent-design = { path = "../nomi-agent-design" }
+nomi-mcp = { path = "../nomi-mcp" }
 nomi-agent-coding = { path = "../nomi-agent-coding" }
 nomi-turn = { path = "../nomi-turn" }
 nomi-payment = { path = "../nomi-payment" }
@@ -59,6 +59,8 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tower-http = { version = "0.7.0", features = ["trace", "request-id"] }
 rumqttc = "0.25.1"
 hickory-resolver = "0.26.1"
+web-push-native = "0.5"
+http = "1"
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

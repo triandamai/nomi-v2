@@ -2,14 +2,17 @@ import { isRedirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { getLocale, isLocale } from '$lib/paraglide/runtime';
 import { DEVICE_COOKIE } from '$lib/device';
+import type { CrewId } from '$lib/ds/agents/crew';
 import { THEME_COOKIE, parseTheme, type Theme } from '$lib/theme';
 import type { CrewMember, OrgList, Preferences, Profile, SessionSummary, UsageBrief } from '$lib/adapters/api';
 import {
 	accountLine,
 	chatsCount,
+	crewOf,
 	crewRows,
 	crewSummary,
 	firstName,
+	formatTokens,
 	personName,
 	projectsWorkspace,
 	recents,
@@ -26,15 +29,17 @@ import { setThemeCookie } from './theme';
 
 /** Everything the app shell shows around a page, in the design system's terms. */
 export type Shell = {
-	person: { name: string; firstName: string; avatar: string | null };
+	person: { name: string; firstName: string; avatar: string | null; /** The handle they chose, for You on a phone ("@mario"). */ username: string | null };
 	theme: Theme;
 	/** The person's saved time zone; null when they never saved one (the browser's decides). */
 	timeZone: string | null;
-	usage: { card: { plan: string; used: number; caption: string }; account: string; canUpgrade: boolean } | null;
+	usage: { card: { plan: string; used: number; caption: string }; account: string; canUpgrade: boolean; /** This month's tokens and the allowance, as read ("21.8K", "1M"). */ tokens: { used: string; total: string } } | null;
 	unread: number;
 	recents: Recent[];
 	chats: number;
 	crew: { rows: CrewRowProps[]; summary: { kind: 'idle' | 'live'; label: string } };
+	/** Settings › General's Chat group: whether Enter sends, and who new chats start with (null: Nomi). */
+	chat: { enterSends: boolean; startsWith: CrewId | null };
 	workspaces: WorkspaceRow[];
 	/** The workspace projects are listed from: the Build group's chip and Projects count. */
 	projectsWorkspace: { id: string; name: string; projects: number } | null;
@@ -94,14 +99,15 @@ export async function loadShell(event: ApiEvent & { userAgent: string }, now: Da
 	const members = agents?.agents ?? [];
 
 	return {
-		person: { name, firstName: firstName(name), avatar: profile?.avatar_url ?? null },
+		person: { name, firstName: firstName(name), avatar: profile?.avatar_url ?? null, username: profile?.username ?? null },
 		theme,
 		timeZone,
-		usage: usage ? { card: usageCard(usage), account: accountLine(usage), canUpgrade: usage.can_upgrade } : null,
+		usage: usage ? { card: usageCard(usage), account: accountLine(usage), canUpgrade: usage.can_upgrade, tokens: { used: formatTokens(usage.tokens_used), total: formatTokens(usage.plan.monthly_tokens) } } : null,
 		unread: unread?.unread ?? 0,
 		recents: recents(sessions?.sessions ?? [], now, undefined, undefined, timeZone ?? undefined),
 		chats: chatsCount(sessions?.sessions ?? []),
 		crew: { rows: crewRows(members), summary: crewSummary(members) },
+		chat: { enterSends: preferences?.enter_sends ?? true, startsWith: (preferences?.default_agent && crewOf(preferences.default_agent)) || null },
 		workspaces: workspaces ? workspaceRows(workspaces) : [],
 		projectsWorkspace: chosen && { id: chosen.id, name: chosen.name, projects: chosen.projects },
 		deviceId: event.cookies.get(DEVICE_COOKIE) ?? null,

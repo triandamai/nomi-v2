@@ -13,6 +13,8 @@ const { sealPreview } = await import('$lib/server/previewGrant');
 const app = await import('./app/+page.server');
 const sandbox = await import('./sandbox/[action]/+server');
 const presence = await import('./presence/+server');
+const dump = await import('./database/dump/+server');
+const rows = await import('./database/rows/+server');
 const queue = await import('./queue/+server');
 const queueAsk = await import('./queue/[job]/+server');
 const requests = await import('./requests/+server');
@@ -126,13 +128,20 @@ describe('a project’s workspace', () => {
 	it('invites, changes roles, removes and limits access, refusing what’s malformed', async () => {
 		const ok = () => new Response(null, { status: 204 });
 		const invited = posted({ email: ' Sari@Kopi.id ', role: 'view' }, ok);
-		expect(await actions.invite(invited.event as never)).toEqual({ invited: 'sari@kopi.id' });
+		expect(await actions.invite(invited.event as never)).toMatchObject({ invited: 'sari@kopi.id' });
 		expect(invited.api.calls[0].body).toEqual({ email: 'sari@kopi.id', role: 'view' });
 		expect(await actions.invite(posted({ email: 'nope', role: 'view' }, ok).event as never)).toMatchObject({ status: 400, data: { field: 'email' } });
 		expect(await actions.role(posted({ user: 'u2', role: 'viewer' }, ok).event as never)).toEqual({ changed: 'u2' });
 		expect(await actions.role(posted({ user: 'u2', role: 'boss' }, ok).event as never)).toMatchObject({ status: 400 });
 		expect(await actions.remove(posted({ user: 'u2' }, () => new Response("the project's starter can't be removed", { status: 409 })).event as never)).toMatchObject({ status: 409, data: { message: "the project's starter can't be removed" } });
 		expect(await actions.access(posted({ access: 'members' }, ok).event as never)).toEqual({ access: 'members' });
+	});
+
+	it('gives back an invite’s link and when it runs out, or that the person was added at once (G10)', async () => {
+		const sent = posted({ email: 'sari@kopi.id', role: 'prompt' }, () => json({ added: false, email: 'sari@kopi.id', role: 'prompt', path: '/invite/abc123', expires_at: '2026-11-25T08:00:00Z' }, 201));
+		expect(await actions.invite(sent.event as never)).toEqual({ invited: 'sari@kopi.id', added: false, path: '/invite/abc123', expires_at: '2026-11-25T08:00:00Z' });
+		const added = posted({ email: 'bima@kopi.id', role: 'view' }, () => json({ added: true, email: 'bima@kopi.id', role: 'view', path: null, expires_at: null }));
+		expect(await actions.invite(added.event as never)).toEqual({ invited: 'bima@kopi.id', added: true, path: null, expires_at: null });
 	});
 
 	it('sets a variable with a proper name, and says the backend’s reason under the value', async () => {
@@ -201,6 +210,12 @@ describe('a project’s workspace', () => {
 		const late = at((call) => (call.url.endsWith('/first') ? new Response('that ask isn’t waiting any more', { status: 409 }) : json({ id: 'p1', session_id: 's1' })), { id: 'p1', job: 'j1' });
 		const refused = await queueAsk.POST(late.event as never);
 		expect([refused.status, await refused.json()]).toEqual([409, { message: 'that ask isn’t waiting any more' }]);
+		const removed = at(answer, { id: 'p1', job: 'j2' });
+		expect(await (await queueAsk.DELETE(removed.event as never)).json()).toEqual(line);
+		expect(removed.api.calls[1]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/sessions/s1/queue/j2' });
+		const busy = at((call) => (call.method === 'DELETE' ? new Response('that ask isn’t waiting any more', { status: 409 }) : json({ id: 'p1', session_id: 's1' })), { id: 'p1', job: 'j1' });
+		const cantRemove = await queueAsk.DELETE(busy.event as never);
+		expect([cantRemove.status, await cantRemove.json()]).toEqual([409, { message: 'that ask isn’t waiting any more' }]);
 	});
 	it('passes on the requests to publish', async () => {
 		const rows = { requests: [{ id: 'r1', status: 'pending' }] };
@@ -227,5 +242,49 @@ describe('a project’s workspace', () => {
 		const odd = form({ request: 'r1', action: 'merge' }, () => json({}));
 		expect(await actions.answer(odd.event as never)).toMatchObject({ status: 400 });
 		expect(odd.one.api.calls).toEqual([]);
+	});
+	it('adds, checks, makes primary and removes an own domain, saying why not', async () => {
+		const form = (body: Record<string, string>, answer: Parameters<typeof fakeBackend>[0]) => {
+			const { api, event } = at(answer, { id: 'p1' });
+			return { api, event: { ...event, request: new Request('http://localhost/projects/p1', { method: 'POST', body: new URLSearchParams(body) }) } };
+		};
+		const added = form({ hostname: ' WarungKopi.ID ' }, () => json({}, 201));
+		expect(await actions.domainAdd(added.event as never)).toEqual({ domain: 'warungkopi.id' });
+		expect(added.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/domains', body: { hostname: 'warungkopi.id' } });
+		expect(await actions.domainAdd(form({ hostname: ' ' }, () => json({})).event as never)).toMatchObject({ status: 400 });
+		expect(await actions.domainAdd(form({ hostname: 'x.id' }, () => new Response('your plan doesn’t include your own domains', { status: 402 })).event as never)).toMatchObject({ status: 402, data: { message: 'your plan doesn’t include your own domains' } });
+		for (const [action, method, path] of [['domainCheck', 'POST', '/check'], ['domainPrimary', 'PUT', '/primary'], ['domainRemove', 'DELETE', '']] as const) {
+			const done = form({ hostname: 'warungkopi.id' }, () => (method === 'DELETE' ? new Response(null, { status: 204 }) : json({})));
+			expect(await actions[action](done.event as never)).toEqual({ domain: 'warungkopi.id' });
+			expect(done.api.calls[0]).toMatchObject({ method, url: `http://api.test/api/projects/p1/domains/warungkopi.id${path}` });
+		}
+	});
+	it('downloads a dump as the backend names it, from the database asked for', async () => {
+		const { api, event } = at(() => new Response('-- dump', { headers: { 'content-type': 'application/sql', 'content-disposition': 'attachment; filename="warung-production-2026-11-15.sql"' } }), { id: 'p1' });
+		const response = await dump.GET({ ...event, url: new URL('http://localhost/projects/p1/database/dump?source=production') } as never);
+		expect([response.status, response.headers.get('content-disposition'), await response.text()]).toEqual([200, 'attachment; filename="warung-production-2026-11-15.sql"', '-- dump']);
+		expect(api.calls[0].url).toBe('http://api.test/api/projects/p1/database/dump?source=production');
+		const other = at(() => new Response('-- dump'), { id: 'p1' });
+		await dump.GET({ ...other.event, url: new URL('http://localhost/projects/p1/database/dump?source=everything') } as never);
+		expect(other.api.calls[0].url).toBe('http://api.test/api/projects/p1/database/dump?source=development');
+	});
+
+	it('edits a row from the grid, and refuses a body that isn’t one', async () => {
+		const send = (body: unknown, answer: Parameters<typeof fakeBackend>[0] = () => json({ row: { id: 7 } })) => {
+			const { api, event } = at(answer, { id: 'p1' });
+			const request = new Request('http://localhost/projects/p1/database/rows', { method: 'POST', body: JSON.stringify(body) });
+			return { api, done: rows.POST({ ...event, request } as never) };
+		};
+		const ok = send({ source: 'development', schema: 'public', table: 'orders', key: { id: 7 }, changes: { status: 'picked up' } });
+		const answered = await ok.done;
+		expect([answered.status, await answered.json()]).toEqual([200, { row: { id: 7 } }]);
+		expect(ok.api.calls[0]).toMatchObject({ method: 'PATCH', url: 'http://api.test/api/projects/p1/database/tables/public/orders/rows' });
+		for (const bad of [{}, { source: 'development', schema: 'public', table: 'orders', key: [], changes: {} }, { source: 'development', schema: 1, table: 'orders', key: {}, changes: {} }, 'nope']) {
+			const refused = send(bad);
+			expect((await refused.done).status).toBe(400);
+			expect(refused.api.calls).toEqual([]);
+		}
+		const reason = await send({ source: 'production', schema: 'public', table: 'orders', key: { id: 7 }, changes: { total: 'abc' } }, () => new Response('invalid input', { status: 422 })).done;
+		expect([reason.status, await reason.json()]).toEqual([422, { error: 'invalid input' }]);
 	});
 });

@@ -1,11 +1,11 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import { Activity, Bell, Bot, Brain, ChartColumn, Construction, Cpu, CreditCard, LayoutDashboard, LifeBuoy, Plug, Ship, SlidersHorizontal, Users, Wrench, type LucideProps } from '@lucide/svelte';
+	import { Activity, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Cpu, CreditCard, FolderKanban, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Ticket, ToggleRight, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { VERSION_LABEL } from '$lib/version';
-	import type { Theme } from '$lib/theme';
+	import { applyTheme, type Theme } from '$lib/theme';
 	import { navGroups, pageForPath, type PageKey } from '$lib/admin/access';
 	import { GROUP_LABELS, PAGE_LABELS, levelLabel } from '$lib/admin/labels';
 	import AppShell from '$lib/ds/shells/AppShell.svelte';
@@ -30,12 +30,18 @@
 		usage: ChartColumn,
 		users: Users,
 		plans: CreditCard,
+		terms: CalendarRange,
+		coupons: Ticket,
+		payments: Receipt,
 		notifications: Bell,
 		models: Cpu,
 		providers: Plug,
 		embedding: Brain,
 		tools: Wrench,
+		crew: ToggleRight,
 		dynamicAgents: Bot,
+		projects: FolderKanban,
+		sandboxes: Box,
 		support: LifeBuoy,
 		maintenance: Construction,
 		integrations: Ship,
@@ -76,11 +82,6 @@
 	async function send(path: string, body: unknown): Promise<boolean> {
 		const response = await fetch(path, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).catch(() => null);
 		return Boolean(response?.ok && !response.redirected);
-	}
-
-	function applyTheme(next: Theme) {
-		if (next === 'system') delete document.documentElement.dataset.theme;
-		else document.documentElement.dataset.theme = next;
 	}
 
 	async function changeTheme(next: Theme) {

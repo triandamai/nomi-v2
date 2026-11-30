@@ -16,8 +16,10 @@ type Format = 'text' | 'number' | 'money' | 'percent' | 'date' | 'date_time';
 
 export type ReplyBlock =
 	| { kind: 'clarify'; key: string; agent: CrewId; title: string; questions: ClarifyQuestion[]; asked: string[] }
-	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled' }
+	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string }
 	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string }
+	/** A crew member's to-do list for the work in hand (the backend keeps one per turn, updated in place). */
+	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting' }[] }
 	| { kind: 'table'; key: string; title: string; columns: string[]; rows: Cell[][]; source?: string }
 	| { kind: 'decision'; key: string; question: string; options: { title: string; detail?: string; suggested?: boolean }[] }
 	| { kind: 'form'; key: string; agent: CrewId; title: string; intro?: string; fields: FormField[]; submitLabel?: string }
@@ -40,11 +42,11 @@ export type ReplyBlock =
 	| { kind: 'boundary'; key: string; title: string; reason: string; alternatives: { agent: CrewId; title: string; detail?: string; href?: string; message?: string }[] }
 	| { kind: 'replies'; key: string; replies: string[] }
 	| { kind: 'reminder'; key: string; id: string; title: string; dueAt: string; recurrence: string | null }
-	| { kind: 'connect'; key: string; agent: CrewId; service: string; reason: string }
+	| { kind: 'connect'; key: string; agent: CrewId; service: string; reason: string; /** Who signs the person in, and the services asked for, raw (`calendar`, `gmail`). */ provider: 'google' | 'github' | 'other'; services: string[] }
 	| { kind: 'stopped'; key: string; tasks: { agent: CrewId; title: string; detail?: string; state: 'done' | 'stopped' | 'waiting' }[] }
 	| { kind: 'voice'; key: string; url: string; text: string }
 	| { kind: 'memory_used'; key: string; facts: string[] }
-	| { kind: 'memory_saved'; key: string; facts: string[] }
+	| { kind: 'memory_saved'; key: string; facts: string[]; /** Each fact's memory, for Undo to forget it. */ ids: string[] }
 	| { kind: 'unsupported'; key: string; view: string };
 
 export type FormField = { key: string; label: string; type: 'text' | 'textarea' | 'number' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox'; required: boolean; options: string[]; placeholder?: string; initial?: Scalar };
@@ -240,6 +242,8 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 						topic: m.clarify_topic({ number: String(number + 1) }),
 						title: question.question,
 						multiple: question.multiple === true,
+						// "Something else…" on every one-of-many question: the answer goes back as text (D4).
+						other: question.multiple !== true,
 						options: question.options.map((option) => ({ title: option.label, ...(option.detail && { detail: option.detail }) })),
 					})),
 				});
@@ -255,11 +259,19 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 					tool: String(block.tool_name ?? ''),
 					fields: Object.entries((block.input as Record<string, unknown>) ?? {}).map(([field, value]) => ({ key: field, value: typeof value === 'string' ? value : JSON.stringify(value) })),
 					status: block.status === 'approved' ? 'approved' : block.status === 'denied' ? 'rejected' : block.status === 'cancelled' ? 'cancelled' : 'pending',
+					...(str(block.decided_at) && { decidedAt: str(block.decided_at) }),
 				});
 				break;
 			case 'plan':
 				items.push({ kind: 'plan', key, planId: String(block.plan_id), agentSessionId: String(block.agent_session_id), title: String(block.title ?? '') });
 				break;
+			case 'todo_list': {
+				const todo = list<{ text?: unknown; status?: unknown }>(block.items).flatMap((item) =>
+					str(item.text) ? [{ text: String(item.text), state: item.status === 'done' ? ('done' as const) : item.status === 'in_progress' ? ('running' as const) : ('waiting' as const) }] : [],
+				);
+				if (todo.length) items.push({ kind: 'todo', key, agent, items: todo });
+				break;
+			}
 			case 'table':
 				items.push({
 					kind: 'table',
@@ -279,10 +291,10 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 				items.push({ kind: 'reminder', key, id: String(block.reminder_id), title: String(block.title ?? ''), dueAt: String(block.due_at ?? ''), recurrence: (block.recurrence as string | null) ?? null });
 				break;
 			case 'workspace_connect':
-				items.push({ kind: 'connect', key, agent: crewIdOf(block.agent_type === 'workspace' ? 'Tara' : message.agent_display_name), service: list<string>(block.services).map(titleCase).join(', ') || 'Google', reason: String(block.reason ?? '') });
+				items.push({ kind: 'connect', key, agent: crewIdOf(block.agent_type === 'workspace' ? 'Tara' : message.agent_display_name), service: list<string>(block.services).map(titleCase).join(', ') || 'Google', reason: String(block.reason ?? ''), provider: 'google', services: list<string>(block.services) });
 				break;
 			case 'connector_connect':
-				items.push({ kind: 'connect', key, agent, service: titleCase(String(block.connector ?? '')), reason: String(block.reason ?? '') });
+				items.push({ kind: 'connect', key, agent, service: titleCase(String(block.connector ?? '')), reason: String(block.reason ?? ''), provider: String(block.connector ?? '') === 'github' ? 'github' : 'other', services: [] });
 				break;
 			case 'stopped':
 				items.push({
@@ -304,6 +316,6 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 	const sources = message.sources ?? [];
 	if (sources.length) items.push({ kind: 'sources', key: `${message.id}-sources`, sources: sources.map((source) => ({ title: source.title ?? host(source.url), detail: host(source.url), kind: 'web', href: source.url })) });
 	if (message.used_memories?.length) items.push({ kind: 'memory_used', key: `${message.id}-used`, facts: message.used_memories.map((memory) => memory.content) });
-	if (message.saved_memories?.length && message.sender === 'assistant') items.push({ kind: 'memory_saved', key: `${message.id}-saved`, facts: message.saved_memories.map((memory) => memory.content) });
+	if (message.saved_memories?.length && message.sender === 'assistant') items.push({ kind: 'memory_saved', key: `${message.id}-saved`, facts: message.saved_memories.map((memory) => memory.content), ids: message.saved_memories.map((memory) => memory.id) });
 	return items;
 }

@@ -48,11 +48,24 @@ describe('the chat page’s own endpoints', () => {
 		expect((await chatRequest(event, 's1', ['agent-plans', 'a1', 'p1', 'items', 'x'], request('PUT', { done: true }))).status).toBe(400);
 	});
 
+	it('says who of the crew is working in the chat now', async () => {
+		const { backend, event } = eventWith(() => json({ agent_session_id: 'a1', agent_type: 'money', current_phase: 'working', current_phase_detail: null }));
+		const status = await chatRequest(event, 's1', ['agent-status'], request('GET'));
+		expect(await status.json()).toMatchObject({ agent_session_id: 'a1', agent_type: 'money' });
+		expect(backend.calls[0]).toMatchObject({ method: 'GET', url: 'http://api.test/api/sessions/s1/agent-status' });
+	});
+
 	it('marks a reminder done or snoozes it', async () => {
 		const { backend, event } = eventWith(() => json({}));
 		await chatRequest(event, 's1', ['reminders', 'r1'], request('POST', { action: 'snooze', minutes: 30 }));
 		expect(backend.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/reminders/r1', body: { action: 'snooze', minutes: 30 } });
 		expect((await chatRequest(event, 's1', ['reminders', 'r1'], request('POST', { action: 'later' }))).status).toBe(400);
+	});
+
+	it('forgets a memory the reply saved, for its Undo', async () => {
+		const { backend, event } = eventWith(() => new Response(null, { status: 204 }));
+		expect((await chatRequest(event, 's1', ['memory', 'f9'], request('DELETE'))).status).toBe(200);
+		expect(backend.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/memory/f9' });
 	});
 
 	it('sends, and answers what was sent', async () => {
@@ -90,6 +103,16 @@ describe('the chat page’s own endpoints', () => {
 		]);
 	});
 
+	it('says what deleting a reply takes with it, then deletes it (Share & delete, step 4)', async () => {
+		const related = { message_ids: ['m1'], transactions: [], reminders: [{ id: 'r1', label: 'Bayar listrik', amount_cents: null, kind: null }], plans: [], tasks: [], files: [] };
+		const { backend, event } = eventWith(() => json(related));
+		const preview = await chatRequest(event, 's1', ['messages', 'm1', 'delete'], request('GET'));
+		expect(await preview.json()).toEqual(related);
+		const gone = await chatRequest(event, 's1', ['messages', 'm1'], request('DELETE'));
+		expect(gone.status).toBe(200);
+		expect(backend.calls.map((call) => `${call.method} ${call.url.replace('http://api.test/api/sessions/s1', '')}`)).toEqual(['GET /messages/m1/delete', 'DELETE /messages/m1']);
+	});
+
 	it('refuses what it doesn’t know, or a body that isn’t right', async () => {
 		const { backend, event } = eventWith(() => json({}));
 		expect((await chatRequest(event, 's1', ['nope'], request('GET'))).status).toBe(404);
@@ -111,6 +134,39 @@ describe('the chat page’s own endpoints', () => {
 		const response = await chatRequest(event, 's1', ['messages'], request('POST', { text: 'hi' }));
 		expect(response.status).toBe(401);
 		expect(await response.json()).toEqual({ error: 'signed_out' });
+	});
+
+	it('loads the Design Studio and routes feedback, approval, publish, and refine calls', async () => {
+		const { backend, event } = eventWith((call) => {
+			if (call.url.endsWith('/design')) return json({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null });
+			if (call.url.endsWith('/design/feedback')) return json({ id: 'f1', number: 1 }, 201);
+			if (call.url.endsWith('/design/approval')) return json({ version: 2, note: null, created_at: '2026-11-18T10:00:00Z' }, 201);
+			if (call.url.endsWith('/design/publish')) return json({ version: 2, published_url: 'https://preview.example/v2', publish_error: null });
+			return json({ user_message: { id: 'u1' } }, 202);
+		});
+		const loaded = await chatRequest(event, 's1', ['design'], request('GET'));
+		expect(loaded.status).toBe(200);
+		expect(await loaded.json()).toEqual({ directions: { version: 1, brief_version: 1, directions: [] }, previews: [], feedback: [], approval: null });
+
+		const fb = await chatRequest(event, 's1', ['design', 'feedback'], request('POST', { version: 2, level: 'section', page: 'index.html', element_id: 'hero', body: 'Shorter' }));
+		expect(fb.status).toBe(201);
+
+		const approved = await chatRequest(event, 's1', ['design', 'approval'], request('POST', { version: 2 }));
+		expect(approved.status).toBe(201);
+
+		const published = await chatRequest(event, 's1', ['design', 'publish'], request('POST', { version: 2 }));
+		expect(published.status).toBe(200);
+
+		const refined = await chatRequest(event, 's1', ['design', 'refine'], request('POST', { text: '@Sora Please act on #1' }));
+		expect(refined.status).toBe(202);
+
+		expect(backend.calls.map((c) => `${c.method} ${c.url.replace('http://api.test/api/sessions/s1', '')}`)).toEqual([
+			'GET /design',
+			'POST /design/feedback',
+			'POST /design/approval',
+			'POST /design/publish',
+			'POST /messages',
+		]);
 	});
 });
 

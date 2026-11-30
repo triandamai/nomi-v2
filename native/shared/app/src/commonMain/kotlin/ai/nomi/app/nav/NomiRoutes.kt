@@ -92,6 +92,9 @@ sealed interface NomiRoute : NavKey {
 
 @Serializable data object Chats : NomiRoute
 
+/** A blank chat, whose first message makes the chat (`chat/new`). */
+@Serializable data object NewChat : NomiRoute
+
 @Serializable data class Chat(val sessionId: String) : NomiRoute
 
 @Serializable data object Projects : NomiRoute

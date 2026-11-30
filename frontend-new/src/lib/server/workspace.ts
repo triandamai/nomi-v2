@@ -1,7 +1,8 @@
 import { isRedirect } from '@sveltejs/kit';
-import type { ContainerUsage, DatabaseTable, DeployOverview, ExportSummary, ProjectShowcase, DomainAnswer, MetricsRange, ProjectDetail, ProjectDomain, ProjectList, ProjectMembers, ProjectMetrics, ProjectSecrets, QueryResult, SandboxLogs, SandboxStatus } from '$lib/adapters/api';
+import type { ContainerUsage, DatabaseTable, IssueBoard, DeployOverview, ExportSummary, ProjectShowcase, DomainAnswer, MetricsRange, ProjectDetail, ProjectDomain, ProjectList, ProjectMembers, ProjectMetrics, ProjectSecrets, QueryResult, SandboxLogs, SandboxStatus } from '$lib/adapters/api';
 import { apiFetch, type ApiEvent } from './api';
 import { readTable } from '$lib/projects/database';
+import type { OwnDomain } from '$lib/projects/domains';
 import type { PublishRequestRow, QueuedAsk } from '$lib/projects/asks';
 
 // A project's workspace on the server: the project (its files and chat), where it's live (the
@@ -52,7 +53,13 @@ async function post(event: ApiEvent, path: string, body?: unknown): Promise<Sent
 		if (isRedirect(error)) throw error;
 		return { ok: false, status: 503, message: '' };
 	}
-	return response.ok ? { ok: true } : { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	let message = (await response.text()).trim().slice(0, 300);
+	try {
+		const parsed = JSON.parse(message);
+		if (typeof parsed?.message === 'string') message = parsed.message;
+		else if (typeof parsed?.error === 'string') message = parsed.error;
+	} catch {}
+	return response.ok ? { ok: true } : { ok: false, status: response.status, message };
 }
 
 /** Sends the project's current files live (production); the publish runs on its own. */
@@ -171,7 +178,20 @@ export async function loadPeople(event: ApiEvent, id: string): Promise<ProjectMe
 }
 
 /** Invites an address as `build` (admin), `prompt` (member) or `view` (viewer). */
-export const invitePerson = (event: ApiEvent, id: string, email: string, role: 'build' | 'prompt' | 'view') => send(event, `${at(id)}/invites`, 'POST', { email, role });
+/** What an invite gives back: someone already in the workspace is added at once; anyone else gets a link that runs out. */
+export type InviteAnswer = { added: boolean; path: string | null; expires_at: string | null };
+export async function invitePerson(event: ApiEvent, id: string, email: string, role: 'build' | 'prompt' | 'view'): Promise<({ ok: true } & InviteAnswer) | { ok: false; status: number; message: string }> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, `${at(id)}/invites`, { method: 'POST', body: JSON.stringify({ email, role }) });
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	const body = (await response.json().catch(() => null)) as Partial<InviteAnswer> | null;
+	return { ok: true, added: body?.added ?? false, path: body?.path ?? null, expires_at: body?.expires_at ?? null };
+}
 export const setPersonRole = (event: ApiEvent, id: string, userId: string, role: 'admin' | 'member' | 'viewer') => send(event, `${at(id)}/members/${encodeURIComponent(userId)}`, 'PUT', { role });
 export const removePerson = (event: ApiEvent, id: string, userId: string) => send(event, `${at(id)}/members/${encodeURIComponent(userId)}`, 'DELETE');
 /** Opens the project to the whole workspace, or only to the people added. */
@@ -273,6 +293,21 @@ export async function moveFirst(event: ApiEvent, id: string, jobId: string): Pro
 	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
 }
 
+/** Removes a waiting ask from the line; the line as it is now, or why not. */
+export async function removeQueuedAsk(event: ApiEvent, id: string, jobId: string): Promise<({ ok: true } & { asks: QueuedAsk[] }) | Exclude<Sent, { ok: true }>> {
+	const session = await chatOf(event, id);
+	if (!session) return { ok: false, status: 404, message: '' };
+	let response: Response;
+	try {
+		response = await apiFetch(event, `/api/sessions/${encodeURIComponent(session)}/queue/${encodeURIComponent(jobId)}`, { method: 'DELETE' });
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	return { ok: true, asks: ((await response.json()) as { asks: QueuedAsk[] }).asks };
+}
+
 /** The project's requests to publish, open ones first; null where they can't be read. */
 export async function loadRequests(event: ApiEvent, id: string): Promise<{ requests: PublishRequestRow[] } | null> {
 	const response = await call(event, `${at(id)}/deploy/requests`);
@@ -292,3 +327,100 @@ export async function loadPresence(event: ApiEvent, id: string): Promise<{ me: s
 	const response = await call(event, `${at(id)}/presence`);
 	return response.ok ? ((await response.json()) as { me: string; people: PresentPerson[] }) : null;
 }
+
+/** The project's own domains (the primary first); null where they can't be read. */
+export async function loadOwnDomains(event: ApiEvent, id: string): Promise<OwnDomain[] | null> {
+	const response = await call(event, `${at(id)}/domains`);
+	return response.ok ? ((await response.json()) as OwnDomain[]) : null;
+}
+const domainPath = (id: string, hostname: string) => `${at(id)}/domains/${encodeURIComponent(hostname)}`;
+/** A domain the person owns, looked up once as it's added (the app must be live). */
+export const addOwnDomain = (event: ApiEvent, id: string, hostname: string) => send(event, `${at(id)}/domains`, 'POST', { hostname });
+/** Check now: its records looked up again. */
+export const checkOwnDomain = (event: ApiEvent, id: string, hostname: string) => send(event, `${domainPath(id, hostname)}/check`, 'POST');
+/** The address the app answers at first (only once every record is found). */
+export const makeDomainPrimary = (event: ApiEvent, id: string, hostname: string) => send(event, `${domainPath(id, hostname)}/primary`, 'PUT');
+export const removeOwnDomain = (event: ApiEvent, id: string, hostname: string) => send(event, domainPath(id, hostname), 'DELETE');
+
+/**
+ * A row's new values, found by its primary key (the backend checks the table, the columns and the
+ * key against the catalog, and casts each value to its column's type); the database's own reason
+ * when it refuses.
+ */
+export async function editRow(
+	event: ApiEvent,
+	id: string,
+	source: 'development' | 'production',
+	table: { schema: string; name: string },
+	key: Record<string, unknown>,
+	changes: Record<string, unknown>,
+): Promise<{ ok: true; row: Record<string, unknown> } | { ok: false; status: number; message: string }> {
+	const path = `${at(id)}/database/tables/${encodeURIComponent(table.schema)}/${encodeURIComponent(table.name)}/rows`;
+	let response: Response;
+	try {
+		response = await apiFetch(event, path, { method: 'PATCH', body: JSON.stringify({ key, changes, source }) });
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	return { ok: true, row: ((await response.json()) as { row: Record<string, unknown> }).row };
+}
+
+/** A dump of the database (a `.sql` file), as the backend streams it. */
+export const databaseDump = (event: ApiEvent, id: string, source: 'development' | 'production') => call(event, `${at(id)}/database/dump?source=${source}`);
+
+/** The project's issues as its board (the Issues sheet); null where it can't be read. */
+export async function loadBoard(event: ApiEvent, id: string): Promise<IssueBoard | null> {
+	const response = await call(event, `${at(id)}/board`);
+	return response.ok ? ((await response.json()) as IssueBoard) : null;
+}
+
+/** Moves an issue to a column at a place in it; into Ready to dev hands it to the crew. */
+export const moveIssue = (event: ApiEvent, id: string, number: number, columnId: string, index: number) =>
+	send(event, `${at(id)}/issues/${number}/move`, 'POST', { column_id: columnId, index });
+
+/** Hands an issue the crew couldn't finish back to them. */
+export const retryIssue = (event: ApiEvent, id: string, number: number) => send(event, `${at(id)}/issues/${number}/retry`, 'POST');
+
+const encodeFilePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+/** Creates or updates a project file (text or base64 binary). */
+export const saveProjectFile = (event: ApiEvent, id: string, path: string, content: string, encoding?: 'base64') =>
+	send(event, `${at(id)}/files/${encodeFilePath(path)}`, 'PUT', encoding ? { content, encoding } : { content });
+
+/** Deletes a file from the project. */
+export const deleteProjectFile = (event: ApiEvent, id: string, path: string) =>
+	send(event, `${at(id)}/files/${encodeFilePath(path)}`, 'DELETE');
+
+export type ImportOutcome = { ok: true; imported: number; skipped: number; stack: string } | { ok: false; status: number; message: string };
+
+async function sendImport(event: ApiEvent, path: string, init: RequestInit): Promise<ImportOutcome> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, path, init);
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	const data = (await response.json()) as { imported: number; skipped: number; stack: string };
+	return { ok: true, ...data };
+}
+
+/** Imports a batch of uploaded files into the project. */
+export const importProjectFiles = (event: ApiEvent, id: string, files: { path: string; content: string; encoding?: 'base64' }[], finish = true) =>
+	sendImport(event, `${at(id)}/import/files`, { method: 'POST', body: JSON.stringify({ files, finish }) });
+
+/** Imports a raw .zip archive into the project. */
+export const importProjectArchive = (event: ApiEvent, id: string, body: ArrayBuffer) =>
+	sendImport(event, `${at(id)}/import`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body });
+
+/** Imports a GitHub repository into the project. */
+export const importProjectGithub = (event: ApiEvent, id: string, repo: string, ref?: string) =>
+	sendImport(event, `${at(id)}/import/github`, { method: 'POST', body: JSON.stringify({ repo, ...(ref ? { ref } : {}) }) });
+
+/** Imports a file, zip archive, or GitHub repository from a link. */
+export const importProjectUrl = (event: ApiEvent, id: string, url: string, path?: string) =>
+	sendImport(event, `${at(id)}/import/url`, { method: 'POST', body: JSON.stringify({ url, ...(path ? { path } : {}) }) });
+

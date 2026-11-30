@@ -7,10 +7,12 @@ use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{Connection, PgConnection};
 use uuid::Uuid;
 
 use crate::prompts;
+use crate::tool_catalog::ToolCatalog;
+use crate::tools::ToolSwitches;
 
 /// What a member may do with one tool, for this person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -43,9 +45,17 @@ impl Level {
     }
 }
 
-/// The members `user_id` switched off.
+/// `off` plus the members an admin switched off for everyone (`everyone_off`): they are never
+/// routed to, delegated to or asked, like a member the person switched off themselves.
+pub fn with_admin_switches(mut off: HashSet<String>, everyone_off: impl IntoIterator<Item = String>) -> HashSet<String> {
+    off.extend(everyone_off);
+    off
+}
+
+/// The members that are off for `user_id`: the ones they switched off, and the ones an admin
+/// switched off for everyone (Admin → Agents).
 pub async fn disabled_agent_types(conn: &mut PgConnection, user_id: Uuid) -> HashSet<String> {
-    sqlx::query_scalar::<_, String>(
+    let off = sqlx::query_scalar::<_, String>(
         "SELECT agent_type FROM user_agent_settings WHERE user_id = $1 AND NOT enabled",
     )
     .bind(user_id)
@@ -53,11 +63,16 @@ pub async fn disabled_agent_types(conn: &mut PgConnection, user_id: Uuid) -> Has
     .await
     .unwrap_or_default()
     .into_iter()
-    .collect()
+    .collect();
+    with_admin_switches(off, nomi_settings::config::agents_off_now().await)
 }
 
-/// Whether `agent_type` is on for `user_id` (no row: on).
+/// Whether `agent_type` is on for `user_id` (no row: on). A member an admin switched off for
+/// everyone is off whatever the person chose.
 pub async fn is_enabled(conn: &mut PgConnection, user_id: Uuid, agent_type: &str) -> bool {
+    if !nomi_settings::config::agent_on(agent_type).await {
+        return false;
+    }
     let enabled: Option<bool> = sqlx::query_scalar(
         "SELECT enabled FROM user_agent_settings WHERE user_id = $1 AND agent_type = $2",
     )
@@ -335,6 +350,194 @@ pub fn template(key: &str) -> Option<&'static CrewTemplate> {
     TEMPLATES.iter().find(|t| t.key == key)
 }
 
+/// The longest soul.md a member keeps.
+pub const SOUL_MAX_CHARS: usize = 8_000;
+/// The most members of their own a person keeps, whatever their plan allows.
+pub const MAX_OWN_MEMBERS: i64 = 20;
+/// The longest name and role of a member of one's own.
+pub const NAME_MAX_CHARS: usize = 40;
+pub const ROLE_MAX_CHARS: usize = 200;
+/// The look of a member made without picking one.
+pub const DEFAULT_SHAPE: &str = "cookie9";
+pub const DEFAULT_TONE: &str = "glow";
+pub const DEFAULT_MOTION: &str = "spin";
+
+/// A member of the person's own, about to be added (Settings › Crew, or Nomi's `create_agent`).
+#[derive(Debug, Clone)]
+pub struct NewMember {
+    pub name: String,
+    pub role: String,
+    /// Empty: no soul.md yet.
+    pub soul: String,
+    pub tools: Vec<String>,
+    pub template_key: Option<&'static str>,
+    pub shape: String,
+    pub tone: String,
+    pub motion: String,
+}
+
+/// The member `create_member` added.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CreatedMember {
+    pub agent_type: String,
+    pub name: String,
+    pub role: String,
+    pub tools: Vec<String>,
+    /// 0 when it has no soul.md.
+    pub soul_version: i32,
+}
+
+/// Why a member wasn't added. Each carries the text to show the person.
+#[derive(Debug)]
+pub enum CreateMemberError {
+    /// Something in the request is wrong (too long, an unknown tool).
+    Invalid(String),
+    /// The name is taken in their crew.
+    Taken(String),
+    /// They already keep `MAX_OWN_MEMBERS`.
+    TooMany(String),
+    /// Their plan's `max_custom_crew` is reached.
+    PlanLimit(String),
+    Db(sqlx::Error),
+}
+
+impl CreateMemberError {
+    pub fn message(&self) -> String {
+        match self {
+            Self::Invalid(m) | Self::Taken(m) | Self::TooMany(m) | Self::PlanLimit(m) => m.clone(),
+            Self::Db(_) => "failed to add the member".to_string(),
+        }
+    }
+}
+
+impl From<sqlx::Error> for CreateMemberError {
+    fn from(e: sqlx::Error) -> Self {
+        Self::Db(e)
+    }
+}
+
+/// The first of `tools` the catalog doesn't have, or an admin switched off, as the error naming
+/// it. Only a save is held to this: a member already saved with a tool that is later switched off
+/// keeps the row, and the engine skips the tool at run time.
+pub fn check_tool_names(catalog: &ToolCatalog, switches: &ToolSwitches, tools: &[String]) -> Result<(), String> {
+    let known = catalog.known_tool_names();
+    if let Some(tool) = tools.iter().find(|t| !known.contains(&t.as_str())) {
+        return Err(format!("unknown tool {tool}"));
+    }
+    match tools.iter().find(|t| !switches.allows(t)) {
+        Some(tool) => Err(format!("the tool {tool} is switched off")),
+        None => Ok(()),
+    }
+}
+
+/// `tools` trimmed, without blanks, each name once, in the order given.
+pub fn dedupe_tool_names(tools: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    tools.into_iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty() && seen.insert(t.clone())).collect()
+}
+
+/// The lengths a member's name, role and soul.md may have.
+pub fn check_member_text(name: &str, role: &str, soul: &str) -> Result<(), String> {
+    if name.trim().is_empty() {
+        return Err("name is required".to_string());
+    }
+    if role.trim().is_empty() {
+        return Err("role is required".to_string());
+    }
+    if name.chars().count() > NAME_MAX_CHARS {
+        return Err(format!("name is at most {NAME_MAX_CHARS} characters"));
+    }
+    if role.chars().count() > ROLE_MAX_CHARS {
+        return Err(format!("role is at most {ROLE_MAX_CHARS} characters"));
+    }
+    if soul.chars().count() > SOUL_MAX_CHARS {
+        return Err(format!("soul.md is at most {SOUL_MAX_CHARS} characters"));
+    }
+    Ok(())
+}
+
+fn taken(name: &str) -> CreateMemberError {
+    CreateMemberError::Taken(format!("{name} is already in the crew"))
+}
+
+/// Adds `member` to `user_id`'s own crew: only they see it, talk to it and can route to it; its
+/// soul.md (when given) starts at version 1. `crew_names` are the built-in members' names: a
+/// mention goes by name, so one of theirs would never reach it. Enforces the hard cap and the
+/// plan's `max_custom_crew`. The one way a member of one's own is made (`POST /api/agents` and
+/// the `create_agent` tool).
+pub async fn create_member(
+    conn: &mut PgConnection,
+    user_id: Uuid,
+    member: NewMember,
+    catalog: &ToolCatalog,
+    crew_names: &[String],
+) -> Result<CreatedMember, CreateMemberError> {
+    let NewMember { name, role, soul, tools, template_key, shape, tone, motion } = member;
+    check_member_text(&name, &role, &soul).map_err(CreateMemberError::Invalid)?;
+    let switches = ToolSwitches::load(conn).await;
+    check_tool_names(catalog, &switches, &tools).map_err(CreateMemberError::Invalid)?;
+    if crew_names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
+        return Err(taken(&name));
+    }
+
+    let mut tx = conn.begin().await?;
+    let own: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM dynamic_agents WHERE owner_user_id = $1")
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if own >= MAX_OWN_MEMBERS {
+        return Err(CreateMemberError::TooMany(format!("a crew keeps at most {MAX_OWN_MEMBERS} members of your own")));
+    }
+    // The plan's own limit on members of one's own, under the hard cap above.
+    if let Err(hit) = nomi_usage::entitlements::check_new_crew_member(&mut tx, user_id).await? {
+        return Err(CreateMemberError::PlanLimit(hit.message()));
+    }
+    let name_taken: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM dynamic_agents WHERE lower(name) = lower($1) AND is_active AND (owner_user_id IS NULL OR owner_user_id = $2))",
+    )
+    .bind(&name)
+    .bind(user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if name_taken {
+        return Err(taken(&name));
+    }
+    let id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO dynamic_agents (id, name, system_prompt, intent_label, intent_description, granted_tools, created_by, owner_user_id, template_key, shape, tone, motion) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)",
+    )
+    .bind(id)
+    .bind(&name)
+    .bind(personal_member_prompt(&name, &role))
+    .bind(intent_label_for(&name, id))
+    .bind(&role)
+    .bind(&tools)
+    .bind(user_id)
+    .bind(template_key)
+    .bind(&shape)
+    .bind(&tone)
+    .bind(&motion)
+    .execute(&mut *tx)
+    .await?;
+    let agent_type = id.to_string();
+    let soul_version = if soul.is_empty() { 0 } else { save_soul(&mut tx, user_id, &agent_type, &soul).await? };
+    tx.commit().await?;
+    Ok(CreatedMember { agent_type, name, role, tools, soul_version })
+}
+
+/// Replaces the tools of `user_id`'s own member `id`. False when they have no such member.
+pub async fn set_member_tools(conn: &mut PgConnection, user_id: Uuid, id: Uuid, tools: &[String]) -> Result<bool, sqlx::Error> {
+    let updated = sqlx::query("UPDATE dynamic_agents SET granted_tools = $3, updated_at = now() WHERE id = $1 AND owner_user_id = $2")
+        .bind(id)
+        .bind(user_id)
+        .bind(tools)
+        .execute(conn)
+        .await?
+        .rows_affected();
+    Ok(updated > 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -364,6 +567,50 @@ mod tests {
         assert!(TEMPLATES
             .iter()
             .all(|t| !t.soul.is_empty() && template(t.key).is_some()));
+    }
+
+    #[test]
+    fn member_text_is_checked_for_presence_and_length() {
+        assert!(check_member_text("Chef", "cooks", "").is_ok());
+        assert_eq!(check_member_text(" ", "cooks", "").unwrap_err(), "name is required");
+        assert_eq!(check_member_text("Chef", "", "").unwrap_err(), "role is required");
+        let long_name = "x".repeat(NAME_MAX_CHARS + 1);
+        assert!(check_member_text(&long_name, "cooks", "").unwrap_err().starts_with("name is at most"));
+        let long_role = "x".repeat(ROLE_MAX_CHARS + 1);
+        assert!(check_member_text("Chef", &long_role, "").unwrap_err().starts_with("role is at most"));
+        let long_soul = "x".repeat(SOUL_MAX_CHARS + 1);
+        assert!(check_member_text("Chef", "cooks", &long_soul).unwrap_err().starts_with("soul.md is at most"));
+    }
+
+    #[test]
+    fn tool_names_are_checked_against_the_catalog() {
+        let catalog = ToolCatalog::empty();
+        let switches = ToolSwitches::default();
+        assert!(check_tool_names(&catalog, &switches, &[]).is_ok());
+        assert_eq!(check_tool_names(&catalog, &switches, &["made_up".to_string()]).unwrap_err(), "unknown tool made_up");
+    }
+
+    #[test]
+    fn a_member_an_admin_switched_off_counts_as_switched_off_for_everyone() {
+        let off: HashSet<String> = ["money".to_string()].into();
+        let gated = with_admin_switches(off.clone(), [crate::crew::DESIGN_AGENT_TYPE.to_string()]);
+        assert!(gated.contains(crate::crew::DESIGN_AGENT_TYPE) && gated.contains("money"));
+        assert_eq!(with_admin_switches(off.clone(), []), off, "nothing switched off by an admin: only what the person switched off");
+    }
+
+    #[test]
+    fn switched_off_tools_are_refused_at_save_time() {
+        let catalog = ToolCatalog::empty();
+        let switches = ToolSwitches::with_off(["made_up"]);
+        // Unknown wins over switched off; a required tool is never refused.
+        assert_eq!(check_tool_names(&catalog, &switches, &["made_up".to_string()]).unwrap_err(), "unknown tool made_up");
+        assert!(!switches.allows("made_up"));
+    }
+
+    #[test]
+    fn tool_names_are_deduped_in_order() {
+        let tools = ["b", " a ", "b", "", "a", "c"].map(String::from);
+        assert_eq!(dedupe_tool_names(tools), vec!["b", "a", "c"]);
     }
 
     #[test]

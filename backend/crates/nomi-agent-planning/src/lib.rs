@@ -8,9 +8,14 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::prompts::{PLANNING_APP_PLAYBOOK, PLANNING_SYSTEM_PROMPT};
+use nomi_agent_core::prompts::PLANNING_SYSTEM_PROMPT;
 use nomi_agent_core::SubAgent;
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole, ToolDefinition};
+
+pub mod discovery;
+pub mod tools;
+
+pub use tools::catalog_tools;
 
 pub const PLANNING_AGENT_TYPE: &str = "planning";
 
@@ -50,6 +55,21 @@ pub fn create_project_tool_definition() -> ToolDefinition {
     }
 }
 
+pub fn rename_project_tool_definition() -> ToolDefinition {
+    ToolDefinition {
+        name: "rename_project".to_string(),
+        description: "Rename the current project or change its title and description. Call this when the user wants to rename or change the title of their company, app, or project.".to_string(),
+        input_schema: json!({
+            "type": "object",
+            "properties": {
+                "name": {"type": "string", "description": "The new project or company name"},
+                "description": {"type": "string", "description": "Optional updated one-sentence description of what it does"}
+            },
+            "required": ["name"]
+        }),
+    }
+}
+
 pub struct PlanningAgent {
     project_ops: SharedProjectOps,
     relay_ops: SharedRelayOps,
@@ -77,29 +97,35 @@ impl PlanningAgent {
 impl SubAgent for PlanningAgent {
     /// The app-building playbook (questions, create_project, the plan, handing it to Koda) only
     /// when this is about building something: a project chat, or a conversation where the person
-    /// asked for an app, site or the like. Trips, schedules and other plans don't get it.
+    /// asked for an app, site or the like. Trips, schedules and other plans don't get it. Where
+    /// Sora is on, design discovery comes with it.
     async fn domain_context(
         &self,
         conn: &mut PoolConnection<Postgres>,
         _s3: Option<&nomi_storage::S3Config>,
         session_id: Uuid,
-        _user_id: Uuid,
+        user_id: Uuid,
         messages: &[LlmMessage],
     ) -> Option<String> {
-        let asked_to_build = messages
-            .iter()
-            .filter(|m| m.role == LlmRole::User)
-            .flat_map(|m| m.content.iter())
-            .any(|block| matches!(block, ContentBlock::Text { text } if nomi_agent_core::build_intent::wants_to_build(text)));
-        if asked_to_build {
-            return Some(PLANNING_APP_PLAYBOOK.to_string());
+        if !is_app_chat(conn, session_id, messages).await {
+            return None;
         }
-        let project_chat: bool = sqlx::query_scalar("SELECT chat_project($1) IS NOT NULL")
-            .bind(session_id)
-            .fetch_one(&mut **conn)
-            .await
-            .unwrap_or(false);
-        project_chat.then(|| PLANNING_APP_PLAYBOOK.to_string())
+        let playbook = discovery::app_context_for(&mut **conn, session_id, user_id).await;
+        // Where the build stands, so she knows whether to ask, wait or hand over.
+        Some(match nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await {
+            Some(flow) => format!("{playbook}\n\n{flow}"),
+            None => playbook,
+        })
+    }
+
+    /// The structured design brief (`save_design_brief`), for an app or site while Sora
+    /// is on.
+    async fn chat_tools(&self, conn: &mut PoolConnection<Postgres>, session_id: Uuid, _user_id: Uuid, messages: &[LlmMessage]) -> Vec<ToolDefinition> {
+        if is_app_chat(conn, session_id, messages).await && nomi_settings::config::agent_on(nomi_agent_core::crew::DESIGN_AGENT_TYPE).await {
+            vec![discovery::save_design_brief_definition()]
+        } else {
+            Vec::new()
+        }
     }
 
     /// Remembers durable facts the user mentions here and recalls them in later turns.
@@ -116,21 +142,35 @@ impl SubAgent for PlanningAgent {
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
-        vec![create_project_tool_definition(), publish_tool_definition()]
+        let create_project = tools::CreateProject { relay: self.relay_ops.clone() };
+        let rename_project = tools::RenameProject { relay: self.relay_ops.clone() };
+        vec![
+            nomi_agent_core::Tool::definition(&create_project),
+            nomi_agent_core::Tool::definition(&rename_project),
+            publish_tool_definition(),
+        ]
     }
 
     async fn execute_tool(
         &self,
         conn: &mut PoolConnection<Postgres>,
         session_id: Uuid,
-        _agent_session_id: Uuid,
+        agent_session_id: Uuid,
         user_id: Uuid,
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
         match name {
             "create_project" => {
-                create_project(conn, session_id, user_id, input, self.relay_ops.as_ref()).await.map(nomi_agent_core::ToolOutcome::text)
+                let tool = tools::CreateProject { relay: self.relay_ops.clone() };
+                nomi_agent_core::Tool::execute(&tool, conn, &nomi_agent_core::ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await
+            }
+            "rename_project" => {
+                let tool = tools::RenameProject { relay: self.relay_ops.clone() };
+                nomi_agent_core::Tool::execute(&tool, conn, &nomi_agent_core::ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await
+            }
+            discovery::SAVE_DESIGN_BRIEF if nomi_settings::config::agent_on(nomi_agent_core::crew::DESIGN_AGENT_TYPE).await => {
+                discovery::save_design_brief(&mut **conn, session_id, agent_session_id, user_id, &input).await.map(nomi_agent_core::ToolOutcome::text)
             }
             PUBLISH_TOOL_NAME => publish_from_tool(self.project_ops.as_ref(), user_id, &self.display_name(), &input).await.map(nomi_agent_core::ToolOutcome::text),
             other => Err(format!("unknown tool: {other}")),
@@ -165,9 +205,10 @@ impl SubAgent for PlanningAgent {
         true
     }
 
-    /// Rena only names and describes the chat's own project: nothing to approve.
+    /// Rena only names and describes the chat's own project, and notes what she found out about
+    /// it: nothing to approve.
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        tool_name != "create_project"
+        tool_name != "create_project" && tool_name != "rename_project" && tool_name != discovery::SAVE_DESIGN_BRIEF
     }
 
     fn supports_plans(&self) -> bool {
@@ -177,6 +218,20 @@ impl SubAgent for PlanningAgent {
     fn keeps_plans_in_drafts(&self) -> bool {
         true
     }
+}
+
+/// Whether this chat is about building something: the person asked for an app, site or the like
+/// in `messages`, or it is a project's chat.
+async fn is_app_chat(conn: &mut PoolConnection<Postgres>, session_id: Uuid, messages: &[LlmMessage]) -> bool {
+    let asked_to_build = messages
+        .iter()
+        .filter(|m| m.role == LlmRole::User)
+        .flat_map(|m| m.content.iter())
+        .any(|block| matches!(block, ContentBlock::Text { text } if nomi_agent_core::build_intent::wants_to_build(text)));
+    if asked_to_build {
+        return true;
+    }
+    sqlx::query_scalar("SELECT chat_project($1) IS NOT NULL").bind(session_id).fetch_one(&mut **conn).await.unwrap_or(false)
 }
 
 /// A project row may already exist for this session — the "+ Add new project" entry point
@@ -314,3 +369,48 @@ async fn choose_backend(
         .map_err(db_error)?;
     Ok(note)
 }
+
+/// Renames the project for the chat session, and keeps the chat session title aligned.
+pub async fn rename_project(
+    conn: &mut PoolConnection<Postgres>,
+    session_id: Uuid,
+    user_id: Uuid,
+    input: Value,
+    relay: &dyn RelayOps,
+) -> Result<String, String> {
+    let name = input.get("name").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()).ok_or("name is required")?;
+    let description = input.get("description").and_then(|v| v.as_str()).map(str::trim);
+
+    let existing_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM projects WHERE id = chat_project($1) AND can_open_project(id, $2)",
+    )
+    .bind(session_id)
+    .bind(user_id)
+    .fetch_optional(&mut **conn)
+    .await
+    .map_err(db_error)?;
+
+    match existing_id {
+        Some(project_id) => {
+            sqlx::query(
+                "UPDATE projects SET name = $1, \
+                 description = CASE WHEN $2::text IS NULL THEN description ELSE NULLIF($2, '') END, \
+                 updated_at = now() WHERE id = $3",
+            )
+            .bind(name)
+            .bind(description)
+            .bind(project_id)
+            .execute(&mut **conn)
+            .await
+            .map_err(db_error)?;
+
+            let _ = nomi_agent_core::chat_title::rename(&mut **conn, session_id, name).await;
+
+            Ok(format!("Project renamed to '{name}' (id {project_id})."))
+        }
+        None => {
+            create_project(conn, session_id, user_id, input, relay).await
+        }
+    }
+}
+

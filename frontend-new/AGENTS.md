@@ -137,6 +137,13 @@ pen sets an explicit line height use the leading token, rounded the same way: `l
   480), **Focus** (one column 480–720: onboarding, dialogs, checkout).
 - Phones: one column, sheets instead of popovers, 44pt targets (`pointer-coarse:`), 16pt body,
   the composer above the keyboard, banners at the top.
+- Below 768 a screen the pen draws for the phone (Flow / Mobile Chat, Mobile Build) is that screen,
+  not the desktop one squeezed: `phoneView` (`lib/phone.svelte.ts`) says which to render, from the
+  server's guess by the browser (so a phone's first paint is already right) and then the window's
+  width; render one or the other, never both (hidden copies trip tests and screen readers). The
+  top-level screens share the tab bar (`TabBar`: Home, Chats, Projects, Inbox, You) in place of
+  the drawer, set through `phoneChrome`; a screen inside a tab (a chat) keeps its own bar. Phone
+  menus are `BottomSheet`s of `SheetRow`s.
 
 ### Interaction and states
 
@@ -343,6 +350,10 @@ hard. Add to this list instead of deviating silently.
   two-dot face, as frontend's twin draws them), not the pen's flat "Mascot / <name>" frames, by
   choice so both apps show the crew alike. The pen's version is kept in
   `src/lib/rollback/PenMascot.svelte` (with `agents/mascots.ts`) to roll back to.
+- Crew rows (`CrewRow`, and `CrewPanel`'s row for a member without a mascot) keep what a member does
+  on one line, cut short with an ellipsis and whole on hover, so a long description never doubles a
+  row's height. The pen's Identity board wraps Dana's "Transactions, budgets, subscriptions" onto
+  two lines at 300 wide; `pen/bounds.json` holds that board at 225 high (the pen's 242) for it.
 - Inline prose uses the font's own spaces; the pen draws inline examples as frames 4px apart.
 - A wrapped user bubble can be up to 2px wider than the pen's (CSS sizes a wrapped block to its
   max width, not its longest line).
@@ -354,16 +365,29 @@ hard. Add to this list instead of deviating silently.
   a 6-digit code…" under the title, a "Name Field" label with a mail icon): the page uses the
   design system's FirstRun (Build → First run) in the sign-in layout's form column instead,
   without the greeting above it (FirstRun has its own mascot).
+- Sign in or create (vDaAQ) is the pen's one step: the email alone and "Continue with email", whose
+  code signs an address with an account in, or makes the account for a new one (then First run).
+  "Use a password instead", which the pen draws as a link to nowhere, is the email and password
+  form (`?with=password`), which adds what the pen leaves off: "Email me a code instead", "New to
+  Nomi? Create an account" (the register form, with a workspace name) and "Forgot password?".
 
 The app shell (App / Home `Vr4nn`, the account menu `LkJLt`, the workspace switcher `t24cE`)
 leaves out what v2 or the backend can't do yet, rather than draw it dead:
 
 - The sidebar's LIFE › Money group: Money isn't part of v2 yet.
-- The top bar's search ("Search chats, memory, files ⌘K"): the backend has no search to call
-  (BACKEND_TODO.md). ⌘K stays New chat's, as the sidebar shows.
+- The top bar's search ("Search chats, memory, files ⌘K") is in Home's top bar and the app's list
+  pages' (`QuickSearch`): the person's chats, memory and project files, found as they type, in
+  groups, each opening where it lives (a file in its project's code view). The pen draws no
+  results: they float under the field in the menu's style. The pen marks both the search and the
+  sidebar's New chat ⌘K: ⌘K is search's (it reaches the field from any page, by way of Home where
+  the page has none), as the old app's was, and New chat is ⌘⇧O. On a phone the field is left out
+  of the bar.
 - The sidebar's collapse button: the shell has no collapsed layout yet.
 - The account menu's "Help & docs" (Nomi has no help site to open) and What's new's "new" dot
-  (there are no release notes to be new); What's new shows the version, as drawn.
+  (the notes open on their own once per version instead); What's new shows the version, as drawn,
+  and opens the running version's release notes (`ReleaseNotesDialog`, which the pen doesn't draw):
+  the GitHub releases of the build's own environment (a `-staging` tag is staging's), which
+  `release.yml` and `staging.yml` read and bake into the image as `RELEASE_NOTES`.
 - The workspace switcher's invited workspace with "Join" (the API doesn't list a person's pending
   invites) and its PERSONAL tag (the API doesn't say which workspace is personal; web sign-ups
   make a named one): both in BACKEND_TODO.md. The tiles take the pen's plain, teal and amber in
@@ -371,6 +395,193 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
 - The switcher's note says "Projects and their chats" are shared; the pen adds "shared crew
   templates", which Nomi doesn't have. Choosing a workspace there picks where projects come from,
   and nothing else (the active workspace can't be switched: BACKEND_TODO.md).
+- On a phone (Flow / Mobile Chat — Start & answer, step 1) the tab bar replaces the sidebar and
+  Chats is the pen's: the large title, the search pill, the days in mono, phone rows and New chat
+  floating above the tab bar. Each row's avatar is the chat glyph and there are no crew filters
+  (All, Dana, Kala…): both are who last answered, which the chat list doesn't say
+  (BACKEND_TODO.md), so a row's line also has no "Tara:" before it. The pen's sheet for a chat comes
+  from a long press (or More, for the keyboard) with Pin to top and Delete chat, the two things the
+  desktop row does; its subtitle is when the chat last moved, not the pen's "14 messages · Dana"
+  (the list says neither how many messages nor who answered: BACKEND_TODO.md).
+- Home, Inbox and You on a phone (Flow / Mobile — Home, Inbox & You M4PZDC, light C6xDTg) are the
+  pen's screens, each with its own large title in place of the top bar. Home is not the pen's
+  (2026-11-25, the person's own layout): `PhoneHomeHero` (Nomi at 96, the greeting and the line under
+  it, centred on a fading grid), the starters, and `PhoneAskCard` held at the foot above the tab bar,
+  `roomy` and with a + in front that attaches files (uploaded as picked, as in a chat, and sent as
+  the first message's reference tags); the pen's date, Today rows (`PhoneTodayList`), crew row
+  (`PhoneCrewRow`) and New chat floating are left off. Who it goes to and the model still open
+  bottom sheets. The Inbox:
+  Mark all read beside the title, the line under it (the desktop's meta, or "Nothing needs you · N
+  coming up today"), `PhoneFilters`, Needs you as `PhoneInboxCard`s with phone pills, the day as
+  `PhoneTimelineRow`s (⋯ opens a sheet of the desktop row's menu), then the week ahead, because a
+  phone has no Coming up column; New reminder floats and opens the quick reminder in a sheet. You
+  is `/settings` itself on a phone (the server still sends a desktop to Profile, and a window that
+  widens goes there too): `PhonePerson`, `PhonePlanCard`, `PhoneSettingsGroup`s in the settings
+  nav's own groups (Account, AI, Workspace; the pen was changed to match) and Log out. A row shows a
+  value only where the shell already knows it (the crew's size, how many workspaces), so Models,
+  Memory and Connections show none rather than load for it. A settings page opened from You keeps
+  the tab bar and gets a back link to You before "Settings › Page"; You is where a phone reaches
+  Settings' pages and Log out, so it has no drawer. Each of the three keeps the theme button the
+  phone's other tops have (`ThemePickerButton`).
+- A chat on a phone (Mobile Chat — Start & answer, steps 2–7) is the pen's: the nav bar
+  (`PhoneChatNavBar`: back to Chats, the title, who answers with their 20 mascot, "· thinking" while
+  they work, and More for the chat's sheet, "N messages · Dana": Rename, Pin to top, Move to a
+  project, Export, Share whole chat, Delete chat), the thread padded [16,16,20,16] and sitting at
+  the bottom while it's short (a thread of one day has no date divider), your messages in the
+  18-round bubble (`PhoneMessageBubble`, its text at most 250), each reply under the Mobile byline
+  with its prose at 16 / 1.55 and the round action bar, and `PhoneComposer` (the model chip and
+  "@ Crew" open sheets). New chat is the pen's step 2: Nomi's mascot, the question at 22, the line
+  and the pen's starters (`PhoneStarters`, at 15). Not yet: the composer's attach (+) and mic. The
+  backend takes files and voice notes (`/api/attachments`), but no v2 composer sends them yet, the
+  desktop's neither; they come to both at once (UXP-001), as the pen measures them (`PhoneComposer`
+  already draws them with their handlers). The chat's sheet counts the messages only once every
+  one is loaded (a long chat's sheet says who answers). A finished reply's reasoning reads "Thought
+  for 8s" when the app timed it live; loaded later it reads "Thinking": the backend doesn't keep
+  how long a reply thought (BACKEND_TODO.md).
+- A chat's controls on a phone (Like & dislike `M0VaJC`, Share & delete `yoVD6`, Message controls
+  `ctP7Q`): a reply's More (or a long press on it) opens its sheet, the quick tiles (`SheetTiles`:
+  Good, Bad, Copy, Share) over Regenerate (its own sheet: "Each result is kept as a version", the
+  styles, then With another model), Try another model (the same sheet) and Edit question. Picking
+  another model moves the chat to it, as the composer's chip then says, and runs the turn again on
+  it: the backend regenerates on the chat's model; each of those models reads its name with what
+  pays in mono ("your key", "Nomi credits"). Left out of the reply's sheet: Save to memory (nothing
+  in the backend makes a memory from a reply: BACKEND_TODO.md). Delete reply asks in an
+  `ActionSheet`: the pen's "Things the crew already did aren't undone" only where the reply's cards
+  made nothing; where they did, it names what goes with it (the backend deletes the reminders and
+  plans its cards show). Undo is the app holding the delete back for ten seconds (the backend can't
+  bring a reply back: BACKEND_TODO.md), and the placeholder (`DeletedReply`) has no Regenerate: a
+  deleted reply can't be asked again in its place.
+  Bad opens `PhoneDislikeSheet` with the pen's six reasons (the desktop's "Unsafe or harmful" isn't
+  drawn); Share opens `PhoneShareSheet`, whose footnote says when the link expires without the
+  pen's "· revoke in Settings › Data" (v2 has no such page); deleting asks in an `ActionSheet`. A
+  long press on your own message opens its sheet (Edit, Copy, Select text, which selects it where
+  it stands), lifting your bubble over the scrim just above it (`BottomSheet`'s `lifted`), and
+  editing is `PhoneMessageEditor` in place of the bubble. Still the desktop's: the crew picker's 300 width (the
+  pen runs it the screen's width; MentionPicker is the old app's twin) and Export's PDF (the pen's
+  "md · pdf": markdown only). The thinking level isn't on the phone's
+  toolbar (the pen draws the model and the crew).
+- Files in a chat (Flow / Chat — Attachments, voice & limits, Errors & recovery, Shared link; the UX
+  contract `docs/ux/work/audit-chat-files/40-ux-contract.md`) are built on what the backend has. A
+  file uploads as it's picked (`ComposerFile`): real bytes, then ready, failed (why, from the
+  status: connection lost, server error, storage full, too large) with Retry · Remove (a phone's ⋯
+  opens its sheet), or refused when the server won't take it (415). Retry starts the upload again:
+  the backend can't resume one, so the chip and sheet say "Uploading again" and "starts the upload
+  again" (M1), not the pen's "Resuming · 41%". Send waits, with its reason, until every file is
+  ready or removed. A picture with a model that can't see (`capabilities` without `vision`) gets
+  the fix line (`ModelFix`), the filtered menu (`VisionModelMenu`) and Send text only; its "Sent
+  without…" note shows on this visit only, and the draft is kept in the tab for a trip to Settings.
+  A sent file opens beside the chat (`FileViewer`: a PDF at page 1 in the browser's own reader) or
+  large (`PhotoViewer`); other kinds download. A shared link names each file, locked and private.
+  Its tab order follows the layout, as the amended contract says: chips, the field, the fix line,
+  then attach and the toolbar. A message with files isn't edited in place (editing with files is
+  P1). The sent note sits 6 under the bubble rather than in it (MessageUser is a twin), so that
+  message leaves out its hover copy and time; the warning chip's icon is 12 (the pen's 11 isn't a
+  size Icon takes). On a phone every 44pt target is a hit area around the control, so chips stay 43
+  high and the fix line's pills 32.
+  Left out until the backend has them (BACKEND_TODO.md, "Chat files"): the type check before
+  upload and its helper line, resuming, the estimate before a big read (G7), the read results
+  (locked, scanned, damaged, partly read: G9), files Maya makes (G11), citations to a page with
+  highlights (G12 steps 25 and 29), the share dialog's files row and files open to viewers (G16),
+  and masking file names (M3).
+- A chat's flows on a phone (Flow / Mobile Chat — Clarify → plan `GCvfD`, Plan → approve → act
+  `G1tK6L`, Approvals & background `xvntx`, Errors & recovery `AyrHG`; UX contract
+  `docs/ux/work/phone-chat-flows`): a reply's questions open in `PhoneClarifySheet` on their own;
+  closed, they park as the `PhoneFlowBar` "{n} questions waiting · Answer" (UXP-002 G1) and come
+  back on the same question; the thread keeps their folded line. A proposed plan is
+  `PhoneDraftPlan` (DRAFT, or V{n} with the steps a revision added marked "+") with one bar ("Plan
+  ready · nothing runs yet" or "Plan v{n} ready", each with Review & run: the bar opens the sheet and
+  runs nothing, so the pen's S2.1 bar "{n} steps · {owners}" with Run plan is the sheet's sub-line)
+  and `PhoneRunSheet`, whose choice goes as the person's message (D1); Keep planning puts "Changing the
+  plan · v{n}" over the composer. Decisions are `PhoneDecision`, forms the pen's reminder card (a
+  form with a date or time and how it repeats) or `PhoneFormCard` (any other, "Edit {title}"),
+  opening `PhoneFormSheet`, approvals the Mobile / Approval Card with `PhoneApprovalSheet` ("Don't
+  send" for a tool that sends, Decline for the rest, on both layouts: D5), quick replies
+  `PhoneQuickReplies`, the crew at work `PhoneCrewWorking`, a stop `PhoneSupervisor`, and failures
+  `PhoneErrorCard` (with `PhoneCutNotice`, `PhonePendingMessage` and `PhoneSignedOutSheet`); a new
+  needs-you approval in another chat shows Mobile / Toast while the person is elsewhere in the app.
+  Left out until the backend has them (BACKEND_TODO.md): a recommended answer and a question's
+  helper line (nothing is picked to start; Skip leaves it "Skipped"), each step's owner, line and
+  timing, the plan's estimate and "Finished in", a run mode, Edit and "Don't ask again" on an
+  approval (D3), View in Gmail, Undo after Don't send, Discard after a stop, the failure's code and
+  the provider's words, Summarise & continue, a content-filter kind (it reads "Couldn't reply"),
+  the paused plan's failed step and "waits for step {n}", "reconnected · resumed at step {n}", and
+  the lock screen (the note says the request waits "here and on Home", G2). Not wired yet on the
+  phone, though the backend has them: the model sheet's key health ("out of credits", "key
+  rejected"), the credits left and the masked key in the error card's meta (the chat page doesn't
+  read connections). A one-of-many question offers "Something else…" on both layouts (D4). Copy changes from the pen: Skip, not the pen's "Don't send" on the
+  questions' left button (G5); the draft's intro "Tell Nomi what to change. Nothing runs until you
+  say so." without reorder or reassign (G3); an approval's time is when it was decided (the pen's
+  14:06 is a slip). The answered line counts defaults in its mono summary ("· 1 default"), since
+  ClarifyAnswered is the old app's twin; a sheet's 30 close takes a 44 target from BottomSheet. The
+  banners (offline, back online, credits, the crew at work) stay pinned under the nav bar. The pen's
+  sparkles icon on "Switch to Nomi credits" (Mobile / Error Card) and after "Make the plan" is left
+  out: Nomi's UI rules ban sparkles. "Research only" says "Nothing shared." without the research
+  steps the pen names (the plan doesn't say which steps research).
+- The rest of a chat on a phone (Flow / Mobile Chat — Rich replies `XO7DI`, Manage chat & long threads
+  `W3a8j`, Crew, memory & connections `YuWzO`; UX contract `docs/ux/work/phone-chat-more`). The pen draws
+  these with the desktop's own chat cards (Cart, Selection, Link preview, Code, Reminder, Boundary, Memory,
+  Follow-ups, the jump pill and the NEW divider), so a phone renders those as they are. What's the phone's
+  own:
+  - **Moving a chat:** `PhoneMoveSheet`: search, the projects, Move chat. Once the chat is in a project,
+    the nav bar names the project under the title. The moved toast says the chat "stays private to you",
+    not the pen's "Keluarga members can see it now": the backend keeps a filed chat private (`moveTargets`).
+  - **Connecting an app:** `PhoneConnectSheet` opens on its own for the latest reply that asks to connect,
+    and the card in the thread stays. Google and GitHub start their sign-in from it and come back to the
+    chat (`?connected=google` says "Google connected" once). Any other app opens Connections, and
+    answering yourself focuses the composer. Its lines say what holds for every app ("Only what this
+    request needs is read", "Nothing is created or changed without asking", "Disconnect in You ›
+    Connections"), not the pen's Calendar-only "Read-only access" and "Read events and free/busy times".
+  - **A saved memory:** Edit opens Settings › Memory, and Undo forgets it at once (`DELETE …/memory/:id`),
+    on both layouts.
+
+  Left out (BACKEND_TODO.md): the hand-off line ("Nomi handed this to Dana · Ask Nomi") and the diff card
+  with Apply and Reject.
+- Projects on a phone (Flow / Mobile Projects) is the pen's list: `PhoneProjectsHeader` (the
+  workspace pill opening the Workspaces sheet, how many people are in it, Invite to the workspace's
+  page, the large title and New), `PhoneProjectSearch` with Sort (a sheet of `SheetOption`s), the
+  filters as `PhoneFilters` chips (Needs you first while anything needs the person), and each project
+  a phone `ProjectCard` whose ⋯ opens its sheet (the desktop menu's items, from `projectMenu`). New
+  opens the New project sheet with the phone `ProjectComposer`. Tapping a project opens its own
+  screen (`PhoneProjectDetail`: back to Projects, the hero, what broke with its action, Open
+  workspace and Visit, what's in it, its chats, and asking Koda at the foot) with no tab bar under
+  it (`phoneScreen`); the pen's picture of the app's own data ("Next prayer") is left out, as on a
+  desktop. Stopping asks in an `ActionSheet` (Export first, Stop building, Keep building), a draft
+  deploys from the `DeploySheet`, and deleting a project wants its name typed in the
+  `DeleteProjectSheet`, and moving it picks among workspace cards in the `ProjectMoveSheet`, as the
+  pen draws them. Loading and a list that couldn't load keep the search and filters (counts left
+  out while there are none) over phone loading cards or the centred error with Retry; that error's
+  line names "Nomi's server" where the pen writes "api.nomi.app": the app reaches the backend at
+  its own internal address, which means nothing to the person. The card's sheet and the project's
+  screen say its state ("deploy #6 failed · #5 still live", "Koda is changing it · #15 stays live")
+  without the pen's "1 of 3" (Koda's step isn't given: BACKEND_TODO.md) and, under what broke,
+  without the build's error (not given with the list, as on a desktop). Deleting says what the backend does: the pen's "Your code stays in
+  your account for 30 days" isn't so (the files go at once), so the sheet says the code goes for
+  good, to export first. The project's ask bar has no mic until voice notes come to the composers
+  (UXP-001), and what's typed in it is 16pt (the pen's 15) so iOS doesn't zoom. The Workspaces
+  sheet's note says "Projects and their chats" are shared, without the pen's "shared crew
+  templates", as the desktop switcher does. Not yet:
+  offline (the desktop has none either), Koda checking an app that's down from its own flow, and
+  Import from GitHub (BACKEND_TODO.md). The sort isn't saved per workspace (the pen's "Saved for Trian's space"):
+  nothing keeps it. The Workspaces sheet's "Join" for an invitation waits for that flow.
+- The landing page (`/welcome`, Figma: Nomi Builder → 05 Marketing → "Landing v2 · Playful (ID)" 170:2766;
+  work item `docs/ux/work/landing`) is drawn in the marketing design system, not Nomi.pen: its values live
+  in `src/lib/landing/landing.css` under `[data-landing]` (Figma's variables), its components in
+  `src/lib/landing/` with scoped styles, and its mascots are the app's own (`LandingMascot`
+  hosts `Mascot`: the agent shapes, live with open-bot-avatar, drawn at 96 and filled to the page's
+  sizes), not the design's flat drawings, so the page shows the crew people meet in v2. Its body copy is Geist (the design's Inter isn't shipped) and
+  its buttons keep the design's uppercase labels. Every section but the waitlist is built: the nav, the
+  hero, How it works, the crew, Own everything, the FAQ, the closing call and the footer, with the
+  design's motion played once (the hops and floats loop; reduced motion stops all of it). Both composers
+  and the FAQ's "Ask Nomi yourself" post to sign in, then a new chat with the words in it
+  (`/chat/new?q=`). The FAQ, the closing call and the footer are built from their layers' metadata and the
+  page's render (the Figma MCP's call limit stopped their design context), to check again when it can be
+  read. Changed to what Nomi does: an export holds the code and its data tables (not "its change
+  history"); the offline line (Ollama or LM Studio) is left out (Nomi connects Ollama Cloud only); the
+  FAQ's answers after the first, which the design doesn't write, say what the product does; the footer
+  links only what has a page (Cara kerja, Kru, Tanya-tanya: not Harga, Template, Panduan, Status or the
+  Nomi Labs column) and its languages switch the page. The waitlist is left out (BACKEND_TODO.md). The
+  dark (170:3097) and 390 (170:3425) frames wait for their design to be read; until then the page is
+  light, and narrower screens reflow the desktop layout.
 - The crew column lists every agent the backend has, so eleven: Iris (the inspector), whom the pen
   doesn't draw, shows her initial in place of a mascot.
 
@@ -382,8 +593,8 @@ reminders, with the work agents will do later beside them.
   (Accept/Decline an invite, "Ask Koda to fix", "Open log") have nothing to call.
 - No snooze on a reminder that's still ahead (the pen's alarm-clock tool): the backend's snooze
   moves a reminder to N minutes from now, which would bring an upcoming one forward.
-- How it reaches you: "Push for reminders" and "Quiet hours" are left out (the backend has neither:
-  BACKEND_TODO.md), and so is "All notification settings" (there's no such page). The two email
+- How it reaches you: "Push for reminders" and "Quiet hours" live in Settings › General, so they're
+  kept in one place; "All notification settings" is left out (there's no such page). The two email
   settings the backend has are shown instead: account changes, and news and offers.
 - "Earlier this week · 5 read" is "Earlier" with its count: it holds everything before today the
   pages loaded so far reach, with "Show older" for the next page of notifications.
@@ -409,12 +620,28 @@ that exist, so it never links to a page that isn't there. On Profile (`U9Gnrg`):
 On General (`m7lvY1`), every row is one the backend can keep; the rest are left out rather than
 drawn dead:
 
-- Changing the email, Formats, the Chat group (who new chats start with, Enter sends, tokens under
-  replies), the Reminders push, Crew updates and Quiet hours rows, and Delete account: the backend
-  has none of them (BACKEND_TODO.md). Reduce motion is left out too: the app follows the device's
-  own setting.
-- The password row leads to the emailed reset (changing it while signed in has no endpoint), so
-  its button is "Change" or "Set password" with the arrow out.
+- The email row's Change and the Delete account row's Delete open dialogs the pen doesn't draw,
+  from the design system's Dialog, fields and the code boxes. Change: the new address, then the
+  code sent to it (nothing changes until it goes in; a used-up code starts over). Delete says what
+  goes and asks for the password, or an emailed code ("Email me a code instead", the only way for
+  an account without a password); a workspace only they own with others in it is named, linked to
+  its page, to hand over first. Closed, this device is signed out and sign in says so. The pen's
+  "Export first in Data & privacy" is left out (v2 has no such page). Formats and "Show tokens under
+  replies" are left out: the backend keeps both, but nothing in v2 formats by region or shows tokens
+  under replies yet, so the rows would do nothing. Crew updates has nothing to keep it, and Reduce
+  motion is left out because the app follows the device's own setting.
+- The Chat group: "New chats start with" picks who Home's To starts on (Nomi or a built-in crew
+  member; the backend keeps it as `default_agent`), with that member's mascot in the select as
+  drawn. "Enter sends" off makes Enter a new line and ⌘ or Ctrl+Enter send, in every composer, and
+  the keys under Home's say so.
+- Notifications: Reminders switches the reminder pushes. Quiet hours is the pen's select and switch:
+  the select offers the usual nights (21:00–06:00 to 00:00–08:00, a saved other one kept first)
+  and waits while they're off. Its line says what they do ("reminders wait until they end"), not
+  the pen's "learned from your routines", which nothing works out.
+- The password row's "Change" (or "Set password", for an account made with a code or Google) opens
+  a dialog the pen doesn't draw, built from the design system's Dialog and fields: the current
+  password when there is one, the new one twice, and "Forgot it? Reset it by email" for the emailed
+  reset. Other devices stay signed in, as the backend keeps them.
 - The Google row shows "connected" with Disconnect beside it (the pen shows no way to remove it);
   it's hidden when this Nomi doesn't offer Google.
 - Group names are sentence case ("Account & sign-in"): the pen writes most in capitals in sans,
@@ -424,9 +651,12 @@ drawn dead:
 
 On Plan & usage (`C0og49`):
 
-- No way to join a plan or its waitlist ("Join Pro waitlist", "Join the waitlist"): there's no
-  checkout or waitlist to call (BACKEND_TODO.md); Compare plans says plans are changed by Nomi's
-  team for now. Billing leaves out the payment method, which the backend doesn't know.
+- A plan without a price shows "Coming soon" and "Join the waitlist" (the pen's Pro card), then
+  "You're on the waitlist". A plan above yours with a price has "Upgrade to {plan}": a month, paid on
+  the payment gateway's own page (the pen draws no checkout), with "Payments aren't open on this
+  Nomi yet" where no gateway is set up. Coming back from it (/billing?payment=…), the payment's
+  outcome leads the page: received, waiting (with the payment page again), expired, failed or
+  cancelled. Billing leaves out the payment method for now.
 - Spend is in dollars at list price, as the backend keeps it; the pen's "Rp 1.800 ≈ $0.11 · you
   paid Rp 0" needs an exchange rate and what was paid.
 - An own key's row shows its masked key only: the pen's "Balance empty" and "Use Nomi allowance"
@@ -452,9 +682,18 @@ On Memory & context (`hANTE`):
 - Topics are the backend's kinds of memory (Preferences, People, Routines, Goals, Facts), not the
   pen's subjects (Communication, Money, Work); each opens to its memories, to correct, confirm or
   forget. Strength is five steps of a memory's weight.
-- Left out, with nothing to keep them (BACKEND_TODO.md): the "You" profile row, the Learned by
-  column, and the whole settings column (Learn from chats, Keep a profile, Search past chats, the
-  Memory and Profile budgets, Storage). The page is one column.
+- You is the profile every agent reads (`MemoryProfile`): its size against the profile budget
+  ("312 / 1,375 tok"), the person's initials, when it last changed, Edit in place (its size counted
+  as it's typed, Save refused past the budget) and Clear, with Undo. Empty, it says Nomi writes it
+  about daily; with Keep a profile off, that it's off.
+- Learned by is the member who learned most of a topic (the latest of a tie), a dash where none of
+  its memories says; each memory's line says who learned it too. The column is shown once any
+  memory says, and left off on a phone (each memory says it there).
+- The settings column (`MemorySettings`) is beside the topics from 1280 and under them below it:
+  Learning's three switches and the Memory and Profile budgets, each saved as it changes; a budget
+  only once it's in the backend's range, which the field says otherwise. Storage (Provider),
+  Context & compression, Import from another AI and Forget everything are left out: nothing in the
+  backend is behind them.
 - The search sits in the page's header, not the top bar. Export downloads the memories as JSON.
 - Telling Nomi to remember or forget starts a chat with it, where the crew keeps or drops it.
 
@@ -514,14 +753,49 @@ change owners; nobody changes or removes themselves (they leave); the last owner
 - The invite box keeps what's typed as text when it loses focus: turning it into chips then moved
   the role cards under a click (a person picking Admin got Member).
 
-On Projects (`JyWON`), the cards are the backend's projects: live once they have an address,
-building while Koda builds, else a draft.
+On Projects (`JyWON`), the cards are the backend's projects: building while Koda is at work in
+the project's chat ("Koda is changing it" once it's live), deploying while a publish started from
+the card runs, live once it has an address, stopped when Koda left a build unfinished (files
+written, never reported done: an imported project starts here too), else a draft.
 
-- Left out for now: the detail panel and Community (next), importing from GitHub, and the card
-  menu's Rename, Duplicate, Move, Share, Settings and Take down; the backend has no rename or
-  duplicate, nor a "waiting on you" count, so Needs attention stays empty (BACKEND_TODO.md).
-- Until the project's workspace lands, a card has no footer action (the pen's Deploy, Stop, Resume
-  belong to it) and Open goes to the project's chat, where Koda works on it.
+- A card's one action (Act from the card `syolc`): Stop asks first and tells the project's chat to
+  stop, as the chat's own Stop does; the dialog says what's kept without the pen's step counts (the
+  build's steps aren't given), and the toast offers Resume. Resume asks Koda, in the project's
+  chat, to carry on where it stopped. Deploy (a draft with files, where this Nomi has Shipyard)
+  confirms with the address it'll get (a new one under the apps domain: the name is picked on the
+  first publish) and its data; the pen's "Uses · 1 build · 26 of 30 left" is left out (no build
+  allowance to read). The card then shows the publish with its time ("Koda is deploying · 00:24"),
+  without the pen's Stop (a publish can't be cancelled), and the toast says it's live with Copy URL,
+  or why it failed. Open on a live card goes to its workspace.
+- What needs the person: a card whose chat has questions or approvals waiting on them is the pen's
+  needs-answer card (Answer opens the project's chat); a live app the backend says is down after a
+  crash is the down card (Ask Koda to check); a last deploy that failed is the failed card, saying
+  the deploy still live (Ask Koda to fix). Check and Fix say it to Koda in the project's chat, and
+  Needs attention holds these. The pen's failure reason ("build error in src/lib/pdf.ts") isn't
+  given with the list; building cards show no step ("3 of 6") or file Koda is writing
+  (BACKEND_TODO.md).
+- The card menu (`M9O0iU`): Open, Visit, Rename, Duplicate, Move, Export, Settings, Share (once live), Take down (once
+  live) and Delete. Share, Export, Settings and Take down open the workspace with that dialog or
+  sheet open, as the flow says ("the same dialogs the workspace uses"). Move lists the workspaces
+  the backend allows (never a personal one) and moves the project at once: the dialog's choice is
+  the confirmation (the name the backend wants is the card's), and its note says the chosen
+  workspace's owner gets the project, as the backend does, in place of the pen's "Trian approves
+  the move"; so there's no "Waiting on the owner" (step 6). Rename edits the name on the card (F2),
+  as the pen's renaming card draws it; Duplicate (⌘D) makes a copy in the same workspace (its
+  files, stack, description and plan; not its publishing, data or people) and the toast opens it.
+- The detail panel (`pgSon`) docks beside the list on a desktop of 1280 and wider (the first
+  project in it, as drawn) and opens over the list below that, the phone's full width. Its
+  picture of the app is the app's initial in its tint (Nomi keeps no screenshots). Code is the
+  file count and stack (a commit, "main@a3f9c21", isn't given); Deploys counts the publishes that
+  went live, with how long the last one took; Members is who can open it. Asking Koda for a
+  change sends it to the project's own chat, where Koda builds it, not to a new chat as the pen draws
+  (a chat moved into a project doesn't build it), so the field's note says where it goes.
+- The first load comes with the page, so the loading cards show while Retry reads the list again.
+  A list that couldn't be read says so with the status and time, and Retry; the toolbar waits
+  (there are no counts to show). Offline (step 3) and Community are left out.
+- Importing from GitHub (`qJxWu`) is left out: the backend imports a public repository into a
+  project by `owner/name`, but can't list a person's repos, read a private one, or say what Koda
+  found (BACKEND_TODO.md).
 - The composer leaves the domain chip out where this Nomi has no base domain.
 
 A project's workspace (Flow / Build — Sign in → live URL `o882RC`, Building and Live) is built in
@@ -536,9 +810,15 @@ steps; what isn't there yet is left out, not drawn dead:
   shown: a publish has no commit, so a row says when and who.
 - Domain (steps 8–9) is the app's own address under Nomi's apps domain: its row (live, linked),
   where it moves on the next publish, and, for the project's admins, Change address (the name
-  checked as it's typed, with the hosting's reason and free names when it's taken). A domain of
-  the person's own (the DNS table, Check now, Make primary, Remove) has no backend yet
-  (BACKEND_TODO.md). Before the first publish it says there's no address yet.
+  checked as it's typed, with the hosting's reason and free names when it's taken). Before the
+  first publish it says there's no address yet. A domain of the person's own (J2hPJ, Dd60u) sits
+  under the app's address, waiting for DNS (the warning dot) or connected, with the records to set
+  at the registrar (`DnsRecords`: each value to copy, found or waiting, when they were last checked
+  and that they're checked every 5 minutes), the note on HTTPS, Check now, and for the project's
+  admins Make primary (once every record is found) and Remove domain (asked first). The admins add
+  one under "Use your own domain" once the app is live. The pen's "[hosting IP]" placeholders are
+  the backend's real records. Until the hosting can serve more than one name, a domain's HTTPS says
+  it's on its way rather than on (BACKEND_TODO.md).
 - Monitor (step 10) shows what Shipyard measures of the live app over 1h, today or 7 days,
   refreshed every 30 seconds while open: requests, errors with their share, p95, and visitors in
   the place of the pen's uptime (not measured); requests per bucket; memory, CPU and bandwidth;
@@ -546,8 +826,11 @@ steps; what isn't there yet is left out, not drawn dead:
   parsed log columns (method, path, status) aren't given: the log is the app's own lines.
 - Database (step 11) reads a project's tables and the first 50 rows of one, from the development
   database (or, once published, the live one), read only: the statement is built on the server
-  from a table the backend listed. The pen's Edit rows and Download dump have no backend (a dump,
-  row edits); the note says to ask Koda instead. The pen's "showing 5 of 7" says the rows shown.
+  from a table the backend listed. Edit rows (the pen draws only the button) turns each cell
+  outside the primary key into one that opens in place: Enter saves it through the backend (by the
+  row's key, cast to the column's type; the database's reason when it refuses), Esc puts it back.
+  A table without a primary key says why it can't be edited here. Download dump is the database
+  shown, as a `.sql` file the backend writes. The pen's "showing 5 of 7" says the rows shown.
 - Settings (steps 12, 15–17): Transfer, Take down and Delete, each through its dialog. Transfer goes
   to another workspace the person is in (the backend moves projects between workspaces, not to a
   person by email as the pen draws it), the project's name typed to confirm; Take down stops the
@@ -572,7 +855,7 @@ steps; what isn't there yet is left out, not drawn dead:
 - Code (Code, terminal & phone preview `uR6dq`, steps 1–2) is the project's files in `CodeView`,
   read only, opening on the app's own page (the backend doesn't say which file Koda changed last);
   lines picked are quoted above the composer (`CodeQuote`, in `ChatView`) and sent ahead of the
-  message. The tokens are plain: the server-side highlighter isn't there yet.
+  message. Its lines are coloured on the server (shiki, by the file's extension; plain for a file it can't read or one over 200,000 characters), and it fills the pane's height.
 - Where the project runs in the backend's sandbox (and it may be used now), the workspace starts
   it on opening and keeps it awake while open; the preview shows the changes not yet published,
   with the sandbox's phase in words while it wakes and starts (and Start again once it stopped or
@@ -587,10 +870,13 @@ steps; what isn't there yet is left out, not drawn dead:
   Preview and Code only.
 - A site (Flow / Build — Landing page `WUiji`) uses the same workspace. Database shows only when the
   site keeps tables (step 3: "the tabs only show what this site has"). Share already leads with the
-  card and its send-to apps, with no QR (step 4). Monitor (step 5) leads with visits and the page
-  load, and its bars count visits; the pen's "Where visits come from", Form sends and Uptime aren't
-  measured (BACKEND_TODO.md), so requests and errors take their places. The plan in the chat (step 2)
-  is Koda's own.
+  card and its send-to apps, with no QR (step 4). Monitor (step 5) is the pen's: visits, form sends
+  with their share of visits, P95 page load and uptime with how long it's been looked at; the bars
+  count visits; "Where visits come from" stands in Resources' place, largest first. Its rows wear the
+  globe: the pen's wear the resources' icons (memory, CPU), pasted from that section. What the site
+  hasn't reported yet says so. The site reports through this app (`/hooks/sites/:id`, answered in
+  server.js before SvelteKit, which reads no body without a content type, and the site's beacon
+  sends none). The plan in the chat (step 2) is Koda's own.
 - Building together (Flow / Build — Invite & build together `TnwQT`): inviting (steps 1–3) is
   Share's Invite, which opens People. While someone else has the project open, the bar shows your
   face and theirs (step 5) in place of your own. Pressing the faces lists who's here and where each
@@ -621,6 +907,35 @@ steps; what isn't there yet is left out, not drawn dead:
   (BACKEND_TODO.md). On a phone the bar's ask is its icon, so the project's name keeps its room.
 - The chat pane is the project's chat itself (`ChatView`), as on its own page; its header's history
   and collapse buttons are left out, and it names Koda and Nomi as the crew building.
+- On a phone (Flow / Mobile Build: Sign in → live URL `zM0xh`, Workspace tools `tJh5G`, Landing page
+  `yY8qf`, Roll back & hand-over `Wv14s`, Code, terminal & phone preview `r3IvZk`, Invite & build together
+  `L8dgcS`) the workspace is the phone's own screen below 768, not the split squeezed. Both layouts read
+  one `Workspace` (`projects/[id]/workspace.svelte.ts`: the deploy overview and its poll, the sandbox, the
+  live link, the asks and requests, every tool's state and action), and only one is mounted. The phone
+  (`projects/[id]/PhoneWorkspace.svelte`) has `PhoneWorkspaceNav` (the publish pill in every state: a
+  member's ask is its icon, a viewer's pill a state with nothing to press; the desktop gives viewers the
+  same since F1), Chat | Preview (the chat stays mounted under the preview, so switching never
+  reconnects it), the presence strip and follow bar, the preview full width with Phone / Desktop (1440
+  scaled to fit) and `PhoneAskBar`. ··· opens the desktop's tools as bottom sheets in its order, one at
+  a time (one opened from Settings goes back to it); the confirms that can be undone are action sheets;
+  Code, a file, Terminal and a failed publish's log are pushed screens. Toasts sit at the top
+  (`PhoneToastRegion`). Database is read only (D4), Monitor is today (D5), Settings has no Name row
+  (D3), and a build starts from Projects › New (D2). Left out, with the pen's slips: the pen's
+  `deploy #2` over a `deploy #1` card (`bR1XV`), its lock-screen times (`I8tuK0`, `z0NpLc`), "Can edit"
+  (`OgP6t`: the desktop's role words), "Ask Koda about this screen" (`I6z3D6`, `yS6ev`: the frame is
+  sandboxed, so it's the pen's own "Ask Koda for a change…"), "~3 min left" (`SaEJ7`) and "About 5 min"
+  (`jXfT8`) (no estimate), and the flow header's "ACCEPT TRANSFER → HANDED OVER" (`Wv14s`), which has
+  no steps. Also left out, nothing behind them (BACKEND_TODO.md): the line a teammate is on, Stop on a
+  running publish, the lock-screen push on the web, commits and RECENTLY CHANGED in Code, a running
+  ask's time, PRE-ORDERS, QR and embed, the build allowance (`AqQ3n`) and a schema-change review
+  (`CY7CO`). A publish's live and failed cards come from the deploy overview (the newest failed publish
+  with its step, message and log; the live card for a publish that went live while the workspace was
+  open), not from the chat's `project_event` block, which `ChatView` doesn't render yet. A role is
+  changed from a sheet and someone is taken off after an action sheet; Transfer lists the workspaces
+  as sheet options; Delete is the built `DeleteProjectSheet`. `AskQueue` (the twin) offers its button
+  on the ask that's next, so the phone offers Let … go first only when that one is the teammate's ask
+  behind yours. The Usage sheet (tokens & cost) isn't on the phone's ··· yet: the pen draws no row. Nor is Sora's Design pane (the desktop's Design tab, once a project has previews or
+  directions): the pen draws no phone frame for it.
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

@@ -291,7 +291,7 @@ impl SubAgent for InspectorAgent {
                 if allowed(conn, project_id, READ_LOGS).await {
                     return Ok(ToolOutcome::text(nomi_llm::redact::redacted(logs.join("\n"))));
                 }
-                Ok(ToolOutcome { display_text: blind_log_summary(&logs), block: Some(log_table(&logs)) })
+                Ok(ToolOutcome { display_text: blind_log_summary(&logs), block: Some(log_table(&logs)), media: Vec::new() })
             }
             LIST_TABLES => {
                 let tables = ops.tables(user_id, project_id, source_of(&input)?).await?;
@@ -309,9 +309,9 @@ impl SubAgent for InspectorAgent {
                 let sql = input.get("sql").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or("sql is required")?;
                 let result = ops.query(user_id, project_id, source_of(&input)?, sql).await?;
                 if allowed(conn, project_id, READ_DATA).await {
-                    return Ok(ToolOutcome { display_text: rows_for_model(&result), block: None });
+                    return Ok(ToolOutcome { display_text: rows_for_model(&result), block: None, media: Vec::new() });
                 }
-                Ok(ToolOutcome { display_text: blind_rows_summary(&result), block: Some(rows_table(&result)) })
+                Ok(ToolOutcome { display_text: blind_rows_summary(&result), block: Some(rows_table(&result)), media: Vec::new() })
             }
             REQUEST_ACCESS => {
                 let permission = input.get("permission").and_then(Value::as_str).unwrap_or_default();
@@ -332,6 +332,16 @@ impl SubAgent for InspectorAgent {
 
     fn intent_label(&self) -> Cow<'static, str> {
         Cow::Borrowed(INSPECTOR_AGENT_TYPE)
+    }
+
+    /// A fix she found goes to Koda, once the person says yes (her prompt).
+    fn can_delegate(&self) -> bool {
+        true
+    }
+
+    /// Koda only: what she finds is a code change to make, never a plan or a design.
+    fn delegates_only_to(&self) -> Option<&'static [&'static str]> {
+        Some(&[nomi_agent_core::crew::CODING_AGENT_TYPE])
     }
 
     fn intent_description(&self) -> Cow<'static, str> {
@@ -402,6 +412,24 @@ mod tests {
         assert_eq!(rows[0], json!({"email": "a@b.c", "note": null}));
         assert_eq!(title.as_deref(), Some("Query results"));
         assert_eq!(source.as_deref(), Some("2 rows"));
+    }
+
+    #[test]
+    fn iris_can_hand_a_fix_to_koda_and_no_one_else_once_the_person_says_yes() {
+        let iris = InspectorAgent::new();
+        assert!(iris.can_delegate());
+        assert_eq!(iris.delegates_only_to(), Some(&[nomi_agent_core::crew::CODING_AGENT_TYPE][..]));
+        let prompt = iris.system_prompt();
+        for said in ["ask_user", "delegate_to_agent", "agent coding", "'Project <its id>: '", "Never hand it over without their yes"] {
+            assert!(prompt.contains(said), "her prompt says {said:?}");
+        }
+    }
+
+    #[test]
+    fn iris_names_the_publish_tool_rather_than_who_has_it() {
+        let prompt = InspectorAgent::new().system_prompt();
+        assert!(prompt.contains("publish_project") && prompt.contains("<suggest>Publish it</suggest>"), "{prompt}");
+        assert!(!prompt.contains("Rena publishes"));
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { SandboxRuntime } from './sandbox.svelte';
 const SECRET = 'https://boat.example/p/s3cr3t-token';
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
-type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null };
+type Status = { runtime: string; available: boolean; state: string; phase: string; preview_url: string | null; error: string | null; preview_ready?: boolean };
 let status: Status;
 let logs: (offset: number) => { text: string; next_offset: number };
 let requests: { path: string; method: string }[];
@@ -34,6 +34,44 @@ afterEach(() => {
 const count = (path: string, method = 'GET') => requests.filter((one) => one.path.split('?')[0] === path && one.method === method).length;
 
 describe('the sandbox runtime', () => {
+	it('waits for the crew’s first build before starting the sandbox, then starts it', async () => {
+		status = { ...status, state: 'none', phase: 'idle', preview_url: null, preview_ready: false };
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		expect(runtime.phase, 'nothing to preview yet').toBe('building');
+		expect(count('start', 'POST')).toBe(0);
+		status = { ...status, preview_ready: true };
+		await runtime.onSandboxChange();
+		expect(count('start', 'POST'), 'the first build is done: it starts on its own').toBe(1);
+		expect(runtime.phase).toBe('waking');
+		runtime.stop();
+	});
+
+	it('reopening a project whose sandbox stopped, or is still stopping, wakes it and says so', async () => {
+		for (const phase of ['stopped', 'stopping']) {
+			requests = [];
+			// The backend still answers with where the sandbox is until its worker picks the start up.
+			status = { ...status, state: phase, phase, preview_url: null };
+			const runtime = new SandboxRuntime('p1');
+			await runtime.start();
+			expect(count('start', 'POST'), phase).toBe(1);
+			expect(runtime.phase, `${phase}: it was asked to start, so it is waking`).toBe('waking');
+			const reads = count('status');
+			await runtime.onSandboxChange();
+			expect(count('status')).toBeGreaterThan(reads);
+			expect(runtime.phase, `${phase}: still waking on the next read`).toBe('waking');
+			expect(count('start', 'POST'), phase).toBe(1);
+			status = { ...status, state: 'running', phase: 'running', preview_url: SECRET };
+			await runtime.onSandboxChange();
+			expect(runtime.phase, phase).toBe('running');
+			// Stopped later (it idled out): that is shown as it is, not as waking.
+			status = { ...status, state: 'stopped', phase: 'stopped', preview_url: null };
+			await runtime.onSandboxChange();
+			expect(runtime.phase, phase).toBe('stopped');
+			runtime.stop();
+		}
+	});
+
 	it('shows a running sandbox’s preview and keeps it awake while open', async () => {
 		const runtime = new SandboxRuntime('p1');
 		await runtime.start();
@@ -57,11 +95,11 @@ describe('the sandbox runtime', () => {
 		expect(count('start', 'POST')).toBe(1);
 		expect(runtime.phase).toBe('waking');
 		status = { ...status, state: 'running', phase: 'running', preview_url: null };
-		await vi.advanceTimersByTimeAsync(5_000);
-		await vi.waitFor(() => expect(runtime.phase).toBe('starting'));
+		await runtime.onSandboxChange();
+		expect(runtime.phase).toBe('starting');
 		status = { ...status, preview_url: SECRET };
-		await vi.advanceTimersByTimeAsync(5_000);
-		await vi.waitFor(() => expect([runtime.phase, runtime.previewUrl]).toEqual(['running', SECRET]));
+		await runtime.onSandboxChange();
+		expect([runtime.phase, runtime.previewUrl]).toEqual(['running', SECRET]);
 		expect(count('beat')).toBe(1);
 		runtime.stop();
 	});
@@ -96,8 +134,8 @@ describe('the sandbox runtime', () => {
 		const runtime = new SandboxRuntime('p1');
 		await runtime.start();
 		expect(runtime.log).toBe('$ npm run dev\n');
-		await vi.advanceTimersByTimeAsync(5_000);
-		await vi.waitFor(() => expect(runtime.log).toBe('$ npm run dev\nready\n'));
+		await runtime.onSandboxChange();
+		expect(runtime.log).toBe('$ npm run dev\nready\n');
 		expect(requests.map((one) => one.path)).toContain('logs?offset=14');
 		runtime.stop();
 	});
@@ -106,7 +144,6 @@ describe('the sandbox runtime', () => {
 		const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map((key) => vi.spyOn(console, key).mockImplementation(() => {}));
 		const runtime = new SandboxRuntime('p1');
 		await runtime.start();
-		await vi.advanceTimersByTimeAsync(5_000);
 		expect(runtime.previewUrl).toBe(SECRET);
 		expect(runtime.log).not.toContain('s3cr3t');
 		expect(runtime.error ?? '').not.toContain('s3cr3t');
@@ -115,7 +152,7 @@ describe('the sandbox runtime', () => {
 		runtime.stop();
 	});
 
-	it('doesn’t read the same offset twice when a poll lands during a slow read', async () => {
+	it('doesn’t read the same offset twice when a change lands during a slow read', async () => {
 		let release: () => void = () => {};
 		const gate = new Promise<void>((resolve) => (release = resolve));
 		let served = 0;
@@ -131,12 +168,32 @@ describe('the sandbox runtime', () => {
 		});
 		const runtime = new SandboxRuntime('p1');
 		const started = runtime.start();
-		await vi.advanceTimersByTimeAsync(5_000);
+		const changed = runtime.onSandboxChange();
 		release();
 		await started;
-		await vi.advanceTimersByTimeAsync(0);
+		await changed;
 		expect(served).toBe(1);
 		expect(runtime.log).toBe('once\n');
+		runtime.stop();
+	});
+
+	it('listens to MQTT sandbox changes via listen()', async () => {
+		let listener: ((phase: string) => void) | null = null;
+		const subscribe = (fn: (phase: string) => void) => {
+			listener = fn;
+			return () => {
+				listener = null;
+			};
+		};
+		const runtime = new SandboxRuntime('p1');
+		await runtime.start();
+		const unlisten = runtime.listen(subscribe);
+		expect(listener).not.toBeNull();
+		const reads = count('status');
+		listener!('running');
+		await vi.waitFor(() => expect(count('status')).toBeGreaterThan(reads));
+		unlisten();
+		expect(listener).toBeNull();
 		runtime.stop();
 	});
 });

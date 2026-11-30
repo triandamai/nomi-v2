@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { Bell, CheckCheck, Download, Folder, House, Inbox, MessageSquare, Plus } from '@lucide/svelte';
-	import { goto, invalidate } from '$app/navigation';
+	import { Bell, CheckCheck, ChevronLeft, Download, Folder, House, Inbox, MessageCircle, MessageSquare, Plus, User } from '@lucide/svelte';
+	import { goto, invalidate, onNavigate } from '$app/navigation';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
-	import { stamp } from '$lib/adapters/time';
+	import { resolveTimeZone, stamp } from '$lib/adapters/time';
 	import { chatCrewRows } from '$lib/adapters/chat';
 	import { ChatHeader, setChatHeader } from '$lib/chat/header.svelte';
 	import { later } from '$lib/chat/later';
@@ -13,21 +13,32 @@
 	import { setClock } from '$lib/clock';
 	import { tabId } from '$lib/device';
 	import { connectActivity } from '$lib/live/activity';
+	import { signedOutTarget } from '$lib/live/leaving';
 	import { settledRefresh } from '$lib/live/settle';
 	import { SHORTCUT_KEYS, isTyping, shortcutFor } from '$lib/shortcuts';
-	import { VERSION_LABEL } from '$lib/version';
-	import type { Theme } from '$lib/theme';
+	import { APP_VERSION, VERSION_LABEL } from '$lib/version';
+	import { markSeen } from '$lib/releaseNotes';
+	import { applyTheme, type Theme } from '$lib/theme';
 	import AppShell from '$lib/ds/shells/AppShell.svelte';
 	import { setPanelPlacement } from '$lib/ds/shells/panelPlacement';
 	import { setMainLayout } from '$lib/ds/shells/mainLayout';
+	import { setPhoneChrome } from '$lib/ds/shells/phoneChrome';
+	import { PhoneScreen, setPhoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
+	import { phoneView } from '$lib/phone.svelte';
+	import { LOADING_DELAY_MS, loadingPage, opensAnotherPage, type LoadingPage } from '$lib/navigation/loading';
+	import PageLoading from './PageLoading.svelte';
 	import Sidebar from '$lib/ds/chrome/Sidebar.svelte';
 	import NavItem from '$lib/ds/navigation/NavItem.svelte';
 	import NavGroupLabel from '$lib/ds/navigation/NavGroupLabel.svelte';
 	import RecentsList from '$lib/ds/chrome/RecentsList.svelte';
 	import UsageCard from '$lib/ds/chrome/UsageCard.svelte';
 	import AccountMenu from '$lib/ds/chrome/AccountMenu.svelte';
+	import ThemePickerButton from '$lib/ds/chrome/ThemePickerButton.svelte';
+	import { setThemeContext } from '$lib/ds/chrome/themeContext';
 	import WorkspaceSwitcher from '$lib/ds/chrome/WorkspaceSwitcher.svelte';
 	import TopBar from '$lib/ds/chrome/TopBar.svelte';
+	import QuickSearch, { type QuickSearchRow } from '$lib/ds/chrome/QuickSearch.svelte';
+	import { searchGroups, type SearchGroup, type SearchHit } from '$lib/search';
 	import ProjectTopBar, { type ProjectMember } from '$lib/ds/projects/ProjectTopBar.svelte';
 	import ChatTopBar from '$lib/ds/thread/ChatTopBar.svelte';
 	import SettingsNav from '$lib/ds/chrome/SettingsNav.svelte';
@@ -35,13 +46,18 @@
 	import AutosaveNote from '$lib/ds/settings/AutosaveNote.svelte';
 	import CrewPanel from '$lib/ds/chrome/CrewPanel.svelte';
 	import ShortcutsDialog from '$lib/ds/chrome/ShortcutsDialog.svelte';
+	import ReleaseNotesDialog from '$lib/ds/chrome/ReleaseNotesDialog.svelte';
 	import SessionExpired from '$lib/ds/chat/SessionExpired.svelte';
+	import PhoneSignedOutSheet from '$lib/ds/thread/PhoneSignedOutSheet.svelte';
+	import NeedsYouToast from '$lib/chat/NeedsYouToast.svelte';
 	import Dialog from '$lib/ds/overlays/Dialog.svelte';
 	import Modal from '$lib/ds/overlays/Modal.svelte';
 	import ToastRegion from '$lib/ds/overlays/ToastRegion.svelte';
+	import PhoneToastRegion from '$lib/ds/overlays/PhoneToastRegion.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import IconButton from '$lib/ds/actions/IconButton.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 
 	// The signed-in app around every page, as App / Home (Vr4nn) draws it: the sidebar (Vp4Ax) with
@@ -73,7 +89,53 @@
 	// A project's workspace has its own bar and no sidebar (Flow / Build draws it edge to edge).
 	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error);
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
+	// Settings' own index is the You tab on a phone, with its large title.
+	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
+	// Settings pages that are their own phone screens (Flow / Mobile — You & Settings): they draw the
+	// back bar to You and their title; the rest keep the settings top bar with its back link.
+	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
+	// A settings page that couldn't load draws its own way back too (+error.svelte); a 404 keeps the shell's.
+	const ownSettingsTop = $derived(PHONE_SETTINGS.has(page.route.id ?? '') && !(page.error && page.status === 404));
 	const path = $derived(page.url.pathname);
+
+	// Another page on its way: its server load runs before anything changes, so after a moment its
+	// place shows a shimmering placeholder saying which page is coming, instead of the old page
+	// sitting still. A quick one just swaps.
+	const going = $derived(opensAnotherPage(page.url.pathname, navigating.to?.url.pathname) ? (navigating.to?.url.pathname ?? null) : null);
+	let slow = $state(false);
+	$effect(() => {
+		if (!going) {
+			slow = false;
+			return;
+		}
+		const timer = setTimeout(() => (slow = true), LOADING_DELAY_MS);
+		return () => clearTimeout(timer);
+	});
+	const LOADING_LABEL: Record<LoadingPage, () => string> = {
+		home: () => m.app_loading_page({ page: m.nav_home().toLowerCase() }),
+		chat: m.app_loading_chat,
+		chats: () => m.app_loading_page({ page: m.nav_chats().toLowerCase() }),
+		projects: () => m.app_loading_page({ page: m.nav_projects().toLowerCase() }),
+		project: m.app_loading_project,
+		inbox: () => m.app_loading_page({ page: m.nav_inbox().toLowerCase() }),
+		settings: () => m.app_loading_page({ page: m.nav_settings().toLowerCase() }),
+	};
+	const loadingLabel = $derived.by(() => {
+		const to = going && loadingPage(going);
+		return to ? LOADING_LABEL[to]() : m.app_loading();
+	});
+
+	// Moving to another page cross-fades into it where the browser can (reduced motion: at once).
+	onNavigate((navigation) => {
+		if (!document.startViewTransition || !opensAnotherPage(navigation.from?.url.pathname ?? '', navigation.to?.url.pathname)) return;
+		if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+		return new Promise((resolve) => {
+			document.startViewTransition(async () => {
+				resolve();
+				await navigation.complete;
+			});
+		});
+	});
 
 	// Home and a chat have the crew column: Home runs its top bar across it, a chat stops beside it.
 	setPanelPlacement({
@@ -83,7 +145,39 @@
 	});
 	setMainLayout({
 		get bleed() {
-			return inThread || isInbox || isSettings || isProjects;
+			return inThread || isInbox || isSettings || isProjects || (isChats && phone.current);
+		},
+	});
+	// On a phone the top-level screens share the tab bar (Flow / Mobile Chat → Chats); a chat or a
+	// new one is a screen inside Chats, with its own bar. Chats draws its own large title.
+	const isChats = $derived(page.route.id === '/(app)/chats' && !page.error);
+	const tabs = $derived([
+		{ href: '/', label: m.nav_home(), icon: House, current: isHome },
+		{ href: '/chats', label: m.nav_chats(), icon: MessageCircle, current: isChats },
+		{ href: '/projects', label: m.nav_projects(), icon: Folder, current: isProjects },
+		{ href: '/inbox', label: m.nav_inbox(), icon: Inbox, current: isInbox },
+		{ href: '/settings', label: m.nav_you(), icon: User, current: isSettings },
+	]);
+	// The server's guess is only for the first paint; the width decides from then on.
+	const guess = () => data.phone;
+	const phone = phoneView(guess());
+	// A screen inside a tab (a project opened from Projects) hides the tab bar as a chat does.
+	/** Counts the person's chats moving on, for the phone's needs-you toast to look again. */
+	let chatChanges = $state(0);
+	const phoneScreenState = new PhoneScreen();
+	setPhoneScreen(phoneScreenState);
+	setPhoneChrome({
+		get phone() {
+			return phone.current;
+		},
+		get tabs() {
+			return inThread || phoneScreenState.inside ? null : { label: m.nav_main(), tabs };
+		},
+		get ownTitle() {
+			// Home, the Inbox and You draw their own large titles (Flow / Mobile — Home, Inbox & You);
+			// You holds Settings' pages and Log out, so it needs no drawer: a settings page has a back link
+			// to it instead.
+			return isChats || isHome || inThread || isProjects || isInbox || isYou || ownSettingsTop;
 		},
 	});
 	// What the chat page says about itself as it changes (renamed, pinned, moved, deleted).
@@ -94,7 +188,7 @@
 	const loadedAt = () => new Date(data.now);
 	let now = $state(loadedAt());
 	let browserZone = $state<string | undefined>();
-	const timeZone = $derived(data.timeZone ?? browserZone);
+	const timeZone = $derived(resolveTimeZone(data.timeZone, browserZone));
 	setClock({
 		get now() {
 			return now;
@@ -107,6 +201,23 @@
 	let theme = $derived<Theme>(data.theme);
 	let unread = $derived(data.unread);
 	let shortcutsOpen = $state(false);
+
+	// This version's release notes (baked into the build for its own environment): they open
+	// when the person clicks the version or What's new.
+	let releaseNotesOpen = $state(false);
+	const releaseDate = new Intl.DateTimeFormat(getLocale(), { day: 'numeric', month: 'short', year: 'numeric' });
+	const releaseNotes = $derived(data.releaseNotes.map((release) => ({ version: release.version, url: release.url || undefined, html: release.html, date: release.publishedAt ? releaseDate.format(new Date(release.publishedAt)) : '' })));
+	const storage = () => {
+		try {
+			return window.localStorage;
+		} catch {
+			return undefined;
+		}
+	};
+	$effect(() => {
+		// Seen once it's been opened, however it's closed.
+		if (releaseNotesOpen) markSeen(APP_VERSION, storage());
+	});
 	let sessionOver = $state(false);
 	let logout: HTMLFormElement | undefined = $state();
 
@@ -116,6 +227,7 @@
 		{ value: 'id', label: m.language_id() },
 	];
 	const shortcuts = [
+		{ label: m.search_shortcut(), keys: SHORTCUT_KEYS.search },
 		{ label: m.nav_new_chat(), keys: SHORTCUT_KEYS['new-chat'] },
 		{ label: m.nav_settings(), keys: SHORTCUT_KEYS.settings },
 		{ label: m.workspace_settings(), keys: SHORTCUT_KEYS['workspace-settings'] },
@@ -137,11 +249,6 @@
 		return response && !response.redirected ? response : null;
 	}
 
-	function applyTheme(next: Theme) {
-		if (next === 'system') delete document.documentElement.dataset.theme;
-		else document.documentElement.dataset.theme = next;
-	}
-
 	/** Applied at once; saved with the person's preferences; put back if that fails. */
 	async function changeTheme(next: Theme) {
 		const before = theme;
@@ -153,6 +260,13 @@
 		applyTheme(before);
 		toasts.show({ kind: 'error', title: m.theme_failed() });
 	}
+
+	setThemeContext({
+		get theme() {
+			return theme;
+		},
+		changeTheme,
+	});
 
 	/** Saved with the person's preferences, then the page loads again in it. */
 	async function changeLanguage(next: string) {
@@ -277,16 +391,65 @@
 		const shortcut = shortcutFor({ key, code, metaKey, ctrlKey, shiftKey, altKey, typing: isTyping(event.target) });
 		if (!shortcut) return;
 		event.preventDefault();
-		if (shortcut === 'new-chat') void goto('/chat/new');
+		if (shortcut === 'search') {
+			// The field is in Home's top bar (and the app's list pages'); from anywhere else, Home.
+			if (searchField) searchField.focus();
+			else {
+				focusSearchNext = true;
+				void goto('/');
+			}
+		} else if (shortcut === 'new-chat') void goto('/chat/new');
 		else if (shortcut === 'settings') void goto('/settings');
 		else if (shortcut === 'workspace-settings' && workspaceSettings) void goto(workspaceSettings);
 		else if (shortcut === 'shortcuts') shortcutsOpen = true;
 	}
 
+	// Search (App / Home's top bar, ⌘K): what's typed is looked up after a pause, and a later answer
+	// for what's no longer typed is let go; a row opens where it lives.
+	let query = $state('');
+	let found = $state<SearchGroup[] | null>(null);
+	let searching = $state(false);
+	let searchFailed = $state(false);
+	let searchField = $state<HTMLInputElement | null>(null);
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	let focusSearchNext = false;
+	function lookUp(value: string) {
+		clearTimeout(searchTimer);
+		const wanted = value.trim();
+		found = null;
+		searchFailed = false;
+		searching = Boolean(wanted);
+		if (!wanted) return;
+		searchTimer = setTimeout(async () => {
+			const response = await fetch(`/search?q=${encodeURIComponent(wanted)}`).catch(() => null);
+			if (query.trim() !== wanted) return;
+			searching = false;
+			if (!response?.ok) return void (searchFailed = true);
+			found = searchGroups(((await response.json()) as { results: SearchHit[] }).results, new Date());
+		}, 250);
+	}
+	function openFound(row: QuickSearchRow) {
+		query = '';
+		found = null;
+		void goto(row.href);
+	}
+	$effect(() => {
+		if (searchField && focusSearchNext) {
+			focusSearchNext = false;
+			searchField.focus();
+		}
+	});
+
 	onMount(() => {
-		browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-		now = new Date();
+		const syncClock = () => {
+			if (document.visibilityState === 'hidden') return;
+			browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+			now = new Date();
+		};
+		syncClock();
 		const tick = setInterval(() => (now = new Date()), 15_000);
+		document.addEventListener('visibilitychange', syncClock);
+		window.addEventListener('focus', syncClock);
 		// A chat deleted with time to undo goes at once when the app is left.
 		const away = () => later.flush();
 		window.addEventListener('pagehide', away);
@@ -299,7 +462,10 @@
 			deviceId: data.deviceId,
 			tab: tabId(),
 			handlers: {
-				chatsChanged: refresh,
+				chatsChanged: () => {
+					refresh();
+					chatChanges += 1;
+				},
 				resumed: refresh,
 				notification(notification) {
 					unread += 1;
@@ -314,7 +480,7 @@
 				},
 				async signedOutHere() {
 					await fetch('/sign-out', { method: 'POST' }).catch(() => null);
-					location.assign('/sign-in');
+					location.assign(signedOutTarget());
 				},
 				lost(code) {
 					if (code === 4401) sessionOver = true;
@@ -323,6 +489,8 @@
 		});
 		return () => {
 			clearInterval(tick);
+			document.removeEventListener('visibilitychange', syncClock);
+			window.removeEventListener('focus', syncClock);
 			window.removeEventListener('pagehide', away);
 			shell.cancel();
 			stop();
@@ -341,10 +509,11 @@
 			user={{ name: data.person.name, detail: data.usage?.account, avatar: data.person.avatar ?? undefined }}
 			version={VERSION_LABEL}
 			bind:query={settingsQuery}
+			onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
 			onlogout={() => logout?.requestSubmit()}
 		/>
 	{:else}
-		<Sidebar newChatHref="/chat/new">
+		<Sidebar newChatHref="/chat/new" newChatShortcut={SHORTCUT_KEYS['new-chat']}>
 			<NavItem href="/" icon={House} label={m.nav_home()} active={path === '/'} />
 			<NavItem href="/inbox" icon={Inbox} label={m.nav_inbox()} count={unread > 0 ? unread : undefined} active={path.startsWith('/inbox')} />
 			<NavGroupLabel label={m.nav_talk()} />
@@ -376,6 +545,7 @@
 					onlanguage={changeLanguage}
 					version={VERSION_LABEL}
 					onshortcuts={() => (shortcutsOpen = true)}
+					onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
 					onlogout={() => logout?.requestSubmit()}
 				/>
 			{/snippet}
@@ -383,9 +553,37 @@
 	{/if}
 {/snippet}
 
+{#snippet search()}
+	<!-- On a phone the bar keeps its room for the page's name; ⌘K isn't a phone's. -->
+	<span class="max-sm:hidden">
+		<QuickSearch
+			bind:value={query}
+			bind:field={searchField}
+			groups={found}
+			{searching}
+			failed={searchFailed}
+			shortcut={SHORTCUT_KEYS.search}
+			labels={{ field: m.search_field(), groups: { chat: m.search_group_chat(), memory: m.search_group_memory(), file: m.search_group_file() }, empty: m.search_empty({ query: query.trim() }), searching: m.search_searching(), failed: m.search_failed() }}
+			oninput={lookUp}
+			onpick={openFound}
+		/>
+	</span>
+{/snippet}
+
+{#snippet themeButton()}
+	<span class="lg:hidden">
+		<ThemePickerButton {theme} ontheme={changeTheme} />
+	</span>
+{/snippet}
+
 {#snippet topbar()}
 	{#if isHome}
-		<TopBar title={m.home_title()} meta={stamp(now, language, timeZone)} />
+		<TopBar title={m.home_title()} meta={stamp(now, language, timeZone)}>
+			{#snippet actions()}
+				{@render search()}
+				{@render themeButton()}
+			{/snippet}
+		</TopBar>
 	{:else if isChat && chatData.chat}
 		{@const id = chatData.chat.id}
 		<ChatTopBar
@@ -399,14 +597,21 @@
 			onshare={() => header.handlers?.share()}
 		/>
 	{:else if isSettings}
-		<SettingsTopBar section={m.settings_nav()} page={pageTitle.title ?? ''} meta={pageTitle.meta}>
+		<!-- On a phone a settings page is a screen inside You: back to it, then where the person is. -->
+		<div class="flex min-w-0 items-center gap-1">
+		{#if phone.current}
+			<a href="/settings" aria-label={m.phone_you_back()} class="-ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-full text-text outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus"><Icon icon={ChevronLeft} size={22} /></a>
+		{/if}
+		<div class="min-w-0 flex-1"><SettingsTopBar section={m.settings_nav()} page={pageTitle.title ?? ''} meta={pageTitle.meta}>
 			{#snippet actions()}
 				{#if pageTitle.autosave}<AutosaveNote text={m.general_autosave()} />{/if}
 				{#if pageTitle.csv}<Button label={m.plan_export()} variant="ghost" iconStart={Download} href={pageTitle.csv} data-sveltekit-reload />{/if}
 				{#if pageTitle.exportLink}<Button label={pageTitle.exportLink.label} variant="secondary" iconEnd={Download} href={pageTitle.exportLink.href} data-sveltekit-reload />{/if}
 				{#if pageTitle.connect}<Button label={m.models_connect()} variant="inverse" iconEnd={Plus} href={pageTitle.connect} data-sveltekit-noscroll />{/if}
+				{@render themeButton()}
 			{/snippet}
-		</SettingsTopBar>
+		</SettingsTopBar></div>
+		</div>
 	{:else if isProjects}
 		<ProjectTopBar
 			workspaces={data.workspaces}
@@ -424,13 +629,21 @@
 				<span class="max-sm:hidden"><Button label={m.inbox_mark_all_read()} variant="ghost" iconStart={CheckCheck} disabled={unread === 0} loading={markingRead} onclick={markAllRead} /></span>
 				<span class="sm:hidden"><IconButton icon={CheckCheck} label={m.inbox_mark_all_read()} variant="ghost" disabled={unread === 0 || markingRead} onclick={markAllRead} /></span>
 				<Button label={m.inbox_new_reminder()} variant="inverse" iconEnd={Plus} onclick={() => document.getElementById(QUICK_REMINDER)?.focus()} />
+				{@render themeButton()}
 			{/snippet}
 		</TopBar>
 	{:else if page.error}
-		<TopBar title={page.route.id === CHAT ? m.nav_chats() : m.error_title()} />
+		<TopBar title={page.route.id === CHAT ? m.nav_chats() : m.error_title()}>
+			{#snippet actions()}{@render themeButton()}{/snippet}
+		</TopBar>
 	{:else}
 		<!-- Other pages name themselves in their load: { title, meta }. -->
-		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta} />
+		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
+			{#snippet actions()}
+				{@render search()}
+				{@render themeButton()}
+			{/snippet}
+		</TopBar>
 	{/if}
 {/snippet}
 
@@ -438,17 +651,22 @@
 	<CrewPanel summary={data.crew.summary} members={isChat ? chatCrewRows(data.crew.rows, header.crew) : data.crew.rows} />
 {/snippet}
 
+{#snippet content()}
+	{#if going && slow}<PageLoading label={loadingLabel} />{:else}{@render children()}{/if}
+{/snippet}
+
 {#if isWorkspace}
-	{@render children()}
+	{@render content()}
 {:else}
 	<AppShell {sidebar} {topbar} panel={isHome || inThread ? crew : undefined}>
-		{@render children()}
+		{@render content()}
 	</AppShell>
 {/if}
 
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
 <ShortcutsDialog bind:open={shortcutsOpen} {shortcuts} />
+<ReleaseNotesDialog bind:open={releaseNotesOpen} releases={releaseNotes} />
 
 <Dialog bind:open={creating} title={m.workspace_create_title()} description={m.workspace_create_body()}>
 	<form
@@ -465,11 +683,24 @@
 	{/snippet}
 </Dialog>
 
+{#if phone.current}
+	<NeedsYouToast
+		changes={chatChanges}
+		openChat={path.startsWith('/chat/') ? path.split('/')[2] : null}
+		titleOf={(sessionId) => data.recents.find((recent) => recent.href === `/chat/${sessionId}`)?.title ?? m.recents_untitled()}
+		onopen={(sessionId) => void goto(`/chat/${sessionId}`)}
+	/>
+	<!-- On a phone (Mobile Chat — Errors & recovery, scenario 7): a sheet that can't be dismissed. -->
+	<PhoneSignedOutSheet open={sessionOver || header.signedOutDraft !== null} draft={header.signedOutDraft || undefined} signInHref={signInAgain} />
+{:else}
 <Modal open={sessionOver || header.signedOutDraft !== null} labelledby="session-over-title">
 	<!-- SessionExpired's heading has no id to point at (its props are the old app twin's). A message
 	     sent as the sign-in ran out shows here; it waits on this device and goes after signing in. -->
 	<span id="session-over-title" hidden>{m.session_title()}</span>
 	<SessionExpired draft={header.signedOutDraft || undefined} signInHref={signInAgain} />
 </Modal>
+{/if}
 
-<ToastRegion />
+<!-- On a phone the toasts come at the top of the screen (Flow / Mobile — You & Settings, step 23),
+     clear of the tab bar and the thumb; a project's workspace shows its own region. -->
+{#if !phone.current}<ToastRegion />{:else if !isWorkspace}<PhoneToastRegion />{/if}

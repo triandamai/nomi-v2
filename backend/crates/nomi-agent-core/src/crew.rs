@@ -1,30 +1,20 @@
-//! The names people see for the built-in crew. Agents are still identified by their
-//! `agent_type` ("money", "reminders"…) everywhere in code and data; these are what the chat,
-//! the crew page, emails and hand-off messages call them.
+//! The names people see for the built-in crew (see `nomi_tool::crew_names`), and the lookups
+//! that need the rest of core.
 
-/// The name of a built-in crew member, by `agent_type`.
-pub fn crew_name(agent_type: &str) -> Option<&'static str> {
-    Some(match agent_type {
-        "chitchat" => "Nomi",
-        "money" => "Dana",
-        "reminders" => "Kala",
-        "files" => "Maya",
-        "planning" => "Rena",
-        "coding" => "Koda",
-        "workspace" => "Tara",
-        "health" => "Raga",
-        "inspector" => "Iris",
-        _ => return None,
-    })
-}
+pub use nomi_tool::crew_names::{crew_name, display_name_for, CODING_AGENT_TYPE, DESIGN_AGENT_TYPE, PLANNING_AGENT_TYPE};
 
-/// What to call an agent by its type: its crew name, else its type in Title Case.
-pub fn display_name_for(agent_type: &str) -> String {
-    if let Some(name) = crew_name(agent_type) {
-        return name.to_string();
-    }
-    let mut chars = agent_type.chars();
-    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+/// The inverse of `display_name_for`: the `agent_type` a name in `messages.agent_display_name`
+/// stands for. A built-in crew name gives its type; any other name (the supervisor, a name no
+/// longer known) its lowercase form, which is how those types are spelt. A dynamic agent's
+/// name is resolved by the caller against `dynamic_agents`.
+pub fn agent_type_for_name(name: &str) -> String {
+    const BUILT_IN: [&str; 9] = ["chitchat", "money", "reminders", "files", PLANNING_AGENT_TYPE, CODING_AGENT_TYPE, "workspace", "health", "inspector"];
+    BUILT_IN
+        .iter()
+        .chain(std::iter::once(&DESIGN_AGENT_TYPE))
+        .find(|t| crew_name(t) == Some(name))
+        .map(|t| t.to_string())
+        .unwrap_or_else(|| name.to_lowercase())
 }
 
 /// What to call the agent an `agent_sessions` row belongs to: a dynamic agent by its row's
@@ -42,10 +32,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_crew_name_maps_back_to_its_agent_type() {
+        assert_eq!(agent_type_for_name("Dana"), "money");
+        assert_eq!(agent_type_for_name("Nomi"), "chitchat");
+        assert_eq!(agent_type_for_name("Koda"), CODING_AGENT_TYPE);
+        assert_eq!(agent_type_for_name("Supervisor"), "supervisor");
+    }
+
+    #[test]
     fn names_the_crew_and_title_cases_the_rest() {
         assert_eq!(display_name_for("money"), "Dana");
         assert_eq!(display_name_for("chitchat"), "Nomi");
         assert_eq!(display_name_for("supervisor"), "Supervisor");
+        assert_eq!(display_name_for(DESIGN_AGENT_TYPE), "Sora");
     }
 
     #[test]

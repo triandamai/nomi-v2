@@ -11,6 +11,13 @@ use nomi_agent_core::TurnError;
 
 use nomi_test_support::{FakeEmbeddingProvider, FakeLlmProvider};
 
+/// The engine's generic tools (records, reminders, background tasks, the web…) come from the
+/// tool catalog, as they do in the server.
+fn with_engine_tools(registry: AgentRegistry) -> AgentRegistry {
+    registry.with_tool_catalog(std::sync::Arc::new(nomi_agent_core::ToolCatalog::from_tools(nomi_agent_core::engine::engine_catalog_tools())))
+}
+
+
 struct TestAgent;
 
 #[async_trait::async_trait]
@@ -51,6 +58,7 @@ impl SubAgent for TestAgent {
                 Ok(ToolOutcome {
                     display_text: format!("Said it aloud: {text}"),
                     block: Some(nomi_agent_core::ContentBlock::Voice { url: "/voice/u/1.mp3".to_string(), text, voice: None }),
+                    media: Vec::new(),
                 })
             }
             other => Err(format!("unknown tool: {other}")),
@@ -1295,7 +1303,7 @@ async fn create_reminder_is_only_available_to_agents_that_opt_in(pool: PgPool) {
         text_response("ok", StopReason::EndTurn),
     ]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
-    let registry = AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]);
+    let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(PersonalityAwareTestAgent)]));
 
     let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PersonalityAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
@@ -1321,7 +1329,7 @@ async fn create_reminder_inserts_a_job_and_returns_a_confirmation(pool: PgPool) 
         text_response("I'll remind you tomorrow at 11!", StopReason::EndTurn),
     ]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
-    let registry = AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]);
+    let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]));
 
     let outcome = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
@@ -1360,7 +1368,7 @@ async fn cancel_reminder_updates_status(pool: PgPool) {
         text_response("Cancelled.", StopReason::EndTurn),
     ]);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
-    let registry = AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]);
+    let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(ReminderAwareTestAgent)]));
 
     run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &ReminderAwareTestAgent, session_id, agent_session_id, user_id, vec![], 100)
         .await
@@ -1539,7 +1547,7 @@ async fn an_agent_keeps_private_records_that_other_agents_cannot_touch(pool: PgP
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
 
     let scout = RecordsAgent("travel_scout");
-    let registry = AgentRegistry::new(vec![Box::new(RecordsAgent("travel_scout"))]);
+    let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(RecordsAgent("travel_scout"))]));
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t1", "save_record", serde_json::json!({"collection": "Trips", "data": {"place": "Bali", "nights": 5}})),
         text_response("Saved", StopReason::EndTurn),
@@ -1557,7 +1565,7 @@ async fn an_agent_keeps_private_records_that_other_agents_cannot_touch(pool: PgP
 
     // Another agent can neither list nor delete it.
     let other = RecordsAgent("gift_finder");
-    let registry = AgentRegistry::new(vec![Box::new(RecordsAgent("gift_finder"))]);
+    let registry = with_engine_tools(AgentRegistry::new(vec![Box::new(RecordsAgent("gift_finder"))]));
     let provider = FakeLlmProvider::sequence(vec![
         tool_use_response("t2", "list_records", serde_json::json!({"collection": "trips"})),
         tool_use_response("t3", "delete_record", serde_json::json!({"id": record_id.to_string()})),
@@ -1651,6 +1659,76 @@ async fn a_tool_call_cut_off_by_the_output_limit_is_retried_in_smaller_steps(poo
     // The cut-off call isn't replayed (it has no result); the agent is told to go smaller instead.
     assert!(!retry.iter().any(|m| m.content.iter().any(|b| matches!(b, ContentBlock::ToolUse { .. }))));
     assert!(matches!(&retry.last().unwrap().content[0], ContentBlock::Text { text } if text.contains("smaller steps")));
+}
+
+/// TestAgent, but with its own advice for continuing after a cut-off.
+struct PiecesTestAgent;
+
+const PIECES_HINT: &str = "split it up";
+
+#[async_trait::async_trait]
+impl SubAgent for PiecesTestAgent {
+    fn agent_type(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn system_prompt(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test prompt")
+    }
+    fn tools(&self) -> Vec<ToolDefinition> {
+        TestAgent.tools()
+    }
+    async fn execute_tool(
+        &self,
+        conn: &mut PoolConnection<Postgres>,
+        session_id: Uuid,
+        agent_session_id: Uuid,
+        user_id: Uuid,
+        name: &str,
+        input: serde_json::Value,
+    ) -> Result<ToolOutcome, String> {
+        TestAgent.execute_tool(conn, session_id, agent_session_id, user_id, name, input).await
+    }
+    fn intent_label(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test")
+    }
+    fn intent_description(&self) -> Cow<'static, str> {
+        Cow::Borrowed("test agent")
+    }
+    fn is_default(&self) -> bool {
+        true
+    }
+    fn cut_off_hint(&self) -> &'static str {
+        PIECES_HINT
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_cut_off_retry_gives_the_agent_its_own_advice(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let provider = FakeLlmProvider::sequence(vec![
+        LlmResponse {
+            content: vec![ContentBlock::ToolUse { id: "t1".to_string(), name: "complete_task".to_string(), input: serde_json::json!({ "summary": "half" }), thought_signature: None }],
+            stop_reason: StopReason::MaxTokens,
+            input_tokens: 1,
+            output_tokens: 1,
+        },
+        LlmResponse { content: vec![ContentBlock::Text { text: "Done.".to_string() }], stop_reason: StopReason::EndTurn, input_tokens: 2, output_tokens: 2 },
+    ]);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(PiecesTestAgent)]);
+
+    run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &PiecesTestAgent, session_id, agent_session_id, user_id, vec![], 100).await.unwrap();
+
+    let requests = provider.received_requests.lock().unwrap();
+    assert!(matches!(&requests[1].messages.last().unwrap().content[0], ContentBlock::Text { text } if text == PIECES_HINT));
+}
+
+#[test]
+fn the_default_cut_off_advice_is_koda_s() {
+    assert_eq!(TestAgent.cut_off_hint(), nomi_agent_core::prompts::CUT_OFF_RETRY);
+    assert!(nomi_agent_core::prompts::CUT_OFF_RETRY.contains("smaller steps"));
 }
 
 /// TestAgent, but it remembers things about the person.

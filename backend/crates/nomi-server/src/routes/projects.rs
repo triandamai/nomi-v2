@@ -40,13 +40,18 @@ pub struct ProjectSummary {
     /// Questions and approvals the crew is waiting on in the project's chats.
     #[serde(default)]
     pub waiting_on_you: i64,
-    /// `{ status: "ok" | "failed", at }` for its latest finished publish, if any.
+    /// `{ status: "ok" | "failed", error, at, number }` for its latest finished publish, if any
+    /// (`number` is the version it published; `error` is null unless it failed).
     #[serde(default)]
     pub last_deploy: Option<serde_json::Value>,
     /// `up` or `down` while it is live in production (down when it crashed since its last
     /// publish, lately); null when it isn't published.
     #[serde(default)]
     pub live_status: Option<String>,
+    /// `{ step, steps, doing }` while the crew is at work on it (see `project_build`); else null.
+    #[serde(default)]
+    #[sqlx(default)]
+    pub build: Option<serde_json::Value>,
 }
 
 /// A crash this recent, with no publish since, has the app shown as down.
@@ -74,7 +79,8 @@ const SUMMARY_COLUMNS: &str = "p.id, p.session_id, p.name, p.description, p.stat
          AND COALESCE((a.state->>'paused_for_approval')::boolean, false) \
          AND a.session_id IN (SELECT s.id FROM sessions s WHERE s.id = p.session_id OR s.in_project_id = p.id \
                               UNION SELECT i.session_id FROM project_issues i WHERE i.project_id = p.id)) AS waiting_on_you, \
-    (SELECT jsonb_build_object('status', CASE pp.status WHEN 'succeeded' THEN 'ok' ELSE 'failed' END, 'at', COALESCE(pp.finished_at, pp.created_at)) \
+    (SELECT jsonb_build_object('status', CASE pp.status WHEN 'succeeded' THEN 'ok' ELSE 'failed' END, 'at', COALESCE(pp.finished_at, pp.created_at), \
+            'error', pp.error, 'number', COALESCE(pp.version, pp.files_version)) \
        FROM project_publishes pp WHERE pp.project_id = p.id AND pp.status IN ('succeeded', 'failed') \
        ORDER BY COALESCE(pp.finished_at, pp.created_at) DESC LIMIT 1) AS last_deploy, \
     (SELECT CASE WHEN EXISTS (SELECT 1 FROM shipyard_events e WHERE e.project_id = p.id AND e.type = 'service.crashed' \
@@ -153,13 +159,16 @@ pub async fn list_projects(
         return Ok(Json(ListProjectsResponse { org_id: None, projects: Vec::new(), base_domain: crate::configuration::apps_base_domain().await }));
     };
 
-    let projects: Vec<ProjectSummary> =
+    let mut projects: Vec<ProjectSummary> =
         sqlx::query_as(&format!("SELECT {SUMMARY_COLUMNS} {SUMMARY_JOINS} WHERE p.org_id = $1 ORDER BY p.updated_at DESC"))
             .bind(org_id)
             .bind(CRASH_WINDOW_MINUTES)
             .fetch_all(&state.pool)
             .await
             .map_err(internal("failed to list projects"))?;
+    if let Err(e) = super::project_build::attach(&state.pool, &mut projects).await {
+        tracing::warn!(error = %e, "failed to load the projects' build progress");
+    }
 
     Ok(Json(ListProjectsResponse { org_id: Some(org_id), projects, base_domain: crate::configuration::apps_base_domain().await }))
 }
@@ -280,6 +289,8 @@ pub struct ProjectDetailResponse {
     pub stack: String,
     /// Goes up on every file change; the preview copies changes in when it moves.
     pub files_version: i64,
+    /// The version people see (one per crew reply that changed the files).
+    pub version: i64,
     pub files: Vec<ProjectFileSummary>,
     /// The project's chat.
     pub session_id: Uuid,
@@ -322,9 +333,9 @@ pub(crate) async fn load_owned_project(
     pool: &sqlx::PgPool,
     project_id: Uuid,
     user_id: Uuid,
-) -> Result<Option<(String, Option<String>, Option<String>, String, String, i64)>, sqlx::Error> {
+) -> Result<Option<(String, Option<String>, Option<String>, String, String, i64, i64)>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT name, description, plan, status, stack, files_version FROM projects WHERE id = $1 AND can_open_project(id, $2)",
+        "SELECT name, description, plan, status, stack, files_version, version FROM projects WHERE id = $1 AND can_open_project(id, $2)",
     )
     .bind(project_id)
     .bind(user_id)
@@ -342,7 +353,7 @@ pub async fn get_project(
         tracing::error!(error = %e, "failed to load project");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
-    let (name, description, plan, status, stack, files_version) = row.ok_or((StatusCode::NOT_FOUND, "project not found"))?;
+    let (name, description, plan, status, stack, files_version, version) = row.ok_or((StatusCode::NOT_FOUND, "project not found"))?;
 
     let files: Vec<ProjectFileSummary> = sqlx::query_as(
         "SELECT path, content_type, size_bytes FROM project_files WHERE project_id = $1 ORDER BY path",
@@ -368,6 +379,7 @@ pub async fn get_project(
         status,
         stack,
         files_version,
+        version,
         files,
         session_id,
         org_id,
@@ -382,12 +394,12 @@ async fn load_owned_project_by_session(
     pool: &sqlx::PgPool,
     session_id: Uuid,
     user_id: Uuid,
-) -> Result<Option<(Uuid, String, Option<String>, Option<String>, String, String, i64)>, sqlx::Error> {
+) -> Result<Option<(Uuid, String, Option<String>, Option<String>, String, String, i64, i64)>, sqlx::Error> {
     // The project's own chat or one of its issue chats (chat_project). A chat can accumulate more
     // than one project if the user asks to build several things in it over time; the most recent
     // wins, so the workspace page always matches what the conversation last started building.
     sqlx::query_as(
-        "SELECT id, name, description, plan, status, stack, files_version FROM projects \
+        "SELECT id, name, description, plan, status, stack, files_version, version FROM projects \
          WHERE id = chat_project($1) AND can_open_project(id, $2)",
     )
     .bind(session_id)
@@ -409,7 +421,7 @@ pub async fn get_project_by_session(
         tracing::error!(error = %e, "failed to load project by session");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
-    let (project_id, name, description, plan, status, stack, files_version) = row.ok_or((StatusCode::NOT_FOUND, "no project for this session"))?;
+    let (project_id, name, description, plan, status, stack, files_version, version) = row.ok_or((StatusCode::NOT_FOUND, "no project for this session"))?;
 
     let files: Vec<ProjectFileSummary> = sqlx::query_as(
         "SELECT path, content_type, size_bytes FROM project_files WHERE project_id = $1 ORDER BY path",
@@ -449,6 +461,7 @@ pub async fn get_project_by_session(
         status,
         stack,
         files_version,
+        version,
         files,
         session_id,
         org_id,
@@ -494,8 +507,27 @@ pub struct PutFileRequest {
     pub encoding: Option<String>,
 }
 
+/// A refused file save: plain text as ever, except a full storage (402), which carries
+/// `{"error":"storage_full"}` for the app to read.
+fn put_file_error((status, message): (StatusCode, String)) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    if status == StatusCode::PAYMENT_REQUIRED {
+        return (status, Json(serde_json::json!({ "error": "storage_full", "message": message }))).into_response();
+    }
+    (status, message).into_response()
+}
+
 #[tracing::instrument(skip(state, claims, req))]
 pub async fn put_project_file(
+    state: State<AppState>,
+    claims: AuthClaims,
+    path: Path<(Uuid, String)>,
+    req: Json<PutFileRequest>,
+) -> Result<StatusCode, axum::response::Response> {
+    save_project_file(state, claims, path, req).await.map_err(put_file_error)
+}
+
+async fn save_project_file(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
     Path((project_id, path)): Path<(Uuid, String)>,
@@ -739,7 +771,7 @@ pub async fn transfer_project(
     AuthClaims(claims): AuthClaims,
     Path(project_id): Path<Uuid>,
     Json(req): Json<TransferProjectRequest>,
-) -> Result<StatusCode, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
     let project_row: Option<(Uuid, Uuid, Uuid, String)> = sqlx::query_as(
         "SELECT p.user_id, p.org_id, p.session_id, p.name FROM projects p WHERE p.id = $1 AND can_open_project(p.id, $2)"
     )
@@ -794,15 +826,45 @@ pub async fn transfer_project(
 
     let target_owner_id = target_owner.ok_or((StatusCode::BAD_REQUEST, "target organization has no active members or owner".to_string()))?;
 
+    // A workspace the person doesn't own isn't theirs to put a project in: the owner decides.
+    let role: Option<String> = sqlx::query_scalar("SELECT role FROM memberships WHERE org_id = $1 AND user_id = $2 AND status = 'active'")
+        .bind(req.target_org_id)
+        .bind(claims.sub)
+        .fetch_optional(&state.pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    if super::project_transfers::transfer_needs_approval(role.as_deref()) {
+        let request = super::project_transfers::create_request(&state.pool, project_id, current_org_id, req.target_org_id, claims.sub).await?;
+        return Ok((StatusCode::ACCEPTED, Json(request)).into_response());
+    }
+
+    move_project(&state, project_id, session_id, &project_name, current_org_id, req.target_org_id, target_owner_id, claims.sub).await?;
+    Ok(StatusCode::OK.into_response())
+}
+
+/// Moves the project (and its chat, and its Shipyard app) into `target_org_id`, under
+/// `target_owner_id`; `mover` is who asked, and isn't told. The move itself, whether it was
+/// allowed outright or approved by the receiving workspace's owner.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn move_project(
+    state: &AppState,
+    project_id: Uuid,
+    session_id: Uuid,
+    project_name: &str,
+    current_org_id: Uuid,
+    target_org_id: Uuid,
+    target_owner_id: Uuid,
+    mover: Uuid,
+) -> Result<(), (StatusCode, String)> {
     // A published project's Shipyard app moves first, so the two stay in step: when Shipyard
     // refuses (a publish is running, the destination's plan can't hold it), nothing moves here.
-    move_shipyard_app(&state, project_id, current_org_id, req.target_org_id).await?;
+    move_shipyard_app(state, project_id, current_org_id, target_org_id).await?;
 
     let mut tx = state.pool.begin().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     sqlx::query("UPDATE projects SET org_id = $2, user_id = $3, updated_at = now() WHERE id = $1")
         .bind(project_id)
-        .bind(req.target_org_id)
+        .bind(target_org_id)
         .bind(target_owner_id)
         .execute(&mut *tx)
         .await
@@ -810,7 +872,7 @@ pub async fn transfer_project(
 
     sqlx::query("UPDATE sessions SET org_id = $2, user_id = $3 WHERE id = $1")
         .bind(session_id)
-        .bind(req.target_org_id)
+        .bind(target_org_id)
         .bind(target_owner_id)
         .execute(&mut *tx)
         .await
@@ -820,7 +882,7 @@ pub async fn transfer_project(
         "DELETE FROM project_members WHERE project_id = $1 AND user_id NOT IN (SELECT user_id FROM memberships WHERE org_id = $2 AND status = 'active')"
     )
     .bind(project_id)
-    .bind(req.target_org_id)
+    .bind(target_org_id)
     .execute(&mut *tx)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -828,8 +890,8 @@ pub async fn transfer_project(
     tx.commit().await.map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
 
     crate::project_events::changed(project_id, "app.transferred");
-    notify_transfer(&state.pool, project_id, &project_name, current_org_id, req.target_org_id, claims.sub).await;
-    Ok(StatusCode::OK)
+    notify_transfer(&state.pool, project_id, project_name, current_org_id, target_org_id, mover).await;
+    Ok(())
 }
 
 /// Moves the project's app on Shipyard to the destination organization (created there first if
@@ -850,7 +912,8 @@ async fn move_shipyard_app(state: &AppState, project_id: Uuid, from_org: Uuid, t
         .fetch_one(&state.pool)
         .await
         .map_err(internal)?;
-    shipyard.put_org(&to_org.to_string(), &to_name).await.map_err(crate::routes::deploy::shipyard_error)?;
+    let quota = crate::shipyard::org_quota_patch(&state.pool, to_org).await.map_err(internal)?;
+    shipyard.put_org_with_quota(&to_org.to_string(), &to_name, Some(&quota)).await.map_err(crate::routes::deploy::shipyard_error)?;
     sqlx::query("UPDATE organizations SET shipyard_synced_at = now() WHERE id = $1").bind(to_org).execute(&state.pool).await.map_err(internal)?;
     match shipyard.transfer_app(&from_org.to_string(), &app, &to_org.to_string(), None).await {
         Ok(moved) => {
@@ -923,6 +986,18 @@ async fn notify_transfer(pool: &sqlx::PgPool, project_id: Uuid, project_name: &s
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn a_full_project_storage_is_a_402_with_a_coded_json_body() {
+        use http_body_util::BodyExt;
+        let full = put_file_error((StatusCode::PAYMENT_REQUIRED, "it's full".to_string()));
+        assert_eq!(full.status(), StatusCode::PAYMENT_REQUIRED);
+        let body: serde_json::Value = serde_json::from_slice(&full.into_body().collect().await.unwrap().to_bytes()).unwrap();
+        assert_eq!(body["error"], "storage_full");
+        let other = put_file_error((StatusCode::BAD_REQUEST, "bad".to_string()));
+        assert_eq!(other.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(&other.into_body().collect().await.unwrap().to_bytes()[..], b"bad");
+    }
+
     use super::*;
     use uuid::Uuid;
 

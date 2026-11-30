@@ -5,11 +5,22 @@ edition = "2021"
 
 [dependencies]
 nomi-i18n = { path = "../nomi-i18n" }
+nomi-tool = { path = "../nomi-tool" }
+nomi-tools-personality = { path = "../nomi-tools-personality" }
+nomi-tools-records = { path = "../nomi-tools-records" }
+nomi-tools-web = { path = "../nomi-tools-web" }
+nomi-tools-voice = { path = "../nomi-tools-voice" }
+nomi-tools-attachments = { path = "../nomi-tools-attachments" }
+nomi-tools-skills = { path = "../nomi-tools-skills" }
+nomi-skills = { path = "../nomi-skills" }
+nomi-tools-background = { path = "../nomi-tools-background" }
+nomi-tools-reminders = { path = "../nomi-tools-reminders" }
 nomi-llm = { path = "../nomi-llm" }
 nomi-embedding = { path = "../nomi-embedding" }
 nomi-realtime = { path = "../nomi-realtime" }
 nomi-storage = { path = "../nomi-storage" }
 nomi-attachments = { path = "../nomi-attachments" }
+nomi-usage = { path = "../nomi-usage" }
 base64 = "0.22"
 async-trait = "0.1"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
@@ -24,6 +35,7 @@ tracing = "0.1.44"
 nomi-settings = { path = "../nomi-settings" }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 regex = "1"
+sha2 = "0.10"
 tokio = { version = "1", features = ["net", "time", "rt"] }
 
 [features]

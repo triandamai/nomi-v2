@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CrewMember, HomeSummary, ModelOptions, SessionSummary } from './api';
-import { chatCrewRows, chatListGroups, crewIdOf, failureView, modelMenu, starters, todayColumns, withMention, mentionOptions } from './chat';
+import { chatCrewRows, chatListGroups, crewIdOf, failureView, modelMenu, phoneStarters, starters, todayColumns, withMention, mentionOptions } from './chat';
 
 const member = (agent_type: string, name: string, role = ''): CrewMember => ({ agent_type, name, role, is_dynamic: false, state: 'idle', status: '' });
 const crew = [member('chitchat', 'Nomi', 'Talks with you'), member('money', 'Dana', 'Transactions'), member('planning', 'Rena', 'Plans'), member('coding', 'Koda', 'Builds'), member('reminders', 'Kala', 'Reminds you')];
@@ -10,7 +10,9 @@ describe('crewIdOf', () => {
 		expect(crewIdOf('Dana')).toBe('dana');
 		expect(crewIdOf('supervisor')).toBe('supervisor');
 		expect(crewIdOf(null)).toBe('nomi');
-		expect(crewIdOf('Iris')).toBe('nomi');
+		expect(crewIdOf('Iris')).toBe('iris');
+		expect(crewIdOf('Sora')).toBe('sora');
+		expect(crewIdOf('design')).toBe('sora');
 	});
 });
 
@@ -26,9 +28,22 @@ describe('starters', () => {
 	});
 });
 
+describe('phoneStarters', () => {
+	it('is the phone’s New chat (kEp8c): the pen’s four, each to its owner, Nomi’s without an @', () => {
+		const maya = [...crew, member('vision', 'Maya', 'Reads photos')];
+		expect(phoneStarters(maya).map((starter) => [starter.label, starter.route, starter.text])).toEqual([
+			['Build a menu page for my warung', '→ koda', '@Koda Build a menu page for my warung'],
+			['Turn a photo of my price list into an order form', '→ maya', '@Maya Turn a photo of my price list into an order form'],
+			['What can I build in 10 minutes?', '→ nomi', 'What can I build in 10 minutes?'],
+			['Remind me to check pre-orders at 4pm', '→ rena', '@Rena Remind me to check pre-orders at 4pm'],
+		]);
+		expect(phoneStarters(crew).map((starter) => starter.agent)).toEqual(['koda', 'nomi', 'rena']);
+	});
+});
+
 describe('mentions', () => {
 	it('offers the crew the design draws to mention, Nomi first', () => {
-		const rows = [{ agent: 'nomi' as const, name: 'Nomi', role: 'Talks with you' }, { name: 'Iris', role: 'Inspects' }];
+		const rows = [{ agent: 'nomi' as const, name: 'Nomi', role: 'Talks with you' }, { name: 'Custom Bot', role: 'Inspects' }];
 		expect(mentionOptions(rows)).toEqual([{ kind: 'crew', agent: 'nomi', name: 'Nomi', role: 'Talks with you' }]);
 	});
 
@@ -163,5 +178,15 @@ describe('modelMenu', () => {
 
 	it('is nothing to pick from when there are no models', () => {
 		expect(modelMenu({ groups: [], current: null }, null)).toEqual([]);
+	});
+});
+
+describe('stepOwner', () => {
+	it('gives a plan step to the crew member it names, off its label (issue #334)', async () => {
+		const { stepOwner } = await import('./chat');
+		expect(stepOwner('Build admin verification dashboard (Koda)', 'Rena')).toEqual({ label: 'Build admin verification dashboard', agent: 'koda', name: 'Koda' });
+		expect(stepOwner('Design visual directions and UI components (Sora)', 'Rena')).toEqual({ label: 'Design visual directions and UI components', agent: 'sora', name: 'Sora' });
+		expect(stepOwner('Pick a date (next week)', 'Rena')).toEqual({ label: 'Pick a date (next week)', agent: 'rena', name: 'Rena' });
+		expect(stepOwner('Plan the launch', 'Rena')).toEqual({ label: 'Plan the launch', agent: 'rena', name: 'Rena' });
 	});
 });

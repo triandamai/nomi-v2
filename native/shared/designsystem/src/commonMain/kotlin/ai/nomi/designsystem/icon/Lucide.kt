@@ -28,6 +28,7 @@ object Lucide {
     val Alert = glyph(circle(12f, 12f, 10f), "M12 8v4", "M12 16h.01")
     val Info = glyph(circle(12f, 12f, 10f), "M12 16v-4", "M12 8h.01")
     val Circle = glyph(circle(12f, 12f, 10f))
+    val AtSign = glyph(circle(12f, 12f, 4f), "M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8")
     val CircleDashed = NomiGlyph(listOf(GlyphStroke(circle(12f, 12f, 9f), dash = floatArrayOf(3.2f, 3.9f))))
     val Square = glyph(rect(3f, 3f, 18f, 18f, 2f))
     val Pencil = glyph(
@@ -41,6 +42,12 @@ object Lucide {
     val ArrowUp = glyph("m5 12 7-7 7 7", "M12 19V5")
     val ArrowDown = glyph("M12 5v14", "m19 12-7 7-7-7")
     val ArrowUpRight = glyph("M7 7h10v10", "M7 17 17 7")
+
+    /** GitHub's mark in Lucide's line style (frontend-new `foundations/GithubMark`): Lucide 1.x dropped brand icons. */
+    val Github = glyph(
+        "M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4",
+        "M9 18c-4.51 2-5-2-7-2",
+    )
     val ChevronRight = glyph("m9 18 6-6-6-6")
     val ChevronLeft = glyph("m15 18-6-6 6-6")
     val ChevronDown = glyph("m6 9 6 6 6-6")
@@ -86,6 +93,8 @@ object Lucide {
     val FileCode = glyph(FILE, FILE_FOLD, "m10 13-2 2 2 2", "m14 17 2-2-2-2")
     val FileDiff = glyph(FILE, FILE_FOLD, "M9 10h6", "M12 13V7", "M9 17h6")
     val FilePen = glyph("M12.5 22H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v9.5", FILE_FOLD, "M13.38 15.62a1 1 0 0 0-3-3L5.37 17.63a2 2 0 0 0-.5.83l-.84 2.84a.5.5 0 0 0 .62.62l2.84-.84a2 2 0 0 0 .83-.5z")
+    val FilePenLine = glyph("m18 5-2.414-2.414A2 2 0 0 0 14.172 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2", "M21.378 12.626a1 1 0 0 0-3.004-3.004l-4.01 4.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z", "M8 18h1")
+    val ClipboardList = glyph(rect(8f, 2f, 8f, 4f, 1f), "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M12 11h4", "M12 16h4", "M8 11h.01", "M8 16h.01")
     val Folder = glyph(FOLDER)
     val FolderInput = glyph("M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1", "M2 13h10", "m9 16 3-3-3-3")
     val Hourglass = glyph(
@@ -154,9 +163,15 @@ object Lucide {
     val Plug = glyph("M12 22v-5", "M9 8V2", "M15 8V2", "M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z")
     val Sliders = glyph("M20 7h-9", "M14 17H5", circle(17f, 17f, 3f), circle(7f, 7f, 3f))
     val ExternalLink = glyph("M15 3h6v6", "M10 14 21 3", "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6")
+    val Mail = glyph(rect(2f, 4f, 20f, 16f, 2f), "m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7")
+    val MessageCircle = glyph("M7.9 20A9 9 0 1 0 4 16.1L2 22Z")
     val Calendar = glyph(rect(3f, 4f, 18f, 18f, 2f), "M16 2v4", "M8 2v4", "M3 10h18")
     val Inbox = NomiIcons.Inbox
     val Heart = glyph("M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z")
     val Signal = glyph("M2 20h.01", "M7 20v-4", "M12 20v-8", "M17 20V8")
     val Battery = glyph(rect(2f, 7f, 16f, 10f, 2f), "M22 11v2")
+    val TriangleAlert = glyph("m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01")
+    val FileX = glyph(FILE, FILE_FOLD, "m14.5 12.5-5 5", "m9.5 12.5 5 5")
+    val ZoomIn = glyph(circle(11f, 11f, 8f), "m21 21-4.3-4.3", "M11 8v6", "M8 11h6")
+    val ZoomOut = glyph(circle(11f, 11f, 8f), "m21 21-4.3-4.3", "M8 11h6")
 }

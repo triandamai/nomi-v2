@@ -99,6 +99,23 @@ pub struct ShipyardConfig {
     pub webhook_secret: Option<String>,
 }
 
+/// Quota overrides synced from Nomi to Shipyard (`-1` means unlimited in Shipyard, `>= 1` is a finite cap).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OrgQuotaPatch {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_projects: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_members: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_orgs: Option<i32>,
+}
+
+impl OrgQuotaPatch {
+    pub fn is_empty(&self) -> bool {
+        self.max_projects.is_none() && self.max_members.is_none() && self.max_orgs.is_none()
+    }
+}
+
 fn env(name: &str) -> Option<String> {
     std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
 }
@@ -112,6 +129,66 @@ impl ShipyardConfig {
             reveal_key: env(ENV_REVEAL_KEY),
             webhook_secret: env(ENV_WEBHOOK_SECRET),
         })
+    }
+}
+
+/// How long uploading a static artifact may take, in seconds.
+const STATIC_PUBLISH_TIMEOUT_SECS: u64 = 120;
+/// The status of a static deployment that is being served.
+const STATIC_READY: &str = "READY";
+
+impl ShipyardConfig {
+    /// Shipyard's own address (`https://<shipyard>`), which its static deployments are served
+    /// from. `None` when the configured URL isn't one.
+    pub fn origin(&self) -> Option<String> {
+        let (scheme, rest) = self.base_url.split_once("://")?;
+        let host = rest.split('/').next().filter(|host| !host.is_empty() && !host.contains(char::is_whitespace))?;
+        matches!(scheme, "http" | "https").then(|| format!("{scheme}://{host}"))
+    }
+
+    /// The full address of a path Shipyard answered with (`/dpl/<id>`); one that is already a
+    /// full address is kept. `None` for anything else.
+    pub fn address(&self, path_or_url: &str) -> Option<String> {
+        if path_or_url.starts_with("https://") || path_or_url.starts_with("http://") {
+            return Some(path_or_url.to_string());
+        }
+        if !path_or_url.starts_with('/') || path_or_url.starts_with("//") {
+            return None;
+        }
+        Some(format!("{}{path_or_url}", self.origin()?))
+    }
+}
+
+/// A static artifact to publish: which static project it belongs to (created when new), the
+/// alias that moves to it, and whether unknown paths fall back to `index.html`.
+#[derive(Debug, Clone, Copy)]
+pub struct StaticPublish<'a> {
+    pub project_slug: &'a str,
+    pub alias: &'a str,
+    pub spa_fallback: bool,
+}
+
+/// A static artifact Shipyard is serving. The URLs are paths on Shipyard's own host
+/// (`ShipyardConfig::address`): `preview_url` is pinned to this deployment for good, `alias_url`
+/// follows the alias to the newest one.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StaticPublished {
+    pub project_id: String,
+    #[serde(default)]
+    pub project_slug: String,
+    pub deployment_id: String,
+    #[serde(default)]
+    pub status: String,
+    pub preview_url: String,
+    #[serde(default)]
+    pub alias: Option<String>,
+    #[serde(default)]
+    pub alias_url: Option<String>,
+}
+
+impl StaticPublished {
+    pub fn is_ready(&self) -> bool {
+        self.status.eq_ignore_ascii_case(STATIC_READY)
     }
 }
 
@@ -130,6 +207,9 @@ pub enum ShipyardError {
 impl std::fmt::Display for ShipyardError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            ShipyardError::Rejected { status: 413, message, .. } => {
+                write!(f, "Shipyard refused it: payload too large ({message})")
+            }
             ShipyardError::Rejected { message, .. } => write!(f, "Shipyard refused it: {message}"),
             ShipyardError::NotFound(message) => write!(f, "Shipyard has no such thing: {message}"),
             ShipyardError::Unauthorized(message) => write!(f, "Shipyard rejected Nomi's key: {message}"),
@@ -145,8 +225,8 @@ fn unwrap_envelope(status: u16, body: &str) -> Result<Value, ShipyardError> {
     let parsed: Value = serde_json::from_str(body).unwrap_or_else(|_| json!({ "raw": body.chars().take(500).collect::<String>() }));
     let error = parsed.get("error").filter(|e| !e.is_null());
     let message = error
-        .and_then(|e| e.get("message"))
-        .and_then(Value::as_str)
+        .and_then(|e| if e.is_string() { e.as_str() } else { e.get("message").and_then(Value::as_str) })
+        .or_else(|| parsed.get("message").and_then(Value::as_str))
         .map(str::to_string)
         .unwrap_or_else(|| {
             let trimmed = body.trim_start();
@@ -156,7 +236,12 @@ fn unwrap_envelope(status: u16, body: &str) -> Result<Value, ShipyardError> {
                 body.chars().take(300).collect()
             }
         });
-    let code = error.and_then(|e| e.get("code")).and_then(Value::as_str).unwrap_or_default().to_string();
+    let code = error
+        .and_then(|e| e.get("code"))
+        .or_else(|| parsed.get("code"))
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     match status {
         200..=299 => Ok(parsed.get("data").cloned().unwrap_or(parsed)),
         401 => Err(ShipyardError::Unauthorized(message)),
@@ -266,7 +351,27 @@ impl<'a> Shipyard<'a> {
 
     /// Creates the organization, or updates its name. Idempotent.
     pub async fn put_org(&self, org: &str, name: &str) -> Result<Value, ShipyardError> {
-        self.call(reqwest::Method::PUT, &format!("/orgs/{}", seg(org)), Some(json!({ "name": name }))).await
+        self.put_org_with_quota(org, name, None).await
+    }
+
+    /// Creates the organization, or updates its name and optional quota overrides. Idempotent.
+    pub async fn put_org_with_quota(&self, org: &str, name: &str, quota: Option<&OrgQuotaPatch>) -> Result<Value, ShipyardError> {
+        let mut body = json!({ "name": name });
+        if let Some(quota) = quota.filter(|q| !q.is_empty()) {
+            body["quota"] = serde_json::to_value(quota).map_err(|e| ShipyardError::Unavailable(e.to_string()))?;
+        }
+        self.call(reqwest::Method::PUT, &format!("/orgs/{}", seg(org)), Some(body)).await
+    }
+
+    /// Reads the organization's current plan, quota limits, and usage.
+    pub async fn get_org_quota(&self, org: &str) -> Result<Value, ShipyardError> {
+        self.call(reqwest::Method::GET, &format!("/orgs/{}/quota", seg(org)), None).await
+    }
+
+    /// Updates quota limits for the organization (`-1` means unlimited in Shipyard).
+    pub async fn put_org_quota(&self, org: &str, quota: &OrgQuotaPatch) -> Result<Value, ShipyardError> {
+        let body = json!({ "quota": quota });
+        self.call(reqwest::Method::PUT, &format!("/orgs/{}/quota", seg(org)), Some(body)).await
     }
 
     /// The organization and its apps with their environments.
@@ -314,6 +419,42 @@ impl<'a> Shipyard<'a> {
             .multipart(form);
         let data = self.send(request, &self.config.key).await?;
         serde_json::from_value(data).map_err(|e| ShipyardError::Unavailable(format!("unexpected publish response: {e}")))
+    }
+
+    /// Publishes by handing Shipyard a pre-signed GET URL to the source archive via
+    /// `application/json`, so large payloads stream directly from object storage.
+    pub async fn publish_from_url(&self, org: &str, app: &str, env: &str, manifest: &Value, source_url: &str) -> Result<PublishAccepted, ShipyardError> {
+        let body = json!({
+            "source_url": source_url,
+            "manifest": manifest,
+        });
+        let request = self
+            .http
+            .post(self.url(&format!("{}/publish", Self::env_path(org, app, env))))
+            .timeout(Duration::from_secs(300))
+            .json(&body);
+        let data = self.send(request, &self.config.key).await?;
+        serde_json::from_value(data).map_err(|e| ShipyardError::Unavailable(format!("unexpected publish response: {e}")))
+    }
+
+    /// Publishes a zip of static files, served by Shipyard as they are (no build, no container).
+    pub async fn static_publish(&self, org: &str, publish: &StaticPublish<'_>, artifact: Vec<u8>) -> Result<StaticPublished, ShipyardError> {
+        let part = reqwest::multipart::Part::bytes(artifact)
+            .file_name("artifact.zip")
+            .mime_str("application/zip")
+            .map_err(|e| ShipyardError::Unavailable(e.to_string()))?;
+        let form = reqwest::multipart::Form::new()
+            .text("project_slug", publish.project_slug.to_string())
+            .text("alias", publish.alias.to_string())
+            .text("spa_fallback", publish.spa_fallback.to_string())
+            .part("artifact", part);
+        let request = self
+            .http
+            .post(self.url(&format!("/orgs/{}/static-publish", seg(org))))
+            .timeout(Duration::from_secs(STATIC_PUBLISH_TIMEOUT_SECS))
+            .multipart(form);
+        let data = self.send(request, &self.config.key).await?;
+        serde_json::from_value(data).map_err(|e| ShipyardError::Unavailable(format!("unexpected static publish response: {e}")))
     }
 
     pub async fn get_publish(&self, org: &str, app: &str, env: &str, publish_id: &str) -> Result<Value, ShipyardError> {
@@ -660,6 +801,9 @@ mod tests {
         // A plan or billing refusal is Shipyard's answer for the person, not a broken key.
         let billing = unwrap_envelope(403, r#"{"data":null,"error":{"code":"FORBIDDEN","message":"billing is past due"}}"#).unwrap_err();
         assert_eq!(billing, ShipyardError::Rejected { status: 403, code: "FORBIDDEN".into(), message: "billing is past due".into() });
+        let too_large = unwrap_envelope(413, r#"{"message":"Payload Too Large"}"#).unwrap_err();
+        assert_eq!(too_large, ShipyardError::Rejected { status: 413, code: "".into(), message: "Payload Too Large".into() });
+        assert_eq!(too_large.to_string(), "Shipyard refused it: payload too large (Payload Too Large)");
         assert_eq!(unwrap_envelope(200, r#"{"data":{"a":1},"error":null}"#).unwrap(), json!({ "a": 1 }));
     }
 
@@ -688,6 +832,39 @@ mod tests {
         let body = String::from_utf8_lossy(&received.body);
         assert!(body.contains("name=\"manifest\""));
         assert!(body.contains("name=\"source\""));
+    }
+
+    #[tokio::test]
+    async fn publish_from_url_sends_json_with_source_url_and_manifest() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/orgs/org-1/apps/todo-abc/envs/production/publish"))
+            .and(header("authorization", "Bearer ship_int_manage"))
+            .and(header("content-type", "application/json"))
+            .respond_with(ResponseTemplate::new(202).set_body_json(json!({
+                "data": { "publish_id": "p2", "status": "running", "url": "https://todo.apps.dev", "warnings": [] },
+                "error": null
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        let http = reqwest::Client::new();
+        let config = config(&server.uri());
+        let manifest = json!({
+            "services": [{ "name": "web", "kind": "web", "port": 3000 }],
+            "domain": { "hostname": "todo.nomi.app" }
+        });
+        let source_url = "https://my-bucket.s3.amazonaws.com/projects/publishes/1/2.zip?X-Amz-Signature=abc";
+        let accepted = Shipyard::new(&http, &config)
+            .publish_from_url("org-1", "todo-abc", "production", &manifest, source_url)
+            .await
+            .unwrap();
+        assert_eq!(accepted.publish_id, "p2");
+        assert_eq!(accepted.url.as_deref(), Some("https://todo.apps.dev"));
+        let received = &server.received_requests().await.unwrap()[0];
+        let parsed: Value = serde_json::from_slice(&received.body).unwrap();
+        assert_eq!(parsed["source_url"], source_url);
+        assert_eq!(parsed["manifest"], manifest);
     }
 
     #[tokio::test]

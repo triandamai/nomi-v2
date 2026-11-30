@@ -3,7 +3,7 @@ import type { OrgSummary } from '$lib/adapters/api';
 import { apiFetch, apiUrl, type ApiEvent } from './api';
 import { readApiError } from './apiError';
 import { setLanguageCookie } from './locale';
-import { REFRESH_COOKIE, clearSession } from './session';
+import { REFRESH_COOKIE, clearSession, setSession } from './session';
 import { safeRedirect } from './signIn';
 import { setThemeCookie } from './theme';
 
@@ -50,18 +50,36 @@ function knownZone(zone: unknown): zone is string {
 	}
 }
 
-/** Saves the theme, the language or the time zone with the person's preferences; the theme and the
- * language are kept on this device too. */
-export async function savePreferences(event: ApiEvent, change: { theme?: unknown; language?: unknown; timezone?: unknown }): Promise<Outcome> {
+/** An `agent_type` as the backend names one ("money", "dyn_tax_helper"), or '' for Nomi. */
+const AGENT_TYPE = /^[a-z][a-z0-9_]{0,63}$|^$/;
+
+export type PreferenceChange = { theme?: unknown; language?: unknown; timezone?: unknown; default_agent?: unknown; enter_sends?: unknown };
+
+/** Saves the theme, the language, the time zone, who new chats start with or whether Enter sends,
+ * with the person's preferences; the theme and the language are kept on this device too. */
+export async function savePreferences(event: ApiEvent, change: PreferenceChange): Promise<Outcome> {
 	const theme = typeof change.theme === 'string' && THEMES.has(change.theme) ? (change.theme as 'light' | 'dark' | 'system') : undefined;
 	const language = typeof change.language === 'string' && isLocale(change.language) ? change.language : undefined;
 	const timezone = knownZone(change.timezone) ? change.timezone : undefined;
-	const unknown = (change.theme !== undefined && !theme) || (change.language !== undefined && !language) || (change.timezone !== undefined && !timezone);
-	if (unknown || (!theme && !language && !timezone)) return { ok: false, status: 400 };
+	const agent = typeof change.default_agent === 'string' && AGENT_TYPE.test(change.default_agent) ? change.default_agent : undefined;
+	const enterSends = typeof change.enter_sends === 'boolean' ? change.enter_sends : undefined;
+	const unknown =
+		(change.theme !== undefined && !theme) ||
+		(change.language !== undefined && !language) ||
+		(change.timezone !== undefined && !timezone) ||
+		(change.default_agent !== undefined && agent === undefined) ||
+		(change.enter_sends !== undefined && enterSends === undefined);
+	if (unknown || (!theme && !language && !timezone && agent === undefined && enterSends === undefined)) return { ok: false, status: 400 };
 
 	const response = await apiFetch(event, '/api/preferences', {
 		method: 'PUT',
-		body: JSON.stringify({ ...(theme && { theme }), ...(language && { language }), ...(timezone && { timezone }) }),
+		body: JSON.stringify({
+			...(theme && { theme }),
+			...(language && { language }),
+			...(timezone && { timezone }),
+			...(agent !== undefined && { default_agent: agent }),
+			...(enterSends !== undefined && { enter_sends: enterSends }),
+		}),
 	});
 	if (!response.ok) return { ok: false, status: response.status };
 	if (theme) setThemeCookie(event.cookies, theme);
@@ -69,9 +87,21 @@ export async function savePreferences(event: ApiEvent, change: { theme?: unknown
 	return { ok: true };
 }
 
-/** Picks the workspace projects are listed from and started in. It changes nothing else: the
- * active workspace can't be switched (BACKEND_TODO). */
+/** Switches the person's active workspace (`PUT /api/auth/active-org`) and keeps the new access
+ * token on this device. */
+export async function switchActiveOrg(event: ApiEvent, orgId: string): Promise<Outcome> {
+	const response = await apiFetch(event, '/api/auth/active-org', { method: 'PUT', body: JSON.stringify({ org_id: orgId }) });
+	if (!response.ok) return outcome(response);
+	const { access_token } = (await response.json()) as { access_token: string };
+	event.locals.accessToken = access_token;
+	setSession(event.cookies, { access_token });
+	return { ok: true };
+}
+
+/** Picks the workspace projects are listed from and started in, switching the active workspace too. */
 export async function chooseProjectsWorkspace(event: ApiEvent, orgId: string): Promise<Outcome> {
+	const switched = await switchActiveOrg(event, orgId);
+	if (!switched.ok) return switched;
 	return outcome(await apiFetch(event, '/api/preferences/project-org', { method: 'PUT', body: JSON.stringify({ org_id: orgId }) }));
 }
 

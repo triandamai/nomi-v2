@@ -9,7 +9,7 @@
 	"scripts": {
 		"dev": "vite dev --port 5175 --strictPort",
 		"build": "vite build",
-		"build:gallery": "DS_STATIC=1 vite build",
+		"build:gallery": "DS_STATIC=1 vite build && node scripts/docs/relative-assets.mjs",
 		"docs:deploy": "npm run build:gallery && node scripts/docs/deploy.mjs",
 		"preview": "vite preview --port 4175 --strictPort",
 		"prepare": "npm run i18n && svelte-kit sync || echo ''",
@@ -46,6 +46,8 @@
 		"@types/ws": "8.18.1",
 		"@vitest/browser-playwright": "4.1.12",
 		"@vitest/coverage-v8": "4.1.12",
+		"@webcontainer/api": "^1.6.4",
+		"open-bot-avatar": "0.2.1",
 		"playwright": "1.62.1",
 		"postgres": "3.4.9",
 		"svelte": "5.56.9",
@@ -57,6 +59,9 @@
 		"vitest-browser-svelte": "3.1.0"
 	},
 	"dependencies": {
+		"@open-pencil/core": "^0.16.0",
+		"@open-pencil/pen": "^0.16.0",
+		"@open-pencil/scene-graph": "^0.16.0",
 		"marked": "18.0.11",
 		"sanitize-html": "2.17.7",
 		"shiki": "4.4.3",

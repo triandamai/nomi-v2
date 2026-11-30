@@ -9,10 +9,12 @@
 	import CodeWorkbench from '$lib/components/CodeWorkbench.svelte';
 	import { relocateFilePath, relocateFolderFilePath } from '$lib/code/fileOperations';
 	import ProjectPreview from '$lib/components/ProjectPreview.svelte';
+	import DesignStudio from '$lib/components/design/DesignStudio.svelte';
+	import type { StudioResponse } from '$lib/designStudio';
 	import PreviewAddressBar from '$lib/components/project/PreviewAddressBar.svelte';
 	import PreviewDevices from '$lib/components/project/PreviewDevices.svelte';
 	import { PHASE_LABEL } from '$lib/components/project/previewPhase';
-	import { browserRuntimeForced, createRuntime, forceBrowserRuntime, type AnyRuntime } from '$lib/runtimeChooser';
+	import { browserRuntimeForced, createRuntime, forceBrowserRuntime, startWhenReady, type AnyRuntime } from '$lib/runtimeChooser';
 	import { SandboxRuntime } from '$lib/sandboxRuntime.svelte';
 	import IconButton from '$lib/components/m3/IconButton.svelte';
 	import IconClose from '$lib/components/icons/IconClose.svelte';
@@ -22,6 +24,9 @@
 	import AgentShape from '$lib/components/m3/AgentShape.svelte';
 	import BottomSheet from '$lib/components/m3/BottomSheet.svelte';
 	import Button from '$lib/components/m3/Button.svelte';
+	import Dialog from '$lib/components/m3/Dialog.svelte';
+	import TextField from '$lib/components/m3/TextField.svelte';
+	import { Pencil } from '@lucide/svelte';
 	import { ProjectPresence } from '$lib/projectPresence.svelte';
 	import Snackbar from '$lib/components/m3/Snackbar.svelte';
 	import ModelManager from '$lib/components/models/ModelManager.svelte';
@@ -40,6 +45,7 @@
 	import MembersPanel from '$lib/components/project/MembersPanel.svelte';
 	import SettingsPanel from '$lib/components/project/SettingsPanel.svelte';
 	import DomainPanel from '$lib/components/project/DomainPanel.svelte';
+	import UsagePanel from '$lib/components/project/UsagePanel.svelte';
 	import { ProjectDeploy } from '$lib/projectDeploy.svelte';
 	import { invalidateAll, replaceState } from '$app/navigation';
 	import { isBackendEvent, isIssuesEvent } from '$lib/presenceView';
@@ -66,14 +72,14 @@
 	import DsButton from '$lib/components/ds/actions/Button.svelte';
 	import { ArrowLeft, Download } from '@lucide/svelte';
 	import { projectApi } from '$lib/projectApi';
-	import { Activity, Bug, Database, History, Link2, Settings, Share2, Users } from '@lucide/svelte';
+	import { Activity, Bug, Coins, Database, History, Link2, Settings, Share2, Users } from '@lucide/svelte';
 	import SplitButton from '$lib/components/project/SplitButton.svelte';
 	import type { MenuEntry } from '$lib/components/ds/overlays/MenuPanel.svelte';
 	import type { ActionData, PageData } from './$types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
-	let view = $state<'preview' | 'code' | 'terminal'>('preview');
+	let view = $state<'preview' | 'code' | 'terminal' | 'design'>('preview');
 
 	// The composer's model picker, as on a chat (what this chat replies with, and what Koda builds
 	// the project with). Both follow the page's data, and are moved ahead of the server while a
@@ -101,8 +107,8 @@
 
 	// The project's tools open in full-screen sheets over the project, so its chat, code and
 	// running preview stay as they are underneath (closing one never restarts the install).
-	type Sheet = 'deploy' | 'domain' | 'monitor' | 'database' | 'members' | 'issues' | 'settings';
-	const SHEETS: Sheet[] = ['deploy', 'domain', 'monitor', 'database', 'members', 'issues', 'settings'];
+	type Sheet = 'deploy' | 'domain' | 'monitor' | 'usage' | 'database' | 'members' | 'issues' | 'settings';
+	const SHEETS: Sheet[] = ['deploy', 'domain', 'monitor', 'usage', 'database', 'members', 'issues', 'settings'];
 	let sheet = $state<Sheet | null>(null);
 	let sheetOpen = $state(false);
 	// Sheets open below the toolbar, which stays in view: where its bottom edge is.
@@ -269,15 +275,17 @@
 		{ label: m.pj_tab_deploy(), icon: History, onselect: () => openSheet('deploy') },
 		{ group: m.pj_menu_watch() },
 		{ label: m.pj_tab_monitor(), icon: Activity, onselect: () => openSheet('monitor') },
+		{ label: m.pj_tab_usage(), icon: Coins, onselect: () => openSheet('usage') },
 		{ label: dataTitle(), icon: Database, onselect: () => openSheet('database') },
 		'divider',
 		{ label: m.export_tool(), icon: Download, onselect: openExport },
 	]);
-	const SHEET_ICON = { deploy: History, domain: Link2, monitor: Activity, database: Database, members: Users, issues: Bug, settings: Settings } as const;
+	const SHEET_ICON = { deploy: History, domain: Link2, monitor: Activity, usage: Coins, database: Database, members: Users, issues: Bug, settings: Settings } as const;
 	const SHEET_TITLE: Record<Sheet, () => string> = {
 		deploy: m.pj_tab_deploy,
 		domain: m.pj_tab_domain,
 		monitor: m.pj_tab_monitor,
+		usage: m.pj_tab_usage,
 		database: () => dataTitle(),
 		members: m.pj_tab_members,
 		issues: m.issues_title,
@@ -285,6 +293,8 @@
 	};
 	const published = $derived(Boolean(deploy?.overview?.app && deploy.overview.publishes.some((p) => p.status === 'succeeded')));
 	let runtime = $state<AnyRuntime | null>(null);
+	// The crew is still planning, designing or first building it: the preview hasn't started.
+	let awaitingFirstBuild = $state(false);
 
 	// Projects with a package.json run in the browser (WebContainer); static ones don't.
 	const projectId = $derived(data.project?.id ?? null);
@@ -302,14 +312,26 @@
 		void runtimeChoice;
 		let live: AnyRuntime | null = null;
 		let cancelled = false;
-		void createRuntime(projectId).then((created) => {
+		let stopWaiting: (() => void) | null = null;
+		const id = projectId;
+		void createRuntime(id).then((created) => {
 			if (cancelled) return;
-			live = created;
-			runtime = created;
-			void created.start();
+			// Nothing starts (no sandbox, no install in the browser) until there is a build to
+			// preview: the crew may still be planning or designing it.
+			stopWaiting = startWhenReady(
+				id,
+				() => {
+					live = created;
+					runtime = created;
+					void created.start();
+				},
+				(waiting) => (awaitingFirstBuild = waiting),
+			);
 		});
 		return () => {
 			cancelled = true;
+			stopWaiting?.();
+			awaitingFirstBuild = false;
 			runtime = null;
 			void live?.stop();
 		};
@@ -674,7 +696,7 @@
 
 	// Others see where the person is.
 	$effect(() => {
-		presence?.moveTo({ view, path: view === 'code' ? activePath : null });
+		if (view !== 'design') presence?.moveTo({ view, path: view === 'code' ? activePath : null });
 	});
 	// Following someone: go where they go. Moving on your own stops following.
 	$effect(() => {
@@ -744,6 +766,45 @@
 	type QueuedAsk = { id: string; text: string; who: string; mine: boolean; state: 'running' | 'next' | 'queued' };
 	let asks = $state<QueuedAsk[]>([]);
 	const hasProject = $derived(Boolean(data.project));
+	// The chat's Design Studio, in the Design tab once Sora has a preview: loaded with the page, and
+	// again whenever a turn ends (Sora may have made a version), so it shows without a reload.
+	let studioNow = $state<StudioResponse | null>(null);
+	const studio = $derived(studioNow ?? data.design ?? null);
+	const hasDesign = $derived((studio?.previews.length ?? 0) > 0 || (studio?.directions?.directions.length ?? 0) > 0);
+	// The version a link in the chat asked for (Sora's "Open in Design Studio").
+	let designVersion = $state<string | null>(null);
+	$effect(() => {
+		void data.design;
+		studioNow = null;
+	});
+	async function loadDesign() {
+		const hadDesign = hasDesign;
+		const response = await fetch(`/chat/${page.params.sessionId}/design/studio`).catch(() => null);
+		if (!response?.ok) return;
+		studioNow = (await response.json()) as StudioResponse;
+		// Sora's first directions or preview: show it in the open pane when it's only showing the app's preview
+		// (never over code being edited, and never opening the pane over the chat on a phone).
+		if (!hadDesign && (studioNow.previews.length > 0 || (studioNow.directions?.directions.length ?? 0) > 0) && paneOpen && view === 'preview') view = 'design';
+	}
+	function showDesign(version: string | null) {
+		designVersion = version;
+		view = 'design';
+		following = null;
+		if (!paneOpen) setPane(true);
+	}
+	// A link to this chat's Design Studio (Sora gives one with each preview) opens the Design tab
+	// here instead of leaving the project.
+	function openDesignLink(event: MouseEvent) {
+		if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+		const link = (event.target as Element | null)?.closest?.('a[href]');
+		if (!link) return;
+		const url = new URL((link as HTMLAnchorElement).href, window.location.href);
+		if (url.origin !== window.location.origin || url.pathname !== `/chat/${page.params.sessionId}/design`) return;
+		event.preventDefault();
+		showDesign(url.searchParams.get('version'));
+		if (!hasDesign) void loadDesign();
+	}
+
 	async function loadQueue() {
 		if (!hasProject) return;
 		const response = await fetch(`${page.url.pathname}/queue`).catch(() => null);
@@ -922,6 +983,38 @@
 			await askToPublish();
 		}
 	}
+
+	let renameDialogOpen = $state(false);
+	let renameName = $state('');
+	let renamingProject = $state(false);
+	let renameError = $state<string | null>(null);
+
+	function openRenameDialog() {
+		if (!data.project) return;
+		renameName = data.project.name;
+		renameError = null;
+		renameDialogOpen = true;
+	}
+
+	async function saveProjectRename() {
+		if (!data.project) return;
+		const wanted = renameName.trim();
+		if (!wanted || wanted === data.project.name) {
+			renameDialogOpen = false;
+			return;
+		}
+		renamingProject = true;
+		renameError = null;
+		try {
+			await projectApi(data.project.id, '', { method: 'PATCH', body: { name: wanted } });
+			data.project.name = wanted;
+			renameDialogOpen = false;
+		} catch (e) {
+			renameError = (e as Error).message || m.projects_err_rename();
+		} finally {
+			renamingProject = false;
+		}
+	}
 </script>
 
 {#snippet modelControl()}
@@ -953,9 +1046,23 @@
 {#if data.project}
 	{@const project = data.project}
 	<header class="topbar" bind:this={topbar}>
-		<a class="topbar__brand" href="/projects" aria-label={m.pj_all_projects()} title={m.pj_all_projects()}><AgentShape size={28} face /></a>
+		<a class="topbar__brand" href="/projects" aria-label={m.pj_all_projects()} title={m.pj_all_projects()}><AgentShape size={28} face live /></a>
 		<div class="topbar__titles">
-			<h1 class="topbar__name">{project.name}<span class="topbar__status" data-status={project.status}>{PROJECT_STATUS[project.status]()}</span></h1>
+			<h1 class="topbar__name">
+				{project.name}
+				{#if !viewer}
+					<button
+						type="button"
+						class="topbar__rename-btn"
+						aria-label={m.projects_rename_title()}
+						title={m.projects_rename_title()}
+						onclick={openRenameDialog}
+					>
+						<Pencil size={13} />
+					</button>
+				{/if}
+				<span class="topbar__status" data-status={project.status}>{PROJECT_STATUS[project.status]()}</span>
+			</h1>
 			<p class="topbar__meta">
 				{project.org_name}
 				{#if deploy?.overview?.url}
@@ -1023,7 +1130,8 @@
 				<span class="issue-bar__title">{m.issue_chat_of({ number: data.project.issue.number, title: data.project.issue.title })}</span>
 			</div>
 		{/if}
-		<div class="workspace__thread">
+		<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+		<div class="workspace__thread" onclick={openDesignLink}>
 		<ChatThread
 			sessionId={page.params.sessionId as string}
 			title={data.project?.issue ? m.issue_chat_of({ number: data.project.issue.number, title: data.project.issue.title }) : (data.project?.name ?? m.project_new())}
@@ -1045,7 +1153,10 @@
 			onquotesent={() => (quoted = null)}
 			typingPeople={(presence?.typing ?? []).map((name) => ({ name, initials: initials(name), peer: peerFor(name) }))}
 			ontyping={() => presence?.ping()}
-			onqueuechange={loadQueue}
+			onqueuechange={() => {
+				void loadQueue();
+				void loadDesign();
+			}}
 		>
 			{#snippet aboveComposer()}
 				{#if issueNow && issueNow.status === 'open' && issueNow.crew_state === 'done' && !viewer}
@@ -1104,6 +1215,9 @@
 				<div class="pane-bar__tabs" role="tablist" aria-label={m.project_workspace_label()}>
 					<button type="button" role="tab" class="pane-tab" aria-selected={view === 'preview'} onclick={() => { view = 'preview'; following = null; }}>{m.project_preview()}</button>
 					<button type="button" role="tab" class="pane-tab" aria-selected={view === 'code'} onclick={() => { view = 'code'; following = null; }}>{m.project_code()}</button>
+					{#if hasDesign}
+						<button type="button" role="tab" class="pane-tab" aria-selected={view === 'design'} onclick={() => showDesign(null)}>{m.project_design()}</button>
+					{/if}
 					{#if runtime}
 						<button type="button" role="tab" class="pane-tab" aria-selected={view === 'terminal'} onclick={() => { view = 'terminal'; following = null; }}>{m.project_terminal()}</button>
 					{/if}
@@ -1124,6 +1238,11 @@
 					<IconClose size={18} />
 				</IconButton>
 			</div>
+			{#if awaitingFirstBuild}
+				<p class="md-body-small px-4 py-2" style="background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface-variant)">
+					{m.project_preview_waits()}
+				</p>
+			{/if}
 			{#if runtime?.checkFailed}
 				<p class="md-body-small px-4 py-2" style="background: var(--md-sys-color-error-container); color: var(--md-sys-color-on-error-container)">
 					{runtime.handedToKoda ? m.project_check_failed_koda() : m.project_check_failed()}
@@ -1150,6 +1269,21 @@
 						onShowCode={() => (view = 'code')}
 						onUseBrowser={runtime instanceof SandboxRuntime ? useBrowserRuntime : undefined}
 					/>
+				{:else if view === 'design' && studio}
+					<div class="design-pane">
+						{#key designVersion}
+							<DesignStudio
+								embedded
+								sessionId={page.params.sessionId as string}
+								directions={studio.directions ?? null}
+								previews={studio.previews}
+								feedback={studio.feedback}
+								approval={studio.approval}
+								wanted={designVersion}
+								onrefresh={loadDesign}
+							/>
+						{/key}
+					</div>
 				{:else if view === 'terminal' && runtime}
 					<!-- What ran in the preview, in order (Build → Terminal); a failed check offers the fix. -->
 					<div class="terminal-pane">
@@ -1265,6 +1399,21 @@
 	</div>
 {/if}
 
+{#if data.project}
+	<Dialog bind:open={renameDialogOpen} headline={m.projects_rename_title()}>
+		<div style="display: flex; flex-direction: column; gap: 8px; padding-top: 8px;">
+			<TextField label={m.projects_rename_title()} bind:value={renameName} autocomplete="off" />
+			{#if renameError}<p class="topbar__rename-error">{renameError}</p>{/if}
+		</div>
+		{#snippet actions()}
+			<Button variant="text" onclick={() => (renameDialogOpen = false)}>{m.issues_cancel()}</Button>
+			<Button variant="filled" disabled={!renameName.trim() || (data.project && renameName.trim() === data.project.name) || renamingProject} onclick={saveProjectRename}>
+				{m.issues_save()}
+			</Button>
+		{/snippet}
+	</Dialog>
+{/if}
+
 {#if data.project && sheet}
 	{@const project = data.project}
 	<BottomSheet bind:open={sheetOpen} full top={sheetTop} label={SHEET_TITLE[sheet]()}>
@@ -1283,6 +1432,8 @@
 				<DomainPanel {deploy} />
 			{:else if sheet === 'monitor'}
 				<MonitorPanel projectId={project.id} {published} {deploy} />
+			{:else if sheet === 'usage'}
+				<UsagePanel projectId={project.id} />
 			{:else if sheet === 'database'}
 				{#if project.backend === 'relay'}
 					<RelayPanel projectId={project.id} {published} />
@@ -1292,13 +1443,17 @@
 			{:else if sheet === 'members'}
 				<MembersPanel projectId={project.id} orgId={project.org_id} projectName={project.name} bind:tab={membersTab} {presence} {deploy} />
 			{:else if sheet === 'settings' && deploy}
-				<SettingsPanel {deploy} projectName={project.name} />
+				<SettingsPanel {deploy} projectName={project.name} onrename={(newName) => { if (data.project) data.project.name = newName; }} />
 			{/if}
 		</WorkspaceSheet>
 	</BottomSheet>
 {/if}
 
 <style>
+	.design-pane {
+		height: 100%;
+		min-height: 0;
+	}
 	.project-app {
 		display: flex;
 		flex-direction: column;
@@ -1357,6 +1512,8 @@
 	}
 	.topbar__name {
 		margin: 0;
+		display: flex;
+		align-items: center;
 		overflow: hidden;
 		color: var(--md-sys-color-on-surface);
 		font-family: var(--md-ref-typeface-brand);
@@ -1364,6 +1521,30 @@
 		font-weight: 700;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	.topbar__rename-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 2px;
+		margin-left: 4px;
+		border: none;
+		border-radius: 4px;
+		background: transparent;
+		color: var(--md-sys-color-on-surface-variant);
+		cursor: pointer;
+		opacity: 0.6;
+		vertical-align: middle;
+		transition: opacity 150ms ease, background-color 150ms ease;
+	}
+	.topbar__rename-btn:hover {
+		opacity: 1;
+		background-color: var(--md-sys-color-surface-container-high);
+	}
+	.topbar__rename-error {
+		margin: 0;
+		color: var(--md-sys-color-error);
+		font-size: 0.8125rem;
 	}
 	.topbar__meta {
 		margin: 0;

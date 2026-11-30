@@ -12,6 +12,7 @@ import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsChip
 import ai.nomi.designsystem.ds.DsDialog
 import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.DsModal
 import ai.nomi.designsystem.ds.DsMotion
 import ai.nomi.designsystem.ds.DsSegmented
 import ai.nomi.designsystem.ds.DsShapes
@@ -75,7 +76,7 @@ private const val PRESSED_POP = 1.12f
 enum class ReplyFeedback { Liked, Disliked }
 
 @Composable
-private fun ToolButton(icon: NomiGlyph, label: String, onClick: () -> Unit, pressed: Boolean = false, content: (@Composable () -> Unit)? = null) {
+private fun ToolButton(icon: NomiGlyph, label: String, onClick: () -> Unit, pressed: Boolean = false, pressedInk: Color = Ds.text, content: (@Composable () -> Unit)? = null) {
     val bg by animateColorAsState(if (pressed) Ds.surface2 else Color.Transparent, DsMotion.fast(), label = "tool-bg")
     val pop by animateFloatAsState(if (pressed) PRESSED_POP else 1f, DsMotion.spatial(), label = "tool-pop")
     Box(
@@ -83,7 +84,7 @@ private fun ToolButton(icon: NomiGlyph, label: String, onClick: () -> Unit, pres
             .semantics { contentDescription = label; selected = pressed },
         contentAlignment = Alignment.Center,
     ) {
-        if (content != null) content() else DsIcon(icon, 14.dp, if (pressed) Ds.text else Ds.text3, Modifier.scale(pop))
+        if (content != null) content() else DsIcon(icon, 14.dp, if (pressed) pressedInk else Ds.text3, Modifier.scale(pop))
     }
 }
 
@@ -106,7 +107,7 @@ fun ResponseActions(
     val copier = rememberCopier()
     Row(modifier.fillMaxWidth().semantics { contentDescription = "Reply actions" }, verticalAlignment = Alignment.CenterVertically) {
         ToolButton(Lucide.Copy, if (copier.copied) "Copied" else "Copy", { copier.copy(text) }) { CopyGlyph(copier.copied, 14.dp, Ds.text3) }
-        if (onLike != null) ToolButton(Lucide.ThumbsUp, "Good reply", onLike, feedback == ReplyFeedback.Liked)
+        if (onLike != null) ToolButton(Lucide.ThumbsUp, "Good reply", onLike, feedback == ReplyFeedback.Liked, pressedInk = Ds.accent)
         if (onDislike != null) ToolButton(Lucide.ThumbsDown, "Bad reply", onDislike, feedback == ReplyFeedback.Disliked)
         if (onShare != null) ToolButton(Lucide.Share, "Share", onShare)
         if (onRegenerate != null) ToolButton(Lucide.Refresh, "Regenerate", onRegenerate)
@@ -338,13 +339,5 @@ fun ShareDialog(
             SharePanel(preview, chatMessages, url, expiry, onDismiss)
         }
     }
-    if (inline) {
-        panel()
-        return
-    }
-    if (!open) return
-    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) { DsArrivePanel { panel() } }
+    if (inline) panel() else DsModal(open, onDismiss) { panel() }
 }
-
-@Composable
-private fun DsArrivePanel(content: @Composable () -> Unit) = ai.nomi.designsystem.ds.DsArrive { content() }

@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.semantics.SemanticsPropertyReceiver
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -27,6 +29,14 @@ val DefaultIconSize = 20.dp
 
 /** One stroked outline of a glyph, in SVG path syntax on the 24-unit grid; [dash] is on/off lengths in grid units. */
 class GlyphStroke(val d: String, val dash: FloatArray? = null)
+
+/** Which glyph an icon draws, for tests (the web asserts `svg.lucide-check`); nothing a screen reader reads. */
+val IconGlyph = SemanticsPropertyKey<NomiGlyph>("IconGlyph")
+private var SemanticsPropertyReceiver.iconGlyph by IconGlyph
+
+/** The colour an icon is drawn in, for tests (the web asserts the icon's wrapper colour). */
+val IconTint = SemanticsPropertyKey<Color>("IconTint")
+private var SemanticsPropertyReceiver.iconTint by IconTint
 
 /** A line icon: the web's inline SVG, stroked with round caps and joins. */
 class NomiGlyph(val strokes: List<GlyphStroke>, val strokeWidth: Float = DEFAULT_STROKE)
@@ -144,7 +154,11 @@ fun NomiIcon(
     size: Dp = DefaultIconSize,
 ) {
     val paths = remember(glyph) { glyph.strokes.map { PathParser().parsePathString(it.d).toPath() to it.dash } }
-    val described = if (contentDescription != null) Modifier.semantics { this.contentDescription = contentDescription } else Modifier
+    val described = Modifier.semantics {
+        iconGlyph = glyph
+        iconTint = tint
+        if (contentDescription != null) this.contentDescription = contentDescription
+    }
     Canvas(modifier.size(size).then(described)) {
         val unit = this.size.minDimension / GRID
         scale(unit, unit, pivot = Offset.Zero) {

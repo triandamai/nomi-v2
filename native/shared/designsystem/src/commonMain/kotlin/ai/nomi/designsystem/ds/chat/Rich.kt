@@ -31,6 +31,9 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -49,7 +52,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,6 +62,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -66,6 +73,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 
+private val MENTION_PAD = 6.dp
 private const val CODE_LINE_HEIGHT = 1.7f
 private const val OUT_OF_STOCK_ALPHA = 0.4f
 
@@ -131,7 +139,7 @@ private fun CodeTokenKind.color(): Color = when (this) {
 @Composable
 fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, file: String? = null, tokens: List<List<CodeToken>>? = null) {
     val copier = rememberCopier()
-    val lines = tokens ?: code.lines().map { listOf(CodeToken(it)) }
+    val lines = tokens ?: plainLines(code)
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
@@ -172,8 +180,7 @@ data class DiffRequest(val agent: Crew, val name: String, val files: Int)
 /** A change to one file: its path and +/− counts, the hunks with old and new line numbers, and apply or reject. */
 @Composable
 fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, request: DiffRequest? = null, onApply: (() -> Unit)? = null, onReject: (() -> Unit)? = null) {
-    val added = hunks.sumOf { h -> h.lines.count { it.kind == DiffLineKind.Add } }
-    val removed = hunks.sumOf { h -> h.lines.count { it.kind == DiffLineKind.Del } }
+    val (added, removed) = diffStats(hunks)
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
@@ -215,7 +222,12 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
                         DiffLineKind.Del -> Ds.diffDel
                         DiffLineKind.Context -> Color.Transparent
                     }
-                    Row(Modifier.fillMaxWidth().background(bg)) {
+                    Row(
+                        Modifier.fillMaxWidth().background(bg).then(
+                            if (line.kind == DiffLineKind.Context) Modifier
+                            else Modifier.semantics(mergeDescendants = true) { contentDescription = (if (line.kind == DiffLineKind.Add) "Added: " else "Removed: ") + line.text },
+                        ),
+                    ) {
                         Text(line.old?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
                         Text(line.new?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
                         Text(
@@ -235,6 +247,51 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
 enum class CellTone { Good, Bad }
 data class Cell(val text: String, val tone: CellTone? = null)
 
+/** A cell's text, whether it is plain or toned. */
+fun cellText(cell: Cell): String = cell.text
+
+private fun allRows(columns: List<String>, rows: List<List<Cell>>, total: List<Cell>?): List<List<String>> =
+    (listOf(columns) + rows.map { row -> row.map(::cellText) } + listOfNotNull(total?.map(::cellText)))
+
+private val TabOrNewline = Regex("[\t\n]")
+
+/** What Copy puts on the clipboard: tab-separated rows (they paste into a sheet), header and total included. */
+fun tableTsv(columns: List<String>, rows: List<List<Cell>>, total: List<Cell>? = null): String =
+    allRows(columns, rows, total).joinToString("\n") { row -> row.joinToString("\t") { it.replace(TabOrNewline, " ") } }
+
+private val CsvSpecial = Regex("[\",\\n\\r]")
+private fun csvField(text: String) = if (CsvSpecial.containsMatchIn(text)) "\"" + text.replace("\"", "\"\"") + "\"" else text
+
+/** What Download saves: CSV with the header and total, quoting values with commas, quotes or line breaks. */
+fun tableCsv(columns: List<String>, rows: List<List<Cell>>, total: List<Cell>? = null): String =
+    allRows(columns, rows, total).joinToString("\n") { row -> row.joinToString(",") { csvField(it) } }
+
+private val NotLetterOrDigit = Regex("[^\\p{L}\\p{N}]+")
+
+/** The CSV's file name: the table's title as a slug ("Food spending by week" → "food-spending-by-week.csv"). */
+fun tableFileName(title: String): String = (title.lowercase().replace(NotLetterOrDigit, "-").trim('-').ifEmpty { "table" }) + ".csv"
+
+/** Code without highlighting: one plain token a line, an empty line staying empty. */
+fun plainLines(code: String): List<List<CodeToken>> = code.split('\n').map { if (it.isEmpty()) emptyList() else listOf(CodeToken(it)) }
+
+data class DiffStats(val added: Int, val removed: Int)
+
+/** How many lines a diff adds and removes. */
+fun diffStats(hunks: List<DiffHunk>): DiffStats {
+    val lines = hunks.flatMap { it.lines }
+    return DiffStats(lines.count { it.kind == DiffLineKind.Add }, lines.count { it.kind == DiffLineKind.Del })
+}
+
+/** Where the mention picker's active option goes on a key: the arrows wrap, Home and End go to the ends, others stay. */
+fun nextOption(active: Int, key: Key, count: Int): Int = when {
+    count == 0 -> active
+    key == Key.DirectionDown -> (active + 1) % count
+    key == Key.DirectionUp -> (active - 1 + count) % count
+    key == Key.MoveHome -> 0
+    key == Key.MoveEnd -> count - 1
+    else -> active
+}
+
 /**
  * A table in a reply: its title with copy (as tab-separated text), mono numbers right-aligned, an optional total row,
  * and where the numbers came from.
@@ -249,17 +306,16 @@ fun DataTable(
     source: String? = null,
     linkLabel: String? = null,
     onLink: (() -> Unit)? = null,
-    onDownload: (() -> Unit)? = null,
+    onDownload: ((fileName: String, csv: String) -> Unit)? = null,
 ) {
     val copier = rememberCopier()
-    val tsv = (listOf(columns) + rows.map { r -> r.map { it.text } } + listOfNotNull(total?.map { it.text })).joinToString("\n") { it.joinToString("\t") }
     DsCard(
         modifier,
         header = {
             DsIcon(Lucide.Table, 14.dp, Ds.text2)
             DsCardTitle(title, singleLine = true)
-            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) "Copied" else "Copy table", { copier.copy(tsv) })
-            if (onDownload != null) DsBareIcon(Lucide.Download, "Download table", onDownload)
+            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) "Copied" else "Copy table", { copier.copy(tableTsv(columns, rows, total)) })
+            if (onDownload != null) DsBareIcon(Lucide.Download, "Download table", { onDownload(tableFileName(title), tableCsv(columns, rows, total)) })
         },
         footer = if (source != null || linkLabel != null) {
             {
@@ -311,14 +367,16 @@ private fun TableCell(index: Int, text: String, style: androidx.compose.ui.text.
     }
 }
 
-/** A link inside a reply's prose: underlined in the border colour, text-2 until pressed. */
+/** A link inside a reply's prose: a step brighter than the sentence, underlined under the pointer. */
 @Composable
 fun Hyperlink(label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Text(
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    DsText(
         label,
-        style = Ds.body.copy(textDecoration = TextDecoration.Underline),
-        color = Ds.text,
-        modifier = modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClick = onClick),
+        Ds.body.copy(textDecoration = if (hovered) TextDecoration.Underline else TextDecoration.None),
+        Ds.text,
+        modifier = modifier.clip(DsShapes.xs).hoverable(interaction).clickable(interaction, indication = null, role = Role.Button, onClick = onClick),
     )
 }
 
@@ -341,7 +399,7 @@ fun LinkPreview(host: String, title: String, onOpen: () -> Unit, modifier: Modif
 /** A crew member mentioned in a message: "@Koda" on their tint. */
 @Composable
 fun MentionCrew(agent: Crew, name: String, modifier: Modifier = Modifier) {
-    Text("@$name", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = modifier.clip(DsShapes.xs).background(agent.tint).padding(horizontal = 4.dp))
+    DsText("@$name", Ds.ui.copy(fontWeight = FontWeight.Medium), agent.ink, modifier.clip(DsShapes.xs).background(agent.tint).padding(horizontal = MENTION_PAD))
 }
 
 /** A file mentioned in a message, in mono with its icon. */
@@ -368,15 +426,20 @@ fun MentionPicker(options: List<MentionOption>, active: Int, onActive: (Int) -> 
     val crew = options.filterIsInstance<MentionOption.CrewMember>()
     val files = options.filterIsInstance<MentionOption.FileRef>()
     Column(
-        modifier.widthIn(max = 360.dp).clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md).padding(6.dp),
+        modifier.widthIn(max = 360.dp).clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md).padding(6.dp)
+            .semantics { contentDescription = "Mention someone or a file" },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         @Composable
         fun option(option: MentionOption, index: Int) {
             val bg by animateColorAsState(if (index == active) Ds.surface2 else Color.Transparent, DsMotion.fast(), label = "mention-active")
+            val interaction = remember { MutableInteractionSource() }
+            val hovered by interaction.collectIsHoveredAsState()
+            // The pointer moves the active option, as arrow keys do.
+            LaunchedEffect(hovered) { if (hovered) onActive(index) }
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(DsShapes.xs).background(bg)
-                    .clickable(role = Role.Button) { onActive(index); onSelect(option) }.padding(horizontal = 8.dp),
+                Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(DsShapes.xs).background(bg).semantics { selected = index == active }
+                    .hoverable(interaction).clickable(interaction, indication = null, role = Role.Button) { onActive(index); onSelect(option) }.padding(horizontal = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

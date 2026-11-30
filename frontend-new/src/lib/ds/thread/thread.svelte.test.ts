@@ -3,7 +3,11 @@ import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import { MessageSquare, RotateCcw } from '@lucide/svelte';
 import Prose from './Prose.svelte';
+import AgentReply from './AgentReply.svelte';
 import ChatComposer from './ChatComposer.svelte';
+import PhoneChatRow from './PhoneChatRow.svelte';
+import PhoneComposer from './PhoneComposer.svelte';
+import ChatComposerFixture from './ChatComposerFixture.svelte';
 import Starters from './Starters.svelte';
 import TodayStrip from './TodayStrip.svelte';
 import ChatTopBar from './ChatTopBar.svelte';
@@ -53,6 +57,19 @@ describe('ChatComposer', () => {
 		await userEvent.keyboard('{Enter}');
 		expect(onsend).toHaveBeenCalledWith('How much on food?');
 		await expect.element(field).toHaveValue('');
+	});
+
+	it('with Enter sends off, Enter makes a new line and ⌘ or Ctrl+Enter sends', async () => {
+		const onsend = vi.fn();
+		await render(ChatComposer, { placeholder: 'Ask anything…', onsend, enterSends: false, hints: true });
+		const field = page.getByRole('textbox', { name: 'Message' });
+		await field.fill('Two lines');
+		await userEvent.keyboard('{Enter}');
+		expect(onsend).not.toHaveBeenCalled();
+		await expect.element(field).toHaveValue('Two lines\n');
+		await userEvent.keyboard('{Control>}{Enter}{/Control}');
+		expect(onsend).toHaveBeenCalledWith('Two lines');
+		await expect.element(page.getByText('⌘↵')).toBeInTheDocument();
 	});
 
 	it('lays out as the pen draws it: padded [14,12,10,12] inside its stroke, 14 between field and toolbar', async () => {
@@ -235,6 +252,11 @@ describe('AgentReply', () => {
 		await render(AgentReplyFixture, { dimmed: true });
 		expect(getComputedStyle(page.getByRole('article').element()).opacity).toBe('0.4');
 	});
+
+	it('dims to 0.35 on a phone, as Message controls draws it (bRx3K)', async () => {
+		await render(AgentReplyFixture, { dimmed: true, phone: true });
+		expect(getComputedStyle(page.getByRole('article').element()).opacity).toBe('0.35');
+	});
 });
 
 describe('ReplyBar', () => {
@@ -307,3 +329,128 @@ describe('ChatListRow', () => {
 		expect(MessageSquare).toBeTruthy();
 	});
 });
+
+describe('Send, then Stop in its place', () => {
+	it('a double-click on Send sends once and doesn’t stop the reply it started', async () => {
+		const onsend = vi.fn();
+		const onstop = vi.fn();
+		await render(ChatComposerFixture, { onsend, onstop });
+		await userEvent.dblClick(page.getByRole('button', { name: 'Send' }));
+		expect(onsend).toHaveBeenCalledOnce();
+		expect(onstop).not.toHaveBeenCalled();
+		// A click of its own, a moment later, stops it.
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		await page.getByRole('button', { name: 'Stop reply' }).last().click();
+		expect(onstop).toHaveBeenCalledOnce();
+	});
+});
+
+describe('PhoneChatRow', () => {
+	it('is the pen’s phone row: [12,20], a 40 avatar, the title at 16 and the last line at 14', async () => {
+		await page.viewport(390, 844);
+		await render(PhoneChatRow, { href: '/chat/1', title: 'Food spending in October', time: '09:41', preview: 'Rp 2,1 jt on food', agent: 'dana' });
+		const row = page.getByRole('link', { name: /Food spending in October/ }).element();
+		const style = getComputedStyle(row);
+		expect([row.getBoundingClientRect().width, style.paddingTop, style.paddingLeft, style.columnGap]).toEqual([390, '12px', '20px', '12px']);
+		expect(row.querySelector('span')!.getBoundingClientRect().width).toBe(40);
+		expect(getComputedStyle(page.getByText('Food spending in October').element()).fontSize).toBe('16px');
+		expect(getComputedStyle(page.getByText('Rp 2,1 jt on food').element()).fontSize).toBe('14px');
+	});
+
+	it('wears the chat glyph where who answered isn’t known, and says when the crew is at work', async () => {
+		await render(PhoneChatRow, { href: '/chat/1', title: 'Weekly groceries', time: '17:02', working: 'working' });
+		await expect.element(page.getByText('working')).toBeVisible();
+		expect(page.getByText('17:02').elements()).toHaveLength(0);
+	});
+
+	it('opens its sheet on a long press or its More, and a long press isn’t also a tap', async () => {
+		const onmore = vi.fn();
+		await render(PhoneChatRow, { href: '#chat', title: 'Weekly groceries', time: '17:02', more: 'More for Weekly groceries', onmore });
+		const row = page.getByRole('link', { name: /Weekly groceries/ });
+		row.element().dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		row.element().dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+		expect(onmore).toHaveBeenCalledOnce();
+		const click = new MouseEvent('click', { bubbles: true, cancelable: true });
+		row.element().dispatchEvent(click);
+		expect(click.defaultPrevented).toBe(true);
+		// For the keyboard: More shows once it has focus.
+		const more = page.getByRole('button', { name: 'More for Weekly groceries' });
+		(more.element() as HTMLElement).focus();
+		await expect.element(more).toBeVisible();
+		await userEvent.keyboard('{Enter}');
+		expect(onmore).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe('PhoneComposer', () => {
+	const crew = [
+		{ kind: 'crew' as const, agent: 'dana' as const, name: 'Dana', role: 'Money and subscriptions' },
+		{ kind: 'crew' as const, agent: 'kala' as const, name: 'Kala', role: 'Reminders on time' },
+	];
+
+	it('is the pen’s pill: 16pt, Send only once there’s text, the toolbar only while writing', async () => {
+		await page.viewport(390, 844);
+		const onsend = vi.fn();
+		await render(PhoneComposer, { placeholder: 'Message Nomi', onsend, model: 'deepseek-flash', onmodel: () => {}, oncrew: () => {} });
+		const field = page.getByRole('textbox', { name: 'Message' });
+		expect(getComputedStyle(field.element()).fontSize).toBe('16px');
+		const bar = document.querySelector<HTMLElement>('[data-phone-composer]')!;
+		expect([getComputedStyle(bar).paddingLeft, getComputedStyle(bar).borderTopWidth]).toEqual(['12px', '1px']);
+		expect(page.getByRole('button', { name: 'Send' }).elements()).toHaveLength(0);
+		expect(page.getByRole('button', { name: 'Model: deepseek-flash' }).elements()).toHaveLength(0);
+		await field.click();
+		await expect.element(page.getByRole('button', { name: 'Model: deepseek-flash' })).toBeVisible();
+		await field.fill('Berapa belanja makan Oktober?');
+		await page.getByRole('button', { name: 'Send' }).click();
+		expect(onsend).toHaveBeenCalledWith('Berapa belanja makan Oktober?');
+		await expect.element(field).toHaveValue('');
+	});
+
+	it('picks a crew member after "@"', async () => {
+		await render(PhoneComposer, { placeholder: 'Message Nomi', onsend: () => {}, crew });
+		const field = page.getByRole('textbox', { name: 'Message' });
+		await field.click();
+		await userEvent.keyboard('Berapa makan? @da');
+		await expect.element(page.getByRole('option', { name: /Dana/ })).toBeVisible();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(field).toHaveValue('Berapa makan? @Dana ');
+	});
+
+	it('doesn’t stop the reply it just sent on the second tap of a double tap', async () => {
+		const onsend = vi.fn();
+		const onstop = vi.fn();
+		// The guard's clock is held still, so a slow machine can't make the second tap “late”.
+		let now = 1000;
+		const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+		try {
+			const screen = await render(PhoneComposer, { placeholder: 'Message Nomi', value: 'Halo', onsend, onstop });
+			const send = page.getByRole('button', { name: 'Send' });
+			await send.click();
+			await screen.rerender({ placeholder: 'Message Nomi', streaming: true, onsend, onstop });
+			now += 100;
+			await page.getByRole('button', { name: 'Stop reply' }).click();
+			expect(onstop).not.toHaveBeenCalled();
+			now += 500;
+			await page.getByRole('button', { name: 'Stop reply' }).click();
+			expect(onstop).toHaveBeenCalledOnce();
+		} finally {
+			clock.mockRestore();
+		}
+	});
+});
+
+describe('a reply on a phone', () => {
+	it('sets the prose at 16 on 1.55 in text, and the reply’s parts 12 apart under the mobile byline', async () => {
+		await page.viewport(390, 844);
+		await render(Prose, { html: '<p>Rp 2,1 jt on food in October.</p>', phone: true });
+		const prose = document.querySelector<HTMLElement>('.prose')!;
+		expect([getComputedStyle(prose).fontSize, getComputedStyle(prose).lineHeight, getComputedStyle(prose).color]).toEqual(['16px', '25px', tokenColor('nm-text')]);
+		document.body.innerHTML = '';
+		await render(AgentReply, { agent: 'dana', name: 'Dana', meta: '14:02 · 9s', phone: true });
+		const article = page.getByRole('article', { name: 'Dana' }).element();
+		expect(getComputedStyle(article).rowGap).toBe('12px');
+		expect(getComputedStyle(page.getByText('Dana', { exact: true }).element()).fontSize).toBe('14px');
+	});
+});
+

@@ -1,10 +1,12 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { loadChatPage } from '$lib/server/chatPage';
+import { loadStudio } from '$lib/server/designStudio';
 import * as tools from '$lib/server/workspace';
 import { changeDomain, loadDeploy, loadDomain, loadProject, publish, rollBack, takeDown, transfer } from '$lib/server/workspace';
-import { deleteProject } from '$lib/server/projects';
+import { deleteProject, renameProject } from '$lib/server/projects';
 import { usesSandbox } from '$lib/projects/sandbox';
+import { DEVICE_PARAM, DEVICE_VALUE } from '$lib/projects/device';
 import { sealPreview } from '$lib/server/previewGrant';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -19,7 +21,7 @@ export const load: PageServerLoad = async (event) => {
 	if (!loaded.project) error(loaded.status === 404 || loaded.status === 403 ? 404 : 503, { message: loaded.status === 404 || loaded.status === 403 ? m.workspace_project_missing() : m.error_title() });
 	const id = event.params.id;
 	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
-	const [chat, deploy, address, people, secrets, showcase, sandbox, database] = await Promise.all([
+	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded] = await Promise.all([
 		loadChatPage(event, loaded.project.session_id),
 		loadDeploy(event, id),
 		loadDomain(event, id),
@@ -28,16 +30,46 @@ export const load: PageServerLoad = async (event) => {
 		tools.loadShowcase(event, id),
 		tools.loadSandbox(event, id),
 		loaded.project.stack === 'static' ? tools.hasTables(event, id) : true,
+		tools.loadOwnDomains(event, id),
+		loadStudio(event, loaded.project.session_id),
 	]);
 	// A static site shows its own files, sandboxed, through a grant made for this page (previewGrant.ts).
 	const token = event.locals.accessToken;
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
-	return { ...chat, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), database };
+	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
+	return { ...chat, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });
 
+const hostnameOf = async (request: Request) => String((await request.formData()).get('hostname') ?? '').trim().toLowerCase();
+
 export const actions: Actions = {
+	/** A domain the person owns: its records come back to set at their registrar. */
+	domainAdd: async (event) => {
+		const hostname = await hostnameOf(event.request);
+		if (!hostname) return fail(400, { message: m.domain_name_needed() });
+		const sent = await tools.addOwnDomain(event, event.params.id, hostname);
+		return sent.ok ? { domain: hostname } : refused(sent);
+	},
+	/** Check now. */
+	domainCheck: async (event) => {
+		const hostname = await hostnameOf(event.request);
+		const sent = await tools.checkOwnDomain(event, event.params.id, hostname);
+		return sent.ok ? { domain: hostname } : refused(sent);
+	},
+	/** Make primary, once every record is found. */
+	domainPrimary: async (event) => {
+		const hostname = await hostnameOf(event.request);
+		const sent = await tools.makeDomainPrimary(event, event.params.id, hostname);
+		return sent.ok ? { domain: hostname } : refused(sent);
+	},
+	/** Remove domain, asked first. */
+	domainRemove: async (event) => {
+		const hostname = await hostnameOf(event.request);
+		const sent = await tools.removeOwnDomain(event, event.params.id, hostname);
+		return sent.ok ? { domain: hostname } : refused(sent);
+	},
 	/** Sends what's in the preview live, as the next deploy; it runs on its own. */
 	publish: async (event) => {
 		const sent = await publish(event, event.params.id);
@@ -50,6 +82,13 @@ export const actions: Actions = {
 		const changed = await changeDomain(event, event.params.id, name);
 		if (changed.ok) return { url: changed.url };
 		return fail(changed.status, { message: changed.message || m.action_failed(), suggestions: changed.answer?.suggestions ?? [] });
+	},
+	/** Renames the project (builders only). */
+	rename: async (event) => {
+		const name = String((await event.request.formData()).get('name') ?? '').trim();
+		if (!name) return fail(400, { message: m.domain_name_needed() });
+		const sent = await renameProject(event, event.params.id, name);
+		return sent.ok ? { renamed: name } : refused(sent);
 	},
 	/** Gives the project to another workspace; the name, typed, confirms it. */
 	transfer: async (event) => {
@@ -83,7 +122,7 @@ export const actions: Actions = {
 		if (!/^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(email)) return fail(400, { field: 'email', message: m.people_email_needed() });
 		if (role !== 'build' && role !== 'prompt' && role !== 'view') return fail(400, { message: m.action_failed() });
 		const sent = await tools.invitePerson(event, event.params.id, email, role);
-		return sent.ok ? { invited: email } : refused(sent);
+		return sent.ok ? { invited: email, added: sent.added, path: sent.path, expires_at: sent.expires_at } : refused(sent);
 	},
 	role: async (event) => {
 		const form = await event.request.formData();

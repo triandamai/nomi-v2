@@ -55,6 +55,12 @@ pub trait SubAgent: Send + Sync {
         false
     }
 
+    /// What the agent is told after its response hit the output limit and was dropped: how to
+    /// carry on in smaller pieces with its own tools. Koda's advice unless an agent has its own.
+    fn cut_off_hint(&self) -> &'static str {
+        crate::prompts::CUT_OFF_RETRY
+    }
+
     /// When `true`, `run_agent_turn` folds the user's currently stored personality (if any)
     /// into the system prompt for this turn. See `nomi_agent_core::personality`.
     fn uses_personality(&self) -> bool {
@@ -65,6 +71,17 @@ pub trait SubAgent: Send + Sync {
     /// a request to another registered specialist (see `works_in_background`).
     fn can_delegate(&self) -> bool {
         false
+    }
+
+    /// The only members this agent may hand work to, when it may not reach the whole crew: Iris
+    /// hands a fix to Koda and no one else. `None` (the default) limits nothing.
+    fn delegates_only_to(&self) -> Option<&'static [&'static str]> {
+        None
+    }
+
+    /// Whether `delegates_only_to` lets this agent hand work to `target`.
+    fn may_delegate_to(&self, target: &str) -> bool {
+        self.delegates_only_to().is_none_or(|only| only.contains(&target))
     }
 
     /// When true, a delegation to this agent runs in the background (the delegation worker)
@@ -128,6 +145,12 @@ pub trait SubAgent: Send + Sync {
         false
     }
 
+    /// The skills compiled into this member (SKILL.md, like Sora's library). A person's own skills
+    /// for it come on top, from Settings › Crew; `read_skill` reads both.
+    fn builtin_skills(&self) -> &'static [nomi_skills::BuiltinSkill] {
+        &[]
+    }
+
     /// When true, run_agent_turn gives this agent the engine-level `write_plan` tool for writing
     /// a durable, versioned plan before or during a multi-step task — see
     /// docs/superpowers/specs/2026-09-17-agent-plan-artifacts-design.md. Off by default, same
@@ -185,6 +208,19 @@ pub trait SubAgent: Send + Sync {
     /// reasoning as supports_plans(): only the conversational front door needs this.
     fn supports_reminders(&self) -> bool {
         false
+    }
+
+    /// When true, run_agent_turn gives this agent `create_agent`: adding a member to the person's
+    /// own crew, with tools from the catalog. Only Nomi and the supervisor make members.
+    fn creates_crew_members(&self) -> bool {
+        false
+    }
+
+    /// Catalog tools granted to this agent on top of what it gets automatically: a custom
+    /// agent's `granted_tools`. A granted generic tool (e.g. `create_reminder`) is offered even
+    /// where its own rule wouldn't offer it. Built-in agents have none.
+    fn granted_tools(&self) -> Vec<String> {
+        Vec::new()
     }
 
     /// Gives the agent private record storage (save/list/update/delete_record; see

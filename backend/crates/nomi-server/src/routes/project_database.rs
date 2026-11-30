@@ -123,6 +123,117 @@ pub(crate) async fn connect(url: &str) -> Result<sqlx::PgConnection, ApiError> {
     }
 }
 
+const LIST_TABLES_SQL: &str =
+    "SELECT n.nspname AS schema, c.relname AS name, c.reltuples::bigint AS rows_estimate, \
+            COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_index i \
+                      JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
+                      WHERE i.indrelid = c.oid AND i.indisprimary), '{}') AS primary_key \
+     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
+     WHERE c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
+       AND n.nspname NOT LIKE 'pg_toast%' \
+     ORDER BY n.nspname, c.relname";
+
+async fn relay_config(state: &AppState, project_id: Uuid, source: Source) -> Result<(nomi_relay_client::RelayConfig, &'static str), ApiError> {
+    let env = crate::relay_ops::relay_env(source == Source::Production);
+    if let Some(stack) = crate::project_relays::stack(&state.pool, project_id, env)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?
+    {
+        if stack.state != crate::project_relays::READY {
+            if stack.state == crate::project_relays::SLEEPING && env == crate::relay_backend::DEV {
+                if let Some(shipyard) = state.shipyard.clone() {
+                    crate::relay_backend::wake_in_background(
+                        state.pool.clone(),
+                        state.http_client.clone(),
+                        shipyard,
+                        state.settings_key,
+                        project_id,
+                    );
+                }
+            }
+            return Err((StatusCode::SERVICE_UNAVAILABLE, crate::project_relays::unavailable(&stack)));
+        }
+    }
+    let config = crate::project_relays::for_request(&state.pool, Some(&state.settings_key), project_id, env)
+        .await?
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "this project is on Relay, and Relay isn't set up on this Nomi".to_string()))?;
+    Ok((config, env))
+}
+
+fn parse_pg_string_array(value: Option<&Value>) -> Vec<String> {
+    match value {
+        Some(Value::Array(items)) => items.iter().filter_map(Value::as_str).map(str::to_string).collect(),
+        Some(Value::String(text)) => {
+            let inner = text.trim().trim_start_matches('{').trim_end_matches('}');
+            if inner.is_empty() {
+                Vec::new()
+            } else {
+                inner
+                    .split(',')
+                    .map(|part| part.trim().trim_matches('"').to_string())
+                    .filter(|part| !part.is_empty())
+                    .collect()
+            }
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn tables_from_relay_query(value: &Value) -> Option<Vec<Table>> {
+    let rows = value.get("rows")?.as_array()?;
+    let mut tables = Vec::with_capacity(rows.len());
+    for row in rows {
+        let cols = row.as_array()?;
+        let schema = cols.first().and_then(Value::as_str).unwrap_or("public").to_string();
+        let name = cols.get(1).and_then(Value::as_str)?.to_string();
+        let rows_estimate = cols
+            .get(2)
+            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(-1);
+        let primary_key = parse_pg_string_array(cols.get(3));
+        tables.push(Table { schema, name, rows_estimate, primary_key });
+    }
+    Some(tables)
+}
+
+fn tables_from_relay_describe(value: &Value) -> Vec<Table> {
+    let Some(list) = value.get("tables").and_then(Value::as_array) else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|item| {
+            let name = item.get("name").and_then(Value::as_str)?.to_string();
+            let schema = item.get("schema").and_then(Value::as_str).unwrap_or("public").to_string();
+            let rows_estimate = item
+                .get("rows_estimate")
+                .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+                .unwrap_or(-1);
+            let primary_key = parse_pg_string_array(item.get("primary_key"));
+            Some(Table { schema, name, rows_estimate, primary_key })
+        })
+        .collect()
+}
+
+async fn relay_list_tables(
+    http: &reqwest::Client,
+    config: &nomi_relay_client::RelayConfig,
+    project_id: Uuid,
+    env: &str,
+) -> Result<Vec<Table>, ApiError> {
+    let relay = nomi_relay_client::Relay::new(http, config);
+    match relay.query(project_id, env, LIST_TABLES_SQL, true).await {
+        Ok(answer) => {
+            if let Some(tables) = tables_from_relay_query(&answer) {
+                return Ok(tables);
+            }
+        }
+        Err(nomi_relay_client::RelayError::Rejected { .. }) => {}
+        Err(e) => return Err(crate::relay_ops::relay_error(e)),
+    }
+    let schema = relay.describe(project_id, env).await.map_err(crate::relay_ops::relay_error)?;
+    Ok(tables_from_relay_describe(&schema))
+}
+
 /// `GET /api/projects/:id/database?source=`: where the database is (no password).
 pub async fn info(
     State(state): State<AppState>,
@@ -131,6 +242,17 @@ pub async fn info(
     Query(query): Query<SourceQuery>,
 ) -> Result<Json<DatabaseInfo>, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
+    if crate::relay_ops::on_relay(&state.pool, project_id).await? {
+        let (config, env) = relay_config(&state, project_id, query.source).await?;
+        let found = nomi_relay_client::Relay::new(&state.http_client, &config)
+            .backend(project_id)
+            .await
+            .map_err(crate::relay_ops::relay_error)?;
+        let keys = found
+            .environment(env)
+            .ok_or((StatusCode::NOT_FOUND, format!("the project's backend has no {env} environment")))?;
+        return Ok(Json(describe(&keys.url, query.source)));
+    }
     let url = owner_url(&state, project_id, query.source).await?;
     Ok(Json(describe(&url, query.source)))
 }
@@ -171,6 +293,10 @@ pub async fn tables(
     Query(query): Query<SourceQuery>,
 ) -> Result<Json<Vec<Table>>, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
+    if crate::relay_ops::on_relay(&state.pool, project_id).await? {
+        let (config, env) = relay_config(&state, project_id, query.source).await?;
+        return Ok(Json(relay_list_tables(&state.http_client, &config, project_id, env).await?));
+    }
     let url = owner_url(&state, project_id, query.source).await?;
     Ok(Json(list_tables(&url).await?))
 }
@@ -178,19 +304,10 @@ pub async fn tables(
 /// The tables in the database at `url`.
 pub(crate) async fn list_tables(url: &str) -> Result<Vec<Table>, ApiError> {
     let mut conn = connect(url).await?;
-    let tables: Vec<Table> = sqlx::query_as(
-        "SELECT n.nspname AS schema, c.relname AS name, c.reltuples::bigint AS rows_estimate, \
-                COALESCE((SELECT array_agg(a.attname::text ORDER BY a.attnum) FROM pg_index i \
-                          JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY(i.indkey) \
-                          WHERE i.indrelid = c.oid AND i.indisprimary), '{}') AS primary_key \
-         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
-         WHERE c.relkind IN ('r', 'p', 'v', 'm') AND n.nspname NOT IN ('pg_catalog', 'information_schema') \
-           AND n.nspname NOT LIKE 'pg_toast%' \
-         ORDER BY n.nspname, c.relname",
-    )
-    .fetch_all(&mut conn)
-    .await
-    .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
+    let tables: Vec<Table> = sqlx::query_as(LIST_TABLES_SQL)
+        .fetch_all(&mut conn)
+        .await
+        .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     Ok(tables)
 }
 
@@ -201,14 +318,19 @@ pub struct QueryRequest {
     pub source: Source,
 }
 
-#[derive(Serialize, Default)]
+#[derive(Serialize, Deserialize, Default)]
 pub struct QueryResult {
+    #[serde(default)]
     pub columns: Vec<String>,
+    #[serde(default)]
     pub rows: Vec<Vec<Value>>,
     /// More rows matched than are shown.
+    #[serde(default)]
     pub truncated: bool,
     /// For statements that change data.
+    #[serde(default)]
     pub rows_affected: Option<u64>,
+    #[serde(default)]
     pub took_ms: u128,
 }
 
@@ -236,6 +358,16 @@ pub async fn run_query(
     let sql = req.sql.trim().trim_end_matches(';').trim().to_string();
     if sql.is_empty() {
         return Err((StatusCode::BAD_REQUEST, "write a query first".to_string()));
+    }
+    if crate::relay_ops::on_relay(&state.pool, project_id).await? {
+        let (config, env) = relay_config(&state, project_id, req.source).await?;
+        let raw = nomi_relay_client::Relay::new(&state.http_client, &config)
+            .query(project_id, env, &sql, false)
+            .await
+            .map_err(crate::relay_ops::relay_error)?;
+        let result: QueryResult = serde_json::from_value(raw)
+            .map_err(|e| (StatusCode::BAD_GATEWAY, format!("Relay returned an unexpected query answer: {e}")))?;
+        return Ok(Json(result));
     }
     let url = owner_url(&state, project_id, req.source).await?;
     Ok(Json(execute_sql(&url, &sql, Access::ReadWrite).await?))
@@ -291,7 +423,8 @@ pub(crate) async fn execute_sql(url: &str, sql: &str, access: Access) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::reads_rows;
+    use super::{parse_pg_string_array, reads_rows, tables_from_relay_describe, tables_from_relay_query};
+    use serde_json::json;
 
     #[test]
     fn tells_reads_from_writes() {
@@ -301,5 +434,39 @@ mod tests {
         assert!(!reads_rows("insert into task (title) values ('a')"));
         assert!(!reads_rows("DELETE FROM task"));
         assert!(!reads_rows("create table t (id int)"));
+    }
+
+    #[test]
+    fn parses_relay_table_rows_and_describe_fallback() {
+        assert_eq!(parse_pg_string_array(Some(&json!(["id", "org_id"]))), vec!["id", "org_id"]);
+        assert_eq!(parse_pg_string_array(Some(&json!("{id,\"user_id\"}"))), vec!["id", "user_id"]);
+        assert!(parse_pg_string_array(Some(&json!("{}"))).is_empty());
+
+        let queried = tables_from_relay_query(&json!({
+            "columns": ["schema", "name", "rows_estimate", "primary_key"],
+            "rows": [
+                ["public", "todos", 42, ["id"]],
+                ["public", "notes", "7", "{id}"]
+            ]
+        }))
+        .unwrap();
+        assert_eq!(queried.len(), 2);
+        assert_eq!(queried[0].schema, "public");
+        assert_eq!(queried[0].name, "todos");
+        assert_eq!(queried[0].rows_estimate, 42);
+        assert_eq!(queried[0].primary_key, vec!["id"]);
+        assert_eq!(queried[1].rows_estimate, 7);
+        assert_eq!(queried[1].primary_key, vec!["id"]);
+
+        let described = tables_from_relay_describe(&json!({
+            "tables": [{ "name": "orders" }, { "schema": "app", "name": "items", "rows_estimate": 12, "primary_key": ["id"] }]
+        }));
+        assert_eq!(described.len(), 2);
+        assert_eq!(described[0].schema, "public");
+        assert_eq!(described[0].name, "orders");
+        assert_eq!(described[0].rows_estimate, -1);
+        assert_eq!(described[1].schema, "app");
+        assert_eq!(described[1].rows_estimate, 12);
+        assert_eq!(described[1].primary_key, vec!["id"]);
     }
 }

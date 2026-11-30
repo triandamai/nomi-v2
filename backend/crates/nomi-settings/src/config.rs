@@ -5,7 +5,7 @@
 //! shown back. The server and the worker read the saved values (cached for a few seconds), so a
 //! save takes effect without a restart.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
@@ -154,6 +154,16 @@ pub const DOMAINS: SectionDef = SectionDef {
     fields: &[saved_only("apps_base_domain", Kind::Domain)],
 };
 
+/// The payment providers Nomi can take payments through, by the name `PAYMENT`'s `provider` saves.
+pub const PAYMENT_PROVIDERS: &[&str] = &["xendit", "doku"];
+
+/// Which provider new payments go through. Unset: the first of `PAYMENT_PROVIDERS` that is set
+/// up. A payment already made stays with the provider it was made with.
+pub const PAYMENT: SectionDef = SectionDef {
+    name: "payment",
+    fields: &[field("provider", "PAYMENT_PROVIDER", Kind::Choice(PAYMENT_PROVIDERS))],
+};
+
 pub const XENDIT: SectionDef = SectionDef {
     name: "xendit",
     fields: &[
@@ -163,6 +173,19 @@ pub const XENDIT: SectionDef = SectionDef {
         field("base_url", "XENDIT_BASE_URL", Kind::Text),
         // Rupiah to the dollar, for showing spend (kept in dollars) in rupiah.
         field("usd_to_idr", "USD_TO_IDR", Kind::Number),
+    ],
+};
+
+/// DOKU Checkout (DOKU dashboard → Integration → API Keys). `base_url` is
+/// `https://api-sandbox.doku.com` for the sandbox; `notification_path` is the path of the
+/// notification URL set in DOKU's dashboard, when it isn't `/api/payments/doku/webhook`.
+pub const DOKU: SectionDef = SectionDef {
+    name: "doku",
+    fields: &[
+        field("client_id", "DOKU_CLIENT_ID", Kind::Text),
+        field("secret_key", "DOKU_SECRET_KEY", Kind::Secret),
+        field("base_url", "DOKU_BASE_URL", Kind::Text),
+        field("notification_path", "DOKU_NOTIFICATION_PATH", Kind::Text),
     ],
 };
 
@@ -210,7 +233,15 @@ pub const SANDBOX: SectionDef = SectionDef {
     ],
 };
 
-pub const SECTIONS: [&SectionDef; 11] = [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &XENDIT, &BILLING, &SANDBOX];
+/// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
+/// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
+/// has its own page, not a form in Admin → Configuration.
+pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("off", Kind::Text)] };
+
+/// The field of `CREW` that lists the members switched off.
+const CREW_OFF: &str = "off";
+
+pub const SECTIONS: [&SectionDef; 13] = [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &PAYMENT, &XENDIT, &DOKU, &BILLING, &SANDBOX];
 
 pub fn section_named(name: &str) -> Option<&'static SectionDef> {
     SECTIONS.into_iter().find(|s| s.name == name)
@@ -478,7 +509,7 @@ const PERCENT_MAX: u8 = 100;
 /// The share of users a percentage rollout is spread over.
 const PERCENT_BUCKETS: u32 = 100;
 
-/// Who gets the sandbox runtime instead of WebContainer.
+/// Who gets a feature that is being rolled out (the sandbox runtime).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Rollout {
     Off,
@@ -488,8 +519,8 @@ pub enum Rollout {
 }
 
 impl Rollout {
-    /// Parses `rollout` from the `sandbox` section (`All` when left at the default while the
-    /// sandbox switch is on).
+    /// Parses a section's `rollout` (`All` when left at the default while the section's switch
+    /// is on).
     pub fn from_section(section: &Section) -> Self {
         match section.get("rollout").as_deref() {
             Some("all") | None => Rollout::All,
@@ -515,6 +546,57 @@ impl Rollout {
             }
         }
     }
+}
+
+/// The members `section` (the `crew` section) has switched off for everyone.
+pub fn agents_off(section: &Section) -> BTreeSet<String> {
+    section.get(CREW_OFF).unwrap_or_default().split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect()
+}
+
+/// `agents_off` for what is saved now.
+pub async fn agents_off_now() -> BTreeSet<String> {
+    agents_off(&current(&CREW).await)
+}
+
+/// Whether the crew member `agent_type` is on for everyone (the default) as saved now.
+pub async fn agent_on(agent_type: &str) -> bool {
+    !agents_off_now().await.contains(agent_type)
+}
+
+/// `off` with `agent_type` switched on or off, as the `crew` section saves it.
+pub fn with_agent(mut off: BTreeSet<String>, agent_type: &str, on: bool) -> String {
+    if on {
+        off.remove(agent_type);
+    } else {
+        off.insert(agent_type.to_string());
+    }
+    off.into_iter().collect::<Vec<_>>().join(",")
+}
+
+/// Switches the crew member `agent_type` on or off for everyone (Admin → Agents).
+pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    let saved: Option<String> =
+        sqlx::query_scalar("SELECT value FROM app_config WHERE section = $1 AND field = $2 FOR UPDATE").bind(CREW.name).bind(CREW_OFF).fetch_optional(&mut *tx).await?.flatten();
+    let off = saved.unwrap_or_default().split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
+    let value = with_agent(off, agent_type, on);
+    if value.is_empty() {
+        sqlx::query("DELETE FROM app_config WHERE section = $1 AND field = $2").bind(CREW.name).bind(CREW_OFF).execute(&mut *tx).await?;
+    } else {
+        sqlx::query(
+            "INSERT INTO app_config (section, field, value, updated_by) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (section, field) DO UPDATE SET value = $3, value_encrypted = NULL, updated_by = $4, updated_at = now()",
+        )
+        .bind(CREW.name)
+        .bind(CREW_OFF)
+        .bind(&value)
+        .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await?;
+    forget();
+    Ok(())
 }
 
 /// Where a new project for `user_id` runs (`"sandbox"` when the sandbox switch is on, a key is
@@ -561,6 +643,31 @@ mod tests {
         for bad in ["nomi", "https://nomi.app", "nomi.app/x", "-nomi.app", "nomi..app", "*.nomi.app", "10.0.0.1", "no mi.app"] {
             assert!(check(field, bad).is_err(), "{bad}");
         }
+    }
+
+    fn crew(off: Option<&str>) -> Section {
+        Saved { def: &CREW, values: off.map(|v| ("off", v.to_string())).into_iter().collect() }.with_env(|_| None)
+    }
+
+    #[test]
+    fn every_member_is_on_until_an_admin_switches_it_off() {
+        assert!(agents_off(&crew(None)).is_empty(), "nothing saved: everyone is on");
+        let off = agents_off(&crew(Some("design, money,,")));
+        assert_eq!(off.iter().map(String::as_str).collect::<Vec<_>>(), ["design", "money"]);
+    }
+
+    #[test]
+    fn switching_a_member_keeps_the_others_as_they_were() {
+        let off = agents_off(&crew(Some("money")));
+        assert_eq!(with_agent(off.clone(), "design", false), "design,money");
+        assert_eq!(with_agent(off.clone(), "money", true), "", "nobody off: nothing is saved");
+        assert_eq!(with_agent(off, "money", false), "money", "switching off twice changes nothing");
+    }
+
+    #[test]
+    fn the_crew_switches_are_not_a_form_in_configuration() {
+        assert!(section_named(CREW.name).is_none());
+        assert!(section_named("design").is_none(), "Sora has no configuration of her own");
     }
 
     #[test]
