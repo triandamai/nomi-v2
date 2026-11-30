@@ -15,6 +15,7 @@ import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
 import ai.nomi.designsystem.ds.DsSheetOption
+import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.ds.SuggestionRow
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
@@ -202,6 +203,8 @@ fun HomeContent(
 // Copy from frontend-new/messages/en.json: phone_home_to_title, home_placeholder.
 private const val PHONE_TO_TITLE = "Send to"
 private const val NOMI_NAME = "Nomi"
+/** A second tap on a starter this soon after the first sends nothing (the ask card has the same 500ms settle). */
+private const val START_SETTLE_MS = 500L
 private val PhoneStartersSide = 16.dp
 private val PhoneStartersBottom = 24.dp
 private val PhoneAskSide = 16.dp
@@ -229,7 +232,11 @@ private fun PhoneHome(
     var sheet by remember { mutableStateOf(false) }
     val members = state.crew.filter { it.name != NOMI_NAME }
     val target = to?.takeIf { name -> members.any { it.name == name } } ?: NOMI_NAME
-    fun start(text: String) {
+    var lastStartMs by remember { mutableStateOf(0L) }
+    fun start(text: String, settle: Boolean = false) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (settle && now - lastStartMs < START_SETTLE_MS) return
+        if (settle) lastStartMs = now
         onDraftChange(withMention(text, target))
         onSend()
     }
@@ -237,16 +244,16 @@ private fun PhoneHome(
     Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().imePadding().testTag(HOME_SCREEN_TAG)) {
         Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
             PhoneHomeHero(state.greeting, state.subtitle)
-            Starters(starters, onPick = { start(starters[it].label) }, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
+            Starters(starters, onPick = { start(starters[it].label, settle = true) }, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
         }
         Column(Modifier.fillMaxWidth().background(Ds.bg).padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom)) {
-            state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = PhoneAskTop)) }
+            state.error?.let { DsText(it, Ds.caption, Ds.danger, Modifier.padding(bottom = PhoneAskTop)) }
             PhoneAskCard(
                 value = state.draft,
                 onValueChange = onDraftChange,
                 placeholder = PLACEHOLDER,
                 onSend = { start(it) },
-                to = if (members.isEmpty()) null else PhoneAskTarget(members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi, target),
+                to = PhoneAskTarget(members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi, target),
                 onTo = { sheet = true },
                 busy = state.sending,
                 roomy = true,

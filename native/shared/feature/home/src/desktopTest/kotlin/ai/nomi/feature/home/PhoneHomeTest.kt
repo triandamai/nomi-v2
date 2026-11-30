@@ -118,8 +118,24 @@ class PhoneHomeTest {
     }
 
     @Test
-    fun without_a_loaded_crew_there_is_no_To_chip() {
+    fun the_Nomi_To_chip_shows_before_the_crew_loads() {
         show({ HomeUiState(greeting = "Morning, Budi.") })
-        rule.onNodeWithContentDescription("Send to Nomi, change").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Send to Nomi, change").assertExists()
+    }
+
+    @Test
+    fun a_double_tap_on_a_starter_starts_one_chat() {
+        show()
+        rule.onNodeWithText("Plan my Saturday").performClick()
+        rule.onNodeWithText("Plan my Saturday").performClick()
+        rule.waitForIdle()
+        assertEquals(listOf("Plan my Saturday"), started)
+    }
+
+    @Test
+    fun the_send_button_keeps_its_36_layout_size_on_a_finger() {
+        show()
+        val height = rule.onNodeWithContentDescription("Send").fetchSemanticsNode().size.height
+        assertEquals(with(rule.density) { 36.dp.roundToPx() }, height)
     }
 }

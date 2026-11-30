@@ -7,7 +7,7 @@ import ai.nomi.designsystem.ds.DsShapes
 import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.Mascot
-import ai.nomi.designsystem.ds.targetHeight
+import ai.nomi.designsystem.ds.DsHitArea
 import ai.nomi.designsystem.generated.NomiPenRadius
 import ai.nomi.designsystem.icon.Lucide
 import androidx.compose.foundation.background
@@ -75,6 +75,7 @@ private val CardInset = 14.dp
 private val CardGap = 12.dp
 private val CardRoomy = 64.dp
 private val CardFieldMax = 160.dp
+/** `leading-cozy` at 16: the web class has no pen type role of its own. */
 private val CardFieldLine = 24.sp
 private val CardRowGap = 8.dp
 private val CardButton = 36.dp
@@ -147,7 +148,7 @@ fun PhoneHomeHero(title: String, intro: String, modifier: Modifier = Modifier) {
 private fun AskButton(label: String, shape: androidx.compose.ui.graphics.Shape, fill: Color, enabled: Boolean = true, outline: Boolean = false, onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier
-            .size(targetHeight(CardButton))
+            .size(CardButton)
             .focusProperties { canFocus = enabled }
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label; if (!enabled) disabled() },
@@ -208,30 +209,27 @@ fun PhoneAskCard(
             },
         )
         files?.invoke()
-        Row(horizontalArrangement = Arrangement.spacedBy(CardRowGap), verticalAlignment = Alignment.CenterVertically) {
+        DsHitArea { Row(horizontalArrangement = Arrangement.spacedBy(CardRowGap), verticalAlignment = Alignment.CenterVertically) {
             if (onAttach != null) AskButton(ATTACH_LABEL, DsShapes.md, Color.Transparent, outline = true, onClick = onAttach) { DsIcon(Lucide.Plus, CardButtonGlyph, Ds.text2) }
             if (to != null && onTo != null) {
-                Box(
+                Row(
                     Modifier
-                        .height(targetHeight(CardPillHeight))
-                        .focusProperties { canFocus = true }
+                        .height(CardPillHeight)
+                        .clip(DsShapes.full)
+                        .background(Ds.surface2)
                         .clickable(role = Role.Button, onClick = onTo)
-                        .semantics { contentDescription = TO_LABEL.format(to.name) },
-                    contentAlignment = Alignment.Center,
+                        .semantics { contentDescription = TO_LABEL.format(to.name) }
+                        .padding(horizontal = CardPillPad),
+                    horizontalArrangement = Arrangement.spacedBy(CardPillGap),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Row(
-                        Modifier.height(CardPillHeight).clip(DsShapes.full).background(Ds.surface2).padding(horizontal = CardPillPad),
-                        horizontalArrangement = Arrangement.spacedBy(CardPillGap),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Mascot(to.agent, CardPillMascot)
-                        DsText(to.name, Ds.phoneSm, Ds.text, singleLine = true)
-                    }
+                    Mascot(to.agent, CardPillMascot)
+                    DsText(to.name, Ds.phoneSm, Ds.text, singleLine = true)
                 }
             }
             if (model != null && onModel != null) {
                 Box(
-                    Modifier.weight(FILL).heightIn(min = targetHeight(0.dp)).clickable(role = Role.Button, onClick = onModel).padding(vertical = ModelTop),
+                    Modifier.weight(FILL).clickable(role = Role.Button, onClick = onModel).padding(vertical = ModelTop),
                     contentAlignment = Alignment.CenterStart,
                 ) { DsText(model, Ds.label, Ds.text3, singleLine = true) }
             } else {
@@ -240,6 +238,6 @@ fun PhoneAskCard(
             AskButton(
                 SEND_LABEL, DsShapes.full, if (ready) Ds.accent else Ds.surface2, enabled = ready, onClick = ::send,
             ) { DsIcon(Lucide.ArrowUp, CardButtonGlyph, if (ready) Ds.accentInk else Ds.text3) }
-        }
+        } }
     }
 }
