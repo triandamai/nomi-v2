@@ -265,7 +265,18 @@ async fn run_agent_turn_in_reply(
         Vec::new()
     });
     let skills = nomi_tools_skills::merged_index(agent.builtin_skills(), mine);
-    let inputs = OfferInputs { mentions_files: crate::attachments::mentions_files(&messages), not_ready, off, switches, skills };
+    // The chat's files and what came of each (chat_files): shown to every agent, so a file that
+    // scrolled out of the latest messages is still known and can be read again.
+    let file_ledger = crate::chat_files::ledger(&mut **conn, session_id).await.unwrap_or_else(|e| {
+        tracing::warn!(error = %e, %session_id, "can't load the chat's file ledger");
+        None
+    });
+    let mentions_files = crate::attachments::mentions_files(&messages) || file_ledger.is_some();
+    // Working memory: the chat's older messages, folded into parts by the memory worker (only the
+    // latest messages are sent in full). With any, read_chat_history can read them again.
+    let earlier = crate::chat_episodes::earlier_in_chat(conn, session_id).await?;
+    let has_history = earlier.is_some();
+    let inputs = OfferInputs { mentions_files, has_history, not_ready, off, switches, skills };
     tools.extend(engine_tools_for(agent, registry, &inputs));
     let switches = inputs.switches;
     tools.retain(|t| own_tools.contains(&t.name) || switches.allows(&t.name));
@@ -331,15 +342,12 @@ async fn run_agent_turn_in_reply(
         None => system_prompt,
     };
 
-    // Working memory: the older part of this chat, folded into a running summary by the memory
-    // worker (only the latest messages are sent in full).
-    let summary: Option<String> = sqlx::query_scalar("SELECT summary FROM sessions WHERE id = $1")
-        .bind(session_id)
-        .fetch_optional(&mut **conn)
-        .await?
-        .flatten();
-    let system_prompt = match summary.filter(|s| !s.trim().is_empty()) {
-        Some(summary) => format!("{system_prompt}\n\nEarlier in this chat (summary):\n{}", summary.trim()),
+    let system_prompt = match earlier {
+        Some(earlier) => format!("{system_prompt}\n\n{earlier}"),
+        None => system_prompt,
+    };
+    let system_prompt = match file_ledger {
+        Some(ledger) => format!("{system_prompt}\n\n{ledger}"),
         None => system_prompt,
     };
 

@@ -7,6 +7,8 @@ engine:
   approve_overwrite: "Overwrite %{path}"
   approve_run_on: "Run %{tool} on %{path}"
   approve_run: "Run %{tool}"
+  read_history: "📜 Reading the earlier parts of this chat"
+  read_history_part: "📜 Reading part %{part} of this chat"
   failed_write: "⚠️ Couldn't write `%{path}` — %{reason}"
   failed_read: "⚠️ Couldn't read `%{path}` — %{reason}"
   failed_delete: "⚠️ Couldn't delete `%{path}` — %{reason}"

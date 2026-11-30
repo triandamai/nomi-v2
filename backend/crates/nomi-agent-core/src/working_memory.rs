@@ -1,8 +1,8 @@
 //! Working memory, kept tidy in the background by the memory worker:
 //!
 //! - **Chat summaries.** Only a chat's latest [`RECENT_MESSAGES`] are sent to the model in full.
-//!   Once [`SWEEP_EVERY`] older messages have piled up behind them, they're folded into the
-//!   chat's running summary (`sessions.summary`), which every agent sees in place of them.
+//!   Once [`SWEEP_EVERY`] older messages have piled up behind them, they're folded into parts
+//!   (chat_episodes), each summarised once, which every agent sees in place of them.
 //! - **Consolidation.** About once a day per person: near-identical memories are merged into the
 //!   stronger one, memories nobody has used in a month slowly fade, and faint, long-unused ones
 //!   are archived (kept, but out of recall).
@@ -10,7 +10,7 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use nomi_llm::{ContentBlock, LlmMessage, LlmProvider, LlmRequest, LlmRole};
+use nomi_llm::LlmProvider;
 
 /// How many of a chat's latest messages agents see in full.
 pub const RECENT_MESSAGES: i64 = 20;
@@ -19,24 +19,15 @@ pub const RECENT_MESSAGES: i64 = 20;
 pub const PROJECT_RECENT_MESSAGES: i64 = 10;
 /// How many older messages have to pile up before they're folded into the summary.
 pub const SWEEP_EVERY: i64 = 20;
-/// The most messages folded in one go (a long chat catches up over a few sweeps).
+/// The most messages folded in one go (a long chat catches up over a few sweeps). A part that
+/// runs past this is cut there and the rest becomes the next part.
 const FOLD_LIMIT: i64 = 60;
-/// Each message's share of the summarizer's input.
-const MESSAGE_CHARS: usize = 1500;
-const SUMMARY_MAX_TOKENS: u32 = 1024;
 
 /// What was actually said: shown thinking (🧠), progress notes (💭) and reasoning steps are a
 /// window into the work, and failure notices are Nomi's, not the crew's: none of them are part of
 /// the conversation (a notice fed back as an earlier reply gets copied into every later one).
 pub const SAID_IN_CHAT: &str = "NOT is_notice AND NOT (sender_channel_identity_id IS NULL AND (content LIKE '🧠%' OR content LIKE '💭%' \
      OR COALESCE(content_blocks->0->>'kind', '') = 'reasoning'))";
-
-const SUMMARY_SYSTEM_PROMPT: &str = "You keep a running summary of a chat between a person and their \
-assistant crew, so the chat can go on without its full history. Update the summary with the new \
-messages. Keep what the person wants, decisions made, facts and names that matter, and open \
-questions or unfinished tasks. Drop greetings, small talk, and anything settled that no longer \
-matters. At most 200 words, as short plain lines, in the language of the chat. Reply with the \
-summary only.";
 
 /// Whether a chat is a project's chat.
 pub async fn is_project_chat<'c, E: sqlx::PgExecutor<'c>>(executor: E, session_id: Uuid) -> Result<bool, sqlx::Error> {
@@ -74,11 +65,11 @@ pub async fn sessions_to_summarize(pool: &PgPool, limit: i64) -> Result<Vec<(Uui
     .await
 }
 
-/// Folds a chat's older, not yet summarized messages into its running summary. Returns whether
-/// anything was folded. A failed model call leaves the summary as it was.
+/// Folds a chat's older, not yet folded messages into parts (chat_episodes), each summarised
+/// once. Returns whether anything was folded. A failed model call leaves the rest for a later sweep.
 pub async fn summarize_session(pool: &PgPool, provider: &dyn LlmProvider, session_id: Uuid) -> Result<bool, sqlx::Error> {
-    let (summary, through): (Option<String>, Option<chrono::DateTime<chrono::Utc>>) =
-        sqlx::query_as("SELECT summary, summary_through FROM sessions WHERE id = $1").bind(session_id).fetch_one(pool).await?;
+    let through: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT summary_through FROM sessions WHERE id = $1").bind(session_id).fetch_one(pool).await?;
     let window = recent_window(is_project_chat(pool, session_id).await?);
     let older: Vec<(Option<Uuid>, Option<String>, String, chrono::DateTime<chrono::Utc>)> = sqlx::query_as(&format!(
         "SELECT sender_channel_identity_id, agent_display_name, content, created_at FROM ( \
@@ -94,50 +85,11 @@ pub async fn summarize_session(pool: &PgPool, provider: &dyn LlmProvider, sessio
     .bind(FOLD_LIMIT)
     .fetch_all(pool)
     .await?;
-    let Some(last) = older.last().map(|m| m.3) else {
-        return Ok(false);
-    };
-
-    let mut input = format!("Summary so far:\n{}\n\nNew messages:\n", summary.as_deref().unwrap_or("(none yet)"));
-    for (sender, agent, content, _) in &older {
-        let who = match (sender, agent) {
-            (Some(_), _) => "Person".to_string(),
-            (None, Some(agent)) => format!("Assistant ({agent})"),
-            (None, None) => "Assistant".to_string(),
-        };
-        let content: String = content.chars().take(MESSAGE_CHARS).collect();
-        input.push_str(&format!("{who}: {content}\n"));
-    }
-
-    let request = LlmRequest {
-        system: Some(SUMMARY_SYSTEM_PROMPT.to_string()),
-        messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: input }] }],
-        tools: vec![],
-        max_tokens: SUMMARY_MAX_TOKENS,
-        enable_reasoning: false,
-        reasoning_effort: Default::default(),
-    };
-    let response = match nomi_llm::complete(provider, request).await {
-        Ok(r) => r,
-        Err(e) => {
-            tracing::warn!(error = %e, %session_id, "working memory: summarizing the chat failed");
-            return Ok(false);
-        }
-    };
-    let text = response.content.into_iter().find_map(|block| match block {
-        ContentBlock::Text { text } => Some(text),
-        _ => None,
-    });
-    let Some(new_summary) = text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) else {
-        return Ok(false);
-    };
-    sqlx::query("UPDATE sessions SET summary = $2, summary_through = $3 WHERE id = $1")
-        .bind(session_id)
-        .bind(new_summary)
-        .bind(last)
-        .execute(pool)
-        .await?;
-    Ok(true)
+    let older: Vec<crate::chat_episodes::Said> = older
+        .into_iter()
+        .map(|(sender, agent, content, created_at)| crate::chat_episodes::Said { from_person: sender.is_some(), agent, content, created_at })
+        .collect();
+    Ok(crate::chat_episodes::fold(pool, provider, session_id, &older).await? > 0)
 }
 
 /// Memories not used (nor confirmed) for this long start to fade...

@@ -1,4 +1,4 @@
-//! The memory worker's jobs: folding long chats into a running summary, and tidying each
+//! The memory worker's jobs: folding long chats into parts, each summarised once, and tidying each
 //! person's memories.
 
 use sqlx::PgPool;
@@ -71,17 +71,32 @@ async fn a_long_chat_folds_its_older_messages_into_a_summary(pool: PgPool) {
     let due = sessions_to_summarize(&pool, 10).await.unwrap();
     assert_eq!(due.iter().map(|d| d.0).collect::<Vec<_>>(), vec![session_id]);
 
-    let provider = FakeLlmProvider::success(summary("Planning a Bali trip in May.\nBudget about Rp10 jt."));
+    let provider = FakeLlmProvider::success(summary("TITLE: Bali trip\nSUMMARY: Planning a Bali trip in May.\nBudget about Rp10 jt."));
     assert!(summarize_session(&pool, &provider, session_id).await.unwrap());
 
-    let request = &provider.received_requests.lock().unwrap()[0];
-    let input = match &request.messages[0].content[0] {
+    // 25 older messages: a part of 20 (cut at a person message), then the 5 left.
+    let requests = provider.received_requests.lock().unwrap().clone();
+    assert_eq!(requests.len(), 2, "one call per part");
+    let input = match &requests[0].messages[0].content[0] {
         ContentBlock::Text { text } => text.clone(),
         _ => panic!("text"),
     };
-    assert!(input.contains("Person: message 0") && input.contains("message 24") && !input.contains("message 25"), "{input}");
+    assert!(input.contains("Person: message 0") && input.contains("message 19") && !input.contains("message 20"), "{input}");
     assert!(!input.contains("thinking"), "shown thinking isn't conversation");
 
+    let parts: Vec<(i32, i32, String, String)> =
+        sqlx::query_as("SELECT position, message_count, title, summary FROM chat_episodes WHERE session_id = $1 ORDER BY position")
+            .bind(session_id)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        parts,
+        vec![
+            (1, 20, "Bali trip".to_string(), "Planning a Bali trip in May.\nBudget about Rp10 jt.".to_string()),
+            (2, 5, "Bali trip".to_string(), "Planning a Bali trip in May.\nBudget about Rp10 jt.".to_string()),
+        ]
+    );
     let (text, through_is_25th): (Option<String>, bool) = sqlx::query_as(
         "SELECT summary, summary_through = (SELECT created_at FROM messages WHERE session_id = $1 AND content = 'message 24') FROM sessions WHERE id = $1",
     )
@@ -89,7 +104,7 @@ async fn a_long_chat_folds_its_older_messages_into_a_summary(pool: PgPool) {
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(text.as_deref(), Some("Planning a Bali trip in May.\nBudget about Rp10 jt."));
+    assert_eq!(text, None, "the single running summary isn't written any more");
     assert!(through_is_25th);
     assert!(sessions_to_summarize(&pool, 10).await.unwrap().is_empty(), "nothing left to fold");
 }
@@ -100,8 +115,11 @@ async fn a_failed_summary_changes_nothing(pool: PgPool) {
     chat(&pool, session_id, identity, 45).await;
     let provider = FakeLlmProvider::failure("down");
     assert!(!summarize_session(&pool, &provider, session_id).await.unwrap());
-    let summary: Option<String> = sqlx::query_scalar("SELECT summary FROM sessions WHERE id = $1").bind(session_id).fetch_one(&pool).await.unwrap();
-    assert_eq!(summary, None);
+    let (summary, through): (Option<String>, Option<chrono::DateTime<chrono::Utc>>) =
+        sqlx::query_as("SELECT summary, summary_through FROM sessions WHERE id = $1").bind(session_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((summary, through), (None, None));
+    let parts: i64 = sqlx::query_scalar("SELECT count(*) FROM chat_episodes WHERE session_id = $1").bind(session_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(parts, 0);
 }
 
 fn vector(first: f32, second: f32) -> String {

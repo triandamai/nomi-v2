@@ -871,3 +871,44 @@ pub const REMAKE_FILE_REQUEST: &str = "Make the file \"{name}\" again ({summary}
 pub const FILES_CITE_GUIDANCE: &str = "\nWhen you cite a file with `show` (view: sources, kind: file), add its file_id (the attachment id), the pages you \
      read it on (pages: [3, 8], counting from 1) and, for a figure or row you took from a page, a span with that page and a \
      short label. Only name a page you actually read; leave out rects unless you know where on the page it is.";
+
+/// What the memory worker asks for when it notes a message's files in the chat's file ledger
+/// (chat_files). The reply is parsed line by line, so its shape matters.
+pub const CHAT_FILE_NOTE_SYSTEM_PROMPT: &str = "You keep a ledger of the files a person attached in a chat with their \
+assistant crew, so the crew still knows what each file was and what came of it after the messages scroll out of \
+view. You get the person's message, the files it carried (with the start of each file's text) and the crew's \
+replies. Reply in exactly this form, in the language of the chat, and nothing else:\n\
+ASK: what the person asked for with these files, in one line\n\
+RESULT: what the crew did, found or made, in at most 60 words. Keep the figures, names, dates and decisions that \
+matter. Say so if it is unfinished, failed or still waiting on the person.\n\
+FILE 1: what file 1 is, in one short line (for example \"BCA account statement, Sep 2026, 12 pages\")\n\
+FILE 2: what file 2 is, and so on for every file.";
+
+/// How every agent's system prompt introduces the chat's file ledger (chat_files).
+pub const CHAT_FILES_HEADING: &str = "Files in this chat, oldest first. You only see the latest messages in full, so \
+this is how you know which files came earlier and what was done with them. When the person asks about earlier \
+work, or for a summary of the chat, cover these files too. To look at one again, call read_attachment with its id.";
+
+/// What the memory worker asks for when it keeps one part of a long chat (chat_episodes). The
+/// reply is parsed line by line, so its shape matters.
+pub const CHAT_EPISODE_SYSTEM_PROMPT: &str = "You keep the record of one part of a long chat between a person and \
+their assistant crew, so the crew can still tell what happened in it after its messages are no longer sent. Reply \
+in exactly this form, in the language of the chat, and nothing else:\n\
+TITLE: what this part was about, in a few words (for example \"Categorising the September BCA statement\")\n\
+SUMMARY: at most 150 words as short plain lines: what the person asked for, the files they gave by name, what the \
+crew did, found or made, the figures, names, dates and decisions that matter, and what is unfinished or waiting on \
+the person. Drop greetings and small talk.";
+
+/// How every agent's system prompt introduces a long chat's earlier parts (chat_episodes).
+pub const CHAT_EPISODES_HEADING: &str = "Earlier in this chat, in parts, oldest first (the newest parts in full, the \
+oldest by title). When the person asks about earlier work or for a summary of the whole chat, cover every part; to \
+read a part's messages again in full, call read_chat_history with its number.";
+
+/// How the summariser of "Summarise and continue" is given the parts of a chat too long to read whole.
+pub const SUMMARY_INPUT_PARTS_NOTE: &str = "(The oldest messages are too many to read here, so they are given as the summaries of their parts:)";
+
+/// The read_chat_history tool: every agent in a chat with earlier parts.
+pub const READ_CHAT_HISTORY_TOOL_DESCRIPTION: &str = "Read this chat's earlier history, which is no longer sent to \
+you in full. Without a part: the outline of every earlier part (its title and summary) and the files in the chat. \
+With a part's number: that part's messages in full, read on with `offset` when they are long. Use it when the \
+person asks what happened earlier, or for a summary of the whole chat, and the summaries you have are not enough.";

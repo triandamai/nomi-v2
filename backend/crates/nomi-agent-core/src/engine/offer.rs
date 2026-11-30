@@ -21,6 +21,8 @@ pub struct OfferInputs {
     pub not_ready: HashSet<String>,
     /// The conversation holds an attached file.
     pub mentions_files: bool,
+    /// The chat has earlier parts behind its latest messages (chat_episodes).
+    pub has_history: bool,
     /// The member's skills for this person, theirs first (built-in ones they don't shadow after).
     pub skills: Vec<nomi_skills::SkillEntry>,
 }
@@ -101,6 +103,9 @@ pub fn engine_tools_for(agent: &dyn SubAgent, registry: &AgentRegistry, inputs: 
     }
     tools.push(crate::views::show_tool_definition());
     tools.push(rename_chat_tool_definition());
+    if inputs.has_history {
+        tools.push(crate::chat_episodes::read_chat_history_tool_definition());
+    }
     tools.push(crate::made_files::make_file_tool_definition());
     tools.extend(catalog_offer(agent, registry, inputs, &offer, background));
     let mut crew = crate::crew_talk::ask_targets(registry, agent.agent_type().as_ref());
