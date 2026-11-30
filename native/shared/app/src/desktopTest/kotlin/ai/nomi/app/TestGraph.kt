@@ -155,11 +155,13 @@ class FakeHomeApi : HomeApi {
     var nextProfileSave: Result<Unit> = Result.success(Unit)
 
     var joinedAt: String? = null
+    var stats: ai.nomi.network.ProfileStatsDto = ai.nomi.network.ProfileStatsDto()
+    var activity: List<ai.nomi.network.ProfileDayDto> = emptyList()
     var failProfile = false
 
     override suspend fun profile(): ProfileDto {
         if (failProfile) error("offline")
-        return ProfileDto(displayName = displayName, username = username, email = "ana@nomi.test", joinedAt = joinedAt)
+        return ProfileDto(displayName = displayName, username = username, email = "ana@nomi.test", joinedAt = joinedAt, stats = stats, activity = activity)
     }
     override suspend fun crew() = crew
     override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto {
@@ -181,6 +183,9 @@ val testPlatformModule: Module = module {
 /** A port nothing listens on: the engine's requests are refused at once. */
 const val UNREACHABLE_BASE_URL = "http://127.0.0.1:9"
 
+/** The fixed now the test graph's clock reads: Thursday 26 Nov 2026, 09:00 in Jakarta. */
+val PROFILE_NOW: kotlin.time.Instant = kotlin.time.Instant.parse("2026-11-26T02:00:00Z")
+
 /** The real graph with auth and the engine's session swapped for fakes, and the engine's backend calls recorded. */
 class TestGraph {
     val auth = FakeAuthRepository()
@@ -188,10 +193,14 @@ class TestGraph {
     val backend = BackendRecorder()
     val home = FakeHomeApi()
 
+    /** What the app reads as now (Profile's today): Thursday 26 Nov 2026, 09:00 in Jakarta. */
+    var now: kotlin.time.Instant = PROFILE_NOW
+
     val modules: List<Module> = appModules(testPlatformModule) + module {
         single<AuthRepository> { auth }
         single<SessionEngine> { engine }
         single<HomeApi> { home }
+        single<kotlin.time.Clock> { object : kotlin.time.Clock { override fun now() = this@TestGraph.now } }
         single {
             val setup = get<SdkSetup>()
             NomiEngine(get(AppScope), get()) {

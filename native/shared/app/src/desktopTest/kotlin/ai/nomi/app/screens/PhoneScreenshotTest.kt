@@ -24,6 +24,8 @@ import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.home.HomeContent
 import ai.nomi.feature.home.HomeUiState
 import ai.nomi.network.CrewMemberDto
+import ai.nomi.network.ProfileDayDto
+import ai.nomi.network.ProfileStatsDto
 import ai.nomi.network.ProjectDto
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -139,19 +141,17 @@ class PhoneScreenshotTest {
     @Test fun youDark() = you(true)
 }
 
-/** Profile on a phone, through the shell so it reads the profile the way the app does. */
+/** Profile on a phone, through the shell so it reads the profile the way the app does: Budi with a month of activity, and with none yet. */
 class PhoneProfileScreenshotTest {
     @get:Rule val rule = createComposeRule()
+    private lateinit var graph: TestGraph
 
     @BeforeTest
     fun start() {
-        val graph = TestGraph().also { it.home.displayName = "Budi Santoso"; it.home.username = "budi"; it.home.joinedAt = "2026-07-26T08:00:00Z" }
+        graph = TestGraph().also { it.home.displayName = "Budi Santoso"; it.home.username = "budi"; it.home.joinedAt = "2026-07-26T08:00:00Z" }
         val app = startKoin { modules(graph.modules) }
         app.koin.get<ai.nomi.data.SessionScope>().open()
-        runBlocking {
-            app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount("test-user")
-            app.koin.get<AppearanceRepository>().refresh()
-        }
+        runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount("test-user") }
     }
 
     @AfterTest
@@ -160,10 +160,30 @@ class PhoneProfileScreenshotTest {
         stopKoin()
     }
 
-    private fun profile(dark: Boolean) {
-        rule.capturePhone("profile", dark) { NomiShell(signedIn = true, initialBackStack = listOf(HomeRoute, SettingsRoute, ProfileRoute)) }
+    private fun profile(name: String, dark: Boolean, active: Boolean) {
+        if (active) {
+            graph.home.stats = ProfileStatsDto(
+                lifetimeTokens = 412_300, peakDayTokens = 38_400, peakDayDate = "2026-11-12", longestStreakDays = 9, longestStreakRange = "3 Nov-11 Nov",
+                currentStreakDays = 4, bestStreakTarget = 9,
+            )
+            graph.home.activity = BudiActivity
+        }
+        runBlocking { org.koin.mp.KoinPlatformTools.defaultContext().get().get<AppearanceRepository>().refresh() }
+        rule.capturePhone(name, dark) { NomiShell(signedIn = true, initialBackStack = listOf(HomeRoute, SettingsRoute, ProfileRoute)) }
     }
 
-    @Test fun profileLight() = profile(false)
-    @Test fun profileDark() = profile(true)
+    @Test fun profileLight() = profile("profile", false, active = true)
+    @Test fun profileDark() = profile("profile", true, active = true)
+    @Test fun profileNoActivityLight() = profile("profile_no_activity", false, active = false)
+    @Test fun profileNoActivityDark() = profile("profile_no_activity", true, active = false)
 }
+
+/** Budi's last few weeks up to Thursday 26 Nov 2026: weekdays at the warung's code, quieter weekends, a four-day streak now. */
+private val BudiActivity: List<ProfileDayDto> = listOf(
+    "2026-09-01" to 4_200L, "2026-09-02" to 7_900L, "2026-09-08" to 2_300L, "2026-09-15" to 11_400L, "2026-09-16" to 5_600L,
+    "2026-09-22" to 3_100L, "2026-09-29" to 8_800L, "2026-10-06" to 14_200L, "2026-10-07" to 6_300L, "2026-10-13" to 9_700L,
+    "2026-10-14" to 2_900L, "2026-10-20" to 18_600L, "2026-10-21" to 12_100L, "2026-10-27" to 7_400L, "2026-11-03" to 21_500L,
+    "2026-11-04" to 16_800L, "2026-11-05" to 9_200L, "2026-11-10" to 26_300L, "2026-11-11" to 19_400L, "2026-11-12" to 38_400L,
+    "2026-11-17" to 13_800L, "2026-11-18" to 6_100L, "2026-11-23" to 15_700L, "2026-11-24" to 22_900L, "2026-11-25" to 8_400L,
+    "2026-11-26" to 3_600L,
+).map { (date, tokens) -> ProfileDayDto(date, tokens) }

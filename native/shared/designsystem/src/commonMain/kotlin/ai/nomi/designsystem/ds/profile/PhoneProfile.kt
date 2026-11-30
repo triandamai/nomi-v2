@@ -24,8 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 // The phone Profile's person (frontend-new `ds/profile/PhoneProfileHeader.svelte`), in dp (1 Tailwind unit = 4). Native has no image loader and no
-// image picker, so the picture is always the initials and there is no Change photo button. The activity (`PhoneActivity`) is left out: the
-// native profile carries no activity or stats.
+// image picker, so the picture is always the initials and there is no Change photo button. The activity is `PhoneActivity` (PhoneActivity.kt).
 
 const val PHONE_PROFILE_AVATAR_TAG = "phone-profile-avatar"
 

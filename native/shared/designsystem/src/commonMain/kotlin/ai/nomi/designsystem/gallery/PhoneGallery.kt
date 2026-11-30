@@ -29,7 +29,11 @@ import ai.nomi.designsystem.ds.projects.PhoneProjectsHeader
 import ai.nomi.designsystem.ds.projects.PhoneProjectsLabels
 import ai.nomi.designsystem.ds.projects.ProjectActions
 import ai.nomi.designsystem.ds.projects.ProjectParts
+import ai.nomi.designsystem.ds.profile.HEAT_LEVELS
+import ai.nomi.designsystem.ds.profile.HeatDay
+import ai.nomi.designsystem.ds.profile.PhoneActivity
 import ai.nomi.designsystem.ds.profile.PhoneProfileHeader
+import ai.nomi.designsystem.ds.profile.PhoneStatTile
 import ai.nomi.designsystem.ds.settings.PhoneLogOut
 import ai.nomi.designsystem.ds.settings.PhonePerson
 import ai.nomi.designsystem.ds.settings.PhonePlanCard
@@ -143,5 +147,26 @@ internal fun SectionsBuilder.phone() {
             label = "Details",
             rows = listOf(SettingsRow("Display name", Lucide.UserRound, onClick = {}, meta = "Budi Santoso"), SettingsRow("Username", Lucide.AtSign, onClick = {}, meta = "budi", mono = true)),
         )
+        PhoneActivity(
+            tiles = listOf(PhoneStatTile("Lifetime tokens", "412.3K", "since 26 Jul"), PhoneStatTile("Current streak", "4 days", "best is 9 — 5 to go")),
+            total = "92.6K tokens in the last 13 weeks",
+            weeks = GalleryWeeks,
+            note = "Most active Tue",
+        )
+    }
+}
+
+private const val GALLERY_WEEKS = 13
+private const val GALLERY_DAYS = 7
+private const val GALLERY_TODAY = 3 // Thursday: the days after it are blank
+private const val GALLERY_WEEKDAYS = 5 // weekends stay unshaded
+private const val GALLERY_WEEK_STEP = 3
+private const val GALLERY_DAY_STEP = 5
+
+/** Thirteen weeks ending on a Thursday, shaded in a fixed pattern (the gallery has no real activity to read). */
+private val GalleryWeeks: List<List<HeatDay?>> = List(GALLERY_WEEKS) { week ->
+    List(GALLERY_DAYS) { day ->
+        val level = if (day >= GALLERY_WEEKDAYS) 0 else (week * GALLERY_WEEK_STEP + day * GALLERY_DAY_STEP) % (HEAT_LEVELS + 1)
+        if (week == GALLERY_WEEKS - 1 && day > GALLERY_TODAY) null else HeatDay("", 0, level)
     }
 }
