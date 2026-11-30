@@ -103,6 +103,9 @@ private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
 private const val WORKSPACE = "Workspace: %s" // projects_phone_workspace
 private const val WORKSPACES_TITLE = "Workspaces" // projects_phone_workspaces
 private const val WORKSPACES_BODY = "Projects and their chats live in a workspace" // projects_phone_workspaces_body
+private const val CHOOSE_WORKSPACE = "Choose a workspace" // projects_choose_workspace
+private const val NO_WORKSPACE_TITLE = "Choose where your projects live" // projects_no_workspace_title
+private const val NO_WORKSPACE_BODY = "Projects belong to a workspace, so the people in it can build them with you." // projects_no_workspace_body
 private const val WORKSPACE_CHOSEN = "Projects now come from %s" // workspace_chosen
 private const val WORKSPACE_CHOOSE_FAILED = "Couldn’t change where projects come from" // workspace_choose_failed
 private const val ROLE_OWNER = "Owner" // workspace_role_owner
@@ -202,7 +205,9 @@ internal fun PhoneProjectsContent(
 ) {
     val uri = LocalUriHandler.current
     val toasts = remember { DsToasts() }
-    val workspace = workspaces.chosen.takeIf { onChooseWorkspace != null }
+    // The chip shows whenever there are workspaces to choose from; with none chosen it says to choose one (the web's would read an empty name).
+    val workspaceName = if (onChooseWorkspace == null || workspaces.workspaces.isEmpty()) null else workspaces.chosen?.name ?: CHOOSE_WORKSPACE
+    val needsChoice = onChooseWorkspace != null && workspaces.needsChoice
     var sheet by rememberSaveable { mutableStateOf(PhoneSheet.None) }
     var menuId by rememberSaveable { mutableStateOf<String?>(null) }
     // The search and filters stay while the list loads or fails; there is no list to find in, so they keep their own words.
@@ -225,14 +230,16 @@ internal fun PhoneProjectsContent(
         Column(Modifier.background(Ds.bg)) {
             PhoneProjectsHeader(
                 title = TITLE,
-                labels = PhoneProjectsLabels(workspace = workspace?.let { WORKSPACE.fill(it.name) }.orEmpty(), new = NEW),
-                workspace = workspace?.name,
-                onWorkspace = workspace?.let { { sheet = PhoneSheet.Workspace } },
+                labels = PhoneProjectsLabels(workspace = workspaceName?.let { WORKSPACE.fill(it) }.orEmpty(), new = NEW),
+                workspace = workspaceName,
+                onWorkspace = workspaceName?.let { { sheet = PhoneSheet.Workspace } },
                 onNew = { sheet = PhoneSheet.New },
                 themeMode = themeMode,
                 onThemeMode = onThemeMode,
             )
             when {
+                // No workspace chosen: there's no list to search or filter yet (the web shows them only with one).
+                needsChoice -> Unit
                 ready == null -> {
                     PhoneProjectSearch(waitingQuery, { waitingQuery = it }, SEARCH, SORT)
                     PhoneFilters(
@@ -253,7 +260,11 @@ internal fun PhoneProjectsContent(
             contentPadding = PaddingValues(start = ListSide, end = ListSide, bottom = ListBottom),
             verticalArrangement = Arrangement.spacedBy(ListGap),
         ) {
-            when (state) {
+            if (needsChoice) item(key = "no-workspace") {
+                Box(Modifier.padding(top = FirstTop)) {
+                    PhoneProjectBoxEmpty(Lucide.Building, NO_WORKSPACE_TITLE, NO_WORKSPACE_BODY, action = PhoneEmptyAction(CHOOSE_WORKSPACE, { sheet = PhoneSheet.Workspace }))
+                }
+            } else when (state) {
                 ProjectsUiState.Loading -> items(SKELETON_CARDS) { PhoneProjectCardLoading() }
                 is ProjectsUiState.Error -> item(key = "error") { PhoneLoadError(state.message, onRetry = onRetry) }
                 is ProjectsUiState.Ready -> {

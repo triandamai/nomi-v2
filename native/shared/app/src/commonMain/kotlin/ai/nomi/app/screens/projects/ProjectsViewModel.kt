@@ -73,6 +73,9 @@ private fun ProjectDto.matches(query: String): Boolean =
 data class WorkspacesState(val workspaces: List<WorkspaceDto> = emptyList(), val chosenId: String? = null) {
     /** The workspace the header's chip names; null (no chip) while there are none or they couldn't be read. */
     val chosen: WorkspaceDto? get() = workspaces.firstOrNull { it.id == chosenId }
+
+    /** There are workspaces but none is chosen for projects (picking the first failed): the person chooses one. */
+    val needsChoice: Boolean get() = workspaces.isNotEmpty() && chosen == null
 }
 
 /** The "describe an app" card: what's typed, and whether the project is being started. */
@@ -86,6 +89,8 @@ class ProjectsViewModel(
     private val onProjectChats: (List<String>) -> Unit = {},
     /** Sends a new project's first message (what was typed) so Koda starts on it before the workspace opens. */
     private val sendFirstMessage: suspend (sessionId: String, text: String) -> Unit = { _, _ -> },
+    /** Reads the chats again: the chat list belongs to the active workspace, which choosing one switches. */
+    private val refreshChats: suspend () -> Unit = {},
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<ProjectsUiState>(ProjectsUiState.Loading)
     val uiState: StateFlow<ProjectsUiState> = mutableState.asStateFlow()
@@ -139,6 +144,13 @@ class ProjectsViewModel(
             mutableWorkspaces.update { it.copy(chosenId = id) }
             onChosen(name)
             refresh()
+            try {
+                refreshChats()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The chats are read again on their own next refresh; the switch itself went through.
+            }
         }
     }
 

@@ -3,6 +3,7 @@ package ai.nomi.app.screens
 import ai.nomi.app.screens.projects.ProjectFilter
 import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.app.screens.projects.ProjectsViewModel
+import ai.nomi.app.screens.projects.WorkspacesState
 import ai.nomi.data.ProjectsRepository
 import ai.nomi.data.SessionScope
 import ai.nomi.network.ProjectDto
@@ -268,5 +269,50 @@ class ProjectsViewModelTest {
         assertEquals("Owner · only you · 3 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o1", "Budi Santoso", "owner", 1, 3)))
         assertEquals("Member · 4 members · 1 project", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o2", "Warung Kopi Budi", "member", 4, 1)))
         assertEquals("guest · 2 members · 0 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o3", "Toko Batik", "guest", 2, 0)))
+    }
+
+    @Test
+    fun aListWithNoneChosenStillOffersTheChoice() = runTest {
+        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces.copy(projectWorkspaceId = null)) }
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+
+        val state = vm.workspaces.first { it.workspaces.isNotEmpty() }
+        assertEquals(null, state.chosen)
+        assertTrue(state.needsChoice)
+        assertTrue(!vm.workspaces.value.copy(workspaces = emptyList()).needsChoice)
+        assertTrue(!BudiWorkspaces.let { WorkspacesState(it.workspaces, it.projectWorkspaceId) }.needsChoice)
+    }
+
+    @Test
+    fun choosingAWorkspaceReadsTheChatsAgain() = runTest {
+        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
+        var chatsRead = 0
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }), refreshChats = { chatsRead++ })
+        vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
+        vm.workspaces.first { it.workspaces.isNotEmpty() }
+
+        val said = CompletableDeferred<String>()
+        vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
+        said.await()
+        vm.workspaces.first { it.chosenId == "o2" }
+
+        assertEquals(1, chatsRead)
+    }
+
+    @Test
+    fun aChoiceThatFailsLeavesTheChatsAlone() = runTest {
+        val api = FakeProjectsApi().apply {
+            workspaceList = Result.success(BudiWorkspaces)
+            nextChoose = Result.failure(IllegalStateException("404"))
+        }
+        var chatsRead = 0
+        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }), refreshChats = { chatsRead++ })
+        vm.workspaces.first { it.workspaces.isNotEmpty() }
+
+        val said = CompletableDeferred<String>()
+        vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
+        said.await()
+
+        assertEquals(0, chatsRead)
     }
 }

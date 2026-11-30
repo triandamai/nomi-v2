@@ -158,10 +158,12 @@ val featureModule: Module = module {
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()
         val chats = get<ChatRepository>()
+        val sessions = get<SessionRepository>()
         ai.nomi.app.screens.projects.ProjectsViewModel(
             get(),
             onProjectChats = workspaces::rememberProjectChats,
             sendFirstMessage = { sessionId, text -> chats.send(sessionId, text) },
+            refreshChats = { sessions.refresh() },
         )
     }
     viewModel { (sessionId: String) -> ai.nomi.app.screens.projects.ProjectWorkspaceViewModel(sessionId, get(), log = ::appLog) }
