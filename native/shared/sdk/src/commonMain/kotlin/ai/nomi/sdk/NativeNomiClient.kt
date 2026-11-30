@@ -222,6 +222,10 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
 
     override suspend fun createProject(orgId: String?): CreatedProject = sdk.createProject(orgId)
 
+    override suspend fun workspaces(): WorkspaceList = sdk.workspaces()
+
+    override suspend fun chooseProjectWorkspace(orgId: String) = sdk.chooseProjectWorkspace(orgId)
+
     override suspend fun projectForChat(sessionId: String): ProjectDetail = sdk.projectForChat(sessionId)
 
     override suspend fun projectFile(projectId: String, path: String): ByteArray = sdk.projectFile(projectId, path)

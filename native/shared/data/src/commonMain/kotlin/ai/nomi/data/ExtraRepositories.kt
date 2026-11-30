@@ -121,5 +121,15 @@ class ProjectsRepository(
     suspend fun create(orgId: String? = null): Result<ai.nomi.network.CreatedProjectDto> = runCatching {
         session.run { api.create(orgId) }
     }
+
+    /** The workspaces and the one projects come from. */
+    suspend fun workspaces(): Result<ai.nomi.network.WorkspaceListDto> = runCatching {
+        session.run { api.workspaces() }
+    }
+
+    /** Lists and starts projects from [orgId]. */
+    suspend fun chooseWorkspace(orgId: String): Result<Unit> = runCatching {
+        session.run { api.chooseWorkspace(orgId) }
+    }
 }
 

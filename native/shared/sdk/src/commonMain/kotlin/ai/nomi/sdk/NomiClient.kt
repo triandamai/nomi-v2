@@ -233,6 +233,12 @@ interface NomiClient {
     /** Starts an empty project; send its chat the first message to have Koda start building. */
     suspend fun createProject(orgId: String?): CreatedProject
 
+    /** The person's workspaces and the one projects come from; the first is picked for projects while none is. */
+    suspend fun workspaces(): WorkspaceList
+
+    /** Lists and starts projects from [orgId], switching the active workspace to it. */
+    suspend fun chooseProjectWorkspace(orgId: String)
+
     /** The project whose chat is [sessionId]; [NomiException.Http] 404 for an ordinary chat. */
     suspend fun projectForChat(sessionId: String): ProjectDetail
 

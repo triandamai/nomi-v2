@@ -273,6 +273,17 @@ class SdkProjectsApi(private val engine: NomiEngine) : ProjectsApi {
     override suspend fun create(orgId: String?): ai.nomi.network.CreatedProjectDto = translated {
         engine.get().createProject(orgId).let { ai.nomi.network.CreatedProjectDto(it.projectId, it.sessionId) }
     }
+
+    override suspend fun workspaces(): ai.nomi.network.WorkspaceListDto = translated {
+        engine.get().workspaces().let { list ->
+            ai.nomi.network.WorkspaceListDto(
+                list.workspaces.map { ai.nomi.network.WorkspaceDto(it.id, it.name, it.role, it.members, it.projects) },
+                list.projectWorkspaceId,
+            )
+        }
+    }
+
+    override suspend fun chooseWorkspace(orgId: String) = translated { engine.get().chooseProjectWorkspace(orgId) }
 }
 
 class SdkAttachmentsApi(private val engine: NomiEngine) : AttachmentsApi {

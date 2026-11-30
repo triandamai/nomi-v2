@@ -251,11 +251,23 @@ data class ListProjectsResponse(
 /** A project just started, and the chat its workspace opens on. */
 data class CreatedProjectDto(val projectId: String, val sessionId: String)
 
+/** A workspace the person is in (`GET /api/orgs`): their [role] (`owner`, `admin`, `member`), who's in it and how many projects. */
+data class WorkspaceDto(val id: String, val name: String, val role: String, val members: Long, val projects: Long)
+
+/** The person's workspaces and the one projects are listed from; null only while they're in none. */
+data class WorkspaceListDto(val workspaces: List<WorkspaceDto>, val projectWorkspaceId: String?)
+
 interface ProjectsApi {
     suspend fun list(orgId: String? = null): List<ProjectDto>
 
     /** Starts an empty project in [orgId] (or the picked organization). */
     suspend fun create(orgId: String? = null): CreatedProjectDto
+
+    /** The workspaces, the first picked for projects while none is (as the web's shell does). */
+    suspend fun workspaces(): WorkspaceListDto
+
+    /** Lists and starts projects from [orgId], switching the active workspace to it. */
+    suspend fun chooseWorkspace(orgId: String)
 }
 
 
