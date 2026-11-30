@@ -12,7 +12,17 @@ import ai.nomi.designsystem.component.NomiListPanel
 import ai.nomi.designsystem.component.NomiRow
 import ai.nomi.designsystem.component.NomiSectionHeader
 import ai.nomi.designsystem.ds.Crew
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsBottomSheet
+import ai.nomi.designsystem.ds.DsSheetOption
+import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.ds.SuggestionRow
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.ds.thread.PhoneAskCard
+import ai.nomi.designsystem.ds.thread.PhoneAskTarget
+import ai.nomi.designsystem.ds.thread.PhoneHomeHero
+import ai.nomi.designsystem.ds.thread.Starter
+import ai.nomi.designsystem.ds.thread.Starters
 import ai.nomi.designsystem.shape.AgentIdentity
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.MorphingMark
@@ -38,6 +48,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +57,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -133,6 +147,10 @@ fun HomeContent(
     onOpenPlans: () -> Unit = {},
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
 ) {
+    if (isPhoneLayout()) {
+        PhoneHome(state, onDraftChange, onSend, modifier)
+        return
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(HOME_SCREEN_TAG)) {
         val heroSp = (maxWidth.value * HERO_WIDTH_SHARE).coerceIn(HERO_MIN_SP, HERO_MAX_SP)
         val isWide = maxWidth >= 840.dp
@@ -177,6 +195,68 @@ fun HomeContent(
                     onOpenPlans = onOpenPlans,
                 )
             }
+        }
+    }
+}
+
+// Copy from frontend-new/messages/en.json: phone_home_to_title, home_placeholder.
+private const val PHONE_TO_TITLE = "Send to"
+private const val NOMI_NAME = "Nomi"
+private val PhoneStartersSide = 16.dp
+private val PhoneStartersBottom = 24.dp
+private val PhoneAskSide = 16.dp
+private val PhoneAskTop = 8.dp
+private val PhoneAskBottom = 16.dp
+private val PhoneSheetMascot = 20.dp
+
+/** The mention the web adds to a message that goes to a crew member (`withMention`). */
+private fun withMention(text: String, name: String): String =
+    if (name == NOMI_NAME || text.trimStart().startsWith("@$name", ignoreCase = true)) text else "@$name $text"
+
+/**
+ * Home on a phone, as the web's: Nomi and the greeting over a fading grid with the starters, centred, and the ask card held at the foot
+ * above the keyboard. No status cards. The To chip shows once the crew has loaded; native has no model list or uploads here, so those
+ * controls aren't drawn.
+ */
+@Composable
+private fun PhoneHome(
+    state: HomeUiState,
+    onDraftChange: (String) -> Unit,
+    onSend: () -> Unit,
+    modifier: Modifier,
+) {
+    var to by remember { mutableStateOf<String?>(null) }
+    var sheet by remember { mutableStateOf(false) }
+    val members = state.crew.filter { it.name != NOMI_NAME }
+    val target = to?.takeIf { name -> members.any { it.name == name } } ?: NOMI_NAME
+    fun start(text: String) {
+        onDraftChange(withMention(text, target))
+        onSend()
+    }
+    val starters = remember { Suggestions.map { (text, crew) -> Starter(crew, text, "→ ${crew.name.lowercase()}") } }
+    Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().imePadding().testTag(HOME_SCREEN_TAG)) {
+        Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            PhoneHomeHero(state.greeting, state.subtitle)
+            Starters(starters, onPick = { start(starters[it].label) }, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
+        }
+        Column(Modifier.fillMaxWidth().background(Ds.bg).padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom)) {
+            state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = PhoneAskTop)) }
+            PhoneAskCard(
+                value = state.draft,
+                onValueChange = onDraftChange,
+                placeholder = PLACEHOLDER,
+                onSend = { start(it) },
+                to = if (members.isEmpty()) null else PhoneAskTarget(members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi, target),
+                onTo = { sheet = true },
+                busy = state.sending,
+                roomy = true,
+            )
+        }
+    }
+    DsBottomSheet(open = sheet, onDismiss = { sheet = false }, title = PHONE_TO_TITLE) {
+        DsSheetOption(NOMI_NAME, { to = null; sheet = false }, chosen = target == NOMI_NAME, lead = { Mascot(Crew.Nomi, PhoneSheetMascot) })
+        members.forEach { member ->
+            DsSheetOption(member.name, { to = member.name; sheet = false }, chosen = target == member.name, lead = { Mascot(Crew.forAgentType(member.agentType), PhoneSheetMascot) })
         }
     }
 }

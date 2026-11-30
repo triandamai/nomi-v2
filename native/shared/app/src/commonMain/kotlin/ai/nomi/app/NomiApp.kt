@@ -84,6 +84,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -321,7 +322,9 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         companionState !is CompanionUiState.Snoozed &&
         !backStack.hidesTabBar
 
-    val tabBarShown = inApp && phone && !backStack.hidesTabBar
+    // The keyboard covers the tab bar, as on iOS and the web: hide it so Home's ask card sits right above the keys.
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val tabBarShown = inApp && phone && !backStack.hidesTabBar && !keyboardUp
     val tabs = PhoneTabs.map { route -> Tab(route, route.tabLabel(), route.tabIcon(), current = route == backStack.currentPhoneTab) }
 
     Row(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground)) {
