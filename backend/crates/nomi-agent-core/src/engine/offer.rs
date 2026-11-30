@@ -101,6 +101,7 @@ pub fn engine_tools_for(agent: &dyn SubAgent, registry: &AgentRegistry, inputs: 
     }
     tools.push(crate::views::show_tool_definition());
     tools.push(rename_chat_tool_definition());
+    tools.push(crate::made_files::make_file_tool_definition());
     tools.extend(catalog_offer(agent, registry, inputs, &offer, background));
     let mut crew = crate::crew_talk::ask_targets(registry, agent.agent_type().as_ref());
     crew.retain(|t| !off.contains(t));

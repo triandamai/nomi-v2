@@ -64,7 +64,7 @@ impl SubAgent for FilesAgent {
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
-        vec![nomi_agent_core::made_files::make_file_tool_definition()]
+        Vec::new()
     }
 
     async fn execute_tool(

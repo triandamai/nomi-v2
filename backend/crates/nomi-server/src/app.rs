@@ -539,6 +539,7 @@ pub fn build_router(state: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_import::MAX_ARCHIVE_BYTES)),
         )
         .route("/api/projects/:id/import/github", post(crate::routes::project_import::import_github))
+        .route("/api/projects/:id/import/url", post(crate::routes::project_import::import_url))
         .route("/api/projects/:id/import/review", get(crate::routes::project_import::review))
         .route("/api/projects/:id/export/github", post(crate::routes::github::export))
         .route("/api/projects/:id/export", get(crate::routes::project_export::summary))

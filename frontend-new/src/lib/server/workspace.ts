@@ -382,3 +382,45 @@ export const moveIssue = (event: ApiEvent, id: string, number: number, columnId:
 
 /** Hands an issue the crew couldn't finish back to them. */
 export const retryIssue = (event: ApiEvent, id: string, number: number) => send(event, `${at(id)}/issues/${number}/retry`, 'POST');
+
+const encodeFilePath = (path: string) => path.split('/').map(encodeURIComponent).join('/');
+
+/** Creates or updates a project file (text or base64 binary). */
+export const saveProjectFile = (event: ApiEvent, id: string, path: string, content: string, encoding?: 'base64') =>
+	send(event, `${at(id)}/files/${encodeFilePath(path)}`, 'PUT', encoding ? { content, encoding } : { content });
+
+/** Deletes a file from the project. */
+export const deleteProjectFile = (event: ApiEvent, id: string, path: string) =>
+	send(event, `${at(id)}/files/${encodeFilePath(path)}`, 'DELETE');
+
+export type ImportOutcome = { ok: true; imported: number; skipped: number; stack: string } | { ok: false; status: number; message: string };
+
+async function sendImport(event: ApiEvent, path: string, init: RequestInit): Promise<ImportOutcome> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, path, init);
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	const data = (await response.json()) as { imported: number; skipped: number; stack: string };
+	return { ok: true, ...data };
+}
+
+/** Imports a batch of uploaded files into the project. */
+export const importProjectFiles = (event: ApiEvent, id: string, files: { path: string; content: string; encoding?: 'base64' }[], finish = true) =>
+	sendImport(event, `${at(id)}/import/files`, { method: 'POST', body: JSON.stringify({ files, finish }) });
+
+/** Imports a raw .zip archive into the project. */
+export const importProjectArchive = (event: ApiEvent, id: string, body: ArrayBuffer) =>
+	sendImport(event, `${at(id)}/import`, { method: 'POST', headers: { 'content-type': 'application/zip' }, body });
+
+/** Imports a GitHub repository into the project. */
+export const importProjectGithub = (event: ApiEvent, id: string, repo: string, ref?: string) =>
+	sendImport(event, `${at(id)}/import/github`, { method: 'POST', body: JSON.stringify({ repo, ...(ref ? { ref } : {}) }) });
+
+/** Imports a file, zip archive, or GitHub repository from a link. */
+export const importProjectUrl = (event: ApiEvent, id: string, url: string, path?: string) =>
+	sendImport(event, `${at(id)}/import/url`, { method: 'POST', body: JSON.stringify({ url, ...(path ? { path } : {}) }) });
+
