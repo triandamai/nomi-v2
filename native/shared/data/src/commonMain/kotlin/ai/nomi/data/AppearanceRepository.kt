@@ -63,6 +63,14 @@ class AppearanceRepository(
         }
     }
 
+    /**
+     * Saves the name and username (`PUT /api/profile`, only the ones given) and puts the profile as saved in [profile]. Failures reach the
+     * caller (an [ApiException] with 409 is a username that is taken).
+     */
+    suspend fun saveProfile(displayName: String? = null, username: String? = null) {
+        mutableProfile.value = home.updateProfile(displayName, username)
+    }
+
     fun selectTheme(theme: String) {
         if (mutableTheme.value == theme) return
         mutableTheme.value = theme

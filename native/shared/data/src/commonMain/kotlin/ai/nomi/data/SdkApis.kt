@@ -42,6 +42,7 @@ import ai.nomi.sdk.NewReminder
 import ai.nomi.sdk.NewTransaction
 import ai.nomi.sdk.NewTransactionItem
 import ai.nomi.sdk.PreferencesUpdate
+import ai.nomi.sdk.ProfileUpdate
 import ai.nomi.sdk.ReminderAction
 
 // The account pages' APIs on the Rust engine, behind the interfaces the repositories already use.
@@ -56,6 +57,11 @@ private const val DEFAULT_SNOOZE_MINUTES = 10L
 class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
     override suspend fun profile(): ProfileDto = translated {
         engine.get().fetchProfile().let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl) }
+    }
+
+    override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto = translated {
+        engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username))
+            .let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl) }
     }
 
     override suspend fun crew(): List<CrewMemberDto> = translated {

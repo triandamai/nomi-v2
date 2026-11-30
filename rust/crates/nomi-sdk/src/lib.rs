@@ -36,7 +36,8 @@ pub use services::account::{
     UsageBrief, UsagePlan,
 };
 pub use services::home::{
-    CrewMember, HomeSummary, OutItem, PlanItem, Preferences, PreferencesUpdate, TodayItem,
+    CrewMember, HomeSummary, OutItem, PlanItem, Preferences, PreferencesUpdate, ProfileUpdate,
+    TodayItem,
 };
 pub use services::money::{
     Budget, CategoryTotal, DayTotal, MoneySummary, NewTransaction, NewTransactionItem, Transaction,

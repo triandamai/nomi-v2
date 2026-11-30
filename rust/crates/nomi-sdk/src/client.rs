@@ -18,7 +18,9 @@ use crate::network::events::RealtimeEvent;
 use crate::network::realtime::{normalize_topic, ConnectionState, RealtimeSettings, TopicWatch};
 use crate::network::Network;
 use crate::services::account::{ConnectionsOverview, CreatedProject, Memory, Project, UsageBrief};
-use crate::services::home::{CrewMember, HomeSummary, Preferences, PreferencesUpdate};
+use crate::services::home::{
+    CrewMember, HomeSummary, Preferences, PreferencesUpdate, ProfileUpdate,
+};
 use crate::services::money::{MoneySummary, NewTransaction};
 use crate::services::project_tools::{
     ContainerUsage, DataSource, DatabaseTable, DomainChange, DomainCheck, ProjectDomain,
@@ -496,6 +498,14 @@ impl NomiSdk {
     ) -> Result<Preferences, NomiError> {
         let services = self.services.clone();
         self.on_runtime(async move { services.update_preferences(update).await })
+            .await
+    }
+
+    /// Saves the profile fields set in `update`; returns the profile as saved. A username that is
+    /// taken is an `Http` error with status 409.
+    pub async fn update_profile(&self, update: ProfileUpdate) -> Result<Profile, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.update_profile(update).await })
             .await
     }
 

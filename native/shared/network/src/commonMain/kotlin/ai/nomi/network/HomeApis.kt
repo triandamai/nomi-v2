@@ -98,6 +98,9 @@ data class HomeSummaryDto(
 /** `/api/profile`, `/api/agents`, `/api/preferences` and `/api/home`: who the person is, their crew, appearance, and status. */
 interface HomeApi {
     suspend fun profile(): ProfileDto
+    /** `PUT /api/profile` with only the fields given; a taken username is an HTTP 409. Returns the profile as saved. */
+    suspend fun updateProfile(displayName: String? = null, username: String? = null): ProfileDto =
+        throw UnsupportedOperationException("updateProfile")
     suspend fun crew(): List<CrewMemberDto>
     suspend fun preferences(): PreferencesDto = PreferencesDto()
     suspend fun updatePreferences(request: UpdatePreferencesDto): PreferencesDto = PreferencesDto(

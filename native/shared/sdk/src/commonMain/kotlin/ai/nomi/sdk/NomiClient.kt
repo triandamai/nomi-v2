@@ -182,6 +182,9 @@ interface NomiClient {
     /** Changes the preferences set in [update]; returns them all. */
     suspend fun updatePreferences(update: PreferencesUpdate): Preferences
 
+    /** Saves the profile fields set in [update]; returns the profile as saved. A taken username is an Http error, status 409. */
+    suspend fun updateProfile(update: ProfileUpdate): Profile
+
     /** The home page's status: what happened while away, today, plans. */
     suspend fun homeSummary(): HomeSummary
 
