@@ -27,6 +27,7 @@ class SettingsViewModel(
     val profile: StateFlow<ProfileDto?> = mutableProfile.asStateFlow()
 
     val theme: StateFlow<String> = appearance?.theme ?: MutableStateFlow(THEME_SYSTEM).asStateFlow()
+    val timezone: StateFlow<String> = appearance?.timezone ?: MutableStateFlow("UTC").asStateFlow()
     val islandEnabled: StateFlow<Boolean> = companionPreferences?.islandEnabled ?: MutableStateFlow(true).asStateFlow()
     val bubbleEnabled: StateFlow<Boolean> = companionPreferences?.bubbleEnabled ?: MutableStateFlow(true).asStateFlow()
 
@@ -45,6 +46,10 @@ class SettingsViewModel(
 
     fun selectTheme(theme: String) {
         appearance?.selectTheme(theme)
+    }
+
+    fun selectTimezone(timezone: String) {
+        appearance?.selectTimezone(timezone)
     }
 
     fun setIslandEnabled(enabled: Boolean) {

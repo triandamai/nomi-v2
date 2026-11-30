@@ -5,7 +5,13 @@ import ai.nomi.network.ProfileDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class SettingsContentTest {
     @get:Rule val rule = createComposeRule()
@@ -27,5 +33,26 @@ class SettingsContentTest {
         rule.onNodeWithText("Companion").assertExists()
         rule.onNodeWithText("Integrations").assertExists()
         rule.onNodeWithText("About").assertExists()
+    }
+
+    @Test
+    fun timeZoneRowIsPresentAndChoosingOneSavesIt() {
+        var saved by mutableStateOf("UTC")
+        rule.setContent {
+            NomiTheme(reducedMotion = true) {
+                SettingsContent(
+                    profile = ProfileDto("Budi Santoso", null, "budi@nomi.test"),
+                    onSignOut = {},
+                    timezone = saved,
+                    onSelectTimezone = { saved = it },
+                )
+            }
+        }
+
+        rule.onNodeWithText("Time zone").assertExists()
+        rule.onNodeWithText("Used for reminders and your activity.").assertExists()
+        rule.onNodeWithContentDescription("Choose your time zone").performClick()
+        rule.onNodeWithText("Asia/Jakarta").performClick()
+        assertEquals("Asia/Jakarta", saved)
     }
 }

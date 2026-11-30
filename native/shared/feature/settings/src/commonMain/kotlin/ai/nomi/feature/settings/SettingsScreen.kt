@@ -71,6 +71,7 @@ fun SettingsScreen(
 ) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
+    val timezone by viewModel.timezone.collectAsStateWithLifecycle()
     val islandEnabled by viewModel.islandEnabled.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
     SettingsContent(
@@ -79,6 +80,8 @@ fun SettingsScreen(
         modifier = modifier,
         theme = theme,
         onSelectTheme = viewModel::selectTheme,
+        timezone = timezone,
+        onSelectTimezone = viewModel::selectTimezone,
         islandEnabled = islandEnabled,
         onIslandEnabledChange = viewModel::setIslandEnabled,
         bubbleEnabled = bubbleEnabled,
@@ -97,6 +100,8 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     theme: String = THEME_SYSTEM,
     onSelectTheme: (String) -> Unit = {},
+    timezone: String = "UTC",
+    onSelectTimezone: (String) -> Unit = {},
     islandEnabled: Boolean = true,
     onIslandEnabledChange: (Boolean) -> Unit = {},
     bubbleEnabled: Boolean = true,
@@ -133,6 +138,8 @@ fun SettingsContent(
                 mode = theme,
                 onSelectMode = onSelectTheme,
             )
+
+            TimezonePicker(currentTimezone = timezone, onSelectTimezone = onSelectTimezone)
 
             NomiSectionHeader("Companion")
             NomiListPanel {
