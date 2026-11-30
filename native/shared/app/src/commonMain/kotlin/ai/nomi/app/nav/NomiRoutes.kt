@@ -99,6 +99,9 @@ sealed interface NomiRoute : NavKey {
 
 @Serializable data object Projects : NomiRoute
 
+/** A project on a phone, full-screen inside the Projects tab (the web's phone `selected` branch); a wide window shows it as a sheet instead. */
+@Serializable data class ProjectDetail(val projectId: String) : NomiRoute
+
 @Serializable data object Money : NomiRoute
 
 @Serializable data object Reminders : NomiRoute
@@ -124,11 +127,11 @@ val PhoneTabs: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Se
 private val YouRoutes: Set<NomiRoute> = setOf(Settings, Money, Reminders, Memory, Connections, DesignSystem)
 
 /**
- * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (a project opens as
- * its chat) is a screen inside a tab, with its own bar. The one place to add a route that hides it (Profile, in Task 7).
+ * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (its detail, or its chat) is a
+ * screen inside a tab, with its own bar. The one place to add a route that hides it (Profile, in Task 7).
  */
 val List<NomiRoute>.hidesTabBar: Boolean
-    get() = lastOrNull().let { it is Chat || it is NewChat }
+    get() = lastOrNull().let { it is Chat || it is NewChat || it is ProjectDetail }
 
 /** The phone tab this back stack is on: the route right above Home, folding the You pages into You. */
 val List<NomiRoute>.currentPhoneTab: NomiRoute

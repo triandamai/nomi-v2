@@ -16,6 +16,8 @@ import ai.nomi.feature.auth.SignInScreen
 import ai.nomi.app.rememberGoogleSignIn
 import ai.nomi.app.screens.projects.ChatDestination
 import ai.nomi.data.ProjectWorkspaceRepository
+import ai.nomi.network.ApiConfig
+import androidx.compose.runtime.LaunchedEffect
 import org.koin.compose.koinInject
 import ai.nomi.feature.chats.ChatsScreen
 import ai.nomi.feature.chat.NewChatScreen
@@ -103,7 +105,19 @@ fun NomiNavDisplay(
                     onBack = { backStack.back() },
                 )
             }
-            entry<Projects> { ai.nomi.app.screens.projects.ProjectsScreen(koinViewModel(), onOpenChat = backStack::openChat) }
+            entry<Projects> {
+                ai.nomi.app.screens.projects.ProjectsScreen(koinViewModel(), onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
+            }
+            entry<ProjectDetail> { key ->
+                // The detail is a phone's screen: a window that has grown past it goes back to the list, which shows it as a sheet.
+                if (isPhoneLayout()) {
+                    ai.nomi.app.screens.projects.PhoneProjectDetailScreen(
+                        koinViewModel(), key.projectId, onBack = { backStack.back() }, onOpenChat = backStack::openChat, webUrl = koinInject<ApiConfig>().webUrl,
+                    )
+                } else {
+                    LaunchedEffect(Unit) { backStack.back() }
+                }
+            }
             entry<Money> { MoneyScreen(koinViewModel()) }
             entry<Reminders> { RemindersScreen(koinViewModel()) }
             entry<Memory> { MemoryScreen(koinViewModel()) }

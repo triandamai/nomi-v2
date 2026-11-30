@@ -121,7 +121,7 @@ private fun filterOptions(state: ProjectsUiState.Ready): List<PhoneFilterOption>
     return if ((attention.count ?: 0) > 0) listOf(attention) + rest else rest + attention
 }
 
-private fun ProjectDto.phoneStatus() = when (state()) {
+internal fun ProjectDto.phoneStatus() = when (state()) {
     ProjectState.Live -> PhoneProjectStatus.Live
     ProjectState.Working -> PhoneProjectStatus.Building
     ProjectState.Failed -> PhoneProjectStatus.Failed
@@ -129,7 +129,7 @@ private fun ProjectDto.phoneStatus() = when (state()) {
 }
 
 /** The status box's second line, as the web's `stateOf` says it; null where it says none (live shows its address instead). */
-private fun ProjectDto.phoneDetail(): String? {
+internal fun ProjectDto.phoneDetail(): String? {
     val deploys = deploysCount ?: 0
     return when (state()) {
         ProjectState.Working -> deployUrl?.let { LIVE_STAYS.format(deploys) }

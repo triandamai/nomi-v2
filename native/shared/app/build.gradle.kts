@@ -39,6 +39,7 @@ kotlin {
             api(libs.koin.core)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
+            implementation(libs.datetime)
         }
         commonTest.dependencies {
             implementation(libs.coroutines.test)
@@ -53,7 +54,6 @@ kotlin {
                 implementation(libs.junit4)
                 implementation(libs.koin.test)
                 implementation(libs.roborazzi.compose.desktop)
-                implementation(libs.datetime)
                 // The desktop app's Main dispatcher (desktopApp ships the same).
                 implementation(libs.coroutines.swing)
             }

@@ -116,6 +116,25 @@ class ProjectsViewModel(
 
     fun toggleSort() = updateReady { it.copy(sort = if (it.sort == ProjectSort.Updated) ProjectSort.Name else ProjectSort.Updated) }
 
+    /**
+     * The detail screen's ask bar: [text] goes to the project's chat for Koda. The engine's outbox keeps a message it couldn't send, to retry in
+     * the chat; the list is read again so the card shows the work.
+     */
+    fun ask(sessionId: String, text: String) {
+        val trimmed = text.trim()
+        if (sessionId.isBlank() || trimmed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                sendFirstMessage(sessionId, trimmed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Kept for a retry in the chat, as a first message is.
+            }
+            refresh()
+        }
+    }
+
     fun setPrompt(prompt: String) = mutableNewProject.update { it.copy(prompt = prompt, error = null) }
 
     /**

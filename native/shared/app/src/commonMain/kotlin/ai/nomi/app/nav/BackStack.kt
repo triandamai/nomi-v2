@@ -10,6 +10,9 @@ fun MutableList<NomiRoute>.back(): Boolean {
 /** A chat opened from a chat (the list-detail pane, a link inside a chat) replaces it instead of stacking up. */
 fun MutableList<NomiRoute>.openChat(sessionId: String) = open(Chat(sessionId))
 
+/** A project's phone screen on top of the Projects tab. */
+fun MutableList<NomiRoute>.openProject(projectId: String) = open(ProjectDetail(projectId))
+
 /**
  * The chat just made from [NewChat] takes its place on the stack, so back doesn't return to the blank one. A chat the
  * blank one was opened from goes too, the way a chat opened over a chat replaces it.

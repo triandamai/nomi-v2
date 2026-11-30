@@ -152,6 +152,8 @@ fun ProjectsScreen(
     viewModel: ProjectsViewModel,
     onOpenChat: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    /** A phone opens a project as its own screen (a route); without it, or on a wide window, the details are a sheet. */
+    onOpenProject: ((String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val newProject by viewModel.newProject.collectAsStateWithLifecycle()
@@ -171,6 +173,7 @@ fun ProjectsScreen(
         onRetry = viewModel::refresh,
         themeMode = themeMode,
         onThemeMode = appearance::selectTheme,
+        onOpenProjectScreen = onOpenProject,
     )
 }
 
@@ -193,11 +196,14 @@ fun ProjectsContent(
     themeMode: String = THEME_SYSTEM,
     /** The phone header's theme picker; without it there is none. */
     onThemeMode: ((String) -> Unit)? = null,
+    /** A phone's project screen: a tap on a project goes here on a phone; without it the phone shows the details sheet too. */
+    onOpenProjectScreen: ((String) -> Unit)? = null,
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    // A project's tap goes through here, so the phone's project screen can take it over.
-    val onOpenProject: (String) -> Unit = { selectedId = it }
-    if (isPhoneLayout()) {
+    val phone = isPhoneLayout()
+    // A project's tap goes through here: the phone's own screen where there is one, else the details sheet.
+    val onOpenProject: (String) -> Unit = if (phone && onOpenProjectScreen != null) onOpenProjectScreen else { id -> selectedId = id }
+    if (phone) {
         PhoneProjectsContent(
             state, newProject, onPrompt, onStartBuilding, onQuery, onFilter, onSort, onOpenChat, onOpenProject, onRetry, themeMode, onThemeMode, nowMs, modifier,
         )
