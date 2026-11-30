@@ -1,0 +1,356 @@
+//! Making and editing images with Google's Gemini image models (the Interactions API), for
+//! Sora. The admin's key and choices live in Admin → Tools (`tool_settings` row `generate_image`);
+//! the server's `GEMINI_API_KEY` is the fallback. A failure is worded for the agent, and says
+//! whether it was the key, the quota or the request.
+
+use std::collections::HashMap;
+
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine as _;
+use nomi_tool::tools as tool_settings;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::PgConnection;
+
+/// The tool's name, and its row in `tool_settings`.
+pub const TOOL_NAME: &str = "generate_image";
+/// The server's fallback key.
+pub const ENV_API_KEY: &str = "GEMINI_API_KEY";
+/// Where a saved key is kept among the tool's secrets.
+pub const SECRET_NAME: &str = "api_key";
+pub const BASE_URL: &str = "https://generativelanguage.googleapis.com";
+/// Overrides `BASE_URL` (tests, a proxy).
+pub const ENV_BASE_URL: &str = "GEMINI_BASE_URL";
+/// Google's recommended image model (Nano Banana 2.1).
+pub const DEFAULT_MODEL: &str = "gemini-nano-banana-2.1";
+/// The sizes asked for; 1K is about 1024 px on the long side.
+pub const IMAGE_SIZES: [&str; 3] = ["1K", "2K", "4K"];
+/// The shapes Sora may ask for.
+pub const ASPECT_RATIOS: [&str; 10] = ["1:1", "4:5", "5:4", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
+/// What a generated image is asked to come back as.
+pub const OUTPUT_MIME: &str = "image/jpeg";
+/// How long a call may take, in seconds.
+const TIMEOUT_SECS: u64 = 120;
+
+/// The admin's choices.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ImageSettings {
+    pub model: String,
+    pub image_size: String,
+}
+
+impl Default for ImageSettings {
+    fn default() -> Self {
+        Self { model: DEFAULT_MODEL.to_string(), image_size: "1K".to_string() }
+    }
+}
+
+impl ImageSettings {
+    /// The settings with anything unknown put back to the default.
+    pub fn clamped(mut self) -> Self {
+        if self.model.trim().is_empty() {
+            self.model = DEFAULT_MODEL.to_string();
+        }
+        self.model = self.model.trim().to_string();
+        if !IMAGE_SIZES.contains(&self.image_size.as_str()) {
+            self.image_size = Self::default().image_size;
+        }
+        self
+    }
+}
+
+/// The admin's settings and secrets.
+pub async fn settings(conn: &mut PgConnection) -> (ImageSettings, HashMap<String, String>) {
+    let row = tool_settings::load_row(conn, TOOL_NAME).await.unwrap_or_default();
+    let settings: ImageSettings = serde_json::from_value(row.config).unwrap_or_default();
+    (settings.clamped(), tool_settings::decrypt_secrets(row.secrets_encrypted.as_deref()))
+}
+
+/// The saved key, else the server's (`env`, normally `GEMINI_API_KEY`).
+pub fn api_key(secrets: &HashMap<String, String>, env: Option<&str>) -> Option<String> {
+    secrets
+        .get(SECRET_NAME)
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty())
+        .or_else(|| env.map(str::trim).filter(|v| !v.is_empty()).map(str::to_string))
+}
+
+/// The key to use now.
+pub fn current_key(secrets: &HashMap<String, String>) -> Option<String> {
+    api_key(secrets, std::env::var(ENV_API_KEY).ok().as_deref())
+}
+
+/// Whether images can be made: there is a key.
+pub async fn is_ready(conn: &mut PgConnection) -> bool {
+    let (_, secrets) = settings(conn).await;
+    current_key(&secrets).is_some()
+}
+
+/// A shape Sora asked for, or a square when it isn't one the model takes.
+pub fn aspect_ratio(asked: Option<&str>) -> &'static str {
+    let asked = asked.map(str::trim).unwrap_or_default();
+    ASPECT_RATIOS.iter().find(|r| **r == asked).copied().unwrap_or("1:1")
+}
+
+/// The Interactions API request: a prompt, or a prompt with the image to change.
+pub fn interaction_body(settings: &ImageSettings, prompt: &str, aspect: &str, source: Option<(&str, &[u8])>) -> Value {
+    let input = match source {
+        None => json!(prompt),
+        Some((mime, bytes)) => json!([
+            {"type": "text", "text": prompt},
+            {"type": "image", "mime_type": mime, "data": BASE64.encode(bytes)}
+        ]),
+    };
+    json!({
+        "model": settings.model,
+        "input": input,
+        "response_format": {"type": "image", "aspect_ratio": aspect, "image_size": settings.image_size, "mime_type": OUTPUT_MIME}
+    })
+}
+
+/// What went wrong, for the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ImageErrorCode {
+    /// The key is missing, wrong or not allowed this model.
+    Key,
+    /// Google's rate or spend limit.
+    Quota,
+    /// The request was refused (content policy, a bad prompt or image).
+    Refused,
+    /// The answer held no image.
+    NoImage,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ImageError {
+    pub code: ImageErrorCode,
+    pub detail: String,
+}
+
+impl std::fmt::Display for ImageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let what = match self.code {
+            ImageErrorCode::Key => "the Gemini key was refused",
+            ImageErrorCode::Quota => "Gemini's limit was reached; try again later",
+            ImageErrorCode::Refused => "Gemini refused the request",
+            ImageErrorCode::NoImage => "Gemini answered without an image",
+            ImageErrorCode::Other => "Gemini couldn't make the image",
+        };
+        if self.detail.is_empty() {
+            write!(f, "{what}")
+        } else {
+            write!(f, "{what}: {}", self.detail)
+        }
+    }
+}
+
+/// `bytes` as base64, the way a tool hands an image to the model.
+pub fn to_base64(bytes: &[u8]) -> String {
+    BASE64.encode(bytes)
+}
+
+fn decode(data: &str) -> Option<Vec<u8>> {
+    BASE64.decode(data.trim()).ok().filter(|bytes| !bytes.is_empty())
+}
+
+/// The first image in an answer, as (MIME type, bytes): its `output_image`, or an image block of a
+/// step. Without one, the model's own words say why.
+pub fn image_from(answer: &Value) -> Result<(String, Vec<u8>), ImageError> {
+    let mime = |v: &Value| v.get("mime_type").and_then(Value::as_str).unwrap_or(OUTPUT_MIME).to_string();
+    match answer.get("output_image") {
+        Some(Value::String(data)) => {
+            if let Some(bytes) = decode(data) {
+                return Ok((OUTPUT_MIME.to_string(), bytes));
+            }
+        }
+        Some(image @ Value::Object(_)) => {
+            if let Some(bytes) = image.get("data").and_then(Value::as_str).and_then(decode) {
+                return Ok((mime(image), bytes));
+            }
+        }
+        _ => {}
+    }
+    let blocks: Vec<&Value> =
+        answer.get("steps").and_then(Value::as_array).into_iter().flatten().filter_map(|s| s.get("content")?.as_array()).flatten().collect();
+    if let Some((block, bytes)) = blocks
+        .iter()
+        .filter(|b| b.get("type").and_then(Value::as_str) == Some("image"))
+        .find_map(|b| b.get("data").and_then(Value::as_str).and_then(decode).map(|bytes| (*b, bytes)))
+    {
+        return Ok((mime(block), bytes));
+    }
+    let said: Vec<&str> = blocks.iter().filter(|b| b.get("type").and_then(Value::as_str) == Some("text")).filter_map(|b| b.get("text")?.as_str()).collect();
+    Err(ImageError { code: ImageErrorCode::NoImage, detail: said.join(" ").trim().to_string() })
+}
+
+/// What one image costs: its output tokens and dollars, from Google's prices (Standard tier).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Cost {
+    pub output_tokens: i64,
+    pub usd: f64,
+}
+
+/// `(model, size, output tokens, USD)`, Google's price list (Nov 2026).
+const PRICES: &[(&str, &str, i64, f64)] = &[
+    ("gemini-nano-banana-2.1", "1K", 1120, 0.0336),
+    ("gemini-nano-banana-2.1", "2K", 1680, 0.0504),
+    ("gemini-nano-banana-2.1", "4K", 3780, 0.113),
+    ("gemini-3.1-flash-lite-image", "1K", 1120, 0.0336),
+    ("gemini-3.1-flash-image", "1K", 1120, 0.067),
+    ("gemini-3.1-flash-image", "2K", 1680, 0.101),
+    ("gemini-3.1-flash-image", "4K", 2520, 0.151),
+    ("gemini-3-pro-image", "1K", 1120, 0.134),
+    ("gemini-3-pro-image", "2K", 1680, 0.134),
+    ("gemini-3-pro-image", "4K", 2000, 0.24),
+];
+
+/// What an image of `model` at `size` costs; a model the list doesn't know is priced at the
+/// dearest, so it's never counted as free.
+pub fn cost(model: &str, size: &str) -> Cost {
+    if let Some((_, _, tokens, usd)) = PRICES.iter().find(|(m, s, _, _)| *m == model && *s == size) {
+        return Cost { output_tokens: *tokens, usd: *usd };
+    }
+    let dearest = PRICES.iter().map(|(_, _, _, usd)| *usd).fold(0.0, f64::max);
+    Cost { output_tokens: 2520, usd: dearest }
+}
+
+/// Where requests go: `GEMINI_BASE_URL`, else Google.
+pub fn base_url() -> String {
+    std::env::var(ENV_BASE_URL).ok().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| BASE_URL.to_string())
+}
+
+fn failure(status: u16, body: &str) -> ImageError {
+    let detail = serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(str::to_string))
+        .unwrap_or_else(|| body.chars().take(300).collect());
+    let code = match status {
+        401 | 403 => ImageErrorCode::Key,
+        429 => ImageErrorCode::Quota,
+        400 | 422 => ImageErrorCode::Refused,
+        _ => ImageErrorCode::Other,
+    };
+    ImageError { code, detail }
+}
+
+/// Sends `body` to the Interactions API at `base_url` and returns the image it made.
+pub async fn generate_at(base_url: &str, key: &str, body: &Value) -> Result<(String, Vec<u8>), ImageError> {
+    let other = |e: reqwest::Error| ImageError { code: ImageErrorCode::Other, detail: e.to_string() };
+    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(TIMEOUT_SECS)).build().map_err(other)?;
+    let response = client
+        .post(format!("{}/v1beta/interactions", base_url.trim_end_matches('/')))
+        .header("x-goog-api-key", key)
+        .json(body)
+        .send()
+        .await
+        .map_err(other)?;
+    let status = response.status().as_u16();
+    let text = response.text().await.map_err(other)?;
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &text));
+    }
+    let answer: Value = serde_json::from_str(&text).map_err(|e| ImageError { code: ImageErrorCode::Other, detail: e.to_string() })?;
+    image_from(&answer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use std::collections::HashMap;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[test]
+    fn a_prompt_asks_for_one_image_of_the_chosen_shape_and_size() {
+        let settings = ImageSettings::default();
+        let body = interaction_body(&settings, "Roti sobek on a wooden table, morning light", "4:5", None);
+        assert_eq!(body["model"], DEFAULT_MODEL);
+        assert_eq!(body["input"], "Roti sobek on a wooden table, morning light");
+        assert_eq!(body["response_format"], json!({"type": "image", "aspect_ratio": "4:5", "image_size": "1K", "mime_type": "image/jpeg"}));
+    }
+
+    #[test]
+    fn an_edit_sends_the_source_image_with_the_instruction() {
+        let body = interaction_body(&ImageSettings::default(), "Make the background plain cream", "1:1", Some(("image/png", b"png-bytes".as_slice())));
+        assert_eq!(
+            body["input"],
+            json!([
+                {"type": "text", "text": "Make the background plain cream"},
+                {"type": "image", "mime_type": "image/png", "data": "cG5nLWJ5dGVz"}
+            ])
+        );
+    }
+
+    #[test]
+    fn only_known_shapes_and_sizes_are_asked_for() {
+        assert_eq!(aspect_ratio(Some("16:9")), "16:9");
+        assert_eq!(aspect_ratio(Some("7:3")), "1:1", "an unknown shape falls back to a square");
+        assert_eq!(aspect_ratio(None), "1:1");
+        let odd: ImageSettings = serde_json::from_value(json!({"model": "  ", "image_size": "9K"})).unwrap();
+        let odd = odd.clamped();
+        assert_eq!((odd.model.as_str(), odd.image_size.as_str()), (DEFAULT_MODEL, "1K"));
+    }
+
+    #[test]
+    fn the_image_is_found_in_either_shape_of_answer() {
+        let short = json!({"output_image": {"mime_type": "image/png", "data": "aGk="}});
+        assert_eq!(image_from(&short).unwrap(), ("image/png".to_string(), b"hi".to_vec()));
+        let bare = json!({"output_image": "aGk="});
+        assert_eq!(image_from(&bare).unwrap(), ("image/jpeg".to_string(), b"hi".to_vec()), "a bare image is the jpeg asked for");
+        let steps = json!({"steps": [
+            {"type": "thought", "content": [{"type": "text", "text": "…"}]},
+            {"type": "model_output", "content": [{"type": "text", "text": "Here it is"}, {"type": "image", "mime_type": "image/jpeg", "data": "aGk="}]}
+        ]});
+        assert_eq!(image_from(&steps).unwrap(), ("image/jpeg".to_string(), b"hi".to_vec()));
+        let words = json!({"steps": [{"type": "model_output", "content": [{"type": "text", "text": "I can't make that."}]}]});
+        assert_eq!(image_from(&words).unwrap_err().code, ImageErrorCode::NoImage);
+        assert!(image_from(&words).unwrap_err().to_string().contains("I can't make that."), "the model's own words say why");
+    }
+
+    #[test]
+    fn an_image_costs_what_its_model_and_size_cost() {
+        assert_eq!(cost(DEFAULT_MODEL, "1K"), Cost { output_tokens: 1120, usd: 0.0336 });
+        assert_eq!(cost(DEFAULT_MODEL, "2K"), Cost { output_tokens: 1680, usd: 0.0504 });
+        assert_eq!(cost("gemini-3-pro-image", "1K").usd, 0.134);
+        assert!(cost("some-new-model", "1K").usd >= 0.134, "an unknown model is priced at the dearest, never as free");
+    }
+
+    #[test]
+    fn the_saved_key_comes_before_the_servers() {
+        let saved = HashMap::from([(SECRET_NAME.to_string(), "saved-key".to_string())]);
+        assert_eq!(api_key(&saved, Some("env-key")).as_deref(), Some("saved-key"));
+        assert_eq!(api_key(&HashMap::new(), Some(" env-key ")).as_deref(), Some("env-key"));
+        assert_eq!(api_key(&HashMap::new(), Some("  ")), None);
+        assert_eq!(api_key(&HashMap::new(), None), None);
+    }
+
+    #[tokio::test]
+    async fn a_generated_image_comes_back_as_bytes() {
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/v1beta/interactions"))
+            .and(header("x-goog-api-key", "k"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"output_image": {"mime_type": "image/jpeg", "data": "aGk="}})))
+            .mount(&server)
+            .await;
+        let body = interaction_body(&ImageSettings::default(), "a cup of kopi", "1:1", None);
+        assert_eq!(generate_at(&server.uri(), "k", &body).await.unwrap(), ("image/jpeg".to_string(), b"hi".to_vec()));
+    }
+
+    #[tokio::test]
+    async fn a_refusal_says_whether_it_was_the_key_the_quota_or_the_request() {
+        for (status, code) in [(401, ImageErrorCode::Key), (403, ImageErrorCode::Key), (429, ImageErrorCode::Quota), (400, ImageErrorCode::Refused), (503, ImageErrorCode::Other)] {
+            let server = MockServer::start().await;
+            Mock::given(method("POST"))
+                .respond_with(ResponseTemplate::new(status).set_body_json(json!({"error": {"message": "nope from google"}})))
+                .mount(&server)
+                .await;
+            let err = generate_at(&server.uri(), "k", &json!({})).await.unwrap_err();
+            assert_eq!(err.code, code, "{status}");
+            assert!(err.to_string().contains("nope from google"), "{err}");
+        }
+    }
+}

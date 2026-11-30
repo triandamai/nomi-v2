@@ -23,6 +23,7 @@ use nomi_agent_core::{ContentBlock, Tool, ToolMedia, ToolOutcome, View};
 use nomi_llm::ToolDefinition;
 
 pub const READ_DESIGN_SKILL: &str = "read_design_skill";
+pub const GENERATE_IMAGE: &str = "generate_image";
 pub const PROPOSE_DIRECTIONS: &str = "propose_directions";
 pub const SAVE_PREVIEW: &str = "save_preview";
 pub const READ_PREVIEW: &str = "read_preview";
@@ -93,6 +94,114 @@ impl Tool for ReadDesignSkill {
 
     async fn execute(&self, _conn: &mut PoolConnection<Postgres>, _ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         crate::library::read_design_skill(&input).map(ToolOutcome::text)
+    }
+}
+
+/// Where images are made, when not from the admin's settings (tests, a proxy).
+#[derive(Debug, Clone)]
+pub struct ImagesConfig {
+    pub base_url: String,
+    pub key: Option<String>,
+}
+
+/// The longest image prompt taken, in characters.
+const MAX_IMAGE_PROMPT_CHARS: usize = 2_000;
+
+/// The image to change, from `source`: an image of this chat (`_images/<file>`) or an attachment
+/// of the person's (its id), as (MIME type, bytes).
+async fn image_source(conn: &mut PoolConnection<Postgres>, session_id: Uuid, user_id: Uuid, source: &str) -> Result<(String, Vec<u8>), String> {
+    use nomi_agent_core::design_images;
+    if let Some(file) = design_images::file_of(source) {
+        let bytes = nomi_storage::blob::attachment_store()
+            .get_bytes(&design_images::key(session_id, file))
+            .await
+            .map_err(|e| format!("couldn't open {source}: {e}"))?
+            .ok_or_else(|| format!("there's no image {source} in this chat"))?;
+        return Ok((design_images::content_type(file).to_string(), bytes));
+    }
+    let id = Uuid::parse_str(source).map_err(|_| format!("source is an image of this chat (_images/<file>) or an attachment id, not \"{source}\""))?;
+    let (name, bytes) = nomi_tools_attachments::attachment_bytes(conn, user_id, id).await?;
+    let lower = name.to_lowercase();
+    let mime = match lower.rsplit_once('.').map(|(_, e)| e) {
+        Some("jpg" | "jpeg") => "image/jpeg",
+        Some("png") => "image/png",
+        Some("webp") => "image/webp",
+        _ => return Err(format!("{name} isn't a picture Gemini can change (jpg, png or webp)")),
+    };
+    Ok((mime.to_string(), bytes))
+}
+
+/// `generate_image`: makes or changes one image with Gemini and keeps it for the chat.
+pub struct GenerateImage {
+    pub config: Option<ImagesConfig>,
+}
+
+#[async_trait]
+impl Tool for GenerateImage {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: GENERATE_IMAGE.to_string(),
+            description: nomi_agent_core::prompts::DESIGN_GENERATE_IMAGE_DESCRIPTION.to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "prompt": {"type": "string", "description": "What the image shows, or what to change in the source"},
+                    "aspect_ratio": {"type": "string", "enum": nomi_tools_images::ASPECT_RATIOS, "description": "Its shape; 1:1 when left out"},
+                    "source": {"type": "string", "description": "The image to change: _images/<file> from this chat, or an attachment id"}
+                },
+                "required": ["prompt"]
+            }),
+        }
+    }
+
+    fn group(&self) -> &'static str {
+        GROUP
+    }
+
+    fn keywords(&self) -> &'static [&'static str] {
+        &["image", "picture", "photo", "illustration", "gemini"]
+    }
+
+    async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
+        use nomi_agent_core::design_images;
+        use nomi_agent_core::prompts::{DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
+        let (session_id, user_id) = (ctx.session_id, ctx.user_id);
+        crate::reading::check(&mut **conn, session_id, crate::reading::Step::Image).await?;
+        let prompt = input.get("prompt").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).ok_or("prompt is required")?;
+        if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+            return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
+        }
+        let (settings, secrets) = nomi_tools_images::settings(&mut **conn).await;
+        let (base_url, key) = match &self.config {
+            Some(config) => (config.base_url.clone(), config.key.clone()),
+            None => (nomi_tools_images::base_url(), nomi_tools_images::current_key(&secrets)),
+        };
+        let key = key.ok_or(DESIGN_IMAGES_NOT_SET_UP)?;
+        if nomi_usage::allowance_used_up_in(&mut **conn, user_id).await.unwrap_or(false) {
+            return Err(DESIGN_IMAGES_ALLOWANCE.to_string());
+        }
+        let source = match input.get("source").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+            Some(source) => Some(image_source(conn, session_id, user_id, source).await?),
+            None => None,
+        };
+        let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
+        let body = nomi_tools_images::interaction_body(&settings, prompt, aspect, source.as_ref().map(|(mime, bytes)| (mime.as_str(), bytes.as_slice())));
+        let (mime, bytes) = nomi_tools_images::generate_at(&base_url, &key, &body).await.map_err(|e| format!("{e}. {CARRY_ON}"))?;
+        let file = design_images::new_file_name(&mime);
+        let seen = ToolMedia { media_type: mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
+        nomi_storage::blob::attachment_store()
+            .put_bytes(&design_images::key(session_id, &file), bytes, &mime)
+            .await
+            .map_err(|e| format!("couldn't keep the image: {e}"))?;
+        let cost = nomi_tools_images::cost(&settings.model, &settings.image_size);
+        if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
+            tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
+        }
+        let path = design_images::path_in_version(&file);
+        Ok(ToolOutcome::text(
+            DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect).replace("{model}", &settings.model).replace("{usd}", &format!("{:.2}", cost.usd)),
+        )
+        .with_media(vec![seen]))
     }
 }
 
@@ -798,9 +907,10 @@ impl Tool for ReviewBuild {
 }
 
 /// Sora's own tools.
-pub fn own_tools(mcp: &SharedMcpOps, publisher: &SharedStaticPublisher, source: &SharedProjectSource) -> Vec<Box<dyn Tool>> {
+pub fn own_tools(mcp: &SharedMcpOps, publisher: &SharedStaticPublisher, source: &SharedProjectSource, images: &Option<ImagesConfig>) -> Vec<Box<dyn Tool>> {
     vec![
         Box::new(ReadDesignSkill),
+        Box::new(GenerateImage { config: images.clone() }),
         Box::new(ProposeDirections),
         Box::new(SavePreview { publisher: publisher.clone() }),
         Box::new(ReadPreview),
