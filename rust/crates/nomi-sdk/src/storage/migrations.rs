@@ -176,7 +176,10 @@ mod tests {
         let mut connection = Connection::open_in_memory().unwrap();
         migrate(&mut connection).unwrap();
         connection
-            .execute("INSERT INTO sessions VALUES ('s1', 't', 'p', 1, 0, NULL)", [])
+            .execute(
+                "INSERT INTO sessions VALUES ('s1', 't', 'p', 1, 0, NULL)",
+                [],
+            )
             .unwrap();
         migrate(&mut connection).unwrap();
         let count: i64 = connection

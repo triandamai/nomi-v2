@@ -18,6 +18,7 @@ use crate::network::events::RealtimeEvent;
 use crate::network::realtime::{normalize_topic, ConnectionState, RealtimeSettings, TopicWatch};
 use crate::network::Network;
 use crate::services::account::{ConnectionsOverview, CreatedProject, Memory, Project, UsageBrief};
+use crate::services::attachments::AttachmentRef;
 use crate::services::home::{
     CrewMember, HomeSummary, Preferences, PreferencesUpdate, ProfileUpdate,
 };
@@ -865,6 +866,31 @@ impl NomiSdk {
     pub async fn delete_project(&self, project_id: String) -> Result<(), NomiError> {
         let services = self.services.clone();
         self.on_runtime(async move { services.delete_project(&project_id).await })
+            .await
+    }
+
+    /// Uploads a file picked in the composer: `name` and `mime` as the picker gave them (an empty
+    /// `mime` goes as `application/octet-stream`), `kind` only for a voice note (`voice`).
+    pub async fn upload_attachment(
+        &self,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+        kind: Option<String>,
+    ) -> Result<AttachmentRef, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move {
+            services
+                .upload_attachment(&name, &mime, bytes, kind.as_deref())
+                .await
+        })
+        .await
+    }
+
+    /// Deletes a file taken out of the composer before its message was sent.
+    pub async fn discard_attachment(&self, id: String) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.discard_attachment(&id).await })
             .await
     }
 

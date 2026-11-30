@@ -35,6 +35,7 @@ pub use services::account::{
     ConnectionsOverview, CreatedProject, GoogleConnection, HealthConnection, Memory, Project,
     UsageBrief, UsagePlan,
 };
+pub use services::attachments::AttachmentRef;
 pub use services::home::{
     CrewMember, HomeSummary, OutItem, PlanItem, Preferences, PreferencesUpdate, ProfileUpdate,
     TodayItem,

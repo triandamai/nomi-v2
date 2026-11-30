@@ -521,6 +521,104 @@ async fn fetches_an_attachments_preview_and_content_as_bytes() {
 }
 
 #[tokio::test]
+async fn uploads_an_attachment_as_the_raw_body_with_its_name_encoded() {
+    use wiremock::matchers::{body_bytes, header};
+    const BYTES: &[u8] = b"%PDF-1.7 mutasi";
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/api/attachments"))
+        .and(header("content-type", "application/pdf"))
+        .and(header(
+            "x-file-name",
+            "Mutasi%20BCA%20Okt%E2%80%932026%20(final).pdf",
+        ))
+        .and(body_bytes(BYTES))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "a1b2c3d4-file",
+            "name": "Mutasi BCA Okt–2026 (final).pdf",
+            "kind": "pdf",
+            "mime": "application/pdf",
+            "size": 15,
+            "status": "pending",
+            "reference": "<attachment id=\"a1b2c3d4-file\" name=\"Mutasi BCA Okt–2026 (final).pdf\" kind=\"pdf\" mime=\"application/pdf\" size=\"15\"/>"
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+
+    let uploaded = h
+        .sdk
+        .upload_attachment(
+            "Mutasi BCA Okt–2026 (final).pdf".into(),
+            "application/pdf".into(),
+            BYTES.to_vec(),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(uploaded.id, "a1b2c3d4-file");
+    assert_eq!(uploaded.kind, "pdf");
+    assert_eq!(uploaded.mime, "application/pdf");
+    assert_eq!(uploaded.size, 15);
+    assert!(uploaded
+        .reference
+        .starts_with("<attachment id=\"a1b2c3d4-file\""));
+}
+
+#[tokio::test]
+async fn an_attachment_with_no_type_goes_as_bytes_and_a_voice_note_says_so() {
+    use wiremock::matchers::header;
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/api/attachments"))
+        .and(header("content-type", "application/octet-stream"))
+        .and(header("x-attachment-kind", "voice"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "v1", "name": "file", "kind": "voice", "mime": "audio/webm", "size": 3,
+            "status": "pending", "reference": ""
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+    let uploaded = h
+        .sdk
+        .upload_attachment("".into(), "".into(), vec![1, 2, 3], Some("voice".into()))
+        .await
+        .unwrap();
+    assert_eq!(uploaded.kind, "voice");
+}
+
+#[tokio::test]
+async fn a_refused_upload_keeps_its_status_and_a_discard_deletes_the_file() {
+    let h = Harness::new().await;
+    h.answer(
+        "POST",
+        "/api/attachments",
+        413,
+        Some(json!({ "error": "too_large", "message": "file is too big", "max_bytes": 52428800 })),
+    )
+    .await;
+    assert!(matches!(
+        h.sdk
+            .upload_attachment(
+                "video.mov".into(),
+                "video/quicktime".into(),
+                vec![0; 4],
+                None
+            )
+            .await,
+        Err(NomiError::Http { status: 413, .. })
+    ));
+
+    h.answer("DELETE", "/api/attachments/a1b2c3d4-file", 204, None)
+        .await;
+    h.sdk
+        .discard_attachment("a1b2c3d4-file".into())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn reads_a_projects_workspace() {
     const PROJECT: &str = "7f3a2c10-proj";
     let h = Harness::new().await;
