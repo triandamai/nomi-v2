@@ -10,6 +10,7 @@ import ai.nomi.designsystem.ds.DsButton
 import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsCard
 import ai.nomi.designsystem.ds.DsCardTitle
+import ai.nomi.designsystem.ds.DsHitArea
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsIconButton
 import ai.nomi.designsystem.ds.DsIconButtonVariant
@@ -156,11 +157,12 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
         modifier,
         footer = if (foldable) {
             {
-                Row(
-                    Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(if (open) "Show less" else "Show all %d lines".fill(allLines.size), style = Ds.caption, color = Ds.text2)
+                DsHitArea {
+                    DsText(
+                        if (open) "Show less" else "Show all %d lines".fill(allLines.size),
+                        Ds.caption, Ds.text2,
+                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
+                    )
                 }
             }
         } else {
