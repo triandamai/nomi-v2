@@ -23,9 +23,9 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,11 +64,19 @@ private val BackGap = 2.dp
 private val BackGlyph = 24.dp
 private val BackRing = 2.dp
 private val BackRingOffset = 1.dp
+private val TabRing = 2.dp
+private val TabRingOffset = (-2).dp
+private const val FILL = 1f
+private const val BACK_CHEVRON_STROKE = 1.5f
 
-private const val THEME_LABEL = "Theme"
-private const val THEME_SYSTEM = "System"
-private const val THEME_LIGHT = "Light"
-private const val THEME_DARK = "Dark"
+/** The web's `strokeWidth={1.5}` chevron. */
+private val BackChevron = NomiGlyph(Lucide.ChevronLeft.strokes, BACK_CHEVRON_STROKE)
+
+// Native has no i18n layer; the comment names the frontend-new/messages/en.json key each string copies.
+private const val THEME_LABEL = "Theme" // account_theme
+private const val THEME_SYSTEM = "System" // theme_system
+private const val THEME_LIGHT = "Light" // theme_light
+private const val THEME_DARK = "Dark" // theme_dark
 const val THEME_MODE_SYSTEM = "system"
 const val THEME_MODE_LIGHT = "light"
 const val THEME_MODE_DARK = "dark"
@@ -98,9 +106,9 @@ private fun RowScope.TabItem(tab: Tab, onSelect: (Tab) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Column(
         Modifier
-            .weight(1f)
+            .weight(FILL)
             .heightIn(min = targetHeight(TabHeight))
-            .dsFocusRing(focused, DsShapes.xs, Ds.focus, BackRing, -BackRing)
+            .dsFocusRing(focused, DsShapes.xs, Ds.focus, TabRing, TabRingOffset)
             .onFocusChanged { focused = it.isFocused }
             .selectable(tab.current, role = Role.Tab) { onSelect(tab) }
             .padding(vertical = TabPadY),
@@ -120,7 +128,7 @@ fun LargeTitle(title: String, modifier: Modifier = Modifier, trailing: (@Composa
         horizontalArrangement = Arrangement.spacedBy(TitleGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DsText(title, Ds.phoneLarge, Ds.text, Modifier.weight(1f).semantics { heading() })
+        DsText(title, Ds.phoneLarge, Ds.text, Modifier.weight(FILL).semantics { heading() })
         trailing?.invoke()
     }
 }
@@ -145,10 +153,10 @@ fun PhoneBackBar(label: String, onBack: () -> Unit, modifier: Modifier = Modifie
             horizontalArrangement = Arrangement.spacedBy(BackGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DsIcon(Lucide.ChevronLeft, BackGlyph, Ds.text)
+            DsIcon(BackChevron, BackGlyph, Ds.text)
             DsText(label, Ds.phone, Ds.text, singleLine = true)
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.weight(FILL))
         trailing?.invoke()
     }
 }
@@ -166,14 +174,19 @@ private val ThemeChoices = listOf(
  * is `system`, `light` or `dark`; picking one reports it and closes the sheet.
  */
 @Composable
-fun ThemePickerButton(mode: String, onSelectMode: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ThemePickerButton(
+    mode: String,
+    onSelectMode: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    variant: DsIconButtonVariant = DsIconButtonVariant.Ghost,
+) {
     var open by remember { mutableStateOf(false) }
     val icon = when (mode) {
         THEME_MODE_DARK -> Lucide.Moon
         THEME_MODE_LIGHT -> Lucide.Sun
         else -> Lucide.SunMoon
     }
-    DsIconButton(icon, THEME_LABEL, { open = true }, modifier, variant = DsIconButtonVariant.Ghost)
+    DsIconButton(icon, THEME_LABEL, { open = true }, modifier, variant = variant)
     DsBottomSheet(open, { open = false }, THEME_LABEL) {
         ThemeChoices.forEach { choice ->
             DsSheetOption(choice.label, { onSelectMode(choice.mode); open = false }, icon = choice.icon, chosen = choice.mode == mode)
