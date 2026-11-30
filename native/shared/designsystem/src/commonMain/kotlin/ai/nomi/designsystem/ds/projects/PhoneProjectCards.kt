@@ -218,7 +218,7 @@ private fun PhoneProjectStatus.action() = when (this) {
 @Composable
 fun PhoneProjectCard(
     name: String,
-    description: String,
+    description: String?,
     tone: Crew,
     status: PhoneProjectStatus,
     footer: String,
@@ -256,7 +256,7 @@ fun PhoneProjectCard(
             }
             Column(Modifier.weight(FILL), verticalArrangement = Arrangement.spacedBy(CardTileGap)) {
                 DsText(name, Ds.phone, Ds.text, singleLine = true, weight = FontWeight.Medium)
-                BasicText(description, style = Ds.ui.copy(color = Ds.text3, lineHeight = CardLine), maxLines = CardLines, overflow = TextOverflow.Ellipsis)
+                if (description != null) BasicText(description, style = Ds.ui.copy(color = Ds.text3, lineHeight = CardLine), maxLines = CardLines, overflow = TextOverflow.Ellipsis)
             }
             if (onMore != null) {
                 DsHitArea {

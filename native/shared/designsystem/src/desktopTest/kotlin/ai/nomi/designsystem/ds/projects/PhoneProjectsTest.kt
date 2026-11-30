@@ -255,6 +255,9 @@ class PhoneProjectsTest {
         more.assertIsDisplayed()
         assertTrue(more.rect().right.inDp() <= 390f, "the more button is inside the phone's width")
         assertTrue(unmerged(name).rect().right <= more.rect().left, "the name ends before the button")
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        unmerged(name).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action?.invoke(layouts)
+        assertTrue(layouts.single().hasVisualOverflow, "the long name is clipped to one line")
     }
 
     @Test
@@ -359,7 +362,7 @@ class PhoneProjectsTest {
         bed.show(width = 390.dp) {
             PhoneList {
                 PhoneListRow("Deploy #2", lead = "#2", meta = "Roll back")
-                PhoneListRow("Orders", meta = "12 rows", onClick = { clicks++ })
+                PhoneListRow("Orders", meta = "12 rows", onClick = { clicks++ }, last = true)
             }
         }
         assertTrue(rule.onNodeWithText("Orders").height() >= 0f)

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -79,10 +80,14 @@ private const val BUILDING_EMPTY_TITLE = "Nothing is building" // projects_build
 private const val BUILDING_EMPTY_BODY = "When Koda builds a project, it shows up here with the step it’s on." // projects_building_empty_body
 private const val ATTENTION_EMPTY_TITLE = "Nothing needs attention" // projects_attention_empty_title
 private const val ATTENTION_EMPTY_BODY = "When a deploy fails or Koda is waiting on you, the project shows up here." // projects_attention_empty_body
-private const val DRAFT_DETAIL = "not deployed yet" // projects_draft_empty
-private const val WRITING_CODE = "writing code"
-private const val NO_DESCRIPTION = "No description yet."
-private const val ISSUES = "%d issue(s)"
+private const val DRAFT_EMPTY = "not deployed yet" // projects_draft_empty
+private const val DRAFT_FILES = "not deployed yet · %s" // projects_draft_detail
+private const val FILES_ONE = "1 file" // projects_files_one
+private const val FILES_MANY = "%d files" // projects_files
+private const val LIVE_STAYS = "deploy #%d stays live" // projects_live_stays
+private const val FAILED_LIVE = "The last deploy failed · #%d is still live" // projects_failed_live
+private const val FAILED_FIRST = "The first deploy failed" // projects_failed_first
+private const val STARTED_BY = "Started by %s" // projects_started_by
 private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
 
 private enum class PhoneSheet { None, New, Sort, Card }
@@ -123,13 +128,20 @@ private fun ProjectDto.phoneStatus() = when (state()) {
     ProjectState.Idle -> PhoneProjectStatus.Draft
 }
 
-/** The status box's second line, as the desktop card says it. */
-private fun ProjectDto.phoneDetail(): String = when (state()) {
-    ProjectState.Working -> stack?.let { "$it app" } ?: WRITING_CODE
-    ProjectState.Failed -> ISSUES.format(openIssues)
-    ProjectState.Live -> host().orEmpty()
-    ProjectState.Idle -> DRAFT_DETAIL
+/** The status box's second line, as the web's `stateOf` says it; null where it says none (live shows its address instead). */
+private fun ProjectDto.phoneDetail(): String? {
+    val deploys = deploysCount ?: 0
+    return when (state()) {
+        ProjectState.Working -> deployUrl?.let { LIVE_STAYS.format(deploys) }
+        ProjectState.Failed -> if (deployUrl != null) FAILED_LIVE.format(deploys) else FAILED_FIRST
+        ProjectState.Live -> null
+        ProjectState.Idle -> filesCount?.takeIf { it > 0 }?.let { DRAFT_FILES.format(if (it == 1L) FILES_ONE else FILES_MANY.format(it)) } ?: DRAFT_EMPTY
+    }
 }
+
+/** The card's line: the description, or who started it. */
+private fun ProjectDto.phoneDescription(): String? =
+    description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { STARTED_BY.format(it) }
 
 @Composable
 internal fun PhoneProjectsContent(
@@ -161,7 +173,7 @@ internal fun PhoneProjectsContent(
         Column(Modifier.background(Ds.bg)) {
             PhoneProjectsHeader(
                 title = TITLE,
-                labels = PhoneProjectsLabels(workspace = "", members = "", invite = "", new = NEW),
+                labels = PhoneProjectsLabels(new = NEW),
                 onNew = { sheet = PhoneSheet.New },
                 themeMode = themeMode,
                 onThemeMode = onThemeMode,
@@ -183,7 +195,7 @@ internal fun PhoneProjectsContent(
             }
         }
         LazyColumn(
-            Modifier.weight(1f),
+            Modifier.weight(1f).imePadding(),
             contentPadding = PaddingValues(start = ListSide, end = ListSide, bottom = ListBottom),
             verticalArrangement = Arrangement.spacedBy(ListGap),
         ) {
@@ -215,12 +227,12 @@ internal fun PhoneProjectsContent(
                             val open = openChat(project)
                             PhoneProjectCard(
                                 name = project.name,
-                                description = project.description?.ifBlank { null } ?: NO_DESCRIPTION,
+                                description = project.phoneDescription(),
                                 tone = toneFor(project.name),
                                 status = project.phoneStatus(),
                                 footer = project.meta(nowMs),
                                 meta = project.deploysCount?.takeIf { it > 0 && project.state() == ProjectState.Live }?.let { DEPLOY_NUMBER.format(it) },
-                                detail = project.phoneDetail().takeIf { project.state() != ProjectState.Live },
+                                detail = project.phoneDetail(),
                                 url = project.host().takeIf { project.state() == ProjectState.Live },
                                 onOpen = open,
                                 // Failed's "Ask Koda to fix" goes to the chat; the other states' actions (stop, deploy) have no native call yet.

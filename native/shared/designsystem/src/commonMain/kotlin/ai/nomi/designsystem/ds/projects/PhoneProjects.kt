@@ -15,6 +15,7 @@ import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.ds.dsFocusRing
+import ai.nomi.designsystem.ds.mobile.THEME_MODE_SYSTEM
 import ai.nomi.designsystem.ds.mobile.ThemePickerButton
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
@@ -214,7 +215,7 @@ internal fun Modifier.ringed(shape: Shape): Modifier {
 // ───────────────────────────── Header ─────────────────────────────
 
 /** What the header's controls are called: the workspace chip, the people count, Invite and New. */
-data class PhoneProjectsLabels(val workspace: String, val members: String, val invite: String, val new: String)
+data class PhoneProjectsLabels(val workspace: String = "", val members: String = "", val invite: String = "", val new: String = "")
 
 /**
  * Mobile / Projects Header: [6,16,8,20], 6 apart. The top row is 36 tall and 8 apart: the workspace (surface-2, round, its 28 tile with the
@@ -232,7 +233,7 @@ fun PhoneProjectsHeader(
     onWorkspace: (() -> Unit)? = null,
     onInvite: (() -> Unit)? = null,
     onNew: (() -> Unit)? = null,
-    themeMode: String = "system",
+    themeMode: String = THEME_MODE_SYSTEM,
     onThemeMode: ((String) -> Unit)? = null,
 ) {
     Column(
@@ -512,6 +513,8 @@ fun PhoneListRow(
     start: (@Composable () -> Unit)? = null,
     end: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    /** The last row of its list has no rule under it (web `last:border-b-0`). */
+    last: Boolean = false,
 ) {
     val gap = if (icon != null || start != null) RowGapIcon else RowGapPlain
     val divider = Ds.border
@@ -519,7 +522,7 @@ fun PhoneListRow(
         modifier
             .fillMaxWidth()
             .heightIn(min = RowMin)
-            .drawBehind { drawRect(divider, Offset(0f, size.height - Hairline.toPx()), androidx.compose.ui.geometry.Size(size.width, Hairline.toPx())) }
+            .then(if (last) Modifier else Modifier.drawBehind { drawRect(divider, Offset(0f, size.height - Hairline.toPx()), androidx.compose.ui.geometry.Size(size.width, Hairline.toPx())) })
             .then(if (onClick != null) Modifier.selectable(current, role = Role.Button, onClick = onClick) else Modifier)
             .padding(horizontal = RowPadX, vertical = if (onClick != null) RowPadButtonY else RowPadPlainY),
         horizontalArrangement = Arrangement.spacedBy(gap),

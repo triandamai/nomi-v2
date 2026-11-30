@@ -93,7 +93,7 @@ class PhoneProjectsScreenTest {
         rule.onNodeWithText("Katalog Batik").assertIsDisplayed()
         val lefts = listOf("Needs you", "All", "Live", "Building").map { label -> rule.onNode(hasText(label) and androidx.compose.ui.test.isSelectable()).fetchSemanticsNode().boundsInRoot.left }
         assertEquals(lefts.sorted(), lefts)
-        rule.onNodeWithText("No description yet.").assertIsDisplayed()
+        rule.onNodeWithText("Started by Budi Santoso").assertIsDisplayed()
     }
 
     @Test
