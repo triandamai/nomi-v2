@@ -48,6 +48,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private const val PARAGRAPHS = 200
+/** Off-main-thread parse wait for replies longer than ProseMarkdown's immediate-parse cap. */
+private const val PARSE_TIMEOUT_MS = 5_000L
 /** Taller than the window, short enough to scroll quickly. */
 private const val FOLLOW_PARAGRAPHS = 50
 private const val CHANNEL_TOLERANCE = 3f / 255f
@@ -92,10 +94,18 @@ class ChatContentTest {
     private fun Screen(state: ChatState, onRetry: (String) -> Unit) =
         ChatContent("Saturday plan", state, ChatComposerState(), {}, {}, {}, onBack = {}, timeZone = TimeZone.UTC, onSendAnswer = {}, onRetrySend = onRetry)
 
+    /** Replies longer than ProseMarkdown's immediate-parse cap parse off the main thread; wait before scrolling. */
+    private fun awaitLongReply() {
+        rule.waitUntil(PARSE_TIMEOUT_MS) {
+            rule.onAllNodesWithText("Paragraph $PARAGRAPHS of", substring = true).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
     @Test
     fun longReplyKeepsReplyBarReachable() {
         val long = (1..PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
         show(chat(message("u1", "user", "Plan my Saturday", 1), message("r1", "assistant", long, 2)))
+        awaitLongReply()
 
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Good reply"))
         rule.onNode(hasContentDescription("Good reply")).assertIsDisplayed()
@@ -105,6 +115,7 @@ class ChatContentTest {
     fun longReplyKeepsPhoneComposerAndReplyBarReachable() {
         val long = (1..PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
         show(chat(message("u1", "user", "Plan my Saturday", 1), message("r1", "assistant", long, 2)), phone = true)
+        awaitLongReply()
 
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Reply actions"))
         rule.onNode(hasContentDescription("Reply actions")).assertIsDisplayed()
