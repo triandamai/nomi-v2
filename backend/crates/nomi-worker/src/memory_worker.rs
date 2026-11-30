@@ -1,7 +1,8 @@
 //! Learns from chats and keeps working memory tidy: saves what people tell Nomi from the
-//! exchanges turns queue (nomi_agent_core::memory::queue_learning), folds long chats into their
-//! running summaries (nomi_agent_core::working_memory), rewrites each person's "recently" note
-//! when one of their chats goes quiet (nomi_agent_core::recent_activity), and consolidates each
+//! exchanges turns queue (nomi_agent_core::memory::queue_learning), folds long chats into parts,
+//! each summarised once (nomi_agent_core::working_memory, chat_episodes), notes the files people
+//! attach in each chat (nomi_agent_core::chat_files), rewrites each person's "recently" note when
+//! one of their chats goes quiet (nomi_agent_core::recent_activity), and consolidates each
 //! person's memories about once a day.
 
 use std::time::Duration;
@@ -9,7 +10,7 @@ use std::time::Duration;
 use sqlx::PgPool;
 
 use nomi_server::bootstrap::{build_embedding_provider_from_settings_or_env, build_llm_provider_for_user};
-use nomi_agent_core::{memory, memory_settings, recent_activity, working_memory};
+use nomi_agent_core::{chat_files, memory, memory_settings, recent_activity, working_memory};
 
 /// How often queued exchanges are checked: soon after a reply, without being on its path.
 const LEARN_INTERVAL: Duration = Duration::from_secs(5);
@@ -21,6 +22,8 @@ const LEARNING_PER_PASS: i64 = 20;
 const LEARNING_TIME_LIMIT: Duration = Duration::from_secs(60);
 /// Chats summarized per sweep (each is one model call, on the chat owner's model and usage).
 const SUMMARIES_PER_SWEEP: i64 = 5;
+/// Messages whose files get a note in the chat's file ledger per sweep.
+const FILE_NOTES_PER_SWEEP: i64 = 10;
 /// Quiet chats noted into their person's "recently" note per sweep (one model call each).
 const NOTES_PER_SWEEP: i64 = 10;
 /// Profiles rewritten per sweep (one model call each, on the person's model).
@@ -150,15 +153,16 @@ pub async fn sweep(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest
             for (session_id, user_id) in sessions {
                 let provider = build_llm_provider_for_user(pool, user_id, settings_key, http_client.clone()).await;
                 match working_memory::summarize_session(pool, provider.as_ref(), session_id).await {
-                    Ok(true) => tracing::info!(%session_id, "memory worker: chat summary updated"),
+                    Ok(true) => tracing::info!(%session_id, "memory worker: chat folded into parts"),
                     Ok(false) => {}
-                    Err(e) => tracing::warn!(error = %e, %session_id, "memory worker: chat summary failed"),
+                    Err(e) => tracing::warn!(error = %e, %session_id, "memory worker: folding the chat into parts failed"),
                 }
             }
         }
         Err(e) => tracing::error!(error = %e, "memory worker: failed to find chats to summarize"),
     }
 
+    note_chat_files(pool, settings_key, http_client).await;
     note_recent_activity(pool, settings_key, http_client).await;
     refresh_profiles(pool, settings_key, http_client).await;
 
@@ -175,6 +179,27 @@ pub async fn sweep(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest
             }
         }
         Err(e) => tracing::error!(error = %e, "memory worker: failed to find memories to tidy"),
+    }
+}
+
+/// Notes the files people attached in their chats once the crew has answered (chat_files), on
+/// each person's own model. A failed note is tried again on later sweeps, a few times.
+pub async fn note_chat_files(pool: &PgPool, settings_key: &[u8; 32], http_client: &reqwest::Client) {
+    let messages = match chat_files::messages_to_note(pool, FILE_NOTES_PER_SWEEP).await {
+        Ok(messages) => messages,
+        Err(e) => {
+            tracing::error!(error = %e, "memory worker: failed to find attached files to note");
+            return;
+        }
+    };
+    for (message_id, user_id) in messages {
+        let provider = build_llm_provider_for_user(pool, user_id, settings_key, http_client.clone()).await;
+        match tokio::time::timeout(LEARNING_TIME_LIMIT, chat_files::note_message(pool, provider.as_ref(), message_id)).await {
+            Ok(Ok(true)) => tracing::info!(%message_id, "memory worker: attached files noted"),
+            Ok(Ok(false)) => {}
+            Ok(Err(e)) => tracing::warn!(error = %e, %message_id, "memory worker: noting attached files failed"),
+            Err(_) => tracing::warn!(%message_id, limit_secs = LEARNING_TIME_LIMIT.as_secs(), "memory worker: noting attached files timed out"),
+        }
     }
 }
 

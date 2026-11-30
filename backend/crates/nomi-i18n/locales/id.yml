@@ -7,6 +7,8 @@ engine:
   approve_overwrite: "Timpa %{path}"
   approve_run_on: "Jalankan %{tool} pada %{path}"
   approve_run: "Jalankan %{tool}"
+  read_history: "📜 Membaca bagian-bagian awal chat ini"
+  read_history_part: "📜 Membaca bagian %{part} dari chat ini"
   failed_write: "⚠️ Gagal menulis `%{path}` — %{reason}"
   failed_read: "⚠️ Gagal membaca `%{path}` — %{reason}"
   failed_delete: "⚠️ Gagal menghapus `%{path}` — %{reason}"

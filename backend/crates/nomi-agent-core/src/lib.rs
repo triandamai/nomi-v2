@@ -1,6 +1,8 @@
 pub mod agent_permissions;
 pub mod attachments;
 pub use nomi_tools_background as background;
+pub mod chat_episodes;
+pub mod chat_files;
 pub mod chat_summary;
 pub mod build_flow;
 pub mod build_intent;

@@ -47,12 +47,17 @@ pub fn worth_summarising(older: &[Candidate]) -> bool {
     older.iter().any(|m| !m.is_summary)
 }
 
-/// The text the summariser is given: the earlier summary, if any, then the messages.
-pub fn summary_input(older: &[Candidate]) -> String {
+/// The most of the summariser's input the chat's parts may take, when its oldest messages don't fit.
+pub const SUMMARY_INPUT_PARTS_MAX_TOKENS: u32 = 8000;
+
+/// The text the summariser is given: the earlier summary, if any, then the messages. When the
+/// messages don't all fit, the oldest are left out, and the chat's kept parts (chat_episodes)
+/// that cover them are given in their place, so the start of a long chat isn't lost.
+pub fn summary_input(older: &[Candidate], parts: &[crate::chat_episodes::Episode]) -> String {
     let clip = |text: &str| text.chars().take(MESSAGE_CHARS).collect::<String>();
     let earlier: Vec<String> = older.iter().filter(|m| m.is_summary).map(|m| clip(&m.content)).collect();
     let head = format!("Summary so far:\n{}\n\nMessages to fold in:\n", if earlier.is_empty() { "(none yet)".to_string() } else { earlier.join("\n") });
-    let lines: Vec<String> = older
+    let lines: Vec<(DateTime<Utc>, String)> = older
         .iter()
         .filter(|m| !m.is_summary)
         .map(|m| {
@@ -61,26 +66,54 @@ pub fn summary_input(older: &[Candidate]) -> String {
                 (false, Some(agent)) => format!("Assistant ({agent})"),
                 (false, None) => "Assistant".to_string(),
             };
-            format!("{who}: {}\n", clip(&m.content))
+            (m.created_at, format!("{who}: {}\n", clip(&nomi_attachments::reference::readable(&m.content))))
         })
         .collect();
-    // Newest first until the budget is used, so a long chat loses its oldest messages.
-    let mut budget = SUMMARY_INPUT_MAX_TOKENS.saturating_sub(nomi_embedding::estimate_tokens(&head) + nomi_embedding::estimate_tokens(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE));
-    let mut kept_from = lines.len();
-    for (at, line) in lines.iter().enumerate().rev() {
-        let cost = nomi_embedding::estimate_tokens(line);
-        if cost > budget {
-            break;
+    let tokens = nomi_embedding::estimate_tokens;
+    // Newest first until `budget` is used: the first line kept.
+    let kept_from = |budget: u32| {
+        let mut budget = budget;
+        let mut kept_from = lines.len();
+        for (at, (_, line)) in lines.iter().enumerate().rev() {
+            let cost = tokens(line);
+            if cost > budget {
+                break;
+            }
+            budget -= cost;
+            kept_from = at;
         }
-        budget -= cost;
-        kept_from = at;
+        kept_from
+    };
+    let notes = tokens(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE) + tokens(crate::prompts::SUMMARY_INPUT_PARTS_NOTE);
+    let budget = SUMMARY_INPUT_MAX_TOKENS.saturating_sub(tokens(&head) + notes);
+    let mut from = kept_from(budget);
+    let mut parts_text = String::new();
+    if from > 0 && !parts.is_empty() {
+        // Make room for the parts, then give those that end before the first message kept.
+        let reserve = SUMMARY_INPUT_PARTS_MAX_TOKENS.min(budget / 2);
+        from = kept_from(budget - reserve);
+        let first_kept = lines.get(from).map(|l| l.0);
+        let covering: Vec<crate::chat_episodes::Episode> = parts.iter().filter(|p| first_kept.is_none_or(|at| p.ends_at < at)).cloned().collect();
+        // Characters run about four to a token; three keeps it safely inside the reserve.
+        parts_text = crate::chat_episodes::parts_within(&covering, reserve as usize * 3);
+        if parts_text.is_empty() {
+            from = kept_from(budget);
+        }
     }
     let mut input = head;
-    if kept_from > 0 {
+    if !parts_text.is_empty() {
+        input.push_str(crate::prompts::SUMMARY_INPUT_PARTS_NOTE);
+        input.push('\n');
+        input.push_str(&parts_text);
+        input.push('\n');
+    }
+    // Messages left out that no part covers.
+    let last_covered = parts.iter().filter(|_| !parts_text.is_empty()).map(|p| p.ends_at).filter(|end| lines.get(from).is_none_or(|l| *end < l.0)).max();
+    if lines[..from].iter().any(|(at, _)| last_covered.is_none_or(|end| *at > end)) {
         input.push_str(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE);
         input.push('\n');
     }
-    for line in &lines[kept_from..] {
+    for (_, line) in &lines[from..] {
         input.push_str(line);
     }
     input
@@ -127,9 +160,13 @@ pub async fn summarize_chat(pool: &PgPool, provider: &dyn LlmProvider, session_i
         return Ok(Summarized::NothingToSummarise);
     }
 
+    let parts = {
+        let mut conn = pool.acquire().await?;
+        crate::chat_episodes::episodes(&mut conn, session_id).await?
+    };
     let request = LlmRequest {
         system: Some(crate::prompts::SUMMARIZE_CHAT_SYSTEM_PROMPT.to_string()),
-        messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: summary_input(&older) }] }],
+        messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: summary_input(&older, &parts) }] }],
         tools: vec![],
         max_tokens: SUMMARY_MAX_TOKENS,
         enable_reasoning: false,
@@ -225,7 +262,7 @@ mod tests {
     fn the_summariser_reads_the_earlier_summary_then_who_said_what() {
         let mut agent = candidate(3, false);
         agent.agent = Some("Dana".into());
-        let input = summary_input(&[candidate(0, true), candidate(2, false), agent]);
+        let input = summary_input(&[candidate(0, true), candidate(2, false), agent], &[]);
         let earlier = input.find("message 0").unwrap();
         let person = input.find("Person: message 2").unwrap();
         let dana = input.find("Assistant (Dana): message 3").unwrap();
@@ -237,7 +274,7 @@ mod tests {
     fn a_message_is_clipped_in_the_summariser_input() {
         let mut long = candidate(1, false);
         long.content = "x".repeat(MESSAGE_CHARS + 500);
-        let input = summary_input(&[long]);
+        let input = summary_input(&[long], &[]);
         assert!(input.chars().filter(|c| *c == 'x').count() == MESSAGE_CHARS);
     }
 
@@ -250,16 +287,46 @@ mod tests {
                 c
             })
             .collect();
-        let input = summary_input(&many);
+        let input = summary_input(&many, &[]);
         assert!(nomi_embedding::estimate_tokens(&input) <= SUMMARY_INPUT_MAX_TOKENS);
         assert!(input.contains("m399 "));
         assert!(!input.contains("m0 "));
         assert!(input.contains(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE));
     }
 
+    fn part_ending_at(position: i32, minute: i64, summary: &str) -> crate::chat_episodes::Episode {
+        crate::chat_episodes::Episode { position, starts_at: at(minute - 10), ends_at: at(minute), message_count: 10, title: format!("Task {position}"), summary: summary.to_string() }
+    }
+
+    #[test]
+    fn a_long_chat_gives_its_oldest_messages_as_their_parts() {
+        let many: Vec<Candidate> = (0..400)
+            .map(|n| {
+                let mut c = candidate(n, false);
+                c.content = format!("m{n} {}", "x".repeat(MESSAGE_CHARS));
+                c
+            })
+            .collect();
+        let parts = vec![part_ending_at(1, 9, "Kategori BCA: total Rp 12.450.000."), part_ending_at(2, 399, "covers the newest, so not given")];
+        let input = summary_input(&many, &parts);
+        assert!(nomi_embedding::estimate_tokens(&input) <= SUMMARY_INPUT_MAX_TOKENS);
+        assert!(input.contains(crate::prompts::SUMMARY_INPUT_PARTS_NOTE), "{}", &input[..400]);
+        assert!(input.contains("Task 1\nKategori BCA: total Rp 12.450.000."), "the oldest part stands in for its messages");
+        assert!(!input.contains("covers the newest"), "a part whose messages are kept isn't given twice");
+        assert!(input.contains("m399 ") && !input.contains("m0 "));
+        // Messages 10 onwards that were left out are covered by no part.
+        assert!(input.contains(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE));
+    }
+
+    #[test]
+    fn parts_are_not_given_when_every_message_fits() {
+        let input = summary_input(&[candidate(0, false), candidate(1, false)], &[part_ending_at(1, 0, "unused")]);
+        assert!(!input.contains("unused") && !input.contains(crate::prompts::SUMMARY_INPUT_PARTS_NOTE));
+    }
+
     #[test]
     fn a_chat_within_the_budget_is_not_cut() {
-        let input = summary_input(&[candidate(0, false), candidate(1, false)]);
+        let input = summary_input(&[candidate(0, false), candidate(1, false)], &[]);
         assert!(input.contains("message 0") && input.contains("message 1"));
         assert!(!input.contains(crate::prompts::SUMMARY_INPUT_TRIMMED_NOTE));
     }
