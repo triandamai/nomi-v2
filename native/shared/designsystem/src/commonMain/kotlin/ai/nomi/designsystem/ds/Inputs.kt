@@ -29,6 +29,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +61,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -266,6 +269,8 @@ internal fun DsBareField(
     keyboard: KeyboardType = KeyboardType.Text,
     interaction: MutableInteractionSource? = null,
     enabled: Boolean = true,
+    onDone: (() -> Unit)? = null,
+    literal: Boolean = false,
 ) {
     BasicTextField(
         value = value,
@@ -275,7 +280,13 @@ internal fun DsBareField(
         singleLine = singleLine,
         textStyle = style.copy(color = if (enabled) Ds.text else Ds.text3),
         cursorBrush = SolidColor(Ds.accent),
-        keyboardOptions = KeyboardOptions(keyboardType = keyboard),
+        keyboardOptions = KeyboardOptions(
+            capitalization = if (literal) KeyboardCapitalization.None else KeyboardCapitalization.Unspecified,
+            autoCorrectEnabled = if (literal) false else null,
+            keyboardType = keyboard,
+            imeAction = if (onDone != null) ImeAction.Done else ImeAction.Default,
+        ),
+        keyboardActions = if (onDone != null) KeyboardActions(onDone = { onDone() }) else KeyboardActions.Default,
         visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None,
         interactionSource = interaction,
         decorationBox = { inner ->
@@ -500,7 +511,8 @@ fun DsTabs(
 /**
  * Design System / Nomi → Inputs: label · field · helper. The 34 field sits on surface with border-strong; focus turns
  * the edge mint and adds the 3 focus ring; an error swaps the edge and takes the helper's place to say what to do next.
- * [smallHelper] sets the helper at 11 where the pen does (the first-run name).
+ * [smallHelper] sets the helper at 11 where the pen does (the first-run name). [literal] turns off capitals and autocorrect (a username). [phone] types at 16 so iOS doesn't zoom into the field
+ * (a phone form's rule; the field keeps its 34 height); [onDone] is the keyboard's return key.
  */
 @Composable
 fun DsTextField(
@@ -517,6 +529,9 @@ fun DsTextField(
     keyboard: KeyboardType = KeyboardType.Text,
     showFocus: Boolean = false,
     smallHelper: Boolean = false,
+    phone: Boolean = false,
+    onDone: (() -> Unit)? = null,
+    literal: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -545,14 +560,14 @@ fun DsTextField(
         ) {
             DsBareField(
                 value, onValueChange, placeholder,
-                if (mono) Ds.ui.copy(fontFamily = Ds.mono.fontFamily) else Ds.ui,
+                (if (phone) Ds.phone else Ds.ui).let { if (mono) it.copy(fontFamily = Ds.mono.fontFamily) else it },
                 Modifier
                     .weight(1f)
                     .semantics {
                         contentDescription = label
                         if (error != null) error(error)
                     },
-                secret = secret, keyboard = keyboard, interaction = interaction, enabled = enabled,
+                secret = secret, keyboard = keyboard, interaction = interaction, enabled = enabled, onDone = onDone, literal = literal,
             )
             if (error != null) DsIcon(Lucide.Alert, ErrorGlyph, Ds.danger)
         }

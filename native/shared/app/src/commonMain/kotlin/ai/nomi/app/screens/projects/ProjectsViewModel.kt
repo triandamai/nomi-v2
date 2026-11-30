@@ -40,6 +40,9 @@ sealed interface ProjectsUiState {
     ) : ProjectsUiState {
         fun count(filter: ProjectFilter): Int = projects.count { it.matches(filter) }
 
+        /** How many projects [filter] holds among those the search finds (the phone's chips count what the search finds). */
+        fun searchCount(filter: ProjectFilter): Int = projects.count { it.matches(filter) && it.matches(query) }
+
         val filteredProjects: List<ProjectDto>
             get() {
                 val shown = projects.filter { it.matches(filter) && it.matches(query) }
@@ -109,7 +112,29 @@ class ProjectsViewModel(
 
     fun setFilter(filter: ProjectFilter) = updateReady { it.copy(filter = filter) }
 
+    fun setSort(sort: ProjectSort) = updateReady { it.copy(sort = sort) }
+
     fun toggleSort() = updateReady { it.copy(sort = if (it.sort == ProjectSort.Updated) ProjectSort.Name else ProjectSort.Updated) }
+
+    /**
+     * The detail screen's ask bar: [text] goes to the project's chat for Koda. The engine's outbox keeps a message it couldn't send, to retry in
+     * the chat; the list is read again so the card shows the work. A send that fails is told to [onFailed] so the screen can say so.
+     */
+    fun ask(sessionId: String, text: String, onFailed: () -> Unit = {}) {
+        val trimmed = text.trim()
+        if (sessionId.isBlank() || trimmed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                sendFirstMessage(sessionId, trimmed)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onFailed()
+                return@launch
+            }
+            refresh()
+        }
+    }
 
     fun setPrompt(prompt: String) = mutableNewProject.update { it.copy(prompt = prompt, error = null) }
 

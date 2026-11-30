@@ -10,6 +10,9 @@ fun MutableList<NomiRoute>.back(): Boolean {
 /** A chat opened from a chat (the list-detail pane, a link inside a chat) replaces it instead of stacking up. */
 fun MutableList<NomiRoute>.openChat(sessionId: String) = open(Chat(sessionId))
 
+/** A project's phone screen on top of the Projects tab. */
+fun MutableList<NomiRoute>.openProject(projectId: String) = open(ProjectDetail(projectId))
+
 /**
  * The chat just made from [NewChat] takes its place on the stack, so back doesn't return to the blank one. A chat the
  * blank one was opened from goes too, the way a chat opened over a chat replaces it.
@@ -29,6 +32,14 @@ fun MutableList<NomiRoute>.open(route: NomiRoute) {
     }
 }
 
+/**
+ * A page opened from the You tab on a phone: it goes on top of You, so back returns there. (A plain [open] of Money or Reminders, which are
+ * top-level routes, would reset the stack to Home.)
+ */
+fun MutableList<NomiRoute>.openFromYou(route: NomiRoute) {
+    if (lastOrNull() != route) add(route)
+}
+
 /** The navigation bar: Home is the root, any other tab sits directly on it. */
 fun MutableList<NomiRoute>.selectTopLevel(route: NomiRoute) {
     val target = if (route == Home) listOf(Home) else listOf(Home, route)
@@ -43,9 +54,9 @@ fun MutableList<NomiRoute>.resetTo(route: NomiRoute) {
     add(route)
 }
 
-/** The top-level tab a back stack belongs to (the route right above Home, or Home). */
+/** The sidebar item a back stack belongs to (the route right above Home when the sidebar lists it, or Home). */
 val List<NomiRoute>.currentTopLevel: NomiRoute
-    get() = getOrNull(TAB_INDEX)?.takeIf { it in TopLevelRoutes } ?: Home
+    get() = getOrNull(TAB_INDEX)?.takeIf { it in SidebarRoutes } ?: Home
 
 private const val ROOT_ONLY = 1
 private const val TAB_INDEX = 1

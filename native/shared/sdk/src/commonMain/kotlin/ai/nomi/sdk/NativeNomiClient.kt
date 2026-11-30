@@ -188,6 +188,8 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
 
     override suspend fun updatePreferences(update: PreferencesUpdate): Preferences = sdk.updatePreferences(update)
 
+    override suspend fun updateProfile(update: ProfileUpdate): Profile = sdk.updateProfile(update)
+
     override suspend fun homeSummary(): HomeSummary = sdk.homeSummary()
 
     override suspend fun moneySummary(month: String?): MoneySummary = sdk.moneySummary(month)

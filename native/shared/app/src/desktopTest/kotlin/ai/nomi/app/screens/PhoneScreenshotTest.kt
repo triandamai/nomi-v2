@@ -1,0 +1,169 @@
+package ai.nomi.app.screens
+
+import ai.nomi.app.NomiShell
+import ai.nomi.app.TestGraph
+import ai.nomi.app.nav.Home as HomeRoute
+import ai.nomi.app.nav.Profile as ProfileRoute
+import ai.nomi.app.nav.Settings as SettingsRoute
+import ai.nomi.app.screens.projects.NewProjectState
+import ai.nomi.app.screens.projects.PhoneProjectDetailContent
+import ai.nomi.app.screens.projects.PhoneProjectsContent
+import ai.nomi.app.screens.projects.ProjectFilter
+import ai.nomi.app.screens.projects.ProjectsUiState
+import ai.nomi.app.screens.you.YouActions
+import ai.nomi.app.screens.you.YouContent
+import ai.nomi.app.screens.you.YouPerson
+import ai.nomi.app.screens.you.YouPlan
+import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.Session
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
+import ai.nomi.designsystem.ds.mobile.Tab
+import ai.nomi.designsystem.ds.mobile.TabBar
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.feature.home.HomeContent
+import ai.nomi.feature.home.HomeUiState
+import ai.nomi.network.CrewMemberDto
+import ai.nomi.network.ProjectDto
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import io.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.koin.core.context.startKoin
+import org.koin.core.context.stopKoin
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+
+private val PhoneW = 375.dp
+private val PhoneH = 812.dp
+private const val SETTLE_MS = 900L
+private const val MINUTE_MS = 60_000L
+private const val HOUR_MS = 60 * MINUTE_MS
+private fun agoIso(ms: Long) = kotlin.time.Instant.fromEpochMilliseconds(SNAPSHOT_NOW - ms).toString()
+
+private fun phoneTabs(current: String) = listOf(
+    Tab("home", "Home", Lucide.House, current == "home"),
+    Tab("chats", "Chats", Lucide.MessageCircle, current == "chats"),
+    Tab("projects", "Projects", Lucide.Folder, current == "projects"),
+    Tab("inbox", "Inbox", Lucide.Inbox, current == "inbox"),
+    Tab("you", "You", Lucide.User, current == "you"),
+)
+
+private val BudiProjects = listOf(
+    ProjectDto(
+        id = "p1", sessionId = "s1", name = "warung-kopi-budi", description = "Pesan kopi dari meja, bayar di kasir.", status = "ready",
+        updatedAt = agoIso(3 * HOUR_MS), createdBy = "Budi Santoso", stack = "sveltekit", backend = "drizzle", chatsCount = 3, deploysCount = 4,
+        filesCount = 41, deployUrl = "https://warung-kopi-budi.nomi.app", createdAt = "2026-07-20T08:00:00Z",
+    ),
+    ProjectDto(
+        id = "p2", sessionId = "s2", name = "kasir-warung-budi", description = "Kasir dan stok untuk warung.", status = "building",
+        updatedAt = agoIso(20 * MINUTE_MS), createdBy = "Budi Santoso", stack = "sveltekit", chatsCount = 1,
+    ),
+    ProjectDto(
+        id = "p3", sessionId = "s3", name = "katalog-batik", description = null, status = "ready", openIssues = 2,
+        updatedAt = agoIso(30 * HOUR_MS), createdBy = "Budi Santoso", deploysCount = 6,
+    ),
+)
+
+/** Captures [screen] at the phone's 375 x 812, on a finger, in light or dark. */
+private fun ComposeContentTestRule.capturePhone(name: String, dark: Boolean, screen: @Composable () -> Unit) {
+    mainClock.autoAdvance = false
+    setContent {
+        NomiTheme(accent = "green", dark = dark, reducedMotion = false, coarsePointer = true) {
+            CompositionLocalProvider(LocalWindowWidth provides PhoneW) { Box(Modifier.size(PhoneW, PhoneH)) { screen() } }
+        }
+    }
+    mainClock.advanceTimeBy(SETTLE_MS)
+    onRoot().captureRoboImage("src/desktopTest/snapshots/phone_${name}_${if (dark) "dark" else "light"}.png")
+}
+
+/** The phone's screens at 375 x 812, light and dark (frontend-new's `phone.current` branches), each tab screen over the tab bar. */
+class PhoneScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    private val home = HomeUiState(
+        greeting = "Selamat sore, Budi.",
+        crew = listOf(
+            CrewMemberDto("chitchat", "Nomi", "Talks things through with you", false, null, null, null, "working", "Planning your Saturday"),
+            CrewMemberDto("money", "Dana", "Keeps an eye on your money", false, null, null, null, "waiting", "Approve the gym refund"),
+        ),
+        recent = listOf(Session("s1", "Harga menu kopi", "Latte oat Rp 28.000, kopi susu Rp 18.000.", SNAPSHOT_NOW - 4 * MINUTE_MS, unread = true)),
+    )
+
+    private fun tabbed(current: String, content: @Composable (Modifier) -> Unit): @Composable () -> Unit = {
+        Column {
+            content(Modifier.weight(1f))
+            TabBar("Main", phoneTabs(current), {})
+        }
+    }
+
+    private fun homeScreen(dark: Boolean) = rule.capturePhone("home", dark, tabbed("home") { m ->
+        HomeContent(home, {}, {}, {}, {}, {}, m, nowMs = SNAPSHOT_NOW)
+    })
+
+    private fun projects(name: String, dark: Boolean, state: ProjectsUiState) = rule.capturePhone(name, dark, tabbed("projects") { m ->
+        PhoneProjectsContent(state, NewProjectState(), {}, {}, {}, {}, {}, {}, {}, null, "system", {}, SNAPSHOT_NOW, m)
+    })
+
+    private fun detail(dark: Boolean) = rule.capturePhone("project_detail", dark) {
+        PhoneProjectDetailContent(ProjectsUiState.Ready(BudiProjects), "p1", {}, {}, { _, _, _ -> }, null, "https://nomi.test", nowMs = SNAPSHOT_NOW)
+    }
+
+    private fun you(dark: Boolean) = rule.capturePhone("you", dark, tabbed("you") { m ->
+        YouContent(
+            YouPerson("Budi Santoso", "@budi · Profile"), YouPlan("Free plan", 0.0218f, "21.8K / 1M tokens this month"),
+            YouActions({}, {}, {}, {}, {}, {}, {}), "system", {}, m,
+        )
+    })
+
+    @Test fun homeLight() = homeScreen(false)
+    @Test fun homeDark() = homeScreen(true)
+    @Test fun projectsLight() = projects("projects", false, ProjectsUiState.Ready(BudiProjects))
+    @Test fun projectsDark() = projects("projects", true, ProjectsUiState.Ready(BudiProjects))
+    @Test fun projectsEmptyLight() = projects("projects_empty", false, ProjectsUiState.Ready(emptyList()))
+    @Test fun projectsEmptyDark() = projects("projects_empty", true, ProjectsUiState.Ready(emptyList()))
+    @Test fun projectDetailLight() = detail(false)
+    @Test fun projectDetailDark() = detail(true)
+    @Test fun youLight() = you(false)
+    @Test fun youDark() = you(true)
+}
+
+/** Profile on a phone, through the shell so it reads the profile the way the app does. */
+class PhoneProfileScreenshotTest {
+    @get:Rule val rule = createComposeRule()
+
+    @BeforeTest
+    fun start() {
+        val graph = TestGraph().also { it.home.displayName = "Budi Santoso"; it.home.username = "budi"; it.home.joinedAt = "2026-07-26T08:00:00Z" }
+        val app = startKoin { modules(graph.modules) }
+        app.koin.get<ai.nomi.data.SessionScope>().open()
+        runBlocking {
+            app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount("test-user")
+            app.koin.get<AppearanceRepository>().refresh()
+        }
+    }
+
+    @AfterTest
+    fun stop() {
+        runBlocking { org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close() }
+        stopKoin()
+    }
+
+    private fun profile(dark: Boolean) {
+        rule.capturePhone("profile", dark) { NomiShell(signedIn = true, initialBackStack = listOf(HomeRoute, SettingsRoute, ProfileRoute)) }
+    }
+
+    @Test fun profileLight() = profile(false)
+    @Test fun profileDark() = profile(true)
+}

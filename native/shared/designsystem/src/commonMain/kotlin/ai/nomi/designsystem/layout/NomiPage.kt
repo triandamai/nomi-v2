@@ -1,6 +1,8 @@
 package ai.nomi.designsystem.layout
 
 import ai.nomi.designsystem.brand.NomiPageTitle
+import ai.nomi.designsystem.ds.mobile.LargeTitle
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +15,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +70,32 @@ fun NomiPage(
                 }
             }
             content()
+        }
+    }
+}
+
+/** No extra space above the content that follows a phone's large title. */
+private val PhoneContentTop = 0.dp
+
+/**
+ * A top-level tab's page. On a desktop it is a [NomiPage]; on a phone the title is the tab's [LargeTitle] (under the
+ * status bar, [actions] at its end) and [content] follows in the same column.
+ */
+@Composable
+fun NomiTabPage(
+    title: String,
+    modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    if (!isPhoneLayout()) {
+        NomiPage(title, modifier, actions, content)
+        return
+    }
+    Column(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).statusBarsPadding()) {
+        LargeTitle(title, trailing = { Row(verticalAlignment = Alignment.CenterVertically) { actions() } })
+        CompositionLocalProvider(LocalNomiPageTopPadding provides PhoneContentTop) {
+            NomiPage("", Modifier.weight(FILL), content = content)
         }
     }
 }

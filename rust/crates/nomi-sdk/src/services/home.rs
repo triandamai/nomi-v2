@@ -6,9 +6,11 @@ use serde::{Deserialize, Serialize};
 
 use super::Services;
 use crate::error::NomiError;
+use crate::network::auth::Profile;
 
 const AGENTS: &str = "agents";
 const PREFERENCES: &str = "preferences";
+const PROFILE: &str = "profile";
 const HOME: &str = "home";
 const DEFAULT_THEME: &str = "system";
 const DEFAULT_ACCENT: &str = "canopy";
@@ -70,6 +72,15 @@ pub struct PreferencesUpdate {
     pub drawer_recents: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub drawer_recents_limit: Option<u32>,
+}
+
+/// `UpdateProfileRequest`: only the fields set are changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, uniffi::Record)]
+pub struct ProfileUpdate {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
 }
 
 /// Something the crew did while the person was away.
@@ -161,6 +172,11 @@ impl Services {
     ) -> Result<Preferences, NomiError> {
         self.call_for(Method::PUT, &[PREFERENCES], Some(&update))
             .await
+    }
+
+    /// Saves the profile fields set in `update` (`PUT /api/profile`); a taken username is a 409.
+    pub async fn update_profile(&self, update: ProfileUpdate) -> Result<Profile, NomiError> {
+        self.call_for(Method::PUT, &[PROFILE], Some(&update)).await
     }
 
     pub async fn home_summary(&self) -> Result<HomeSummary, NomiError> {

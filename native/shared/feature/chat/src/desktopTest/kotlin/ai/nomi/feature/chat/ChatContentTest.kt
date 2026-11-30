@@ -1,5 +1,6 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.data.ChatState
 import ai.nomi.data.Draft
 import ai.nomi.data.MESSAGE_STATUS_FAILED
@@ -78,8 +79,10 @@ class ChatContentTest {
     private fun show(state: ChatState, dark: Boolean = false, phone: Boolean = false, onRetry: (String) -> Unit = {}, size: Dp? = null) {
         rule.setContent {
             NomiTheme(dark = dark, reducedMotion = true, coarsePointer = phone) {
-                Box(Modifier.size(size ?: if (phone) PhoneWidth else DeskWidth, if (phone) PhoneHeight else DeskHeight)) {
-                    Screen(state, onRetry)
+                CompositionLocalProvider(LocalWindowWidth provides if (phone) PhoneWidth else DeskWindowWidth) {
+                    Box(Modifier.size(size ?: if (phone) PhoneWidth else DeskWidth, if (phone) PhoneHeight else DeskHeight)) {
+                        Screen(state, onRetry)
+                    }
                 }
             }
         }
@@ -114,6 +117,7 @@ class ChatContentTest {
         var state by mutableStateOf(chat(message("local-a", "user", "Book the 8am train", 1, MESSAGE_STATUS_FAILED)))
         rule.setContent {
             NomiTheme(reducedMotion = true, coarsePointer = true) {
+              CompositionLocalProvider(LocalWindowWidth provides PhoneWidth) {
                 Box(Modifier.size(PhoneWidth, PhoneHeight)) {
                     ChatContent(
                         "Saturday plan", state, ChatComposerState(), {}, {}, {}, onBack = {}, timeZone = TimeZone.UTC,
@@ -124,6 +128,7 @@ class ChatContentTest {
                         },
                     )
                 }
+              }
             }
         }
 
@@ -149,7 +154,7 @@ class ChatContentTest {
     fun aFineWindowDrawsTheDesktopEvenInANarrowPane() {
         rule.setContent {
             NomiTheme(reducedMotion = true, coarsePointer = false) {
-                CompositionLocalProvider(LocalChatWindowWidth provides DeskWindowWidth) {
+                CompositionLocalProvider(LocalWindowWidth provides DeskWindowWidth) {
                     Row(Modifier.size(DeskWindowWidth, DeskHeight)) {
                         Spacer(Modifier.width(SidebarWidth))
                         Box(Modifier.weight(1f)) { Screen(chat(message("u1", "user", "Plan my Saturday", 1)), {}) }
@@ -163,10 +168,21 @@ class ChatContentTest {
     }
 
     @Test
-    fun aCoarsePointerDrawsThePhone() {
-        show(chat(message("u1", "user", "Plan my Saturday", 1)), phone = true, size = DeskWindowWidth)
-
+    fun aNarrowWindowDrawsThePhone() {
+        show(chat(message("u1", "user", "Plan my Saturday", 1)), phone = true)
         rule.onNodeWithTag(PHONE_COMPOSER_TAG).assertExists()
+    }
+
+    @Test
+    fun aCoarsePointerInAWideWindowDrawsTheDesktop() {
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(LocalWindowWidth provides DeskWindowWidth) {
+                    Box(Modifier.size(DeskWindowWidth, DeskHeight)) { Screen(chat(message("u1", "user", "Plan my Saturday", 1)), {}) }
+                }
+            }
+        }
+        rule.onNodeWithTag(PHONE_COMPOSER_TAG).assertDoesNotExist()
     }
 
     @Test

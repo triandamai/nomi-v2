@@ -1,5 +1,7 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+
 import ai.nomi.data.ChatState
 import ai.nomi.designsystem.ds.ComposerAgent
 import ai.nomi.designsystem.ds.Crew
@@ -85,8 +87,6 @@ internal const val DESK_PLACEHOLDER = "Ask anything…"
 private const val BACK_LABEL = "Back"
 private const val LOADING = "Loading messages"
 
-/** Below this width (or on a finger) the chat is the phone's (`phone` in `ChatView.svelte`). */
-internal val PhoneBreakpoint = 768.dp
 /** `lg:` — the desktop's roomier padding. */
 internal val WideBreakpoint = 1024.dp
 /** `max-w-180`: the conversation reads in a 720 column. */
@@ -130,17 +130,6 @@ internal val PhoneStarterList = listOf(
  * instead.
  */
 val LocalShareText = staticCompositionLocalOf<((String) -> Unit)?> { null }
-
-/** The app window's width, which decides the phone's layout; null reads the platform's window (screenshots give theirs). */
-val LocalChatWindowWidth = staticCompositionLocalOf<Dp?> { null }
-
-/** Whether the chat draws as a phone's: on a finger, or in a window narrower than 768. */
-@Composable
-internal fun chatIsPhone(): Boolean = NomiTheme.coarsePointer || chatWindowWidth() < PhoneBreakpoint
-
-@Composable
-internal fun chatWindowWidth(): Dp =
-    LocalChatWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
 
 /** [onBack] adds a back action for shells without a system back gesture (desktop); null hides it. */
 @Composable
@@ -234,7 +223,7 @@ fun ChatContent(
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
         // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
         // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
-        val phone = chatIsPhone()
+        val phone = isPhoneLayout()
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { UNTITLED }

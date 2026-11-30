@@ -125,17 +125,20 @@ class HomeViewModel(
     /** Puts a suggestion in the composer (the person still sends it), like the web's suggestion chips. */
     fun useSuggestion(text: String) = onDraftChange(text)
 
-    /** Creates a chat, sends the draft as its first message, then hands the new chat's id to [onStarted]. */
-    fun startChat(onStarted: (sessionId: String) -> Unit) {
+    /**
+     * Creates a chat, sends [message] (else the draft) as its first message, then hands the new chat's id to [onStarted]. A message that
+     * isn't the draft (a starter) leaves the draft as typed.
+     */
+    fun startChat(message: String? = null, onStarted: (sessionId: String) -> Unit) {
         val current = form.value
-        val text = current.draft.trim()
+        val text = (message ?: current.draft).trim()
         if (text.isEmpty() || current.sending) return
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
                 val id = sessions.create()
                 chats.send(id, text)
-                form.value = form.value.copy(draft = "", sending = false)
+                form.value = form.value.copy(draft = if (message == null) "" else form.value.draft, sending = false)
                 onStarted(id)
                 attempt("refresh chats") { sessions.refresh() }
             } catch (e: CancellationException) {

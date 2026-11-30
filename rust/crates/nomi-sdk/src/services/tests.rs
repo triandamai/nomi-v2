@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use wiremock::matchers::{body_json, method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use super::home::PreferencesUpdate;
+use super::home::{PreferencesUpdate, ProfileUpdate};
 use super::money::{NewTransaction, NewTransactionItem};
 use super::reminders::{NewReminder, ReminderAction};
 use crate::error::NomiError;
@@ -131,6 +131,48 @@ async fn updates_only_the_preferences_given() {
         h.sdk.update_preferences(update).await.unwrap().theme,
         "light"
     );
+}
+
+#[tokio::test]
+async fn update_profile_puts_only_the_fields_set_and_reports_a_taken_username() {
+    let h = Harness::new().await;
+    Mock::given(method("PUT"))
+        .and(path("/api/profile"))
+        .and(body_json(json!({ "display_name": "Budi Santoso" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "display_name": "Budi Santoso", "username": "budi", "email": "budi@nomi.test", "avatar_url": null
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+    let update = ProfileUpdate {
+        display_name: Some("Budi Santoso".into()),
+        ..ProfileUpdate::default()
+    };
+    assert_eq!(
+        h.sdk
+            .update_profile(update)
+            .await
+            .unwrap()
+            .display_name
+            .as_deref(),
+        Some("Budi Santoso")
+    );
+
+    Mock::given(method("PUT"))
+        .and(path("/api/profile"))
+        .and(body_json(json!({ "username": "siti" })))
+        .respond_with(ResponseTemplate::new(409).set_body_string("that username is already taken"))
+        .mount(&h.server)
+        .await;
+    let taken = ProfileUpdate {
+        username: Some("siti".into()),
+        ..ProfileUpdate::default()
+    };
+    assert!(matches!(
+        h.sdk.update_profile(taken).await,
+        Err(NomiError::Http { status: 409, .. })
+    ));
 }
 
 fn summary_json() -> Value {

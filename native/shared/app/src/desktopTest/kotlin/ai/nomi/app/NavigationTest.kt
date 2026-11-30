@@ -9,6 +9,8 @@ import ai.nomi.app.nav.NomiRoute
 import ai.nomi.app.nav.Notifications
 import ai.nomi.app.nav.Settings
 import ai.nomi.app.nav.back
+import ai.nomi.app.nav.currentTopLevel
+import ai.nomi.app.nav.hidesBubble
 import ai.nomi.app.nav.open
 import ai.nomi.app.nav.openChat
 import ai.nomi.app.nav.replaceWithChat
@@ -74,6 +76,32 @@ class NavigationTest {
         assertEquals(Home, NomiRoute.fromLink("nomi://"))
         assertEquals(Chat("a b/c"), NomiRoute.fromLink("/chat/a%20b%2Fc"))
         assertEquals(Chat("abc"), NomiRoute.fromLink("http://localhost:8080/chat/abc#latest"))
+    }
+
+    @Test
+    fun opening_the_inbox_in_app_stacks_it_like_main_and_the_tab_still_selects_it() {
+        val stack = mutableStateListOf<NomiRoute>(Home, Chats, Chat("a"))
+        stack.open(Notifications)
+        assertEquals(listOf(Home, Chats, Chat("a"), Notifications), stack.toList())
+        stack.selectTopLevel(Notifications)
+        assertEquals(listOf(Home, Notifications), stack.toList())
+    }
+
+    @Test
+    fun the_sidebar_highlights_the_sidebar_item_a_stack_sits_on() {
+        assertEquals(ai.nomi.app.nav.Money, listOf(Home, ai.nomi.app.nav.Money).currentTopLevel)
+        assertEquals(Notifications, listOf(Home, Notifications).currentTopLevel)
+        assertEquals(ai.nomi.app.nav.Memory, listOf(Home, ai.nomi.app.nav.Memory).currentTopLevel)
+        assertEquals(Settings, listOf(Home, Settings, ai.nomi.app.nav.Profile).currentTopLevel)
+        assertEquals(Home, listOf(Home).currentTopLevel)
+    }
+
+    @Test
+    fun the_in_app_bubble_hides_only_on_a_chat_or_a_blank_chat() {
+        assertEquals(true, listOf(Home, Chat("a")).hidesBubble)
+        assertEquals(true, listOf(Home, NewChat).hidesBubble)
+        assertEquals(false, listOf(Home, ai.nomi.app.nav.Projects, ai.nomi.app.nav.ProjectDetail("p")).hidesBubble)
+        assertEquals(false, listOf(Home, Settings, ai.nomi.app.nav.Profile).hidesBubble)
     }
 
     @Test

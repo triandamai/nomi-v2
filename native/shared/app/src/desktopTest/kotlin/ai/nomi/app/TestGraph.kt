@@ -130,9 +130,30 @@ class FakeAuthRepository(var session: Tokens? = null) : AuthRepository {
 
 class FakeHomeApi : HomeApi {
     var displayName: String? = "Ana Lima"
+    var username: String? = null
     var crew: List<CrewMemberDto> = emptyList()
-    override suspend fun profile() = ProfileDto(displayName = displayName, email = "ana@nomi.test")
+
+    /** What the person saved, as (display name, username), in order. */
+    val profileSaves = mutableListOf<Pair<String?, String?>>()
+
+    /** What a save answers with: set a failure (an `ApiException(409, …)` for a taken username) to refuse it. */
+    var nextProfileSave: Result<Unit> = Result.success(Unit)
+
+    var joinedAt: String? = null
+    var failProfile = false
+
+    override suspend fun profile(): ProfileDto {
+        if (failProfile) error("offline")
+        return ProfileDto(displayName = displayName, username = username, email = "ana@nomi.test", joinedAt = joinedAt)
+    }
     override suspend fun crew() = crew
+    override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto {
+        profileSaves += displayName to username
+        nextProfileSave.getOrThrow()
+        displayName?.let { this.displayName = it }
+        username?.let { this.username = it }
+        return profile()
+    }
 }
 
 /** What a platform module provides, with nothing touching the network; the engine's data goes to a temp folder. */
@@ -150,11 +171,12 @@ class TestGraph {
     val auth = FakeAuthRepository()
     val engine = FakeSessionEngine()
     val backend = BackendRecorder()
+    val home = FakeHomeApi()
 
     val modules: List<Module> = appModules(testPlatformModule) + module {
         single<AuthRepository> { auth }
         single<SessionEngine> { engine }
-        single<HomeApi> { FakeHomeApi() }
+        single<HomeApi> { home }
         single {
             val setup = get<SdkSetup>()
             NomiEngine(get(AppScope), get()) {
