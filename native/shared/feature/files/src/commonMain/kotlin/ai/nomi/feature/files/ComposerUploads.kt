@@ -27,6 +27,12 @@ private const val HTTP_UNSUPPORTED = 415
 private const val NO_EXTENSION = 0
 private const val ONE_FILE = 1
 private const val PARAGRAPH = "\n\n"
+private const val BYTES_PER_MB = 1024L * 1024L
+private const val VIDEO_MIME_PREFIX = "video/"
+
+/** The backend's default limits (`nomi_attachments::Limits::default`): any file but a video, and a video. */
+const val MAX_FILE_BYTES = 10 * BYTES_PER_MB
+const val MAX_VIDEO_BYTES = 50 * BYTES_PER_MB
 
 /** `files_upload_failed` with each `files_reason_*`. */
 private const val UPLOAD_FAILED = "Upload failed · %s"
@@ -153,6 +159,12 @@ class ComposerUploads(
 
     private val files = mutableMapOf<String, PickedFile>()
     private val jobs = mutableMapOf<String, Job>()
+
+    /** Files taken out while their upload was still going: the engine's request runs on, so what it makes is deleted. */
+    private val dropped = mutableSetOf<String>()
+
+    /** Files in a message being sent: they can't be taken out until it went or failed. */
+    private val outgoing = mutableSetOf<String>()
     private var nextKey = 1
 
     /** Files picked: each starts uploading now. */
@@ -176,8 +188,10 @@ class ComposerUploads(
 
     /** Takes a file out: an upload still going is stopped, one the backend holds is deleted there, a failed one dropped. */
     fun remove(key: String) {
+        if (key in outgoing) return
         val chip = mutableChips.value.firstOrNull { it.key == key } ?: return
-        jobs.remove(key)?.cancel()
+        // The upload isn't cancelled: the engine's request can't be stopped, so its file is deleted once it lands.
+        if (jobs.remove(key) != null) dropped += key
         files.remove(key)
         mutableChips.update { all -> all.filterNot { it.key == key } }
         chip.uploaded?.let { uploaded -> scope.launch { quietly("discard ${uploaded.id}") { api.discard(uploaded.id) } } }
@@ -195,23 +209,24 @@ class ComposerUploads(
     fun message(text: String): String =
         composeMessage(text, mutableChips.value.mapNotNull { chip -> chip.uploaded?.takeIf { chip.status == UploadStatus.Ready }?.reference })
 
-    /** The ready files' keys, as a message would carry them now (for [sent]). */
-    fun readyKeys(): Set<String> = mutableChips.value.filter { it.status == UploadStatus.Ready }.map { it.key }.toSet()
+    /** The ready files a message is about to carry: held (Remove does nothing) until [sent] or [release]. */
+    fun hold(): Set<String> {
+        val keys = mutableChips.value.filter { it.status == UploadStatus.Ready }.map { it.key }.toSet()
+        outgoing += keys
+        return keys
+    }
+
+    /** The message didn't go: its files are the composer's again. */
+    fun release(keys: Set<String>) {
+        outgoing -= keys
+    }
 
     /** These files went with a message: they belong to it now, so they leave the composer and nothing is deleted. */
     fun sent(keys: Set<String>) {
+        outgoing -= keys
         if (keys.isEmpty()) return
         keys.forEach { files.remove(it) }
         mutableChips.update { all -> all.filterNot { it.key in keys } }
-        mutableRemoved.value = null
-    }
-
-    /** Sent: the files belong to the message now, so nothing is deleted. */
-    fun clear() {
-        jobs.values.forEach { it.cancel() }
-        jobs.clear()
-        files.clear()
-        mutableChips.value = emptyList()
         mutableRemoved.value = null
     }
 
@@ -221,6 +236,11 @@ class ComposerUploads(
 
     private fun upload(key: String) {
         val file = files[key] ?: return
+        // Over the backend's limit: said at once, before the file is read into memory.
+        if (file.size > limitFor(file.mime)) {
+            set(key) { it.copy(status = UploadStatus.Failed, failure = UploadFailure.TooLarge) }
+            return
+        }
         jobs[key] = scope.launch {
             val outcome = try {
                 Result.success(api.upload(file.name, file.mime, file.read()))
@@ -229,6 +249,10 @@ class ComposerUploads(
             } catch (e: Exception) {
                 log("composer: upload of a file failed: $e")
                 Result.failure(e)
+            }
+            if (dropped.remove(key)) {
+                outcome.getOrNull()?.let { uploaded -> quietly("discard ${uploaded.id}") { api.discard(uploaded.id) } }
+                return@launch
             }
             jobs.remove(key)
             if (mutableChips.value.none { it.key == key }) return@launch
@@ -242,6 +266,8 @@ class ComposerUploads(
             )
         }
     }
+
+    private fun limitFor(mime: String): Long = if (mime.startsWith(VIDEO_MIME_PREFIX)) MAX_VIDEO_BYTES else MAX_FILE_BYTES
 
     private suspend fun quietly(what: String, block: suspend () -> Unit) {
         try {

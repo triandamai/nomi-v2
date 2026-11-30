@@ -255,9 +255,10 @@ class ChatViewModel(
     fun send() {
         val current = mutableComposer.value
         if (current.sending || blockedReason(uploads?.chips?.value.orEmpty()) != null) return
-        val keys = uploads?.readyKeys().orEmpty()
         val text = uploads?.message(current.draft) ?: current.draft.trim()
         if (text.isEmpty()) return
+        // The files in this message stay put (no Remove) until it went or failed.
+        val keys = uploads?.hold().orEmpty()
         mutableComposer.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             mutableComposer.value = try {
@@ -269,6 +270,8 @@ class ChatViewModel(
             } catch (e: Exception) {
                 log("chat: send failed: $e")
                 mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
+            } finally {
+                uploads?.release(keys)
             }
         }
     }

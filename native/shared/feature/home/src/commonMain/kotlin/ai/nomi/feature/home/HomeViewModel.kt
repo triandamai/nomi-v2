@@ -110,6 +110,9 @@ class HomeViewModel(
     /** The files picked for the chat's first message. */
     val files: StateFlow<List<ComposerUpload>> = uploads?.chips ?: MutableStateFlow(emptyList())
 
+    /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
+    val removedLine: StateFlow<String?> = uploads?.removedLine ?: MutableStateFlow(null)
+
     /** Files picked in the system's picker: each uploads now. */
     fun attach(picked: List<PickedFile>) {
         uploads?.add(picked)
@@ -160,10 +163,11 @@ class HomeViewModel(
         val current = form.value
         // The ready files go with whatever starts the chat; nothing starts while one is uploading, failed or refused.
         if (current.sending || blockedReason(uploads?.chips?.value.orEmpty()) != null) return
-        val keys = uploads?.readyKeys().orEmpty()
         val typed = message ?: current.draft
         val text = uploads?.message(typed) ?: typed.trim()
         if (text.isEmpty()) return
+        // The files in this message stay put (no Remove) until it went or failed.
+        val keys = uploads?.hold().orEmpty()
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
@@ -178,6 +182,8 @@ class HomeViewModel(
             } catch (e: Exception) {
                 log("home: starting a chat failed: $e")
                 form.value = form.value.copy(sending = false, error = MESSAGE_START_FAILED)
+            } finally {
+                uploads?.release(keys)
             }
         }
     }

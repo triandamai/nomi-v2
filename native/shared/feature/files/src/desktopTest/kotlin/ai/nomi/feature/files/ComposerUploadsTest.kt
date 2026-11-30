@@ -134,19 +134,79 @@ class ComposerUploadsTest {
     }
 
     @Test
-    fun removing_stops_an_upload_and_deletes_a_ready_file_that_was_never_sent() = runTest(UnconfinedTestDispatcher()) {
+    fun a_file_removed_mid_upload_is_deleted_once_the_upload_lands() = runTest(UnconfinedTestDispatcher()) {
         val api = FakeAttachments().apply { gates[PDF] = CompletableDeferred() }
         val uploads = uploads(api)
         uploads.add(listOf(picked(PDF), picked(PHOTO, "image/jpeg")))
 
         uploads.remove(uploads.chips.value.first().key)
+        assertEquals(listOf(PHOTO), uploads.chips.value.map { it.name })
+        assertTrue(api.discarded.isEmpty(), "nothing to delete until the backend has it")
+
+        // The engine's request runs on after Remove: once it lands, the file it made is deleted.
         api.gates.getValue(PDF).complete(Unit)
+        assertEquals(listOf("id-$PDF"), api.discarded)
         assertEquals(listOf(PHOTO), uploads.chips.value.map { it.name })
         assertNull(uploads.removedLine.value, "only a file that didn't make it leaves a line")
 
         uploads.remove(uploads.chips.value.single().key)
-        assertEquals(listOf("id-$PHOTO"), api.discarded)
+        assertEquals(listOf("id-$PDF", "id-$PHOTO"), api.discarded)
         assertTrue(uploads.chips.value.isEmpty())
+    }
+
+    @Test
+    fun a_file_removed_mid_upload_that_then_fails_needs_no_delete() = runTest(UnconfinedTestDispatcher()) {
+        val api = FakeAttachments().apply {
+            gates[PDF] = CompletableDeferred()
+            refusals[PDF] = ApiException(HTTP_SERVER_ERROR, "server_error")
+        }
+        val uploads = uploads(api)
+        uploads.add(listOf(picked(PDF)))
+
+        uploads.remove(uploads.chips.value.single().key)
+        api.gates.getValue(PDF).complete(Unit)
+
+        assertTrue(api.discarded.isEmpty())
+        assertTrue(uploads.chips.value.isEmpty())
+    }
+
+    @Test
+    fun a_file_over_the_limit_fails_as_too_large_without_being_read() = runTest(UnconfinedTestDispatcher()) {
+        val api = FakeAttachments()
+        val uploads = uploads(api)
+        var reads = 0
+        val tooBig = PickedFile("rekaman-rapat.pdf", PDF_MIME, MAX_FILE_BYTES + 1) { reads++; BYTES }
+        val bigVideo = PickedFile("video-warung.mp4", "video/mp4", MAX_FILE_BYTES + 1) { reads++; BYTES }
+        val tooBigVideo = PickedFile("video-pembukaan.mov", "video/quicktime", MAX_VIDEO_BYTES + 1) { reads++; BYTES }
+
+        uploads.add(listOf(tooBig, bigVideo, tooBigVideo))
+
+        val (pdf, video, longVideo) = uploads.chips.value
+        assertEquals(UploadStatus.Failed, pdf.status)
+        assertEquals(UploadFailure.TooLarge, pdf.failure)
+        assertEquals("Upload failed · too large", chipDetail(pdf))
+        assertEquals(UploadStatus.Ready, video.status, "a video may be bigger than other files")
+        assertEquals(UploadFailure.TooLarge, longVideo.failure)
+        assertEquals(1, reads, "only the file under its limit was read")
+        assertEquals(listOf("video-warung.mp4" to "video/mp4"), api.uploads)
+    }
+
+    @Test
+    fun files_going_with_a_message_stay_put_until_it_is_sent() = runTest(UnconfinedTestDispatcher()) {
+        val api = FakeAttachments()
+        val uploads = uploads(api)
+        uploads.add(listOf(picked(PDF)))
+        val keys = uploads.hold()
+        assertEquals(setOf(uploads.chips.value.single().key), keys)
+
+        uploads.remove(keys.single())
+        assertEquals(1, uploads.chips.value.size, "a file in a message being sent can't be taken out")
+        assertTrue(api.discarded.isEmpty())
+
+        uploads.release(keys)
+        uploads.remove(keys.single())
+        assertTrue(uploads.chips.value.isEmpty(), "a send that failed gives the files back")
+        assertEquals(listOf("id-$PDF"), api.discarded)
     }
 
     @Test
@@ -155,7 +215,7 @@ class ComposerUploadsTest {
         val uploads = uploads(api)
         uploads.add(listOf(picked(PDF)))
 
-        uploads.clear()
+        uploads.sent(uploads.hold())
 
         assertTrue(uploads.chips.value.isEmpty())
         assertTrue(api.discarded.isEmpty())
