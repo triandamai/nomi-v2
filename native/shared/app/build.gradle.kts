@@ -25,6 +25,7 @@ kotlin {
             implementation(projects.shared.feature.home)
             implementation(projects.shared.feature.chats)
             implementation(projects.shared.feature.chat)
+            implementation(projects.shared.feature.files)
             implementation(projects.shared.feature.notifications)
             implementation(projects.shared.feature.settings)
             api(projects.shared.companion)

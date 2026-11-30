@@ -28,6 +28,9 @@ import org.koin.core.module.Module
 import org.koin.dsl.module
 import java.nio.file.Files
 
+/** The chat a recorded start makes. */
+const val RECORDED_CHAT = "s-recorded"
+
 /** What screens asked the engine to do on the backend: approval decisions, and the chats kept in sync right now. */
 class BackendRecorder {
     val approvals = mutableListOf<Triple<String, Boolean, Boolean>>()
@@ -35,6 +38,10 @@ class BackendRecorder {
     /** Thrown by the next approval decisions instead of recording them, while set. */
     var approvalFailure: Exception? = null
     val syncing = MutableStateFlow<Map<String, Int>>(emptyMap())
+
+    /** Messages queued to send, as (chat, text), while [recordSends] is on; off, they go to the real engine. */
+    val sent = mutableListOf<Pair<String, String>>()
+    var recordSends = false
 }
 
 /** The real engine (against a backend that can't be reached) with the screens' backend calls going to [backend]. */
@@ -42,6 +49,14 @@ class RecordingNomiClient(private val real: NomiClient, private val backend: Bac
     override suspend fun resolveApproval(sessionId: String, messageId: String, approve: Boolean, remember: Boolean) {
         backend.approvalFailure?.let { throw it }
         backend.approvals += Triple(messageId, approve, remember)
+    }
+
+    override suspend fun createSession(): String = if (backend.recordSends) RECORDED_CHAT else real.createSession()
+
+    override suspend fun sendMessage(sessionId: String, text: String): String {
+        if (!backend.recordSends) return real.sendMessage(sessionId, text)
+        backend.sent += sessionId to text
+        return "local-${backend.sent.size}"
     }
 
     override fun syncChat(sessionId: String): Flow<Nothing> = flow {

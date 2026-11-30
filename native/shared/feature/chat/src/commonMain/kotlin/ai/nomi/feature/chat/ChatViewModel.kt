@@ -6,7 +6,12 @@ import ai.nomi.data.ChatState
 import ai.nomi.data.ForegroundChat
 import ai.nomi.data.ListenerHandle
 import ai.nomi.data.SessionRepository
+import ai.nomi.feature.files.ComposerUpload
+import ai.nomi.feature.files.ComposerUploads
+import ai.nomi.feature.files.PickedFile
+import ai.nomi.feature.files.blockedReason
 import ai.nomi.network.ApiException
+import ai.nomi.network.AttachmentsApi
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -14,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -32,7 +38,15 @@ private const val SHARE_FAILED = "Couldn't make the link. Try again."
 /** The backend's answer to a decision on a card that is no longer pending. */
 private const val HTTP_CONFLICT = 409
 
-data class ChatComposerState(val draft: String = "", val sending: Boolean = false, val error: String? = null)
+/** The composer: the draft, a send in flight, a failure to show, and the files picked for the next message. */
+data class ChatComposerState(
+    val draft: String = "",
+    val sending: Boolean = false,
+    val error: String? = null,
+    val files: List<ComposerUpload> = emptyList(),
+    /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
+    val filesNote: String? = null,
+)
 
 /**
  * Where the person's decision on one approval card stands. [sent] stays true once the server took it, until the
@@ -49,6 +63,8 @@ class ChatViewModel(
     private val chats: ChatRepository,
     private val sessions: SessionRepository,
     private val foreground: ForegroundChat,
+    /** Where picked files upload; null leaves the composer without Attach. */
+    attachments: AttachmentsApi? = null,
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
     private val binding: ListenerHandle = chats.bind(sessionId)
@@ -63,7 +79,31 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), "")
 
     private val mutableComposer = MutableStateFlow(ChatComposerState())
-    val composer: StateFlow<ChatComposerState> = mutableComposer.asStateFlow()
+
+    private val uploads: ComposerUploads? = attachments?.let { ComposerUploads(viewModelScope, it, log) }
+
+    /** Whether the composer offers Attach. */
+    val canAttach: Boolean get() = uploads != null
+
+    val composer: StateFlow<ChatComposerState> = uploads
+        ?.let { files ->
+            combine(mutableComposer, files.chips, files.removedLine) { composer, chips, note -> composer.copy(files = chips, filesNote = note) }
+                .stateIn(viewModelScope, SharingStarted.Eagerly, mutableComposer.value)
+        }
+        ?: mutableComposer.asStateFlow()
+
+    /** Files picked in the system's picker: each uploads now. */
+    fun attach(files: List<PickedFile>) {
+        uploads?.add(files)
+    }
+
+    fun retryFile(key: String) {
+        uploads?.retry(key)
+    }
+
+    fun removeFile(key: String) {
+        uploads?.remove(key)
+    }
 
     /** The chat is on screen: its replies are not unread nor popped up. */
     fun onVisible() {
@@ -211,14 +251,18 @@ class ChatViewModel(
         }
     }
 
+    /** Sends the draft with the ready files' tags after it; nothing goes while a file is uploading, failed or refused. */
     fun send() {
         val current = mutableComposer.value
-        val text = current.draft.trim()
-        if (text.isEmpty() || current.sending) return
+        if (current.sending || blockedReason(uploads?.chips?.value.orEmpty()) != null) return
+        val keys = uploads?.readyKeys().orEmpty()
+        val text = uploads?.message(current.draft) ?: current.draft.trim()
+        if (text.isEmpty()) return
         mutableComposer.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             mutableComposer.value = try {
                 chats.send(sessionId, text)
+                uploads?.sent(keys)
                 mutableComposer.value.copy(draft = "", sending = false)
             } catch (e: CancellationException) {
                 throw e

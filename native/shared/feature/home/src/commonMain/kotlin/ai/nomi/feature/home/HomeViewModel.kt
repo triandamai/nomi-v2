@@ -5,6 +5,11 @@ import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.Session
 import ai.nomi.data.SessionRepository
+import ai.nomi.feature.files.ComposerUpload
+import ai.nomi.feature.files.ComposerUploads
+import ai.nomi.feature.files.PickedFile
+import ai.nomi.feature.files.blockedReason
+import ai.nomi.network.AttachmentsApi
 import ai.nomi.network.CrewMemberDto
 import ai.nomi.network.HomeApi
 import ai.nomi.network.HomeSummaryDto
@@ -92,9 +97,31 @@ class HomeViewModel(
     private val home: HomeApi,
     private val appearance: AppearanceRepository? = null,
     private val hourOfDay: HourOfDay = SystemHourOfDay,
+    /** Where files picked in the phone's ask card upload; null leaves the card without Attach. */
+    attachments: AttachmentsApi? = null,
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
     private val form = MutableStateFlow(HomeUiState())
+    private val uploads: ComposerUploads? = attachments?.let { ComposerUploads(viewModelScope, it, log) }
+
+    /** Whether the ask card offers Attach. */
+    val canAttach: Boolean get() = uploads != null
+
+    /** The files picked for the chat's first message. */
+    val files: StateFlow<List<ComposerUpload>> = uploads?.chips ?: MutableStateFlow(emptyList())
+
+    /** Files picked in the system's picker: each uploads now. */
+    fun attach(picked: List<PickedFile>) {
+        uploads?.add(picked)
+    }
+
+    fun retryFile(key: String) {
+        uploads?.retry(key)
+    }
+
+    fun removeFile(key: String) {
+        uploads?.remove(key)
+    }
     private val extras = MutableStateFlow(HomeExtras())
     private val layoutFlow = appearance?.homeLayout ?: MutableStateFlow("stage")
 
@@ -131,13 +158,18 @@ class HomeViewModel(
      */
     fun startChat(message: String? = null, onStarted: (sessionId: String) -> Unit) {
         val current = form.value
-        val text = (message ?: current.draft).trim()
-        if (text.isEmpty() || current.sending) return
+        // The ready files go with whatever starts the chat; nothing starts while one is uploading, failed or refused.
+        if (current.sending || blockedReason(uploads?.chips?.value.orEmpty()) != null) return
+        val keys = uploads?.readyKeys().orEmpty()
+        val typed = message ?: current.draft
+        val text = uploads?.message(typed) ?: typed.trim()
+        if (text.isEmpty()) return
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
                 val id = sessions.create()
                 chats.send(id, text)
+                uploads?.sent(keys)
                 form.value = form.value.copy(draft = if (message == null) "" else form.value.draft, sending = false)
                 onStarted(id)
                 attempt("refresh chats") { sessions.refresh() }
