@@ -1,6 +1,11 @@
 package ai.nomi.app.nav
 
+import ai.nomi.app.screens.you.YouScreen
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Box
 import ai.nomi.designsystem.gallery.DesignSystemGallery
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -123,19 +128,62 @@ fun NomiNavDisplay(
                     LaunchedEffect(Unit) { leave() }
                 }
             }
-            entry<Money> { MoneyScreen(koinViewModel()) }
-            entry<Reminders> { RemindersScreen(koinViewModel()) }
-            entry<Memory> { MemoryScreen(koinViewModel()) }
+            entry<Money> { InYou(backStack) { MoneyScreen(koinViewModel()) } }
+            entry<Reminders> { InYou(backStack) { RemindersScreen(koinViewModel()) } }
+            entry<Memory> { InYou(backStack) { MemoryScreen(koinViewModel()) } }
             entry<Notifications> { NotificationsScreen(koinViewModel(), onOpenLink = openLink) }
-            entry<Connections> { ConnectionsScreen(koinViewModel()) }
+            entry<Connections> { InYou(backStack) { ConnectionsScreen(koinViewModel()) } }
             entry<Settings> {
-                SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
+                if (isPhoneLayout()) {
+                    YouScreen(
+                        onOpenGeneral = { backStack.openFromYou(GeneralSettings) },
+                        onOpenMemory = { backStack.openFromYou(Memory) },
+                        onOpenConnections = { backStack.openFromYou(Connections) },
+                        onOpenMoney = { backStack.openFromYou(Money) },
+                        onOpenReminders = { backStack.openFromYou(Reminders) },
+                    )
+                } else {
+                    SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
+                }
+            }
+            entry<GeneralSettings> {
+                // A phone's page over You; a window that has grown past a phone goes back to the settings screen.
+                if (isPhoneLayout()) {
+                    InYou(backStack) {
+                        SettingsScreen(
+                            koinViewModel(),
+                            onOpenConnections = { backStack.openFromYou(Connections) },
+                            onOpenDesignSystem = { backStack.openFromYou(DesignSystem) },
+                        )
+                    }
+                } else {
+                    LaunchedEffect(Unit) { if (backStack.lastOrNull() == GeneralSettings) backStack.back() }
+                }
             }
             entry<DesignSystem> { DesignSystemGallery(onBack = { backStack.back() }) }
         },
     )
 }
 
+
+private const val FILL = 1f
+private const val YOU_LABEL = "You" // nav_you
+
+/**
+ * A page opened from You: on a phone it sits under the status bar with the back bar ("‹ You") over it, since the tab bar is hidden; on a
+ * wide window it's the page as it was.
+ */
+@Composable
+private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable () -> Unit) {
+    if (!isPhoneLayout()) {
+        content()
+        return
+    }
+    Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
+        PhoneBackBar(YOU_LABEL, onBack = { backStack.back() })
+        Box(Modifier.weight(FILL)) { content() }
+    }
+}
 
 /** Keeps a chat's workspace view model apart from its chat view model on the same entry. */
 private const val PROJECT_KEY_PREFIX = "project:"

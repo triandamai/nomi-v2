@@ -1,6 +1,12 @@
 package ai.nomi.app
 
 import ai.nomi.app.nav.Chat
+import ai.nomi.app.nav.Connections
+import ai.nomi.app.nav.GeneralSettings
+import ai.nomi.app.nav.Money
+import ai.nomi.app.nav.Settings
+import ai.nomi.app.screens.you.YOU_SCREEN_TAG
+import ai.nomi.feature.settings.SETTINGS_SCREEN_TAG
 import ai.nomi.app.nav.Home
 import ai.nomi.app.nav.NewChat
 import ai.nomi.app.nav.NomiRoute
@@ -113,5 +119,46 @@ class PhoneShellTest {
         rule.waitForIdle()
         rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
         rule.onNodeWithTag(PROJECTS_SCREEN_TAG).assertExists()
+    }
+
+    @Test
+    fun on_a_phone_the_you_tab_shows_the_you_screen_with_its_groups() {
+        show({ PhoneWidth }, coarse = true)
+        tab("You").performClick()
+        rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
+        rule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertDoesNotExist()
+        tab("You").assertIsSelected()
+        listOf("ACCOUNT", "AI", "WORKSPACE", "LIFE").forEach { rule.onNodeWithText(it).assertExists() }
+        listOf("General", "Memory & context", "Connections", "Money", "Reminders", "Log out").forEach { rule.onNodeWithText(it).assertExists() }
+        // Profile has no screen yet, so its row isn't drawn.
+        rule.onNodeWithText("Profile").assertDoesNotExist()
+    }
+
+    @Test
+    fun opening_general_from_you_hides_the_tab_bar_and_the_back_bar_returns_to_you() {
+        show({ PhoneWidth }, coarse = true)
+        tab("You").performClick()
+        rule.onNodeWithText("General").performClick()
+        rule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertExists()
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+        rule.onNodeWithText("You").performClick()
+        rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
+        rule.onNodeWithContentDescription(TAB_BAR).assertExists()
+    }
+
+    @Test
+    fun money_opened_from_you_hides_the_tab_bar_and_goes_back_to_you() {
+        show({ PhoneWidth }, coarse = true, start = listOf(Home, Settings))
+        rule.onNodeWithText("Money").performClick()
+        rule.onNodeWithContentDescription(TAB_BAR).assertDoesNotExist()
+        rule.onNodeWithText("You").performClick()
+        rule.onNodeWithTag(YOU_SCREEN_TAG).assertExists()
+    }
+
+    @Test
+    fun a_desktop_window_still_shows_the_old_settings_screen() {
+        show({ DesktopWidth }, coarse = false, start = listOf(Home, Settings))
+        rule.onNodeWithTag(SETTINGS_SCREEN_TAG).assertExists()
+        rule.onNodeWithTag(YOU_SCREEN_TAG).assertDoesNotExist()
     }
 }

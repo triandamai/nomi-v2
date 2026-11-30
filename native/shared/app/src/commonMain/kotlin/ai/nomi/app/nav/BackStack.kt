@@ -32,6 +32,14 @@ fun MutableList<NomiRoute>.open(route: NomiRoute) {
     }
 }
 
+/**
+ * A page opened from the You tab on a phone: it goes on top of You, so back returns there. (A plain [open] of Money or Reminders, which are
+ * top-level routes, would reset the stack to Home.)
+ */
+fun MutableList<NomiRoute>.openFromYou(route: NomiRoute) {
+    if (lastOrNull() != route) add(route)
+}
+
 /** The navigation bar: Home is the root, any other tab sits directly on it. */
 fun MutableList<NomiRoute>.selectTopLevel(route: NomiRoute) {
     val target = if (route == Home) listOf(Home) else listOf(Home, route)

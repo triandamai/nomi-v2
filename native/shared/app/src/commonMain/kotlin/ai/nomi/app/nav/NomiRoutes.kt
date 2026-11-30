@@ -112,7 +112,11 @@ sealed interface NomiRoute : NavKey {
 
 @Serializable data object Connections : NomiRoute
 
+/** On desktop the one settings screen; on a phone it's the You tab. */
 @Serializable data object Settings : NomiRoute
+
+/** Today's native settings screen on a phone, pushed over You (its "General" row), until phase 4 redraws it. */
+@Serializable data object GeneralSettings : NomiRoute
 
 /** The design system's components, as on the web's /design-system sheets (from Settings › About). */
 @Serializable data object DesignSystem : NomiRoute
@@ -124,14 +128,14 @@ val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Notification
 val PhoneTabs: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Settings)
 
 /** Reached from the You tab on a phone, so You stays the current tab while one is open. */
-private val YouRoutes: Set<NomiRoute> = setOf(Settings, Money, Reminders, Memory, Connections, DesignSystem)
+private val YouRoutes: Set<NomiRoute> = setOf(Settings, GeneralSettings, Money, Reminders, Memory, Connections, DesignSystem)
 
 /**
  * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (its detail, or its chat) is a
  * screen inside a tab, with its own bar. The one place to add a route that hides it (Profile, in Task 7).
  */
 val List<NomiRoute>.hidesTabBar: Boolean
-    get() = lastOrNull().let { it is Chat || it is NewChat || it is ProjectDetail }
+    get() = lastOrNull().let { it is Chat || it is NewChat || it is ProjectDetail || (it in YouRoutes && it != Settings) }
 
 /** The phone tab this back stack is on: the route right above Home, folding the You pages into You. */
 val List<NomiRoute>.currentPhoneTab: NomiRoute
