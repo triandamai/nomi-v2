@@ -139,7 +139,13 @@ class FakeHomeApi : HomeApi {
     /** What a save answers with: set a failure (an `ApiException(409, …)` for a taken username) to refuse it. */
     var nextProfileSave: Result<Unit> = Result.success(Unit)
 
-    override suspend fun profile() = ProfileDto(displayName = displayName, username = username, email = "ana@nomi.test")
+    var joinedAt: String? = null
+    var failProfile = false
+
+    override suspend fun profile(): ProfileDto {
+        if (failProfile) error("offline")
+        return ProfileDto(displayName = displayName, username = username, email = "ana@nomi.test", joinedAt = joinedAt)
+    }
     override suspend fun crew() = crew
     override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto {
         profileSaves += displayName to username

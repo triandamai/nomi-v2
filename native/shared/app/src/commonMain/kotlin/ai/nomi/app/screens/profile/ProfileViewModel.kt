@@ -14,6 +14,8 @@ import kotlinx.coroutines.launch
 /** HTTP 409 on a profile save: the username belongs to someone else. */
 private const val HTTP_CONFLICT = 409
 
+private const val HTTP_UNAUTHORIZED = 401
+
 /** Why a save didn't go through: a taken username (said under the field) or anything else (said in a toast). */
 sealed interface ProfileFailure {
     data object UsernameTaken : ProfileFailure
@@ -23,6 +25,18 @@ sealed interface ProfileFailure {
 /** Saves the person's name and username (`PUT /api/profile`) and holds who they are as saved. */
 class ProfileViewModel(private val appearance: AppearanceRepository) : ViewModel() {
     val profile: StateFlow<ProfileDto?> = appearance.profile
+
+    /** True when the profile couldn't be read and there is none to show. */
+    val loadFailed: StateFlow<Boolean> = appearance.profileFailed
+
+    init {
+        if (appearance.profile.value == null) retryLoad()
+    }
+
+    /** Reads the profile again (the first load, and Retry). */
+    fun retryLoad() {
+        viewModelScope.launch { appearance.refreshProfile() }
+    }
 
     private val mutableSaving = MutableStateFlow(false)
     val saving: StateFlow<Boolean> = mutableSaving.asStateFlow()
@@ -44,7 +58,7 @@ class ProfileViewModel(private val appearance: AppearanceRepository) : ViewModel
                 throw e
             } catch (e: Exception) {
                 mutableSaving.value = false
-                mutableFailure.value = if (e is ApiException && e.status == HTTP_CONFLICT) ProfileFailure.UsernameTaken else ProfileFailure.Other(e.message)
+                mutableFailure.value = if (e is ApiException && e.status == HTTP_CONFLICT) ProfileFailure.UsernameTaken else ProfileFailure.Other(e.serverMessage())
             }
         }
     }
@@ -54,3 +68,7 @@ class ProfileViewModel(private val appearance: AppearanceRepository) : ViewModel
         mutableFailure.value = null
     }
 }
+
+/** What the server said, when it said something in words; never the engine's own text for a network or decoding failure. */
+private fun Exception.serverMessage(): String? =
+    (this as? ApiException)?.takeIf { it.status != HTTP_UNAUTHORIZED }?.message?.takeIf { it.isNotBlank() }

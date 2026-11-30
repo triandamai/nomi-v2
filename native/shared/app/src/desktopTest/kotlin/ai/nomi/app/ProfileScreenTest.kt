@@ -40,6 +40,7 @@ private const val USERNAME_ROW = "Username"
 class ProfileScreenTest {
     @get:Rule val rule = createComposeRule()
     private lateinit var graph: TestGraph
+    private lateinit var repository: AppearanceRepository
 
     @BeforeTest
     fun start() {
@@ -48,8 +49,8 @@ class ProfileScreenTest {
         app.koin.get<ai.nomi.data.SessionScope>().open()
         runBlocking {
             app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount(TEST_ACCOUNT)
-            app.koin.get<AppearanceRepository>().refresh()
         }
+        repository = app.koin.get()
     }
 
     @AfterTest
@@ -58,7 +59,12 @@ class ProfileScreenTest {
         stopKoin()
     }
 
-    private fun show(start: List<NomiRoute> = listOf(Home, Settings)) = rule.setContent {
+    private fun show(start: List<NomiRoute> = listOf(Home, Settings), load: Boolean = true) {
+        if (load) runBlocking { repository.refresh() }
+        render(start)
+    }
+
+    private fun render(start: List<NomiRoute>) = rule.setContent {
         NomiTheme(reducedMotion = true, coarsePointer = true) {
             CompositionLocalProvider(LocalWindowWidth provides 390.dp) { NomiShell(signedIn = true, initialBackStack = start) }
         }
@@ -94,6 +100,25 @@ class ProfileScreenTest {
         assertEquals(listOf<Pair<String?, String?>>("Budi Santoso" to null), graph.home.profileSaves)
         rule.waitUntil { rule.onAllNodes(hasText("Budi Santoso")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Profile saved").assertExists()
+    }
+
+    @Test
+    fun the_header_line_has_the_username_and_when_they_joined() {
+        graph.home.username = "ana"
+        graph.home.joinedAt = "2026-10-03T08:15:00Z"
+        show()
+        rule.onNodeWithText("Ana Lima").performClick()
+        rule.onNodeWithText("@ana · joined 3 Oct 2026").assertExists()
+    }
+
+    @Test
+    fun a_profile_that_cannot_load_says_so_and_retry_loads_it() {
+        graph.home.failProfile = true
+        show(listOf(Home, Settings, ai.nomi.app.nav.Profile), load = false)
+        rule.waitUntil { rule.onAllNodes(hasText("Your profile couldn’t load. Try again in a moment.")).fetchSemanticsNodes().isNotEmpty() }
+        graph.home.failProfile = false
+        rule.onNode(hasText("Retry") and hasClickAction()).performClick()
+        rule.waitUntil { rule.onAllNodes(hasText("Ana Lima")).fetchSemanticsNodes().isNotEmpty() }
     }
 
     @Test

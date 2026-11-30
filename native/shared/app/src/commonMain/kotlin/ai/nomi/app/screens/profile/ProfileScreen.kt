@@ -1,7 +1,9 @@
 package ai.nomi.app.screens.profile
 
 import ai.nomi.core.fill
+import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.DsPhoneToastRegion
 import ai.nomi.designsystem.ds.DsTextField
 import ai.nomi.designsystem.ds.DsToasts
@@ -42,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 // engine): a taken one is said when saving (409).
 
 const val PROFILE_SCREEN_TAG = "profile-screen"
+const val PROFILE_LOAD_FAILED_TAG = "profile-load-failed"
+private const val LOADING = "Loading your profile"
 
 private const val BACK_TO_YOU = "You" // nav_you
 private const val BACK_TO_PROFILE = "Profile" // settings_profile
@@ -49,6 +53,9 @@ private const val GROUP_DETAILS = "Details" // phone_profile_details
 private const val FIELD_NAME = "Display name" // profile_display_name
 private const val FIELD_USERNAME = "Username" // profile_username
 private const val NAME_SUB = "How your name shows across Nomi." // phone_profile_name_sub
+private const val JOINED = "joined %s" // profile_joined
+private const val LOAD_FAILED = "Your profile couldn’t load. Try again in a moment." // profile_load_failed
+private const val RETRY = "Retry" // action_retry
 private const val SAVE = "Save" // profile_save
 private const val SAVED = "Profile saved" // profile_saved
 private const val ACTION_FAILED = "That didn’t go through. Try again." // action_failed
@@ -84,11 +91,28 @@ internal fun cleanUsername(raw: String): String = raw.trim().removePrefix("@")
 internal fun ProfileDto.shownName(): String =
     displayName?.ifBlank { null } ?: username?.ifBlank { null } ?: email.substringBefore('@')
 
-/** The mono line under the name: `@username`, or the email while there is none. */
-internal fun ProfileDto.handle(): String = username?.ifBlank { null }?.let { "@$it" } ?: email
+private val MonthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+private const val DATE_YEAR_END = 4
+private const val DATE_MONTH_START = 5
+private const val DATE_MONTH_END = 7
+private const val DATE_DAY_START = 8
+private const val DATE_DAY_END = 10
+
+/** The web's `dayMonth(date, 'en', true)` for an RFC 3339 instant, in UTC: "3 Oct 2026"; null when it can't be read. */
+internal fun joinedDate(joinedAt: String?): String? {
+    if (joinedAt == null || joinedAt.length < DATE_DAY_END) return null
+    val year = joinedAt.substring(0, DATE_YEAR_END).toIntOrNull() ?: return null
+    val month = joinedAt.substring(DATE_MONTH_START, DATE_MONTH_END).toIntOrNull()?.let { MonthNames.getOrNull(it - 1) } ?: return null
+    val day = joinedAt.substring(DATE_DAY_START, DATE_DAY_END).toIntOrNull() ?: return null
+    return "$day $month $year"
+}
+
+/** The mono line under the name: `@username · joined 3 Oct 2026` (the web's `handle`). */
+internal fun ProfileDto.handle(): String =
+    listOfNotNull(username?.ifBlank { null }?.let { "@$it" }, joinedDate(joinedAt)?.let { JOINED.fill(it) }).joinToString(" · ")
 
 /**
- * The person's Profile on a phone, over You: [onBack] is the back bar's "You". [webHost] (the web app's host) makes the username's link in
+ * The person's Profile on a phone, over You: [onBack] is the back bar's "You". [webHost] (the web app's authority, no path) makes the username's link in
  * its helper.
  */
 @Composable
@@ -96,6 +120,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
+    val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
     val toasts = remember { DsToasts() }
     var field by rememberSaveable { mutableStateOf<Field?>(null) }
     val current = profile
@@ -118,7 +143,21 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
                 )
             }
         } else {
-            Column(Modifier.statusBarsPadding()) { PhoneBackBar(BACK_TO_YOU, onBack) }
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                PhoneBackBar(BACK_TO_YOU, onBack)
+                if (loadFailed) {
+                    Column(
+                        Modifier.fillMaxSize().padding(horizontal = ScreenSide),
+                        verticalArrangement = Arrangement.spacedBy(ScreenGap, Alignment.CenterVertically),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        DsText(LOAD_FAILED, Ds.phone, Ds.text2, Modifier.testTag(PROFILE_LOAD_FAILED_TAG))
+                        PhoneButton(RETRY, onClick = viewModel::retryLoad)
+                    }
+                } else {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NomiLoadingIndicator(contentDescription = LOADING) }
+                }
+            }
         }
         val other = failure as? ProfileFailure.Other
         if (other != null) {
@@ -183,6 +222,7 @@ private fun FieldForm(
             onValueChange = { text = it; onEdit() },
             mono = field == Field.Username,
             phone = true,
+            literal = field == Field.Username,
             helper = if (field == Field.Username) usernameHelper(wanted, profile.username, webHost) else null,
             error = error,
             onDone = { submit() },

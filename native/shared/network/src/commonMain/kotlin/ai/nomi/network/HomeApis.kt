@@ -10,6 +10,8 @@ data class ProfileDto(
     val username: String? = null,
     val email: String,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    /** When the account was made (RFC 3339). */
+    @SerialName("joined_at") val joinedAt: String? = null,
 )
 
 /** Subset of `PreferencesResponse` in routes/profile.rs used by the native shell. */

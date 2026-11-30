@@ -56,12 +56,12 @@ private const val DEFAULT_SNOOZE_MINUTES = 10L
 
 class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
     override suspend fun profile(): ProfileDto = translated {
-        engine.get().fetchProfile().let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl) }
+        engine.get().fetchProfile().let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
     }
 
     override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto = translated {
         engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username))
-            .let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl) }
+            .let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
     }
 
     override suspend fun crew(): List<CrewMemberDto> = translated {

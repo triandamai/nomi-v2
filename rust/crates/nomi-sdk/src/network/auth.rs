@@ -96,6 +96,9 @@ pub struct Profile {
     pub username: Option<String>,
     pub email: String,
     pub avatar_url: Option<String>,
+    /// When the account was made (RFC 3339), as the backend writes it.
+    #[serde(default)]
+    pub joined_at: Option<String>,
 }
 
 #[derive(Serialize)]

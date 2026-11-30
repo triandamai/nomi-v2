@@ -153,7 +153,7 @@ fun NomiNavDisplay(
                     ai.nomi.app.screens.profile.ProfileScreen(
                         koinViewModel(),
                         onBack = { backStack.back() },
-                        webHost = koinInject<ApiConfig>().webUrl.substringAfter("://"),
+                        webHost = koinInject<ApiConfig>().webUrl.substringAfter("://").substringBefore('/'),
                     )
                 } else {
                     LaunchedEffect(Unit) { if (backStack.lastOrNull() == Profile) backStack.back() }
@@ -182,6 +182,14 @@ fun NomiNavDisplay(
 private const val FILL = 1f
 private const val YOU_LABEL = "You" // nav_you
 private const val HOME_LABEL = "Home" // nav_home
+private const val GENERAL_LABEL = "General" // settings_general
+
+/** What the back bar calls the screen it returns to: Home (a link), General (a page opened from it), else You. */
+private fun backLabel(below: NomiRoute?): String = when (below) {
+    Home -> HOME_LABEL
+    GeneralSettings -> GENERAL_LABEL
+    else -> YOU_LABEL
+}
 
 /**
  * A page opened from You: on a phone it sits under the status bar with the back bar ("‹ You") over it, since the tab bar is hidden; on a
@@ -195,7 +203,7 @@ private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable 
     }
     val below = backStack.getOrNull(backStack.lastIndex - 1)
     Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
-        PhoneBackBar(if (below == Settings) YOU_LABEL else HOME_LABEL, onBack = { backStack.back() })
+        PhoneBackBar(backLabel(below), onBack = { backStack.back() })
         Box(Modifier.weight(FILL)) { content() }
     }
 }

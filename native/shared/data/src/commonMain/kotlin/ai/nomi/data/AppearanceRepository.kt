@@ -40,6 +40,10 @@ class AppearanceRepository(
     val drawerRecentsLimit: StateFlow<Int> = mutableDrawerRecentsLimit.asStateFlow()
     val timezone: StateFlow<String> = mutableTimezone.asStateFlow()
     val profile: StateFlow<ai.nomi.network.ProfileDto?> = mutableProfile.asStateFlow()
+    private val mutableProfileFailed = MutableStateFlow(false)
+
+    /** True when the person's profile couldn't be read and there is none to show; [refreshProfile] tries again. */
+    val profileFailed: StateFlow<Boolean> = mutableProfileFailed.asStateFlow()
 
     /** Maps backend `accent_color` (`"canopy"` for the default green) to the generated `NomiPalettes` key. */
     fun paletteKey(accent: String = mutableAccentColor.value): String =
@@ -60,6 +64,20 @@ class AppearanceRepository(
             throw e
         } catch (e: Exception) {
             log("appearance: refresh failed: $e")
+            mutableProfileFailed.value = mutableProfile.value == null
+        }
+    }
+
+    /** Reads the profile alone (Profile's first load and its Retry). */
+    suspend fun refreshProfile() {
+        mutableProfileFailed.value = false
+        try {
+            mutableProfile.value = home.profile()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("appearance: profile refresh failed: $e")
+            mutableProfileFailed.value = mutableProfile.value == null
         }
     }
 
