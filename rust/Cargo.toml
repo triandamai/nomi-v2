@@ -29,6 +29,8 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
+# A body shared between a request and its retry without copying it (already in the tree through reqwest).
+bytes = "1"
 fastrand = "2"
 # The backend's timestamps are RFC 3339 (chrono `DateTime<Utc>`).
 time = { version = "0.3", default-features = false, features = ["std", "parsing"] }

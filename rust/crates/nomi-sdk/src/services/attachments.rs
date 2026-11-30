@@ -1,6 +1,7 @@
 //! Files people attach to their messages (`routes/attachments.rs`): uploading one from the
 //! composer, deleting one that was never sent, an image's small preview, and any file's content.
 
+use bytes::Bytes;
 use reqwest::header::CONTENT_TYPE;
 use reqwest::Method;
 use serde::Deserialize;
@@ -64,6 +65,8 @@ impl Services {
             mime
         };
         let encoded = encode_uri_component(name);
+        // A retry after a refreshed sign-in sends the same body: shared, not copied.
+        let body = Bytes::from(bytes);
         let response = self
             .auth
             .send(|client| {
@@ -71,7 +74,7 @@ impl Services {
                     .post(url.clone())
                     .header(CONTENT_TYPE, content_type)
                     .header(FILE_NAME_HEADER, encoded.as_str())
-                    .body(bytes.clone());
+                    .body(body.clone());
                 match kind {
                     Some(kind) => request.header(KIND_HEADER, kind),
                     None => request,
