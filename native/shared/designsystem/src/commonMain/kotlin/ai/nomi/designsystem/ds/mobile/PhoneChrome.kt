@@ -135,7 +135,7 @@ private fun RowScope.TabItem(tab: Tab, onSelect: (Tab) -> Unit) {
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DsIcon(tab.icon, TabGlyph, tint)
-        DsText(tab.label, Ds.micro, tint, singleLine = true, weight = if (tab.current) FontWeight.SemiBold else null)
+        DsText(tab.label, Ds.micro.copy(fontFamily = NomiTheme.families.sans), tint, singleLine = true, weight = if (tab.current) FontWeight.SemiBold else null)
     }
 }
 
