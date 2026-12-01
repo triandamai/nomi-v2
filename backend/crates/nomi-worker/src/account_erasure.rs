@@ -99,6 +99,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("tool_permission_rules", "user_id", PERSONAL),
     erase("mcp_servers", "user_id", PERSONAL),
     erase("notifications", "user_id", "their inbox"),
+    erase("email_unsubscribe_tokens", "user_id", "one-click unsubscribe token for their emails"),
     erase("quota_alerts", "user_id", "usage warnings sent to them"),
     erase("plan_waitlist", "user_id", "interest in a plan; not a purchase"),
     // Memory, personality and the crew they shaped.
@@ -185,6 +186,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("referral_codes", "user_id", "billing record: the code a discounted payment names"),
     keep("referrals", "referee_user_id", "billing record: a referral discount or reward on a payment"),
     keep("referrals", "referrer_user_id", "billing record: a referral discount or reward on a payment"),
+    keep("legal_acceptances", "user_id", "evidence of consent under UU PDP (no foreign key)"),
     // Usage: the counts stay for Nomi's cost totals; nothing ties them to the person's content.
     anonymise("llm_usage", "user_id", "tokens and cost per call stay for Nomi's model-cost and per-plan totals; the link to the chat is dropped (session_id)"),
     anonymise("embedding_usage", "user_id", "token counts stay for the totals, without the account"),
@@ -381,6 +383,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("google_sign_in_states", "DELETE FROM google_sign_in_states WHERE user_id = $1"),
     step("google_identities", "DELETE FROM google_identities WHERE user_id = $1"),
     step("web_credentials", "DELETE FROM web_credentials WHERE user_id = $1"),
+    step("email_unsubscribe_tokens", "DELETE FROM email_unsubscribe_tokens WHERE user_id = $1"),
     // Their chat identities: a workspace's kept chat may still show their messages, so those
     // identities only lose the channel's id for them; the rest go. Looked for only in the chats
     // of workspaces they were in, the only ones they could write in.

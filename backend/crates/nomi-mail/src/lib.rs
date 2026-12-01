@@ -20,6 +20,8 @@ pub struct Email {
     pub html: Option<String>,
     /// Images the HTML shows as `cid:<content_id>` (the agents' shapes), sent inside the email.
     pub inline_images: Vec<InlineImage>,
+    /// Where a mail app's own Unsubscribe button posts (RFC 8058 one-click), for news and offers.
+    pub list_unsubscribe: Option<String>,
 }
 
 /// An image carried inside the email (so it shows without loading anything from the web).
@@ -129,7 +131,13 @@ impl SmtpMailer {
 /// The message as it goes out: plain text, plus HTML when there is some.
 pub fn build_message(from: Mailbox, email: &Email) -> Result<Message, MailError> {
     let to = email.to.parse::<Mailbox>().map_err(|_| MailError::Address(email.to.clone()))?;
-    let builder = Message::builder().from(from).to(to).subject(&email.subject);
+    let mut builder = Message::builder().from(from).to(to).subject(&email.subject);
+    if let Some(url) = &email.list_unsubscribe {
+        use lettre::message::header::{HeaderName, HeaderValue};
+        builder = builder
+            .raw_header(HeaderValue::new(HeaderName::new_from_ascii_str("List-Unsubscribe"), format!("<{url}>")))
+            .raw_header(HeaderValue::new(HeaderName::new_from_ascii_str("List-Unsubscribe-Post"), "List-Unsubscribe=One-Click".into()));
+    }
     let text = SinglePart::builder().header(ContentType::TEXT_PLAIN).body(email.text.clone());
     let message = match &email.html {
         Some(html) => {
@@ -249,12 +257,26 @@ mod tests {
             text: "hi".into(),
             html: Some(r#"<img src="cid:nomi">"#.into()),
             inline_images: vec![InlineImage { content_id: "nomi".into(), png: brand::shape_png("cookie9", "glow", true, 48) }],
+            ..Default::default()
         };
         let raw = String::from_utf8(build_message("a@b.co".parse().unwrap(), &email).unwrap().formatted()).unwrap();
         assert!(raw.contains("multipart/alternative") && raw.contains("multipart/related"));
         assert!(raw.contains("Content-ID: <nomi>"));
         assert!(raw.contains("Content-Disposition: inline"));
         assert!(raw.contains("image/png"));
+    }
+
+    #[test]
+    fn news_carries_a_one_click_unsubscribe() {
+        let url = "https://nomi.example.com/unsubscribe/abc/one-click";
+        let email = Email { to: "ana@example.com".into(), subject: "News".into(), text: "hi".into(), list_unsubscribe: Some(url.into()), ..Default::default() };
+        let raw = String::from_utf8(build_message("a@b.co".parse().unwrap(), &email).unwrap().formatted()).unwrap();
+        assert!(raw.contains(&format!("List-Unsubscribe: <{url}>")), "{raw}");
+        assert!(raw.contains("List-Unsubscribe-Post: List-Unsubscribe=One-Click"));
+
+        let plain = Email { to: "ana@example.com".into(), subject: "Code".into(), text: "1".into(), ..Default::default() };
+        let raw = String::from_utf8(build_message("a@b.co".parse().unwrap(), &plain).unwrap().formatted()).unwrap();
+        assert!(!raw.contains("List-Unsubscribe"));
     }
 
     #[test]

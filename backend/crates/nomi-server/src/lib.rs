@@ -33,6 +33,7 @@ pub mod sandbox_usage;
 pub mod shipyard;
 pub mod static_publisher;
 pub mod sign_in_codes;
+pub mod unsubscribe;
 pub mod user_events;
 
 /// The one place a new agent gets wired in. Adding an agent: implement `SubAgent` in its

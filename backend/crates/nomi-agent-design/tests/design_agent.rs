@@ -136,9 +136,10 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 11] = [
+const EVERY_REQUIRED_SKILL: [&str; 13] = [
     "taste-core", "styles-index", "pen-format", "components-kit", "slop-audit", "decks-html-ppt", "decks-runtime-notes",
     "video-hyperframes", "video-hyperframes-composition", "components-handoff", "systems-schema",
+    "huashu-image-briefs", "images-visual-briefs",
 ];
 
 /// Sora read `topics` with read_design_skill in this chat, as the engine logs it.
@@ -584,4 +585,75 @@ fn sora_is_told_to_continue_in_pieces() {
     assert!(DESIGN_CUT_OFF_RETRY.contains("finished"));
     assert!(DESIGN_PREVIEW_RULES.contains("finished"));
     assert!(!DESIGN_PREVIEW_RULES.contains("send every file again"));
+}
+
+
+/// A Gemini that answers every image request with the bytes "img" as a jpeg.
+async fn gemini() -> wiremock::MockServer {
+    use wiremock::matchers::{header, method, path};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/v1beta/interactions"))
+        .and(header("x-goog-api-key", "test-key"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({"output_image": {"mime_type": "image/jpeg", "data": "aW1n"}})))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_makes_an_image_keeps_it_for_the_chat_and_counts_what_it_cost(pool: PgPool) {
+    let server = gemini().await;
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+
+    let made = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Roti sobek on a wooden table", "aspect_ratio": "4:5"}))
+        .await
+        .unwrap();
+    assert_eq!(made.media.len(), 1, "Sora sees the image she made");
+    assert_eq!((made.media[0].media_type.as_str(), made.media[0].data.as_str()), ("image/jpeg", "aW1n"));
+    let path = made.display_text.split_whitespace().find(|w| w.starts_with("_images/")).expect("Sora is told the image's path").trim_end_matches([',', '.', ':', ')']).to_string();
+    let file = nomi_agent_core::design_images::file_of(&path).expect("a plain image name").to_string();
+    let kept = nomi_storage::blob::attachment_store().get_bytes(&nomi_agent_core::design_images::key(session_id, &file)).await.unwrap();
+    assert_eq!(kept.as_deref(), Some(b"img".as_slice()), "the image is kept under the chat");
+
+    let (model, tokens, cost): (String, i32, f64) =
+        sqlx::query_as("SELECT model_id, output_tokens, cost_usd::float8 FROM llm_usage WHERE user_id = $1").bind(user_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((model.as_str(), tokens), ("gemini-nano-banana-2.1", 1120));
+    assert!((cost - 0.0336).abs() < 1e-9);
+
+    // Changing it starts from the kept image.
+    let edited = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Plain cream background", "source": path}))
+        .await
+        .unwrap();
+    assert!(edited.display_text.contains("_images/"));
+    let sent = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&sent.last().unwrap().body).unwrap();
+    assert_eq!(body["input"][1]["data"], "aW1n", "the edit sent the kept image");
+    let unknown = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "x", "source": "_images/00000000-0000-0000-0000-000000000000.jpg"}))
+        .await
+        .unwrap_err();
+    assert!(unknown.contains("no image"), "{unknown}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: PgPool) {
+    let server = gemini().await;
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let keyless = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: None });
+    let refused = keyless.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
+    assert!(refused.contains("aren't set up"), "{refused}");
+
+    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+    let quota = nomi_usage::plans::subscription_for(&pool, user_id).await.unwrap().monthly_tokens;
+    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
+    let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
+    assert!(spent.contains("allowance"), "{spent}");
+    assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
 }

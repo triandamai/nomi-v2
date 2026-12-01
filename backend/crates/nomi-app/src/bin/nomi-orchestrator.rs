@@ -26,6 +26,10 @@ async fn main() {
     let pool = sqlx::PgPool::connect(&database_url).await.expect("failed to connect to database");
     tracing::info!("connected to database");
     sqlx::migrate!("../../migrations").run(&pool).await.expect("failed to run migrations");
+    // The first legal drafts, once (drafts only: Admin › Legal publishes them).
+    if let Err(e) = nomi_legal::documents::seed(&pool).await {
+        tracing::error!(error = %e, "couldn't seed the legal drafts");
+    }
     tracing::info!("migrations up to date");
 
     let http_client = nomi_server::http_client();

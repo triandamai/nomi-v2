@@ -35,12 +35,13 @@ async fn reminder_pushes_and_quiet_hours_are_kept_with_the_email_settings(pool: 
     let app = App::new(pool.clone());
     let ana = app.person("ana@acme.test").await;
 
-    // The email settings keep their two-field shape; the reminder ones have their own route.
+    // The email settings keep their two-field shape (news and offers are opt-in, so a new account
+    // starts with them off); the reminder ones have their own route.
     let (status, prefs) = app.get("/api/notifications/preferences", &ana).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         prefs,
-        json!({ "email_account": true, "email_promos": true })
+        json!({ "email_account": true, "email_promos": false })
     );
     let (status, prefs) = app
         .get("/api/notifications/reminder-preferences", &ana)
