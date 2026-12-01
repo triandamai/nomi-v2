@@ -185,6 +185,48 @@ impl BlobStore {
             },
         }
     }
+
+    /// Deletes everything stored under `prefix` (a folder: `voice/<user>/`). Nothing there is fine.
+    pub async fn delete_prefix(&self, prefix: &str) -> Result<(), BlobError> {
+        match self {
+            BlobStore::S3(s3) => delete_s3_prefix(s3, prefix).await,
+            BlobStore::Disk(root) => match tokio::fs::remove_dir_all(root.join(prefix)).await {
+                Ok(()) => Ok(()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                Err(e) => {
+                    tracing::error!(path = %root.join(prefix).display(), error = %e, "disk store failed to remove a folder");
+                    Err(e.into())
+                }
+            },
+        }
+    }
+}
+
+async fn delete_s3_prefix(s3: &S3Config, prefix: &str) -> Result<(), BlobError> {
+    use aws_sdk_s3::types::{Delete, ObjectIdentifier};
+    let prefix = if prefix.ends_with('/') { prefix.to_string() } else { format!("{prefix}/") };
+    let mut token: Option<String> = None;
+    loop {
+        let page = s3
+            .client
+            .list_objects_v2()
+            .bucket(&s3.bucket)
+            .prefix(&prefix)
+            .set_continuation_token(token.take())
+            .send()
+            .await
+            .map_err(|e| BlobError::S3(e.to_string()))?;
+        let ids: Vec<ObjectIdentifier> =
+            page.contents().iter().filter_map(|o| o.key()).filter_map(|k| ObjectIdentifier::builder().key(k).build().ok()).collect();
+        if !ids.is_empty() {
+            let delete = Delete::builder().set_objects(Some(ids)).quiet(true).build().map_err(|e| BlobError::S3(e.to_string()))?;
+            s3.client.delete_objects().bucket(&s3.bucket).delete(delete).send().await.map_err(|e| BlobError::S3(e.to_string()))?;
+        }
+        match page.next_continuation_token() {
+            Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_string()),
+            _ => return Ok(()),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -207,6 +249,27 @@ mod tests {
         store.delete("u/b.bin").await.unwrap();
         store.delete("u/b.bin").await.unwrap();
         assert_eq!(store.get_bytes("u/b.bin").await.unwrap(), None);
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn deleting_a_prefix_removes_that_folder_only() {
+        let root = std::env::temp_dir().join(format!("nomi-blob-prefix-{}", std::process::id()));
+        let store = BlobStore::Disk(root.clone());
+        store.put_bytes("voice/u1/a.mp3", b"a".to_vec(), "audio/mpeg").await.unwrap();
+        store.put_bytes("voice/u1/b/c.mp3", b"c".to_vec(), "audio/mpeg").await.unwrap();
+        store.put_bytes("voice/u2/d.mp3", b"d".to_vec(), "audio/mpeg").await.unwrap();
+        store.delete_prefix("voice/u1/").await.unwrap();
+        store.delete_prefix("voice/nobody/").await.unwrap();
+        assert_eq!(store.get_bytes("voice/u1/a.mp3").await.unwrap(), None);
+        assert_eq!(store.get_bytes("voice/u1/b/c.mp3").await.unwrap(), None);
+        assert_eq!(store.get_bytes("voice/u2/d.mp3").await.unwrap(), Some(b"d".to_vec()));
+
+        // A file where the folder should be: the store can't remove under it.
+        tokio::fs::write(root.join("blocked"), b"x").await.unwrap();
+        let blocked = BlobStore::Disk(root.join("blocked"));
+        assert!(blocked.delete_prefix("voice/u1/").await.is_err());
+        assert!(blocked.delete("voice/u1/a.mp3").await.is_err());
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 }

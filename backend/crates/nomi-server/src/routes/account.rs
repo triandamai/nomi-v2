@@ -215,47 +215,38 @@ async fn orgs_to_close(state: &AppState, user_id: Uuid) -> Result<Vec<Uuid>, sql
 }
 
 /// How a workspace that closes with the account is closed (as `DELETE /api/orgs/:id` does);
-/// `$1` is the workspaces' ids.
+/// `$1` is the workspaces' ids. [`MARK_ORGS_CLOSED`] then closes them, recording the account so
+/// restoring it reopens them.
 const CLOSE_ORGS: &[&str] = &[
     "DELETE FROM org_invites WHERE used_at IS NULL AND org_id = ANY($1)",
     "UPDATE user_preferences SET project_org_id = NULL WHERE project_org_id = ANY($1)",
     "UPDATE user_preferences SET open_org_id = NULL WHERE open_org_id = ANY($1)",
-    "UPDATE organizations SET deleted_at = now() WHERE id = ANY($1)",
 ];
 
-/// What closing an account removes or ends, in order; `$1` is the account.
+/// `$1` is the workspaces' ids, `$2` the account they close with.
+const MARK_ORGS_CLOSED: &str = "UPDATE organizations SET deleted_at = now(), closed_with_account = $2 WHERE id = ANY($1)";
+
+/// What closing an account ends, in order; `$1` is the account. Closing can be undone for 30 days
+/// by signing in again (nomi_auth::closed_account), so the person's content, sign-in methods,
+/// memory, reminders, connections and settings all stay until the hourly erasure removes them
+/// (nomi-worker's account_erasure). Meanwhile nothing acts for a closed account: every sign-in
+/// ends, pushes have nowhere to go, and reminders, scheduled jobs, emails, renewals and share
+/// links skip accounts with `deleted_at` set. Memberships that were active are marked, to come
+/// back on restore.
 const CLOSE_ACCOUNT: &[&str] = &[
     "DELETE FROM org_invites WHERE used_at IS NULL AND invited_by = $1",
-    "UPDATE memberships SET status = 'removed' WHERE user_id = $1",
-    "DELETE FROM project_members WHERE user_id = $1",
+    "UPDATE memberships SET removed_with_account = (status = 'active'), status = 'removed' WHERE user_id = $1 AND status <> 'removed'",
     "DELETE FROM project_presence WHERE user_id = $1",
     "UPDATE refresh_tokens SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL",
     "DELETE FROM devices WHERE user_id = $1",
+    "DELETE FROM web_push_subscriptions WHERE user_id = $1",
     "DELETE FROM sign_in_challenges WHERE user_id = $1",
     "DELETE FROM password_resets WHERE user_id = $1",
-    "DELETE FROM google_identities WHERE user_id = $1",
-    "DELETE FROM web_credentials WHERE user_id = $1",
-    "DELETE FROM chat_shares WHERE created_by = $1",
-    "DELETE FROM user_profiles WHERE user_id = $1",
-    "DELETE FROM memory_items WHERE user_id = $1",
-    "DELETE FROM memory_profiles WHERE user_id = $1",
-    "DELETE FROM memory_settings WHERE user_id = $1",
-    "DELETE FROM reminders WHERE user_id = $1",
-    "UPDATE scheduled_jobs SET status = 'cancelled', cancelled_at = now() WHERE user_id = $1 AND status = 'active'",
-    "DELETE FROM notifications WHERE user_id = $1",
-    "DELETE FROM workspace_connections WHERE user_id = $1",
-    "DELETE FROM github_connections WHERE user_id = $1",
-    "DELETE FROM health_connections WHERE user_id = $1",
-    "DELETE FROM mcp_servers WHERE user_id = $1",
-    "DELETE FROM user_llm_selections WHERE user_id = $1",
-    "DELETE FROM llm_provider_connections c WHERE c.user_id = $1 \
-       AND NOT EXISTS (SELECT 1 FROM admin_llm_models a WHERE a.connection_id = c.id)",
-    "DELETE FROM user_preferences WHERE user_id = $1",
     "UPDATE users SET deleted_at = now(), active_org_id = NULL, recent_activity = NULL, recent_activity_at = NULL WHERE id = $1",
 ];
 
 /// `DELETE /api/account`: closes the signed-in person's account, with their password or a fresh
-/// code. Every device is signed out. `409 sole_owner` lists the workspaces to hand over first.
+/// code. Every device is signed out; signing in within 30 days restores it. `409 sole_owner` lists the workspaces to hand over first.
 pub async fn delete_account(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
@@ -313,6 +304,10 @@ pub async fn delete_account(
                 db_error(e)
             })?;
         }
+        sqlx::query(MARK_ORGS_CLOSED).bind(&closing).bind(user_id).execute(&mut *tx).await.map_err(|e| {
+            tracing::error!(error = %e, "closing an account's workspaces failed");
+            db_error(e)
+        })?;
     }
     for statement in CLOSE_ACCOUNT {
         sqlx::query(statement)

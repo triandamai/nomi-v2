@@ -67,15 +67,16 @@ fn mailer() -> Arc<dyn Mailer> {
     MAILER.get_or_init(|| Arc::new(nomi_mail::LogMailer)).clone()
 }
 
-/// The address and language to email `user_id` at, if they want this kind of email.
-async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(String, Locale)> {
+/// The address and language to email `user_id` at, if they want this kind of email. A closed
+/// account gets no email.
+pub async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(String, Locale)> {
     let query = format!(
         "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, true) \
          FROM users u \
          LEFT JOIN web_credentials w ON w.user_id = u.id \
          LEFT JOIN google_identities g ON g.user_id = u.id \
          LEFT JOIN user_preferences p ON p.user_id = u.id \
-         WHERE u.id = $1",
+         WHERE u.id = $1 AND u.deleted_at IS NULL",
         kind.email_preference()
     );
     let row: Option<(Option<String>, String, bool)> = sqlx::query_as(&query).bind(user_id).fetch_optional(pool).await.ok().flatten();
@@ -209,9 +210,13 @@ impl Audience {
 /// reached. Emails go out in the background, to those who allow them.
 pub async fn broadcast(pool: &PgPool, notice: Notice, audience: Audience, sent_by: Uuid) -> Result<(Uuid, i64), sqlx::Error> {
     let recipients: Vec<Uuid> = match &audience {
-        Audience::Everyone => sqlx::query_scalar("SELECT id FROM users").fetch_all(pool).await?,
+        // Closed accounts are left out.
+        Audience::Everyone => sqlx::query_scalar("SELECT id FROM users WHERE deleted_at IS NULL").fetch_all(pool).await?,
         Audience::Plan(plan_id) => {
-            sqlx::query_scalar("SELECT user_id FROM user_subscriptions WHERE plan_id = $1").bind(plan_id).fetch_all(pool).await?
+            sqlx::query_scalar("SELECT s.user_id FROM user_subscriptions s JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL WHERE s.plan_id = $1")
+                .bind(plan_id)
+                .fetch_all(pool)
+                .await?
         }
     };
     let broadcast_id: Uuid = sqlx::query_scalar(

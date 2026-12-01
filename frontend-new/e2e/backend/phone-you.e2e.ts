@@ -113,7 +113,8 @@ test('Delete account is last, alone, and closes the account from its sheet', asy
 	await sheet.getByLabel('Password').fill(account.password);
 	await sheet.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
-	expect((await login(account.email, account.password)).status).toBe(401);
+	// Closed, not gone: for 30 days, signing in again restores the account.
+	expect((await login(account.email, account.password)).status).toBe(200);
 });
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
