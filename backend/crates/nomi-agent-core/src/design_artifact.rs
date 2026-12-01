@@ -643,6 +643,11 @@ pub async fn file_by_token(conn: &mut PgConnection, token: &str, path: &str) -> 
     .await
 }
 
+/// The chat of the version served under `token`.
+pub async fn session_of_token(conn: &mut PgConnection, token: &str) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT session_id FROM design_artifacts WHERE preview_token = $1").bind(token).fetch_optional(conn).await
+}
+
 /// Whether a version is served under `token`.
 pub async fn token_exists(conn: &mut PgConnection, token: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM design_artifacts WHERE preview_token = $1)").bind(token).fetch_one(conn).await

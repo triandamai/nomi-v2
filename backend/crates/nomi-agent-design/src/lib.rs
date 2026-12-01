@@ -94,11 +94,12 @@ pub struct DesignAgent {
     mcp: SharedMcpOps,
     publisher: SharedStaticPublisher,
     source: SharedProjectSource,
+    images: Option<tools::ImagesConfig>,
 }
 
 impl DesignAgent {
     pub fn new() -> Self {
-        Self { mcp: std::sync::Arc::new(NoMcpOps), publisher: std::sync::Arc::new(NoStaticPublisher), source: std::sync::Arc::new(NoProjectSource) }
+        Self { mcp: std::sync::Arc::new(NoMcpOps), publisher: std::sync::Arc::new(NoStaticPublisher), source: std::sync::Arc::new(NoProjectSource), images: None }
     }
 
     /// Where previews are published, when the server has somewhere.
@@ -110,6 +111,12 @@ impl DesignAgent {
     /// Where a build is read from, to check it against the design.
     pub fn with_project_source(mut self, source: SharedProjectSource) -> Self {
         self.source = source;
+        self
+    }
+
+    /// Where images are made instead of the admin's Gemini settings (tests, a proxy).
+    pub fn with_images(mut self, images: tools::ImagesConfig) -> Self {
+        self.images = Some(images);
         self
     }
 
@@ -139,7 +146,7 @@ impl SubAgent for DesignAgent {
     /// Proposing directions, building previews and the person's connected tools; the rest of what she uses (read_plan, ask_user, the web)
     /// is the engine's.
     fn tools(&self) -> Vec<ToolDefinition> {
-        tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source))
+        tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images))
     }
 
     async fn execute_tool(
@@ -151,7 +158,7 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
-        let own = tools::own_tools(&self.mcp, &self.publisher, &self.source);
+        let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images);
         match find_tool(&own, name) {
             Some(tool) => tool.execute(conn, &ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await,
             None => Err(format!("unknown tool: {name}")),
@@ -161,14 +168,20 @@ impl SubAgent for DesignAgent {
     /// Proposing directions, building a preview and looking at what is connected need no OK;
     /// calling a connected tool does.
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
-        tool_name == tools::USE_CONNECTED_TOOL
+        tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
     }
 
     fn describe_action(&self, tool_name: &str, input: &Value, _locale: nomi_agent_core::Locale) -> Option<String> {
+        let text = |field: &str| input.get(field).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
+        if tool_name == tools::GENERATE_IMAGE {
+            let prompt: String = text("prompt")?.chars().take(120).collect();
+            let what = if text("source").is_some() { "Edit an image" } else { "Make an image" };
+            let usd = nomi_tools_images::cost(nomi_tools_images::DEFAULT_MODEL, "1K").usd;
+            return Some(format!("{what} with Gemini (about ${usd:.2}): {prompt}"));
+        }
         if tool_name != tools::USE_CONNECTED_TOOL {
             return None;
         }
-        let text = |field: &str| input.get(field).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
         Some(format!("Use {} on {}", text("tool")?, text("server")?))
     }
 
@@ -284,7 +297,18 @@ mod tests {
     #[test]
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
         let names: Vec<String> = DesignAgent::new().tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::PROPOSE_DIRECTIONS, tools::SAVE_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::SAVE_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+    }
+
+    #[test]
+    fn making_an_image_asks_first_and_says_what_it_costs() {
+        let sora = DesignAgent::new();
+        assert!(sora.tools().iter().any(|t| t.name == tools::GENERATE_IMAGE), "Sora can make images");
+        assert!(sora.tool_needs_approval(tools::GENERATE_IMAGE), "an image costs money, so the person says yes first");
+        let card = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Roti sobek on a wooden table"}), nomi_agent_core::Locale::En).unwrap();
+        assert!(card.contains("Roti sobek on a wooden table") && card.contains("$0.03"), "{card}");
+        let edit = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Plain cream background", "source": "_images/x.jpg"}), nomi_agent_core::Locale::En).unwrap();
+        assert!(edit.starts_with("Edit an image"), "{edit}");
     }
 
     #[test]

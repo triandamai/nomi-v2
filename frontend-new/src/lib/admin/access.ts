@@ -9,7 +9,7 @@ export const LEVELS = ['view', 'write', 'manage'] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** Every admin area, in the backend's console order (ADMIN_RESOURCES). */
-export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects'] as const;
+export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal'] as const;
 export type Area = (typeof AREAS)[number];
 
 export type Access = Partial<Record<Area, Level>>;
@@ -56,6 +56,7 @@ export type PageKey =
 	| 'coupons'
 	| 'payments'
 	| 'notifications'
+	| 'legal'
 	| 'models'
 	| 'providers'
 	| 'embedding'
@@ -86,6 +87,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 		pages: [
 			{ key: 'users', href: '/admin/users', area: 'user' },
 			{ key: 'notifications', href: '/admin/notifications', area: 'notifications' },
+			{ key: 'legal', href: '/admin/legal', area: 'legal' },
 		],
 	},
 	{

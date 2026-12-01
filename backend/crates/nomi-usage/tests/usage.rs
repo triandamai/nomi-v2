@@ -275,3 +275,25 @@ async fn each_call_keeps_how_its_connections_key_fared(pool: PgPool) {
     call(&MeteredProvider::new(Arc::new(FakeLlmProvider::success(reply(10, 5))), pool.clone(), ana, own)).await;
     assert_eq!(key_status(&pool, connection).await, ("ok".to_string(), true));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_image_counts_its_tokens_and_cost_against_the_allowance(pool: PgPool) {
+    let ada = person(&pool, "Asia/Jakarta").await;
+    let mut conn = pool.acquire().await.unwrap();
+    assert!(!nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
+
+    nomi_usage::record_image(&mut conn, ada, None, "google", "gemini-nano-banana-2.1", 1120, 0.0336).await.unwrap();
+    let (provider, model, output, cost, source): (String, String, i32, f64, String) =
+        sqlx::query_as("SELECT provider, model_id, output_tokens, cost_usd::float8, source FROM llm_usage WHERE user_id = $1").bind(ada).fetch_one(&pool).await.unwrap();
+    assert_eq!((provider.as_str(), model.as_str(), output, source.as_str()), ("google", "gemini-nano-banana-2.1", 1120, "nomi"));
+    assert!((cost - 0.0336).abs() < 1e-9, "the image's own price: {cost}");
+
+    let month = nomi_usage::month(&pool, ada, None).await.unwrap();
+    assert_eq!(month.tokens_used, 1120, "the image's tokens count toward this month");
+
+    // A month's whole allowance spent on images stops the next one.
+    let quota = nomi_usage::plans::subscription_for(&pool, ada).await.unwrap().monthly_tokens;
+    nomi_usage::record_image(&mut conn, ada, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
+    assert!(nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap());
+    assert_eq!(nomi_usage::allowance_used_up(&pool, ada).await.unwrap(), nomi_usage::allowance_used_up_in(&mut conn, ada).await.unwrap(), "both ways of asking agree");
+}
