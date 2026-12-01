@@ -70,13 +70,15 @@ fn mailer() -> Arc<dyn Mailer> {
 /// The address and language to email `user_id` at, if they want this kind of email.
 async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(String, Locale)> {
     let query = format!(
-        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, true) \
+        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, {}) \
          FROM users u \
          LEFT JOIN web_credentials w ON w.user_id = u.id \
          LEFT JOIN google_identities g ON g.user_id = u.id \
          LEFT JOIN user_preferences p ON p.user_id = u.id \
          WHERE u.id = $1",
-        kind.email_preference()
+        kind.email_preference(),
+        // Account email is on unless turned off; news and offers only once someone opts in.
+        kind != Kind::Promo
     );
     let row: Option<(Option<String>, String, bool)> = sqlx::query_as(&query).bind(user_id).fetch_optional(pool).await.ok().flatten();
     match row {
