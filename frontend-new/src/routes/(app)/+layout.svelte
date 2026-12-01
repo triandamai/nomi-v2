@@ -75,6 +75,13 @@
 	// top bar's search (the backend has no search to call: BACKEND_TODO.md), and the sidebar's
 	// collapse button (the shell has no collapsed layout yet).
 	let { data, children } = $props();
+	// A sign-in that brought back an account closed less than 30 days before says so, once.
+	let restoredShown = false;
+	$effect(() => {
+		if (!data.restored || restoredShown) return;
+		restoredShown = true;
+		toasts.show({ kind: 'success', title: m.account_restored_title(), detail: m.account_restored_detail(), duration: 10_000 });
+	});
 
 	const HOME = '/(app)';
 	const CHAT = '/(app)/chat/[id]';
