@@ -178,9 +178,9 @@ export async function startRun(userId: number, memberId: number | null, prompt: 
 	const [r] = await sql()`INSERT INTO agent_runs (user_id, member_id, prompt, model) VALUES (${userId}, ${memberId}, ${prompt}, ${model}) RETURNING id`;
 	return Number(r.id);
 }
-export async function finishRun(id: number, f: { reply: string; steps: AgentStep[]; status: 'done' | 'error'; inputTokens: number; outputTokens: number; costUsd: number }) {
+export async function finishRun(id: number, f: { reply: string; steps: AgentStep[]; status: 'done' | 'error'; inputTokens: number; outputTokens: number; costUsd: number; model?: string }) {
 	const db = sql();
-	await db`UPDATE agent_runs SET reply = ${f.reply}, steps = ${db.json(f.steps as never)}, status = ${f.status}, input_tokens = ${f.inputTokens}, output_tokens = ${f.outputTokens}, cost_usd = ${f.costUsd}, finished_at = now() WHERE id = ${id}`;
+	await db`UPDATE agent_runs SET reply = ${f.reply}, steps = ${db.json(f.steps as never)}, status = ${f.status}, input_tokens = ${f.inputTokens}, output_tokens = ${f.outputTokens}, cost_usd = ${f.costUsd}, model = coalesce(nullif(${f.model ?? ''}, ''), model), finished_at = now() WHERE id = ${id}`;
 }
 export async function recentRuns(limit = 20) {
 	const rows = await sql()`SELECT * FROM agent_runs ORDER BY created_at DESC LIMIT ${limit}`;

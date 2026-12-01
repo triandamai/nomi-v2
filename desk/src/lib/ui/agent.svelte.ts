@@ -7,7 +7,7 @@ export type Turn = {
 	progress: string;
 	reply: string;
 	status: 'running' | 'done' | 'error';
-	costUsd?: number;
+	model?: string;
 	tokens?: number;
 };
 
@@ -73,7 +73,7 @@ export async function ask(prompt: string) {
 				else if (e.type === 'done') {
 					turn.status = 'done';
 					turn.reply = e.reply;
-					turn.costUsd = e.costUsd;
+					turn.model = e.model;
 					turn.tokens = e.inputTokens + e.outputTokens;
 				} else if (e.type === 'error') {
 					turn.status = 'error';

@@ -1,4 +1,4 @@
-import { betaZodTool } from '@anthropic-ai/sdk/helpers/beta/zod';
+import { tool } from './tool';
 import { z } from 'zod';
 import { addDays, isDate, weekStart } from '$lib/domain/dates';
 import { engagementRate, hasStats, postState, weekNeeds } from '$lib/domain/schedule';
@@ -31,7 +31,7 @@ export function deskTools(ctx: AgentContext) {
 	const json = (v: unknown) => JSON.stringify(v);
 
 	return [
-		betaZodTool({
+		tool({
 			name: 'get_overview',
 			description: 'The desk at a glance: today (Jakarta), the team and who is a founder, the @nomibuild slots and rotation order, weekly targets, what each founder still has to schedule this week and next, open plan items, and the team voice. Call this first.',
 			inputSchema: z.object({}),
@@ -52,7 +52,7 @@ export function deskTools(ctx: AgentContext) {
 				});
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'list_posts',
 			description: 'Posts on the calendar between two dates (default: today to 14 days ahead), optionally for one account or one person. Rotation slots without a topic show as "(topic not set yet)".',
 			inputSchema: z.object({ from: date.optional(), to: date.optional(), account: z.enum(['nomi', 'personal']).optional(), person: z.string().optional().describe('Team member name') }),
@@ -65,7 +65,7 @@ export function deskTools(ctx: AgentContext) {
 				return json(rows.map((p) => brief(w, p)));
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'get_post',
 			description: 'One post in full, including its caption or script and references.',
 			inputSchema: z.object({ id: z.number().int() }),
@@ -76,7 +76,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ...brief(w, p), caption: p.caption, refs: p.refs, driveUrl: p.driveUrl, postUrl: p.postUrl, stats: p.stats });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'create_post',
 			description: 'Put a new post on the calendar. Use status "draft" for an idea without a firm date and "scheduled" for a dated post. Put the full script or caption in `caption`. Never invent numbers; write {{your number}} where one is missing.',
 			inputSchema: z.object({
@@ -102,7 +102,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ok: true, id: p.id });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'update_post',
 			description: 'Change a post that is not posted yet: give a rotation slot its topic, rewrite the script or caption, move the date, change owner or platform. Only the fields you pass change. Cannot mark a post as posted; people do that after posting.',
 			inputSchema: z.object({
@@ -129,7 +129,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ok: true });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'list_ideas',
 			description: 'Ideas on the team board with their +1 count, newest first.',
 			inputSchema: z.object({ status: z.enum(['open', 'planned', 'archived', 'all']).default('open') }),
@@ -140,7 +140,7 @@ export function deskTools(ctx: AgentContext) {
 				return json(rows.map((i) => ({ id: i.id, text: i.text, refs: i.refs, pillar: i.pillar, platform: i.platform, plusOnes: i.votes.length, by: nameOf(w, i.authorId) })));
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'add_idea',
 			description: 'Put an idea on the team board for people to +1. Use for ideas that are not ready to schedule.',
 			inputSchema: z.object({ text: z.string().min(5).max(2000), refs: z.array(z.string()).max(10).optional(), pillar: z.string().optional(), platform: z.string().optional() }),
@@ -154,7 +154,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ok: true, id: i.id });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'add_plan_item',
 			description: 'Add a task to the launch plan (areas: launch, content, tools, ops).',
 			inputSchema: z.object({ title: z.string().min(3).max(200), area: z.enum(['launch', 'content', 'tools', 'ops']), owner: z.string().optional(), due: date.optional(), notes: z.string().max(2000).optional() }),
@@ -168,7 +168,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ok: true, id: i.id });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'set_plan_item_status',
 			description: 'Move a plan item to todo, doing, blocked or done. Only when the person asking says so.',
 			inputSchema: z.object({ id: z.number().int(), status: z.enum(['todo', 'doing', 'blocked', 'done']) }),
@@ -181,7 +181,7 @@ export function deskTools(ctx: AgentContext) {
 				return json({ ok: true });
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'get_stats',
 			description: 'How posted content did over the last N days: totals, by platform, by account, and the top posts with engagement rate.',
 			inputSchema: z.object({ days: z.number().int().min(1).max(365).default(30) }),
@@ -199,7 +199,7 @@ export function deskTools(ctx: AgentContext) {
 				});
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'load_skill',
 			description: `Load one of the Instagram skills before doing that kind of work. ig-plan: plan the week. ig-reel: a Reel script from an idea. ig-caption: the caption. ig-carousel: swipe posts. ig-story: story sequences. ig-repurpose: one piece into many. ig-human: de-slop any draft. ig-dm: outreach DMs. ig-comment: comments on others' posts. ig-audit: what worked.`,
 			inputSchema: z.object({ name: z.enum(SKILL_NAMES) }),
@@ -208,13 +208,13 @@ export function deskTools(ctx: AgentContext) {
 				return loadSkill(name);
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'get_hook_formulas',
 			description: 'The 26 Reel hook formulas from ig-reel: template, example, on-screen line, what each is for and how it gets ruined.',
 			inputSchema: z.object({}),
 			run: async () => hookFormulas(),
 		}),
-		betaZodTool({
+		tool({
 			name: 'humanize_text',
 			description: 'The ig-human cleaner: strips invisible characters, em dashes and stock AI words, and flags structures to rewrite by hand. Run every script, caption, comment or DM through it before saving.',
 			inputSchema: z.object({ text: z.string().max(8000) }),
@@ -224,7 +224,7 @@ export function deskTools(ctx: AgentContext) {
 				return json(r);
 			},
 		}),
-		betaZodTool({
+		tool({
 			name: 'check_caption',
 			description: 'The ig-caption linter: the 125 characters the feed shows before "... more", length, hashtags (max 5), links, one ask, emoji, and search terms.',
 			inputSchema: z.object({ caption: z.string().max(2500), keywords: z.array(z.string()).max(5).optional() }),

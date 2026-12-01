@@ -28,12 +28,16 @@ Everyone sees each other's changes: pages refresh every 30 seconds and when you 
 Press **⌘K** (or **Ask Nomi** in the sidebar, or the bar on Home) and ask in plain words: "plan next
 week and give every @nomibuild slot a topic", "write a Reel script for my next slot", "draft my 3
 reels and 3 X posts". Nomi does the work in the desk and shows each step as it goes, with a link to
-everything it changed. The team sees every request and its cost under the history button, and
-Nomi's changes appear in the activity feed as "Nomi (for <name>)".
+everything it changed. The team sees every request and its token use under the history button,
+and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 
-- Runs Claude through the Anthropic SDK's tool runner (`src/lib/server/agent/`). Its tools are the
-  desk's own actions, validated like the UI: read the desk, list and read posts, create and update
-  posts (never posted ones), add ideas and plan items, move plan items, read stats.
+- **Runs on the model configured in Nomi Admin.** The desk holds no provider key: it calls the
+  backend's LLM gateway (`POST /api/support/v1/llm/turn`) with a support key from Nomi Admin →
+  Support. The backend resolves the key owner's chat model (else the admin default), runs one turn
+  with Nomi's tools and meters it in `llm_usage` like any other call. The desk runs the agent loop
+  itself (`src/lib/server/agent/loop.ts`).
+- Its tools are the desk's own actions, validated like the UI: read the desk, list and read posts,
+  create and update posts (never posted ones), add ideas and plan items, move plan items, read stats.
 - Nomi can't delete anything, mark a post as posted, change stats, or touch accounts or the budget.
   Nothing it does posts to Instagram.
 - Uses the [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill) pack
@@ -41,9 +45,8 @@ Nomi's changes appear in the activity feed as "Nomi (for <name>)".
   skills. `humanize.py` and `caption.py` are ported to TypeScript (`text.ts`); the hook scorer is
   not, and Nomi says when a hook score is its own judgement.
 - Writes in the **team voice**, which admins edit on Channels.
-- Configure with `ANTHROPIC_API_KEY`, and optionally `DESK_AGENT_MODEL` (default `claude-opus-5-5`)
-  and `DESK_AGENT_EFFORT` (default `medium`). Opus/Sonnet runs use the server-side refusal fallback.
-  20 requests per person per hour.
+- Configure with `NOMI_API_URL` (the backend) and `NOMI_SUPPORT_KEY` (`nsk_…`). To change the model,
+  change it in Nomi Admin. 20 requests per person per hour.
 
 ## Accounts
 
@@ -83,7 +86,7 @@ On merge to `main` it pushes `desk:main` and `desk:<sha>` to the Shipyard regist
 deploy hook. One-time setup on Shipyard:
 
 1. Create an app from the `desk` image and attach a Postgres database (`DATABASE_URL`).
-2. Set `ORIGIN` (the public address) and `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording, so plan items link to the moment they were agreed).
+2. Set `ORIGIN` (the public address) and `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
 3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK`. The registry secrets are the ones the
    release already uses.
 

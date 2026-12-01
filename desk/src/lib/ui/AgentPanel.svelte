@@ -40,7 +40,6 @@
 		showHistory = false;
 		ask(text);
 	}
-	const usd = (n?: number) => (n == null ? '' : n < 0.01 ? '<$0.01' : `$${n.toFixed(2)}`);
 	const k = (n?: number) => (n == null ? '' : n >= 1000 ? `${(n / 1000).toFixed(1)}k tokens` : `${n} tokens`);
 </script>
 
@@ -64,7 +63,7 @@
 
 			<div bind:this={scroller} class="min-h-0 flex-1 overflow-y-auto px-5 py-5">
 				{#if agent.configured === false}
-					<p class="mb-4 rounded-sm bg-warning-bg px-3 py-2.5 text-caption text-warning">Nomi isn’t set up on this desk yet. An admin needs to add ANTHROPIC_API_KEY on the server.</p>
+					<p class="mb-4 rounded-sm bg-warning-bg px-3 py-2.5 text-caption text-warning">Nomi isn’t connected yet. An admin needs to set NOMI_API_URL and a support key from Nomi Admin → Support (NOMI_SUPPORT_KEY) on the desk server.</p>
 				{/if}
 
 				{#if showHistory}
@@ -72,7 +71,7 @@
 					<ul class="flex flex-col gap-4">
 						{#each agent.history as r (r.id)}
 							<li class="flex flex-col gap-1.5 border-b border-border pb-4 last:border-0">
-								<div class="flex items-center gap-2 text-caption text-text-3"><Person name={memberName(ws, r.memberId)} /><span>· {timeAgo(r.createdAt)}</span>{#if r.costUsd}<span>· {usd(r.costUsd)}</span>{/if}</div>
+								<div class="flex items-center gap-2 text-caption text-text-3"><Person name={memberName(ws, r.memberId)} /><span>· {timeAgo(r.createdAt)}</span>{#if r.inputTokens + r.outputTokens}<span>· {k(r.inputTokens + r.outputTokens)}</span>{/if}</div>
 								<p class="text-ui text-text">{r.prompt}</p>
 								{#if r.steps.some((s) => s.href)}<p class="text-caption text-text-2">{r.steps.filter((s) => s.href).length} change{r.steps.filter((s) => s.href).length === 1 ? '' : 's'} in the desk</p>{/if}
 								<p class="line-clamp-3 text-caption whitespace-pre-wrap text-text-2">{r.reply}</p>
@@ -115,7 +114,7 @@
 											<p class="flex items-center gap-2 text-caption text-text-2"><LoaderCircle size={13} strokeWidth={1.75} class="animate-spin" />{t.progress || 'Working on it…'}</p>
 										{:else}
 											<p class={['text-ui leading-relaxed whitespace-pre-wrap', t.status === 'error' ? 'text-danger' : 'text-text']}>{t.reply}</p>
-											{#if t.costUsd != null}<p class="font-mono text-label text-text-3">{usd(t.costUsd)} · {k(t.tokens)}</p>{/if}
+											{#if t.tokens != null}<p class="font-mono text-label text-text-3">{t.model} · {k(t.tokens)} · counted in Nomi Admin usage</p>{/if}
 										{/if}
 									</div>
 								</div>
@@ -134,7 +133,7 @@
 					<button type="submit" aria-label="Send" disabled={!input.trim() || agent.running}
 						class="inline-flex size-7 shrink-0 items-center justify-center rounded-sm bg-accent text-accent-ink disabled:bg-surface-2 disabled:text-text-3"><ArrowUp size={15} strokeWidth={2} /></button>
 				</div>
-				<p class="mt-1.5 px-1 text-label text-text-3">Enter to send · Shift+Enter for a new line · every run shows what it cost</p>
+				<p class="mt-1.5 px-1 text-label text-text-3">Enter to send · Shift+Enter for a new line · runs on the model set in Nomi Admin</p>
 			</form>
 		</div>
 	</dialog>

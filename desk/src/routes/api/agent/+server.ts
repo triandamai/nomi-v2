@@ -12,7 +12,7 @@ export const GET: RequestHandler = async () => json({ configured: agentConfigure
 /** Ask Nomi. Streams one JSON event per line while it works: start, step…, text…, done or error. */
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const user = locals.user!;
-	if (!agentConfigured()) error(503, { message: 'Nomi isn’t set up on this desk yet. An admin needs to add ANTHROPIC_API_KEY on the server.' });
+	if (!agentConfigured()) error(503, { message: 'Nomi isn’t connected yet. An admin needs to set NOMI_API_URL and NOMI_SUPPORT_KEY (a support key from Nomi Admin → Support) on the desk server.' });
 	const b = await body(request);
 	const prompt = typeof b.prompt === 'string' ? b.prompt.trim().slice(0, 4000) : '';
 	if (!prompt) error(400, { message: 'Tell Nomi what you need.' });
