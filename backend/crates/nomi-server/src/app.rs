@@ -467,6 +467,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/notifications", get(notifications_routes::list))
         .route("/api/notifications/unread", get(notifications_routes::unread))
         .route("/api/notifications/read-all", post(notifications_routes::mark_all_read))
+        .route("/api/email/unsubscribe", post(crate::unsubscribe::unsubscribe_route))
         .route("/api/notifications/preferences", get(notifications_routes::get_preferences).put(notifications_routes::put_preferences))
         .route(
             "/api/notifications/reminder-preferences",

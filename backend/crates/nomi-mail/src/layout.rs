@@ -109,12 +109,29 @@ fn body_text(text: &str) -> String {
     out
 }
 
+/// The footer's row of links, or nothing without any.
+fn footer_links(links: &[Action]) -> String {
+    if links.is_empty() {
+        return String::new();
+    }
+    let anchors: Vec<String> = links
+        .iter()
+        .map(|l| format!(r#"<a href="{}" style="color:{INK_SOFT};text-decoration:underline" class="soft">{}</a>"#, escape(&l.url), escape(&l.label)))
+        .collect();
+    format!(r#"<p style="margin:8px 0 0;font-family:{FONT_PLAIN};font-size:12px;line-height:1.5;color:{INK_SOFT}" class="soft footer-links">{}</p>"#, anchors.join(" &middot; "))
+}
+
 fn image(content_id: &str, shape: &str, tone: &str, px: u32) -> InlineImage {
     InlineImage { content_id: content_id.into(), png: brand::shape_png(shape, tone, true, px) }
 }
 
 impl BrandedEmail {
     pub fn build(self) -> Email {
+        self.build_with_links(&[])
+    }
+
+    /// Like `build`, with `links` (unsubscribe, the legal pages) in a row under the footer line.
+    pub fn build_with_links(self, links: &[Action]) -> Email {
         let tone = brand::tone(&self.sender.tone);
         let band = if tone.stops.len() > 1 {
             format!("background-color:{};background-image:linear-gradient(90deg,{});", tone.stops[0], tone.stops.join(","))
@@ -210,7 +227,7 @@ impl BrandedEmail {
 <tr><td style="padding:0 32px 8px">{notes}<p style="margin:8px 0 0;font-family:{FONT_PLAIN};font-size:15px;line-height:1.5;font-weight:600;color:{INK}" class="ink">— {name}</p></td></tr>
 <tr><td style="padding:22px 32px 26px"><div style="border-top:1px solid {LINE};padding-top:18px" class="rule">
 <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>{crew_cells}</tr></table>
-<p style="margin:10px 0 0;font-family:{FONT_PLAIN};font-size:12px;line-height:1.5;color:{INK_SOFT}" class="soft">{footer}</p>
+<p style="margin:10px 0 0;font-family:{FONT_PLAIN};font-size:12px;line-height:1.5;color:{INK_SOFT}" class="soft">{footer}</p>{footer_links}
 </div></td></tr>
 </table>
 </td></tr></table>
@@ -219,6 +236,7 @@ impl BrandedEmail {
             preheader = escape(&self.preheader),
             title = body_text(&self.title),
             footer = escape(&self.footer),
+            footer_links = footer_links(links),
             dark_accent = brand::lighten(tone.accent, 0.45),
         );
 
@@ -236,8 +254,14 @@ impl BrandedEmail {
             text.push_str(&format!("{n}\n\n"));
         }
         text.push_str(&format!("— {}\n\n{}\n", self.sender.name, self.footer));
+        if !links.is_empty() {
+            text.push('\n');
+            for link in links {
+                text.push_str(&format!("{}: {}\n", link.label, link.url));
+            }
+        }
 
-        Email { to: self.to, subject: self.subject, text, html: Some(html), inline_images: images }
+        Email { to: self.to, subject: self.subject, text, html: Some(html), inline_images: images, list_unsubscribe: None }
     }
 }
 
@@ -260,6 +284,39 @@ mod tests {
             footer: "You got this because someone signed in.".into(),
         }
         .build()
+    }
+
+    #[test]
+    fn footer_links_show_in_html_and_text() {
+        let links = [Action { label: "Unsubscribe".into(), url: "https://nomi.example.com/unsubscribe/abc".into() }, Action { label: "Privacy & <Terms>".into(), url: "https://nomi.example.com/legal/privasi?a=1&b=2".into() }];
+        let e = BrandedEmail {
+            sender: Sender::nomi(),
+            to: "ana@example.com".into(),
+            subject: "News".into(),
+            preheader: String::new(),
+            title: "News".into(),
+            paragraphs: vec!["Hi".into()],
+            highlight: None,
+            action: None,
+            notes: vec![],
+            crew_label: "Nomi crew".into(),
+            footer: "Why you got this.".into(),
+        }
+        .build_with_links(&links);
+        let html = e.html.unwrap();
+        assert!(html.contains(r#"href="https://nomi.example.com/unsubscribe/abc""#), "{html}");
+        assert!(html.contains(">Unsubscribe</a>"));
+        assert!(html.contains("Privacy &amp; &lt;Terms&gt;"), "labels are escaped");
+        assert!(html.contains("legal/privasi?a=1&amp;b=2"), "addresses are escaped");
+        assert!(e.text.contains("Unsubscribe: https://nomi.example.com/unsubscribe/abc"));
+        assert!(e.text.ends_with("Privacy & <Terms>: https://nomi.example.com/legal/privasi?a=1&b=2\n"));
+        assert_eq!(e.list_unsubscribe, None, "the header is the sender's call");
+    }
+
+    #[test]
+    fn no_links_leaves_the_footer_as_it_was() {
+        let html = email(Sender::nomi()).html.unwrap();
+        assert!(!html.contains("class=\"footer-links\""));
     }
 
     #[test]

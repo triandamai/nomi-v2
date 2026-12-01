@@ -3745,5 +3745,17 @@
 	"code_import_action": "Import code",
 	"code_importing": "Importing…",
 	"code_import_done": "Imported {count} file(s)",
-	"code_editable_hint": "Edit directly and click Save (⌘S / Ctrl+S) to update, or ask {name} in the chat."
+	"code_editable_hint": "Edit directly and click Save (⌘S / Ctrl+S) to update, or ask {name} in the chat.",
+	"unsubscribe_page_title": "Unsubscribe · Nomi",
+	"unsubscribe_eyebrow": "Email",
+	"unsubscribe_confirm_title": "Stop news and offers?",
+	"unsubscribe_confirm_text": "We’ll stop sending news and offers to this address. Emails about your account, like sign-in codes and receipts, still come.",
+	"unsubscribe_button": "Unsubscribe",
+	"unsubscribe_keep": "Keep getting them",
+	"unsubscribe_done_title": "You’re unsubscribed",
+	"unsubscribe_done_text": "No more news and offers to this address. Changed your mind? Turn them back on in Notifications.",
+	"unsubscribe_invalid_title": "This link doesn’t work",
+	"unsubscribe_invalid_text": "It may be old or copied incompletely. Sign in and turn off news and offers in Notifications instead.",
+	"unsubscribe_failed": "Couldn’t unsubscribe just now. Try again in a moment.",
+	"unsubscribe_open_notifications": "Open Notifications"
 }
