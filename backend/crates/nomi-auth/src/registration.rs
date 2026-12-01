@@ -26,6 +26,10 @@ pub async fn register_user(
     password: &str,
     org_mode: OrgMode,
 ) -> Result<Uuid, RegistrationError> {
+    // An address held by an account closed past its grace is free again.
+    let mut conn = pool.acquire().await?;
+    crate::closed_account::release_expired(&mut conn, email, None).await?;
+    drop(conn);
     let existing: Option<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE email = $1")
             .bind(email)

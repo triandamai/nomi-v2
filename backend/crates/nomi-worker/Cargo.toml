@@ -5,6 +5,7 @@ edition = "2021"
 
 [dependencies]
 nomi-server = { path = "../nomi-server" }
+nomi-auth = { path = "../nomi-auth" }
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-agent-coding = { path = "../nomi-agent-coding" }
 nomi-agent-reminders = { path = "../nomi-agent-reminders" }

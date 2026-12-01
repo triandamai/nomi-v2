@@ -30,9 +30,10 @@ test('general settings save as they’re changed', async ({ page, context }) => 
 	await expect.poll(async () => (await preferences(account)).timezone).toBe('Asia/Makassar');
 	await expect(page.getByText('Used for reminders and your activity.')).toBeVisible();
 
-	// Emails.
+	// Emails: news and offers are opt-in, so a new account starts with them off.
+	await expect(page.getByRole('switch', { name: 'Product news' })).toHaveAttribute('aria-checked', 'false');
 	await page.getByRole('switch', { name: 'Product news' }).click();
-	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(false);
+	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(true);
 
 	// Language: the page comes back in it.
 	await page.getByRole('radio', { name: 'Bahasa Indonesia' }).click();
@@ -182,6 +183,7 @@ test('deleting the account: a workspace with others in it first, then the passwo
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
 	await expect(page.getByText('Your account is closed, and every device was signed out.')).toBeVisible();
-	expect((await login(account.email, account.password)).status).toBe(401);
+	// Closed, not gone: for 30 days, signing in again restores the account.
+	expect((await login(account.email, account.password)).status).toBe(200);
 });
 

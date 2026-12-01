@@ -19,6 +19,8 @@ pub enum Step {
     Preview(Kind),
     /// Writing the handoff for Koda.
     Handoff,
+    /// Making or changing an image.
+    Image,
 }
 
 /// The skills `step` follows.
@@ -29,6 +31,7 @@ pub fn required(step: Step) -> &'static [&'static str] {
         Step::Preview(Kind::Deck) => &["decks-html-ppt", "decks-runtime-notes"],
         Step::Preview(Kind::Video) => &["video-hyperframes", "video-hyperframes-composition"],
         Step::Handoff => &["components-handoff", "systems-schema"],
+        Step::Image => &["huashu-image-briefs", "images-visual-briefs"],
     }
 }
 
@@ -80,11 +83,12 @@ mod tests {
         assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt", "decks-runtime-notes"]);
         assert_eq!(required(Step::Preview(Kind::Video)), ["video-hyperframes", "video-hyperframes-composition"]);
         assert_eq!(required(Step::Handoff), ["components-handoff", "systems-schema"]);
+        assert_eq!(required(Step::Image), ["huashu-image-briefs", "images-visual-briefs"]);
     }
 
     #[test]
     fn every_required_skill_is_in_the_library() {
-        let steps = [Step::Directions, Step::Preview(Kind::Design), Step::Preview(Kind::Deck), Step::Preview(Kind::Video), Step::Handoff];
+        let steps = [Step::Directions, Step::Preview(Kind::Design), Step::Preview(Kind::Deck), Step::Preview(Kind::Video), Step::Handoff, Step::Image];
         for step in steps {
             for name in required(step) {
                 assert!(crate::library::LIBRARY.iter().any(|s| s.name == *name), "{name} is a skill Sora can read");
