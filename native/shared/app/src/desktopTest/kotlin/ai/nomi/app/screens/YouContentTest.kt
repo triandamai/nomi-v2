@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import kotlin.test.Test
@@ -61,14 +62,14 @@ class YouContentTest {
     @Test
     fun log_out_signs_out() {
         show()
-        rule.onNodeWithText("Log out").performClick()
+        rule.onNodeWithText("Log out").performScrollTo().performClick()
         assertEquals(listOf("logout"), calls)
     }
 
     @Test
     fun each_row_opens_its_screen() {
         show()
-        listOf("General", "Memory & context", "Connections", "Money", "Reminders", "Terms & privacy").forEach { rule.onNodeWithText(it).performClick() }
+        listOf("General", "Memory & context", "Connections", "Money", "Reminders", "Terms & privacy").forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
         assertEquals(listOf("general", "memory", "connections", "money", "reminders", "legal"), calls)
     }
 
