@@ -153,6 +153,9 @@ password_reset:
 email:
   crew_label: "Nomi crew"
   tagline: "Nomi · a small crew of agents that remembers, builds, works for you."
+  unsubscribe: "Unsubscribe"
+  privacy: "Privacy Policy"
+  terms: "Terms of Service"
 notify:
   open_in_app: "Open Nomi and go to %{where} to see it."
   open_button: "Open in Nomi"
