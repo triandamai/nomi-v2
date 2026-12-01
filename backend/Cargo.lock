@@ -3575,6 +3575,7 @@ dependencies = [
  "axum",
  "nomi-agent-core",
  "nomi-agent-workspace",
+ "nomi-legal",
  "nomi-mail",
  "nomi-realtime",
  "nomi-server",

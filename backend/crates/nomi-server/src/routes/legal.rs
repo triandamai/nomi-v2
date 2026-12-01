@@ -1,12 +1,14 @@
-//! Nomi's legal documents (`nomi_legal`): which versions are current, where a person stands with
-//! them, and recording that they accepted. The app asks again whenever a document's version moves.
+//! Nomi's legal documents (`nomi_legal`): the published documents anyone can read, which versions
+//! people accept, where a person stands with them, and recording that they accepted. The app asks
+//! again whenever a document is published with a material change (Admin › Legal).
 
-use axum::extract::State;
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde::{Deserialize, Serialize};
 
 use nomi_auth::extractor::AuthClaims;
+use nomi_legal::documents::{self, EditError, Lang, PublicDocument, PublicListItem};
 use nomi_legal::{Channel, Document, Status};
 
 use crate::app::AppState;
@@ -20,18 +22,61 @@ fn unavailable(e: impl std::fmt::Display) -> ApiError {
 
 #[derive(Serialize)]
 pub struct Versions {
-    pub documents: &'static [Document],
+    pub documents: Vec<Document>,
 }
 
-/// `GET /api/legal/versions`: the current version of each document. Public.
-pub async fn versions() -> Json<Versions> {
-    Json(Versions { documents: nomi_legal::CURRENT })
+/// `GET /api/legal/versions`: the version of each document people accept. Public.
+pub async fn versions(State(state): State<AppState>) -> Result<Json<Versions>, ApiError> {
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    let documents = documents::consent_documents(&mut conn).await.map_err(unavailable)?;
+    Ok(Json(Versions { documents }))
 }
 
 /// `GET /api/legal/status`: where the signed-in person stands with each document.
 pub async fn status(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<Status>, ApiError> {
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
-    nomi_legal::status(&mut conn, claims.sub, nomi_legal::CURRENT).await.map(Json).map_err(unavailable)
+    let current = documents::consent_documents(&mut conn).await.map_err(unavailable)?;
+    nomi_legal::status(&mut conn, claims.sub, &current).await.map(Json).map_err(unavailable)
+}
+
+/// What a document store error says to the caller.
+pub(crate) fn edit_error(e: EditError) -> ApiError {
+    match e {
+        EditError::NotFound => (StatusCode::NOT_FOUND, "not found".to_string()),
+        EditError::Conflict(why) => (StatusCode::CONFLICT, why.to_string()),
+        EditError::Invalid(why) => (StatusCode::BAD_REQUEST, why.to_string()),
+        EditError::Db(e) => unavailable(e),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct LangQuery {
+    #[serde(default)]
+    pub lang: Option<String>,
+}
+
+fn lang_of(query: &LangQuery) -> Result<Lang, ApiError> {
+    match query.lang.as_deref() {
+        None => Ok(Lang::Id),
+        Some(code) => Lang::parse(code).ok_or((StatusCode::BAD_REQUEST, "lang is id or en".to_string())),
+    }
+}
+
+/// `GET /api/legal/documents`: every published document at its newest version. Public.
+pub async fn list_documents(State(state): State<AppState>) -> Result<Json<Vec<PublicListItem>>, ApiError> {
+    documents::list_public(&state.pool).await.map(Json).map_err(edit_error)
+}
+
+/// `GET /api/legal/documents/:slug?lang=id|en`: a document's newest published version. Public.
+pub async fn get_document(State(state): State<AppState>, Path(slug): Path<String>, Query(query): Query<LangQuery>) -> Result<Json<PublicDocument>, ApiError> {
+    let lang = lang_of(&query)?;
+    documents::get_public(&state.pool, &slug, lang, None).await.map(Json).map_err(edit_error)
+}
+
+/// `GET /api/legal/documents/:slug/versions/:version?lang=id|en`: an earlier published version.
+pub async fn get_document_version(State(state): State<AppState>, Path((slug, version)): Path<(String, String)>, Query(query): Query<LangQuery>) -> Result<Json<PublicDocument>, ApiError> {
+    let lang = lang_of(&query)?;
+    documents::get_public(&state.pool, &slug, lang, Some(&version)).await.map(Json).map_err(edit_error)
 }
 
 #[derive(Deserialize)]
@@ -66,7 +111,8 @@ pub async fn accept(State(state): State<AppState>, AuthClaims(claims): AuthClaim
     let hash = address(&headers).map(|ip| nomi_legal::ip_hash(&state.jwt_secret, &ip));
     let names: Vec<&str> = req.documents.iter().map(String::as_str).collect();
     let mut conn = state.pool.acquire().await.map_err(unavailable)?;
-    match nomi_legal::accept(&mut conn, claims.sub, &names, nomi_legal::CURRENT, channel, hash.as_deref()).await {
+    let current = documents::consent_documents(&mut conn).await.map_err(unavailable)?;
+    match nomi_legal::accept(&mut conn, claims.sub, &names, &current, channel, hash.as_deref()).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(nomi_legal::AcceptError::UnknownDocument(name)) => Err((StatusCode::BAD_REQUEST, format!("there is no legal document \"{name}\""))),
         Err(nomi_legal::AcceptError::Db(e)) => Err(unavailable(e)),

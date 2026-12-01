@@ -1,6 +1,9 @@
 //! Nomi's legal documents and what each person accepted of them (UU PDP consent evidence). The
-//! current version of each document lives here; a person whose last acceptance of a document is
-//! older than its current version (or who never accepted it) is outdated, and the app asks again.
+//! documents are edited in Admin › Legal (`documents`); a person whose last acceptance of a
+//! document is older than its current version (or who never accepted it) is outdated, and the app
+//! asks again.
+
+pub mod documents;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -8,20 +11,12 @@ use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-/// One document and its version.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// A document people accept (its consent key: terms, privacy) at the version they're asked to
+/// accept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Document {
-    pub document: &'static str,
-    pub version: &'static str,
-}
-
-/// The documents everyone accepts, at their current versions. Bump a version when a document
-/// changes materially: everyone is asked to accept it again.
-pub const CURRENT: &[Document] = &[Document { document: "terms", version: "1.0" }, Document { document: "privacy", version: "1.0" }];
-
-/// The current version of `name`, when it's one of the documents.
-pub fn document(name: &str) -> Option<&'static Document> {
-    CURRENT.iter().find(|d| d.document == name)
+    pub document: String,
+    pub version: String,
 }
 
 /// Where the acceptance was given.
@@ -109,8 +104,8 @@ pub async fn accept(
     for doc in chosen {
         sqlx::query("INSERT INTO legal_acceptances (user_id, document, version, channel, ip_hash) VALUES ($1, $2, $3, $4, $5)")
             .bind(user_id)
-            .bind(doc.document)
-            .bind(doc.version)
+            .bind(&doc.document)
+            .bind(&doc.version)
             .bind(channel.as_str())
             .bind(ip_hash)
             .execute(&mut *conn)
@@ -132,10 +127,10 @@ pub async fn status(conn: &mut PgConnection, user_id: Uuid, documents: &[Documen
     let documents: Vec<DocumentStatus> = documents
         .iter()
         .map(|doc| {
-            let last = latest.iter().find(|(name, _, _)| name == doc.document);
+            let last = latest.iter().find(|(name, _, _)| *name == doc.document);
             DocumentStatus {
-                document: doc.document.to_string(),
-                current_version: doc.version.to_string(),
+                document: doc.document.clone(),
+                current_version: doc.version.clone(),
                 accepted_version: last.map(|(_, version, _)| version.clone()),
                 accepted_at: last.map(|(_, _, at)| *at),
             }
@@ -150,13 +145,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_current_documents_are_the_terms_and_the_privacy_policy() {
-        let names: Vec<&str> = CURRENT.iter().map(|d| d.document).collect();
-        assert_eq!(names, ["terms", "privacy"]);
-        assert!(CURRENT.iter().all(|d| !d.version.is_empty()));
-    }
-
-    #[test]
     fn an_address_is_kept_only_as_a_salted_hash() {
         let hash = ip_hash("server-salt", "203.0.113.7");
         assert_eq!(hash.len(), 64);
@@ -166,9 +154,7 @@ mod tests {
     }
 
     #[test]
-    fn only_known_documents_and_channels_are_taken() {
-        assert!(document("terms").is_some() && document("privacy").is_some());
-        assert!(document("cookies-please").is_none());
+    fn only_known_channels_are_taken() {
         assert_eq!(Channel::parse("web"), Some(Channel::Web));
         assert_eq!(Channel::parse("phone"), Some(Channel::Phone));
         assert_eq!(Channel::parse("fax"), None);
