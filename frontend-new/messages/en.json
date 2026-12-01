@@ -3757,7 +3757,7 @@
 	"unsubscribe_invalid_title": "This link doesn’t work",
 	"unsubscribe_invalid_text": "It may be old or copied incompletely. Sign in and turn off news and offers in Notifications instead.",
 	"unsubscribe_failed": "Couldn’t unsubscribe just now. Try again in a moment.",
-	"unsubscribe_open_notifications": "Open Notifications"
+	"unsubscribe_open_notifications": "Open Notifications",
 	"admin_page_legal": "Legal",
 	"admin_area_legal": "Legal",
 	"admin_area_legal_desc": "The Privacy Policy, the Terms and the other legal documents: drafts, publishing and withdrawing.",
