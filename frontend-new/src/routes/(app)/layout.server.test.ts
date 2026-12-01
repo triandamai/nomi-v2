@@ -3,6 +3,8 @@ import { fakeEvent, thrown } from '$lib/server/testing/fakeEvent';
 
 vi.mock('$lib/server/maintenance', () => ({ getMaintenance: async () => false }));
 vi.mock('$lib/server/shell', () => ({ loadShell: async () => ({ person: { name: 'Siti' } }) }));
+const legalStatus = vi.fn(async () => null as unknown);
+vi.mock('$lib/server/legal', () => ({ loadLegalStatus: () => legalStatus() }));
 
 const { load } = await import('./+layout.server');
 
@@ -23,5 +25,15 @@ describe('the app’s front door', () => {
 
 	it('opens Home for someone signed in', async () => {
 		expect(await visit('http://localhost/', { accessToken: 't' })).toMatchObject({ person: { name: 'Siti' } });
+	});
+
+	it('says whether the person owes an agreement to the Terms and Privacy Policy, for the consent gate', async () => {
+		legalStatus.mockResolvedValueOnce({ outdated: true, welcome: true, documents: [] });
+		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ legal: { outdated: true, welcome: true } });
+	});
+
+	it('lets the person in when that can’t be told', async () => {
+		legalStatus.mockResolvedValueOnce(null);
+		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ legal: null });
 	});
 });

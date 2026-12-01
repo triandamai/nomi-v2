@@ -10,6 +10,7 @@
 	import LandingCta from '$lib/landing/LandingCta.svelte';
 	import LandingFooter from '$lib/landing/LandingFooter.svelte';
 	import { getLocale, setLocale, type Locale } from '$lib/paraglide/runtime';
+	import { legalColumn } from '$lib/legal/footer';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -179,6 +180,7 @@
 				],
 			},
 			{ title: m.landing_footer_help(), links: [{ href: `#${FAQ}`, label: m.landing_nav_faq() }] },
+			legalColumn(locale === 'en' ? 'en' : 'id'),
 		]}
 		legal={m.landing_footer_legal({ year: String(new Date().getFullYear()) })}
 		languageLabel={m.landing_footer_language()}

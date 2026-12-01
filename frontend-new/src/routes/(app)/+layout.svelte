@@ -47,6 +47,8 @@
 	import CrewPanel from '$lib/ds/chrome/CrewPanel.svelte';
 	import ShortcutsDialog from '$lib/ds/chrome/ShortcutsDialog.svelte';
 	import ReleaseNotesDialog from '$lib/ds/chrome/ReleaseNotesDialog.svelte';
+	import LegalGate from '$lib/legal/LegalGate.svelte';
+	import { ACCEPTED_DOCUMENTS, legalHref } from '$lib/legal/links';
 	import SessionExpired from '$lib/ds/chat/SessionExpired.svelte';
 	import PhoneSignedOutSheet from '$lib/ds/thread/PhoneSignedOutSheet.svelte';
 	import NeedsYouToast from '$lib/chat/NeedsYouToast.svelte';
@@ -221,6 +223,29 @@
 	let sessionOver = $state(false);
 	let logout: HTMLFormElement | undefined = $state();
 
+	// The consent gate (Legal / Acceptance gate, Welcome consent): over every app page while the person
+	// owes an agreement to the Terms and Privacy Policy, until they agree or sign out. Agreeing is kept
+	// here at once; the next shell load reads it from the backend.
+	let legalAgreed = $state(false);
+	let legalSaving = $state(false);
+	let legalError = $state<string | undefined>();
+	const legalLanguage = getLocale() === 'en' ? 'en' : 'id';
+	const legalDocuments = $derived(
+		(['terms', 'privacy'] as const).map((key) => ({
+			key,
+			version: data.legal?.documents.find((doc) => doc.document === key)?.current ?? '',
+			href: legalHref(ACCEPTED_DOCUMENTS[key], legalLanguage),
+		})),
+	);
+	async function agreeToLegal(marketing: boolean) {
+		legalSaving = true;
+		legalError = undefined;
+		const response = await fetch('/legal-consent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing }) }).catch(() => null);
+		legalSaving = false;
+		if (response?.ok) legalAgreed = true;
+		else legalError = m.legal_gate_failed();
+	}
+
 	const language = getLocale();
 	const languages = [
 		{ value: 'en', label: m.language_en() },
@@ -360,6 +385,10 @@
 					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspaces() },
 					{ href: '/settings/connections', icon: 'plug' as const, label: m.settings_connections() },
 				],
+			},
+			{
+				label: m.settings_legal_group(),
+				items: [{ href: '/settings/legal', icon: 'scale' as const, label: m.settings_legal() }],
 			},
 		]
 			.map((group) => ({ ...group, items: group.items.filter((item) => item.label.toLowerCase().includes(settingsQuery.trim().toLowerCase())) }))
@@ -545,6 +574,7 @@
 					onlanguage={changeLanguage}
 					version={VERSION_LABEL}
 					onshortcuts={() => (shortcutsOpen = true)}
+					legalHref="/settings/legal"
 					onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
 					onlogout={() => logout?.requestSubmit()}
 				/>
@@ -666,6 +696,9 @@
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
 <ShortcutsDialog bind:open={shortcutsOpen} {shortcuts} />
+{#if data.legal?.outdated && !legalAgreed}
+	<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+{/if}
 <ReleaseNotesDialog bind:open={releaseNotesOpen} releases={releaseNotes} />
 
 <Dialog bind:open={creating} title={m.workspace_create_title()} description={m.workspace_create_body()}>

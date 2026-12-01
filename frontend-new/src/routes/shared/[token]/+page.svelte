@@ -14,6 +14,7 @@
 	import SentFiles from '$lib/ds/thread/SentFiles.svelte';
 	import FileNote from '$lib/ds/thread/FileNote.svelte';
 	import { phoneView } from '$lib/phone.svelte';
+	import { legalHref } from '$lib/legal/links';
 
 	// Flow / Chat — Shared link (b8Flw8): what people see when someone shares a chat or a reply. A
 	// read-only page with no sign-in (unless the link is for signed-in people), masked if the person
@@ -95,7 +96,12 @@
 		{/if}
 	</main>
 
-	<footer class="flex shrink-0 items-center border-t border-border px-4 pt-3.5 pb-3.25 pb-safe lg:px-8">
+	<!-- The footer links the Privacy Policy and the Terms (docs/ux/work/legal), in the reader's language. -->
+	<footer class="flex shrink-0 items-center justify-between gap-4 border-t border-border px-4 pt-3.5 pb-3.25 pb-safe lg:px-8">
 		<span class="font-mono text-label text-text-3">{m.shared_made_with()}</span>
+		<nav aria-label={m.landing_footer_legal_title()} class="flex items-center gap-4 text-caption text-text-3">
+			<a href={legalHref('privasi', language === 'en' ? 'en' : 'id')} class="rounded-xs outline-offset-2 hover:text-text">{m.landing_footer_privacy()}</a>
+			<a href={legalHref('ketentuan', language === 'en' ? 'en' : 'id')} class="rounded-xs outline-offset-2 hover:text-text">{m.landing_footer_terms()}</a>
+		</nav>
 	</footer>
 </div>

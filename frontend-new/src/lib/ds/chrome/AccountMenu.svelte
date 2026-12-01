@@ -5,7 +5,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import type { Component } from 'svelte';
-	import { Check, ChevronLeft, ChevronRight, CreditCard, Keyboard, Languages, LogOut, Monitor, Moon, Settings, Settings2, Sparkle, Sun, SunMoon, User, type LucideProps } from '@lucide/svelte';
+	import { Check, ChevronLeft, ChevronRight, CreditCard, Keyboard, Languages, LogOut, Monitor, Moon, Scale, Settings, Settings2, Sparkle, Sun, SunMoon, User, type LucideProps } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '../foundations/Icon.svelte';
 	import Avatar from '../identity/Avatar.svelte';
@@ -16,7 +16,8 @@
 	// App / Account menu → Account Menu (LkJLt): opens from the user row at the foot of the sidebar,
 	// 272 wide (surface, border-strong inside, the larger float shadow). The person and their plan
 	// with Upgrade; Settings, Profile, Plan & usage; the theme's three-way switch (system, light,
-	// dark) that changes in place; the language, picked from its own list; Keyboard shortcuts; What's
+	// dark) that changes in place; the language, picked from its own list; Keyboard shortcuts; Terms &
+	// privacy (Settings › Terms & privacy, the scale glyph, docs/ux/work/legal); What's
 	// new with the version; Log out. Keyboard like the platform's menus: arrows, Home and End move,
 	// Enter picks, Escape closes (or goes back from the language list), Tab or a click away closes.
 	// Left out on purpose: "Help & docs" (Nomi has no help site to open yet), and What's new's "new"
@@ -44,13 +45,15 @@
 		version: string;
 		/** Opens the shortcuts dialog; without it the row isn't shown. */
 		onshortcuts?: () => void;
+		/** Settings › Terms & privacy; without it the row isn't shown. */
+		legalHref?: string;
 		/** Opens this version's release notes; without it the row only shows the version. */
 		onwhatsnew?: () => void;
 		onlogout: () => void;
 		inline?: boolean;
 		view?: 'main' | 'language';
 	};
-	let { name, avatar, plan, upgradeHref, settingsHref, profileHref, planHref, theme, ontheme, language, languages, onlanguage, version, onshortcuts, onwhatsnew, onlogout, inline = false, view: initialView = 'main' }: Props = $props();
+	let { name, avatar, plan, upgradeHref, settingsHref, profileHref, planHref, theme, ontheme, language, languages, onlanguage, version, onshortcuts, legalHref, onwhatsnew, onlogout, inline = false, view: initialView = 'main' }: Props = $props();
 
 	const id = $props.id();
 	const startView = () => initialView;
@@ -221,6 +224,18 @@
 			</button>
 			{@render divider()}
 			{#if onshortcuts}<MenuRow item={{ label: m.account_shortcuts(), icon: Keyboard, shortcut: '?', onselect: onshortcuts }} onpick={pick} />{/if}
+			{#if legalHref}
+				<a
+					href={legalHref}
+					role="menuitem"
+					tabindex="-1"
+					onclick={() => !inline && hide(false)}
+					class="flex h-7.5 w-full cursor-pointer items-center gap-2 rounded-xs px-2 text-ui text-text outline-none hover:bg-surface-2 focus-visible:bg-surface-2 pointer-coarse:min-h-11"
+				>
+					<span class="inline-flex text-text-2"><Icon icon={Scale} size={14} /></span>
+					<span class="min-w-0 flex-1 truncate">{m.account_legal()}</span>
+				</a>
+			{/if}
 			{#if onwhatsnew}
 				<MenuRow item={{ label: m.account_whats_new(), icon: Sparkle, meta: version, onselect: onwhatsnew }} onpick={pick} />
 			{:else}
