@@ -1,5 +1,5 @@
 <script lang="ts">
-	import logo from './assets/logo-lockup.svg?url';
+	import LandingLogo from './LandingLogo.svelte';
 
 	// Figma, Landing v2 → Nav (170:2767): the lockup, the page's sections, Sign in (ghost) and Try it
 	// free (primary), 48 at the sides and 20 above and below. Labels are the design's: uppercase
@@ -11,7 +11,7 @@
 </script>
 
 <header class="nav">
-	<a class="logo" href={homeHref} aria-label={home}><img src={logo} alt="" width="103" height="26" /></a>
+	<a class="logo" href={homeHref} aria-label={home}><LandingLogo width={102.915} height={26} /></a>
 	<nav aria-label={label} class="links">
 		{#each links as link (link.href)}<a href={link.href}>{link.label}</a>{/each}
 	</nav>
@@ -37,11 +37,6 @@
 		border-radius: 4px;
 	}
 
-	.logo img {
-		display: block;
-		width: 102.915px;
-		height: 26px;
-	}
 
 	.links {
 		display: flex;

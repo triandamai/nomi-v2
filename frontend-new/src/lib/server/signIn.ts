@@ -13,7 +13,8 @@ export type Verification = {
 	sends_left: number;
 };
 
-export type TokenPair = { access_token: string; refresh_token: string };
+/** What the API issues on sign-in; `restored` when it brought back an account closed less than 30 days before. */
+export type TokenPair = { access_token: string; refresh_token: string; restored?: boolean };
 
 /** What the code buys: the tokens, and whether the code just made the account. */
 export type Verified = TokenPair & { is_new?: boolean };

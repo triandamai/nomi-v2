@@ -150,7 +150,7 @@ class PhoneScreenshotTest {
     private fun you(dark: Boolean) = rule.capturePhone("you", dark, screen = tabbed("you") { m ->
         YouContent(
             YouPerson("Budi Santoso", "@budi · Profile"), YouPlan("Free plan", 0.0218f, "21.8K / 1M tokens this month"),
-            YouActions({}, {}, {}, {}, {}, {}, {}), "system", {}, m,
+            YouActions({}, {}, {}, {}, {}, {}, {}, {}), "system", {}, m,
         )
     })
 

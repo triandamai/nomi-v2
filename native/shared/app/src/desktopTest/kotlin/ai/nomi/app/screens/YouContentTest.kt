@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import kotlin.test.Test
@@ -29,6 +30,7 @@ class YouContentTest {
         onConnections = { calls += "connections" },
         onMoney = { calls += "money" },
         onReminders = { calls += "reminders" },
+        onLegal = { calls += "legal" },
         onLogOut = { calls += "logout" },
     )
 
@@ -54,21 +56,21 @@ class YouContentTest {
         rule.onNodeWithText("Free plan").assertExists()
         rule.onNodeWithContentDescription("21.8K / 1M tokens this month").assertExists()
         rule.onNodeWithContentDescription("Theme").assertExists()
-        listOf("ACCOUNT", "AI", "WORKSPACE", "LIFE").forEach { rule.onNodeWithText(it).assertExists() }
+        listOf("ACCOUNT", "AI", "WORKSPACE", "LIFE", "LEGAL").forEach { rule.onNodeWithText(it).assertExists() }
     }
 
     @Test
     fun log_out_signs_out() {
         show()
-        rule.onNodeWithText("Log out").performClick()
+        rule.onNodeWithText("Log out").performScrollTo().performClick()
         assertEquals(listOf("logout"), calls)
     }
 
     @Test
     fun each_row_opens_its_screen() {
         show()
-        listOf("General", "Memory & context", "Connections", "Money", "Reminders").forEach { rule.onNodeWithText(it).performClick() }
-        assertEquals(listOf("general", "memory", "connections", "money", "reminders"), calls)
+        listOf("General", "Memory & context", "Connections", "Money", "Reminders", "Terms & privacy").forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
+        assertEquals(listOf("general", "memory", "connections", "money", "reminders", "legal"), calls)
     }
 
     @Test

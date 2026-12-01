@@ -8,7 +8,7 @@ use nomi_realtime::MqttPublisher;
 use sqlx::PgPool;
 
 /// Every loop `spawn_all` starts, in the order it starts them.
-pub const LOOPS: [&str; 12] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "retention"];
+pub const LOOPS: [&str; 13] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "exports", "retention"];
 
 /// What the loops run with.
 #[derive(Clone)]
@@ -69,6 +69,8 @@ pub fn loops(ctx: WorkerContext) -> Vec<(&'static str, BoxFuture<'static, ()>)> 
             "erasure",
             crate::account_erasure::run(c.pool.clone(), c.http_client.clone(), c.project_storage.clone(), nomi_shipyard::ShipyardConfig::from_env()).boxed(),
         ),
+        // "Download my data": builds the exports people ask for and removes them once run out.
+        ("exports", crate::export_worker::run(c.pool.clone(), c.project_storage.clone()).boxed()),
         // Operational logs kept only as long as the Privacy Policy says.
         ("retention", crate::retention_worker::run(c.pool.clone()).boxed()),
     ]

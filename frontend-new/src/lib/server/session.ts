@@ -34,10 +34,22 @@ export function needsRefresh(token: string | undefined, now: number = Date.now()
 	return expiry !== null && expiry - now < REFRESH_MARGIN_MS;
 }
 
-/** Keeps the person signed in on this device. */
-export function setSession(cookies: Cookies, session: { access_token: string; refresh_token?: string }): void {
+/** Set for a few minutes when a sign-in restored an account closed less than 30 days before. */
+export const RESTORED_COOKIE = 'nm_restored';
+
+/** Keeps the person signed in on this device. A sign-in that `restored` a closed account is
+ * remembered once, so the app can say so (`takeRestored`). */
+export function setSession(cookies: Cookies, session: { access_token: string; refresh_token?: string; restored?: boolean }): void {
 	cookies.set(ACCESS_COOKIE, session.access_token, { ...base, httpOnly: true });
 	if (session.refresh_token) cookies.set(REFRESH_COOKIE, session.refresh_token, { ...base, httpOnly: true });
+	if (session.restored) cookies.set(RESTORED_COOKIE, '1', { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 600 });
+}
+
+/** Whether the last sign-in restored a closed account; true only the first time it's asked. */
+export function takeRestored(cookies: Cookies): boolean {
+	if (cookies.get(RESTORED_COOKIE) !== '1') return false;
+	cookies.delete(RESTORED_COOKIE, { path: '/' });
+	return true;
 }
 
 export function clearSession(cookies: Cookies): void {
