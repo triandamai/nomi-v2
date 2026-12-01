@@ -94,6 +94,17 @@ mod tests {
     }
 
     #[test]
+    fn nothing_people_read_names_the_in_house_infrastructure() {
+        // The hosting and the other in-house systems are described by what they do, never named.
+        for (file, text) in [("en.yml", include_str!("../locales/en.yml")), ("id.yml", include_str!("../locales/id.yml"))] {
+            let lower = text.to_lowercase();
+            for name in ["shipyard", "boat.dev", "trian.space"] {
+                assert!(!lower.contains(name), "{file} names {name}");
+            }
+        }
+    }
+
+    #[test]
     fn every_english_key_has_an_indonesian_translation() {
         let available = rust_i18n::available_locales!();
         for locale in Locale::ALL {
