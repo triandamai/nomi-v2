@@ -36,6 +36,7 @@ nomi-agent-coding = { path = "../nomi-agent-coding" }
 nomi-turn = { path = "../nomi-turn" }
 nomi-payment = { path = "../nomi-payment" }
 nomi-storage = { path = "../nomi-storage" }
+nomi-legal = { path = "../nomi-legal" }
 nomi-shipyard = { path = "../nomi-shipyard" }
 nomi-relay-client = { path = "../nomi-relay-client" }
 nomi-sandbox = { path = "../nomi-sandbox" }

@@ -70,13 +70,15 @@ fn mailer() -> Arc<dyn Mailer> {
 /// The address and language to email `user_id` at, if they want this kind of email.
 async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(String, Locale)> {
     let query = format!(
-        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, true) \
+        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, {}) \
          FROM users u \
          LEFT JOIN web_credentials w ON w.user_id = u.id \
          LEFT JOIN google_identities g ON g.user_id = u.id \
          LEFT JOIN user_preferences p ON p.user_id = u.id \
          WHERE u.id = $1",
-        kind.email_preference()
+        kind.email_preference(),
+        // Account email is on unless turned off; news and offers only once someone opts in.
+        kind != Kind::Promo
     );
     let row: Option<(Option<String>, String, bool)> = sqlx::query_as(&query).bind(user_id).fetch_optional(pool).await.ok().flatten();
     match row {
@@ -85,7 +87,8 @@ async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(Strin
     }
 }
 
-fn email_for(to: String, notice: &Notice, locale: Locale) -> nomi_mail::Email {
+/// `unsubscribe` is the person's token, for news and offers.
+fn email_for(to: String, notice: &Notice, locale: Locale, unsubscribe: Option<&str>) -> nomi_mail::Email {
     // A button to the page when Nomi knows its own address; otherwise the page to open.
     let mut notes = Vec::new();
     let mut action = None;
@@ -96,7 +99,7 @@ fn email_for(to: String, notice: &Notice, locale: Locale) -> nomi_mail::Email {
         }
     }
     let reason = if notice.kind == Kind::Promo { "notify.reason_promo" } else { "notify.reason_account" };
-    BrandedEmail {
+    let email = BrandedEmail {
         sender: Sender::nomi(),
         to,
         subject: notice.title.clone(),
@@ -108,8 +111,11 @@ fn email_for(to: String, notice: &Notice, locale: Locale) -> nomi_mail::Email {
         notes,
         crew_label: locale.t("email.crew_label"),
         footer: format!("{} {}", locale.t(reason), locale.t("email.tagline")),
-    }
-    .build()
+    };
+    let (links, one_click) = crate::unsubscribe::footer(crate::public_url::app_url().as_deref(), locale, unsubscribe);
+    let mut email = email.build_with_links(&links);
+    email.list_unsubscribe = one_click;
+    email
 }
 
 /// Emails an address that may not have a Nomi account yet (a team invite), in the background.
@@ -128,7 +134,7 @@ pub fn email_address(to: String, title: String, paragraphs: Vec<String>, action:
         crew_label: locale.t("email.crew_label"),
         footer: format!("{reason} {}", locale.t("email.tagline")),
     }
-    .build();
+    .build_with_links(&crate::unsubscribe::footer(crate::public_url::app_url().as_deref(), locale, None).0);
     tokio::spawn(async move {
         if let Err(e) = mailer().send(email).await {
             tracing::warn!(error = %e, "failed to send an email");
@@ -178,7 +184,18 @@ async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, broadcast_id: O
     let pool = pool.clone();
     tokio::spawn(async move {
         let Some((to, locale)) = email_target(&pool, user_id, notice.kind).await else { return };
-        match mailer().send(email_for(to, &notice, locale)).await {
+        // News and offers always carry a way out; without a token, they aren't emailed.
+        let token = match notice.kind {
+            Kind::Promo => match crate::unsubscribe::token_for(&pool, user_id).await {
+                Ok(token) => Some(token),
+                Err(e) => {
+                    tracing::warn!(error = %e, notification_id = %id, "no unsubscribe token, so the promo isn't emailed");
+                    return;
+                }
+            },
+            _ => None,
+        };
+        match mailer().send(email_for(to, &notice, locale, token.as_deref())).await {
             Ok(()) => {
                 let _ = sqlx::query("UPDATE notifications SET emailed_at = now() WHERE id = $1").bind(id).execute(&pool).await;
             }
@@ -244,7 +261,7 @@ mod tests {
             body: "Your plan changed to Pro.\n\nYou can use 10,000,000 tokens a month.".into(),
             link: Some("/billing".into()),
         };
-        let email = email_for("ana@example.com".into(), &notice, Locale::En);
+        let email = email_for("ana@example.com".into(), &notice, Locale::En, None);
         let html = email.html.unwrap();
         assert_eq!(email.subject, "You're on Pro now");
         assert!(html.contains("10,000,000 tokens"));
@@ -257,10 +274,25 @@ mod tests {
         // No other unit test here depends on APP_URL being unset.
         std::env::set_var("APP_URL", "https://nomi.example.com/");
         let notice = Notice { kind: Kind::Account, title: "Hi".into(), body: "Body".into(), link: Some("/billing".into()) };
-        let email = email_for("ana@example.com".into(), &notice, Locale::En);
+        let email = email_for("ana@example.com".into(), &notice, Locale::En, None);
         let html = email.html.unwrap();
         assert!(html.contains(r#"href="https://nomi.example.com/billing""#), "a button to the full address");
         assert!(email.text.contains("Open in Nomi: https://nomi.example.com/billing"));
         assert!(!email.text.contains("go to /billing"));
+        assert!(html.contains(r#"href="https://nomi.example.com/legal/privasi?lang=en""#), "account email links the Privacy Policy");
+        assert!(email.text.contains("Terms of Service: https://nomi.example.com/legal/ketentuan?lang=en"));
+        assert!(!html.contains("/unsubscribe/"), "account email isn't unsubscribable");
+        assert_eq!(email.list_unsubscribe, None);
+    }
+
+    #[test]
+    fn news_and_offers_carry_a_one_click_unsubscribe() {
+        // Same address as the test above, so the two can run in either order.
+        std::env::set_var("APP_URL", "https://nomi.example.com/");
+        let notice = Notice { kind: Kind::Promo, title: "Pro is 20% off".into(), body: "This week only.".into(), link: None };
+        let email = email_for("ana@example.com".into(), &notice, Locale::Id, Some("abc"));
+        assert!(email.html.unwrap().contains(r#"href="https://nomi.example.com/unsubscribe/abc""#));
+        assert!(email.text.contains("Berhenti berlangganan: https://nomi.example.com/unsubscribe/abc"));
+        assert_eq!(email.list_unsubscribe.as_deref(), Some("https://nomi.example.com/unsubscribe/abc/one-click"));
     }
 }

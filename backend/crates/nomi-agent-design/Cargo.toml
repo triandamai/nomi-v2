@@ -7,6 +7,9 @@ edition = "2021"
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-llm = { path = "../nomi-llm" }
 nomi-storage = { path = "../nomi-storage" }
+nomi-tools-images = { path = "../nomi-tools-images" }
+nomi-tools-attachments = { path = "../nomi-tools-attachments" }
+nomi-usage = { path = "../nomi-usage" }
 async-trait = "0.1"
 base64 = "0.22"
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
@@ -16,6 +19,7 @@ sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid"
 uuid = { version = "1", features = ["v4", "serde"] }
 
 [dev-dependencies]
+wiremock = "0.6"
 chrono = { version = "0.4", features = ["serde"] }
 tokio = { version = "1", features = ["full"] }
 nomi-test-support = { path = "../nomi-test-support" }

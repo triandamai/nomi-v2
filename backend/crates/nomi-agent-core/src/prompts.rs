@@ -199,7 +199,8 @@ pub const DESIGN_PREVIEW_RULES: &str =
      nomi-bridge.css after your own --color-* tokens). A video is kind video: read video-hyperframes and \
      video-hyperframes-composition first, then write the root index.html and its scenes; animate with CSS \
      @keyframes or WAAPI, never GSAP (its licence isn't cleared for Nomi). A poster or social card is kind asset, \
-     drawn on the canvas like a design. The person presents a deck and plays a video in the Design Studio; \
+     drawn on the canvas like a design. When a deck, video or asset needs a picture the person doesn't have, make it \
+     with generate_image and use the _images/ path it gives. The person presents a deck and plays a video in the Design Studio; \
      exporting to PDF, PPTX or MP4 isn't available yet, so don't offer it.\n\n\
      # Your craft\n\
      Your craft is Taste Skill: taste-core and the taste-* skills. Where these notes and Taste differ, Taste wins. \
@@ -673,6 +674,26 @@ pub const FLOW_DIRECTIONS_FIRST: &str = "Not yet: propose directions with propos
      person picks one.";
 pub const FLOW_DIRECTION_NOT_PICKED: &str = "Not yet: the person hasn't picked a direction. Say in a sentence or two how \
      the directions differ and stop; build the preview when they answer.";
+
+/// `generate_image`'s description (Sora's).
+pub const DESIGN_GENERATE_IMAGE_DESCRIPTION: &str = "Make one image with Gemini, or change one: an image you made in this chat (source \
+     _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). It costs money, \
+     so the person approves each one: make the image the work needs, not variations to choose from. Write the prompt the \
+     way huashu-image-briefs says (subject, setting, light, framing, style, what to leave out). The tool names the image \
+     _images/<file>: use exactly that path in a deck, video or asset of this chat.";
+
+/// After `generate_image` made one. `{path}`, `{aspect}`, `{model}` and `{usd}` are filled in.
+pub const DESIGN_IMAGE_MADE: &str = "Made {path} ({aspect}, {model}, about ${usd}). Use it exactly as {path} in a deck, video or \
+     asset of this chat; on the canvas a photo stays a placeholder, so name {path} in its caption. Tell the person what \
+     you made in a line.";
+
+/// When there's no Gemini key.
+pub const DESIGN_IMAGES_NOT_SET_UP: &str = "Images aren't set up on this Nomi: there's no Gemini key (Admin → Tools, or the \
+     server's GEMINI_API_KEY). Carry on with captioned placeholders and say so in a line.";
+
+/// When the person's allowance for the month is used up.
+pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: the person's allowance for this month is used up. Carry on with \
+     captioned placeholders and tell them in a line.";
 
 /// What a Sora tool answers when she hasn't read the skills its step follows. `{skills}` are the
 /// ones still unread.
