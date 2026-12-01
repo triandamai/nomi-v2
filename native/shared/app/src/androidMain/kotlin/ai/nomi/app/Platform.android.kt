@@ -50,6 +50,7 @@ fun androidPlatformModule(apiUrl: String): Module = module {
     require(apiUrl.isNotBlank()) { "No backend URL: build release with -Pnomi.apiUrl.release=https://…" }
     single { ApiConfig(apiUrl) }
     single<TokenStore> { AndroidTokenStore(androidContext()) }
+    single<ai.nomi.data.DeviceSettings> { AndroidDeviceSettings(androidContext()) }
     single { SdkSetup(get<ApiConfig>().baseUrl, androidContext().filesDir.resolve(SDK_DIR).path, androidDevice(androidContext())) }
 }
 

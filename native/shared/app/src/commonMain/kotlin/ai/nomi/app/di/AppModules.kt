@@ -106,7 +106,8 @@ val coreModule: Module = module {
     // The signed-in account's work (a child of AppScope); SessionGate opens it at sign-in and closes it before the wipe.
     single { SessionScope(get(AppScope)) }
     single { AppearanceRepository(get(), get(), log = ::appLog) }
-    single { CompanionPreferences() }
+    // The platform keeps the switches on the device; without one (tests) they last only while the app runs.
+    single { CompanionPreferences(getOrNull<ai.nomi.data.DeviceSettings>() ?: ai.nomi.data.InMemoryDeviceSettings()) }
     single { SessionRepository(get()) }
     single { NotificationRepository(get()) }
     single { ActivityRepository(get()) }
