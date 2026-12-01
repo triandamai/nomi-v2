@@ -1,0 +1,23 @@
+import { error, json } from '@sveltejs/kit';
+import type { User } from '$lib/domain/types';
+
+export async function body(request: Request): Promise<Record<string, unknown>> {
+	try {
+		const b = await request.json();
+		return b && typeof b === 'object' && !Array.isArray(b) ? b : {};
+	} catch {
+		error(400, { message: 'Send the change as JSON.' });
+	}
+}
+export function idParam(v: string): number {
+	const n = Number(v);
+	if (!Number.isInteger(n) || n <= 0) error(404, { message: 'Not found.' });
+	return n;
+}
+export const me = (locals: App.Locals) => (locals.user as User).memberId;
+export const actorName = (locals: App.Locals) => (locals.user as User).name;
+export function requireAdmin(locals: App.Locals) {
+	if (locals.user?.role !== 'admin') error(403, { message: 'Only admins can do this.' });
+}
+export const invalid = (errors: Record<string, string>) => json({ errors }, { status: 422 });
+export const ok = (data: unknown = { ok: true }) => json(data);

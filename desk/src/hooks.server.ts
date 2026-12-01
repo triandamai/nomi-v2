@@ -1,0 +1,39 @@
+import { error, redirect, type Handle } from '@sveltejs/kit';
+import { ensureReady } from '$lib/server/db';
+import { ensureRotation, sessionUser } from '$lib/server/repo';
+import { SESSION_COOKIE } from '$lib/server/session';
+
+const PUBLIC = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/favicon\.svg$/];
+
+let lastRotation = 0;
+
+export const handle: Handle = async ({ event, resolve }) => {
+	await ensureReady();
+
+	const token = event.cookies.get(SESSION_COOKIE);
+	event.locals.user = token ? await sessionUser(token) : null;
+	const path = event.url.pathname;
+
+	if (!event.locals.user && !PUBLIC.some((p) => p.test(path))) {
+		if (path.startsWith('/api/')) error(401, { message: 'Sign in again to keep editing.' });
+		redirect(303, '/login' + (path !== '/' ? `?next=${encodeURIComponent(path)}` : ''));
+	}
+
+	// JSON writes come only from this site (forms are already checked by SvelteKit).
+	if (path.startsWith('/api/') && event.request.method !== 'GET') {
+		const origin = event.request.headers.get('origin');
+		if (origin && origin !== event.url.origin) error(403, { message: 'Cross-site request blocked.' });
+	}
+
+	// Keep the @nomibuild rotation filled ahead, at most once an hour.
+	if (event.locals.user && Date.now() - lastRotation > 3600_000) {
+		lastRotation = Date.now();
+		ensureRotation().catch((e) => console.error('rotation', e));
+	}
+
+	const response = await resolve(event);
+	response.headers.set('X-Frame-Options', 'DENY');
+	response.headers.set('X-Content-Type-Options', 'nosniff');
+	response.headers.set('Referrer-Policy', 'same-origin');
+	return response;
+};
