@@ -43,6 +43,12 @@ import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
 import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
+import ai.nomi.companion.BubblePanelGap
+import ai.nomi.companion.CompanionSound
+import ai.nomi.companion.PlayCompanionSounds
+import ai.nomi.companion.QuickChatMaxHeight
+import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.panelPlacement
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionSignal
 import ai.nomi.data.NotificationRepository
@@ -122,11 +128,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.nomi.data.NomiEngine
 import org.koin.compose.koinInject
 import kotlin.math.abs
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 private const val FILL = 1f
 private const val HALF = 2
 private const val INITIAL_BUBBLE_TOP_FRACTION = 0.28f
+/** The smallest drag step, in px, that turns the face toward where it is moving. */
+private const val DRAG_LOOK_MIN_PX = 0.5f
 private const val LIQUID_SNAP_DAMPING = 0.72f
 private const val LIQUID_SNAP_STIFFNESS = 380f
 private const val LIQUID_STRETCH_DIVISOR = 2.2f
@@ -414,6 +424,7 @@ private fun InAppFloatingBubbleOverlay(
     LaunchedEffect(open) {
         if (open) companion.refreshOverview()
     }
+    PlayCompanionSounds(state, companion.sounds)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
@@ -440,6 +451,8 @@ private fun InAppFloatingBubbleOverlay(
         var dockedRight by remember { mutableStateOf(true) }
         var dragging by remember { mutableStateOf(false) }
         var capturedInDismiss by remember { mutableStateOf(false) }
+        // Where the face looks while it's dragged: the way it's moving.
+        var dragLook by remember { mutableStateOf<Offset?>(null) }
 
         LaunchedEffect(widthPx, heightPx) {
             if (widthPx > 0 && heightPx > 0) {
@@ -486,6 +499,19 @@ private fun InAppFloatingBubbleOverlay(
         val liquidStretchX = FILL + pullStretch
         val liquidStretchY = FILL - pullStretch * LIQUID_SQUISH_FACTOR
 
+        // The panel opens below the head, or above it when there isn't room, and the head stays on its edge.
+        val panelHeightPx = with(density) { QuickChatMaxHeight.roundToPx() }
+        val gapPx = with(density) { BubblePanelGap.roundToPx() }
+        val placement = panelPlacement(
+            bubbleAnchor = BubblePointPx(posX.roundToInt(), posY.roundToInt()),
+            bubbleSizePx = bubbleSizePx,
+            panelHeightPx = panelHeightPx,
+            gapPx = gapPx,
+            area = area,
+        )
+        val panelMaxHeight = with(density) { placement.maxHeightPx.toDp() }
+        val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
+
         Box(
             modifier = Modifier
                 .onSizeChanged { size ->
@@ -501,6 +527,7 @@ private fun InAppFloatingBubbleOverlay(
                         viewHeightPx = measuredSize.height,
                         dockedRight = dockedRight,
                         area = area,
+                        opensUp = placement.opensUp,
                     )
                     IntOffset(resolved.x, resolved.y)
                 },
@@ -513,11 +540,19 @@ private fun InAppFloatingBubbleOverlay(
                 dockedRight = dockedRight,
                 liquidStretchX = liquidStretchX,
                 liquidStretchY = liquidStretchY,
+                opensUp = placement.opensUp,
+                panelMaxHeight = panelMaxHeight,
+                panelMaxWidth = panelMaxWidth,
+                dragging = dragging,
+                lookAt = if (dragging) dragLook else null,
                 onDragStart = {
                     dragging = true
                     capturedInDismiss = false
+                    companion.sounds.play(CompanionSound.Lift)
                 },
                 onDragBy = { delta ->
+                    val length = hypot(delta.x, delta.y)
+                    if (length > DRAG_LOOK_MIN_PX) dragLook = Offset(delta.x / length, delta.y / length)
                     val next = clampBubblePosition(
                         point = BubblePointPx((posX + delta.x).roundToInt(), (posY + delta.y).roundToInt()),
                         bubbleSizePx = bubbleSizePx,
@@ -535,10 +570,13 @@ private fun InAppFloatingBubbleOverlay(
                 },
                 onDragEnd = {
                     dragging = false
+                    dragLook = null
                     if (capturedInDismiss) {
                         capturedInDismiss = false
+                        companion.sounds.play(CompanionSound.Dismiss)
                         onDismissBubble()
                     } else {
+                        companion.sounds.play(CompanionSound.Snap)
                         val snapped = snapToEdge(
                             point = BubblePointPx(posX.roundToInt(), posY.roundToInt()),
                             bubbleSizePx = bubbleSizePx,

@@ -136,6 +136,7 @@ val coreModule: Module = module {
                     .map { ai.nomi.companion.CompanionProject(it.id, it.sessionId, it.name, it.status) }
             },
             log = ::appLog,
+            soundPlayer = ai.nomi.companion.platformSoundPlayer(),
         )
     }
     single { SessionGate(auth = get(), engine = get(), sync = get(), session = get(), scope = get(AppScope), log = ::appLog) }

@@ -14,6 +14,15 @@ class CompanionPreferences {
     private val mutableBubbleEnabled = MutableStateFlow(true)
     val bubbleEnabled: StateFlow<Boolean> = mutableBubbleEnabled.asStateFlow()
 
+    private val mutableSoundsEnabled = MutableStateFlow(true)
+
+    /** Whether the companion plays a short sound as it moves (opens, closes, peeks, is dragged, lands, is dismissed). */
+    val soundsEnabled: StateFlow<Boolean> = mutableSoundsEnabled.asStateFlow()
+
+    fun setSoundsEnabled(enabled: Boolean) {
+        mutableSoundsEnabled.value = enabled
+    }
+
     fun setIslandEnabled(enabled: Boolean) {
         mutableIslandEnabled.value = enabled
     }

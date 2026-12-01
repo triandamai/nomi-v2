@@ -157,6 +157,7 @@ private fun DesktopIslandWindow(
     val isExpanded = isOpen || isPeeking
     val isWorking = uiState is CompanionUiState.Working
     val overview by companion.overview.collectAsState()
+    ai.nomi.companion.PlayCompanionSounds(uiState, companion.sounds)
     LaunchedEffect(isOpen) {
         if (isOpen) companion.refreshOverview()
     }

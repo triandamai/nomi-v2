@@ -48,7 +48,11 @@ class CompanionController(
     /** The person's projects, for shortcuts; loaded when the companion opens. */
     private val loadProjects: suspend () -> List<CompanionProject> = { emptyList() },
     private val log: (String) -> Unit = {},
+    soundPlayer: SoundPlayer = SilentSoundPlayer,
 ) {
+    /** The companion's sounds, on while the person's Sounds setting is. */
+    val sounds = CompanionSounds(soundPlayer, preferences.soundsEnabled)
+
     val stateMachine = CompanionStateMachine(
         scope = scope,
         companionState = sync.companionState,
