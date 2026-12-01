@@ -22,6 +22,12 @@ import ai.nomi.designsystem.ds.thread.Starter
 import ai.nomi.designsystem.ds.thread.Starters
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.feature.files.Blocked
+import ai.nomi.feature.files.ComposerFiles
+import ai.nomi.feature.files.UploadStatus
+import ai.nomi.feature.files.blockedLine
+import ai.nomi.feature.files.blockedReason
+import ai.nomi.feature.files.rememberFilePicker
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -165,6 +171,8 @@ fun ChatScreen(
             },
         )
     }
+    val picker = rememberFilePicker(viewModel::attach)
+    val attach = picker.takeIf { viewModel.canAttach }
     LifecycleResumeEffect(viewModel) {
         viewModel.onVisible()
         onPauseOrDispose { viewModel.onHidden() }
@@ -175,6 +183,9 @@ fun ChatScreen(
         composer = composer,
         onDraftChange = viewModel::onDraftChange,
         onSend = viewModel::send,
+        onAttach = attach,
+        onRetryFile = viewModel::retryFile,
+        onRemoveFile = viewModel::removeFile,
         onSuggestion = viewModel::useSuggestion,
         onBack = onBack,
         modifier = modifier,
@@ -218,6 +229,12 @@ fun ChatContent(
     /** Each reply's feedback beyond its stored rating, by message id. */
     feedback: Map<String, ReplyFeedbackState> = emptyMap(),
     replies: ReplyHandlers = ReplyHandlers(),
+    /** Opens the system's file picker; null leaves Attach out. */
+    onAttach: (() -> Unit)? = null,
+    /** Uploads a failed file again, by its key. */
+    onRetryFile: (String) -> Unit = {},
+    /** Takes a file out of the composer, by its key. */
+    onRemoveFile: (String) -> Unit = {},
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
@@ -253,6 +270,13 @@ fun ChatContent(
                 if (chat?.accessLost == true) "This chat isn’t here" else null,
                 composer.error,
             )
+            // Send waits while a file uploads; a failed or refused one keeps it off and the line says why.
+            val blocked = blockedReason(composer.files)
+            val waiting = composer.sending || blocked == Blocked.Uploading
+            val attached = composer.files.any { it.status == UploadStatus.Ready }
+            val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
+                { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
+            }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
                 PhoneComposer(
@@ -260,7 +284,11 @@ fun ChatContent(
                     onValueChange = onDraftChange,
                     onSend = onSend,
                     placeholder = placeholder,
-                    waiting = composer.sending,
+                    waiting = waiting,
+                    onAttach = onAttach,
+                    files = files,
+                    attached = attached,
+                    blocked = blockedLine(blocked),
                 )
             } else {
                 Column(
@@ -278,8 +306,12 @@ fun ChatContent(
                         onValueChange = onDraftChange,
                         onSend = onSend,
                         placeholder = if (placeholder == PLACEHOLDER) DESK_PLACEHOLDER else placeholder,
-                        waiting = composer.sending,
+                        waiting = waiting,
                         pickerAbove = true,
+                        onAttach = onAttach,
+                        files = files,
+                        attached = attached,
+                        blocked = blockedLine(blocked),
                     )
                 }
             }

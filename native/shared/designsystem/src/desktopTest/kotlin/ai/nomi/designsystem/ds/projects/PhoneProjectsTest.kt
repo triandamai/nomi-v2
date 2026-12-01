@@ -164,6 +164,42 @@ class PhoneProjectsTest {
     }
 
     @Test
+    fun `the workspace sheet's cards are 64 tall, the chosen one checked, and a tap picks one`() {
+        var picked: String? = null
+        bed.show(width = 390.dp) {
+            PhoneWorkspaceList(
+                listOf(
+                    PhoneWorkspace("o1", "Budi Santoso", "Owner · only you · 3 projects"),
+                    PhoneWorkspace("o2", "Warung Kopi Budi", "Member · 4 members · 1 project"),
+                ),
+                { picked = it },
+                chosen = "o1",
+            )
+        }
+        val chosen = rule.onNode(hasText("Budi Santoso") and isSelectable())
+        chosen.assertIsSelected()
+        close(64f, chosen.height())
+        rule.onNode(hasText("Warung Kopi Budi") and isSelectable()).assertIsNotSelected()
+        assertEquals(16f, unmerged("Warung Kopi Budi").textStyle().fontSize.value)
+        assertEquals(FontWeight.Medium, unmerged("Warung Kopi Budi").textStyle().fontWeight)
+        assertEquals(13f, unmerged("Member · 4 members · 1 project").textStyle().fontSize.value)
+        assertEquals(15f, unmerged("W").textStyle().fontSize.value)
+        rule.onNodeWithText("Shared in a workspace").assertExists()
+        rule.onNodeWithText("Always personal").assertExists()
+        rule.onNode(hasText("Warung Kopi Budi") and isSelectable()).performClick()
+        assertEquals("o2", picked)
+    }
+
+    @Test
+    fun `the workspace chip opens the switcher`() {
+        var opened = 0
+        bed.show(width = 390.dp) { PhoneProjectsHeader("Projects", labels, workspace = "Trian's space", onWorkspace = { opened++ }) }
+        rule.onNodeWithContentDescription("Workspace: Trian's space").performClick()
+        assertEquals(1, opened)
+        unmerged("Trian's space").assertExists()
+    }
+
+    @Test
     fun `the header draws only the controls it has data for`() {
         bed.show(width = 390.dp) { PhoneProjectsHeader("Projects", labels) }
         rule.onNodeWithText("Projects").assertExists()

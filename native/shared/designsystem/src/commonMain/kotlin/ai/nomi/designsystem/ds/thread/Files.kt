@@ -4,6 +4,7 @@ import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsHitArea
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsShapes
+import ai.nomi.designsystem.ds.DsSpinner
 import ai.nomi.designsystem.ds.DsText
 import ai.nomi.designsystem.ds.Hairline
 import ai.nomi.designsystem.ds.chat.AttachmentImage
@@ -76,6 +77,7 @@ import kotlin.math.roundToInt
 
 internal const val FILE_CHIP_BOX_TAG = "file-chip-box"
 internal const val FILE_THUMB_TAG = "file-chip-thumb"
+internal const val FILE_SPINNER_TAG = "file-chip-spinner"
 internal const val FILE_CLOSE_LABEL = "Close"
 
 private const val OPEN_PREFIX = "Open "
@@ -257,7 +259,7 @@ enum class FileStatus { Uploading, Ready, Failed, Rejected, Warning }
 
 /**
  * One file in the composer, whatever became of it (UX contract audit-chat-files, G3, G4, G6). Uploading shows the real bytes sent over a
- * 3 track and Cancel; ready the type and size; failed the reason in danger with Retry and Remove (on a phone the ⋯ that opens the file's
+ * 3 track and Cancel (with no [progress] to show, a spinner in the icon's place and no track); ready the type and size; failed the reason in danger with Retry and Remove (on a phone the ⋯ that opens the file's
  * sheet, [onMore]); rejected why it can't be read, and Remove; warning the picture's 28 thumb and which model can't see it.
  * [thumb] is a picture's own preview: with no loader here only its being there matters, the frame is what is drawn.
  * Every chip is 43 high. Each is one stop for the keyboard: Backspace or Delete on it removes the file.
@@ -430,15 +432,18 @@ private fun RowScope.ChipBody(name: String, status: FileStatus, detail: String, 
             Modifier.testTag(FILE_THUMB_TAG).size(ChipThumb).clip(DsShapes.xs).background(Ds.surface2).dsOutline(Ds.borderStrong, DsShapes.xs),
         )
         failed -> DsIcon(if (status == FileStatus.Rejected) Lucide.FileX else Lucide.Alert, ChipIcon, Ds.danger)
+        // No byte count to show: the spinner says it's going, and no bar pretends to fill.
+        status == FileStatus.Uploading && progress == null -> DsSpinner(ChipIcon, Ds.text2, Modifier.testTag(FILE_SPINNER_TAG))
         else -> DsIcon(Lucide.FileText, ChipIcon, Ds.text2)
     }
     val uploading = status == FileStatus.Uploading
+    val measured = uploading && progress != null
     Column(
         if (uploading) Modifier.weight(1f) else Modifier.weight(1f, fill = false),
         verticalArrangement = Arrangement.spacedBy(if (uploading) ChipUploadGap else ChipTextGap),
     ) {
         DsText(name, Ds.mono, Ds.text, singleLine = true)
-        if (uploading) {
+        if (measured) {
             val percent = ((progress ?: 0f).coerceIn(0f, 1f) * PERCENT).roundToInt()
             Box(
                 Modifier

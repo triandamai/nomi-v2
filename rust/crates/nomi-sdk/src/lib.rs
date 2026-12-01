@@ -26,8 +26,8 @@ pub use device::DeviceInfo;
 pub use error::{EmailCodeError, NomiError};
 pub use event::{EventSubscription, LogRecord, SdkEvent, SdkState};
 pub use network::auth::{
-    CredentialStore, Credentials, Profile, SignInResult, SignOutReason, SignedInUser,
-    VerificationInfo,
+    CredentialStore, Credentials, Profile, ProfileDayActivity, ProfileStats, SignInResult,
+    SignOutReason, SignedInUser, VerificationInfo,
 };
 pub use network::events::RealtimeEvent;
 pub use network::realtime::{ConnectionState, TopicWatch};
@@ -35,6 +35,7 @@ pub use services::account::{
     ConnectionsOverview, CreatedProject, GoogleConnection, HealthConnection, Memory, Project,
     UsageBrief, UsagePlan,
 };
+pub use services::attachments::AttachmentRef;
 pub use services::home::{
     CrewMember, HomeSummary, OutItem, PlanItem, Preferences, PreferencesUpdate, ProfileUpdate,
     TodayItem,
@@ -43,6 +44,7 @@ pub use services::money::{
     Budget, CategoryTotal, DayTotal, MoneySummary, NewTransaction, NewTransactionItem, Transaction,
     TransactionItem,
 };
+pub use services::orgs::{Workspace, WorkspaceList};
 pub use services::project_tools::{
     ContainerUsage, DataSource, DatabaseTable, DomainChange, DomainCheck, DomainSuggestion,
     ProjectDomain, ProjectLogs, ProjectShowcase, ProjectTraffic, QueryResult, RelayColumn,

@@ -9,7 +9,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlin.time.Clock
 
 /** HTTP 409 on a profile save: the username belongs to someone else. */
 private const val HTTP_CONFLICT = 409
@@ -23,8 +27,13 @@ sealed interface ProfileFailure {
 }
 
 /** Saves the person's name and username (`PUT /api/profile`) and holds who they are as saved. */
-class ProfileViewModel(private val appearance: AppearanceRepository) : ViewModel() {
+class ProfileViewModel(private val appearance: AppearanceRepository, private val clock: Clock = Clock.System) : ViewModel() {
     val profile: StateFlow<ProfileDto?> = appearance.profile
+
+    /** Today (`YYYY-MM-DD`) in the person's saved zone, UTC when they saved none: the day the activity counts up to (the backend's rule). */
+    val today: StateFlow<String> = appearance.timezone
+        .map { todayIn(it, clock.now()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, todayIn(appearance.timezone.value, clock.now()))
 
     /** True when the profile couldn't be read and there is none to show. */
     val loadFailed: StateFlow<Boolean> = appearance.profileFailed

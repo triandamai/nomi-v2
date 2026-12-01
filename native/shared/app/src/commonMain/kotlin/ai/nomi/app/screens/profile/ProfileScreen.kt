@@ -11,6 +11,7 @@ import ai.nomi.designsystem.ds.DsToasts
 import ai.nomi.designsystem.ds.ToastKind
 import ai.nomi.designsystem.ds.mobile.PhoneBackBar
 import ai.nomi.designsystem.ds.mobile.PhoneButton
+import ai.nomi.designsystem.ds.profile.PhoneActivity
 import ai.nomi.designsystem.ds.profile.PhoneProfileHeader
 import ai.nomi.designsystem.ds.settings.PhoneFormScreen
 import ai.nomi.designsystem.ds.settings.PhoneSettingsGroup
@@ -38,12 +39,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-// Settings › Profile on a phone: the `phone.current` branch of frontend-new `(app)/settings/profile/+page.svelte`. Native has no activity, stats,
-// showcase, public switches or photo upload (no data, API or image picker), so what's left is the person, the Details group and the two fields
-// (name, username), each on its own screen with its own Save. The username's availability isn't checked as it's typed (no endpoint in the
+// Settings › Profile on a phone: the `phone.current` branch of frontend-new `(app)/settings/profile/+page.svelte`: the person, the Details group,
+// and Activity (lifetime tokens, the current streak and the last 13 weeks; see ProfileOverview.kt). Native has no showcase, public switches or
+// photo upload (no API or image picker yet). The two fields (name, username) each open their own screen with its own Save. The username's availability isn't checked as it's typed (no endpoint in the
 // engine): a taken one is said when saving (409).
 
 const val PROFILE_SCREEN_TAG = "profile-screen"
@@ -53,6 +56,7 @@ private const val LOADING = "Loading your profile"
 private const val BACK_TO_YOU = "You" // nav_you
 private const val BACK_TO_PROFILE = "Profile" // settings_profile
 private const val GROUP_DETAILS = "Details" // phone_profile_details
+private const val GROUP_ACTIVITY = "Token activity" // profile_activity
 private const val FIELD_NAME = "Display name" // profile_display_name
 private const val FIELD_USERNAME = "Username" // profile_username
 private const val NAME_SUB = "How your name shows across Nomi." // phone_profile_name_sub
@@ -74,6 +78,8 @@ private val UsernameChars = Regex("^[A-Za-z0-9_.]*$")
 private val ScreenSide = 16.dp
 private val ScreenBottom = 32.dp
 private val ScreenGap = 20.dp
+private val SectionGap = 8.dp
+private val SectionLabelPad = 4.dp
 
 private enum class Field { Name, Username }
 
@@ -125,6 +131,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
     val saving by viewModel.saving.collectAsStateWithLifecycle()
     val failure by viewModel.failure.collectAsStateWithLifecycle()
     val loadFailed by viewModel.loadFailed.collectAsStateWithLifecycle()
+    val today by viewModel.today.collectAsStateWithLifecycle()
     val toasts = remember { DsToasts() }
     var field by rememberSaveable { mutableStateOf<Field?>(null) }
     val current = profile
@@ -136,7 +143,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
         if (current != null) {
             val open = field
             if (open == null) {
-                Details(current, onBack, onOpen = { field = it })
+                Details(current, today, onBack, onOpen = { field = it })
             } else {
                 FieldForm(
                     open, current, saving, failure, webHost,
@@ -179,7 +186,8 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
 }
 
 @Composable
-private fun Details(profile: ProfileDto, onBack: () -> Unit, onOpen: (Field) -> Unit) {
+private fun Details(profile: ProfileDto, today: String, onBack: () -> Unit, onOpen: (Field) -> Unit) {
+    val overview = remember(profile, today) { profileOverview(profile, today) }
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
         PhoneBackBar(BACK_TO_YOU, onBack)
         PhoneProfileHeader(profile.shownName(), profile.handle())
@@ -191,6 +199,10 @@ private fun Details(profile: ProfileDto, onBack: () -> Unit, onOpen: (Field) -> 
                     SettingsRow(FIELD_USERNAME, Lucide.AtSign, onClick = { onOpen(Field.Username) }, meta = profile.username?.ifBlank { null }, mono = true, key = "username"),
                 ),
             )
+            Column(verticalArrangement = Arrangement.spacedBy(SectionGap)) {
+                DsText(GROUP_ACTIVITY.uppercase(), Ds.labelCaps, Ds.text3, Modifier.padding(horizontal = SectionLabelPad).semantics { heading() })
+                PhoneActivity(overview.tiles, overview.total, overview.weeks, note = overview.note)
+            }
         }
     }
 }

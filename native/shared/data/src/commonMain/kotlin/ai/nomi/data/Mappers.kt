@@ -13,7 +13,7 @@ private const val HTTP_UNAUTHORIZED = 401
 
 // The engine's models as the app's: the app's types predate the engine and screens use them.
 
-internal fun ai.nomi.sdk.Session.toDomain() = Session(id, title, lastMessagePreview, updatedAt, unread)
+internal fun ai.nomi.sdk.Session.toDomain() = Session(id, title, lastMessagePreview, updatedAt, unread, projectId)
 
 internal fun ai.nomi.sdk.Message.toDomain() =
     Message(id, sessionId, role, agentType, agentDisplayName, content, contentJson, createdAt, status, myFeedback, stepsJson)

@@ -233,6 +233,12 @@ interface NomiClient {
     /** Starts an empty project; send its chat the first message to have Koda start building. */
     suspend fun createProject(orgId: String?): CreatedProject
 
+    /** The person's workspaces and the one projects come from; the first is picked for projects while none is. */
+    suspend fun workspaces(): WorkspaceList
+
+    /** Lists and starts projects from [orgId], switching the active workspace to it. */
+    suspend fun chooseProjectWorkspace(orgId: String)
+
     /** The project whose chat is [sessionId]; [NomiException.Http] 404 for an ordinary chat. */
     suspend fun projectForChat(sessionId: String): ProjectDetail
 
@@ -304,6 +310,12 @@ interface NomiClient {
 
     /** Deletes the project for good. */
     suspend fun deleteProject(projectId: String)
+
+    /** Uploads a file picked in the composer (`POST /api/attachments`); [kind] only for a voice note (`voice`). */
+    suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, kind: String?): AttachmentRef
+
+    /** Deletes a file taken out of the composer before its message was sent. */
+    suspend fun discardAttachment(id: String)
 
     /** A small preview of an attached image, as the encoded image. */
     suspend fun attachmentPreview(id: String): ByteArray

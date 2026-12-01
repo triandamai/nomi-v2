@@ -32,6 +32,12 @@ import ai.nomi.designsystem.shape.ShapeMotion
 import ai.nomi.designsystem.shape.agentIdentity
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.designsystem.theme.toFittedBrush
+import ai.nomi.feature.files.ComposerFiles
+import ai.nomi.feature.files.ComposerUpload
+import ai.nomi.feature.files.UploadStatus
+import ai.nomi.feature.files.blockedLine
+import ai.nomi.feature.files.blockedReason
+import ai.nomi.feature.files.rememberFilePicker
 import ai.nomi.network.CrewMemberDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -121,8 +127,16 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val files by viewModel.files.collectAsStateWithLifecycle()
+    val removedLine by viewModel.removedLine.collectAsStateWithLifecycle()
+    val picker = rememberFilePicker(viewModel::attach)
     HomeContent(
         state = state,
+        files = files,
+        filesNote = removedLine,
+        onAttach = picker.takeIf { viewModel.canAttach },
+        onRetryFile = viewModel::retryFile,
+        onRemoveFile = viewModel::removeFile,
         onDraftChange = viewModel::onDraftChange,
         onSend = { viewModel.startChat(onStarted = onOpenChat) },
         onStartWith = { text -> viewModel.startChat(text, onOpenChat) },
@@ -149,9 +163,17 @@ fun HomeContent(
     onOpenPlans: () -> Unit = {},
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
     onStartWith: (String) -> Unit = { text -> onDraftChange(text); onSend() },
+    /** The files picked for the chat's first message (the phone's ask card). */
+    files: List<ComposerUpload> = emptyList(),
+    /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
+    filesNote: String? = null,
+    /** Opens the system's file picker from the phone's ask card; null leaves Attach out. */
+    onAttach: (() -> Unit)? = null,
+    onRetryFile: (String) -> Unit = {},
+    onRemoveFile: (String) -> Unit = {},
 ) {
     if (isPhoneLayout()) {
-        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier)
+        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier, PhoneFiles(files, filesNote, onAttach, onRetryFile, onRemoveFile))
         return
     }
     BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(HOME_SCREEN_TAG)) {
@@ -218,10 +240,13 @@ private val PhoneSheetMascot = 20.dp
 private fun withMention(text: String, name: String): String =
     if (name == NOMI_NAME || text.trimStart().startsWith("@$name", ignoreCase = true)) text else "@$name $text"
 
+/** The ask card's files and what its + , Retry and Remove do. */
+private class PhoneFiles(val list: List<ComposerUpload>, val note: String?, val onAttach: (() -> Unit)?, val onRetry: (String) -> Unit, val onRemove: (String) -> Unit)
+
 /**
  * Home on a phone, as the web's: Nomi and the greeting over a fading grid with the starters, centred, and the ask card held at the foot
- * above the keyboard. No status cards. The To chip shows once the crew has loaded; native has no model list or uploads here, so those
- * controls aren't drawn.
+ * above the keyboard. No status cards. The To chip shows once the crew has loaded; native has no model list here, so that control isn't
+ * drawn. The card's + attaches files, each uploading at once; the chat waits for them.
  */
 @Composable
 private fun PhoneHome(
@@ -230,6 +255,7 @@ private fun PhoneHome(
     onSend: () -> Unit,
     onStartWith: (String) -> Unit,
     modifier: Modifier,
+    files: PhoneFiles,
 ) {
     var to by remember { mutableStateOf<String?>(null) }
     var sheet by remember { mutableStateOf(false) }
@@ -265,6 +291,17 @@ private fun PhoneHome(
                 onTo = { sheet = true },
                 busy = state.sending,
                 roomy = true,
+                onAttach = files.onAttach,
+                attached = files.list.any { it.status == UploadStatus.Ready },
+                blocked = blockedReason(files.list) != null,
+                files = if (files.list.isEmpty() && files.note == null) null else {
+                    {
+                        ComposerFiles(
+                            files.list, files.note, phone = true, onRetry = files.onRetry, onRemove = files.onRemove,
+                            blocked = blockedLine(blockedReason(files.list)),
+                        )
+                    }
+                },
             )
         }
     }

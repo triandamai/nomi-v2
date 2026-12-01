@@ -67,7 +67,7 @@ class GalleryScreenshotTest {
         assertTrue(labels.getValue(GallerySheet.Primitives).containsAll(listOf("Actions", "Crew", "Status", "Inputs", "Overlays", "App chrome", "Lists", "Conversation")))
         assertTrue(labels.getValue(GallerySheet.Chat).containsAll(listOf("Thinking", "Rich", "Actions", "Feedback", "States", "Controls", "Threads", "Crew", "Mobile")))
         assertTrue(labels.getValue(GallerySheet.Thread).containsAll(listOf("Reply", "Composer", "Files", "Phone flows", "Phone sheets")))
-        assertTrue(labels.getValue(GallerySheet.Phone).containsAll(listOf("Chrome", "Home", "Projects", "Projects empty", "Project", "You", "Profile")))
+        assertTrue(labels.getValue(GallerySheet.Phone).containsAll(listOf("Chrome", "Home", "Projects", "Workspaces", "Projects empty", "Project", "You", "Profile")))
         assertTrue(labels.getValue(GallerySheet.Build).containsAll(listOf("Estimate", "Building", "Share", "First run", "Workspace", "Code", "Together", "Mobile build")))
     }
 }

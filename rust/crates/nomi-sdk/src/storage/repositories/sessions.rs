@@ -5,7 +5,7 @@ use crate::error::NomiError;
 use crate::storage::database::{Table, Tx};
 use crate::storage::models::{Session, SessionFilter};
 
-const COLUMNS: &str = "id, title, last_message_preview, updated_at, unread";
+const COLUMNS: &str = "id, title, last_message_preview, updated_at, unread, project_id";
 const LIKE_ESCAPE: char = '\\';
 
 fn from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
@@ -15,16 +15,18 @@ fn from_row(row: &Row<'_>) -> rusqlite::Result<Session> {
         last_message_preview: row.get(2)?,
         updated_at: row.get(3)?,
         unread: row.get(4)?,
+        project_id: row.get(5)?,
     })
 }
 
 pub(crate) fn upsert(tx: &mut Tx<'_>, sessions: &[Session]) -> Result<(), NomiError> {
     let connection = tx.writes(Table::Sessions);
     let mut statement = connection.prepare_cached(&format!(
-        "INSERT INTO sessions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO sessions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT (id) DO UPDATE SET title = excluded.title,
              last_message_preview = excluded.last_message_preview,
-             updated_at = excluded.updated_at, unread = excluded.unread"
+             updated_at = excluded.updated_at, unread = excluded.unread,
+             project_id = excluded.project_id"
     ))?;
     for session in sessions {
         statement.execute(params![
@@ -32,7 +34,8 @@ pub(crate) fn upsert(tx: &mut Tx<'_>, sessions: &[Session]) -> Result<(), NomiEr
             session.title,
             session.last_message_preview,
             session.updated_at,
-            session.unread
+            session.unread,
+            session.project_id
         ])?;
     }
     Ok(())
@@ -43,17 +46,18 @@ pub(crate) fn upsert(tx: &mut Tx<'_>, sessions: &[Session]) -> Result<(), NomiEr
 pub(crate) fn merge_from_server(tx: &mut Tx<'_>, sessions: &[Session]) -> Result<(), NomiError> {
     let connection = tx.writes(Table::Sessions);
     let mut statement = connection.prepare_cached(&format!(
-        "INSERT INTO sessions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, 0)
+        "INSERT INTO sessions ({COLUMNS}) VALUES (?1, ?2, ?3, ?4, 0, ?5)
          ON CONFLICT (id) DO UPDATE SET title = excluded.title,
              last_message_preview = excluded.last_message_preview,
-             updated_at = excluded.updated_at"
+             updated_at = excluded.updated_at, project_id = excluded.project_id"
     ))?;
     for session in sessions {
         statement.execute(params![
             session.id,
             session.title,
             session.last_message_preview,
-            session.updated_at
+            session.updated_at,
+            session.project_id
         ])?;
     }
     Ok(())
@@ -70,7 +74,7 @@ pub(crate) fn touch(
 ) -> Result<(), NomiError> {
     tx.writes(Table::Sessions).execute(
         &format!(
-            "INSERT INTO sessions ({COLUMNS}) VALUES (?1, '', COALESCE(?2, ''), ?3, COALESCE(?4, 0))
+            "INSERT INTO sessions ({COLUMNS}) VALUES (?1, '', COALESCE(?2, ''), ?3, COALESCE(?4, 0), NULL)
              ON CONFLICT (id) DO UPDATE SET
                  last_message_preview = COALESCE(?2, last_message_preview),
                  updated_at = MAX(updated_at, ?3),

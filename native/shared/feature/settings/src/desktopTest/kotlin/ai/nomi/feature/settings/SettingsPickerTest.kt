@@ -41,28 +41,4 @@ class SettingsPickerTest {
         rule.onNodeWithText("Canopy").assertDoesNotExist()
         rule.onNodeWithText("All themes").assertDoesNotExist()
     }
-
-    @Test
-    fun homeLayoutPickerRendersOptionsAndSelects() {
-        var selectedLayout = "stage"
-
-        rule.setContent {
-            NomiTheme {
-                HomeLayoutPicker(
-                    current = selectedLayout,
-                    onSelectLayout = { selectedLayout = it },
-                )
-            }
-        }
-
-        rule.onNodeWithText("Stage").assertExists()
-        rule.onNodeWithText("Classic").assertExists()
-        rule.onNodeWithText("Today").assertExists()
-
-        rule.onNodeWithText("Classic").performClick()
-        assertEquals("classic", selectedLayout)
-
-        rule.onNodeWithText("Today").performClick()
-        assertEquals("today", selectedLayout)
-    }
 }

@@ -24,6 +24,7 @@ const LOGOUT_PATH: &str = "/api/auth/logout";
 const PROFILE_PATH: &str = "/api/profile";
 const FORGOT_PATH: &str = "/api/auth/forgot";
 const GOOGLE_CALLBACK_PATH: &str = "/api/auth/google/callback";
+const ACTIVE_ORG_PATH: &str = "/api/auth/active-org";
 const API_ROOT: &str = "/api";
 const JWT_SEGMENTS: usize = 3;
 
@@ -99,6 +100,34 @@ pub struct Profile {
     /// When the account was made (RFC 3339), as the backend writes it.
     #[serde(default)]
     pub joined_at: Option<String>,
+    /// The person's numbers; all zero when the backend sends none.
+    #[serde(default)]
+    pub stats: ProfileStats,
+    /// Tokens per day (`YYYY-MM-DD`, in the person's zone), only the days with any.
+    #[serde(default)]
+    pub activity: Vec<ProfileDayActivity>,
+}
+
+/// `ProfileStats` in the backend's `routes/profile.rs`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, uniffi::Record)]
+#[serde(default)]
+pub struct ProfileStats {
+    pub lifetime_tokens: i64,
+    pub peak_day_tokens: i64,
+    pub peak_day_date: Option<String>,
+    pub longest_task_secs: Option<i64>,
+    pub longest_task_name: Option<String>,
+    pub longest_streak_days: i32,
+    pub longest_streak_range: Option<String>,
+    pub current_streak_days: i32,
+    pub best_streak_target: i32,
+}
+
+/// `ProfileDayActivity` in the backend's `routes/profile.rs`: one day's tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct ProfileDayActivity {
+    pub date: String,
+    pub tokens: i64,
 }
 
 #[derive(Serialize)]
@@ -146,6 +175,11 @@ struct RefreshRequest<'a> {
 struct TokenPair {
     access_token: String,
     refresh_token: String,
+}
+
+#[derive(Serialize)]
+struct ActiveOrgRequest<'a> {
+    org_id: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -406,6 +440,29 @@ impl Auth {
             .expect("an http(s) base URL has a path")
             .extend(segments);
         url
+    }
+
+    /// `PUT /api/auth/active-org`: makes `org_id` the active workspace and keeps the access token
+    /// the backend issues for it; the refresh token stays. A sign-in or sign-out while the request
+    /// was out means the token is for a session nobody holds any more: it isn't kept, and the
+    /// switch fails ([`NomiError::Unauthorized`], or [`NomiError::NotSignedIn`] once signed out).
+    pub async fn switch_active_org(&self, org_id: &str) -> Result<(), NomiError> {
+        let asked = self.credentials().ok_or(NomiError::NotSignedIn)?;
+        let url = self.http.url(ACTIVE_ORG_PATH);
+        let body = ActiveOrgRequest { org_id };
+        let response = self
+            .send(|client| client.put(url.clone()).json(&body))
+            .await?;
+        let access_token = http::json::<AccessToken>(response).await?.access_token;
+        let latest = self.credentials().ok_or(NomiError::NotSignedIn)?;
+        if latest.refresh_token != asked.refresh_token {
+            return Err(NomiError::Unauthorized);
+        }
+        self.save(Credentials {
+            access_token,
+            refresh_token: latest.refresh_token,
+        });
+        Ok(())
     }
 
     pub async fn profile(&self) -> Result<Profile, NomiError> {

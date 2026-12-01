@@ -15,6 +15,9 @@ class SessionRepository(private val engine: NomiEngine) {
             .map { rows -> rows.map { it.toDomain() } }
     }
 
+    /** The Chats list: every chat that isn't in a project, as on the web. */
+    fun observeChats(): Flow<List<Session>> = observeAll().map { rows -> rows.filter { it.projectId == null } }
+
     /** Replaces the list with the server's, keeping each chat's unread flag. */
     suspend fun refresh() = translated { engine.get().refreshSessions() }
 

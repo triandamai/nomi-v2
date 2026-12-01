@@ -23,7 +23,9 @@ import ai.nomi.network.MoneySummaryDto
 import ai.nomi.network.OutItemDto
 import ai.nomi.network.PlanItemDto
 import ai.nomi.network.PreferencesDto
+import ai.nomi.network.ProfileDayDto
 import ai.nomi.network.ProfileDto
+import ai.nomi.network.ProfileStatsDto
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.ProjectsApi
 import ai.nomi.network.ReminderActionRequestDto
@@ -35,6 +37,7 @@ import ai.nomi.network.TodayItemDto
 import ai.nomi.network.TransactionDto
 import ai.nomi.network.TransactionItemDto
 import ai.nomi.network.UpdatePreferencesDto
+import ai.nomi.network.UploadedAttachmentDto
 import ai.nomi.network.UsageApi
 import ai.nomi.network.UsageBriefDto
 import ai.nomi.network.UsagePlanDto
@@ -42,6 +45,7 @@ import ai.nomi.sdk.NewReminder
 import ai.nomi.sdk.NewTransaction
 import ai.nomi.sdk.NewTransactionItem
 import ai.nomi.sdk.PreferencesUpdate
+import ai.nomi.sdk.Profile
 import ai.nomi.sdk.ProfileUpdate
 import ai.nomi.sdk.ReminderAction
 
@@ -54,14 +58,30 @@ private const val ACTION_SNOOZE = "snooze"
 /** The backend's snooze when none is given. */
 private const val DEFAULT_SNOOZE_MINUTES = 10L
 
+/** The engine's profile as the screens read it. */
+internal fun Profile.toDto(): ProfileDto = ProfileDto(
+    displayName, username, email, avatarUrl, joinedAt,
+    stats = ProfileStatsDto(
+        lifetimeTokens = stats.lifetimeTokens,
+        peakDayTokens = stats.peakDayTokens,
+        peakDayDate = stats.peakDayDate,
+        longestTaskSecs = stats.longestTaskSecs,
+        longestTaskName = stats.longestTaskName,
+        longestStreakDays = stats.longestStreakDays,
+        longestStreakRange = stats.longestStreakRange,
+        currentStreakDays = stats.currentStreakDays,
+        bestStreakTarget = stats.bestStreakTarget,
+    ),
+    activity = activity.map { ProfileDayDto(it.date, it.tokens) },
+)
+
 class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
     override suspend fun profile(): ProfileDto = translated {
-        engine.get().fetchProfile().let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
+        engine.get().fetchProfile().toDto()
     }
 
     override suspend fun updateProfile(displayName: String?, username: String?): ProfileDto = translated {
-        engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username))
-            .let { ProfileDto(it.displayName, it.username, it.email, it.avatarUrl, it.joinedAt) }
+        engine.get().updateProfile(ProfileUpdate(displayName = displayName, username = username)).toDto()
     }
 
     override suspend fun crew(): List<CrewMemberDto> = translated {
@@ -253,9 +273,26 @@ class SdkProjectsApi(private val engine: NomiEngine) : ProjectsApi {
     override suspend fun create(orgId: String?): ai.nomi.network.CreatedProjectDto = translated {
         engine.get().createProject(orgId).let { ai.nomi.network.CreatedProjectDto(it.projectId, it.sessionId) }
     }
+
+    override suspend fun workspaces(): ai.nomi.network.WorkspaceListDto = translated {
+        engine.get().workspaces().let { list ->
+            ai.nomi.network.WorkspaceListDto(
+                list.workspaces.map { ai.nomi.network.WorkspaceDto(it.id, it.name, it.role, it.members, it.projects) },
+                list.projectWorkspaceId,
+            )
+        }
+    }
+
+    override suspend fun chooseWorkspace(orgId: String) = translated { engine.get().chooseProjectWorkspace(orgId) }
 }
 
 class SdkAttachmentsApi(private val engine: NomiEngine) : AttachmentsApi {
+    override suspend fun upload(name: String, mime: String, bytes: ByteArray, kind: String?): UploadedAttachmentDto =
+        translated { engine.get().uploadAttachment(name, mime, bytes, kind) }
+            .let { UploadedAttachmentDto(it.id, it.name, it.kind, it.mime, it.size.toLong(), it.reference) }
+
+    override suspend fun discard(id: String) = translated { engine.get().discardAttachment(id) }
+
     override suspend fun preview(id: String): ByteArray = translated { engine.get().attachmentPreview(id) }
 
     override suspend fun content(id: String): ByteArray = translated { engine.get().attachmentContent(id) }

@@ -18,10 +18,12 @@ use crate::network::events::RealtimeEvent;
 use crate::network::realtime::{normalize_topic, ConnectionState, RealtimeSettings, TopicWatch};
 use crate::network::Network;
 use crate::services::account::{ConnectionsOverview, CreatedProject, Memory, Project, UsageBrief};
+use crate::services::attachments::AttachmentRef;
 use crate::services::home::{
     CrewMember, HomeSummary, Preferences, PreferencesUpdate, ProfileUpdate,
 };
 use crate::services::money::{MoneySummary, NewTransaction};
+use crate::services::orgs::WorkspaceList;
 use crate::services::project_tools::{
     ContainerUsage, DataSource, DatabaseTable, DomainChange, DomainCheck, ProjectDomain,
     ProjectLogs, ProjectShowcase, ProjectTraffic, QueryResult, RelayOverview, TransferOrg,
@@ -868,6 +870,31 @@ impl NomiSdk {
             .await
     }
 
+    /// Uploads a file picked in the composer: `name` and `mime` as the picker gave them (an empty
+    /// `mime` goes as `application/octet-stream`), `kind` only for a voice note (`voice`).
+    pub async fn upload_attachment(
+        &self,
+        name: String,
+        mime: String,
+        bytes: Vec<u8>,
+        kind: Option<String>,
+    ) -> Result<AttachmentRef, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move {
+            services
+                .upload_attachment(&name, &mime, bytes, kind.as_deref())
+                .await
+        })
+        .await
+    }
+
+    /// Deletes a file taken out of the composer before its message was sent.
+    pub async fn discard_attachment(&self, id: String) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.discard_attachment(&id).await })
+            .await
+    }
+
     /// A small preview of an attached image, as the encoded image.
     pub async fn attachment_preview(&self, id: String) -> Result<Vec<u8>, NomiError> {
         let services = self.services.clone();
@@ -886,6 +913,21 @@ impl NomiSdk {
     pub async fn projects(&self, org_id: Option<String>) -> Result<Vec<Project>, NomiError> {
         let services = self.services.clone();
         self.on_runtime(async move { services.projects(org_id).await })
+            .await
+    }
+
+    /// The person's workspaces and the one projects come from; the first is picked for projects
+    /// while none is.
+    pub async fn workspaces(&self) -> Result<WorkspaceList, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.workspaces().await })
+            .await
+    }
+
+    /// Lists and starts projects from `org_id`, switching the active workspace to it.
+    pub async fn choose_project_workspace(&self, org_id: String) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.choose_project_workspace(&org_id).await })
             .await
     }
 

@@ -45,6 +45,15 @@ class FakeProjectsApi : ProjectsApi {
     )
 
     override suspend fun list(orgId: String?): List<ProjectDto> = projectsList
+
+    var workspaceList = ai.nomi.network.WorkspaceListDto(emptyList(), null)
+    val chosen = mutableListOf<String>()
+
+    override suspend fun workspaces(): ai.nomi.network.WorkspaceListDto = workspaceList
+
+    override suspend fun chooseWorkspace(orgId: String) {
+        chosen += orgId
+    }
 }
 
 class ExtraRepositoriesTest {

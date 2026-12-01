@@ -187,7 +187,7 @@ mod tests {
 
     fn insert_session(tx: &mut Tx<'_>, id: &str) -> Result<(), NomiError> {
         tx.writes(Table::Sessions)
-            .execute("INSERT INTO sessions VALUES (?1, '', '', 0, 0)", [id])?;
+            .execute("INSERT INTO sessions VALUES (?1, '', '', 0, 0, NULL)", [id])?;
         Ok(())
     }
 

@@ -144,24 +144,26 @@ val coreModule: Module = module {
 /** One ViewModel per screen; the chat's takes its session id as a parameter. */
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
-    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), log = ::appLog) }
+    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog) }
     viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), log = ::appLog) }
     viewModel { ChatsViewModel(get(), log = ::appLog) }
-    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), log = ::appLog) }
+    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), log = ::appLog) }
     viewModel { NotificationsViewModel(get(), log = ::appLog) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), log = ::appLog) }
     viewModel { MoneyViewModel(get()) }
     viewModel { RemindersViewModel(get()) }
     viewModel { MemoryViewModel(get()) }
-    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get()) }
+    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get(), clock = getOrNull<kotlin.time.Clock>() ?: kotlin.time.Clock.System) }
     viewModel { ConnectionsViewModel(get()) }
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()
         val chats = get<ChatRepository>()
+        val sessions = get<SessionRepository>()
         ai.nomi.app.screens.projects.ProjectsViewModel(
             get(),
             onProjectChats = workspaces::rememberProjectChats,
             sendFirstMessage = { sessionId, text -> chats.send(sessionId, text) },
+            refreshChats = { sessions.refresh() },
         )
     }
     viewModel { (sessionId: String) -> ai.nomi.app.screens.projects.ProjectWorkspaceViewModel(sessionId, get(), log = ::appLog) }

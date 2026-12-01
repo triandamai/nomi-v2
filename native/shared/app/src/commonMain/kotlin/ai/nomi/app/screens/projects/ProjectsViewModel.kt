@@ -2,6 +2,7 @@ package ai.nomi.app.screens.projects
 
 import ai.nomi.data.ProjectsRepository
 import ai.nomi.network.ProjectDto
+import ai.nomi.network.WorkspaceDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -68,6 +69,15 @@ private fun ProjectDto.matches(query: String): Boolean =
         description?.contains(query, ignoreCase = true) == true ||
         createdBy.contains(query, ignoreCase = true)
 
+/** The workspace switcher (the web's `workspaces` and `orgId`): the person's workspaces and the one projects come from. */
+data class WorkspacesState(val workspaces: List<WorkspaceDto> = emptyList(), val chosenId: String? = null) {
+    /** The workspace the header's chip names; null (no chip) while there are none or they couldn't be read. */
+    val chosen: WorkspaceDto? get() = workspaces.firstOrNull { it.id == chosenId }
+
+    /** There are workspaces but none is chosen for projects (picking the first failed): the person chooses one. */
+    val needsChoice: Boolean get() = workspaces.isNotEmpty() && chosen == null
+}
+
 /** The "describe an app" card: what's typed, and whether the project is being started. */
 data class NewProjectState(val prompt: String = "", val starting: Boolean = false, val error: String? = null)
 
@@ -79,9 +89,14 @@ class ProjectsViewModel(
     private val onProjectChats: (List<String>) -> Unit = {},
     /** Sends a new project's first message (what was typed) so Koda starts on it before the workspace opens. */
     private val sendFirstMessage: suspend (sessionId: String, text: String) -> Unit = { _, _ -> },
+    /** Reads the chats again: the chat list belongs to the active workspace, which choosing one switches. */
+    private val refreshChats: suspend () -> Unit = {},
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<ProjectsUiState>(ProjectsUiState.Loading)
     val uiState: StateFlow<ProjectsUiState> = mutableState.asStateFlow()
+
+    private val mutableWorkspaces = MutableStateFlow(WorkspacesState())
+    val workspaces: StateFlow<WorkspacesState> = mutableWorkspaces.asStateFlow()
 
     private val mutableNewProject = MutableStateFlow(NewProjectState())
     val newProject: StateFlow<NewProjectState> = mutableNewProject.asStateFlow()
@@ -94,6 +109,8 @@ class ProjectsViewModel(
         viewModelScope.launch {
             val previous = mutableState.value as? ProjectsUiState.Ready
             if (previous == null) mutableState.value = ProjectsUiState.Loading
+            // The workspaces first: while none is picked for projects the first one is, and only then are there projects to list.
+            loadWorkspaces()
             repo.list()
                 .onSuccess { projects ->
                     onProjectChats(projects.map { it.sessionId }.filter { it.isNotBlank() })
@@ -102,6 +119,38 @@ class ProjectsViewModel(
                 .onFailure { e ->
                     if (previous == null) mutableState.value = ProjectsUiState.Error(e.message ?: "Failed to load projects")
                 }
+        }
+    }
+
+    /** A list that can't be read keeps what was there: none at first, so there's no chip to tap into nothing. */
+    private suspend fun loadWorkspaces() {
+        repo.workspaces().onSuccess { mutableWorkspaces.value = WorkspacesState(it.workspaces, it.projectWorkspaceId) }
+    }
+
+    /**
+     * The workspace sheet's pick (the web's `chooseWorkspace`): projects come from [id] from now on, then the workspaces and
+     * projects are read again. [onChosen] gets its name for the toast; [onFailed] says it couldn't change. The one already
+     * chosen does nothing.
+     */
+    fun chooseWorkspace(id: String, onChosen: (name: String) -> Unit, onFailed: () -> Unit) {
+        val current = mutableWorkspaces.value
+        if (id == current.chosenId) return
+        val name = current.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
+        viewModelScope.launch {
+            if (repo.chooseWorkspace(id).isFailure) {
+                onFailed()
+                return@launch
+            }
+            mutableWorkspaces.update { it.copy(chosenId = id) }
+            onChosen(name)
+            refresh()
+            try {
+                refreshChats()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The chats are read again on their own next refresh; the switch itself went through.
+            }
         }
     }
 

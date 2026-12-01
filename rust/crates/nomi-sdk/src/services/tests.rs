@@ -521,6 +521,104 @@ async fn fetches_an_attachments_preview_and_content_as_bytes() {
 }
 
 #[tokio::test]
+async fn uploads_an_attachment_as_the_raw_body_with_its_name_encoded() {
+    use wiremock::matchers::{body_bytes, header};
+    const BYTES: &[u8] = b"%PDF-1.7 mutasi";
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/api/attachments"))
+        .and(header("content-type", "application/pdf"))
+        .and(header(
+            "x-file-name",
+            "Mutasi%20BCA%20Okt%E2%80%932026%20(final).pdf",
+        ))
+        .and(body_bytes(BYTES))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "a1b2c3d4-file",
+            "name": "Mutasi BCA Okt–2026 (final).pdf",
+            "kind": "pdf",
+            "mime": "application/pdf",
+            "size": 15,
+            "status": "pending",
+            "reference": "<attachment id=\"a1b2c3d4-file\" name=\"Mutasi BCA Okt–2026 (final).pdf\" kind=\"pdf\" mime=\"application/pdf\" size=\"15\"/>"
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+
+    let uploaded = h
+        .sdk
+        .upload_attachment(
+            "Mutasi BCA Okt–2026 (final).pdf".into(),
+            "application/pdf".into(),
+            BYTES.to_vec(),
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(uploaded.id, "a1b2c3d4-file");
+    assert_eq!(uploaded.kind, "pdf");
+    assert_eq!(uploaded.mime, "application/pdf");
+    assert_eq!(uploaded.size, 15);
+    assert!(uploaded
+        .reference
+        .starts_with("<attachment id=\"a1b2c3d4-file\""));
+}
+
+#[tokio::test]
+async fn an_attachment_with_no_type_goes_as_bytes_and_a_voice_note_says_so() {
+    use wiremock::matchers::header;
+    let h = Harness::new().await;
+    Mock::given(method("POST"))
+        .and(path("/api/attachments"))
+        .and(header("content-type", "application/octet-stream"))
+        .and(header("x-attachment-kind", "voice"))
+        .respond_with(ResponseTemplate::new(201).set_body_json(json!({
+            "id": "v1", "name": "file", "kind": "voice", "mime": "audio/webm", "size": 3,
+            "status": "pending", "reference": ""
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+    let uploaded = h
+        .sdk
+        .upload_attachment("".into(), "".into(), vec![1, 2, 3], Some("voice".into()))
+        .await
+        .unwrap();
+    assert_eq!(uploaded.kind, "voice");
+}
+
+#[tokio::test]
+async fn a_refused_upload_keeps_its_status_and_a_discard_deletes_the_file() {
+    let h = Harness::new().await;
+    h.answer(
+        "POST",
+        "/api/attachments",
+        413,
+        Some(json!({ "error": "too_large", "message": "file is too big", "max_bytes": 52428800 })),
+    )
+    .await;
+    assert!(matches!(
+        h.sdk
+            .upload_attachment(
+                "video.mov".into(),
+                "video/quicktime".into(),
+                vec![0; 4],
+                None
+            )
+            .await,
+        Err(NomiError::Http { status: 413, .. })
+    ));
+
+    h.answer("DELETE", "/api/attachments/a1b2c3d4-file", 204, None)
+        .await;
+    h.sdk
+        .discard_attachment("a1b2c3d4-file".into())
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
 async fn reads_a_projects_workspace() {
     const PROJECT: &str = "7f3a2c10-proj";
     let h = Harness::new().await;
@@ -911,4 +1009,174 @@ async fn shares_a_reply_as_the_webs_dialog_does_by_default() {
 
     let link = h.sdk.share_reply("s1".into(), "m2".into()).await.unwrap();
     assert_eq!(link.token, "Ab12");
+}
+
+fn orgs_json(project_org_id: Option<&str>) -> Value {
+    json!({
+        "orgs": [
+            { "id": "o1", "name": "Budi Santoso", "role": "owner", "members": 1, "projects": 3,
+              "is_personal": true, "member_avatars": [], "last_activity": null },
+            { "id": "o2", "name": "Warung Kopi Budi", "role": "member", "members": 4, "projects": 1,
+              "is_personal": false, "member_avatars": [], "last_activity": null }
+        ],
+        "project_org_id": project_org_id,
+        "open_org_id": null
+    })
+}
+
+#[tokio::test]
+async fn lists_the_workspaces_and_the_one_projects_come_from() {
+    let h = Harness::new().await;
+    h.answer("GET", "/api/orgs", 200, Some(orgs_json(Some("o2"))))
+        .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert_eq!(list.project_workspace_id.as_deref(), Some("o2"));
+    let first = &list.workspaces[0];
+    assert_eq!(
+        (first.id.as_str(), first.name.as_str(), first.role.as_str()),
+        ("o1", "Budi Santoso", "owner")
+    );
+    assert_eq!((first.members, first.projects), (1, 3));
+    assert_eq!(list.workspaces.len(), 2);
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn the_first_workspace_is_picked_for_projects_until_someone_picks_one() {
+    let h = Harness::new().await;
+    h.answer("GET", "/api/orgs", 200, Some(orgs_json(None)))
+        .await;
+    h.expect_body(
+        "PUT",
+        "/api/preferences/project-org",
+        json!({ "org_id": "o1" }),
+        204,
+    )
+    .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert_eq!(list.project_workspace_id.as_deref(), Some("o1"));
+}
+
+#[tokio::test]
+async fn no_workspaces_picks_nothing() {
+    let h = Harness::new().await;
+    h.answer(
+        "GET",
+        "/api/orgs",
+        200,
+        Some(json!({ "orgs": [], "project_org_id": null, "open_org_id": null })),
+    )
+    .await;
+
+    let list = h.sdk.workspaces().await.unwrap();
+    assert!(list.workspaces.is_empty());
+    assert_eq!(list.project_workspace_id, None);
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn choosing_a_workspace_switches_to_it_and_lists_projects_from_it() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = default_sdk_config(server.uri(), dir.path().display().to_string());
+    let store = MemoryCredentials::holding(credentials(USER, "a"));
+    let sdk = NomiSdk::new(config, store.boxed()).unwrap();
+    let switched = crate::test_support::token(USER, "o2");
+    Mock::given(method("PUT"))
+        .and(path("/api/auth/active-org"))
+        .and(body_json(json!({ "org_id": "o2" })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "access_token": switched })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/preferences/project-org"))
+        .and(body_json(json!({ "org_id": "o2" })))
+        .and(wiremock::matchers::header(
+            "authorization",
+            format!("Bearer {switched}").as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    sdk.choose_project_workspace("o2".into()).await.unwrap();
+    let kept = store.get().unwrap();
+    assert_eq!(kept.access_token, switched);
+    assert_eq!(kept.refresh_token, "refresh-a");
+}
+
+#[tokio::test]
+async fn a_workspace_that_cant_be_switched_to_is_not_picked() {
+    let h = Harness::new().await;
+    h.answer(
+        "PUT",
+        "/api/auth/active-org",
+        404,
+        Some(json!({ "error": "not_a_member" })),
+    )
+    .await;
+
+    let error = h
+        .sdk
+        .choose_project_workspace("o9".into())
+        .await
+        .unwrap_err();
+    assert!(matches!(error, NomiError::Http { status: 404, .. }));
+    assert_eq!(h.server.received_requests().await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_switch_answered_after_someone_else_signed_in_keeps_their_session() {
+    let server = MockServer::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let config = default_sdk_config(server.uri(), dir.path().display().to_string());
+    let store = MemoryCredentials::holding(credentials(USER, "a"));
+    let sdk = NomiSdk::new(config, store.boxed()).unwrap();
+    let other = credentials("7c1f-other", "b");
+    Mock::given(method("PUT"))
+        .and(path("/api/auth/active-org"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({ "access_token": crate::test_support::token(USER, "o2") }))
+                .set_delay(std::time::Duration::from_millis(300)),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/auth/login"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "access_token": other.access_token, "refresh_token": other.refresh_token
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("PUT"))
+        .and(path("/api/preferences/project-org"))
+        .respond_with(ResponseTemplate::new(204))
+        .mount(&server)
+        .await;
+
+    let switching = {
+        let sdk = sdk.clone();
+        tokio::spawn(async move { sdk.choose_project_workspace("o2".into()).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    sdk.sign_in("b@nomi.test".into(), "pw".into())
+        .await
+        .unwrap();
+    let outcome = switching.await.unwrap();
+
+    assert_eq!(store.get(), Some(other));
+    assert!(outcome.is_err());
+    let picked = server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == "/api/preferences/project-org")
+        .count();
+    assert_eq!(picked, 0);
 }

@@ -71,10 +71,6 @@ fun SettingsScreen(
 ) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
-    val homeLayout by viewModel.homeLayout.collectAsStateWithLifecycle()
-    val drawerPins by viewModel.drawerPins.collectAsStateWithLifecycle()
-    val drawerRecents by viewModel.drawerRecents.collectAsStateWithLifecycle()
-    val drawerRecentsLimit by viewModel.drawerRecentsLimit.collectAsStateWithLifecycle()
     val timezone by viewModel.timezone.collectAsStateWithLifecycle()
     val islandEnabled by viewModel.islandEnabled.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
@@ -84,16 +80,6 @@ fun SettingsScreen(
         modifier = modifier,
         theme = theme,
         onSelectTheme = viewModel::selectTheme,
-        homeLayout = homeLayout,
-        onSelectHomeLayout = viewModel::selectHomeLayout,
-        drawerPins = drawerPins,
-        onMovePin = viewModel::movePin,
-        onUnpin = viewModel::togglePin,
-        onPin = viewModel::togglePin,
-        drawerRecents = drawerRecents,
-        onToggleDrawerRecents = viewModel::toggleDrawerRecents,
-        drawerRecentsLimit = drawerRecentsLimit,
-        onSelectDrawerRecentsLimit = viewModel::selectDrawerRecentsLimit,
         timezone = timezone,
         onSelectTimezone = viewModel::selectTimezone,
         islandEnabled = islandEnabled,
@@ -105,7 +91,7 @@ fun SettingsScreen(
     )
 }
 
-/** The account and preferences page: who is signed in, appearance, home layout, companion surfaces, and signing out. */
+/** The account and preferences page: who is signed in, appearance, companion surfaces, and signing out. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsContent(
@@ -114,16 +100,6 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     theme: String = THEME_SYSTEM,
     onSelectTheme: (String) -> Unit = {},
-    homeLayout: String = "stage",
-    onSelectHomeLayout: (String) -> Unit = {},
-    drawerPins: List<String> = emptyList(),
-    onMovePin: (from: Int, to: Int) -> Unit = { _, _ -> },
-    onUnpin: (String) -> Unit = {},
-    onPin: (String) -> Unit = {},
-    drawerRecents: Boolean = true,
-    onToggleDrawerRecents: (Boolean) -> Unit = {},
-    drawerRecentsLimit: Int = 10,
-    onSelectDrawerRecentsLimit: (Int) -> Unit = {},
     timezone: String = "UTC",
     onSelectTimezone: (String) -> Unit = {},
     islandEnabled: Boolean = true,
@@ -163,25 +139,7 @@ fun SettingsContent(
                 onSelectMode = onSelectTheme,
             )
 
-            NomiSectionHeader("Home layout")
-            HomeLayoutPicker(
-                current = homeLayout,
-                onSelectLayout = onSelectHomeLayout,
-            )
-
-            NomiSectionHeader("Navigation drawer")
-            DrawerCustomizer(
-                pins = drawerPins,
-                onMovePin = onMovePin,
-                onUnpin = onUnpin,
-                onPin = onPin,
-                recentsEnabled = drawerRecents,
-                onToggleRecents = onToggleDrawerRecents,
-                recentsLimit = drawerRecentsLimit,
-                onSelectRecentsLimit = onSelectDrawerRecentsLimit,
-                currentTimezone = timezone,
-                onSelectTimezone = onSelectTimezone,
-            )
+            TimezonePicker(currentTimezone = timezone, onSelectTimezone = onSelectTimezone)
 
             NomiSectionHeader("Companion")
             NomiListPanel {

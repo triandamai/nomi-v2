@@ -7,15 +7,18 @@ import ai.nomi.app.screens.profile.PROFILE_SCREEN_TAG
 import ai.nomi.app.screens.you.YOU_SCREEN_TAG
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
+import ai.nomi.designsystem.ds.profile.PHONE_ACTIVITY_DAY_TAG
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.ApiException
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -109,6 +112,31 @@ class ProfileScreenTest {
         show()
         rule.onNodeWithText("Ana Lima").performClick()
         rule.onNodeWithText("@ana · joined 3 Oct 2026").assertExists()
+    }
+
+    @Test
+    fun activity_shows_lifetime_tokens_the_current_streak_and_the_quarter() {
+        graph.home.joinedAt = "2026-07-26T08:00:00Z"
+        graph.home.stats = ai.nomi.network.ProfileStatsDto(lifetimeTokens = 412_300, currentStreakDays = 4, bestStreakTarget = 9, longestStreakDays = 7)
+        graph.home.activity = listOf(
+            ai.nomi.network.ProfileDayDto("2026-11-24", 12_800),
+            ai.nomi.network.ProfileDayDto("2026-11-25", 3_200),
+            ai.nomi.network.ProfileDayDto("2026-11-17", 6_400),
+        )
+        show(listOf(Home, Settings, ai.nomi.app.nav.Profile))
+        rule.onNodeWithText("TOKEN ACTIVITY").assertExists()
+        listOf("Lifetime tokens", "412.3K", "since 26 Jul", "Current streak", "4 days", "best is 9 — 5 to go", "22.4K tokens in the last 13 weeks", "Most active Tue")
+            .forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onAllNodesWithTag(PHONE_ACTIVITY_DAY_TAG, useUnmergedTree = true).assertCountEquals(13 * 7 - 3)
+    }
+
+    @Test
+    fun a_profile_with_no_activity_yet_says_to_start_a_streak() {
+        graph.home.joinedAt = "2026-07-26T08:00:00Z"
+        show(listOf(Home, Settings, ai.nomi.app.nav.Profile))
+        listOf("0", "0 days", "use Nomi today to start one", "0 tokens in the last 13 weeks").forEach { rule.onNodeWithText(it).assertExists() }
+        rule.onAllNodes(hasText("Most active", substring = true)).assertCountEquals(0)
+        rule.onAllNodes(hasText("to go", substring = true)).assertCountEquals(0)
     }
 
     @Test

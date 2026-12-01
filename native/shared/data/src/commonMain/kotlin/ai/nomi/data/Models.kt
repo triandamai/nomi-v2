@@ -7,6 +7,8 @@ data class Session(
     val lastMessagePreview: String,
     val updatedAt: Long,
     val unread: Boolean,
+    /** The project the chat belongs to; null for a plain chat. */
+    val projectId: String? = null,
 )
 
 /**

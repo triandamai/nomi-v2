@@ -259,6 +259,7 @@ async fn refreshing_sessions_mirrors_the_server_list_and_keeps_unread_flags() {
         last_message_preview: "old".into(),
         updated_at: 1,
         unread,
+        project_id: None,
     };
     h.store
         .upsert_sessions(vec![stale("s1", true), stale("gone", false)])
@@ -282,6 +283,7 @@ async fn refreshing_sessions_mirrors_the_server_list_and_keeps_unread_flags() {
                 last_message_preview: "See you".into(),
                 updated_at: at_ms(20),
                 unread: true,
+                project_id: None,
             },
             Session {
                 id: "s2".into(),
@@ -289,9 +291,47 @@ async fn refreshing_sessions_mirrors_the_server_list_and_keeps_unread_flags() {
                 last_message_preview: "Hello".into(),
                 updated_at: at_ms(10),
                 unread: false,
+                project_id: None,
             },
         ]
     );
+}
+
+#[tokio::test]
+async fn a_session_summary_carries_its_project_and_follows_a_move() {
+    let h = Harness::new().await;
+    let in_project = |project: Value| {
+        let mut chat = session_json("s1", Some("Toko Budi"), "Siap", 20);
+        chat["project_id"] = project;
+        chat
+    };
+    h.mock(get("/api/sessions").respond_with(ok(json!({ "sessions": [
+        in_project(json!("P1")),
+        session_json("s2", None, "Halo", 10),
+    ] }))))
+    .await;
+
+    h.sdk.refresh_sessions().await.unwrap();
+
+    let sessions = h.sessions().await;
+    let project_of = |id: &str| {
+        sessions
+            .iter()
+            .find(|session| session.id == id)
+            .unwrap()
+            .project_id
+            .clone()
+    };
+    assert_eq!(project_of("s1"), Some("p1".to_string()));
+    assert_eq!(project_of("s2"), None);
+
+    h.server.reset().await;
+    h.mock(get("/api/sessions").respond_with(ok(json!({ "sessions": [
+        in_project(Value::Null),
+    ] }))))
+    .await;
+    h.sdk.refresh_sessions().await.unwrap();
+    assert_eq!(h.sessions().await[0].project_id, None);
 }
 
 #[tokio::test]
@@ -1087,6 +1127,7 @@ async fn renames_a_stored_chat() {
             last_message_preview: "".into(),
             updated_at: 1,
             unread: false,
+            project_id: None,
         }])
         .await
         .unwrap();
@@ -1500,6 +1541,7 @@ async fn a_chat_deleted_on_another_device_leaves_this_one() {
         last_message_preview: "".into(),
         updated_at: 1,
         unread: false,
+        project_id: None,
     };
     h.store
         .upsert_sessions(vec![chat(CHAT), chat("s2")])

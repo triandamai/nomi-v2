@@ -20,7 +20,7 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use super::realtime::{backoff_delay, normalize_topic, ConnectionState, RealtimeSettings};
 use crate::error::{EmailCodeError, NomiError};
 use crate::event::{EventSubscription, SdkEvent};
-use crate::network::auth::{SignInResult, SignOutReason};
+use crate::network::auth::{ProfileDayActivity, ProfileStats, SignInResult, SignOutReason};
 use crate::network::events::RealtimeEvent;
 use crate::test_support::{credentials, token, MemoryCredentials};
 use crate::{default_sdk_config, NomiSdk};
@@ -381,6 +381,60 @@ async fn sends_the_bearer_token() {
             .as_deref(),
         Some("Ada")
     );
+}
+
+#[tokio::test]
+async fn the_profile_carries_its_stats_and_activity() {
+    let harness = Harness::new(signed_in()).await;
+    let mut body = profile_body();
+    body["joined_at"] = json!("2026-07-26T08:00:00Z");
+    body["stats"] = json!({
+        "lifetime_tokens": 412_300, "peak_day_tokens": 38_400, "peak_day_date": "2026-11-12",
+        "longest_task_secs": 252, "longest_task_name": "warung-kopi-budi",
+        "longest_streak_days": 9, "longest_streak_range": "3 Nov-11 Nov",
+        "current_streak_days": 4, "best_streak_target": 9
+    });
+    body["activity"] = json!([
+        { "date": "2026-11-24", "tokens": 12_800 },
+        { "date": "2026-11-25", "tokens": 3_100 }
+    ]);
+    Mock::given(method("GET"))
+        .and(path("/api/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&harness.server)
+        .await;
+    let profile = harness.sdk.fetch_profile().await.unwrap();
+    assert_eq!(profile.stats.lifetime_tokens, 412_300);
+    assert_eq!(profile.stats.current_streak_days, 4);
+    assert_eq!(profile.stats.best_streak_target, 9);
+    assert_eq!(profile.stats.longest_task_secs, Some(252));
+    assert_eq!(profile.stats.peak_day_date.as_deref(), Some("2026-11-12"));
+    assert_eq!(
+        profile.activity,
+        vec![
+            ProfileDayActivity {
+                date: "2026-11-24".into(),
+                tokens: 12_800
+            },
+            ProfileDayActivity {
+                date: "2026-11-25".into(),
+                tokens: 3_100
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_profile_without_stats_reads_as_no_activity() {
+    let harness = Harness::new(signed_in()).await;
+    Mock::given(method("GET"))
+        .and(path("/api/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(profile_body()))
+        .mount(&harness.server)
+        .await;
+    let profile = harness.sdk.fetch_profile().await.unwrap();
+    assert_eq!(profile.stats, ProfileStats::default());
+    assert!(profile.activity.is_empty());
 }
 
 #[tokio::test]

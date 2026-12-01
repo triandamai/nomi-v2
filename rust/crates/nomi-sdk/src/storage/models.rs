@@ -8,6 +8,8 @@ pub struct Session {
     pub last_message_preview: String,
     pub updated_at: i64,
     pub unread: bool,
+    /// The project this chat belongs to; `None` for a plain chat.
+    pub project_id: Option<String>,
 }
 
 /// [`Message::status`] of a message the server has stored.

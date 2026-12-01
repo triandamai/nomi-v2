@@ -41,6 +41,8 @@ pub(crate) struct SessionDto {
     pub title: Option<String>,
     pub last_message: Option<LastMessageDto>,
     pub updated_at: String,
+    #[serde(default)]
+    pub project_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -339,6 +341,7 @@ impl SessionDto {
             title: self.title.unwrap_or_default(),
             last_message_preview: self.last_message.map(|m| m.content).unwrap_or_default(),
             unread: false,
+            project_id: self.project_id.map(|id| id.to_lowercase()),
         })
     }
 }

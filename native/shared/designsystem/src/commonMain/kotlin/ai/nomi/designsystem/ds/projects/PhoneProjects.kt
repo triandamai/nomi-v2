@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -242,8 +241,10 @@ fun PhoneProjectsHeader(
     ) {
         DsHitArea {
             Row(Modifier.fillMaxWidth().height(HeaderRow), horizontalArrangement = Arrangement.spacedBy(HeaderRowGap), verticalAlignment = Alignment.CenterVertically) {
-                if (workspace != null && onWorkspace != null) WorkspaceChip(workspace, labels.workspace, onWorkspace, Modifier.weight(FILL, fill = false))
-                Spacer(Modifier.weight(FILL))
+                // The chip takes what it needs of the room the controls at the end leave (the web's `min-w-0` then `flex-1`), so a long name truncates only when it must.
+                Box(Modifier.weight(FILL)) {
+                    if (workspace != null && onWorkspace != null) WorkspaceChip(workspace, labels.workspace, onWorkspace)
+                }
                 if (members != null) {
                     Row(
                         Modifier.height(HeaderRow).padding(horizontal = MembersPad).semantics(mergeDescendants = true) {},
