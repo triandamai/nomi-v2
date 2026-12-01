@@ -35,12 +35,13 @@ async fn reminder_pushes_and_quiet_hours_are_kept_with_the_email_settings(pool: 
     let app = App::new(pool.clone());
     let ana = app.person("ana@acme.test").await;
 
-    // The email settings keep their two-field shape; the reminder ones have their own route.
+    // The email settings keep their two-field shape (news and offers are opt-in, so a new account
+    // starts with them off); the reminder ones have their own route.
     let (status, prefs) = app.get("/api/notifications/preferences", &ana).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         prefs,
-        json!({ "email_account": true, "email_promos": true })
+        json!({ "email_account": true, "email_promos": false })
     );
     let (status, prefs) = app
         .get("/api/notifications/reminder-preferences", &ana)
@@ -575,15 +576,6 @@ async fn closing_an_account_needs_the_password_or_a_code_and_signs_out_everywher
         )
         .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "signed out");
-    let (status, _) = app
-        .call(
-            "POST",
-            "/api/auth/login",
-            None,
-            Some(json!({ "email": "ana@acme.test", "password": "correct-password" })),
-        )
-        .await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (deleted, org_closed, members): (bool, bool, i64) = sqlx::query_as(
         "SELECT (SELECT deleted_at IS NOT NULL FROM users WHERE id = $1), (SELECT deleted_at IS NOT NULL FROM organizations WHERE id = $2), \
                 (SELECT count(*) FROM memberships WHERE user_id = $1 AND status = 'active')",
@@ -598,8 +590,17 @@ async fn closing_an_account_needs_the_password_or_a_code_and_signs_out_everywher
         (true, true, 0),
         "the workspace only they were in closes with it"
     );
-    // The address is free for a new account.
-    app.person("ana@acme.test").await;
+    // For 30 days, signing in again restores the account (see account_grace.rs).
+    let (status, body) = app
+        .call(
+            "POST",
+            "/api/auth/login",
+            None,
+            Some(json!({ "email": "ana@acme.test", "password": "correct-password" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["restored"], true);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

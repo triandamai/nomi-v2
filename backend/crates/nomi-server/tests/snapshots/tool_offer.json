@@ -274,6 +274,7 @@
       },
       "own": [
         "read_design_skill",
+        "generate_image",
         "propose_directions",
         "save_preview",
         "read_preview",
@@ -287,6 +288,7 @@
       "own_needs_approval": {
         "approve_version": false,
         "create_handoff": false,
+        "generate_image": true,
         "list_connected_tools": false,
         "propose_directions": false,
         "read_design_skill": false,
@@ -2074,6 +2076,41 @@
         },
         "required": [
           "query"
+        ],
+        "type": "object"
+      }
+    },
+    "generate_image": {
+      "description": "Make one image with Gemini, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). It costs money, so the person approves each one: make the image the work needs, not variations to choose from. Write the prompt the way huashu-image-briefs says (subject, setting, light, framing, style, what to leave out). The tool names the image _images/<file>: use exactly that path in a deck, video or asset of this chat.",
+      "input_schema": {
+        "properties": {
+          "aspect_ratio": {
+            "description": "Its shape; 1:1 when left out",
+            "enum": [
+              "1:1",
+              "4:5",
+              "5:4",
+              "3:4",
+              "4:3",
+              "2:3",
+              "3:2",
+              "9:16",
+              "16:9",
+              "21:9"
+            ],
+            "type": "string"
+          },
+          "prompt": {
+            "description": "What the image shows, or what to change in the source",
+            "type": "string"
+          },
+          "source": {
+            "description": "The image to change: _images/<file> from this chat, or an attachment id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
         ],
         "type": "object"
       }
@@ -4297,6 +4334,10 @@
     "find_tools": {
       "gateable": false,
       "quiet": true
+    },
+    "generate_image": {
+      "gateable": true,
+      "quiet": false
     },
     "gmail_draft": {
       "gateable": true,

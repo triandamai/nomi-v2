@@ -153,6 +153,9 @@ password_reset:
 email:
   crew_label: "Kru Nomi"
   tagline: "Nomi · kru kecil para agen yang mengingat, membangun, dan bekerja untukmu."
+  unsubscribe: "Berhenti berlangganan"
+  privacy: "Kebijakan Privasi"
+  terms: "Syarat dan Ketentuan"
 notify:
   open_in_app: "Buka Nomi lalu ke %{where} untuk melihatnya."
   open_button: "Buka di Nomi"

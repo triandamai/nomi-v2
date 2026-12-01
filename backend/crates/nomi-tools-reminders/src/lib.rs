@@ -242,6 +242,7 @@ pub async fn fire_due(pool: &PgPool, limit: i64) -> Result<Vec<Fired>, sqlx::Err
     let due: Vec<Reminder> = sqlx::query_as(&format!(
         "WITH claimed AS (SELECT id FROM reminders WHERE status = 'active' AND claimed_at IS NULL AND due_at <= now() \
                           AND (held_until IS NULL OR held_until <= now()) \
+                          AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = reminders.user_id AND u.deleted_at IS NOT NULL) \
                           ORDER BY due_at FOR UPDATE SKIP LOCKED LIMIT $1) \
          UPDATE reminders SET claimed_at = now() WHERE id IN (SELECT id FROM claimed) RETURNING {COLUMNS}"
     ))

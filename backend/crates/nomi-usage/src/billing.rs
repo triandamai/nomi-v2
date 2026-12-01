@@ -1030,11 +1030,11 @@ pub struct RenewalCandidate {
 }
 
 /// Paid periods that end within `cfg.renewal_days_before` days (or ended less than the grace ago)
-/// on a plan that is still for sale.
+/// on a plan that is still for sale, of accounts that aren't closed.
 pub async fn renewal_candidates(pool: &PgPool, now: DateTime<Utc>, cfg: &BillingConfig) -> Result<Vec<RenewalCandidate>, sqlx::Error> {
     sqlx::query_as(
         "SELECT s.user_id, s.plan_id, p.name AS plan_name, s.term_months, s.paid_until, s.auto_renew \
-         FROM user_subscriptions s JOIN plans p ON p.id = s.plan_id \
+         FROM user_subscriptions s JOIN plans p ON p.id = s.plan_id JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL \
          WHERE s.paid_until IS NOT NULL AND s.term_months IS NOT NULL AND NOT p.is_default AND p.is_active AND p.price_idr > 0 \
            AND s.paid_until <= $1 + make_interval(days => $2) AND s.paid_until + make_interval(days => $3) > $1 \
          ORDER BY s.paid_until",

@@ -39,6 +39,7 @@ const MODULE_LOOPS: [(&str, &str); 11] = [
     ("billing_worker", "billing"),
     ("sandbox_worker", "sandboxes"),
     ("attachment_worker", "attachments"),
+    ("account_erasure", "erasure"),
     ("retention_worker", "retention"),
 ];
 

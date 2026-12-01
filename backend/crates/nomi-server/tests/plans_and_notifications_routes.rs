@@ -321,3 +321,16 @@ async fn the_inbox_pages_and_filters_by_read_state_and_promos(pool: PgPool) {
     let (status, _) = json_request(router, "GET", "/api/notifications?filter=everything", Value::Null, Some(&token)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_new_account_gets_news_and_offers_only_once_it_opts_in(pool: PgPool) {
+    let router = build_router(test_state(pool.clone()));
+    let eve = register_and_login(router.clone(), "eve@example.com").await;
+    let (_, prefs) = json_request(router.clone(), "GET", "/api/notifications/preferences", Value::Null, Some(&eve)).await;
+    assert_eq!(prefs["email_promos"], false, "news and offers are opt-in: {prefs}");
+    assert_eq!(prefs["email_account"], true, "account email stays on");
+    let id = user_id(&pool, "eve@example.com").await;
+    sqlx::query("DELETE FROM user_preferences WHERE user_id = $1").bind(id).execute(&pool).await.unwrap();
+    let (_, without_row) = json_request(router, "GET", "/api/notifications/preferences", Value::Null, Some(&eve)).await;
+    assert_eq!(without_row["email_promos"], false, "no saved choice means no promos: {without_row}");
+}

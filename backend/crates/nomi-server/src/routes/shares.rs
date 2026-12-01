@@ -415,7 +415,8 @@ pub fn initials(name: &str) -> String {
 /// the chat's title and the owner's name.
 type LinkRow = (Uuid, Uuid, Uuid, String, Option<Uuid>, bool, bool, Option<DateTime<Utc>>, DateTime<Utc>, i64, Option<String>, String, bool);
 
-/// The live link behind `token`: an expired, revoked or unknown one is a 404.
+/// The live link behind `token`: an expired, revoked or unknown one is a 404, and so is one whose
+/// owner closed their account (it works again if they restore it).
 async fn live_link(pool: &sqlx::PgPool, token: &str) -> Result<LinkRow, (StatusCode, &'static str)> {
     let share: Option<LinkRow> = sqlx::query_as(
         "SELECT c.id, c.created_by, c.session_id, c.scope, c.message_id, c.mask, c.anyone, c.expires_at, c.created_at, c.views, s.title, \
@@ -424,7 +425,8 @@ async fn live_link(pool: &sqlx::PgPool, token: &str) -> Result<LinkRow, (StatusC
          LEFT JOIN user_profiles up ON up.user_id = c.created_by \
          LEFT JOIN web_credentials w ON w.user_id = c.created_by \
          LEFT JOIN google_identities g ON g.user_id = c.created_by \
-         WHERE c.token = $1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now())",
+         WHERE c.token = $1 AND c.revoked_at IS NULL AND (c.expires_at IS NULL OR c.expires_at > now()) \
+           AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = c.created_by AND u.deleted_at IS NOT NULL)",
     )
     .bind(token)
     .fetch_optional(pool)
