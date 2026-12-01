@@ -3401,12 +3401,16 @@ dependencies = [
  "nomi-llm",
  "nomi-storage",
  "nomi-test-support",
+ "nomi-tools-attachments",
+ "nomi-tools-images",
+ "nomi-usage",
  "resvg",
  "serde_json",
  "sqlx",
  "tokio",
  "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -3957,6 +3961,21 @@ dependencies = [
  "tokio",
  "tracing",
  "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "nomi-tools-images"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nomi-tool",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
  "wiremock",
 ]
 

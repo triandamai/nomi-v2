@@ -1,0 +1,17 @@
+[package]
+name = "nomi-tools-images"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+nomi-tool = { path = "../nomi-tool" }
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+tracing = "0.1.44"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["full"] }
+wiremock = "0.6"
