@@ -3863,5 +3863,17 @@
 	"legal_older_current": "Read the version in effect",
 	"legal_not_published": "This document isn’t published yet.",
 	"legal_unavailable": "The legal documents can’t be loaded right now. Try again in a moment.",
-	"legal_settings_version_only": "Version {version}."
+	"legal_settings_version_only": "Version {version}.",
+	"legal_settings_export": "Download my data",
+	"legal_settings_export_none": "Every chat, memory, file, money record, project and setting, as one zip.",
+	"legal_settings_export_preparing": "Being prepared. Your inbox says when it’s ready.",
+	"legal_settings_export_ready": "Ready · {size} · until {date}",
+	"legal_settings_export_failed": "It couldn’t be made. Try again.",
+	"legal_settings_export_request": "Request export",
+	"legal_settings_export_again": "Try again",
+	"legal_settings_export_download": "Download",
+	"legal_settings_export_preparing_button": "Preparing…",
+	"legal_settings_export_request_failed": "Couldn’t ask for it just now. Try again in a moment.",
+	"account_restored_title": "Welcome back: your account is restored",
+	"account_restored_detail": "Closing it was cancelled. Your chats, memory, files and projects are all here."
 }

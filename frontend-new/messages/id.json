@@ -3863,5 +3863,17 @@
 	"legal_older_current": "Baca versi yang berlaku",
 	"legal_not_published": "Dokumen ini belum diterbitkan.",
 	"legal_unavailable": "Dokumen legal belum bisa dimuat sekarang. Coba lagi sebentar lagi.",
-	"legal_settings_version_only": "Versi {version}."
+	"legal_settings_version_only": "Versi {version}.",
+	"legal_settings_export": "Unduh data saya",
+	"legal_settings_export_none": "Semua chat, memori, file, catatan keuangan, proyek, dan pengaturan, dalam satu zip.",
+	"legal_settings_export_preparing": "Sedang disiapkan. Kotak masuk memberi tahu saat siap.",
+	"legal_settings_export_ready": "Siap · {size} · sampai {date}",
+	"legal_settings_export_failed": "Tidak bisa dibuat. Coba lagi.",
+	"legal_settings_export_request": "Minta ekspor",
+	"legal_settings_export_again": "Coba lagi",
+	"legal_settings_export_download": "Unduh",
+	"legal_settings_export_preparing_button": "Menyiapkan…",
+	"legal_settings_export_request_failed": "Belum bisa diminta sekarang. Coba lagi sebentar lagi.",
+	"account_restored_title": "Selamat datang kembali: akunmu dipulihkan",
+	"account_restored_detail": "Penutupan akun dibatalkan. Chat, memori, file, dan proyekmu masih ada."
 }

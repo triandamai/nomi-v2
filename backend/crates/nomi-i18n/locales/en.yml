@@ -275,3 +275,6 @@ profile_insights:
   cheaper_model_action: "Choose a model"
   late_hours_title: "You work late"
   late_hours_body: "%{percent}% of your tokens land after %{hour}."
+export:
+  ready_title: "Your data is ready"
+  ready_body: "The copy of your Nomi data you asked for is ready. Download it from Settings › Terms & privacy within 7 days."

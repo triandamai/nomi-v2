@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { ArrowRight, ArrowUpRight, Bell, CircleCheck, Download, Inbox, Mail, Plug } from '@lucide/svelte';
+	import { ArrowRight, ArrowUpRight, Bell, CircleCheck, Download, FileArchive, Inbox, Mail, Plug, RotateCw } from '@lucide/svelte';
+	import { enhance } from '$app/forms';
+	import { invalidate } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { resolveTimeZone } from '$lib/adapters/time';
 	import { phoneView } from '$lib/phone.svelte';
@@ -17,15 +19,34 @@
 	// Settings › Terms & privacy (App / Settings / Legal B3fkH, J8sAi; phone y4fTZ, fqucL): what the
 	// person agreed to (version, when, Read), every other document (version, PDF), and their data:
 	// news and offers (set in General › Notifications), Email us, and Delete account (in General).
-	// Group names are sentence case, as on General (AGENTS.md §9). Left out, nothing behind them yet
-	// (BACKEND_TODO.md): "Download my data" (no account export), and the side's "Export all data";
-	// and the tip "Changes save as you go": nothing on this page saves.
-	let { data } = $props();
+	// Group names are sentence case, as on General (AGENTS.md §9). "Download my data" (UU PDP Art. 13)
+	// asks the backend for the export, says it's being made (the page looks again every 15s until it's
+	// ready; the inbox says so too), then offers the zip until it runs out. Left out: the tip "Changes
+	// save as you go" (nothing on this page saves).
+	let { data, form } = $props();
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
 
 	const timeZone = $derived(resolveTimeZone(data.timeZone, undefined));
 	const day = (iso: string) => new Intl.DateTimeFormat(data.lang === 'en' ? 'en-GB' : 'id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone }).format(new Date(iso));
+	let exportForm: HTMLFormElement | undefined = $state();
+
+	$effect(() => {
+		if (data.exportJob.kind !== 'preparing') return;
+		const timer = setInterval(() => invalidate('app:legal'), 15_000);
+		return () => clearInterval(timer);
+	});
+	const megabytes = (bytes: number) => `${(bytes / 1_000_000).toLocaleString(data.lang === 'en' ? 'en-GB' : 'id-ID', { maximumFractionDigits: 1 })} MB`;
+	const exportLine = $derived(
+		data.exportJob.kind === 'ready'
+			? m.legal_settings_export_ready({ size: megabytes(data.exportJob.sizeBytes), date: day(data.exportJob.expiresAt) })
+			: data.exportJob.kind === 'preparing'
+				? m.legal_settings_export_preparing()
+				: data.exportJob.kind === 'failed'
+					? m.legal_settings_export_failed()
+					: m.legal_settings_export_none(),
+	);
+	const EXPORT_FILE = '/settings/legal/export';
 	const agreedTitle = (document: 'terms' | 'privacy') => (document === 'terms' ? m.legal_doc_ketentuan() : m.legal_doc_privasi());
 	const versionLine = (version: string | null, effective: string | null) =>
 		!version ? undefined : effective ? m.legal_settings_version_line({ version, date: effective }) : m.legal_settings_version_only({ version });
@@ -71,6 +92,15 @@
 			<PhoneSettingsGroup
 				label={m.legal_settings_data()}
 				rows={[
+					...(data.exportJob.kind === 'unavailable'
+						? []
+						: [
+								data.exportJob.kind === 'ready'
+									? { key: 'export', href: EXPORT_FILE, download: true, icon: FileArchive, label: m.legal_settings_export(), sub: exportLine }
+									: data.exportJob.kind === 'preparing'
+										? { key: 'export', icon: FileArchive, label: m.legal_settings_export(), sub: exportLine, onclick: () => invalidate('app:legal') }
+										: { key: 'export', icon: FileArchive, label: m.legal_settings_export(), sub: exportLine, onclick: () => exportForm?.requestSubmit() },
+							]),
 					{ key: 'promos', href: NOTIFICATIONS, icon: Bell, label: m.legal_settings_promos(), meta: data.promos === null ? undefined : data.promos ? m.legal_settings_on() : m.legal_settings_off() },
 					{ key: 'email', href: 'mailto:legal@nomi.build', icon: Mail, label: m.legal_settings_email_row() },
 				]}
@@ -126,6 +156,32 @@
 				</SettingsGroup>
 
 				<SettingsGroup id="data" title={m.legal_settings_data()} description={m.legal_settings_data_body()}>
+					{#if data.exportJob.kind !== 'unavailable'}
+						<SettingRow title={m.legal_settings_export()} description={exportLine}>
+							{#snippet control()}
+								{#if data.exportJob.kind === 'ready'}
+									<a
+										href={EXPORT_FILE}
+										download
+										class="inline-flex h-7.5 items-center gap-2 rounded-sm px-3 text-ui text-text-2 outline-offset-2 hover:bg-surface-2 hover:text-text focus-visible:outline-2 focus-visible:outline-focus"
+									>
+										<span class="inline-flex text-text-3"><Icon icon={Download} size={14} /></span>
+										{m.legal_settings_export_download()}
+									</a>
+								{:else if data.exportJob.kind === 'preparing'}
+									<Button label={m.legal_settings_export_preparing_button()} variant="ghost" loading disabled />
+								{:else}
+									<Button
+										label={data.exportJob.kind === 'failed' ? m.legal_settings_export_again() : m.legal_settings_export_request()}
+										variant="ghost"
+										iconStart={data.exportJob.kind === 'failed' ? RotateCw : FileArchive}
+										onclick={() => exportForm?.requestSubmit()}
+									/>
+								{/if}
+							{/snippet}
+						</SettingRow>
+						{#if form?.action === 'requestExport' && !form.ok}<p role="alert" class="pt-2 text-caption text-danger">{m.legal_settings_export_request_failed()}</p>{/if}
+					{/if}
 					<SettingRow title={m.legal_settings_promos()} description={promosLine}>
 						{#snippet control()}<Button label={m.legal_settings_change()} variant="ghost" iconStart={Bell} href={NOTIFICATIONS} />{/snippet}
 					</SettingRow>
@@ -150,3 +206,5 @@
 		</div>
 	</div>
 {/if}
+
+<form bind:this={exportForm} method="POST" action="?/requestExport" use:enhance hidden></form>

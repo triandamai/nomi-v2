@@ -3,7 +3,7 @@ import { fakeBackend, fakeEvent, json } from '$lib/server/testing/fakeEvent';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
-const { load } = await import('./+page.server');
+const { load, actions } = await import('./+page.server');
 
 const published = [
 	{ slug: 'privasi', version: '1.0', effective_at: '2027-01-01T00:00:00Z', requires_acceptance: true, titles: { id: 'Kebijakan Privasi', en: 'Privacy Policy' }, summaries: { id: 'a', en: 'a' } },
@@ -47,4 +47,24 @@ describe('Settings › Terms & privacy', () => {
 		expect((data.agreed as { accepted: unknown }[]).every((row) => row.accepted === null)).toBe(true);
 		expect(data.promos).toBeNull();
 	});
+
+	it('shows where the data export stands: none yet, being made, ready until a date, or failed', async () => {
+		const answer = (job: unknown, status = 200) => (call: { url: string }) =>
+			call.url.endsWith('/api/account/export') ? (status === 200 ? json(job) : new Response('not found', { status })) : call.url.endsWith('/api/legal/documents') ? json(published) : json(status === 200 ? {} : {});
+		expect((await open(answer(null))).exportJob).toEqual({ kind: 'none' });
+		expect((await open(answer({ id: 'e1', status: 'building', size_bytes: null, created_at: '2027-01-02T00:00:00Z', ready_at: null, expires_at: null }))).exportJob).toEqual({ kind: 'preparing' });
+		expect((await open(answer({ id: 'e1', status: 'ready', size_bytes: 2_500_000, created_at: '2027-01-02T00:00:00Z', ready_at: '2027-01-02T00:05:00Z', expires_at: '2027-01-09T00:05:00Z' }))).exportJob).toEqual({ kind: 'ready', sizeBytes: 2_500_000, expiresAt: '2027-01-09T00:05:00Z' });
+		expect((await open(answer({ id: 'e1', status: 'failed', size_bytes: null, created_at: '2027-01-02T00:00:00Z', ready_at: null, expires_at: null }))).exportJob).toEqual({ kind: 'failed' });
+		expect((await open(answer(null, 404))).exportJob).toEqual({ kind: 'unavailable' });
+	});
+
+	it('asks for an export', async () => {
+		const backend = fakeBackend(() => json({ id: 'e1', status: 'pending', size_bytes: null, created_at: '2027-01-02T00:00:00Z', ready_at: null, expires_at: null }, 202));
+		const result = await actions.requestExport(fakeEvent({ fetch: backend.fetch, locals: { accessToken: 't' }, form: {} }) as never);
+		expect(backend.calls[0]).toMatchObject({ url: 'http://api.test/api/account/export', method: 'POST' });
+		expect(result).toEqual({ action: 'requestExport', ok: true });
+		const failing = fakeBackend(() => new Response('down', { status: 500 }));
+		expect(await actions.requestExport(fakeEvent({ fetch: failing.fetch, locals: { accessToken: 't' }, form: {} }) as never)).toMatchObject({ status: 502, data: { action: 'requestExport', ok: false } });
+	});
 });
+

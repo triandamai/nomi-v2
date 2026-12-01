@@ -275,3 +275,6 @@ profile_insights:
   cheaper_model_action: "Pilih model"
   late_hours_title: "Kamu kerja sampai larut"
   late_hours_body: "%{percent}% token kamu terpakai setelah pukul %{hour}."
+export:
+  ready_title: "Datamu sudah siap"
+  ready_body: "Salinan data Nomi yang kamu minta sudah siap. Unduh dari Pengaturan › Ketentuan & privasi dalam 7 hari."
