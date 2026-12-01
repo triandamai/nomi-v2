@@ -30,6 +30,7 @@ class SettingsViewModel(
     val timezone: StateFlow<String> = appearance?.timezone ?: MutableStateFlow("UTC").asStateFlow()
     val islandEnabled: StateFlow<Boolean> = companionPreferences?.islandEnabled ?: MutableStateFlow(true).asStateFlow()
     val bubbleEnabled: StateFlow<Boolean> = companionPreferences?.bubbleEnabled ?: MutableStateFlow(true).asStateFlow()
+    val soundsEnabled: StateFlow<Boolean> = companionPreferences?.soundsEnabled ?: MutableStateFlow(true).asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -54,6 +55,10 @@ class SettingsViewModel(
 
     fun setIslandEnabled(enabled: Boolean) {
         companionPreferences?.setIslandEnabled(enabled)
+    }
+
+    fun setSoundsEnabled(enabled: Boolean) {
+        companionPreferences?.setSoundsEnabled(enabled)
     }
 
     fun setBubbleEnabled(enabled: Boolean) {

@@ -184,4 +184,28 @@ class CompanionScreenshotTest {
             }
         }
     }
+
+    // Docked bottom-left with no room below: the panel opens above, shorter, and the head stays at the bottom.
+    @Test
+    fun messengerBubbleOpensAboveSheet() = capture(false, "companion_messenger_bubble_opens_above.png") {
+        MessengerBubble(
+            state = CompanionUiState.Expanded(
+                card = CompanionCard.Reply(
+                    sessionId = "s-3",
+                    preview = "Invoice for Budi Santoso, Rp 249.000, is ready to send.",
+                    agentType = "money",
+                ),
+            ),
+            onTapHead = {},
+            onOpenLink = {},
+            onOpenApp = {},
+            onDismiss = {},
+            overview = busy,
+            dockedRight = false,
+            opensUp = true,
+            panelMaxHeight = OpensAboveHeight,
+        )
+    }
 }
+
+private val OpensAboveHeight = 320.dp

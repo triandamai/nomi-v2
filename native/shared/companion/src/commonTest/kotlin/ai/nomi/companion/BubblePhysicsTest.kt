@@ -64,19 +64,60 @@ class BubblePhysicsTest {
     }
 
     @Test
-    fun remeasuresExpandedOverlayWindowPositionInsideScreenBounds() {
-        val rightDockedAnchor = BubblePointPx(x = 1080 - bubbleSize - 24, y = 2100)
-        val expandedWidth = 840
-        val expandedHeight = 600
+    fun opensThePanelBelowTheHeadWhenThereIsRoom() {
+        val anchor = BubblePointPx(x = 1080 - bubbleSize - 24, y = 400)
+        val placement = panelPlacement(anchor, bubbleSize, panelHeightPx = 900, gapPx = 30, area = area)
+        assertFalse(placement.opensUp)
+        assertEquals(900, placement.maxHeightPx)
+    }
+
+    @Test
+    fun opensThePanelAboveTheHeadWhenBelowIsTooShort() {
+        // Bottom right: 2400 - 100 - 24 - (2000 + 180) - 30 = 66 below, plenty above.
+        val anchor = BubblePointPx(x = 1080 - bubbleSize - 24, y = 2000)
+        val placement = panelPlacement(anchor, bubbleSize, panelHeightPx = 900, gapPx = 30, area = area)
+        assertTrue(placement.opensUp)
+        assertEquals(900, placement.maxHeightPx)
+    }
+
+    @Test
+    fun whenNeitherSideFitsThePanelTakesTheRoomierSideAndShrinksToIt() {
+        val short = area.copy(heightPx = 1200)
+        // Above: 700 - 104 - 30 = 566. Below: 1200 - 100 - 24 - 880 - 30 = 166.
+        val anchor = BubblePointPx(x = 24, y = 700)
+        val placement = panelPlacement(anchor, bubbleSize, panelHeightPx = 900, gapPx = 30, area = short)
+        assertTrue(placement.opensUp)
+        assertEquals(566, placement.maxHeightPx)
+    }
+
+    @Test
+    fun theHeadStaysOnItsEdgeWhenThePanelOpensAbove() {
+        val anchor = BubblePointPx(x = 1080 - bubbleSize - 24, y = 2000)
         val resolved = resolveOverlayWindowPosition(
-            bubbleAnchor = rightDockedAnchor,
+            bubbleAnchor = anchor,
             bubbleSizePx = bubbleSize,
-            viewWidthPx = expandedWidth,
-            viewHeightPx = expandedHeight,
+            viewWidthPx = 840,
+            viewHeightPx = 900,
             dockedRight = true,
             area = area,
+            opensUp = true,
         )
-        assertEquals(1080 - expandedWidth - 24, resolved.x)
-        assertEquals(2400 - 100 - expandedHeight - 24, resolved.y)
+        // The window's right and bottom edges are the head's, so the head doesn't move.
+        assertEquals(anchor.x + bubbleSize, resolved.x + 840)
+        assertEquals(anchor.y + bubbleSize, resolved.y + 900)
+    }
+
+    @Test
+    fun theHeadStaysOnItsEdgeWhenThePanelOpensBelow() {
+        val anchor = BubblePointPx(x = 24, y = 400)
+        val resolved = resolveOverlayWindowPosition(
+            bubbleAnchor = anchor,
+            bubbleSizePx = bubbleSize,
+            viewWidthPx = 840,
+            viewHeightPx = 900,
+            dockedRight = false,
+            area = area,
+        )
+        assertEquals(anchor, resolved)
     }
 }

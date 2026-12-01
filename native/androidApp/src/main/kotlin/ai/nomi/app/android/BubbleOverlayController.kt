@@ -11,6 +11,12 @@ import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
 import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
+import ai.nomi.companion.BubblePanelGap
+import ai.nomi.companion.CompanionSound
+import ai.nomi.companion.PlayCompanionSounds
+import ai.nomi.companion.QuickChatMaxHeight
+import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.panelPlacement
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.SessionGate
 import ai.nomi.data.THEME_DARK
@@ -35,6 +41,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MonotonicFrameClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import android.content.res.Configuration
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
@@ -66,6 +77,7 @@ private const val ZERO_FLOAT = 0f
 private const val ONE_FLOAT = 1f
 private const val ZERO_INT = 0
 private const val FOCUS_RELEASE_DELAY_MS = 220L
+private const val DRAG_LOOK_MIN_PX = 0.5f
 
 private object ChoreographerFrameClock : MonotonicFrameClock {
     override suspend fun <R> withFrameNanos(onFrame: (Long) -> R): R =
@@ -117,6 +129,9 @@ class BubbleOverlayController(
     private var capturedInDismiss by mutableStateOf(false)
     private var liquidStretchX by mutableFloatStateOf(BASE_SCALE)
     private var liquidStretchY by mutableFloatStateOf(BASE_SCALE)
+    private var opensUp by mutableStateOf(false)
+    private var panelMaxHeightPx by mutableIntStateOf(ZERO_INT)
+    private var dragLook by mutableStateOf<Offset?>(null)
 
     init {
         scope.launch {
@@ -191,6 +206,30 @@ class BubbleOverlayController(
     private fun dismissCaptureRadiusPx(): Int =
         (DISMISS_CAPTURE_RADIUS_DP * context.resources.displayMetrics.density).roundToInt()
 
+    private fun dpToPx(dp: Dp): Int = (dp.value * context.resources.displayMetrics.density).roundToInt()
+
+    /** Below the head, or above it when there isn't room; the head itself stays on its edge. */
+    private fun updatePlacement(area: ScreenAreaPx) {
+        val placement = panelPlacement(
+            bubbleAnchor = BubblePointPx(bubbleAnchorX, bubbleAnchorY),
+            bubbleSizePx = bubbleSizePx(),
+            panelHeightPx = dpToPx(QuickChatMaxHeight),
+            gapPx = dpToPx(BubblePanelGap),
+            area = area,
+        )
+        if (opensUp != placement.opensUp) opensUp = placement.opensUp
+        if (panelMaxHeightPx != placement.maxHeightPx) panelMaxHeightPx = placement.maxHeightPx
+    }
+
+    /** After a rotation or a resize, the head goes back to the nearest edge of the new screen. */
+    private fun resnapToEdge() {
+        val area = screenArea()
+        val snapped = snapToEdge(BubblePointPx(bubbleAnchorX, bubbleAnchorY), bubbleSizePx(), area)
+        bubbleAnchorX = snapped.x
+        bubbleAnchorY = snapped.y
+        dockedRight = snapped.x >= area.widthPx / HALF
+    }
+
     private fun applyDockedGravityPosition(
         params: WindowManager.LayoutParams,
         area: ScreenAreaPx,
@@ -198,6 +237,7 @@ class BubbleOverlayController(
         viewHeightPx: Int,
     ): Boolean {
         val sizePx = bubbleSizePx()
+        updatePlacement(area)
         val resolved = resolveOverlayWindowPosition(
             bubbleAnchor = BubblePointPx(bubbleAnchorX, bubbleAnchorY),
             bubbleSizePx = sizePx,
@@ -205,6 +245,7 @@ class BubbleOverlayController(
             viewHeightPx = viewHeightPx.coerceAtLeast(sizePx),
             dockedRight = dockedRight,
             area = area,
+            opensUp = opensUp,
         )
         val desiredGravity = if (dockedRight) {
             Gravity.TOP or Gravity.RIGHT
@@ -277,8 +318,16 @@ class BubbleOverlayController(
                     updateFocusableFlag(isExpanded)
                 }
 
+                PlayCompanionSounds(uiState, companion.sounds)
                 NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+                    val density = context.resources.displayMetrics.density
+                    val area = screenArea()
                     MessengerBubble(
+                        opensUp = opensUp,
+                        panelMaxHeight = (panelMaxHeightPx / density).dp,
+                        panelMaxWidth = ((area.widthPx - area.marginPx * HALF) / density).dp.coerceAtMost(QuickChatWidth),
+                        dragging = dragging,
+                        lookAt = if (dragging) dragLook else null,
                         state = uiState,
                         onTapHead = { companion.stateMachine.toggleExpanded() },
                         onOpenLink = ::launchMainActivityWithLink,
@@ -307,6 +356,17 @@ class BubbleOverlayController(
             private var startAnchorX = 0
             private var startAnchorY = 0
             private var activeRawDrag = false
+            private var lastRawX = 0f
+            private var lastRawY = 0f
+
+            override fun onConfigurationChanged(newConfig: Configuration?) {
+                super.onConfigurationChanged(newConfig)
+                if (activeRawDrag) return
+                resnapToEdge()
+                val params = bubbleParams ?: return
+                applyDockedGravityPosition(params, screenArea(), width.coerceAtLeast(bubbleSizePx()), height.coerceAtLeast(bubbleSizePx()))
+                runCatching { windowManager.updateViewLayout(this, params) }
+            }
 
             override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
                 super.onLayout(changed, left, top, right, bottom)
@@ -337,6 +397,8 @@ class BubbleOverlayController(
                         liquidStretchY = BASE_SCALE
                         downRawX = ev.rawX
                         downRawY = ev.rawY
+                        lastRawX = ev.rawX
+                        lastRawY = ev.rawY
                         startAnchorX = bubbleAnchorX
                         startAnchorY = bubbleAnchorY
                         activeRawDrag = false
@@ -349,11 +411,18 @@ class BubbleOverlayController(
                             dragging = true
                             capturedInDismiss = false
                             ensureDismissViewAttached()
+                            companion.sounds.play(CompanionSound.Lift)
                             val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancelEvent)
                             cancelEvent.recycle()
                         }
                         if (activeRawDrag) {
+                            val stepX = ev.rawX - lastRawX
+                            val stepY = ev.rawY - lastRawY
+                            lastRawX = ev.rawX
+                            lastRawY = ev.rawY
+                            val step = hypot(stepX, stepY)
+                            if (step > DRAG_LOOK_MIN_PX) dragLook = Offset(stepX / step, stepY / step)
                             val currentArea = screenArea()
                             val clamped = clampBubblePosition(
                                 point = BubblePointPx((startAnchorX + dx).roundToInt(), (startAnchorY + dy).roundToInt()),
@@ -380,14 +449,17 @@ class BubbleOverlayController(
                         if (activeRawDrag) {
                             activeRawDrag = false
                             dragging = false
+                            dragLook = null
                             removeDismissView()
                             val currentArea = screenArea()
                             if (capturedInDismiss) {
                                 capturedInDismiss = false
+                                companion.sounds.play(CompanionSound.Dismiss)
                                 dismissedUntilNextPeek = true
                                 companion.stateMachine.collapse()
                                 removeViews()
                             } else {
+                                companion.sounds.play(CompanionSound.Snap)
                                 val releaseX = bubbleAnchorX
                                 val releaseY = bubbleAnchorY
                                 val snapped = snapToEdge(

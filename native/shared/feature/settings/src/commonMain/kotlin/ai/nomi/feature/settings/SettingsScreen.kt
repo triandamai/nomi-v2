@@ -17,6 +17,7 @@ import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.ProfileDto
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -74,6 +75,7 @@ fun SettingsScreen(
     val timezone by viewModel.timezone.collectAsStateWithLifecycle()
     val islandEnabled by viewModel.islandEnabled.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
+    val soundsEnabled by viewModel.soundsEnabled.collectAsStateWithLifecycle()
     SettingsContent(
         profile = profile,
         onSignOut = viewModel::signOut,
@@ -86,6 +88,8 @@ fun SettingsScreen(
         onIslandEnabledChange = viewModel::setIslandEnabled,
         bubbleEnabled = bubbleEnabled,
         onBubbleEnabledChange = viewModel::setBubbleEnabled,
+        soundsEnabled = soundsEnabled,
+        onSoundsEnabledChange = viewModel::setSoundsEnabled,
         onOpenConnections = onOpenConnections,
         onOpenDesignSystem = onOpenDesignSystem,
     )
@@ -106,6 +110,8 @@ fun SettingsContent(
     onIslandEnabledChange: (Boolean) -> Unit = {},
     bubbleEnabled: Boolean = true,
     onBubbleEnabledChange: (Boolean) -> Unit = {},
+    soundsEnabled: Boolean = true,
+    onSoundsEnabledChange: (Boolean) -> Unit = {},
     onOpenConnections: () -> Unit = {},
     onOpenDesignSystem: () -> Unit = {},
 ) {
@@ -155,6 +161,13 @@ fun SettingsContent(
                     checked = bubbleEnabled,
                     onCheckedChange = onBubbleEnabledChange,
                 )
+                // Native copy: the web's companion has no sounds.
+                CompanionToggleRow(
+                    title = "Sounds",
+                    subtitle = "A short sound as the companion opens, closes and moves",
+                    checked = soundsEnabled,
+                    onCheckedChange = onSoundsEnabledChange,
+                )
             }
 
             NomiSectionHeader("Integrations")
@@ -200,6 +213,7 @@ private fun CompanionToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = ToggleRowHorizontalPadding, vertical = ToggleRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ToggleRowGap),

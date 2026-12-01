@@ -55,4 +55,23 @@ class SettingsContentTest {
         rule.onNodeWithText("Asia/Jakarta").performClick()
         assertEquals("Asia/Jakarta", saved)
     }
+
+    @Test
+    fun companionSoundsCanBeTurnedOff() {
+        var sounds by mutableStateOf(true)
+        rule.setContent {
+            NomiTheme(reducedMotion = true) {
+                SettingsContent(
+                    profile = ProfileDto("Budi Santoso", null, "budi@nomi.test"),
+                    onSignOut = {},
+                    soundsEnabled = sounds,
+                    onSoundsEnabledChange = { sounds = it },
+                )
+            }
+        }
+
+        rule.onNodeWithText("Sounds").assertExists()
+        rule.onNodeWithText("A short sound as the companion opens, closes and moves").performClick()
+        assertEquals(false, sounds)
+    }
 }
