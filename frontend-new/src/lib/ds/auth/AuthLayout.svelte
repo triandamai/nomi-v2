@@ -2,6 +2,8 @@
 	import type { Snippet } from 'svelte';
 	import { CreditCard, Download, Gift } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
+	import { getLocale } from '$lib/paraglide/runtime';
+	import { legalHref } from '$lib/legal/links';
 	import Icon from '../foundations/Icon.svelte';
 	import Mascot from '../agents/Mascot.svelte';
 	import { CREW } from '../agents/crew';
@@ -28,6 +30,8 @@
 		children: Snippet;
 	};
 	let { version, year, healthy = true, greeting, inline = false, top, children }: Props = $props();
+	// The legal pages open in the person's language (the Indonesian text binds either way).
+	const legalLanguage = getLocale() === 'en' ? 'en' : 'id';
 
 	const line = $derived(greeting === false ? null : (greeting ?? m.auth_greeting()));
 	const shownVersion = $derived(/^\d/.test(version) ? `v${version}` : version);
@@ -97,7 +101,13 @@
 			</div>
 			<div class="min-h-6 flex-1" aria-hidden="true"></div>
 			<footer class="flex w-95 max-w-full flex-col items-center gap-2.5">
-				<p class="w-full text-center text-caption text-text-3">{m.auth_terms()}</p>
+				<!-- Auth / Sign in or create — legal links (vbo2e): Terms and Privacy Policy at 500 in text-2, underlined (the pen has no underline: AGENTS.md §2). -->
+				<p class="w-full text-center text-caption text-text-3">
+					{m.auth_terms_before()}
+					<a href={legalHref('ketentuan', legalLanguage)} class="rounded-xs font-medium text-text-2 underline underline-offset-2 outline-offset-2 hover:text-text">{m.auth_terms_link()}</a>
+					{m.auth_terms_and()}
+					<a href={legalHref('privasi', legalLanguage)} class="rounded-xs font-medium text-text-2 underline underline-offset-2 outline-offset-2 hover:text-text">{m.auth_terms_privacy_link()}</a>{m.auth_terms_after()}
+				</p>
 				<p class="flex max-w-full items-center justify-center gap-2">
 					<span class={['size-1.5 shrink-0 rounded-full', healthy ? 'bg-accent' : 'bg-warning']} aria-hidden="true"></span>
 					<span class="min-w-0 text-center font-mono text-label text-text-3"

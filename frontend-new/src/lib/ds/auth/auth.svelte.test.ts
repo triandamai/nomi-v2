@@ -52,6 +52,15 @@ describe('AuthLayout', () => {
 		expect(page.getByText('Hi, I’m Nomi. Let’s get you in.').elements()).toHaveLength(0);
 	});
 
+	it('links the Terms and the Privacy Policy in its closing line (vbo2e), at 500 in text-2', async () => {
+		await render(AuthLayoutFixture);
+		const terms = page.getByRole('link', { name: 'Terms', exact: true });
+		await expect.element(terms).toHaveAttribute('href', '/legal/ketentuan?lang=en');
+		await expect.element(page.getByRole('link', { name: 'Privacy Policy' })).toHaveAttribute('href', '/legal/privasi?lang=en');
+		expect(getComputedStyle(terms.element()).fontWeight).toBe('500');
+		expect(getComputedStyle(terms.element()).color).toBe(tokenColor('nm-text-2'));
+	});
+
 	it('closes with the terms and the honest status line: the version in mono', async () => {
 		await render(AuthLayoutFixture);
 		await expect.element(page.getByText('By continuing you agree to the Terms and the Privacy Policy.', { exact: false })).toBeVisible();

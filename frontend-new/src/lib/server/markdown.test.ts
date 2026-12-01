@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { renderMarkdown } from './markdown';
+import { headingId, renderMarkdown } from './markdown';
 
 // Ported from the old app's markdown tests (frontend/src/lib/server/markdown.test.ts).
 describe('renderMarkdown', () => {
@@ -66,5 +66,33 @@ describe('renderMarkdown', () => {
 
 	it('keeps line breaks the crew wrote', async () => {
 		expect(await renderMarkdown('one\ntwo')).toContain('one<br />two');
+	});
+
+	describe('for a page of its own (the legal documents)', () => {
+		const page = { links: 'external-new-tab', headingIds: true } as const;
+
+		it('still opens every link in a new tab by default, a chat message’s in-page ones included', async () => {
+			expect(await renderMarkdown('[a](#one) and [b](/legal/privasi)')).toContain('<a href="#one" target="_blank" rel="noopener noreferrer">a</a>');
+		});
+
+		it('opens only other sites in a new tab, leaving in-page and same-site links where they are', async () => {
+			const html = await renderMarkdown('[a](#one), [b](/legal/privasi?lang=en), [c](https://example.com) and [d](mailto:legal@nomi.build)', page);
+			expect(html).toContain('<a href="#one">a</a>');
+			expect(html).toContain('<a href="/legal/privasi?lang=en">b</a>');
+			expect(html).toContain('<a href="https://example.com" target="_blank" rel="noopener noreferrer">c</a>');
+			expect(html).toContain('<a href="mailto:legal@nomi.build">d</a>');
+		});
+
+		it('gives each heading an id from its words, for a table of contents', async () => {
+			const html = await renderMarkdown('## 1. Siapa kami\n\ntext\n\n### Hak Anda (UU PDP)', page);
+			expect(html).toContain('<h2 id="1-siapa-kami">1. Siapa kami</h2>');
+			expect(html).toContain('<h3 id="hak-anda-uu-pdp">Hak Anda (UU PDP)</h3>');
+			expect(headingId('  Data apa yang kami proses? ')).toBe('data-apa-yang-kami-proses');
+		});
+
+		it('keeps a message’s headings without ids, and strips ids a message writes itself', async () => {
+			expect(await renderMarkdown('## Title')).toContain('<h2>Title</h2>');
+			expect(await renderMarkdown('<h2 id="x">Title</h2>', page)).not.toContain('id="x"');
+		});
 	});
 });

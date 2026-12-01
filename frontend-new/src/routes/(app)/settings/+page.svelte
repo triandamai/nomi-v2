@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { Brain, Building2, Cpu, LogOut, Plug, Settings2, User, Users } from '@lucide/svelte';
+	import { Brain, Building2, Cpu, LogOut, Plug, Scale, Settings2, User, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { phoneView } from '$lib/phone.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -21,6 +21,8 @@
 		if (!phone.current) void goto('/settings/profile', { replaceState: true });
 	});
 
+	// The Terms' version in effect, from the shell's legal status (none when it couldn't be read).
+	const legalTermsVersion = $derived(data.legal?.documents.find((doc) => doc.document === 'terms')?.current);
 	const groups = $derived<{ label: string; rows: SettingsRow[] }[]>([
 		{
 			label: m.settings_account(),
@@ -43,6 +45,11 @@
 				{ href: '/settings/workspaces', icon: Building2, label: m.settings_workspaces(), meta: data.workspaces.length ? String(data.workspaces.length) : undefined, mono: true },
 				{ href: '/settings/connections', icon: Plug, label: m.settings_connections() },
 			],
+		},
+		// Phone / You — Legal row (GEPg7): Terms & privacy above Log out, with the Terms' version.
+		{
+			label: m.settings_legal_group(),
+			rows: [{ href: '/settings/legal', icon: Scale, label: m.settings_legal(), meta: legalTermsVersion ? `v${legalTermsVersion}` : undefined, mono: true }],
 		},
 	]);
 	const detail = $derived(data.person.username ? m.phone_you_detail({ username: data.person.username }) : m.settings_profile());

@@ -5,7 +5,8 @@ import { getSingletonHighlighter, type BundledLanguage, type Highlighter } from 
 // A chat message's markdown as sanitised HTML, rendered on the server (a page load, or one
 // message fetched when it lands), so no highlighter, grammar or theme ships to the browser.
 // Ported from the old app's markdown (frontend/src/lib/server/markdown.ts). Links open in a new
-// tab. Code is highlighted in both themes at once (shiki's --shiki-light / --shiki-dark custom
+// tab; a page of its own (a legal document) opens only other sites in one and gives its headings
+// ids, for its table of contents (`MarkdownOptions`). Code is highlighted in both themes at once (shiki's --shiki-light / --shiki-dark custom
 // properties), which the Prose component picks between by the page's theme.
 
 const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as const;
@@ -66,8 +67,47 @@ const SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
 	transformTags: { a: sanitizeHtml.simpleTransform('a', { target: '_blank', rel: 'noopener noreferrer' }) },
 };
 
+export type MarkdownOptions = {
+	/** `new-tab` (a chat message): every link opens a new tab. `external-new-tab`: only other sites do. */
+	links?: 'new-tab' | 'external-new-tab';
+	/** Each heading gets an id from its words (`headingId`), for a table of contents. */
+	headingIds?: boolean;
+};
+
+const EXTERNAL = /^https?:\/\//i;
+
+/** Opens another site in a new tab; an in-page, same-site or mail link stays as it is. */
+const externalInNewTab: sanitizeHtml.Transformer = (tagName, attribs) => ({
+	tagName,
+	attribs: EXTERNAL.test(attribs.href ?? '') ? { ...attribs, target: '_blank', rel: 'noopener noreferrer' } : { href: attribs.href ?? '', ...(attribs.title && { title: attribs.title }) },
+});
+
+/** A heading's anchor: its words in lower case, without accents, joined by dashes. */
+export function headingId(text: string): string {
+	return text
+		.normalize('NFKD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-+|-+$/g, '');
+}
+
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+const plainText = (html: string) => html.replace(/<[^>]*>/g, '').replace(/&(amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity] ?? entity);
+
+/** Ids on the sanitised headings (a message's own ids never get past sanitising), unique on the page. */
+function withHeadingIds(html: string): string {
+	const used = new Map<string, number>();
+	return html.replace(/<h([1-6])>([\s\S]*?)<\/h\1>/g, (_, level: string, inner: string) => {
+		const base = headingId(plainText(inner)) || 'section';
+		const count = (used.get(base) ?? 0) + 1;
+		used.set(base, count);
+		return `<h${level} id="${count === 1 ? base : `${base}-${count}`}">${inner}</h${level}>`;
+	});
+}
+
 /** Never throws: a markdown or highlighter failure degrades to the escaped text. */
-export async function renderMarkdown(source: string): Promise<string> {
+export async function renderMarkdown(source: string, options: MarkdownOptions = {}): Promise<string> {
 	try {
 		const highlighter = await getHighlighter();
 		const loaded = new Set(highlighter.getLoadedLanguages());
@@ -88,7 +128,9 @@ export async function renderMarkdown(source: string): Promise<string> {
 				},
 			},
 		});
-		return sanitizeHtml(marked.parse(source, { async: false }), SANITIZE_OPTIONS);
+		const sanitize = options.links === 'external-new-tab' ? { ...SANITIZE_OPTIONS, transformTags: { a: externalInNewTab } } : SANITIZE_OPTIONS;
+		const html = sanitizeHtml(marked.parse(source, { async: false }), sanitize);
+		return options.headingIds ? withHeadingIds(html) : html;
 	} catch {
 		return `<p>${escapeHtml(source)}</p>`;
 	}
