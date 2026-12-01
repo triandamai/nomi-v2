@@ -132,10 +132,11 @@ test('the person chooses which emails they get', async ({ page, context }) => {
 	await signInAs(context, account);
 	await page.goto('/inbox', { waitUntil: 'networkidle' });
 	const promos = page.getByRole('switch', { name: 'Email news and offers' });
-	await expect(promos).toHaveAttribute('aria-checked', 'true');
-	await promos.click();
+	// News and offers are opt-in: a new account starts with them off.
 	await expect(promos).toHaveAttribute('aria-checked', 'false');
-	await expect.poll(async () => (await (await api(account, '/api/notifications/preferences')).json()) as unknown).toEqual({ email_account: true, email_promos: false });
+	await promos.click();
+	await expect(promos).toHaveAttribute('aria-checked', 'true');
+	await expect.poll(async () => (await (await api(account, '/api/notifications/preferences')).json()) as unknown).toEqual({ email_account: true, email_promos: true });
 	await page.reload({ waitUntil: 'networkidle' });
-	await expect(page.getByRole('switch', { name: 'Email news and offers' })).toHaveAttribute('aria-checked', 'false');
+	await expect(page.getByRole('switch', { name: 'Email news and offers' })).toHaveAttribute('aria-checked', 'true');
 });
