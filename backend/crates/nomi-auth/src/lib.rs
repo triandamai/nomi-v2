@@ -1,6 +1,7 @@
 pub mod authorize;
 pub mod catalog;
 pub mod claims;
+pub mod closed_account;
 pub mod email_code;
 pub mod extractor;
 pub mod google;

@@ -41,7 +41,7 @@ test('Home on a phone: the greeting, the ask card starting a chat, who it goes t
 	const chooser = page.waitForEvent('filechooser');
 	await page.getByRole('button', { name: 'Attach a file' }).click();
 	await (await chooser).setFiles({ name: 'bca-oct-2026.pdf', mimeType: 'application/pdf', buffer: PDF });
-	await expect(page.getByText('bca-oct-2026.pdf')).toBeVisible();
+	await expect(page.getByText('bca-oct-2026.pdf', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
 
 	// Asking starts a chat and opens it.

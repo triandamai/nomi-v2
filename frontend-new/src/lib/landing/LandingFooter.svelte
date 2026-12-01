@@ -4,15 +4,16 @@
 </script>
 
 <script lang="ts">
-	import logo from './assets/logo-lockup.svg?url';
+	import LandingLogo from './LandingLogo.svelte';
 
 	// Figma, Landing v2 → Footer, from the page's render (its layers weren't read: the Figma MCP's
 	// limit): 72 above, 64 at the sides, 32 below. The lockup (28 high) and the line under it, 12
 	// apart; the columns 64 apart, each its title (14 / 18, 500) and its links (14 / 20), 12 apart; a
 	// 1px rule 40 under the tallest column; then, 40 under it, the year and maker in mono and the
 	// languages. Only links with a page behind them are here (docs/ux/work/landing): the design's
-	// Harga, Template, Panduan, Status and the Nomi Labs column (Tentang kami, Privasi, Ketentuan)
-	// wait for their pages. The languages switch this page's language.
+	// Harga, Template, Panduan, Status and Tentang kami wait for their pages. The Legal column links the
+	// legal pages, as Nomi.pen's landing footer (q5wr0) lists them, and the line names the operator.
+	// The languages switch this page's language.
 	type Props = { home: string; homeHref: string; navLabel: string; tagline: string; columns: FooterColumn[]; legal: string; languageLabel: string; languages: FooterLanguage[]; onlanguage: (locale: string) => void };
 	let { home, homeHref, navLabel, tagline, columns, legal, languageLabel, languages, onlanguage }: Props = $props();
 </script>
@@ -20,7 +21,7 @@
 <footer class="footer">
 	<div class="top">
 		<div class="brand">
-			<a class="logo" href={homeHref} aria-label={home}><img src={logo} alt="" width="111" height="28" /></a>
+			<a class="logo" href={homeHref} aria-label={home}><LandingLogo width={110.83} height={28} /></a>
 			<p>{tagline}</p>
 		</div>
 		<nav class="columns" aria-label={navLabel}>
@@ -73,11 +74,6 @@
 		border-radius: 4px;
 	}
 
-	.logo img {
-		display: block;
-		width: 110.83px;
-		height: 28px;
-	}
 
 	.brand p {
 		margin: 0;
@@ -182,6 +178,12 @@
 		.bottom {
 			flex-direction: column;
 			align-items: flex-start;
+		}
+
+		/* Three columns don't fit a phone side by side: the longer ones go to the next row. */
+		.columns {
+			flex-wrap: wrap;
+			gap: 32px 48px;
 		}
 	}
 </style>

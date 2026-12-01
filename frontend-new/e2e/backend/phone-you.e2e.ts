@@ -48,8 +48,10 @@ test('General on a phone: rows show what’s set, sheets pick, switches save', a
 	// Switches save as they flip.
 	await page.getByRole('switch', { name: 'Enter sends' }).click();
 	await expect.poll(async () => (await preferences(account)).enter_sends).toBe(false);
+	// News and offers are opt-in: a new account starts with them off.
+	await expect(page.getByRole('switch', { name: 'Product news' })).toHaveAttribute('aria-checked', 'false');
 	await page.getByRole('switch', { name: 'Product news' }).click();
-	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(false);
+	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(true);
 
 	// Quiet hours: Off, then a night, then Off again.
 	await page.getByRole('button', { name: /^Quiet hours Off/ }).click();
@@ -113,7 +115,8 @@ test('Delete account is last, alone, and closes the account from its sheet', asy
 	await sheet.getByLabel('Password').fill(account.password);
 	await sheet.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
-	expect((await login(account.email, account.password)).status).toBe(401);
+	// Closed, not gone: for 30 days, signing in again restores the account.
+	expect((await login(account.email, account.password)).status).toBe(200);
 });
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');

@@ -16,6 +16,7 @@ pub mod delegation;
 pub mod design_approval;
 pub mod deck_runtime;
 pub mod design_artifact;
+pub mod design_images;
 pub mod design_brief;
 pub mod design_directions;
 pub mod design_draft;

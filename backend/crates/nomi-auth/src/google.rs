@@ -151,6 +151,11 @@ pub async fn finish(pool: &PgPool, http: &reqwest::Client, config: &GoogleSignIn
         .await
         .map_err(|_| SignInError::GoogleRejected)?;
     let email = info.email.trim().to_lowercase();
+    // A Google account or address held by an account closed past its grace is free again.
+    if purpose != "link" {
+        let mut conn = pool.acquire().await?;
+        crate::closed_account::release_expired(&mut conn, &email, Some(&info.sub)).await?;
+    }
 
     let owner: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM google_identities WHERE google_sub = $1")
         .bind(&info.sub)

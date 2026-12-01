@@ -582,6 +582,23 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   Nomi Labs column) and its languages switch the page. The waitlist is left out (BACKEND_TODO.md). The
   dark (170:3097) and 390 (170:3425) frames wait for their design to be read; until then the page is
   light, and narrower screens reflow the desktop layout.
+- The legal pages (`/legal`, `/legal/<doc>`; docs/ux/work/legal/20-pen-changes.md, built without a UX gate
+  by the owner's call, docs/ux/bypass-log.md) wear the landing page's own nav and footer
+  (`LandingNav`, `LandingFooter`), as the owner asked ("follow the current style landing page"), not
+  the pen's drawing of a landing nav and footer (its links to Templates, Showcase, Pricing, Docs,
+  Changelog, Status, the social icons and "All systems normal" have no pages). Their colours point at
+  the app's tokens there, so the pages follow the person's theme; the lockup is drawn in place so its
+  wordmark takes the text colour. The documents, their versions and dates are the backend's (edited
+  in Admin, `/api/legal/documents`); "Riwayat versi" leads to the version history at the foot of the
+  page (the pen draws only the link), and each older version has its page (`/legal/<doc>/v/<version>`).
+  Unduh PDF is made on request (`/legal/<doc>/pdf`, pdfkit's Helvetica: no browser in the image), so a
+  document edited in Admin downloads as it now reads. Its marketing type (52, 17, 24, 36, 18 and the 16 / 1.6 prose) lives in the
+  pages' scoped styles, as the landing's does. The AI statement wears `bot`, not the pen's sparkles.
+  A table's header row shows on a desktop (the pen draws a two-column table without one); a phone
+  stacks each row. Settings › Terms & privacy leaves out "Download my data" and "Export all data"
+  (no account export: BACKEND_TODO.md) and the tip "Changes save as you go" (nothing on it saves); its
+  group names are sentence case, as on General. The consent gate's phone boxes are the design system's
+  16 (the pen's 20 has no checkbox of its own).
 - The crew column lists every agent the backend has, so eleven: Iris (the inspector), whom the pen
   doesn't draw, shows her initial in place of a mascot.
 

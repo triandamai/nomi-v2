@@ -513,3 +513,12 @@ Found while building the rest of a chat on a phone (2026-11-19).
 - **Until then:** the landing page leaves the waitlist section out (and its nav link); Try it free goes to register.
 
 Found while building the landing page (2026-11-21).
+
+### Download all of my data
+- **Needed by:** *App / Settings / Legal* (B3fkH) → Your data → "Download my data · Request export", and its phone twin (y4fTZ); the side's "Export all data".
+- **Why:** UU PDP gives a person the right to a copy of their data; today they can only export a project or a chat.
+- **What exists today:** `GET /api/projects/:id/export(/zip)` for one project; nothing for the whole account (backend PR #395 names "the full 'Unduh data saya' export" as a separate PR).
+- **Proposed contract:** `POST /api/account/export` → `202 { id }`, building a zip of every chat, memory, file, money record, project and setting; `GET /api/account/export/:id` → `{ state: 'building' | 'ready' | 'failed', url?, expires_at? }`, with an email when it's ready.
+- **Until then:** Settings › Terms & privacy leaves the row out; the Privacy Policy says to write to legal@nomi.build.
+
+Found while building the legal pages (2026-12-01).
