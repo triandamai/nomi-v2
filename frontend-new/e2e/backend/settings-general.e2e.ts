@@ -182,6 +182,7 @@ test('deleting the account: a workspace with others in it first, then the passwo
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
 	await expect(page.getByText('Your account is closed, and every device was signed out.')).toBeVisible();
-	expect((await login(account.email, account.password)).status).toBe(401);
+	// Closed, not gone: for 30 days, signing in again restores the account.
+	expect((await login(account.email, account.password)).status).toBe(200);
 });
 
