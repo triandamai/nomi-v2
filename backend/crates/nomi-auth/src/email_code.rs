@@ -315,6 +315,7 @@ pub async fn verify(pool: &PgPool, id: Uuid, code: &str) -> Result<Verified, Cod
         Some(user_id) => (user_id, false),
         None => {
             let email = email.ok_or(CodeError::Expired)?;
+            crate::closed_account::release_expired(&mut tx, &email, None).await?;
             let existing: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE lower(email) = lower($1)")
                 .bind(&email)
                 .fetch_optional(&mut *tx)

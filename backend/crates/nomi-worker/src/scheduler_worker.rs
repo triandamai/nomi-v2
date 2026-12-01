@@ -38,6 +38,7 @@ pub async fn claim_next(pool: &PgPool) -> Result<Option<ClaimedJob>, sqlx::Error
             "WITH claimed AS ( \
                  SELECT id FROM scheduled_jobs \
                  WHERE status = 'active' AND run_at <= now() AND claimed_at IS NULL \
+                   AND NOT EXISTS (SELECT 1 FROM users u WHERE u.id = scheduled_jobs.user_id AND u.deleted_at IS NOT NULL) \
                  ORDER BY run_at \
                  FOR UPDATE SKIP LOCKED \
                  LIMIT 1 \

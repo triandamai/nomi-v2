@@ -4202,6 +4202,7 @@ dependencies = [
  "nomi-agent-reminders",
  "nomi-agent-supervisor",
  "nomi-attachments",
+ "nomi-auth",
  "nomi-embedding",
  "nomi-i18n",
  "nomi-llm",

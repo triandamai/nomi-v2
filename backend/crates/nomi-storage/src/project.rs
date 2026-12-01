@@ -167,10 +167,7 @@ impl ProjectStore {
             };
             (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
         };
-        match &blob {
-            BlobStore::S3(s3) => delete_s3_prefix(s3, &full_key).await?,
-            BlobStore::Disk(root) => remove_dir_if_exists(&root.join(prefix)).await?,
-        }
+        blob.delete_prefix(&full_key).await?;
         if let Some(root) = &legacy_disk {
             remove_dir_if_exists(&root.join(prefix)).await?;
         }
@@ -199,34 +196,6 @@ async fn remove_dir_if_exists(path: &Path) -> Result<(), ProjectStoreError> {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e.into()),
-    }
-}
-
-async fn delete_s3_prefix(s3: &S3Config, prefix: &str) -> Result<(), ProjectStoreError> {
-    use aws_sdk_s3::types::{Delete, ObjectIdentifier};
-    let prefix = if prefix.ends_with('/') { prefix.to_string() } else { format!("{prefix}/") };
-    let s3_err = |e: String| ProjectStoreError::Blob(BlobError::S3(e));
-    let mut token: Option<String> = None;
-    loop {
-        let page = s3
-            .client
-            .list_objects_v2()
-            .bucket(&s3.bucket)
-            .prefix(&prefix)
-            .set_continuation_token(token.take())
-            .send()
-            .await
-            .map_err(|e| s3_err(e.to_string()))?;
-        let ids: Vec<ObjectIdentifier> =
-            page.contents().iter().filter_map(|o| o.key()).filter_map(|k| ObjectIdentifier::builder().key(k).build().ok()).collect();
-        if !ids.is_empty() {
-            let delete = Delete::builder().set_objects(Some(ids)).quiet(true).build().map_err(|e| s3_err(e.to_string()))?;
-            s3.client.delete_objects().bucket(&s3.bucket).delete(delete).send().await.map_err(|e| s3_err(e.to_string()))?;
-        }
-        match page.next_continuation_token() {
-            Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_string()),
-            _ => return Ok(()),
-        }
     }
 }
 

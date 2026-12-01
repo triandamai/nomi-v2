@@ -90,6 +90,9 @@ pub struct CallbackResponse {
     pub linked: bool,
     pub access_token: Option<String>,
     pub refresh_token: Option<String>,
+    /// This sign-in restored an account closed less than 30 days ago (only said when it did).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restored: bool,
 }
 
 pub async fn callback(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<CallbackRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
@@ -97,18 +100,25 @@ pub async fn callback(State(state): State<AppState>, headers: axum::http::Header
     let config = sign_in_config(None).await?;
     let finished = google_sign_in::finish(&state.pool, &state.http_client, &config, &req.code, &req.state).await.map_err(sign_in_error)?;
     match finished {
-        Finished::Linked { email, .. } => Ok(Json(CallbackResponse { email, is_new: false, linked: true, access_token: None, refresh_token: None })),
+        Finished::Linked { email, .. } => Ok(Json(CallbackResponse { email, is_new: false, linked: true, access_token: None, refresh_token: None, restored: false })),
         Finished::SignedIn { user_id, email, is_new } => {
             if is_new {
                 super::orgs::announce_signup_joins(&state.pool, user_id).await;
             }
             let failed = |_| (StatusCode::INTERNAL_SERVER_ERROR, "Signed in, but couldn't start your session. Try again.".to_string());
-            let access_token = nomi_auth::login::issue_sign_in_token(&state.pool, user_id, &state.jwt_secret).await.map_err(failed)?;
+            let signed_in = nomi_auth::login::issue_sign_in_token(&state.pool, user_id, &state.jwt_secret).await.map_err(failed)?;
             let refresh_token = nomi_auth::refresh_token::issue_refresh_token(&state.pool, user_id)
                 .await
                 .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Signed in, but couldn't start your session. Try again.".to_string()))?;
             super::auth::note_device(&state, &headers, &refresh_token).await;
-            Ok(Json(CallbackResponse { email, is_new, linked: false, access_token: Some(access_token), refresh_token: Some(refresh_token) }))
+            Ok(Json(CallbackResponse {
+                email,
+                is_new,
+                linked: false,
+                access_token: Some(signed_in.access_token),
+                refresh_token: Some(refresh_token),
+                restored: signed_in.restored,
+            }))
         }
     }
 }
