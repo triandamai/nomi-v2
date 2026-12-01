@@ -207,7 +207,7 @@ type PreferencesRow = (bool, bool, bool, Option<NaiveTime>, Option<NaiveTime>);
 const TIME_FORMAT: &str = "%H:%M";
 
 fn preferences_from(row: Option<PreferencesRow>) -> NotificationPreferences {
-    let (email_account, email_promos, push_reminders, start, end) = row.unwrap_or((true, true, true, None, None));
+    let (email_account, email_promos, push_reminders, start, end) = row.unwrap_or((true, false, true, None, None));
     let quiet_hours = match (start, end) {
         (Some(start), Some(end)) => Some(QuietHours { start: start.format(TIME_FORMAT).to_string(), end: end.format(TIME_FORMAT).to_string() }),
         _ => None,

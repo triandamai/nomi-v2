@@ -3579,6 +3579,7 @@ dependencies = [
  "axum",
  "nomi-agent-core",
  "nomi-agent-workspace",
+ "nomi-legal",
  "nomi-mail",
  "nomi-realtime",
  "nomi-server",
@@ -3654,6 +3655,19 @@ version = "0.1.0"
 dependencies = [
  "rust-i18n",
  "serde",
+]
+
+[[package]]
+name = "nomi-legal"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "serde",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3795,6 +3809,7 @@ dependencies = [
  "nomi-auth",
  "nomi-embedding",
  "nomi-i18n",
+ "nomi-legal",
  "nomi-llm",
  "nomi-mail",
  "nomi-mcp",

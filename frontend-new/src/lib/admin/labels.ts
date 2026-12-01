@@ -10,6 +10,7 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	users: m.admin_page_users,
 	plans: m.admin_page_plans,
 	terms: m.admin_page_terms,
+	legal: m.admin_page_legal,
 	coupons: m.admin_page_coupons,
 	payments: m.admin_page_payments,
 	notifications: m.admin_page_notifications,
@@ -49,6 +50,7 @@ const AREA_LABELS: Record<Area, [() => string, () => string]> = {
 	integrations: [m.admin_area_integrations, m.admin_area_integrations_desc],
 	configuration: [m.admin_area_configuration, m.admin_area_configuration_desc],
 	projects: [m.admin_area_projects, m.admin_area_projects_desc],
+	legal: [m.admin_area_legal, m.admin_area_legal_desc],
 };
 
 /** Every area, as the access editor lists them. */
