@@ -13,6 +13,7 @@ import ai.nomi.designsystem.ds.settings.PhonePlanCard
 import ai.nomi.designsystem.ds.settings.PhoneSettingsGroup
 import ai.nomi.designsystem.ds.settings.SettingsRow
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.network.ApiConfig
 import ai.nomi.network.ProfileDto
 import ai.nomi.network.UsageBriefDto
 import androidx.compose.foundation.background
@@ -27,13 +28,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 
 // The You tab on a phone: the page of frontend-new `(app)/settings/+page.svelte` (the `phone.current` branch). Native has no Crew, Models, Plan or
-// Workspaces screens, so those rows (and the plan link) are left out; Memory, Connections, Money and Reminders are native's own.
+// Workspaces screens, so those rows (and the plan link) are left out; Memory, Connections, Money and Reminders are native's own. Legal's
+// "Terms & privacy" opens the legal pages on the web (native has no legal screen); its icon is Shield (native's Lucide set has no Scale).
 
 const val YOU_SCREEN_TAG = "you-screen"
 
@@ -42,12 +45,14 @@ private const val GROUP_ACCOUNT = "Account" // settings_account
 private const val GROUP_AI = "AI" // settings_ai
 private const val GROUP_WORKSPACE = "Workspace" // settings_workspace
 private const val GROUP_LIFE = "Life" // native's sidebar label for Money and Reminders
+private const val GROUP_LEGAL = "Legal" // settings_group_legal
 private const val ROW_PROFILE = "Profile" // settings_profile
 private const val ROW_GENERAL = "General" // settings_general
 private const val ROW_MEMORY = "Memory & context" // settings_memory
 private const val ROW_CONNECTIONS = "Connections" // settings_connections
 private const val ROW_MONEY = "Money" // native's sidebar label
 private const val ROW_REMINDERS = "Reminders" // native's sidebar label
+private const val ROW_LEGAL = "Terms & privacy" // settings_legal
 private const val DETAIL_USERNAME = "@%s · Profile" // phone_you_detail
 private const val PLAN = "%s plan" // usage_plan
 private const val CAPTION = "%s / %s tokens this month" // usage_caption
@@ -99,6 +104,7 @@ internal class YouActions(
     val onConnections: () -> Unit,
     val onMoney: () -> Unit,
     val onReminders: () -> Unit,
+    val onLegal: () -> Unit,
     val onLogOut: () -> Unit,
 )
 
@@ -134,6 +140,7 @@ internal fun YouContent(
                     SettingsRow(ROW_REMINDERS, Lucide.Clock, onClick = actions.onReminders),
                 ),
             )
+            PhoneSettingsGroup(label = GROUP_LEGAL, rows = listOf(SettingsRow(ROW_LEGAL, Lucide.Shield, onClick = actions.onLegal)))
             PhoneLogOut(actions.onLogOut)
         }
     }
@@ -141,7 +148,8 @@ internal fun YouContent(
 
 /**
  * The You tab on a phone. Opens General (today's settings screen), Memory, Connections, Money and Reminders over itself, and Profile through
- * [onOpenProfile] (when null the person card and the Profile row aren't drawn as links). Log out signs out.
+ * [onOpenProfile] (when null the person card and the Profile row aren't drawn as links). Terms & privacy opens the legal pages on the
+ * web. Log out signs out.
  */
 @Composable
 fun YouScreen(
@@ -159,11 +167,17 @@ fun YouScreen(
     val profile by appearance.profile.collectAsStateWithLifecycle()
     val themeMode by appearance.theme.collectAsStateWithLifecycle()
     val brief by usage.brief.collectAsStateWithLifecycle()
+    val webUrl = koinInject<ApiConfig>().webUrl
+    val uri = LocalUriHandler.current
     LaunchedEffect(usage) { usage.refresh() }
     YouContent(
         person = profile?.toYouPerson(),
         plan = brief?.toYouPlan(),
-        actions = YouActions(onOpenProfile, onOpenGeneral, onOpenMemory, onOpenConnections, onOpenMoney, onOpenReminders, onLogOut = gate::signOut),
+        actions = YouActions(
+            onOpenProfile, onOpenGeneral, onOpenMemory, onOpenConnections, onOpenMoney, onOpenReminders,
+            onLegal = { runCatching { uri.openUri("$webUrl/legal") } },
+            onLogOut = gate::signOut,
+        ),
         themeMode = themeMode,
         onThemeMode = appearance::selectTheme,
         modifier = modifier,
