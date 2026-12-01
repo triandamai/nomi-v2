@@ -8,6 +8,7 @@ export const ui = $state({
 	item: null as null | { item: Item | null },
 	toast: '' as string,
 	navOpen: false,
+	agent: false,
 });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;

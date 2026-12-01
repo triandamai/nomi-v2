@@ -13,9 +13,19 @@
 	import PostRow from '$lib/ui/PostRow.svelte';
 	import Section from '$lib/ui/Section.svelte';
 	import { openPost, ui } from '$lib/ui/client.svelte';
+	import { agent, ask } from '$lib/ui/agent.svelte';
+	import { Sparkles } from '@lucide/svelte';
 	import { attention, compact, dmFor, isTbd, ITEM_TEXT, ITEM_TONE, memberName, timeAgo } from '$lib/ui/ws';
 
 	let { data } = $props();
+	let nomiAsk = $state('');
+	function askNomi(e: SubmitEvent) {
+		e.preventDefault();
+		if (!nomiAsk.trim()) return (ui.agent = true);
+		ui.agent = true;
+		ask(nomiAsk);
+		nomiAsk = '';
+	}
 	const ws = $derived(data.ws);
 	const t = $derived(ws.today);
 	const ws0 = $derived(weekStart(t));
@@ -59,6 +69,13 @@
 		</div>
 	{/each}
 </div>
+
+<form onsubmit={askNomi} class="-mt-4 mb-10 flex items-center gap-2.5 rounded-md border border-border bg-surface px-3 py-2 focus-within:border-accent focus-within:shadow-focus">
+	<span class="inline-flex size-6 shrink-0 items-center justify-center rounded-xs bg-accent text-accent-ink"><Sparkles size={14} strokeWidth={1.75} /></span>
+	<label for="home-ask" class="sr-only">Ask Nomi</label>
+	<input id="home-ask" bind:value={nomiAsk} disabled={agent.running} placeholder="Ask Nomi… e.g. “Plan next week and give every @nomibuild slot a topic”" class="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-text-3" />
+	<kbd class="font-mono text-label text-text-3 max-sm:hidden">⌘K</kbd>
+</form>
 
 <div class="grid gap-10 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
 	<div class="flex min-w-0 flex-col gap-10">

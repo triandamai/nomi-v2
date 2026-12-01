@@ -59,6 +59,11 @@ export type Settings = {
 	/** Rotation posts are generated up to and including this day, so deleting one never brings it back. */
 	rotationFilledUntil: string | null;
 	meetingUrl: string | null;
+	/** How the team sounds. Nomi (the agent) writes every script and caption in this voice. */
+	voice?: string;
 };
+
+export type AgentStep = { tool: string; label: string; ok: boolean; href?: string | null };
+export type AgentRun = { id: number; memberId: number | null; prompt: string; reply: string; steps: AgentStep[]; status: 'running' | 'done' | 'error'; model: string; costUsd: number; inputTokens: number; outputTokens: number; createdAt: string };
 
 export type Activity = { id: number; actorId: number | null; summary: string; href: string | null; at: string };

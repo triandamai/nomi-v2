@@ -12,7 +12,7 @@
 		"preview": "vite preview --port 4180 --strictPort",
 		"prepare": "node scripts/link-ds.mjs && (svelte-kit sync || echo \"\")",
 		"check": "svelte-kit sync && node scripts/check.mjs",
-		"test": "vitest run",
+		"test": "vitest run --no-file-parallelism",
 		"start": "node build/index.js"
 	},
 	"devDependencies": {
@@ -33,6 +33,8 @@
 		"vitest": "4.1.12"
 	},
 	"dependencies": {
-		"postgres": "3.4.9"
+		"@anthropic-ai/sdk": "1.8.0",
+		"postgres": "3.4.9",
+		"zod": "4.6.7"
 	}
 }

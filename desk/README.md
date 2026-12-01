@@ -23,6 +23,28 @@ Built with SvelteKit and Postgres, using Nomi's own design system straight from
 
 Everyone sees each other's changes: pages refresh every 30 seconds and when you come back to the tab.
 
+## Nomi, the agent
+
+Press **⌘K** (or **Ask Nomi** in the sidebar, or the bar on Home) and ask in plain words: "plan next
+week and give every @nomibuild slot a topic", "write a Reel script for my next slot", "draft my 3
+reels and 3 X posts". Nomi does the work in the desk and shows each step as it goes, with a link to
+everything it changed. The team sees every request and its cost under the history button, and
+Nomi's changes appear in the activity feed as "Nomi (for <name>)".
+
+- Runs Claude through the Anthropic SDK's tool runner (`src/lib/server/agent/`). Its tools are the
+  desk's own actions, validated like the UI: read the desk, list and read posts, create and update
+  posts (never posted ones), add ideas and plan items, move plan items, read stats.
+- Nomi can't delete anything, mark a post as posted, change stats, or touch accounts or the budget.
+  Nothing it does posts to Instagram.
+- Uses the [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill) pack
+  (MIT, vendored in `src/lib/server/agent/skill/`). Skills are loaded on demand, like Claude
+  skills. `humanize.py` and `caption.py` are ported to TypeScript (`text.ts`); the hook scorer is
+  not, and Nomi says when a hook score is its own judgement.
+- Writes in the **team voice**, which admins edit on Channels.
+- Configure with `ANTHROPIC_API_KEY`, and optionally `DESK_AGENT_MODEL` (default `claude-opus-5-5`)
+  and `DESK_AGENT_EFFORT` (default `medium`). Opus/Sonnet runs use the server-side refusal fallback.
+  20 requests per person per hour.
+
 ## Accounts
 
 Only `@nomi.build` addresses (`DESK_EMAIL_DOMAIN`) can have an account.

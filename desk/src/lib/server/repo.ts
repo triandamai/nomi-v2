@@ -1,6 +1,7 @@
 import { addDays, today as jakartaToday } from '$lib/domain/dates';
+import { DEFAULT_VOICE } from '$lib/domain/voice';
 import { rotationDates, rotationOwner } from '$lib/domain/rotation';
-import type { Activity, BudgetLine, Channel, DmLog, Idea, Item, Member, Post, Settings, User } from '$lib/domain/types';
+import type { Activity, AgentRun, AgentStep, BudgetLine, Channel, DmLog, Idea, Item, Member, Post, Settings, User } from '$lib/domain/types';
 import { hashToken, newToken } from './auth';
 import { sql } from './db';
 import type { BudgetInput, IdeaInput, ItemInput, PostInput } from './validate';
@@ -26,7 +27,7 @@ export async function getSettings(): Promise<Settings> {
 	const s = r.value as Settings;
 	// "▶ 48:00" links on plan items open this recording at that moment (private, so set per deployment).
 	const url = process.env.DESK_MEETING_URL;
-	return { ...s, meetingUrl: url && url.startsWith('https://') ? url : s.meetingUrl };
+	return { ...s, voice: s.voice || DEFAULT_VOICE, meetingUrl: url && url.startsWith('https://') ? url : s.meetingUrl };
 }
 export async function updateSettings(patch: Partial<Settings>) {
 	await sql()`UPDATE settings SET value = value || ${sql().json(patch as never)} WHERE id = 1`;
@@ -166,6 +167,28 @@ export async function setBudgetStatus(id: number, status: BudgetInput['status'])
 }
 export async function deleteBudget(id: number) {
 	await sql()`DELETE FROM budget_lines WHERE id = ${id}`;
+}
+
+// ---------- agent runs ----------
+const run = (r: Row): AgentRun => ({
+	id: Number(r.id), memberId: r.member_id, prompt: r.prompt, reply: r.reply, steps: r.steps ?? [], status: r.status, model: r.model,
+	costUsd: Number(r.cost_usd), inputTokens: r.input_tokens, outputTokens: r.output_tokens, createdAt: ts(r.created_at),
+});
+export async function startRun(userId: number, memberId: number | null, prompt: string, model: string) {
+	const [r] = await sql()`INSERT INTO agent_runs (user_id, member_id, prompt, model) VALUES (${userId}, ${memberId}, ${prompt}, ${model}) RETURNING id`;
+	return Number(r.id);
+}
+export async function finishRun(id: number, f: { reply: string; steps: AgentStep[]; status: 'done' | 'error'; inputTokens: number; outputTokens: number; costUsd: number }) {
+	const db = sql();
+	await db`UPDATE agent_runs SET reply = ${f.reply}, steps = ${db.json(f.steps as never)}, status = ${f.status}, input_tokens = ${f.inputTokens}, output_tokens = ${f.outputTokens}, cost_usd = ${f.costUsd}, finished_at = now() WHERE id = ${id}`;
+}
+export async function recentRuns(limit = 20) {
+	const rows = await sql()`SELECT * FROM agent_runs ORDER BY created_at DESC LIMIT ${limit}`;
+	return rows.map(run);
+}
+export async function runsInLastHour(userId: number) {
+	const [r] = await sql()`SELECT count(*)::int AS n FROM agent_runs WHERE user_id = ${userId} AND created_at > now() - interval '1 hour'`;
+	return r.n as number;
 }
 
 // ---------- DMs ----------

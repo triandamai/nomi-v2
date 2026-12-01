@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { CalendarCheck, CalendarDays, ChartColumn, Clapperboard, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Users, Wallet, X } from '@lucide/svelte';
+	import { CalendarCheck, CalendarDays, ChartColumn, Clapperboard, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Sparkles, Users, Wallet, X } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import NavGroupLabel from '$ds/navigation/NavGroupLabel.svelte';
@@ -13,6 +13,7 @@
 	import PostPeek from '$lib/ui/PostPeek.svelte';
 	import IdeaPeek from '$lib/ui/IdeaPeek.svelte';
 	import ItemPeek from '$lib/ui/ItemPeek.svelte';
+	import AgentPanel from '$lib/ui/AgentPanel.svelte';
 	import Person from '$lib/ui/Person.svelte';
 	import { openPost, ui } from '$lib/ui/client.svelte';
 	import { attention } from '$lib/ui/ws';
@@ -35,7 +36,7 @@
 
 	// Everyone sees each other's changes: refresh when the tab comes back and every 30 seconds while it's open.
 	onMount(() => {
-		const refresh = () => document.visibilityState === 'visible' && !ui.peek && !ui.idea && !ui.item && invalidate('desk:workspace');
+		const refresh = () => document.visibilityState === 'visible' && !ui.peek && !ui.idea && !ui.item && !ui.agent && invalidate('desk:workspace');
 		const t = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
 		return () => {
@@ -58,6 +59,11 @@
 	});
 
 	function onkey(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			ui.agent = !ui.agent;
+			return;
+		}
 		const t = e.target as HTMLElement;
 		if (t.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
 		if (e.key === 'n' && !ui.peek) {
@@ -91,6 +97,13 @@
 				class="flex h-8 w-full items-center gap-2.5 rounded-sm border border-border-strong bg-surface px-2.5 text-ui text-text-2 hover:text-text"
 			>
 				<Plus size={16} strokeWidth={1.5} /><span class="flex-1 text-left">New post</span><kbd class="font-mono text-label text-text-3">N</kbd>
+			</button>
+			<button
+				type="button"
+				onclick={() => (ui.agent = true)}
+				class="mt-1 flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-ui text-text-2 hover:bg-surface-2 hover:text-text"
+			>
+				<span class="inline-flex text-accent"><Sparkles size={16} strokeWidth={1.5} /></span><span class="flex-1 text-left">Ask Nomi</span><kbd class="font-mono text-label text-text-3">⌘K</kbd>
 			</button>
 		</div>
 		<nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
@@ -138,6 +151,7 @@
 <PostPeek />
 <IdeaPeek />
 <ItemPeek />
+<AgentPanel />
 
 {#if ui.toast}
 	<div role="status" class="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-sm bg-text px-3.5 py-2 text-ui text-bg shadow-float">{ui.toast}</div>

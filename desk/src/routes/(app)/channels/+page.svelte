@@ -15,6 +15,15 @@
 	const s = $derived(ws.settings);
 	const isAdmin = $derived(data.user.role === 'admin');
 	let order = $state<number[]>([]);
+	let voice = $state('');
+	let voiceDirty = $state(false);
+	$effect.pre(() => {
+		if (!voiceDirty) voice = s.voice ?? '';
+	});
+	async function saveVoice() {
+		await api('PUT', '/api/settings/voice', { voice }, 'Team voice saved');
+		voiceDirty = false;
+	}
 	let editing = $state(false);
 	$effect.pre(() => {
 		if (!editing) order = [...s.rotation];
@@ -80,6 +89,16 @@
 			</div>
 		</Section>
 	</div>
+
+	<Section title="Team voice" sub="Nomi writes every script and caption in this voice">
+		{#snippet action()}{#if isAdmin && voiceDirty}<Button label="Save voice" onclick={saveVoice} />{/if}{/snippet}
+		{#if isAdmin}
+			<label for="voice" class="sr-only">Team voice</label>
+			<textarea id="voice" bind:value={voice} oninput={() => (voiceDirty = true)} rows="7" class="w-full rounded-md border border-border bg-surface px-3 py-2.5 text-ui leading-relaxed outline-none focus:border-accent"></textarea>
+		{:else}
+			<p class="rounded-md border border-border bg-surface px-3 py-2.5 text-ui leading-relaxed whitespace-pre-wrap text-text-2">{s.voice}</p>
+		{/if}
+	</Section>
 
 	<div class="grid gap-10 lg:grid-cols-2">
 		{#each [['nomi', 'Nomi account', '@nomibuild · brand, UGC, daily life'], ['personal', 'Founder accounts', founders(ws).map((m) => m.name).join(', ')]] as [acct, title, sub] (acct)}
