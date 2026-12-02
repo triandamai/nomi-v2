@@ -15,7 +15,7 @@ export type PostStatus = 'draft' | 'scheduled' | 'posted';
 export type Stats = { views?: number; likes?: number; comments?: number; shares?: number; saves?: number };
 
 export type Member = { id: number; name: string; email: string | null; isFounder: boolean; active: boolean; hasAccount: boolean };
-export type User = { id: number; email: string; name: string; role: 'admin' | 'member'; memberId: number | null };
+export type User = { id: number; email: string; name: string; role: 'admin' | 'member'; memberId: number | null; mustReset: boolean };
 
 export type Post = {
 	id: number;

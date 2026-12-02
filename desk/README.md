@@ -52,6 +52,14 @@ and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 
 Only `@nomi.build` addresses (`DESK_EMAIL_DOMAIN`) can have an account.
 
+**With a default password** (`DESK_DEFAULT_PASSWORD`, 8+ characters, shared with the team privately):
+anyone with an `@nomi.build` address signs in with it once, is linked to their name on the roster,
+and must choose their own password before they can use the desk. The first account is the admin.
+Admins can reset anyone back to the default password on **Team**. Once the whole team has signed
+in, you can remove the variable: new accounts then need an invite.
+
+**Without one:**
+
 1. The first person opens `/setup` with `DESK_SETUP_TOKEN` and becomes the admin.
 2. The admin invites teammates on **Team**. Each gets a one-time link, valid 7 days, to set a
    password. Admins can turn accounts off.
@@ -86,7 +94,7 @@ On merge to `main` it pushes `desk:main` and `desk:<sha>` to the Shipyard regist
 deploy hook. One-time setup on Shipyard:
 
 1. Create an app from the `desk` image and attach a Postgres database (`DATABASE_URL`).
-2. Set `ORIGIN` (the public address) and `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
+2. Set `ORIGIN` (the public address) and `DESK_DEFAULT_PASSWORD` or `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
 3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK`. The registry secrets are the ones the
    release already uses.
 

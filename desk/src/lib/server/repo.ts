@@ -2,7 +2,7 @@ import { addDays, today as jakartaToday } from '$lib/domain/dates';
 import { DEFAULT_VOICE } from '$lib/domain/voice';
 import { rotationDates, rotationOwner } from '$lib/domain/rotation';
 import type { Activity, AgentRun, AgentStep, BudgetLine, Channel, DmLog, Idea, Item, Member, Post, Settings, User } from '$lib/domain/types';
-import { hashToken, newToken } from './auth';
+import { hashToken, nameFromEmail, newToken } from './auth';
 import { sql } from './db';
 import type { BudgetInput, IdeaInput, ItemInput, PostInput } from './validate';
 
@@ -199,7 +199,9 @@ export async function setDms(memberId: number, date: string, count: number) {
 
 // ---------- people, accounts, sessions ----------
 const SESSION_DAYS = 30;
-const userRow = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id });
+const userRow = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: !!r.must_reset });
+/** Stored for accounts with no password of their own yet; it matches no password. */
+const NO_PASSWORD = '!';
 
 export async function userCount() {
 	const [r] = await sql()`SELECT count(*)::int AS n FROM users`;
@@ -208,6 +210,38 @@ export async function userCount() {
 export async function findUserForLogin(email: string) {
 	const [r] = await sql()`SELECT * FROM users WHERE email = ${email} AND NOT disabled`;
 	return r ? { user: userRow(r), hash: r.password_hash as string } : null;
+}
+/** Any account for this address, including turned-off ones. */
+export async function findAccount(email: string) {
+	const [r] = await sql()`SELECT * FROM users WHERE email = ${email}`;
+	return r ? { user: userRow(r), hash: r.password_hash as string, mustReset: !!r.must_reset, disabled: !!r.disabled } : null;
+}
+/**
+ * First sign-in with the default password: makes the account, linked to the roster member with that
+ * address or first name (if they have no account yet). The very first account is the admin.
+ * Returns null when the address already has an account.
+ */
+export async function claimAccount(email: string) {
+	const db = sql();
+	const name = nameFromEmail(email);
+	const [m] = await db`
+		SELECT id, name FROM members
+		WHERE (email = ${email} OR lower(name) = ${name.toLowerCase()})
+		  AND NOT EXISTS (SELECT 1 FROM users WHERE member_id = members.id)
+		ORDER BY (email = ${email}) DESC NULLS LAST LIMIT 1`;
+	const [r] = await db`
+		INSERT INTO users (email, name, password_hash, role, member_id, must_reset)
+		VALUES (${email}, ${m?.name ?? name}, ${NO_PASSWORD},
+		        CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'member' ELSE 'admin' END, ${m?.id ?? null}, true)
+		ON CONFLICT DO NOTHING RETURNING *`;
+	if (!r) return null;
+	if (m) await db`UPDATE members SET email = ${email} WHERE id = ${m.id}`;
+	return userRow(r);
+}
+/** An admin sends an account back to the default password; it must choose a new one at next sign-in. */
+export async function resetToDefault(id: number) {
+	await sql()`UPDATE users SET password_hash = ${NO_PASSWORD}, must_reset = true WHERE id = ${id}`;
+	await sql()`DELETE FROM sessions WHERE user_id = ${id}`;
 }
 export async function createUser(email: string, name: string, hash: string, role: 'admin' | 'member', memberId: number | null) {
 	const db = sql();
@@ -230,12 +264,12 @@ export async function deleteSession(token: string) {
 	await sql()`DELETE FROM sessions WHERE token_hash = ${hashToken(token)}`;
 }
 export async function setPassword(userId: number, hash: string) {
-	await sql()`UPDATE users SET password_hash = ${hash} WHERE id = ${userId}`;
+	await sql()`UPDATE users SET password_hash = ${hash}, must_reset = false WHERE id = ${userId}`;
 	await sql()`DELETE FROM sessions WHERE user_id = ${userId}`;
 }
 
 export async function listAccounts() {
-	const rows = await sql()`SELECT id, email, name, role, member_id, disabled, last_login_at FROM users ORDER BY id`;
+	const rows = await sql()`SELECT id, email, name, role, member_id, disabled, must_reset, last_login_at FROM users ORDER BY id`;
 	return rows.map((r) => ({ ...userRow(r), disabled: r.disabled as boolean, lastLoginAt: r.last_login_at ? ts(r.last_login_at) : null }));
 }
 export async function setAccountDisabled(id: number, disabled: boolean) {

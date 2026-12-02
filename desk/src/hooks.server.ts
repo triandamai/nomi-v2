@@ -19,6 +19,12 @@ export const handle: Handle = async ({ event, resolve }) => {
 		redirect(303, '/login' + (path !== '/' ? `?next=${encodeURIComponent(path)}` : ''));
 	}
 
+	// An account still on the default password chooses its own before anything else.
+	if (event.locals.user?.mustReset && !/^\/(set-password|logout)\/?$/.test(path)) {
+		if (path.startsWith('/api/')) error(403, { message: 'Choose your own password first.' });
+		redirect(303, '/set-password' + (path !== '/' ? `?next=${encodeURIComponent(path)}` : ''));
+	}
+
 	// JSON writes come only from this site (forms are already checked by SvelteKit).
 	if (path.startsWith('/api/') && event.request.method !== 'GET') {
 		const origin = event.request.headers.get('origin');

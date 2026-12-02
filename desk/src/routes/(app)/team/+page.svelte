@@ -99,8 +99,11 @@
 				{#each data.accounts as a (a.id)}
 					<div class={['flex items-center gap-3 border-t border-border px-3 py-2.5 text-ui first:border-t-0', a.disabled && 'opacity-60']}>
 						<Person name={a.name} hideName />
-						<span class="flex min-w-0 flex-1 flex-col"><span class="truncate">{a.name} <span class="text-text-3">· {a.email}</span></span><span class="text-caption text-text-3">{a.lastLoginAt ? `Last signed in ${timeAgo(a.lastLoginAt)}` : 'Never signed in'}</span></span>
+						<span class="flex min-w-0 flex-1 flex-col"><span class="truncate">{a.name} <span class="text-text-3">· {a.email}</span></span><span class="text-caption text-text-3">{a.mustReset ? 'Signs in next with the default password' : a.lastLoginAt ? `Last signed in ${timeAgo(a.lastLoginAt)}` : 'Never signed in'}</span></span>
 						<Pill tone={a.role === 'admin' ? 'info' : 'muted'} label={a.role} />
+						{#if a.id !== data.user.id && data.canReset && !a.mustReset && !a.disabled}
+							<form method="POST" action="?/reset" use:enhance={({ cancel }) => { if (!confirm(`Reset ${a.name}'s password? They'll sign in next with the default password and choose a new one.`)) cancel(); }}><input type="hidden" name="id" value={a.id} /><button class="text-caption text-text-3 hover:text-text">Reset password</button></form>
+						{/if}
 						{#if a.id !== data.user.id}
 							<form method="POST" action="?/disable" use:enhance><input type="hidden" name="id" value={a.id} /><input type="hidden" name="disabled" value={String(!a.disabled)} /><button class="text-caption text-text-3 hover:text-text">{a.disabled ? 'Turn on' : 'Turn off'}</button></form>
 						{/if}

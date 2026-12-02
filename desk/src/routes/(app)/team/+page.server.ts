@@ -1,12 +1,12 @@
 import { error, fail } from '@sveltejs/kit';
-import { isAllowedEmail, normalizeEmail } from '$lib/server/auth';
-import { addMember, createInvite, listAccounts, listInvites, log, revokeInvite, setAccountDisabled, updateMember } from '$lib/server/repo';
+import { defaultPassword, isAllowedEmail, normalizeEmail } from '$lib/server/auth';
+import { addMember, createInvite, listAccounts, listInvites, log, resetToDefault, revokeInvite, setAccountDisabled, updateMember } from '$lib/server/repo';
 import { emailDomain } from '$lib/server/session';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const admin = locals.user?.role === 'admin';
-	return { admin, domain: emailDomain(), accounts: admin ? await listAccounts() : [], invites: admin ? await listInvites() : [] };
+	return { admin, domain: emailDomain(), canReset: admin && !!defaultPassword(), accounts: admin ? await listAccounts() : [], invites: admin ? await listInvites() : [] };
 };
 
 const adminOnly = (locals: App.Locals) => {
@@ -36,6 +36,14 @@ export const actions: Actions = {
 		const id = Number(f.get('id'));
 		if (id === locals.user!.id) return fail(400, { accountError: 'You can’t turn off your own account.' });
 		await setAccountDisabled(id, f.get('disabled') === 'true');
+		return { ok: true };
+	},
+	reset: async ({ request, locals }) => {
+		adminOnly(locals);
+		if (!defaultPassword()) return fail(400, { accountError: 'Set DESK_DEFAULT_PASSWORD on the server to reset passwords.' });
+		const id = Number((await request.formData()).get('id'));
+		if (id === locals.user!.id) return fail(400, { accountError: 'Change your own password by signing out and asking another admin.' });
+		await resetToDefault(id);
 		return { ok: true };
 	},
 	member: async ({ request, locals }) => {
