@@ -1,0 +1,12 @@
+# Context is the repository root; send only what the desk image needs.
+*
+!desk/
+desk/node_modules
+desk/.svelte-kit
+desk/build
+desk/.env
+!frontend-new/tsconfig.json
+!frontend-new/src/app.css
+!frontend-new/src/lib/ds/
+**/__screenshots__
+**/*.test.ts

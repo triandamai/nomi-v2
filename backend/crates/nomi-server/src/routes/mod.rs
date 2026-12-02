@@ -85,4 +85,5 @@ pub mod project_database_edit;
 pub mod settings;
 pub mod showcase;
 pub mod support;
+pub mod llm_gateway;
 pub mod tools;
