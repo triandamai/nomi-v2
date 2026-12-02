@@ -21,6 +21,7 @@ on:
       - 'frontend-new/src/lib/ds/**'
       - 'frontend-new/src/app.css'
       - '.github/workflows/desk.yml'
+  workflow_call:
   workflow_dispatch:
 
 concurrency:
