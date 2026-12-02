@@ -1,0 +1,54 @@
+//! Keeps operational logs only as long as the Privacy Policy says: the crew's activity log
+//! (`agent_events`: tools called, steps taken, what each turn did) is deleted once it's older than
+//! the limit, 180 days unless `AGENT_EVENTS_RETENTION_DAYS` sets another (7 days at the least).
+//! Once a day, in batches, so a long backlog never holds a long lock.
+
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use sqlx::PgPool;
+
+/// How long the activity log is kept unless configured otherwise.
+pub const DEFAULT_RETENTION_DAYS: i64 = 180;
+/// Below this, a configured limit is taken for a mistake.
+const MIN_RETENTION_DAYS: i64 = 7;
+/// Rows deleted per statement.
+const BATCH: i64 = 5_000;
+/// How often the loop looks.
+const INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// The limit from the environment's value, or the default when it's missing or not sensible.
+pub fn retention_days(configured: Option<&str>) -> i64 {
+    configured.and_then(|value| value.trim().parse::<i64>().ok()).filter(|days| *days >= MIN_RETENTION_DAYS).unwrap_or(DEFAULT_RETENTION_DAYS)
+}
+
+/// Deletes activity older than `days` before `now`, `batch` rows at a time, and says how many went.
+pub async fn run_once(pool: &PgPool, now: DateTime<Utc>, days: i64, batch: i64) -> Result<u64, sqlx::Error> {
+    let cutoff = now - chrono::Duration::days(days);
+    let mut removed = 0;
+    loop {
+        let done = sqlx::query("DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events WHERE created_at < $1 LIMIT $2)")
+            .bind(cutoff)
+            .bind(batch)
+            .execute(pool)
+            .await?
+            .rows_affected();
+        removed += done;
+        if done < batch as u64 {
+            return Ok(removed);
+        }
+    }
+}
+
+pub async fn run(pool: PgPool) {
+    let days = retention_days(std::env::var("AGENT_EVENTS_RETENTION_DAYS").ok().as_deref());
+    tracing::info!(days, "retention worker: started");
+    loop {
+        match run_once(&pool, Utc::now(), days, BATCH).await {
+            Ok(0) => {}
+            Ok(removed) => tracing::info!(removed, days, "retention worker: old activity deleted"),
+            Err(e) => tracing::error!(error = %e, "retention worker: pass failed"),
+        }
+        tokio::time::sleep(INTERVAL).await;
+    }
+}
