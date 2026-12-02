@@ -1,6 +1,6 @@
-//! What Nomi tells a person outside a chat: plan and quota changes, promos and account notices.
-//! Each lands in their in-app inbox (routes::notifications) and, unless they turned that kind of
-//! email off, is also emailed in Nomi's branded layout.
+//! What Nomi tells a person outside a chat: plan and quota changes, deploys, promos and account
+//! notices. Each is of one type (`notification_settings::Category`), and goes to the in-app inbox,
+//! by push and by email as the person set that type in Settings › Notifications.
 
 use std::sync::{Arc, OnceLock};
 
@@ -11,6 +11,8 @@ use uuid::Uuid;
 use nomi_i18n::Locale;
 use nomi_mail::layout::{Action, BrandedEmail, Sender};
 use nomi_mail::Mailer;
+
+use crate::notification_settings::{self, Category, Channels};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -37,13 +39,6 @@ impl Kind {
         }
     }
 
-    /// The preference that lets this kind be emailed.
-    fn email_preference(self) -> &'static str {
-        match self {
-            Kind::Promo => "email_promos",
-            _ => "email_account",
-        }
-    }
 }
 
 /// One notification, in the person's language already.
@@ -67,23 +62,24 @@ fn mailer() -> Arc<dyn Mailer> {
     MAILER.get_or_init(|| Arc::new(nomi_mail::LogMailer)).clone()
 }
 
-/// The address and language to email `user_id` at, if they want this kind of email. A closed
-/// account gets no email.
-pub async fn email_target(pool: &PgPool, user_id: Uuid, kind: Kind) -> Option<(String, Locale)> {
-    let query = format!(
-        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en'), COALESCE(p.{}, {}) \
+/// The address and language to email `user_id` at. A closed account gets no email. Whether a
+/// notice is emailed at all is its type's email channel (`notification_settings`).
+pub async fn email_target(pool: &PgPool, user_id: Uuid, _kind: Kind) -> Option<(String, Locale)> {
+    let row: Option<(Option<String>, String)> = sqlx::query_as(
+        "SELECT COALESCE(w.email, g.email), COALESCE(p.language, 'en') \
          FROM users u \
          LEFT JOIN web_credentials w ON w.user_id = u.id \
          LEFT JOIN google_identities g ON g.user_id = u.id \
          LEFT JOIN user_preferences p ON p.user_id = u.id \
          WHERE u.id = $1 AND u.deleted_at IS NULL",
-        kind.email_preference(),
-        // Account email is on unless turned off; news and offers only once someone opts in.
-        kind != Kind::Promo
-    );
-    let row: Option<(Option<String>, String, bool)> = sqlx::query_as(&query).bind(user_id).fetch_optional(pool).await.ok().flatten();
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
     match row {
-        Some((Some(email), language, true)) => Some((email, Locale::from_code_or_default(Some(&language)))),
+        Some((Some(email), language)) => Some((email, Locale::from_code_or_default(Some(&language)))),
         _ => None,
     }
 }
@@ -113,7 +109,14 @@ fn email_for(to: String, notice: &Notice, locale: Locale, unsubscribe: Option<&s
         crew_label: locale.t("email.crew_label"),
         footer: format!("{} {}", locale.t(reason), locale.t("email.tagline")),
     };
-    let (links, one_click) = crate::unsubscribe::footer(crate::public_url::app_url().as_deref(), locale, unsubscribe);
+    let app = crate::public_url::app_url();
+    let (mut links, one_click) = crate::unsubscribe::footer(app.as_deref(), locale, unsubscribe);
+    // Every notice links to where its kind's emails are switched off (Settings › Notifications),
+    // after Unsubscribe and before the legal pages.
+    if let Some(app) = &app {
+        let at = links.len().saturating_sub(2);
+        links.insert(at, Action { label: locale.t("email.notification_settings"), url: format!("{app}/settings/notifications") });
+    }
     let mut email = email.build_with_links(&links);
     email.list_unsubscribe = one_click;
     email
@@ -143,19 +146,42 @@ pub fn email_address(to: String, title: String, paragraphs: Vec<String>, action:
     });
 }
 
-/// Puts `notice` in `user_id`'s inbox, and emails it in the background when they allow it.
-pub async fn send(pool: &PgPool, user_id: Uuid, notice: Notice) -> Result<Uuid, sqlx::Error> {
-    send_with(pool, user_id, notice, None).await
+/// Sends `notice` to `user_id` by the channels they keep for its kind's type. The inbox row's id,
+/// when it went to the inbox.
+pub async fn send(pool: &PgPool, user_id: Uuid, notice: Notice) -> Result<Option<Uuid>, sqlx::Error> {
+    let category = Category::for_kind(notice.kind);
+    send_with(pool, user_id, notice, category, None).await
+}
+
+/// [`send`] for a notice whose type its sender knows better than its kind does (a deploy that
+/// went live, a health alert).
+pub async fn send_as(pool: &PgPool, user_id: Uuid, notice: Notice, category: Category) -> Result<Option<Uuid>, sqlx::Error> {
+    send_with(pool, user_id, notice, category, None).await
 }
 
 /// Puts `notice` in `user_id`'s inbox only, for something that is emailed separately anyway.
 pub async fn send_to_inbox(pool: &PgPool, user_id: Uuid, notice: Notice) -> Result<Uuid, sqlx::Error> {
-    insert(pool, user_id, &notice, None).await
+    let category = Category::for_kind(notice.kind);
+    let push = channels_or_default(pool, user_id, category).await.push;
+    insert(pool, user_id, &notice, category, None, push).await
 }
 
-async fn insert(pool: &PgPool, user_id: Uuid, notice: &Notice, broadcast_id: Option<Uuid>) -> Result<Uuid, sqlx::Error> {
+/// The person's channels for `category`; its defaults when they can't be read.
+async fn channels_or_default(pool: &PgPool, user_id: Uuid, category: Category) -> Channels {
+    match notification_settings::channels_for(pool, user_id, category).await {
+        Ok(channels) => channels,
+        Err(e) => {
+            tracing::warn!(error = %e, %user_id, "couldn't read notification settings; using the type's defaults");
+            let [push, email, web] = category.rules().map(|r| r.is_some_and(|r| r.default));
+            Channels { push, email, web }
+        }
+    }
+}
+
+/// Stores `notice` in the inbox, tells the person's open apps, and pushes it when `push`.
+async fn insert(pool: &PgPool, user_id: Uuid, notice: &Notice, category: Category, broadcast_id: Option<Uuid>, push: bool) -> Result<Uuid, sqlx::Error> {
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO notifications (user_id, kind, title, body, link, broadcast_id) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+        "INSERT INTO notifications (user_id, kind, title, body, link, broadcast_id, category) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(user_id)
     .bind(notice.kind.as_str())
@@ -163,6 +189,7 @@ async fn insert(pool: &PgPool, user_id: Uuid, notice: &Notice, broadcast_id: Opt
     .bind(&notice.body)
     .bind(&notice.link)
     .bind(broadcast_id)
+    .bind(category.key())
     .fetch_one(pool)
     .await?;
     crate::user_events::publish(
@@ -175,12 +202,25 @@ async fn insert(pool: &PgPool, user_id: Uuid, notice: &Notice, broadcast_id: Opt
             link: notice.link.clone(),
         },
     );
-    crate::push::spawn_dispatch(pool, user_id, crate::push::PushMessage::alert(notice));
+    if push {
+        crate::push::spawn_dispatch(pool, user_id, crate::push::PushMessage::alert(notice));
+    }
     Ok(id)
 }
 
-async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, broadcast_id: Option<Uuid>) -> Result<Uuid, sqlx::Error> {
-    let id = insert(pool, user_id, &notice, broadcast_id).await?;
+async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, category: Category, broadcast_id: Option<Uuid>) -> Result<Option<Uuid>, sqlx::Error> {
+    let channels = channels_or_default(pool, user_id, category).await;
+    let id = if channels.web {
+        Some(insert(pool, user_id, &notice, category, broadcast_id, channels.push).await?)
+    } else {
+        if channels.push {
+            crate::push::spawn_dispatch(pool, user_id, crate::push::PushMessage::alert(&notice));
+        }
+        None
+    };
+    if !channels.email {
+        return Ok(id);
+    }
 
     let pool = pool.clone();
     tokio::spawn(async move {
@@ -190,7 +230,7 @@ async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, broadcast_id: O
             Kind::Promo => match crate::unsubscribe::token_for(&pool, user_id).await {
                 Ok(token) => Some(token),
                 Err(e) => {
-                    tracing::warn!(error = %e, notification_id = %id, "no unsubscribe token, so the promo isn't emailed");
+                    tracing::warn!(error = %e, notification_id = ?id, "no unsubscribe token, so the promo isn't emailed");
                     return;
                 }
             },
@@ -198,9 +238,11 @@ async fn send_with(pool: &PgPool, user_id: Uuid, notice: Notice, broadcast_id: O
         };
         match mailer().send(email_for(to, &notice, locale, token.as_deref())).await {
             Ok(()) => {
-                let _ = sqlx::query("UPDATE notifications SET emailed_at = now() WHERE id = $1").bind(id).execute(&pool).await;
+                if let Some(id) = id {
+                    let _ = sqlx::query("UPDATE notifications SET emailed_at = now() WHERE id = $1").bind(id).execute(&pool).await;
+                }
             }
-            Err(e) => tracing::warn!(error = %e, notification_id = %id, "failed to email a notification"),
+            Err(e) => tracing::warn!(error = %e, notification_id = ?id, "failed to email a notification"),
         }
     });
     Ok(id)
@@ -249,7 +291,7 @@ pub async fn broadcast(pool: &PgPool, notice: Notice, audience: Audience, sent_b
     .fetch_one(pool)
     .await?;
     for user_id in &recipients {
-        send_with(pool, *user_id, notice.clone(), Some(broadcast_id)).await?;
+        send_with(pool, *user_id, notice.clone(), Category::for_kind(notice.kind), Some(broadcast_id)).await?;
     }
     Ok((broadcast_id, recipients.len() as i64))
 }
@@ -286,6 +328,7 @@ mod tests {
         assert!(!email.text.contains("go to /billing"));
         assert!(html.contains(r#"href="https://nomi.example.com/legal/privasi?lang=en""#), "account email links the Privacy Policy");
         assert!(email.text.contains("Terms of Service: https://nomi.example.com/legal/ketentuan?lang=en"));
+        assert!(email.text.contains("Notification settings: https://nomi.example.com/settings/notifications"), "every notice says where its emails are switched off");
         assert!(!html.contains("/unsubscribe/"), "account email isn't unsubscribable");
         assert_eq!(email.list_unsubscribe, None);
     }

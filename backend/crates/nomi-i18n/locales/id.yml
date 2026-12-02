@@ -156,6 +156,7 @@ email:
   unsubscribe: "Berhenti berlangganan"
   privacy: "Kebijakan Privasi"
   terms: "Syarat dan Ketentuan"
+  notification_settings: "Pengaturan notifikasi"
 notify:
   open_in_app: "Buka Nomi lalu ke %{where} untuk melihatnya."
   open_button: "Buka di Nomi"

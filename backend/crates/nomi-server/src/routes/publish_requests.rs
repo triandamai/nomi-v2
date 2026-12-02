@@ -303,7 +303,7 @@ pub async fn resolve(
             body: locale.tf(body, &[("who", &who)]),
             link: Some(format!("/projects/{project_id}/app?sheet=deploy")),
         };
-        if let Err(e) = notifications::send(&state.pool, request.requested_by, notice).await {
+        if let Err(e) = notifications::send_as(&state.pool, request.requested_by, notice, crate::notification_settings::Category::PublishRequests).await {
             tracing::warn!(error = %e, "couldn't tell the person who asked to publish");
         }
     }

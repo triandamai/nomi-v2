@@ -10,6 +10,7 @@ pub mod dns;
 pub mod github;
 pub mod import_review;
 pub mod routes;
+pub mod notification_settings;
 pub mod notifications;
 pub mod presence;
 pub mod project_events;

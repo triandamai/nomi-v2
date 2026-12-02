@@ -76,6 +76,7 @@ pub const SECTIONS: &[Section] = &[
     section("connections/mcp-servers.json", "mcp_servers", "user_id", &[]),
     section("connections/model-keys.json", "llm_provider_connections", "user_id", &["api_key_encrypted", "headers_encrypted"]),
     section("notifications.json", "notifications", "user_id", &[]),
+    section("account/notification-settings.json", "notification_settings", "user_id", &[]),
     section("feedback.json", "message_feedback", "user_id", &[]),
     section("shared-links.json", "chat_shares", "created_by", &[]),
     section("files/index.json", "attachments", "user_id", &["storage_key", "preview_key", "attempts"]),
