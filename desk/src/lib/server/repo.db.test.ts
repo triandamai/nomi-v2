@@ -79,4 +79,26 @@ suite('database', () => {
 		expect(await repo.useInvite(inv)).toBe(false);
 		expect(await repo.findInvite(inv)).toBeNull();
 	});
+
+	it('claims an account with the default password, then makes it choose its own', async () => {
+		const brama = await repo.claimAccount('brama@nomi.build');
+		expect(brama).toMatchObject({ email: 'brama@nomi.build', name: 'Brama', role: 'member', mustReset: true });
+		const ws = await repo.loadWorkspace('2026-12-01');
+		expect(brama!.memberId).toBe(ws.members.find((m) => m.name === 'Brama')!.id);
+		// A second claim for the same address does nothing.
+		expect(await repo.claimAccount('brama@nomi.build')).toBeNull();
+		// Someone not on the roster still gets an account, just without a member.
+		expect(await repo.claimAccount('ops@nomi.build')).toMatchObject({ name: 'Ops', memberId: null });
+
+		expect(await repo.findAccount('brama@nomi.build')).toMatchObject({ mustReset: true, disabled: false });
+		await repo.setPassword(brama!.id, 'scrypt$a$b');
+		expect(await repo.findAccount('brama@nomi.build')).toMatchObject({ mustReset: false, hash: 'scrypt$a$b' });
+
+		// An admin can send it back to the default password; its sessions end.
+		const { token } = await repo.createSession(brama!.id);
+		await repo.resetToDefault(brama!.id);
+		expect(await repo.sessionUser(token)).toBeNull();
+		expect(await repo.findAccount('brama@nomi.build')).toMatchObject({ mustReset: true });
+		expect((await repo.listAccounts()).find((a) => a.id === brama!.id)).toMatchObject({ mustReset: true });
+	});
 });

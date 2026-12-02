@@ -30,6 +30,10 @@
 		<TextField label="Password" name="password" type="password" autocomplete="current-password" required bind:value={password} />
 		{#if form?.error}<p role="alert" class="text-caption text-danger">{form.error}</p>{/if}
 		<Button type="submit" label={busy ? 'Signing in…' : 'Sign in'} loading={busy} disabled={busy} />
-		<p class="text-caption text-text-3">No account yet? Ask an admin for an invite link.</p>
+		{#if data.firstTime}
+			<p class="text-caption text-text-3">First time here? Use your @{data.domain} email and the team’s default password, then choose your own.</p>
+		{:else}
+			<p class="text-caption text-text-3">No account yet? Ask an admin for an invite link.</p>
+		{/if}
 	</form>
 </AuthCard>
