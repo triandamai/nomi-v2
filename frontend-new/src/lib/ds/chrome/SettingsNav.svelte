@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft, Brain, Building2, CreditCard, Cpu, LogOut, Plug, Scale, Settings2, Shield, User, Users } from '@lucide/svelte';
+	import { ArrowLeft, Bell, Brain, Building2, CreditCard, Cpu, LogOut, Plug, Scale, Settings2, Shield, User, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '../foundations/Icon.svelte';
 	import NavItem from '../navigation/NavItem.svelte';
@@ -9,7 +9,7 @@
 
 	// Agents & app chrome → Settings nav: back to Nomi (esc), search, the groups of settings, and the
 	// person with Log out and the app's version at the foot.
-	const icons = { user: User, 'settings-2': Settings2, 'credit-card': CreditCard, users: Users, cpu: Cpu, brain: Brain, 'building-2': Building2, plug: Plug, shield: Shield, scale: Scale };
+	const icons = { user: User, 'settings-2': Settings2, bell: Bell, 'credit-card': CreditCard, users: Users, cpu: Cpu, brain: Brain, 'building-2': Building2, plug: Plug, shield: Shield, scale: Scale };
 	type Item = { href: string; icon: keyof typeof icons; label: string; count?: number | string };
 	type Props = {
 		backHref: string;

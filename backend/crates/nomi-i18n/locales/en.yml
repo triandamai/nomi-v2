@@ -156,6 +156,7 @@ email:
   unsubscribe: "Unsubscribe"
   privacy: "Privacy Policy"
   terms: "Terms of Service"
+  notification_settings: "Notification settings"
 notify:
   open_in_app: "Open Nomi and go to %{where} to see it."
   open_button: "Open in Nomi"

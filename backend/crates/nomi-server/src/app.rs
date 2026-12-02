@@ -483,6 +483,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/account/export", get(crate::data_export::status_route).post(crate::data_export::request_route))
         .route("/api/account/export/download", get(crate::data_export::download_route))
         .route("/api/notifications/preferences", get(notifications_routes::get_preferences).put(notifications_routes::put_preferences))
+        .route("/api/notifications/settings", get(notifications_routes::get_settings).put(notifications_routes::put_settings))
         .route(
             "/api/notifications/reminder-preferences",
             get(notifications_routes::get_reminder_preferences).put(notifications_routes::put_reminder_preferences),

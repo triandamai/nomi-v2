@@ -47,6 +47,13 @@ pub fn announce_chat_reply(pool: &PgPool, mqtt: &MqttPublisher, user_id: Uuid, s
     }
     let pool = pool.clone();
     tokio::spawn(async move {
+        // The person may have switched chat-reply pushes off (Settings › Notifications).
+        let category = crate::notification_settings::Category::ChatReplies;
+        if let Ok(channels) = crate::notification_settings::channels_for(&pool, user_id, category).await {
+            if !channels.push {
+                return;
+            }
+        }
         let title: Option<String> =
             sqlx::query_scalar("SELECT title FROM sessions WHERE id = $1").bind(session_id).fetch_optional(&pool).await.ok().flatten().flatten();
         let alert = crate::push::PushMessage::chat_reply(title, session_id, message_id, &preview);

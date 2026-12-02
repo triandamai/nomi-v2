@@ -99,6 +99,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("tool_permission_rules", "user_id", PERSONAL),
     erase("mcp_servers", "user_id", PERSONAL),
     erase("notifications", "user_id", "their inbox"),
+    erase("notification_settings", "user_id", "how each kind of notification reaches them"),
     erase("data_exports", "user_id", "copies of their data they asked for (and the stored zips)"),
     erase("email_unsubscribe_tokens", "user_id", "one-click unsubscribe token for their emails"),
     erase("quota_alerts", "user_id", "usage warnings sent to them"),
@@ -368,6 +369,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_profiles", "DELETE FROM user_profiles WHERE user_id = $1"),
     step("user_home_visits", "DELETE FROM user_home_visits WHERE user_id = $1"),
     step("notifications", "DELETE FROM notifications WHERE user_id = $1"),
+    step("notification_settings", "DELETE FROM notification_settings WHERE user_id = $1"),
     // "Download my data" zips: their folder goes after the commit, their rows now.
     step("erasure_cleanups", "INSERT INTO erasure_cleanups (kind, target) SELECT 'blob_prefix', 'exports/' || $1::text || '/' WHERE EXISTS (SELECT 1 FROM data_exports WHERE user_id = $1)"),
     step("data_exports", "DELETE FROM data_exports WHERE user_id = $1"),

@@ -9,7 +9,6 @@
 	import { agenda, dayName, entryCaption, entryCrew, entryTag, entryTime, filterCounts, inboxEntries, inboxFeed, type Filter, type InboxEntry } from '$lib/inbox/feed';
 	import { dueAt, localNow, parseReminder } from '$lib/inbox/quickReminder';
 	import { QUICK_REMINDER, inboxAction } from '$lib/inbox/actions';
-	import type { EmailPreferences } from '$lib/adapters/api';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import type { MenuEntry, MenuItem } from '$lib/ds/overlays/MenuPanel.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
@@ -25,7 +24,6 @@
 	import EarlierToggle from '$lib/ds/inbox/EarlierToggle.svelte';
 	import QuickReminder from '$lib/ds/inbox/QuickReminder.svelte';
 	import Agenda from '$lib/ds/inbox/Agenda.svelte';
-	import PreferenceRow from '$lib/ds/inbox/PreferenceRow.svelte';
 	import { CheckCheck } from '@lucide/svelte';
 	import { phoneView } from '$lib/phone.svelte';
 	import LargeTitle from '$lib/ds/chrome/LargeTitle.svelte';
@@ -45,8 +43,8 @@
 	// scheduled work, and ticking one off before it's due, wait ten seconds for an undo, as deleting
 	// a chat does; leaving the app sends them at once (the layout flushes them).
 	// Left out (AGENTS.md §9): the pen's snooze on reminders still ahead (the backend's snooze moves
-	// one to N minutes from now, which would bring it forward), and its Push for reminders and Quiet
-	// hours settings, which live in Settings › General.
+	// one to N minutes from now, which would bring it forward). How it reaches you links to Settings ›
+	// Notifications, where every kind of notice has its push, email and Inbox switches.
 	let { data } = $props();
 
 	// On a phone the Inbox is its own screen (Flow / Mobile — Home, Inbox & You, steps 2 and 4: fpYK0,
@@ -179,18 +177,6 @@
 		await invalidate('app:inbox');
 	}
 
-	// Which emails: switched at once, switched back if saving fails.
-	let emails = $derived<EmailPreferences | null>(data.preferences);
-
-	async function saveEmails(change: Partial<EmailPreferences>) {
-		if (!emails) return;
-		const before = emails;
-		emails = { ...emails, ...change };
-		const result = await inboxAction('preferences', { email_account: String(emails.email_account), email_promos: String(emails.email_promos) });
-		if (result.ok) return;
-		emails = before;
-		if (result.message) toasts.show({ kind: 'error', title: m.inbox_action_failed(), detail: result.message });
-	}
 </script>
 
 <svelte:head><title>{m.nav_inbox()} · {m.app_name()}</title></svelte:head>
@@ -427,12 +413,8 @@
 		</div>
 		<section class="flex flex-col gap-3 px-4 py-4 xl:pr-5 xl:pl-4.75">
 			<SectionLabel label={m.inbox_delivery()} />
-			{#if emails}
-				<PreferenceRow title={m.inbox_email_account()} description={m.inbox_email_account_body()} checked={emails.email_account} onchange={(on) => saveEmails({ email_account: on })} />
-				<PreferenceRow title={m.inbox_email_promos()} description={m.inbox_email_promos_body()} checked={emails.email_promos} onchange={(on) => saveEmails({ email_promos: on })} />
-			{:else}
-				<p class="text-caption text-text-3">{m.inbox_preferences_failed()}</p>
-			{/if}
+			<p class="text-caption text-text-3">{m.general_notifications_manage()}</p>
+			<a href="/settings/notifications" class="self-start rounded-xs text-ui font-medium text-text outline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-focus">{m.settings_notifications()}</a>
 		</section>
 	</aside>
 </div>

@@ -48,18 +48,8 @@ test('General on a phone: rows show what’s set, sheets pick, switches save', a
 	// Switches save as they flip.
 	await page.getByRole('switch', { name: 'Enter sends' }).click();
 	await expect.poll(async () => (await preferences(account)).enter_sends).toBe(false);
-	// News and offers are opt-in: a new account starts with them off.
-	await expect(page.getByRole('switch', { name: 'Product news' })).toHaveAttribute('aria-checked', 'false');
-	await page.getByRole('switch', { name: 'Product news' }).click();
-	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(true);
-
-	// Quiet hours: Off, then a night, then Off again.
-	await page.getByRole('button', { name: /^Quiet hours Off/ }).click();
-	await page.getByRole('dialog', { name: 'Quiet hours' }).getByRole('button', { name: /23:00/ }).click();
-	await expect.poll(async () => (await reminders(account)).quiet_hours).toEqual({ start: '23:00', end: '07:00' });
-	await page.getByRole('button', { name: /^Quiet hours 23:00/ }).click();
-	await page.getByRole('dialog', { name: 'Quiet hours' }).getByRole('button', { name: 'Off' }).click();
-	await expect.poll(async () => (await reminders(account)).quiet_hours).toBeNull();
+	// Notifications open their own page.
+	await expect(page.getByRole('link', { name: /^Notifications/ })).toHaveAttribute('href', '/settings/notifications');
 
 	// Language: the page comes back in it.
 	await page.getByRole('button', { name: /^Language/ }).click();
