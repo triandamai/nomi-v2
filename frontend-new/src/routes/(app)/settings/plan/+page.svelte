@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { ArrowDown, ArrowUpRight, CircleCheck, Download, Ellipsis, KeyRound } from '@lucide/svelte';
-	import { goto } from '$app/navigation';
+	import { ArrowDown, ArrowUpRight, CircleCheck, Download, Ellipsis, KeyRound, LoaderCircle } from '@lucide/svelte';
+	import { goto, invalidate } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { clock } from '$lib/clock';
@@ -37,6 +37,7 @@
 	import PhonePlanOption from '$lib/ds/settings/PhonePlanOption.svelte';
 	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
 	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
+	import Dialog from '$lib/ds/overlays/Dialog.svelte';
 	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
 
 	// Settings › Plan & usage (App / Settings / Plan & usage C0og49): the plan the person is on and
@@ -70,6 +71,48 @@
 		if (payment.status === 'failed') return m.payment_failed({ plan });
 		if (payment.status === 'cancelled') return m.payment_cancelled({ plan });
 		return m.payment_expired({ plan });
+	});
+
+	// Returning from the payment gateway (?payment=<id>): while the gateway is still settling, poll
+	// every 2.5s inside a loading dialog; once paid, refresh the app shell too so the sidebar and
+	// plan view both show the new plan without a hard reload.
+	let syncingPayment = $state(false);
+	let paymentDialogDismissed = $state(false);
+	let syncedPaymentId = $state<string | null>(null);
+	const confirmingPayment = $derived(Boolean(payment && !paymentDialogDismissed && (payment.status === 'pending' || syncingPayment)));
+
+	$effect(() => {
+		const id = payment?.id ?? null;
+		const status = payment?.status ?? null;
+		if (!id || !status) return;
+
+		if (status === 'paid' && syncedPaymentId !== id) {
+			syncedPaymentId = id;
+			syncingPayment = true;
+			void Promise.all([invalidate('app:shell'), invalidate('app:plan')]).finally(() => {
+				syncingPayment = false;
+			});
+			return;
+		}
+
+		if (status !== 'pending' || paymentDialogDismissed) return;
+		let attempts = 0;
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const poll = () => {
+			if (cancelled || attempts >= 12) return;
+			attempts += 1;
+			timer = setTimeout(async () => {
+				if (cancelled) return;
+				await invalidate('app:plan');
+				poll();
+			}, 2500);
+		};
+		poll();
+		return () => {
+			cancelled = true;
+			if (timer) clearTimeout(timer);
+		};
 	});
 
 	const language = getLocale();
@@ -407,4 +450,26 @@
 		</aside>
 	</div>
 </div>
+{/if}
+
+{#if payment}
+	<Dialog
+		open={confirmingPayment}
+		title={m.payment_confirming_title()}
+		description={m.payment_confirming_body({ plan: payment.plan_name })}
+		onclose={() => (paymentDialogDismissed = true)}
+	>
+		<div role="status" class="flex items-center gap-2.5 pt-1 text-ui text-text-2">
+			<span class="inline-flex animate-spin text-accent motion-reduce:animate-none">
+				<Icon icon={LoaderCircle} size={16} />
+			</span>
+			<span>{m.payment_confirming_status()}</span>
+		</div>
+		{#snippet actions()}
+			{#if payment.open && payment.invoice_url}
+				<Button variant="secondary" label={m.payment_open()} iconEnd={ArrowUpRight} href={payment.invoice_url} external />
+			{/if}
+			<Button variant="ghost" label={m.action_close()} onclick={() => (paymentDialogDismissed = true)} />
+		{/snippet}
+	</Dialog>
 {/if}

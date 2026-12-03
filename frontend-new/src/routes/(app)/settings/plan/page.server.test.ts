@@ -22,10 +22,11 @@ describe('Settings › Plan & usage', () => {
 		expect(await thrown(() => load(fakeEvent({ url: 'http://localhost/settings/plan', fetch: api.fetch, locals: { accessToken: 'token' } }) as never))).toMatchObject({ status: 503 });
 	});
 
-	it('shows the payment the person came back from, and nothing for an address without one', async () => {
+	it('checks the payment before reading plan and usage, and returns nothing without one', async () => {
 		const api = fakeBackend((call) => json(call.url.includes('/api/usage') ? { month: '2026-11' } : call.url.includes('/billing/payments/') ? { id: 'pay1', status: 'paid', plan_name: 'Pro' } : {}));
 		const data = await load(fakeEvent({ url: 'http://localhost/settings/plan?payment=pay1', fetch: api.fetch, locals: { accessToken: 'token' } }) as never);
 		expect(data).toMatchObject({ payment: { id: 'pay1', status: 'paid', plan_name: 'Pro' } });
+		expect(api.calls[0].url).toContain('/api/billing/payments/pay1');
 		const none = await load(fakeEvent({ url: 'http://localhost/settings/plan', fetch: fakeBackend((call) => json(call.url.includes('/api/usage') ? { month: '2026-11' } : {})).fetch, locals: { accessToken: 'token' } }) as never);
 		expect(none).toMatchObject({ payment: null });
 	});
