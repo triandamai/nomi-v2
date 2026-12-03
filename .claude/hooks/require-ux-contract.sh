@@ -15,6 +15,10 @@ file="$(printf '%s' "$input" | sed -n 's/.*"file_path"[[:space:]]*:[[:space:]]*"
 [ -z "$file" ] && exit 0
 printf '%s' "$file" | grep -Eq "$UI_PATHS" || exit 0
 [ "${NOMI_UX_BYPASS:-0}" = "1" ] && exit 0
+# The owner can switch the gate off for everyone: `.claude/ux-gate` holding "off" lets UI edits
+# through (design in the pen, then build) until it says "on" again.
+gate="$(tr -d '[:space:]' < "$ROOT/.claude/ux-gate" 2>/dev/null || true)"
+[ "$gate" = "off" ] && exit 0
 
 deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' "$1"
