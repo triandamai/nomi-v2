@@ -141,7 +141,15 @@ pub async fn user_locale(pool: &PgPool, user_id: Uuid) -> Locale {
 
 /// Makes the payment for `quote` and, when something has to be paid, its invoice. A quote worth
 /// nothing activates the plan straight away.
-pub async fn start_payment(pool: &PgPool, user_id: Uuid, quote: &Quote, kind: &str, cfg: &BillingConfig, gateway: Option<&Gateway>) -> Result<Payment, CheckoutError> {
+pub async fn start_payment(
+    pool: &PgPool,
+    user_id: Uuid,
+    quote: &Quote,
+    kind: &str,
+    cfg: &BillingConfig,
+    gateway: Option<&Gateway>,
+    origin: Option<&str>,
+) -> Result<Payment, CheckoutError> {
     if quote.amount > 0 && gateway.is_none() {
         return Err(CheckoutError::NotConfigured);
     }
@@ -157,7 +165,7 @@ pub async fn start_payment(pool: &PgPool, user_id: Uuid, quote: &Quote, kind: &s
     };
 
     let plan_name = plans::get_plan(pool, quote.plan_id).await?.map(|p| p.name).unwrap_or_default();
-    let return_url = crate::public_url::link(&format!("{BILLING_PAGE}?payment={}", payment.id));
+    let return_url = crate::public_url::link_for(&format!("{BILLING_PAGE}?payment={}", payment.id), origin);
     let request = CreateInvoiceRequest {
         external_id: payment.id.to_string(),
         // The one place money becomes a float.
