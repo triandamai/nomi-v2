@@ -7,6 +7,7 @@ use super::*;
 pub(super) fn card_text(block: &crate::content_block::ContentBlock) -> String {
     match block {
         crate::content_block::ContentBlock::View(view) => view.plain_text(),
+        crate::content_block::ContentBlock::Image { aspect, .. } => format!("An image ({aspect})"),
         _ => String::new(),
     }
 }
@@ -180,5 +181,17 @@ mod tool_subject_tests {
     fn a_long_subject_is_cut_to_its_start() {
         let long = "a".repeat(PHASE_SUBJECT_MAX_CHARS * 2);
         assert_eq!(tool_subject(&serde_json::json!({ "query": long })).map(|s| s.chars().count()), Some(PHASE_SUBJECT_MAX_CHARS));
+    }
+}
+
+#[cfg(test)]
+mod card_text_tests {
+    use super::card_text;
+    use crate::content_block::ContentBlock;
+
+    #[test]
+    fn an_image_stands_for_itself_not_for_the_note_to_sora() {
+        let image = ContentBlock::Image { url: "/design-images/c/a.jpg".into(), aspect: "4:5".into(), size: "1K".into(), model: "gemini".into(), usd: 0.03 };
+        assert_eq!(card_text(&image), "An image (4:5)");
     }
 }

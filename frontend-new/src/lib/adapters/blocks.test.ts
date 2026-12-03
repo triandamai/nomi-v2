@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { answersText, checklist, replyBlocks } from './blocks';
+import { answersText, checklist, imagesLine, imagesOf, replyBlocks } from './blocks';
 
 const reply = (blocks: unknown[], extra: Record<string, unknown> = {}) => ({ id: 'm1', agent_display_name: 'Dana', content_blocks: blocks, sources: [], used_memories: [], saved_memories: [], ...extra }) as never;
 const kinds = (message: never) => replyBlocks(message, { language: 'id' }).map((block) => block.kind);
@@ -21,6 +21,18 @@ describe('reply blocks', () => {
 			{ kind: 'project', key: 'm1-0', projectId: 'p1', sessionId: 's1', name: 'Booking page', type: 'web' },
 			{ kind: 'project', key: 'm1-1', projectId: 'p2', sessionId: 's2', name: 'Pitch deck', type: 'presentation' },
 		]);
+	});
+
+	it('shows the images Sora made, and gathers a turn’s images with what made them', () => {
+		const one = reply([{ kind: 'image', url: '/design-images/c1/a.jpg', aspect: '4:5', size: '2K', model: 'gemini-nano-banana-2.1', usd: 0.04 }]);
+		expect(replyBlocks(one, { language: 'en' })).toEqual([{ kind: 'image', key: 'm1-0', url: '/design-images/c1/a.jpg', aspect: '4:5', size: '2K', model: 'gemini-nano-banana-2.1', usd: 0.04 }]);
+		const two = reply([{ kind: 'image', url: '/design-images/c1/b.png', aspect: '1:1', size: '2K', model: 'gemini-nano-banana-2.1', usd: 0.04 }], { id: 'm2' });
+		const text = reply([], { id: 'm3' });
+		const images = imagesOf([one, text, two]);
+		expect(images.map((image) => image.url)).toEqual(['/design-images/c1/a.jpg', '/design-images/c1/b.png']);
+		expect(imagesOf([text])).toEqual([]);
+		expect(imagesLine(images)).toBe('2 images · $0.08');
+		expect(imagesLine(images.slice(0, 1))).toBe('1 image · $0.04');
 	});
 
 	it('writes the answers as the person would: each question and what was picked', () => {

@@ -248,6 +248,15 @@ pub enum ContentBlock {
     Stopped {
         tasks: Vec<StoppedTask>,
     },
+    /// An image Sora made for the chat (`generate_image`): `url` is the app path it is served at to
+    /// the people who can open the chat, with its shape, its size, the model and what it cost.
+    Image {
+        url: String,
+        aspect: String,
+        size: String,
+        model: String,
+        usd: f64,
+    },
     /// A view (a list, a timeline, a chart, a form…; see `crate::views`), from the `show` tool or
     /// an agent's own tool. Stored flat: `{"kind": "view", "view": "timeline", "events": [...]}`.
     View(crate::views::View),
@@ -325,6 +334,14 @@ mod tests {
         let old = serde_json::json!({"kind": "project_link", "project_id": Uuid::nil(), "session_id": Uuid::nil(), "name": "Bakery"});
         let ContentBlock::ProjectLink { project_type, .. } = serde_json::from_value(old).unwrap() else { panic!() };
         assert_eq!(project_type, "web");
+    }
+
+    #[test]
+    fn an_image_is_shown_by_its_app_address_with_what_made_it() {
+        let block = ContentBlock::Image { url: "/design-images/c/a.jpg".into(), aspect: "4:5".into(), size: "2K".into(), model: "gemini".into(), usd: 0.04 };
+        let out = serde_json::to_value(&block).unwrap();
+        assert_eq!(out, serde_json::json!({"kind": "image", "url": "/design-images/c/a.jpg", "aspect": "4:5", "size": "2K", "model": "gemini", "usd": 0.04}));
+        assert_eq!(serde_json::from_value::<ContentBlock>(out).unwrap(), block);
     }
 
     #[test]

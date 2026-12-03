@@ -198,10 +198,12 @@ impl Tool for GenerateImage {
             tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
         }
         let path = design_images::path_in_version(&file);
-        Ok(ToolOutcome::text(
-            DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect).replace("{model}", &settings.model).replace("{usd}", &format!("{:.2}", cost.usd)),
-        )
-        .with_media(vec![seen]))
+        let shown = ContentBlock::Image { url: design_images::url(session_id, &file), aspect: aspect.to_string(), size: settings.image_size.clone(), model: settings.model.clone(), usd: cost.usd };
+        Ok(ToolOutcome {
+            display_text: DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect).replace("{model}", &settings.model).replace("{usd}", &format!("{:.2}", cost.usd)),
+            block: Some(shown),
+            media: vec![seen],
+        })
     }
 }
 

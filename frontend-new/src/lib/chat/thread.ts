@@ -52,6 +52,8 @@ const MIN_LABELS = 2;
 const blocksOf = (message: RenderedMessage): Block[] => (message.content_blocks ?? []) as Block[];
 const isAction = (block: Block) => ACTION_KINDS.has(block.kind) || (block.kind === 'view' && ACTION_VIEWS.has(String(block.view)));
 const hasAction = (message: RenderedMessage) => blocksOf(message).some(isAction);
+// Images Sora made post one message each, a plain line ("An image (4:5)") under the picture.
+const isImageOnly = (message: RenderedMessage) => blocksOf(message).length > 0 && blocksOf(message).every((block) => block.kind === 'image');
 const hasTodo = (message: RenderedMessage) => blocksOf(message).some((block) => block.kind === 'todo_list' && Array.isArray(block.items) && block.items.length > 0);
 const names = (value: unknown, field: string): string[] =>
 	Array.isArray(value) ? value.map((item) => (item as Record<string, unknown>)?.[field]).filter((name): name is string => typeof name === 'string' && name.trim() !== '') : [];
@@ -96,7 +98,17 @@ export function repeatsCard(text: string, cards: RenderedMessage[]): boolean {
 function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 	const out: ThreadEntry[] = [];
 	const held: Reply[] = [];
-	const release = () => out.push(...held.splice(0));
+	// Images posted one after another by the same member stay one set, even before a reply follows.
+	const release = () => {
+		for (const card of held.splice(0)) {
+			const last = out.at(-1);
+			if (last?.type === 'reply' && isImageOnly(card.message) && isImageOnly(last.message) && last.message.agent_display_name === card.message.agent_display_name) {
+				last.cards = [...last.cards, last.message];
+				last.message = card.message;
+				last.reasoning = [...last.reasoning, ...card.reasoning];
+			} else out.push(card);
+		}
+	};
 	for (const entry of entries) {
 		if (entry.type === 'user' || entry.type === 'day') release();
 		if (entry.type !== 'reply') {
@@ -104,7 +116,7 @@ function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 			continue;
 		}
 		const { message } = entry;
-		if (!entry.failure && !entry.thinkingOnly && hasAction(message)) {
+		if (!entry.failure && !entry.thinkingOnly && (hasAction(message) || isImageOnly(message))) {
 			held.push(entry);
 			continue;
 		}
@@ -119,7 +131,7 @@ function foldCards(entries: ThreadEntry[]): ThreadEntry[] {
 	}
 	release();
 	// A to-do list's text is only its fallback ("📋 To-do list: [~] …"): the card shows it.
-	for (const entry of out) if (entry.type === 'reply') entry.quiet = hasTodo(entry.message) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
+	for (const entry of out) if (entry.type === 'reply') entry.quiet = hasTodo(entry.message) || isImageOnly(entry.message) || repeatsCard(entry.message.content, [entry.message, ...entry.cards]);
 	return out;
 }
 

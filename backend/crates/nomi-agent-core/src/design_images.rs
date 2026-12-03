@@ -21,6 +21,11 @@ pub fn key(session_id: Uuid, file: &str) -> String {
     format!("design-images/{session_id}/{file}")
 }
 
+/// The app's address for the chat's image `file`, shown in the chat to the people who can open it.
+pub fn url(session_id: Uuid, file: &str) -> String {
+    format!("/design-images/{session_id}/{file}")
+}
+
 /// How a page names the image `file`.
 pub fn path_in_version(file: &str) -> String {
     format!("{PREFIX}{file}")
@@ -55,6 +60,7 @@ mod tests {
         assert_eq!(path_in_version(&file), format!("_images/{file}"));
         assert!(new_file_name("image/png").ends_with(".png") && new_file_name("image/webp").ends_with(".webp"));
         assert!(new_file_name("image/heic").ends_with(".jpg"), "anything else is kept as the jpeg asked for");
+        assert_eq!(url(chat, &file), format!("/design-images/{chat}/{file}"), "the app's address for the chat's image");
     }
 
     #[test]
