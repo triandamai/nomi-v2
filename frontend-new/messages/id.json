@@ -4040,5 +4040,15 @@
 	"notif_unloaded": "Pengaturan notifikasi tidak bisa dimuat. Coba lagi sebentar lagi.",
 	"notif_quiet_body": "Pengingat menunggu sampai selesai.",
 	"general_notifications_manage": "Push, email, dan Kotak masuk untuk tiap jenis pemberitahuan, serta jam tenang.",
-	"general_manage": "Atur"
+	"general_manage": "Atur",
+	"chat_image_open": "Buka gambar {index}",
+	"chat_image_download": "Unduh gambar {index}",
+	"chat_image_alt": "Gambar {index} dari {count}",
+	"chat_images_meta_one": "1 gambar · {cost}",
+	"chat_images_meta": "{count} gambar · {cost}",
+	"chat_image_where": "Gambar {index} dari {count}",
+	"chat_image_name": "gambar-{index}",
+	"chat_images_making": "{label} · {elapsed}",
+	"chat_image_making": "Membuat gambar {index}",
+	"chat_image_made_by": "Dibuat oleh {name}"
 }

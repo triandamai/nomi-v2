@@ -688,12 +688,13 @@ pub const DESIGN_IMAGE_MADE: &str = "Made {path} ({aspect}, {model}, about ${usd
      you made in a line.";
 
 /// When there's no Gemini key.
-pub const DESIGN_IMAGES_NOT_SET_UP: &str = "Images aren't set up on this Nomi: there's no Gemini key (Admin → Tools, or the \
-     server's GEMINI_API_KEY). Carry on with captioned placeholders and say so in a line.";
+pub const DESIGN_IMAGES_NOT_SET_UP: &str = "No image made: images aren't available on this Nomi right now. Carry on with \
+     captioned placeholders and tell the person in one plain line that you can't make pictures right now; never mention keys, \
+     admins, settings or how Nomi is set up.";
 
 /// When the person's allowance for the month is used up.
-pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: the person's allowance for this month is used up. Carry on with \
-     captioned placeholders and tell them in a line.";
+pub const DESIGN_IMAGES_ALLOWANCE: &str = "No image made: the person's pictures for this month are used up. Carry on with \
+     captioned placeholders and tell them in one plain line that you can't make more pictures this month and when they're back.";
 
 /// What a Sora tool answers when she hasn't read the skills its step follows. `{skills}` are the
 /// ones still unread.
