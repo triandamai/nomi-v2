@@ -47,6 +47,7 @@ export type ReplyBlock =
 	| { kind: 'voice'; key: string; url: string; text: string }
 	| { kind: 'memory_used'; key: string; facts: string[] }
 	| { kind: 'memory_saved'; key: string; facts: string[]; /** Each fact's memory, for Undo to forget it. */ ids: string[] }
+	| { kind: 'project'; key: string; projectId: string; sessionId: string; name: string; type: 'web' | 'presentation' | 'video' }
 	| { kind: 'image'; key: string; url: string; aspect: string; size: string; model: string; usd: number }
 	| { kind: 'unsupported'; key: string; view: string };
 
@@ -308,6 +309,9 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 						state: task.state,
 					})),
 				});
+				break;
+			case 'project_link':
+				items.push({ kind: 'project', key, projectId: String(block.project_id ?? ''), sessionId: String(block.session_id ?? ''), name: String(block.name ?? ''), type: block.project_type === 'presentation' || block.project_type === 'video' ? block.project_type : 'web' });
 				break;
 			case 'voice':
 				items.push({ kind: 'voice', key, url: String(block.url ?? ''), text: String(block.text ?? '') });

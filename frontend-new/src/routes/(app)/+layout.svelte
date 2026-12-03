@@ -633,6 +633,7 @@
 			oncancelrename={() => (header.renaming = false)}
 			onpick={(action) => header.handlers?.pick(action)}
 			onshare={() => header.handlers?.share()}
+			project={header.sessionId === id ? header.project : null}
 		/>
 	{:else if isSettings}
 		<!-- On a phone a settings page is a screen inside You: back to it, then where the person is. -->

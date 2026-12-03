@@ -4050,5 +4050,17 @@
 	"chat_image_name": "image-{index}",
 	"chat_images_making": "{label} · {elapsed}",
 	"chat_image_making": "Making image {index}",
-	"chat_image_made_by": "Made by {name}"
+	"chat_image_made_by": "Made by {name}",
+	"project_type_web": "web app",
+	"project_type_presentation": "presentation",
+	"project_type_video": "video",
+	"project_card_planning": "{agent} is planning it",
+	"project_card_making": "{agent} is making it",
+	"project_card_started": "started {time}",
+	"project_card_open": "Open project",
+	"project_card_opening": "opening in {seconds}s",
+	"project_card_stay": "Stay here",
+	"project_chip_open": "Open {name}",
+	"project_opened_from_chat": "Opened from your chat",
+	"project_back_to_chat": "Back to chat"
 }

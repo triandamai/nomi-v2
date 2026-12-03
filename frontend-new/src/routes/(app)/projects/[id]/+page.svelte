@@ -37,7 +37,10 @@
 	import { shiftMonth } from '$lib/admin/format';
 	import type { MetricsRange } from '$lib/adapters/api';
 	import SubdomainField from '$lib/ds/projects/SubdomainField.svelte';
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import { toasts } from '$lib/ds/overlays/toasts.svelte';
+	import { fromChat } from '$lib/projects/fromChat';
 	import CodeView, { FILE_DRAG_TYPE } from '$lib/ds/build/CodeView.svelte';
 	import { plainLines } from '$lib/ds/chat/code';
 	import PhoneFrame from '$lib/ds/build/PhoneFrame.svelte';
@@ -76,6 +79,17 @@
 	// Below 768 the workspace is the phone's own screen (Mobile Build): both read one `Workspace`,
 	// and only one of them is mounted.
 	let { data } = $props();
+
+	// Opened by itself from the chat that started it (Flow / Chat — Open the project you asked for,
+	// step 2): say so, with the way back, and drop the mark so a reload doesn't say it again.
+	$effect(() => {
+		const came = fromChat(page.url);
+		if (!came) return;
+		untrack(() => {
+			replaceState(came.rest, page.state);
+			toasts.show({ kind: 'info', title: m.project_opened_from_chat(), action: { label: m.project_back_to_chat(), onclick: () => void goto(came.href) } });
+		});
+	});
 
 	const ws = new Workspace(() => data);
 	const phone = phoneView(untrack(() => Boolean(data.phone)));

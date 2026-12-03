@@ -25,6 +25,8 @@
 	import MemoryUsed from '$lib/ds/chat/MemoryUsed.svelte';
 	import MemorySaved from '$lib/ds/chat/MemorySaved.svelte';
 	import TurnNote from '$lib/ds/thread/TurnNote.svelte';
+	import ChatProjectCard from '$lib/ds/thread/ChatProjectCard.svelte';
+	import { projectHref, projectLine } from './projectCard';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Checkbox from '$lib/ds/inputs/Checkbox.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
@@ -74,8 +76,13 @@
 		chatId?: string;
 		/** The person will answer themselves: the composer is theirs. */
 		onanswer?: () => void;
+		/** When the reply was sent, and whether it arrived on this visit (a project card's line). */
+		sentAt?: string;
+		fresh?: boolean;
+		/** A project card about to open its project by itself. */
+		opening?: { seconds: number; onstay: () => void };
 	};
-	let { blocks, api, messageId, agentName, language, timeZone, now, working, latest, onsend, phone = false, flows, onreload, chatId = '', onanswer }: Props = $props();
+	let { blocks, api, messageId, agentName, language, timeZone, now, working, latest, onsend, phone = false, flows, onreload, chatId = '', onanswer, sentAt = '', fresh = false, opening }: Props = $props();
 	// A phone's connect sheet opens on its own for the latest reply, once; closed, the card stays.
 	let connectShown = $state<Record<string, boolean>>({});
 	// Memories the person took back from a reply's "Saved to memory".
@@ -375,6 +382,8 @@
 		/>
 	{:else if block.kind === 'stopped'}
 		<SupervisorStopped tasks={block.tasks} onresume={latest && !working && !answered[block.key] ? () => send(block.key, m.stopped_resume_message()) : undefined} />
+	{:else if block.kind === 'project'}
+		<ChatProjectCard name={block.name} type={block.type} line={projectLine(block.type, fresh, sentAt, timeZone)} href={projectHref(block.projectId)} {opening} />
 	{:else if block.kind === 'voice'}
 		<figure class="flex flex-col gap-1.5">
 			<audio controls src={block.url} aria-label={m.voice_recording()} class="w-full max-w-120"></audio>

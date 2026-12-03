@@ -15,6 +15,14 @@ describe('reply blocks', () => {
 		});
 	});
 
+	it('shows a project made from the chat, a web app unless it says otherwise', () => {
+		const made = replyBlocks(reply([{ kind: 'project_link', project_id: 'p1', session_id: 's1', name: 'Booking page' }, { kind: 'project_link', project_id: 'p2', session_id: 's2', name: 'Pitch deck', project_type: 'presentation' }]), { language: 'en' });
+		expect(made).toEqual([
+			{ kind: 'project', key: 'm1-0', projectId: 'p1', sessionId: 's1', name: 'Booking page', type: 'web' },
+			{ kind: 'project', key: 'm1-1', projectId: 'p2', sessionId: 's2', name: 'Pitch deck', type: 'presentation' },
+		]);
+	});
+
 	it('shows the images Sora made, and gathers a turn’s images with what made them', () => {
 		const one = reply([{ kind: 'image', url: '/design-images/c1/a.jpg', aspect: '4:5', size: '2K', model: 'gemini-nano-banana-2.1', usd: 0.04 }]);
 		expect(replyBlocks(one, { language: 'en' })).toEqual([{ kind: 'image', key: 'm1-0', url: '/design-images/c1/a.jpg', aspect: '4:5', size: '2K', model: 'gemini-nano-banana-2.1', usd: 0.04 }]);

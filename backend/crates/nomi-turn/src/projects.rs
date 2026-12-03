@@ -15,6 +15,8 @@ use crate::queue;
 /// Rena, who plans projects (nomi-agent-planning), and Koda, who builds them (nomi-agent-coding).
 pub const PLANNING_AGENT_TYPE: &str = "planning";
 pub const CODING_AGENT_TYPE: &str = "coding";
+/// What Nomi says when a build request becomes a project: the card under it names the project.
+pub const STARTED_PROJECT: &str = "I started a project for this. Rena is planning it now.";
 
 // The build-request heuristic lives in nomi-agent-core so Rena can use it too (her app-building
 // playbook is only for build requests); kept here under its old path for the router and tests.
@@ -98,8 +100,8 @@ pub async fn move_to_new_project(
         .await?;
     queue::enqueue(&mut tx, project_session_id, sender_channel_identity_id, text, Some(org_id)).await?;
 
-    let block = RichBlock::ProjectLink { project_id, session_id: project_session_id, name: name.clone() };
-    let reply = format!("I started a project for this: {name}. Open it to watch it get planned and built.");
+    let block = RichBlock::ProjectLink { project_id, session_id: project_session_id, name: name.clone(), project_type: "web".to_string() };
+    let reply = STARTED_PROJECT.to_string();
     let message_id: Uuid = sqlx::query_scalar(
         "INSERT INTO messages (session_id, sender_channel_identity_id, content, content_blocks, agent_display_name) \
          VALUES ($1, NULL, $2, $3, $4) RETURNING id",

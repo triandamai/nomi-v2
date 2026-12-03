@@ -72,9 +72,9 @@ test('a starter on Home asks the crew member it belongs to', async ({ page, cont
 
 	await page.getByRole('button', { name: /Start a small website project/ }).click();
 	await expect(page).toHaveURL(CHAT_URL);
-	await expect(thread(page).getByText('@Koda Start a small website project', { exact: true })).toBeVisible();
+	await expect(thread(page).locator('p').getByText('@Koda Start a small website project', { exact: true })).toBeVisible();
 	// A build asked for in a chat: the crew answers by starting a project (not the fake model's line).
-	await expect(thread(page).getByRole('article')).toBeVisible();
+	await expect(thread(page).getByRole('article', { name: '@Koda Start a small website project' })).toBeVisible();
 });
 
 test('a blank chat asks what to pick up, and its first message makes the chat', async ({ page, context }) => {
