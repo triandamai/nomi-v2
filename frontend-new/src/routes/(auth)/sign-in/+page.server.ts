@@ -66,6 +66,7 @@ async function withCode(event: RequestEvent, email: string) {
 	if (response.status === 400) {
 		const error = await readApiError(response.clone());
 		if (error.code === 'invalid_email') return failure(400, email, 'code', { email: 'email_invalid' });
+		if (error.code === 'disposable_email') return failure(400, email, 'code', { email: 'email_disposable' });
 		// An invite that ended doesn't stop the account: the invite's page says it ended.
 		if (error.code === 'invalid_invite' && invite) {
 			response = await ask();

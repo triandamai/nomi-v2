@@ -6,6 +6,7 @@ pub mod billing;
 pub mod bootstrap;
 pub mod chat_events;
 pub mod design_project_source;
+pub mod disposable_email;
 pub mod dns;
 pub mod github;
 pub mod import_review;

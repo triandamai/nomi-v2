@@ -5,6 +5,7 @@
 export type FieldProblem =
 	| 'email_required'
 	| 'email_invalid'
+	| 'email_disposable'
 	| 'password_required'
 	| 'password_short'
 	| 'password_mismatch'
