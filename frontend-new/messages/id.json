@@ -893,7 +893,7 @@
 	"admin_plan_promo_section": "Promo",
 	"admin_plan_promo_desc": "Label dan harga untuk sementara. Setelah hari terakhirnya, promo hilang sendiri.",
 	"admin_plan_promo_label": "Label",
-	"admin_plan_promo_price": "Label harga promo",
+	"admin_plan_promo_price": "Harga promo",
 	"admin_plan_promo_price_idr": "Harga promo (IDR)",
 	"admin_plan_promo_price_idr_helper": "Rupiah yang ditagih selama promo. Isi 0 untuk gratis, atau kosongkan.",
 	"admin_plan_promo_ends": "Hari terakhir (YYYY-MM-DD, UTC)",

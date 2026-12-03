@@ -893,7 +893,7 @@
 	"admin_plan_promo_section": "Promotion",
 	"admin_plan_promo_desc": "A label and a price for a while. After its last day it goes on its own.",
 	"admin_plan_promo_label": "Label",
-	"admin_plan_promo_price": "Promotional price label",
+	"admin_plan_promo_price": "Promotional price",
 	"admin_plan_promo_price_idr": "Promotional price (IDR)",
 	"admin_plan_promo_price_idr_helper": "Rupiah charged during the promo. Use 0 for free, or leave empty.",
 	"admin_plan_promo_ends": "Last day (YYYY-MM-DD, UTC)",
