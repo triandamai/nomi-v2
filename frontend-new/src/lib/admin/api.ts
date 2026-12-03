@@ -119,14 +119,25 @@ export type Plan = {
 	description: string;
 	monthly_tokens: number;
 	price_label: string;
+	price_idr: number | null;
 	features: string[];
 	card_tone: string;
 	promo_label: string | null;
 	promo_price_label: string | null;
+	promo_price_idr: number | null;
 	promo_ends_at: string | null;
 	is_default: boolean;
 	is_active: boolean;
 	sort_order: number;
+	max_projects?: number | null;
+	max_orgs?: number | null;
+	max_org_members?: number | null;
+	max_custom_crew?: number | null;
+	max_storage_mb?: number | null;
+	custom_domain?: boolean;
+	sandbox_size?: string | null;
+	all_models?: boolean;
+	model_ids?: string[];
 };
 
 export type AdminPlan = Plan & { subscribers: number };

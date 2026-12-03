@@ -1,4 +1,5 @@
 import { m } from '$lib/paraglide/messages';
+import type { Plan } from './api';
 import { endOfDayUtc } from './format';
 
 // A plan as the admin form writes it, checked as the backend checks it (nomi_usage::plans::
@@ -13,13 +14,24 @@ export type PlanInput = {
 	description: string;
 	monthly_tokens: number;
 	price_label: string;
+	price_idr: number | null;
 	features: string[];
 	card_tone: string;
 	promo_label: string | null;
 	promo_price_label: string | null;
+	promo_price_idr: number | null;
 	promo_ends_at: string | null;
 	is_active: boolean;
 	sort_order: number;
+	max_projects?: number | null;
+	max_orgs?: number | null;
+	max_org_members?: number | null;
+	max_custom_crew?: number | null;
+	max_storage_mb?: number | null;
+	custom_domain?: boolean;
+	sandbox_size?: string | null;
+	all_models?: boolean;
+	model_ids?: string[];
 };
 
 const text = (form: FormData, name: string): string => {
@@ -27,17 +39,53 @@ const text = (form: FormData, name: string): string => {
 	return typeof value === 'string' ? value.trim() : '';
 };
 
+const digits = (form: FormData, name: string): string => text(form, name).replace(/[\s,._]/g, '');
+
+/** Build a PUT payload from an existing plan so toggling one field keeps prices and limits intact. */
+export function planToInput(plan: Plan, over: Partial<PlanInput> = {}): PlanInput {
+	return {
+		slug: plan.slug,
+		name: plan.name,
+		description: plan.description,
+		monthly_tokens: plan.monthly_tokens,
+		price_label: plan.price_label,
+		price_idr: plan.price_idr ?? null,
+		features: plan.features,
+		card_tone: plan.card_tone,
+		promo_label: plan.promo_label,
+		promo_price_label: plan.promo_price_label,
+		promo_price_idr: plan.promo_price_idr ?? null,
+		promo_ends_at: plan.promo_ends_at,
+		is_active: plan.is_active,
+		sort_order: plan.sort_order,
+		...(plan.max_projects !== undefined ? { max_projects: plan.max_projects } : {}),
+		...(plan.max_orgs !== undefined ? { max_orgs: plan.max_orgs } : {}),
+		...(plan.max_org_members !== undefined ? { max_org_members: plan.max_org_members } : {}),
+		...(plan.max_custom_crew !== undefined ? { max_custom_crew: plan.max_custom_crew } : {}),
+		...(plan.max_storage_mb !== undefined ? { max_storage_mb: plan.max_storage_mb } : {}),
+		...(plan.custom_domain !== undefined ? { custom_domain: plan.custom_domain } : {}),
+		...(plan.sandbox_size !== undefined ? { sandbox_size: plan.sandbox_size } : {}),
+		...(plan.all_models !== undefined ? { all_models: plan.all_models } : {}),
+		...(plan.model_ids !== undefined ? { model_ids: plan.model_ids } : {}),
+		...over,
+	};
+}
+
 /** The plan from the form, or what's wrong with it. */
 export function planFromForm(form: FormData): { ok: true; input: PlanInput } | { ok: false; message: string } {
 	const name = text(form, 'name');
 	const slug = text(form, 'slug').toLowerCase();
-	const tokens = text(form, 'monthly_tokens').replace(/[\s,._]/g, '');
+	const tokens = digits(form, 'monthly_tokens');
+	const priceIdrRaw = digits(form, 'price_idr');
+	const promoPriceIdrRaw = digits(form, 'promo_price_idr');
 	const tone = text(form, 'card_tone');
 	const ends = text(form, 'promo_ends_at');
 	const order = text(form, 'sort_order');
 	if (!name) return { ok: false, message: m.admin_plan_name_required() };
 	if (!/^[a-z0-9-]+$/.test(slug)) return { ok: false, message: m.admin_plan_slug_invalid() };
 	if (!/^\d+$/.test(tokens) || Number(tokens) <= 0) return { ok: false, message: m.admin_plan_tokens_invalid() };
+	if (priceIdrRaw && (!/^\d+$/.test(priceIdrRaw) || Number(priceIdrRaw) <= 0)) return { ok: false, message: m.admin_plan_price_idr_invalid() };
+	if (promoPriceIdrRaw && !/^\d+$/.test(promoPriceIdrRaw)) return { ok: false, message: m.admin_plan_promo_price_idr_invalid() };
 	if (!(CARD_TONES as readonly string[]).includes(tone)) return { ok: false, message: m.admin_plan_tone_invalid() };
 	const promoEndsAt = ends ? endOfDayUtc(ends) : null;
 	if (ends && !promoEndsAt) return { ok: false, message: m.admin_plan_promo_ends_invalid() };
@@ -50,6 +98,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			description: text(form, 'description'),
 			monthly_tokens: Number(tokens),
 			price_label: text(form, 'price_label'),
+			price_idr: priceIdrRaw ? Number(priceIdrRaw) : null,
 			features: text(form, 'features')
 				.split('\n')
 				.map((line) => line.trim())
@@ -57,6 +106,7 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			card_tone: tone,
 			promo_label: text(form, 'promo_label') || null,
 			promo_price_label: text(form, 'promo_price_label') || null,
+			promo_price_idr: promoPriceIdrRaw ? Number(promoPriceIdrRaw) : null,
 			promo_ends_at: promoEndsAt,
 			is_active: form.get('is_active') === 'on',
 			sort_order: order ? Number(order) : 0,
