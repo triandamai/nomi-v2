@@ -618,6 +618,14 @@ async fn sora_makes_an_image_keeps_it_for_the_chat_and_counts_what_it_cost(pool:
     let file = nomi_agent_core::design_images::file_of(&path).expect("a plain image name").to_string();
     let kept = nomi_storage::blob::attachment_store().get_bytes(&nomi_agent_core::design_images::key(session_id, &file)).await.unwrap();
     assert_eq!(kept.as_deref(), Some(b"img".as_slice()), "the image is kept under the chat");
+    match made.block.as_ref().expect("the chat shows the image") {
+        nomi_agent_core::ContentBlock::Image { url, aspect, size, model, usd } => {
+            assert_eq!(url, &nomi_agent_core::design_images::url(session_id, &file));
+            assert_eq!((aspect.as_str(), size.as_str(), model.as_str()), ("4:5", "1K", "gemini-nano-banana-2.1"));
+            assert!((usd - 0.0336).abs() < 1e-9);
+        }
+        other => panic!("{other:?}"),
+    }
 
     let (model, tokens, cost): (String, i32, f64) =
         sqlx::query_as("SELECT model_id, output_tokens, cost_usd::float8 FROM llm_usage WHERE user_id = $1").bind(user_id).fetch_one(&pool).await.unwrap();
@@ -648,12 +656,12 @@ async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: P
 
     let keyless = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: None });
     let refused = keyless.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
-    assert!(refused.contains("aren't set up"), "{refused}");
+    assert!(refused.contains("aren't available") && refused.contains("never mention keys, admins"), "{refused}");
 
     let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
     let quota = nomi_usage::plans::subscription_for(&pool, user_id).await.unwrap().monthly_tokens;
     nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
     let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
-    assert!(spent.contains("allowance"), "{spent}");
+    assert!(spent.contains("used up"), "{spent}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
 }

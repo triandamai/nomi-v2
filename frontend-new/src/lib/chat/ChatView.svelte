@@ -60,7 +60,7 @@
 	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { replyBlocks } from '$lib/adapters/blocks';
+	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import CodeQuote from '$lib/ds/build/CodeQuote.svelte';
 	import PhoneErrorCard from '$lib/ds/thread/PhoneErrorCard.svelte';
@@ -87,6 +87,7 @@
 	import FileNote from '$lib/ds/thread/FileNote.svelte';
 	import FileViewer from '$lib/ds/thread/FileViewer.svelte';
 	import PhotoViewer from '$lib/ds/thread/PhotoViewer.svelte';
+	import ChatImages from '$lib/ds/thread/ChatImages.svelte';
 	import FileSheetHeader from '$lib/ds/thread/FileSheetHeader.svelte';
 	import type { Shell } from '$lib/server/shell';
 
@@ -326,15 +327,18 @@
 				break;
 			case 'AgentPhaseChanged':
 				if (event.phase === 'retrying') retryWait ??= retryInfo(event.detail, Date.now()).seconds;
+				imageSince = event.detail === 'generate_image' ? (imageSince ?? Date.now()) : null;
 				break;
 			case 'TurnFailed':
 				retryWait = null;
+				imageSince = null;
 				toasts.show({
 					kind: 'error',
 					title: event.error || m.action_failed(),
 				});
 				break;
 			case 'TurnCompleted':
+				imageSince = null;
 				if (retryWait !== null) retried = { after: new Date(before.startedAt ?? Date.now()).toISOString(), seconds: retryWait };
 				retryWait = null;
 				if (event.message_id !== NIL) {
@@ -1206,10 +1210,20 @@
 		liveText = viewer.pages ? m.files_live_page({ page: '1', pages: String(viewer.pages) }) : '';
 	}
 
+	// While Sora is making an image (her phase is generate_image), the latest set shows it coming.
+	let imageSince = $state<number | null>(null);
+	const makingImage = (count: number) => (imageSince === null ? undefined : { label: m.chat_image_making({ index: String(count + 1) }), elapsed: elapsedLabel(tickNow - imageSince) });
+
+	// Images Sora made, open large: which reply's, which one, and what opened it.
+	let made = $state<{ images: MadeImage[]; index: number; trigger: HTMLElement | null; by: string } | null>(null);
+	const madeTiles = (images: MadeImage[]) =>
+		images.map((image, index) => ({ src: image.url, alt: m.chat_image_alt({ index: String(index + 1), count: String(images.length) }), downloadHref: `${image.url}?download` }));
+
 	async function closeViewer() {
-		const trigger = viewer?.trigger ?? photo?.trigger;
+		const trigger = viewer?.trigger ?? photo?.trigger ?? made?.trigger;
 		viewer = null;
 		photo = null;
+		made = null;
 		await tick();
 		trigger?.focus();
 	}
@@ -1471,7 +1485,11 @@
 									{@const view = failureActions(message, entry.failure)}
 									<FailedReply text={entry.failure.text} title={view.title} actions={view.actions} />
 								{:else}
+									{@const images = imagesOf([...entry.cards, message])}
 									{#if !entry.quiet}<Prose {phone} html={message.content_html} />{/if}
+									{#if images.length}
+										<ChatImages images={madeTiles(images)} meta={imagesLine(images)} {phone} making={entry.latest && working ? makingImage(images.length) : undefined} onopen={(index, trigger) => (made = { images, index, trigger, by: nameOf(message) })} />
+									{/if}
 									{#each entry.cards as card (card.id)}
 										<div data-message-id={card.id} class="contents">
 											<ReplyBlocks
@@ -1916,6 +1934,19 @@
 {/if}
 
 {#if viewer && phone}{@render fileViewer(viewer)}{/if}
+
+{#if made}
+	{@const shown = made.images[made.index]}
+	<PhotoViewer
+		name={m.chat_image_name({ index: String(made.index + 1) })}
+		meta={m.chat_image_made_by({ name: made.by })}
+		src={shown.url}
+		where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
+		{phone}
+		downloadHref={`${shown.url}?download`}
+		onclose={() => void closeViewer()}
+	/>
+{/if}
 
 {#if photo}
 	{@const shown = photo}

@@ -300,6 +300,17 @@ export default [
 		related: ['thread/FileViewer.svelte', 'thread/SentFiles.svelte'],
 	},
 	{
+		file: 'thread/ChatImages.svelte',
+		summary: 'The images Sora made in a reply, then one mono line on how many and what they cost. Two to a row on a desktop with Open and Download on hover; on a phone the first is full width and the rest go in pairs. The one still being made shows its step and time.',
+		use: ['Under the text of a reply whose turn made images (`image` blocks), all of the turn’s images in one grid.'],
+		avoid: ['The person’s own pictures: SentFiles and PhotoViewer.', 'A design, deck or video: those open in the Studio.'],
+		dos: ['Say how many and what they cost, in mono.', 'Show the image being made as its own tile with its real step and time.', 'Open an image in PhotoViewer, where it zooms and downloads.'],
+		donts: ['Repeat the note written for Sora ("Made _images/…") as the reply’s text.'],
+		content: ['"3 images · $0.12"; "Making image 3 · 00:09"; each image is named "Image 2 of 3".'],
+		accessibility: ['Each image has its alt ("Image 2 of 3"); Open and Download are named "Open image 2" and "Download image 2" and show when the tile has focus; on a phone each tile is a button that opens it. The tile being made is a status, so its step is read out.'],
+		related: ['thread/PhotoViewer.svelte', 'thread/SentFiles.svelte'],
+	},
+	{
 		file: 'thread/PhoneClarifySheet.svelte',
 		summary: 'The crew’s questions before a plan, on a phone: one at a time in a sheet (“Before I plan”, the chat and how far along), the options as big rows, “Something else…” for your own words, checkboxes for many of many, Skip, and the review before Make the plan.',
 		use: ['A reply with a `questions` block, on a phone.'],

@@ -4040,5 +4040,15 @@
 	"notif_unloaded": "Your notification settings couldn’t be loaded. Try again in a moment.",
 	"notif_quiet_body": "Reminders wait until they end.",
 	"general_notifications_manage": "Push, email and Inbox for each kind of notice, and quiet hours.",
-	"general_manage": "Manage"
+	"general_manage": "Manage",
+	"chat_image_open": "Open image {index}",
+	"chat_image_download": "Download image {index}",
+	"chat_image_alt": "Image {index} of {count}",
+	"chat_images_meta_one": "1 image · {cost}",
+	"chat_images_meta": "{count} images · {cost}",
+	"chat_image_where": "Image {index} of {count}",
+	"chat_image_name": "image-{index}",
+	"chat_images_making": "{label} · {elapsed}",
+	"chat_image_making": "Making image {index}",
+	"chat_image_made_by": "Made by {name}"
 }

@@ -235,6 +235,34 @@ pub async fn publish(
     Ok(Json(publish_outcome(version, published)))
 }
 
+/// An image Sora made for the chat, to the people who can open it (the chat's image block).
+pub async fn image(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path((session_id, file)): Path<(Uuid, String)>) -> Response {
+    use nomi_agent_core::design_images;
+    if let Err(refused) = authorize_session_access(&state.pool, claims.sub, session_id).await {
+        return refused.into_response();
+    }
+    let path = design_images::path_in_version(&file);
+    let Some(file) = design_images::file_of(&path) else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    match nomi_storage::blob::attachment_store().get_bytes(&design_images::key(session_id, file)).await {
+        Ok(Some(bytes)) => (
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static(design_images::content_type(file))),
+                (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600")),
+                (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "not found").into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "design studio: couldn't read a chat's image");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the image").into_response()
+        }
+    }
+}
+
 /// A version is published again only when it isn't published now: never tried, or its newest
 /// publish failed. Each publish uploads every file to Shipyard again.
 pub fn retry_allowed(published_url: Option<&str>, publish_error: Option<&str>) -> Result<(), Refused> {
