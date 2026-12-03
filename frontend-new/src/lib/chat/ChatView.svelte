@@ -53,6 +53,8 @@
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import { longPress } from '$lib/longPress';
 	import NavBar from '$lib/ds/thread/PhoneChatNavBar.svelte';
+	import ProjectChip from '$lib/ds/thread/ProjectChip.svelte';
+	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import PhoneUserMessage from '$lib/ds/thread/PhoneMessageBubble.svelte';
 	import ActionBar from '$lib/ds/mobile/ActionBar.svelte';
@@ -158,6 +160,7 @@
 	let newName = $state('');
 
 	const header = chatHeader();
+
 	const time = appClock();
 	const language = getLocale();
 	const NIL = '00000000-0000-0000-0000-000000000000';
@@ -188,6 +191,39 @@
 	const outboxKey = $derived(`/chat/${data.chat.id}`);
 
 	let messages = $state<RenderedMessage[]>(untrack(() => data.messages));
+	// A project the crew starts here (Flow / Chat — Open the project you asked for): its card opens
+	// it by itself three seconds after it arrives, unless the person stays; only a card that arrived
+	// on this visit, once, and while the page is in view. The chat keeps a shortcut to it.
+	const loadedAtStart = new Set(untrack(() => data.messages.map((one) => one.id)));
+	const handledProjects = new Set<string>();
+	let opening = $state<{ messageId: string; projectId: string; seconds: number } | null>(null);
+	let openTimer: ReturnType<typeof setInterval> | null = null;
+	function stayHere() {
+		if (openTimer) clearInterval(openTimer);
+		openTimer = null;
+		opening = null;
+	}
+	$effect(() => {
+		const last = messages.at(-1);
+		if (!last || opening) return;
+		const projectId = opensByItself(last, loadedAtStart, handledProjects);
+		if (!projectId || document.visibilityState !== 'visible') return;
+		handledProjects.add(last.id);
+		opening = { messageId: last.id, projectId, seconds: 3 };
+		openTimer = setInterval(() => {
+			if (!opening) return;
+			if (opening.seconds > 1) return void (opening = { ...opening, seconds: opening.seconds - 1 });
+			const id = opening.projectId;
+			stayHere();
+			void goto(`${projectHref(id)}?from=${encodeURIComponent(chatId)}`);
+		}, 1000);
+	});
+	$effect(() => () => stayHere());
+	const madeProject = $derived(latestProject(messages));
+	$effect(() => {
+		header.project = madeProject ? { name: madeProject.name, type: madeProject.type, href: madeProject.href } : null;
+	});
+
 	let hasOlder = $state(untrack(() => data.hasOlder));
 	let turn = $state<LiveTurn>(untrack(() => initialTurn(data.agentStatus)));
 	let tickNow = $state(Date.now());
@@ -1337,6 +1373,10 @@
 <div class="flex h-full w-full min-h-0 flex-1">
 <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
 	{#if phone && !pane}<NavBar title={shownTitle ?? m.nav_new_chat()} who={answering} onback={() => void goto('/chats')} onmenu={() => (sheet = { kind: 'chat' })} />{/if}
+	{#if phone && !pane && madeProject}
+		<!-- The project this chat started, pinned under the nav bar (Mobile Chat — Open the project you asked for). -->
+		<div class="flex justify-center px-4 pb-2"><ProjectChip name={madeProject.name} type={madeProject.type} href={madeProject.href} /></div>
+	{/if}
 	{#if phone && (!online || backOnline || quota !== null || flows.working.length > 0)}
 		<!-- On a phone the banners stay under the nav bar, wherever the person is in the thread (UX
 		     contract S3.4, S4 5.1, 6.2): the connection or the month's credits, then who's at work
@@ -1509,6 +1549,9 @@
 										onreload={() => void fetchMessage(message.id)}
 										chatId={chatId}
 										onanswer={() => field?.focus()}
+										sentAt={message.created_at}
+										fresh={!loadedAtStart.has(message.id)}
+										opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 									/>
 									{#if continued && message.created_at > continued.after}<TurnNote icon={Unplug} text={phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed })} />{/if}
 									{#if phone}

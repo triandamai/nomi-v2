@@ -25,6 +25,8 @@ export class ChatHeader {
 	pinned = $state<boolean | null>(null);
 	renaming = $state(false);
 	crew = $state<CrewInChat>({ replied: [], working: null });
+	/** The project this chat started most lately: its shortcut in the top bar. */
+	project = $state<{ name: string; type: 'web' | 'presentation' | 'video'; href: string } | null>(null);
 	/** Chats deleted here, still undoable: not listed anywhere until they come back. */
 	leaving = $state<string[]>([]);
 	/** The sign-in ran out as this was being sent: it waits on this device (Session Expired). */
@@ -40,6 +42,7 @@ export class ChatHeader {
 			this.pinned = null;
 			this.renaming = false;
 			this.crew = { replied: [], working: null };
+			this.project = null;
 		}
 		this.handlers = handlers;
 	}

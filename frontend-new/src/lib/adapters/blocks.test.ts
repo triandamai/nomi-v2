@@ -15,6 +15,14 @@ describe('reply blocks', () => {
 		});
 	});
 
+	it('shows a project made from the chat, a web app unless it says otherwise', () => {
+		const made = replyBlocks(reply([{ kind: 'project_link', project_id: 'p1', session_id: 's1', name: 'Booking page' }, { kind: 'project_link', project_id: 'p2', session_id: 's2', name: 'Pitch deck', project_type: 'presentation' }]), { language: 'en' });
+		expect(made).toEqual([
+			{ kind: 'project', key: 'm1-0', projectId: 'p1', sessionId: 's1', name: 'Booking page', type: 'web' },
+			{ kind: 'project', key: 'm1-1', projectId: 'p2', sessionId: 's2', name: 'Pitch deck', type: 'presentation' },
+		]);
+	});
+
 	it('writes the answers as the person would: each question and what was picked', () => {
 		expect(answersText([{ question: 'Which month?' }, { question: 'Split by?' }], [['October'], []])).toBe('Which month? October');
 		expect(answersText([{ question: 'Shops?' }], [['Indomaret', 'Alfamart']])).toBe('Shops? Indomaret, Alfamart');

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ProjectChip from './ProjectChip.svelte';
 	import { Ellipsis, Share } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import IconButton from '../actions/IconButton.svelte';
@@ -21,8 +22,10 @@
 		oncancelrename: () => void;
 		onpick: (action: Action) => void;
 		onshare?: () => void;
+		/** The project this chat started: its chip after the chat's id (Chat / Project Chip). */
+		project?: { name: string; type: 'web' | 'presentation' | 'video'; href: string } | null;
 	};
-	let { title, meta, pinned = false, renaming = false, onrename, oncancelrename, onpick, onshare }: Props = $props();
+	let { title, meta, pinned = false, renaming = false, onrename, oncancelrename, onpick, onshare, project = null }: Props = $props();
 </script>
 
 {#snippet actions()}
@@ -40,5 +43,7 @@
 		{@render actions()}
 	</div>
 {:else}
-	<TopBar {title} {meta} {actions} />
+	<TopBar {title} {meta} {actions}>
+		{#snippet after()}{#if project}<ProjectChip name={project.name} type={project.type} href={project.href} />{/if}{/snippet}
+	</TopBar>
 {/if}

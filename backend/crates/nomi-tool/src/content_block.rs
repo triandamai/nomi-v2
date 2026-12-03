@@ -240,6 +240,9 @@ pub enum ContentBlock {
         project_id: Uuid,
         session_id: Uuid,
         name: String,
+        /// What kind of project it is: `web`, `presentation` or `video` (older cards were all web).
+        #[serde(default = "web_project")]
+        project_type: String,
     },
     /// What a stop stopped, task by task (the supervisor's reply to "stop").
     Stopped {
@@ -248,6 +251,10 @@ pub enum ContentBlock {
     /// A view (a list, a timeline, a chart, a form…; see `crate::views`), from the `show` tool or
     /// an agent's own tool. Stored flat: `{"kind": "view", "view": "timeline", "events": [...]}`.
     View(crate::views::View),
+}
+
+fn web_project() -> String {
+    "web".to_string()
 }
 
 /// One thing a stop ended: `stopped` part-way, or `waiting` (it never started).
@@ -312,6 +319,13 @@ impl ToolOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_project_card_is_a_web_project() {
+        let old = serde_json::json!({"kind": "project_link", "project_id": Uuid::nil(), "session_id": Uuid::nil(), "name": "Bakery"});
+        let ContentBlock::ProjectLink { project_type, .. } = serde_json::from_value(old).unwrap() else { panic!() };
+        assert_eq!(project_type, "web");
+    }
 
     #[test]
     fn questions_carry_a_recommended_option_and_a_helper_line() {

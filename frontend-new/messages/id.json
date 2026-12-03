@@ -4040,5 +4040,17 @@
 	"notif_unloaded": "Pengaturan notifikasi tidak bisa dimuat. Coba lagi sebentar lagi.",
 	"notif_quiet_body": "Pengingat menunggu sampai selesai.",
 	"general_notifications_manage": "Push, email, dan Kotak masuk untuk tiap jenis pemberitahuan, serta jam tenang.",
-	"general_manage": "Atur"
+	"general_manage": "Atur",
+	"project_type_web": "aplikasi web",
+	"project_type_presentation": "presentasi",
+	"project_type_video": "video",
+	"project_card_planning": "{agent} sedang merencanakannya",
+	"project_card_making": "{agent} sedang membuatnya",
+	"project_card_started": "dimulai {time}",
+	"project_card_open": "Buka proyek",
+	"project_card_opening": "membuka dalam {seconds} dtk",
+	"project_card_stay": "Tetap di sini",
+	"project_chip_open": "Buka {name}",
+	"project_opened_from_chat": "Dibuka dari chat kamu",
+	"project_back_to_chat": "Kembali ke chat"
 }
