@@ -8,7 +8,12 @@ import ai.nomi.app.screens.projects.PROJECT_TAB_PREVIEW
 import ai.nomi.app.screens.projects.PROJECT_TAB_TERMINAL
 import ai.nomi.app.screens.projects.TerminalLog
 import ai.nomi.app.screens.projects.ExportSheet
+import ai.nomi.app.screens.projects.ProjectToolsMenuSheet
+import ai.nomi.designsystem.ds.Ds
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import ai.nomi.app.screens.projects.ProjectWorkspaceContent
 import ai.nomi.data.AgentActivity
@@ -242,6 +247,18 @@ class PagesScreenshotTest {
         "project_unpublished", Device.Phone, false,
         workspace(PROJECT_TAB_PREVIEW, deploy = Loadable.Ready(ProjectDeployInfo(true, null, emptyList(), null, null))),
     )
+
+    @Test fun projectToolsPhoneLight() = rule.captureScreen("project_tools", Device.Phone, false) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Ds.surface)) {
+            ProjectToolsMenuSheet(Bakery, Published.value, onClose = {}, onOpenTool = {}, onOpenScreen = {})
+        }
+    }
+
+    @Test fun projectToolsPhoneDark() = rule.captureScreen("project_tools", Device.Phone, true) {
+        androidx.compose.foundation.layout.Box(Modifier.fillMaxSize().background(Ds.surface)) {
+            ProjectToolsMenuSheet(Bakery, Published.value, onClose = {}, onOpenTool = {}, onOpenScreen = {})
+        }
+    }
 
     @Test fun projectExportPhoneLight() = rule.captureScreen("project_export", Device.Phone, false) {
         androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.padding(16.dp)) { ExportSheet(Bakery, "https://nomi.build", onClose = {}) }
