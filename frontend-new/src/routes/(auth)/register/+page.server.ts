@@ -48,7 +48,11 @@ export const actions: Actions = {
 		const response = await callAuth(event.fetch, '/api/auth/register', { email, password, org, language: getLocale() });
 		if (!response) return failure(503, values, {}, { kind: 'unreachable' });
 		if (response.status === 409) return failure(409, values, { email: 'email_taken' });
-		if (response.status === 400 && invite) return failure(400, values, { invite: 'invite_invalid' });
+		if (response.status === 400) {
+			const text = (await response.clone().text()).trim();
+			if (text === 'disposable_email') return failure(400, values, { email: 'email_disposable' });
+			if (invite) return failure(400, values, { invite: 'invite_invalid' });
+		}
 		// The account exists; signing in sends a new code.
 		if (response.status === 502) return failure(502, values, {}, { kind: 'register_email_failed', status: 502 });
 		if (!response.ok) return failure(response.status, values, {}, await alertFor(response, 'register_failed'));

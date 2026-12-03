@@ -49,6 +49,10 @@ describe('sign in or create: the email alone', () => {
 			status: 400,
 			data: { method: 'code', fields: { email: 'email_invalid' }, alert: null },
 		});
+		expect(await start({ email: 'ana@yopmail.com' }, () => json({ error: 'disposable_email' }, 400)).run()).toMatchObject({
+			status: 400,
+			data: { method: 'code', fields: { email: 'email_disposable' }, alert: null },
+		});
 		expect(await start({ email: 'ana@example.com' }, () => json({ error: 'too_many_codes' }, 429)).run()).toMatchObject({
 			status: 429,
 			data: { alert: { kind: 'too_many_codes', status: 429, code: 'too_many_codes' } },

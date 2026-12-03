@@ -447,6 +447,7 @@
 	"auth_unreachable": "Nomi tidak bisa dihubungi sekarang. Periksa koneksimu, lalu coba lagi.",
 	"err_email_required": "Masukkan alamat emailmu.",
 	"err_email_invalid": "Sepertinya itu bukan alamat email.",
+	"err_email_disposable": "Alamat email sementara tidak diperbolehkan. Gunakan email pribadi atau kantor.",
 	"err_password_required": "Masukkan kata sandimu.",
 	"err_password_short": "Pakai minimal 8 karakter.",
 	"err_password_mismatch": "Kedua kata sandi tidak sama.",

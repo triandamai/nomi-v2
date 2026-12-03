@@ -447,6 +447,7 @@
 	"auth_unreachable": "Nomi can’t be reached right now. Check your connection and try again.",
 	"err_email_required": "Enter your email address.",
 	"err_email_invalid": "That doesn’t look like an email address.",
+	"err_email_disposable": "Temporary email addresses aren’t allowed. Use a personal or work email.",
 	"err_password_required": "Enter your password.",
 	"err_password_short": "Use at least 8 characters.",
 	"err_password_mismatch": "The two passwords don’t match.",

@@ -182,6 +182,9 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<SignInResponse>, (StatusCode, &'static str)> {
+    if crate::disposable_email::is_blocked(&req.email) {
+        return Err((StatusCode::BAD_REQUEST, "disposable_email"));
+    }
     let user_id = match register_user(&state.pool, &req.email, &req.password, req.org.into()).await {
         Ok(user_id) => user_id,
         Err(nomi_auth::registration::RegistrationError::EmailTaken) => return register_closed(&state, &headers, &req.email, &req.password).await.map(Json),
@@ -295,6 +298,10 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     if let Some(user_id) = existing {
         let locale = req.language.as_deref().and_then(nomi_i18n::Locale::from_code);
         return Ok(Json(send_code(&state, mailer.as_ref(), user_id, Purpose::Login, locale).await?));
+    }
+
+    if crate::disposable_email::is_blocked(&email) {
+        return Err(json_error(StatusCode::BAD_REQUEST, "disposable_email"));
     }
 
     let invite_code = req.invite_code.as_deref().map(str::trim).filter(|c| !c.is_empty());
