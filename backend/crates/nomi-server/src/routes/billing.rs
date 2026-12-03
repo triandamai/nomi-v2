@@ -76,7 +76,7 @@ impl From<&Payment> for CheckoutResponse {
 
 /// `POST /api/billing/checkout`: starts a payment and its invoice. Asking again for the same
 /// plan, months and code while that invoice is still open gives the same invoice back.
-pub async fn checkout(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(req): Json<QuoteRequest>) -> Result<Json<CheckoutResponse>, ApiError> {
+pub async fn checkout(State(state): State<AppState>, AuthClaims(claims): AuthClaims, headers: HeaderMap, Json(req): Json<QuoteRequest>) -> Result<Json<CheckoutResponse>, ApiError> {
     let code = billing::normalize_code(req.code.as_deref());
     if let Some(open) = billing::reusable_payment(&state.pool, claims.sub, req.plan_id, req.months, code.as_deref()).await.map_err(internal)? {
         return Ok(Json(CheckoutResponse::from(&open)));
@@ -84,7 +84,8 @@ pub async fn checkout(State(state): State<AppState>, AuthClaims(claims): AuthCla
     let cfg = billing::config().await;
     let quote = billing::quote(&state.pool, claims.sub, req.plan_id, req.months, code.as_deref(), &cfg).await.map_err(quote_error)?;
     let gateway = server_billing::gateway().await;
-    let payment = server_billing::start_payment(&state.pool, claims.sub, &quote, billing::KIND_NEW, &cfg, gateway.as_ref()).await.map_err(checkout_error)?;
+    let origin = crate::routes::orgs::request_origin(&headers, None);
+    let payment = server_billing::start_payment(&state.pool, claims.sub, &quote, billing::KIND_NEW, &cfg, gateway.as_ref(), origin.as_deref()).await.map_err(checkout_error)?;
     if payment.status == STATUS_PAID {
         crate::shipyard::spawn_sync_user_orgs_quota(state.pool.clone(), state.http_client.clone(), state.shipyard.clone(), claims.sub);
     }
