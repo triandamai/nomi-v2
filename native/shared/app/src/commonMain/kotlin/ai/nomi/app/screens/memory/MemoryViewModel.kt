@@ -8,6 +8,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.memory_edit_failed
+import ai.nomi.app.resources.memory_load_failed
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 
 enum class MemorySort {
     Recent,
@@ -23,7 +28,7 @@ data class MemoryUiState(
     val kindFilter: String? = null,
     val sort: MemorySort = MemorySort.Recent,
     val selectedId: String? = null,
-    val error: String? = null,
+    val error: UiText? = null,
     val editingMemory: MemoryItemDto? = null,
     val editOpen: Boolean = false,
     val saving: Boolean = false,
@@ -54,7 +59,7 @@ class MemoryViewModel(
             }.onFailure { error ->
                 _uiState.value = _uiState.value.copy(
                     loading = false,
-                    error = error.message ?: "Failed to load memory",
+                    error = error.message?.let { UiText.Raw(it) } ?: uiText(Res.string.memory_load_failed),
                 )
             }
         }
@@ -119,7 +124,7 @@ class MemoryViewModel(
             }.onFailure { error ->
                 _uiState.value = _uiState.value.copy(
                     saving = false,
-                    error = error.message ?: "Failed to edit memory",
+                    error = error.message?.let { UiText.Raw(it) } ?: uiText(Res.string.memory_edit_failed),
                 )
             }
         }

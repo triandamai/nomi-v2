@@ -73,6 +73,10 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.datetime.TimeZone
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.step_spoken
+import ai.nomi.feature.chat.resources.view_recommended
+import org.jetbrains.compose.resources.stringResource
 
 // One composable per display view, on the shared ViewFrame (frontend/src/lib/components/views/*.svelte).
 
@@ -332,7 +336,7 @@ internal fun ComparisonViewBlock(view: ChatView.Comparison, timeZone: TimeZone) 
 @Composable
 internal fun RecommendedBadge() {
     ViewText(
-        "Recommended",
+        stringResource(Res.string.view_recommended),
         style = Ds.label.copy(fontWeight = StrongWeight),
         color = Ds.accent,
         modifier = Modifier.clip(CircleShape).background(Ds.accentBg).padding(horizontal = GapM, vertical = GapS),
@@ -351,6 +355,7 @@ internal fun StepperViewBlock(view: ChatView.Stepper) {
                 val last = i == view.steps.lastIndex
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(GapL)) {
                     Column(Modifier.width(DotSize).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        val spoken = stringResource(Res.string.step_spoken, step.title, stringResource(step.status.spoken))
                         val (fill, ring, ink) = when (step.status) {
                             ChatView.StepStatus.Done -> Triple(Ds.accent, null, Ds.accentInk)
                             ChatView.StepStatus.Current -> Triple(Ds.accentBg, Ds.accent, Ds.accent)
@@ -376,7 +381,7 @@ internal fun StepperViewBlock(view: ChatView.Stepper) {
                     }
                     Column(
                         Modifier.weight(FILL).padding(top = TextNudge, bottom = if (last) 0.dp else StepGap).semantics(mergeDescendants = true) {
-                            contentDescription = "${step.title} (${step.status.spoken})"
+                            contentDescription = spoken
                         },
                         verticalArrangement = Arrangement.spacedBy(GapS),
                     ) {
@@ -637,7 +642,7 @@ internal fun TaskViewBlock(view: ChatView.Task, agent: String?) {
                 ChatView.TaskStatus.Failed -> Ds.dangerBg to Ds.danger
                 ChatView.TaskStatus.Queued -> Ds.surface2 to Ds.text2
             }
-            ViewText(view.status.label, style = smallStyle().copy(fontWeight = StrongWeight), color = ink, modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = GapMd, vertical = GapXs))
+            ViewText(stringResource(view.status.label), style = smallStyle().copy(fontWeight = StrongWeight), color = ink, modifier = Modifier.clip(CircleShape).background(bg).padding(horizontal = GapMd, vertical = GapXs))
         }
         val progress = view.progress
         if (progress != null && view.status != ChatView.TaskStatus.Failed) {

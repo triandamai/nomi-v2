@@ -2,6 +2,7 @@ package ai.nomi.app.screens
 
 import ai.nomi.feature.auth.SignInActions
 import ai.nomi.feature.auth.SignInContent
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.feature.auth.SignInUiState
 import ai.nomi.network.VerificationInfo
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,5 +34,5 @@ class SignInScreenshotTest {
     @Test fun forgotPhoneLight() = capture("sign_in_forgot", Device.Phone, false, filled.copy(forgot = true))
     @Test fun forgotPhoneDark() = capture("sign_in_forgot", Device.Phone, true, filled.copy(forgot = true))
     @Test fun resetSentPhoneLight() = capture("sign_in_reset_sent", Device.Phone, false, filled.copy(forgot = true, resetSentTo = "ana@nomi.test"))
-    @Test fun wrongPasswordPhoneLight() = capture("sign_in_error", Device.Phone, false, filled.copy(error = "That email and password don't match."))
+    @Test fun wrongPasswordPhoneLight() = capture("sign_in_error", Device.Phone, false, filled.copy(error = UiText.Raw("That email and password don't match.")))
 }

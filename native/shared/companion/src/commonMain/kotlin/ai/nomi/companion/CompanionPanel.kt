@@ -55,6 +55,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.panel_answering
+import ai.nomi.companion.resources.panel_ask
+import ai.nomi.companion.resources.panel_asking
+import ai.nomi.companion.resources.panel_crew
+import ai.nomi.companion.resources.panel_follow_up
+import ai.nomi.companion.resources.panel_new_question
+import ai.nomi.companion.resources.panel_open
+import ai.nomi.companion.resources.panel_open_nomi
+import ai.nomi.companion.resources.panel_open_project
+import ai.nomi.companion.resources.panel_projects
+import ai.nomi.companion.resources.panel_ready
+import ai.nomi.companion.resources.panel_recent
+import ai.nomi.companion.resources.panel_reply
+import ai.nomi.companion.resources.panel_send
+import ai.nomi.companion.resources.panel_working
+import ai.nomi.companion.resources.phase_thinking
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.unreadMeta
+import ai.nomi.designsystem.i18n.untitledChat
+import org.jetbrains.compose.resources.stringResource
 
 const val COMPANION_PANEL_TAG = "companion-panel"
 const val COMPANION_INPUT_TAG = "companion-input"
@@ -175,9 +196,9 @@ fun CompanionPanel(
         }
         AskField(
             placeholder = when {
-                conversation != null -> "Ask a follow-up…"
-                card?.sessionId != null -> "Reply…"
-                else -> "Ask Nomi anything…"
+                conversation != null -> stringResource(Res.string.panel_follow_up)
+                card?.sessionId != null -> stringResource(Res.string.panel_reply)
+                else -> stringResource(Res.string.panel_ask)
             },
             palette = palette,
             onSend = { text -> onAsk(text, if (conversation == null) card?.sessionId else null) },
@@ -199,14 +220,14 @@ private fun PanelHeader(
 ) {
     val agentKey = working?.agentType ?: card?.agentType
     val title = when {
-        conversation != null -> "Asking Nomi"
-        card != null -> card.title
+        conversation != null -> stringResource(Res.string.panel_asking)
+        card != null -> card.title.resolve()
         else -> "Nomi"
     }
     val status = when {
         working != null -> formatAgentPhase(working.phase)
-        conversation?.answering == true -> "Answering…"
-        else -> "Ready when you are"
+        conversation?.answering == true -> stringResource(Res.string.panel_answering)
+        else -> stringResource(Res.string.panel_ready)
     }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(RowGap)) {
         AgentShape(
@@ -237,7 +258,7 @@ private fun PanelHeader(
             variant = NomiButtonVariant.Tonal,
             size = NomiButtonSize.Small,
         ) {
-            Text(if (conversation != null || card != null) "Open" else "Open Nomi")
+            Text(stringResource(if (conversation != null || card != null) Res.string.panel_open else Res.string.panel_open_nomi))
         }
         trailing()
     }
@@ -247,7 +268,7 @@ private fun PanelHeader(
 private fun CardBody(card: CompanionCard, palette: CompanionPalette) {
     val isError = card is CompanionCard.Activity && card.isError
     Text(
-        card.body,
+        card.body.resolve(),
         style = MaterialTheme.typography.bodyMedium,
         color = if (isError) palette.error else palette.content,
         maxLines = BODY_MAX_LINES,
@@ -281,15 +302,15 @@ private fun ConversationView(conversation: CompanionConversation, palette: Compa
             )
             conversation.error != null -> Unit
             conversation.answering -> Text(
-                conversation.phase?.let(::formatAgentPhase) ?: "Thinking…",
+                conversation.phase?.let { formatAgentPhase(it) } ?: stringResource(Res.string.phase_thinking),
                 style = MaterialTheme.typography.bodyMedium,
                 color = palette.muted,
             )
         }
-        conversation.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = palette.error) }
+        conversation.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = palette.error) }
         if (!conversation.answering) {
             Text(
-                "New question",
+                stringResource(Res.string.panel_new_question),
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = palette.accent,
                 modifier = Modifier
@@ -311,7 +332,7 @@ private fun Section(title: String, palette: CompanionPalette, content: @Composab
 
 @Composable
 private fun CrewSection(crew: List<CompanionCrewMember>, palette: CompanionPalette, onOpenLink: (String) -> Unit) {
-    Section("Crew at work", palette) {
+    Section(stringResource(Res.string.panel_crew), palette) {
         crew.forEach { member ->
             PanelRow(palette, onClick = { onOpenLink("/chat/${member.sessionId}") }) {
                 AgentShape(agentIdentity(member.agentType), CrewAvatar, working = true, face = true)
@@ -323,7 +344,7 @@ private fun CrewSection(crew: List<CompanionCrewMember>, palette: CompanionPalet
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(member.chatTitle, style = NomiTheme.metaStyle, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(member.chatTitle.ifBlank { untitledChat() }, style = NomiTheme.metaStyle, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -332,26 +353,26 @@ private fun CrewSection(crew: List<CompanionCrewMember>, palette: CompanionPalet
 
 @Composable
 private fun ChatsSection(chats: List<CompanionChat>, palette: CompanionPalette, onOpenLink: (String) -> Unit) {
-    Section("Recent chats", palette) {
+    Section(stringResource(Res.string.panel_recent), palette) {
         chats.forEach { chat ->
             PanelRow(palette, onClick = { onOpenLink("/chat/${chat.id}") }) {
                 NomiIcon(NomiIcons.Chat, contentDescription = null, tint = palette.muted, size = CrewAvatar)
                 Column(Modifier.weight(FILL)) {
                     Text(
-                        chat.title,
+                        chat.title.ifBlank { untitledChat() },
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = if (chat.unread) FontWeight.Bold else FontWeight.Normal),
                         color = palette.content,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val meta = when {
-                        chat.working -> "Working…"
+                        chat.working -> stringResource(Res.string.panel_working)
                         chat.preview.isNotBlank() -> chat.preview
                         else -> null
                     }
                     meta?.let { Text(it, style = NomiTheme.metaStyle, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }
-                if (chat.unread) Text("New", style = NomiTheme.metaStyle.copy(fontWeight = FontWeight.Bold), color = palette.accent)
+                if (chat.unread) Text(unreadMeta(), style = NomiTheme.metaStyle.copy(fontWeight = FontWeight.Bold), color = palette.accent)
             }
         }
     }
@@ -359,14 +380,14 @@ private fun ChatsSection(chats: List<CompanionChat>, palette: CompanionPalette, 
 
 @Composable
 private fun ProjectsSection(projects: List<CompanionProject>, palette: CompanionPalette, onOpenLink: (String) -> Unit) {
-    Section("Projects", palette) {
+    Section(stringResource(Res.string.panel_projects), palette) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(RowGap)) {
             projects.forEach { project ->
                 Row(
                     Modifier
                         .clip(CircleShape)
                         .background(palette.chip)
-                        .clickable(role = Role.Button, onClickLabel = "Open ${project.name}") { onOpenLink("/chat/${project.sessionId}") }
+                        .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.panel_open_project, project.name)) { onOpenLink("/chat/${project.sessionId}") }
                         .padding(horizontal = ChipPaddingH, vertical = ChipPaddingV),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(ChipGap),
@@ -443,7 +464,7 @@ private fun AskField(placeholder: String, palette: CompanionPalette, onSend: (St
             enabled = draft.isNotBlank(),
             modifier = Modifier.size(SendSize).clip(CircleShape).background(if (draft.isNotBlank()) palette.accent else palette.field),
         ) {
-            NomiIcon(NomiIcons.ArrowForward, contentDescription = "Send", tint = if (draft.isNotBlank()) palette.onAccent else palette.muted)
+            NomiIcon(NomiIcons.ArrowForward, contentDescription = stringResource(Res.string.panel_send), tint = if (draft.isNotBlank()) palette.onAccent else palette.muted)
         }
     }
 }

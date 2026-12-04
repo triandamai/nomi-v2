@@ -12,3 +12,7 @@ kotlin {
         implementation(libs.coroutines.core)
     }
 }
+
+compose.resources {
+    packageOfResClass = "ai.nomi.feature.auth.resources"
+}

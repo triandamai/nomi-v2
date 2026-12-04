@@ -1,5 +1,6 @@
 package ai.nomi.companion
 
+import androidx.compose.runtime.Composable
 import ai.nomi.data.CompanionSignal
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -9,6 +10,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.card_chat_done
+import ai.nomi.companion.resources.card_chat_stopped
+import ai.nomi.companion.resources.card_done_body
+import ai.nomi.companion.resources.card_failed_body
+import ai.nomi.companion.resources.card_needs_input
+import ai.nomi.companion.resources.card_new_reply
+import ai.nomi.companion.resources.card_tap_to_read
+import ai.nomi.companion.resources.card_wait_answer
+import ai.nomi.companion.resources.card_wait_approval
+import ai.nomi.companion.resources.card_wait_connect
+import ai.nomi.companion.resources.phase_thinking
+import ai.nomi.companion.resources.phase_tool
+import ai.nomi.companion.resources.phase_writing
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
+import org.jetbrains.compose.resources.stringResource
 
 const val PEEK_MS = 4_000L
 const val COLLAPSE_DELAY_MS = 400L
@@ -17,8 +35,8 @@ private const val UNREAD_INCREMENT = 1
 
 /** What an expanded or peeking companion card shows and where tapping "Open" navigates. */
 sealed interface CompanionCard {
-    val title: String
-    val body: String
+    val title: UiText
+    val body: UiText
     val link: String
     val sessionId: String?
     val agentType: String?
@@ -28,16 +46,18 @@ sealed interface CompanionCard {
         val preview: String,
         override val agentType: String? = null,
     ) : CompanionCard {
-        override val title: String = "New reply"
-        override val body: String = preview.ifBlank { "Tap to read the reply" }
+        override val title: UiText = uiText(Res.string.card_new_reply)
+        override val body: UiText = preview.ifBlank { null }?.let { UiText.Raw(it) } ?: uiText(Res.string.card_tap_to_read)
         override val link: String = "/chat/$sessionId"
     }
 
     data class Notice(
-        override val title: String,
-        override val body: String,
+        val heading: String,
+        val text: String,
         val rawLink: String?,
     ) : CompanionCard {
+        override val title: UiText = UiText.Raw(heading)
+        override val body: UiText = UiText.Raw(text)
         override val link: String = rawLink?.takeIf { it.isNotBlank() } ?: "/notifications"
         override val sessionId: String? = null
         override val agentType: String? = null
@@ -45,8 +65,8 @@ sealed interface CompanionCard {
 
     data class Activity(
         override val sessionId: String,
-        override val title: String,
-        override val body: String,
+        override val title: UiText,
+        override val body: UiText,
         val isError: Boolean = false,
     ) : CompanionCard {
         override val link: String = "/chat/$sessionId"
@@ -68,10 +88,11 @@ sealed interface CompanionUiState {
 }
 
 /** Human-readable label for a backend agent phase slug. */
+@Composable
 fun formatAgentPhase(phase: String): String = when (phase) {
-    "thinking" -> "Thinking…"
-    "calling_tool", "using_tool" -> "Using a tool…"
-    "writing", "writing_reply" -> "Writing a reply…"
+    "thinking" -> stringResource(Res.string.phase_thinking)
+    "calling_tool", "using_tool" -> stringResource(Res.string.phase_tool)
+    "writing", "writing_reply" -> stringResource(Res.string.phase_writing)
     else -> phase.replace('_', ' ').replaceFirstChar { it.uppercase() }
 }
 
@@ -232,25 +253,25 @@ class CompanionStateMachine(
 
 private fun CompanionSignal.toCard(): CompanionCard? = when (this) {
     is CompanionSignal.NewReply -> CompanionCard.Reply(sessionId = sessionId, preview = preview, agentType = agentType)
-    is CompanionSignal.Notification -> CompanionCard.Notice(title = title, body = body, rawLink = link)
+    is CompanionSignal.Notification -> CompanionCard.Notice(heading = title, text = body, rawLink = link)
     is CompanionSignal.NeedsYou -> CompanionCard.Activity(
         sessionId = sessionId,
-        title = title?.takeIf { it.isNotBlank() } ?: "Needs your input",
+        title = title?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it) } ?: uiText(Res.string.card_needs_input),
         body = when (waiting) {
-            "approval" -> "Waiting for your approval"
-            "connect" -> "Waiting for a connection"
-            else -> "Waiting for your answer"
+            "approval" -> uiText(Res.string.card_wait_approval)
+            "connect" -> uiText(Res.string.card_wait_connect)
+            else -> uiText(Res.string.card_wait_answer)
         },
     )
     is CompanionSignal.ChatDone -> CompanionCard.Activity(
         sessionId = sessionId,
-        title = title?.takeIf { it.isNotBlank() } ?: "Chat finished",
-        body = "Your crew wrapped up.",
+        title = title?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it) } ?: uiText(Res.string.card_chat_done),
+        body = uiText(Res.string.card_done_body),
     )
     is CompanionSignal.ChatFailed -> CompanionCard.Activity(
         sessionId = sessionId,
-        title = title?.takeIf { it.isNotBlank() } ?: "Chat stopped",
-        body = "Something went wrong in this chat.",
+        title = title?.takeIf { it.isNotBlank() }?.let { UiText.Raw(it) } ?: uiText(Res.string.card_chat_stopped),
+        body = uiText(Res.string.card_failed_body),
         isError = true,
     )
     is CompanionSignal.Working, CompanionSignal.Idle -> null

@@ -40,17 +40,30 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.textTemplate
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.approval_approve
+import ai.nomi.feature.chat.resources.approval_approved
+import ai.nomi.feature.chat.resources.approval_cancelled
+import ai.nomi.feature.chat.resources.approval_decline
+import ai.nomi.feature.chat.resources.approval_denied
+import ai.nomi.feature.chat.resources.approval_deny
+import ai.nomi.feature.chat.resources.approval_expired
+import ai.nomi.feature.chat.resources.approval_needs_ok
+import ai.nomi.feature.chat.resources.approval_remember
+import ai.nomi.feature.chat.resources.approval_tool
+import ai.nomi.feature.chat.resources.reasoning_thinking
+import ai.nomi.feature.chat.resources.shell_exit
+import ai.nomi.feature.chat.resources.shell_exited
+import ai.nomi.feature.chat.resources.shell_read_only
+import ai.nomi.feature.chat.resources.todo_subject
+import org.jetbrains.compose.resources.stringResource
 
 // The message blocks drawn with the design system's chat cards (`frontend/src/lib/components/ds/chat`), as the web
 // draws them: approvals, to-do lists, file changes as diffs, thinking, follow-ups, link previews and shell output.
 
 private val NoteGap = 6.dp
-/** `approval_approve`, `approval_reject`. */
-private const val APPROVE = "Approve"
-private const val DECLINE = "Decline"
-private const val TOOL = "Tool"
-private const val REMEMBER_LABEL = "Remember this decision for next time"
-private const val EXPIRED = "This request expired. Ask again and the agent will ask for your OK again."
 /** A file diffed past this many lines shows the first ones only, like the web's collapsed diff. */
 private const val MAX_DIFF_LINES = 400
 /** Past this many line pairs the diff isn't worked out line by line: the old lines go, the new ones come. */
@@ -79,19 +92,19 @@ internal fun ApprovalBlock(
             agent = Crew.forAgentType(agent),
             title = block.description,
             status = status,
-            fields = listOf(KeyValue("Tool", block.toolName)),
-            rememberLabel = REMEMBER_LABEL,
-            rejectLabel = "Deny",
+            fields = listOf(KeyValue(stringResource(Res.string.approval_tool), block.toolName)),
+            rememberLabel = stringResource(Res.string.approval_remember),
+            rejectLabel = stringResource(Res.string.approval_deny),
             outcome = when (block.status) {
-                ApprovalStatus.Approved -> "Approved"
-                ApprovalStatus.Denied -> "Denied"
-                ApprovalStatus.Cancelled -> "Stopped before you decided"
+                ApprovalStatus.Approved -> stringResource(Res.string.approval_approved)
+                ApprovalStatus.Denied -> stringResource(Res.string.approval_denied)
+                ApprovalStatus.Cancelled -> stringResource(Res.string.approval_cancelled)
                 ApprovalStatus.Pending -> null
             },
             onApprove = if (open && !busy) ({ remember -> onResolve(true, remember) }) else null,
             onReject = if (open && !busy) ({ onResolve(false, false) }) else null,
         )
-        val note = state.error ?: if (block.status == ApprovalStatus.Pending && state.expired) EXPIRED else null
+        val note = state.error?.resolve() ?: if (block.status == ApprovalStatus.Pending && state.expired) stringResource(Res.string.approval_expired) else null
         if (note != null) {
             DsText(note, Ds.caption, if (state.error != null) Ds.danger else Ds.text2, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
@@ -103,7 +116,7 @@ internal fun ApprovalBlock(
 internal fun TodoBlock(block: ContentBlock.TodoList, agent: String?) {
     val crew = Crew.forAgentType(agent)
     DsPlanCard(
-        subject = "${agent ?: crew.displayName}’s to-do",
+        subject = stringResource(Res.string.todo_subject, agent ?: crew.displayName),
         steps = block.items.map { item ->
             PlanStep(
                 item.text,
@@ -164,7 +177,7 @@ internal fun lineDiff(a: List<String>, b: List<String>): List<DiffLine> {
 @Composable
 internal fun ReasoningBlock(text: String) {
     var open by rememberSaveable(text) { mutableStateOf(false) }
-    Reasoning("Thinking", text, open, onToggle = { open = !open })
+    Reasoning(stringResource(Res.string.reasoning_thinking), text, open, onToggle = { open = !open })
 }
 
 /** Suggested next messages as the design system's follow-ups; one press sends it, then they go. */
@@ -190,16 +203,17 @@ internal fun LinkBlock(view: ChatView.LinkPreview) {
 @Composable
 internal fun ShellBlock(view: ChatView.Shell) {
     val failed = view.exitCode != null && view.exitCode != 0
+    val exitLine = textTemplate(Res.string.shell_exit)
     val lines = buildList {
         add(TermLine(TermLineKind.Command, view.command))
         view.output?.removeSuffix("\n")?.split('\n')?.forEach { add(TermLine(TermLineKind.Out, it)) }
-        view.exitCode?.let { code -> add(TermLine(if (code == 0) TermLineKind.Ok else TermLineKind.Fail, "exit $code")) }
+        view.exitCode?.let { code -> add(TermLine(if (code == 0) TermLineKind.Ok else TermLineKind.Fail, exitLine(code))) }
     }
     Terminal(
         run = view.command,
         lines = lines,
-        note = view.cwd ?: "read-only",
-        failureTitle = if (failed) "Exited with ${view.exitCode}" else null,
+        note = view.cwd ?: stringResource(Res.string.shell_read_only),
+        failureTitle = if (failed) stringResource(Res.string.shell_exited, view.exitCode.toString()) else null,
     )
 }
 
@@ -211,12 +225,13 @@ internal fun ShellBlock(view: ChatView.Shell) {
 private fun PhoneApproval(block: ContentBlock.Approval, agent: String?, busy: Boolean, onResolve: (approve: Boolean, remember: Boolean) -> Unit) {
     var preview by rememberSaveable(block.id) { mutableStateOf(false) }
     val name = agent ?: Crew.Nomi.displayName
-    Column(Modifier.semantics { contentDescription = "$name needs your OK" }) {
+    val needsOk = stringResource(Res.string.approval_needs_ok, name)
+    Column(Modifier.semantics { contentDescription = needsOk }) {
         MobileApprovalCard(
             agent = crewNamed(agent),
             title = block.description,
-            approveLabel = APPROVE,
-            rejectLabel = DECLINE,
+            approveLabel = stringResource(Res.string.approval_approve),
+            rejectLabel = stringResource(Res.string.approval_decline),
             onApprove = { if (!busy) onResolve(true, false) },
             onReject = { if (!busy) onResolve(false, false) },
             onOpen = { preview = true },
@@ -225,8 +240,8 @@ private fun PhoneApproval(block: ContentBlock.Approval, agent: String?, busy: Bo
     PhoneApprovalSheet(
         open = preview,
         title = block.description,
-        fields = listOf(ApprovalField(TOOL, block.toolName)),
-        approveLabel = APPROVE,
+        fields = listOf(ApprovalField(stringResource(Res.string.approval_tool), block.toolName)),
+        approveLabel = stringResource(Res.string.approval_approve),
         onApprove = { preview = false; if (!busy) onResolve(true, false) },
         onClose = { preview = false },
         subtitle = name,

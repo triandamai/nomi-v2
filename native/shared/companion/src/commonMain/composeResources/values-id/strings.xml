@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bubble_collapse">Ciutkan</string>
+    <string name="bubble_dismiss">Tutup gelembung</string>
+    <string name="bubble_hide">Sembunyikan gelembung</string>
+    <string name="card_chat_done">Chat selesai</string>
+    <string name="card_chat_stopped">Chat berhenti</string>
+    <string name="card_done_body">Krumu sudah selesai.</string>
+    <string name="card_failed_body">Ada yang tidak beres di chat ini.</string>
+    <string name="card_needs_input">Butuh masukanmu</string>
+    <string name="card_new_reply">Balasan baru</string>
+    <string name="card_tap_to_read">Ketuk untuk membaca balasan</string>
+    <string name="card_wait_answer">Menunggu jawabanmu</string>
+    <string name="card_wait_approval">Menunggu persetujuanmu</string>
+    <string name="card_wait_connect">Menunggu koneksi</string>
+    <string name="companion_not_sent">Tidak terkirim. Buka chat untuk mencoba lagi.</string>
+    <string name="panel_answering">Menjawab…</string>
+    <string name="panel_ask">Tanya Nomi apa saja…</string>
+    <string name="panel_asking">Bertanya ke Nomi</string>
+    <string name="panel_crew">Kru sedang bekerja</string>
+    <string name="panel_follow_up">Tanya lanjutan…</string>
+    <string name="panel_new_question">Pertanyaan baru</string>
+    <string name="panel_open">Buka</string>
+    <string name="panel_open_nomi">Buka Nomi</string>
+    <string name="panel_open_project">Buka %1$s</string>
+    <string name="panel_projects">Proyek</string>
+    <string name="panel_ready">Siap kapan pun kamu siap</string>
+    <string name="panel_recent">Chat terbaru</string>
+    <string name="panel_reply">Balas…</string>
+    <string name="panel_send">Kirim</string>
+    <string name="panel_working">Bekerja…</string>
+    <string name="phase_thinking">Berpikir…</string>
+    <string name="phase_tool">Memakai alat…</string>
+    <string name="phase_writing">Menulis balasan…</string>
+</resources>

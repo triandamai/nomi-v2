@@ -27,3 +27,7 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    packageOfResClass = "ai.nomi.companion.resources"
+}

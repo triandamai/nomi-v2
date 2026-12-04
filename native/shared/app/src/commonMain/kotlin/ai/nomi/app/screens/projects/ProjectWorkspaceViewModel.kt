@@ -15,12 +15,18 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.load_failed_connection
+import ai.nomi.app.resources.ws_issue_failed
+import ai.nomi.app.resources.ws_publish_failed
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 
 /** How often a publish on its way is checked on. */
 private const val PUBLISH_POLL_MS = 3_000L
-private const val LOAD_FAILED = "Couldn't load this. Check your connection and try again."
-private const val PUBLISH_FAILED = "Couldn't start publishing. Try again."
-private const val ISSUE_FAILED = "Couldn't save the issue. Try again."
+private val LOAD_FAILED = uiText(Res.string.load_failed_connection)
+private val PUBLISH_FAILED = uiText(Res.string.ws_publish_failed)
+private val ISSUE_FAILED = uiText(Res.string.ws_issue_failed)
 
 /** Whether a chat is a project's: unknown until asked, then a project or not. */
 sealed interface ProjectLookup {
@@ -33,7 +39,7 @@ sealed interface ProjectLookup {
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
     data class Ready<T>(val value: T) : Loadable<T>
-    data class Failed(val message: String) : Loadable<Nothing>
+    data class Failed(val message: UiText) : Loadable<Nothing>
 }
 
 /** The file open in the Code tab. */
@@ -66,10 +72,10 @@ class ProjectWorkspaceViewModel(
     private val mutableFile = MutableStateFlow<OpenFile?>(null)
     val file: StateFlow<OpenFile?> = mutableFile.asStateFlow()
 
-    private val mutableNotice = MutableStateFlow<String?>(null)
+    private val mutableNotice = MutableStateFlow<UiText?>(null)
 
     /** A failed action, until it's shown. */
-    val notice: StateFlow<String?> = mutableNotice.asStateFlow()
+    val notice: StateFlow<UiText?> = mutableNotice.asStateFlow()
 
     private var polling: Job? = null
 

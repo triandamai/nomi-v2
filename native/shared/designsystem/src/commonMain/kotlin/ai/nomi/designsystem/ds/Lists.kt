@@ -31,6 +31,17 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_all_chats
+import ai.nomi.designsystem.resources.ds_back_to_nomi
+import ai.nomi.designsystem.resources.ds_collapse_sidebar
+import ai.nomi.designsystem.resources.ds_log_out
+import ai.nomi.designsystem.resources.ds_new_chat
+import ai.nomi.designsystem.resources.ds_plan_usage
+import ai.nomi.designsystem.resources.ds_recents_caps
+import ai.nomi.designsystem.resources.ds_search_settings
+import ai.nomi.designsystem.resources.ds_settings
+import org.jetbrains.compose.resources.stringResource
 
 /** Nothing here yet, said plainly, with the one thing to do about it. */
 @Composable
@@ -202,7 +213,7 @@ fun RecentsList(items: List<RecentItem>, open: Boolean, onToggle: () -> Unit, on
             Modifier.fillMaxWidth().heightIn(min = 36.dp).clip(DsShapes.full).clickable(role = Role.Button, onClick = onToggle).padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("RECENTS", style = Ds.labelCaps, color = Ds.text2, modifier = Modifier.weight(1f))
+            Text(stringResource(Res.string.ds_recents_caps), style = Ds.labelCaps, color = Ds.text2, modifier = Modifier.weight(1f))
             DsChevron(open, 18.dp, Ds.text2)
         }
         DsFold(open) {
@@ -213,7 +224,7 @@ fun RecentsList(items: List<RecentItem>, open: Boolean, onToggle: () -> Unit, on
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("All chats", style = MaterialTheme.typography.labelLarge, color = Ds.accent)
+            Text(stringResource(Res.string.ds_all_chats), style = MaterialTheme.typography.labelLarge, color = Ds.accent)
             DsIcon(Lucide.ArrowRight, 18.dp, Ds.accent)
         }
     }
@@ -227,7 +238,7 @@ fun UsageCard(plan: String, used: Float, caption: String, onOpen: () -> Unit, mo
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Meter(plan, used, caption = caption, roomy = true)
-        DsLink("Plan & usage", onOpen)
+        DsLink(stringResource(Res.string.ds_plan_usage), onOpen)
     }
 }
 
@@ -237,7 +248,7 @@ fun UserRow(name: String, onSettings: () -> Unit, modifier: Modifier = Modifier)
     Row(modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         DsAvatar(name)
         DsText(name, MaterialTheme.typography.labelLarge, Ds.text, Modifier.weight(1f), singleLine = true)
-        DsIconButton(Lucide.Settings, "Settings", onSettings, variant = DsIconButtonVariant.Ghost)
+        DsIconButton(Lucide.Settings, stringResource(Res.string.ds_settings), onSettings, variant = DsIconButtonVariant.Ghost)
     }
 }
 
@@ -277,7 +288,7 @@ fun DsSidebar(
                 Mascot(Crew.Nomi, 32.dp)
                 Text("nomi", style = MaterialTheme.typography.titleLarge, color = Ds.text)
             }
-            if (onCollapse != null) DsIconButton(Lucide.PanelLeft, "Collapse sidebar", onCollapse, variant = DsIconButtonVariant.Ghost)
+            if (onCollapse != null) DsIconButton(Lucide.PanelLeft, stringResource(Res.string.ds_collapse_sidebar), onCollapse, variant = DsIconButtonVariant.Ghost)
         }
         Row(
             Modifier.fillMaxWidth().height(56.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.primaryContainer)
@@ -286,7 +297,7 @@ fun DsSidebar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DsIcon(Lucide.Plus, 20.dp, MaterialTheme.colorScheme.onPrimaryContainer)
-            Text("New chat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+            Text(stringResource(Res.string.ds_new_chat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
             if (newChatShortcut != null) Text(newChatShortcut, style = Ds.label, color = MaterialTheme.colorScheme.onPrimaryContainer)
         }
         Spacer(Modifier.height(8.dp))
@@ -325,8 +336,8 @@ fun SettingsNav(
     onLogout: (() -> Unit)? = null,
 ) {
     Column(modifier.width(SIDEBAR_WIDTH).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        DrawerAction(Lucide.ArrowLeft, "Back to Nomi", "esc", onBack)
-        DsSearch(query, onQuery, "Search settings", shortcut = "/", plain = true)
+        DrawerAction(Lucide.ArrowLeft, stringResource(Res.string.ds_back_to_nomi), "esc", onBack)
+        DsSearch(query, onQuery, stringResource(Res.string.ds_search_settings), shortcut = "/", plain = true)
         groups.forEach { group ->
             NavGroupLabel(group.label, Modifier.padding(top = 8.dp))
             group.items.forEach { NavItem(it.icon, it.label, it.onClick, count = it.count, active = it.label == active) }
@@ -339,7 +350,7 @@ fun SettingsNav(
                 if (userDetail != null) Text(userDetail, style = Ds.label, color = Ds.text2)
             }
         }
-        if (onLogout != null) DrawerAction(Lucide.Logout, "Log out", version, onLogout)
+        if (onLogout != null) DrawerAction(Lucide.Logout, stringResource(Res.string.ds_log_out), version, onLogout)
         else if (version != null) Text(version, style = Ds.label, color = Ds.text2, modifier = Modifier.padding(horizontal = 16.dp))
     }
 }

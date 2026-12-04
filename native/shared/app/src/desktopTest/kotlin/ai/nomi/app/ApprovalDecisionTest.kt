@@ -1,5 +1,6 @@
 package ai.nomi.app
 
+import ai.nomi.designsystem.i18n.text
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.ForegroundChat
 import ai.nomi.data.SessionRepository
@@ -62,7 +63,9 @@ class ApprovalDecisionTest {
     @Test
     fun any_other_failure_can_be_retried() {
         graph.backend.approvalFailure = ApiException(SERVER_ERROR, "failed to queue approval decision")
-        assertEquals(ApprovalState(error = "Failed to record your decision."), decide(approve = true, remember = false))
+        val failed = decide(approve = true, remember = false)
+        assertEquals("Failed to record your decision.", failed.error?.let { runBlocking { it.text() } })
+        assertEquals(ApprovalState(error = failed.error), failed)
 
         graph.backend.approvalFailure = null
         assertEquals(ApprovalState(sent = true), decide(approve = true, remember = false))

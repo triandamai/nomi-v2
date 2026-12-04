@@ -1,6 +1,6 @@
 package ai.nomi.feature.home
 
-import ai.nomi.core.timeAgo
+import ai.nomi.designsystem.i18n.timeAgo
 import ai.nomi.data.Session
 import ai.nomi.designsystem.component.Composer
 import ai.nomi.designsystem.component.ComposerPlatform
@@ -61,6 +61,26 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.untitledChat
+import ai.nomi.feature.home.resources.Res
+import ai.nomi.feature.home.resources.home_all_chats
+import ai.nomi.feature.home.resources.home_desktop_hint
+import ai.nomi.feature.home.resources.home_done
+import ai.nomi.feature.home.resources.home_needs_you
+import ai.nomi.feature.home.resources.home_no_messages
+import ai.nomi.feature.home.resources.home_placeholder
+import ai.nomi.feature.home.resources.home_recent
+import ai.nomi.feature.home.resources.home_recent_empty
+import ai.nomi.feature.home.resources.home_start
+import ai.nomi.feature.home.resources.home_suggest_saturday
+import ai.nomi.feature.home.resources.home_suggest_spending
+import ai.nomi.feature.home.resources.home_suggest_stretch
+import ai.nomi.feature.home.resources.home_suggest_website
+import ai.nomi.feature.home.resources.home_working
+import ai.nomi.feature.home.resources.home_your_crew
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 const val HOME_SCREEN_TAG = "home-screen"
 
@@ -85,15 +105,12 @@ private const val SUB_SCALE = 0.4f
 private const val SUB_WEIGHT = 650
 private val RecentAvatar = 32.dp
 
-private const val PLACEHOLDER = "Ask Nomi, or hand something to the crew…"
-private const val START_LABEL = "Start chat"
-private const val DESKTOP_HINT = "Enter to send · Shift+Enter for a new line"
 /** Things to ask, each with the crew member it goes to (`SuggestionRow`, "→ dana"). */
 private val Suggestions = listOf(
-    "Summarize this week’s spending" to Crew.Dana,
-    "Plan my Saturday" to Crew.Rena,
-    "Start a small website project" to Crew.Koda,
-    "Remind me to stretch at 4pm" to Crew.Kala,
+    Res.string.home_suggest_spending to Crew.Dana,
+    Res.string.home_suggest_saturday to Crew.Rena,
+    Res.string.home_suggest_website to Crew.Koda,
+    Res.string.home_suggest_stretch to Crew.Kala,
 )
 
 @Composable
@@ -202,14 +219,14 @@ private fun StageLayout(
                 value = state.draft,
                 onValueChange = onDraftChange,
                 onSend = onSend,
-                placeholder = PLACEHOLDER,
-                sendLabel = START_LABEL,
+                placeholder = stringResource(Res.string.home_placeholder),
+                sendLabel = stringResource(Res.string.home_start),
                 sending = state.sending,
-                hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else "",
+                hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) stringResource(Res.string.home_desktop_hint) else "",
             )
-            state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+            state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             Column(Modifier.fillMaxWidth()) {
-                Suggestions.forEach { (text, crew) -> SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
+                Suggestions.forEach { (prompt, crew) -> val text = stringResource(prompt); SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
             }
         }
         if (state.crew.isNotEmpty()) CrewStrip(state)
@@ -249,14 +266,14 @@ private fun ClassicLayout(
                         value = state.draft,
                         onValueChange = onDraftChange,
                         onSend = onSend,
-                        placeholder = PLACEHOLDER,
-                        sendLabel = START_LABEL,
+                        placeholder = stringResource(Res.string.home_placeholder),
+                        sendLabel = stringResource(Res.string.home_start),
                         sending = state.sending,
-                        hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else "",
+                        hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) stringResource(Res.string.home_desktop_hint) else "",
                     )
-                    state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                    state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     Column(Modifier.fillMaxWidth()) {
-                        Suggestions.forEach { (text, crew) -> SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
+                        Suggestions.forEach { (prompt, crew) -> val text = stringResource(prompt); SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
                     }
                 }
                 if (state.crew.isNotEmpty()) {
@@ -272,14 +289,14 @@ private fun ClassicLayout(
                     value = state.draft,
                     onValueChange = onDraftChange,
                     onSend = onSend,
-                    placeholder = PLACEHOLDER,
-                    sendLabel = START_LABEL,
+                    placeholder = stringResource(Res.string.home_placeholder),
+                    sendLabel = stringResource(Res.string.home_start),
                     sending = state.sending,
-                    hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else "",
+                    hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) stringResource(Res.string.home_desktop_hint) else "",
                 )
-                state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                 Column(Modifier.fillMaxWidth()) {
-                    Suggestions.forEach { (text, crew) -> SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
+                    Suggestions.forEach { (prompt, crew) -> val text = stringResource(prompt); SuggestionRow(crew, text, { onSuggestion(text) }, route = "→ ${crew.name.lowercase()}") }
                 }
             }
             if (state.crew.isNotEmpty()) {
@@ -336,12 +353,12 @@ private fun TodayLayout(
                             value = state.draft,
                             onValueChange = onDraftChange,
                             onSend = onSend,
-                            placeholder = PLACEHOLDER,
-                            sendLabel = START_LABEL,
+                            placeholder = stringResource(Res.string.home_placeholder),
+                            sendLabel = stringResource(Res.string.home_start),
                             sending = state.sending,
-                            hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else "",
+                            hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) stringResource(Res.string.home_desktop_hint) else "",
                         )
-                        state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                        state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
                     }
                     Recent(state.recent.take(5), nowMs, onOpenChat, onOpenChats)
                 }
@@ -357,12 +374,12 @@ private fun TodayLayout(
                     value = state.draft,
                     onValueChange = onDraftChange,
                     onSend = onSend,
-                    placeholder = PLACEHOLDER,
-                    sendLabel = START_LABEL,
+                    placeholder = stringResource(Res.string.home_placeholder),
+                    sendLabel = stringResource(Res.string.home_start),
                     sending = state.sending,
-                    hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) DESKTOP_HINT else "",
+                    hint = if (LocalComposerPlatform.current == ComposerPlatform.Desktop) stringResource(Res.string.home_desktop_hint) else "",
                 )
-                state.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+                state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
             }
             if (state.crew.isNotEmpty()) {
                 CrewCardsGrid(state.crew.take(6))
@@ -376,13 +393,13 @@ private fun TodayLayout(
 private fun LargeGreeting(state: HomeUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            state.greeting,
+            state.greeting.resolve(),
             style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            state.subtitle,
+            state.subtitle.resolve(),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -398,7 +415,7 @@ private fun Hero(state: HomeUiState, sizeSp: Float) {
     ) {
         MorphingMark(HeroMarkSize, HeroSequence, HERO_STEP_MS, face = true)
         Text(
-            state.greeting,
+            state.greeting.resolve(),
             style = MaterialTheme.typography.displayLarge.copy(
                 fontSize = sizeSp.sp,
                 lineHeight = (sizeSp * HERO_LINE_HEIGHT).sp,
@@ -409,7 +426,7 @@ private fun Hero(state: HomeUiState, sizeSp: Float) {
             modifier = Modifier.semantics { heading() },
         )
         Text(
-            state.subtitle,
+            state.subtitle.resolve(),
             style = MaterialTheme.typography.displayLarge.copy(
                 fontSize = (sizeSp * SUB_SCALE).sp,
                 lineHeight = (sizeSp * SUB_SCALE * HERO_LINE_HEIGHT).sp,
@@ -442,9 +459,9 @@ private fun CrewMemberDto.identity(): AgentIdentity {
 @Composable
 private fun CrewStrip(state: HomeUiState) {
     Column(verticalArrangement = Arrangement.spacedBy(CrewCardGap)) {
-        NomiSectionHeader("Your crew") {
+        NomiSectionHeader(stringResource(Res.string.home_your_crew)) {
             if (state.workingCount > 0) {
-                Text("${state.workingCount} working", style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(pluralStringResource(Res.plurals.home_working, state.workingCount, state.workingCount), style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(CrewGap)) {
@@ -456,7 +473,7 @@ private fun CrewStrip(state: HomeUiState) {
 @Composable
 private fun CrewCardsGrid(crew: List<CrewMemberDto>) {
     Column(verticalArrangement = Arrangement.spacedBy(CrewCardGap)) {
-        NomiSectionHeader("Your crew")
+        NomiSectionHeader(stringResource(Res.string.home_your_crew))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             crew.forEach { member ->
                 CrewCard(member, modifier = Modifier.fillMaxWidth())
@@ -469,8 +486,8 @@ private fun CrewCardsGrid(crew: List<CrewMemberDto>) {
 private fun CrewCard(member: CrewMemberDto, modifier: Modifier = Modifier) {
     val colors = MaterialTheme.colorScheme
     val badge = when (member.state) {
-        "waiting" -> "Needs you"
-        "done" -> "Done"
+        "waiting" -> stringResource(Res.string.home_needs_you)
+        "done" -> stringResource(Res.string.home_done)
         else -> null
     }
     val defaultWidth = if (badge != null) CrewCardBadgedWidth else CrewCardWidth
@@ -522,17 +539,17 @@ private fun CrewBadge(text: String, ember: Boolean) {
 @Composable
 private fun Recent(sessions: List<Session>, nowMs: Long, onOpenChat: (String) -> Unit, onOpenChats: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(CrewCardGap)) {
-        NomiSectionHeader("Recent") {
-            NomiButton(onClick = onOpenChats, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) { Text("All chats") }
+        NomiSectionHeader(stringResource(Res.string.home_recent)) {
+            NomiButton(onClick = onOpenChats, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) { Text(stringResource(Res.string.home_all_chats)) }
         }
         if (sessions.isEmpty()) {
-            Text("Nothing yet — your chats will show up here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.home_recent_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             NomiListPanel {
                 sessions.forEach { session ->
                     NomiRow(
-                        title = session.title.ifBlank { "New chat" },
-                        line = session.lastMessagePreview.ifBlank { "No messages yet" },
+                        title = session.title.ifBlank { untitledChat() },
+                        line = session.lastMessagePreview.ifBlank { stringResource(Res.string.home_no_messages) },
                         meta = timeAgo(session.updatedAt, nowMs),
                         emphasized = session.unread,
                         onClick = { onOpenChat(session.id) },
@@ -552,11 +569,11 @@ private fun RecentCardsGrid(
     onOpenChats: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(CrewCardGap)) {
-        NomiSectionHeader("Recent") {
-            NomiButton(onClick = onOpenChats, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) { Text("All chats") }
+        NomiSectionHeader(stringResource(Res.string.home_recent)) {
+            NomiButton(onClick = onOpenChats, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) { Text(stringResource(Res.string.home_all_chats)) }
         }
         if (sessions.isEmpty()) {
-            Text("Nothing yet — your chats will show up here.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.home_recent_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val isWide = maxWidth >= 540.dp
@@ -615,14 +632,14 @@ private fun RecentCard(
             )
         }
         Text(
-            session.title.ifBlank { "New chat" },
+            session.title.ifBlank { untitledChat() },
             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            session.lastMessagePreview.ifBlank { "No messages yet" },
+            session.lastMessagePreview.ifBlank { stringResource(Res.string.home_no_messages) },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 2,

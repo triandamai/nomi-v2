@@ -82,6 +82,44 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_answered
+import ai.nomi.designsystem.resources.ds_approve
+import ai.nomi.designsystem.resources.ds_back
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_change_topic
+import ai.nomi.designsystem.resources.ds_clarify_keys
+import ai.nomi.designsystem.resources.ds_clarify_multi_keys
+import ai.nomi.designsystem.resources.ds_clear
+import ai.nomi.designsystem.resources.ds_decline
+import ai.nomi.designsystem.resources.ds_default
+import ai.nomi.designsystem.resources.ds_edit
+import ai.nomi.designsystem.resources.ds_editing
+import ai.nomi.designsystem.resources.ds_edits_as_written
+import ai.nomi.designsystem.resources.ds_follow_up
+import ai.nomi.designsystem.resources.ds_keep_planning
+import ai.nomi.designsystem.resources.ds_make_plan
+import ai.nomi.designsystem.resources.ds_n_selected
+import ai.nomi.designsystem.resources.ds_needs_you
+import ai.nomi.designsystem.resources.ds_next
+import ai.nomi.designsystem.resources.ds_nothing_runs
+import ai.nomi.designsystem.resources.ds_of
+import ai.nomi.designsystem.resources.ds_plan_keys
+import ai.nomi.designsystem.resources.ds_ready_run
+import ai.nomi.designsystem.resources.ds_recommended
+import ai.nomi.designsystem.resources.ds_review_answers
+import ai.nomi.designsystem.resources.ds_run_plan
+import ai.nomi.designsystem.resources.ds_select_all
+import ai.nomi.designsystem.resources.ds_send_changes
+import ai.nomi.designsystem.resources.ds_skip
+import ai.nomi.designsystem.resources.ds_something_else
+import ai.nomi.designsystem.resources.ds_suggested
+import ai.nomi.designsystem.resources.ds_tell_what_change
+import ai.nomi.designsystem.resources.ds_type_own
+import ai.nomi.designsystem.resources.ds_use_option
+import ai.nomi.designsystem.resources.ds_your_answers
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 enum class ApprovalStatus { Pending, Editing, Approved, Rejected }
 data class KeyValue(val key: String, val value: String)
@@ -101,9 +139,9 @@ fun ApprovalCard(
     body: String? = null,
     attachment: String? = null,
     rememberLabel: String? = null,
-    approveLabel: String = "Approve",
+    approveLabel: String = stringResource(Res.string.ds_approve),
     approveIcon: NomiGlyph = Lucide.Check,
-    rejectLabel: String = "Decline",
+    rejectLabel: String = stringResource(Res.string.ds_decline),
     outcome: String? = null,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
@@ -122,14 +160,14 @@ fun ApprovalCard(
         header = {
             Mascot(agent, 20.dp)
             DsCardTitle(title, if (status == ApprovalStatus.Rejected) Ds.text2 else Ds.text)
-            if (status == ApprovalStatus.Pending) DsTag(TagKind.Neutral, "Needs you")
-            if (status == ApprovalStatus.Editing) DsTag(TagKind.Neutral, "Editing")
+            if (status == ApprovalStatus.Pending) DsTag(TagKind.Neutral, stringResource(Res.string.ds_needs_you))
+            if (status == ApprovalStatus.Editing) DsTag(TagKind.Neutral, stringResource(Res.string.ds_editing))
         },
         footer = when (status) {
             ApprovalStatus.Editing -> {
                 {
                     Box(Modifier.footerNote(this))
-                    if (onCancel != null) DsButton("Cancel", onCancel, variant = DsButtonVariant.Ghost)
+                    if (onCancel != null) DsButton(stringResource(Res.string.ds_cancel), onCancel, variant = DsButtonVariant.Ghost)
                     if (onSave != null) DsButton(approveLabel, { onSave(draft.trim()) }, iconEnd = approveIcon, enabled = draft.isNotBlank())
                 }
             }
@@ -147,7 +185,7 @@ fun ApprovalCard(
                             }
                         }
                     }
-                    if (onEdit != null) DsButton("Edit", onEdit, variant = DsButtonVariant.Ghost, iconStart = Lucide.Pencil)
+                    if (onEdit != null) DsButton(stringResource(Res.string.ds_edit), onEdit, variant = DsButtonVariant.Ghost, iconStart = Lucide.Pencil)
                     if (onReject != null) DsButton(rejectLabel, onReject, variant = DsButtonVariant.Secondary)
                     if (onApprove != null) DsButton(approveLabel, { onApprove(rememberChoice) }, iconEnd = approveIcon)
                 }
@@ -165,7 +203,7 @@ fun ApprovalCard(
                         textStyle = Ds.caption.copy(color = Ds.text),
                         cursorBrush = SolidColor(Ds.accent),
                     )
-                    Text("Your edits are sent as written. ${agent.displayName} won't rewrite them.", style = Ds.label, color = Ds.text3)
+                    Text(stringResource(Res.string.ds_edits_as_written, agent.displayName), style = Ds.label, color = Ds.text3)
                 }
                 ApprovalStatus.Pending -> Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     KeyValues(fields)
@@ -203,7 +241,7 @@ private fun KeyValues(fields: List<KeyValue>) {
 enum class ChoiceControl { Start, End }
 
 /**
- * One option in a question: its title, detail and tag ("Recommended"), its key number, and a radio or checkbox.
+ * One option in a question: its title, detail and tag (stringResource(Res.string.ds_recommended)), its key number, and a radio or checkbox.
  * A chosen radio fills in the accent container. [content] sits under it (the "keep planning" field).
  */
 @Composable
@@ -354,17 +392,17 @@ fun ClarifyCard(
         header = {
             Mascot(agent, 20.dp)
             DsCardTitle(title)
-            AnimatedContent(step, label = "clarify-progress") { Text("${it + 1} of ${questions.size}", style = Ds.label, color = Ds.text3) }
+            AnimatedContent(step, label = "clarify-progress") { Text(stringResource(Res.string.ds_of, it + 1, questions.size), style = Ds.label, color = Ds.text3) }
         },
         footer = {
             val selected = (answer as? ClarifyAnswer.Choices)?.indices?.size ?: 0
             Text(
-                if (question.multiple) "$selected selected · space to toggle · ↵ review" else "1–$keys to pick · ↵ next · esc skip all",
+                if (question.multiple) stringResource(Res.string.ds_clarify_multi_keys, selected) else stringResource(Res.string.ds_clarify_keys, keys),
                 style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this),
             )
-            DsButton("Skip", { if (!question.multiple) answers[step] = null; next() }, variant = DsButtonVariant.Ghost)
-            DsButton("Back", { go(step - 1) }, variant = DsButtonVariant.Secondary, enabled = step > 0)
-            DsButton(if (last) "Review answers" else "Next", { next() }, iconEnd = Lucide.ArrowRight)
+            DsButton(stringResource(Res.string.ds_skip), { if (!question.multiple) answers[step] = null; next() }, variant = DsButtonVariant.Ghost)
+            DsButton(stringResource(Res.string.ds_back), { go(step - 1) }, variant = DsButtonVariant.Secondary, enabled = step > 0)
+            DsButton(stringResource(if (last) Res.string.ds_review_answers else Res.string.ds_next), { next() }, iconEnd = Lucide.ArrowRight)
         },
     ) {
         FlowRow(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -408,7 +446,7 @@ fun ClarifyCard(
                         val checked = if (q.multiple) (a as? ClarifyAnswer.Choices)?.indices?.contains(index) == true else (a as? ClarifyAnswer.Choice)?.index == index
                         ChoiceOption(
                             multiple = q.multiple, checked = checked, title = option.title, detail = option.detail,
-                            tag = if (option.recommended) "Recommended" else null, key = index + 1,
+                            tag = if (option.recommended) stringResource(Res.string.ds_recommended) else null, key = index + 1,
                             onChange = { on -> pick(at, index, on) },
                         )
                     }
@@ -420,7 +458,7 @@ fun ClarifyCard(
                         ) {
                             KeyBadge(q.options.size + 1)
                             DsBareField(
-                                (a as? ClarifyAnswer.Other)?.text ?: "", { answers[at] = ClarifyAnswer.Other(it) }, "Something else…", Ds.ui,
+                                (a as? ClarifyAnswer.Other)?.text ?: "", { answers[at] = ClarifyAnswer.Other(it) }, stringResource(Res.string.ds_something_else), Ds.ui,
                                 Modifier.weight(1f).height(30.dp).focusRequester(otherField).onFocusChanged { typing = it.isFocused },
                             )
                             DsIcon(Lucide.CornerDownLeft, 14.dp, Ds.text3, Modifier.padding(end = 6.dp))
@@ -453,13 +491,13 @@ fun ClarifyReview(answers: List<ReviewAnswer>, onEdit: (Int) -> Unit, onBack: ()
         modifier,
         header = {
             DsIcon(Lucide.ListChecks, 14.dp, Ds.text2)
-            DsCardTitle("Your answers")
-            Text("${answers.size} of ${answers.size}", style = Ds.label, color = Ds.text3)
+            DsCardTitle(stringResource(Res.string.ds_your_answers))
+            Text(stringResource(Res.string.ds_of, answers.size, answers.size), style = Ds.label, color = Ds.text3)
         },
         footer = {
-            Text("Nothing runs yet. You’ll see the plan first.", style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
-            DsButton("Back", onBack, variant = DsButtonVariant.Secondary)
-            DsButton("Make the plan", onConfirm, iconEnd = Lucide.Sparkles)
+            Text(stringResource(Res.string.ds_nothing_runs), style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
+            DsButton(stringResource(Res.string.ds_back), onBack, variant = DsButtonVariant.Secondary)
+            DsButton(stringResource(Res.string.ds_make_plan), onConfirm, iconEnd = Lucide.Sparkles)
         },
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
@@ -468,8 +506,8 @@ fun ClarifyReview(answers: List<ReviewAnswer>, onEdit: (Int) -> Unit, onBack: ()
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(answer.topic, style = Ds.caption, color = Ds.text3, modifier = Modifier.width(110.dp))
                     Text(answer.value, style = Ds.ui, color = Ds.text, modifier = Modifier.weight(1f))
-                    if (answer.isDefault) DsTag(TagKind.Neutral, "Default")
-                    DsBareIcon(Lucide.Pencil, "Change ${answer.topic}", { onEdit(index) })
+                    if (answer.isDefault) DsTag(TagKind.Neutral, stringResource(Res.string.ds_default))
+                    DsBareIcon(Lucide.Pencil, stringResource(Res.string.ds_change_topic, answer.topic), { onEdit(index) })
                 }
             }
         }
@@ -492,7 +530,7 @@ fun ClarifyAnswered(count: Int, summary: String, onOpen: () -> Unit, modifier: M
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DsIcon(Lucide.Check, 14.dp, Ds.accent)
-        Text(if (count == 1) "Answered 1 question" else "Answered $count questions", style = Ds.caption, color = Ds.text2)
+        Text(pluralStringResource(Res.plurals.ds_answered, count, count), style = Ds.caption, color = Ds.text2)
         DsText(summary, Ds.label, Ds.text3, Modifier.weight(1f), singleLine = true)
         DsIcon(Lucide.ChevronRight, 12.dp, Ds.text3)
     }
@@ -514,8 +552,8 @@ fun DecisionCard(question: String, options: List<DecisionOption>, onConfirm: (In
             DsCardTitle(question)
         },
         footer = {
-            Text("Or type your own answer", style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
-            DsButton("Use ${options.getOrNull(value)?.title ?: ""}", { onConfirm(value) }, iconEnd = Lucide.Check)
+            Text(stringResource(Res.string.ds_type_own), style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
+            DsButton(stringResource(Res.string.ds_use_option, options.getOrNull(value)?.title ?: ""), { onConfirm(value) }, iconEnd = Lucide.Check)
         },
     ) {
         // Arrow keys move between the choices, like any radio group.
@@ -535,7 +573,7 @@ fun DecisionCard(question: String, options: List<DecisionOption>, onConfirm: (In
             options.forEachIndexed { index, option ->
                 ChoiceOption(
                     multiple = false, checked = index == value, title = option.title, detail = option.detail,
-                    tag = if (option.suggested) "Suggested" else null, control = ChoiceControl.Start,
+                    tag = if (option.suggested) stringResource(Res.string.ds_suggested) else null, control = ChoiceControl.Start,
                     onChange = { if (it) chosen = index },
                     modifier = Modifier.onFocusChanged { if (it.hasFocus) focused = index },
                     rowFocus = requesters[index],
@@ -567,7 +605,7 @@ fun FormCard(
         },
         footer = {
             DsText(note ?: "", Ds.caption, Ds.text3, Modifier.footerNote(this))
-            if (onCancel != null) DsButton("Cancel", onCancel, variant = DsButtonVariant.Ghost)
+            if (onCancel != null) DsButton(stringResource(Res.string.ds_cancel), onCancel, variant = DsButtonVariant.Ghost)
             DsButton(submitLabel, onSubmit, iconEnd = Lucide.Check)
         },
     ) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = content) }
@@ -584,12 +622,12 @@ fun RunOptions(options: List<RunOption>, who: String, value: Int, onValue: (Int)
         options.forEachIndexed { index, option ->
             ChoiceOption(
                 multiple = false, checked = index == chosen, title = option.title, detail = option.detail,
-                tag = if (option.recommended) "Recommended" else null, key = index + 1, onChange = { if (it) onValue(index) },
+                tag = if (option.recommended) stringResource(Res.string.ds_recommended) else null, key = index + 1, onChange = { if (it) onValue(index) },
             )
         }
-        ChoiceOption(multiple = false, checked = keep, title = "Keep planning", key = options.size + 1, onChange = { if (it) onValue(options.size) }) {
+        ChoiceOption(multiple = false, checked = keep, title = stringResource(Res.string.ds_keep_planning), key = options.size + 1, onChange = { if (it) onValue(options.size) }) {
             DsBareField(
-                changes, { onChanges(it); onValue(options.size) }, "Tell $who what to change…", Ds.caption,
+                changes, { onChanges(it); onValue(options.size) }, stringResource(Res.string.ds_tell_what_change, who), Ds.caption,
                 Modifier.padding(bottom = KEEP_FIELD_GAP).fillMaxWidth().height(KEEP_FIELD_HEIGHT).clip(DsShapes.sm).background(Ds.surface).border(Hairline, Ds.border, DsShapes.sm)
                     .padding(horizontal = KEEP_FIELD_PAD).onFocusChanged { onTyping(it.isFocused) },
             )
@@ -623,13 +661,13 @@ fun PlanApproval(options: List<RunOption>, onRun: (choice: Int?, keepPlanning: S
         modifier.then(keyboard),
         header = {
             DsIcon(Lucide.Play, 14.dp, Ds.text2)
-            DsCardTitle("Ready to run this plan?")
+            DsCardTitle(stringResource(Res.string.ds_ready_run))
         },
         footer = {
-            Text("1–${options.size + 1} to pick · ↵ confirm", style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this))
+            Text(stringResource(Res.string.ds_plan_keys, options.size + 1), style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this))
             AnimatedContent(keep, label = "plan-approval-action") { k ->
                 DsButton(
-                    if (k) "Send changes" else "Run plan",
+                    stringResource(if (k) Res.string.ds_send_changes else Res.string.ds_run_plan),
                     { if (k) onRun(null, changes.trim()) else onRun(chosen, null) },
                     iconEnd = if (k) Lucide.Send else Lucide.Play,
                     enabled = !k || changes.isNotBlank(),
@@ -659,7 +697,7 @@ fun QuickReplies(replies: List<String>, onPick: (String) -> Unit, modifier: Modi
 @Composable
 fun FollowUps(items: List<String>, onPick: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        SectionLabel("Follow up")
+        SectionLabel(stringResource(Res.string.ds_follow_up))
         items.forEach { item ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { onPick(item) },
@@ -700,13 +738,13 @@ fun SelectionCard(
         header = {
             Mascot(agent, 20.dp)
             DsCardTitle(question)
-            DsTextAction(if (all) "Clear" else "Select all", { set(items.map { !all }) })
+            DsTextAction(stringResource(if (all) Res.string.ds_clear else Res.string.ds_select_all), { set(items.map { !all }) })
         },
         footer = {
             AnimatedContent(count, Modifier.footerNote(this), label = "selection-count") {
-                Text("$it selected${if (total != null) " · $total" else ""}", style = Ds.label, color = Ds.text3)
+                Text(stringResource(Res.string.ds_n_selected, it) + (if (total != null) " · $total" else ""), style = Ds.label, color = Ds.text3)
             }
-            if (onSkip != null) DsButton("Skip", onSkip, variant = DsButtonVariant.Ghost)
+            if (onSkip != null) DsButton(stringResource(Res.string.ds_skip), onSkip, variant = DsButtonVariant.Ghost)
             DsButton(confirmLabel, { onConfirm(picked.indices.filter { picked[it] }) }, iconEnd = Lucide.Check, enabled = count > 0)
         },
     ) {

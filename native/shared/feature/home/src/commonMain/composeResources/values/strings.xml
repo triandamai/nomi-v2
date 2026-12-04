@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="greeting_afternoon">Afternoon.</string>
+    <string name="greeting_afternoon_name">Afternoon, %1$s.</string>
+    <string name="greeting_evening">Evening.</string>
+    <string name="greeting_evening_name">Evening, %1$s.</string>
+    <string name="greeting_morning">Morning.</string>
+    <string name="greeting_morning_name">Morning, %1$s.</string>
+    <string name="greeting_still_up">Still up.</string>
+    <string name="greeting_still_up_name">Still up, %1$s.</string>
+    <string name="home_all_chats">All chats</string>
+    <string name="home_all_plans">All plans</string>
+    <string name="home_desktop_hint">Enter to send · Shift+Enter for a new line</string>
+    <string name="home_done">Done</string>
+    <string name="home_due_today">Due today</string>
+    <string name="home_due_today_repeat">Due today · %1$s</string>
+    <string name="home_needs_you">Needs you</string>
+    <string name="home_no_messages">No messages yet</string>
+    <string name="home_placeholder">Ask Nomi, or hand something to the crew…</string>
+    <string name="home_plans">Plans in progress</string>
+    <string name="home_plans_empty">No active plans or to-do lists right now.</string>
+    <string name="home_recent">Recent</string>
+    <string name="home_recent_empty">Nothing yet — your chats will show up here.</string>
+    <string name="home_reminders">Reminders</string>
+    <string name="home_start">Start chat</string>
+    <string name="home_start_failed">Could not start a new chat.</string>
+    <string name="home_subtitle_idle">What should we get done?</string>
+    <plurals name="home_subtitle_working">
+        <item quantity="one">Your crew is working in %1$d chat.</item>
+        <item quantity="other">Your crew is working in %1$d chats.</item>
+    </plurals>
+    <string name="home_suggest_saturday">Plan my Saturday</string>
+    <string name="home_suggest_spending">Summarize this week’s spending</string>
+    <string name="home_suggest_stretch">Remind me to stretch at 4pm</string>
+    <string name="home_suggest_website">Start a small website project</string>
+    <string name="home_today">Today</string>
+    <string name="home_today_empty">No reminders or routines due today.</string>
+    <string name="home_while_out">While you were out</string>
+    <string name="home_while_out_empty">Nothing moved while you were away.</string>
+    <plurals name="home_working">
+        <item quantity="one">%1$d working</item>
+        <item quantity="other">%1$d working</item>
+    </plurals>
+    <string name="home_your_crew">Your crew</string>
+</resources>

@@ -35,6 +35,18 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.feature.home.resources.Res
+import ai.nomi.feature.home.resources.home_all_plans
+import ai.nomi.feature.home.resources.home_due_today
+import ai.nomi.feature.home.resources.home_due_today_repeat
+import ai.nomi.feature.home.resources.home_plans
+import ai.nomi.feature.home.resources.home_plans_empty
+import ai.nomi.feature.home.resources.home_reminders
+import ai.nomi.feature.home.resources.home_today
+import ai.nomi.feature.home.resources.home_today_empty
+import ai.nomi.feature.home.resources.home_while_out
+import ai.nomi.feature.home.resources.home_while_out_empty
+import org.jetbrains.compose.resources.stringResource
 
 private val CardRadius = 24.dp
 private val CardPadding = 20.dp
@@ -117,13 +129,13 @@ private fun OutCard(
 ) {
     StatusCardContainer(modifier) {
         Text(
-            text = "While you were out",
+            text = stringResource(Res.string.home_while_out),
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
             color = MaterialTheme.colorScheme.onSurface,
         )
         if (items.isEmpty()) {
             Text(
-                text = "Nothing moved while you were away.",
+                text = stringResource(Res.string.home_while_out_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -185,7 +197,7 @@ private fun TodayCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Today",
+                text = stringResource(Res.string.home_today),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -194,12 +206,12 @@ private fun TodayCard(
                 variant = NomiButtonVariant.Text,
                 size = NomiButtonSize.Small,
             ) {
-                Text("Reminders")
+                Text(stringResource(Res.string.home_reminders))
             }
         }
         if (items.isEmpty()) {
             Text(
-                text = "No reminders or routines due today.",
+                text = stringResource(Res.string.home_today_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -224,7 +236,7 @@ private fun TodayCard(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            val meta = if (item.recurrence != null) "Due today · ${item.recurrence}" else "Due today"
+                            val meta = item.recurrence?.let { stringResource(Res.string.home_due_today_repeat, it) } ?: stringResource(Res.string.home_due_today)
                             Text(
                                 text = meta,
                                 style = MaterialTheme.typography.bodySmall,
@@ -253,7 +265,7 @@ private fun PlansCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Plans in progress",
+                text = stringResource(Res.string.home_plans),
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -262,12 +274,12 @@ private fun PlansCard(
                 variant = NomiButtonVariant.Text,
                 size = NomiButtonSize.Small,
             ) {
-                Text("All plans")
+                Text(stringResource(Res.string.home_all_plans))
             }
         }
         if (items.isEmpty()) {
             Text(
-                text = "No active plans or to-do lists right now.",
+                text = stringResource(Res.string.home_plans_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

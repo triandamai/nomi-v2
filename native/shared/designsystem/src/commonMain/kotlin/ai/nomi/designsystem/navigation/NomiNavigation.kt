@@ -77,6 +77,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_collapse_sidebar
+import ai.nomi.designsystem.resources.ds_expand_sidebar
+import ai.nomi.designsystem.resources.ds_log_out
+import ai.nomi.designsystem.resources.ds_new_chat
+import ai.nomi.designsystem.resources.ds_nomi_home
+import ai.nomi.designsystem.resources.ds_settings
+import ai.nomi.designsystem.resources.ds_tokens_of
+import org.jetbrains.compose.resources.stringResource
 
 /** One destination in the app's navigation: its label, glyph and (optionally) an unread [badge]. */
 data class NomiNavItem<K>(val key: K, val label: String, val glyph: NomiGlyph, val badge: Int = 0)
@@ -256,7 +265,7 @@ private fun <K> DrawerPanel(
                 Mascot(Crew.Nomi, BrandMascot)
                 Text("nomi", style = brandWordmark(), color = Ds.text)
             }
-            if (onCollapse != null) DsIconButton(Lucide.PanelLeft, "Collapse sidebar", onCollapse, variant = DsIconButtonVariant.Ghost)
+            if (onCollapse != null) DsIconButton(Lucide.PanelLeft, stringResource(Res.string.ds_collapse_sidebar), onCollapse, variant = DsIconButtonVariant.Ghost)
         }
         NewChatButton(onNewChat)
         Spacer(Modifier.height(SectionGap))
@@ -287,7 +296,7 @@ private fun <K> DrawerPanel(
             UsageCard(
                 usage.planName,
                 usage.share(),
-                "${formatTokens(usage.tokensUsed)} of ${formatTokens(usage.monthlyTokens)} tokens",
+                stringResource(Res.string.ds_tokens_of, formatTokens(usage.tokensUsed), formatTokens(usage.monthlyTokens)),
                 onOpen = { onUsage?.invoke() },
             )
         }
@@ -307,7 +316,7 @@ private fun NewChatButton(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DsIcon(Lucide.Plus, NewChatIcon, MaterialTheme.colorScheme.onPrimaryContainer)
-        Text("New chat", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(stringResource(Res.string.ds_new_chat), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
     }
 }
 
@@ -320,7 +329,7 @@ private fun LogOutRow(onLogOut: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DsIcon(Lucide.Logout, LogOutIcon, Ds.text2)
-        Text("Log out", style = MaterialTheme.typography.labelLarge, color = Ds.text2)
+        Text(stringResource(Res.string.ds_log_out), style = MaterialTheme.typography.labelLarge, color = Ds.text2)
     }
 }
 
@@ -340,18 +349,18 @@ private fun <K> DrawerRail(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(RailGap),
     ) {
-        Mascot(Crew.Nomi, BrandMascot, label = "Nomi home")
+        Mascot(Crew.Nomi, BrandMascot, label = stringResource(Res.string.ds_nomi_home))
         Box(
             Modifier.size(RailItem).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.primaryContainer)
-                .clickable(role = Role.Button, onClickLabel = "New chat", onClick = onNewChat),
+                .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ds_new_chat), onClick = onNewChat),
             contentAlignment = Alignment.Center,
         ) { DsIcon(Lucide.Plus, RailIcon, MaterialTheme.colorScheme.onPrimaryContainer) }
         Column(Modifier.weight(FILL).verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
             items.forEach { item -> RailItem(item, item.key == selected) { onSelect(item.key) } }
         }
-        if (onExpand != null) DsIconButton(Lucide.PanelLeftOpen, "Expand sidebar", onExpand, variant = DsIconButtonVariant.Ghost)
+        if (onExpand != null) DsIconButton(Lucide.PanelLeftOpen, stringResource(Res.string.ds_expand_sidebar), onExpand, variant = DsIconButtonVariant.Ghost)
         if (account != null) {
-            Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Settings") { onSettings?.invoke() }) { DsAvatar(account.displayName) }
+            Box(Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ds_settings)) { onSettings?.invoke() }) { DsAvatar(account.displayName) }
         }
     }
 }

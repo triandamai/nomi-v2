@@ -18,27 +18,38 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.chat_approval_failed
+import ai.nomi.feature.chat.resources.chat_delete_failed
+import ai.nomi.feature.chat.resources.chat_discard_failed
+import ai.nomi.feature.chat.resources.chat_feedback_failed
+import ai.nomi.feature.chat.resources.chat_regenerate_failed
+import ai.nomi.feature.chat.resources.chat_retry_failed
+import ai.nomi.feature.chat.resources.chat_send_failed
+import ai.nomi.feature.chat.resources.chat_share_failed
 
-private const val MESSAGE_SEND_FAILED = "Couldn't send. Check your connection and try again."
-private const val APPROVAL_FAILED = "Failed to record your decision."
+private val MESSAGE_SEND_FAILED = uiText(Res.string.chat_send_failed)
+private val APPROVAL_FAILED = uiText(Res.string.chat_approval_failed)
 
-private const val MESSAGE_RETRY_FAILED = "Couldn't retry that message. Try again."
-private const val MESSAGE_DISCARD_FAILED = "Couldn't remove that message. Try again."
-private const val FEEDBACK_FAILED = "Couldn't save your feedback. Try again."
-private const val DELETE_FAILED = "Couldn't delete it. Try again."
-private const val REGENERATE_FAILED = "Couldn't ask again. Try again in a moment."
-private const val SHARE_FAILED = "Couldn't make the link. Try again."
+private val MESSAGE_RETRY_FAILED = uiText(Res.string.chat_retry_failed)
+private val MESSAGE_DISCARD_FAILED = uiText(Res.string.chat_discard_failed)
+private val FEEDBACK_FAILED = uiText(Res.string.chat_feedback_failed)
+private val DELETE_FAILED = uiText(Res.string.chat_delete_failed)
+private val REGENERATE_FAILED = uiText(Res.string.chat_regenerate_failed)
+private val SHARE_FAILED = uiText(Res.string.chat_share_failed)
 
 /** The backend's answer to a decision on a card that is no longer pending. */
 private const val HTTP_CONFLICT = 409
 
-data class ChatComposerState(val draft: String = "", val sending: Boolean = false, val error: String? = null)
+data class ChatComposerState(val draft: String = "", val sending: Boolean = false, val error: UiText? = null)
 
 /**
  * Where the person's decision on one approval card stands. [sent] stays true once the server took it, until the
  * card itself flips (over realtime); [expired] means the turn behind the card moved on, so deciding can't help.
  */
-data class ApprovalState(val sending: Boolean = false, val sent: Boolean = false, val error: String? = null, val expired: Boolean = false)
+data class ApprovalState(val sending: Boolean = false, val sent: Boolean = false, val error: UiText? = null, val expired: Boolean = false)
 
 /**
  * One open chat. Created per navigation entry, so the chat's realtime binding lives exactly as long as the entry is
@@ -143,12 +154,12 @@ class ChatViewModel(
         }
     }
 
-    private fun replyAction(failure: String, action: suspend () -> Unit) {
+    private fun replyAction(failure: UiText, action: suspend () -> Unit) {
         viewModelScope.launch { attemptOr(failure, action) }
     }
 
     /** Runs [action]; a failure shows [failure] over the composer. Returns whether it worked. */
-    private suspend fun attemptOr(failure: String, action: suspend () -> Unit): Boolean {
+    private suspend fun attemptOr(failure: UiText, action: suspend () -> Unit): Boolean {
         mutableComposer.value = mutableComposer.value.copy(error = null)
         return try {
             action()
@@ -168,7 +179,7 @@ class ChatViewModel(
     /** Drops a message that wasn't sent. */
     fun discardSend(messageId: String) = outboxAction(messageId, MESSAGE_DISCARD_FAILED) { chats.discardSend(it) }
 
-    private fun outboxAction(messageId: String, failure: String, action: suspend (String) -> Boolean) {
+    private fun outboxAction(messageId: String, failure: UiText, action: suspend (String) -> Boolean) {
         mutableComposer.value = mutableComposer.value.copy(error = null)
         viewModelScope.launch {
             try {

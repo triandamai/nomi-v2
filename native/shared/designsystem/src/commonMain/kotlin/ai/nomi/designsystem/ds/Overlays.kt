@@ -85,6 +85,10 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
 import kotlinx.coroutines.delay
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_dismiss
+import ai.nomi.designsystem.resources.ds_notifications
+import org.jetbrains.compose.resources.stringResource
 
 // Design System / Nomi → Overlays (frontend-new `ds/overlays`), in dp.
 private val DialogWidth = 420.dp
@@ -438,7 +442,7 @@ fun DsToast(
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
-    dismissLabel: String = "Dismiss",
+    dismissLabel: String = stringResource(Res.string.ds_dismiss),
 ) {
     val glyph = icon ?: when (kind) {
         ToastKind.Success -> Lucide.Check
@@ -528,7 +532,7 @@ private fun Expiry(toast: DsToastItem, toasts: DsToasts) {
 
 /** Where toasts appear on a desktop: 400 wide, stacked at the bottom right, 16 from the edges. */
 @Composable
-fun DsToastRegion(toasts: DsToasts, modifier: Modifier = Modifier, label: String = "Notifications") {
+fun DsToastRegion(toasts: DsToasts, modifier: Modifier = Modifier, label: String = stringResource(Res.string.ds_notifications)) {
     Column(
         modifier.semantics { contentDescription = label }.padding(ToastInset),
         verticalArrangement = Arrangement.spacedBy(ToastStack),
@@ -550,7 +554,7 @@ fun DsToastRegion(toasts: DsToasts, modifier: Modifier = Modifier, label: String
 
 /** Where toasts appear on a phone: across the top, 16 from each side; a tap on one lets it go. */
 @Composable
-fun DsPhoneToastRegion(toasts: DsToasts, modifier: Modifier = Modifier, label: String = "Notifications") {
+fun DsPhoneToastRegion(toasts: DsToasts, modifier: Modifier = Modifier, label: String = stringResource(Res.string.ds_notifications)) {
     Column(
         modifier.fillMaxWidth().semantics { contentDescription = label }.padding(horizontal = ToastInset).padding(top = DialogGap),
         verticalArrangement = Arrangement.spacedBy(ToastStack),

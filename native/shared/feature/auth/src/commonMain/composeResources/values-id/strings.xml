@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="check_email_title">Cek emailmu</string>
+    <string name="code_busy">Memeriksa</string>
+    <string name="code_continue">Lanjutkan</string>
+    <string name="code_instructions">Kami mengirim kode %1$d digit ke %2$s. Masukkan kodenya untuk menyelesaikan proses masuk. Kodenya berlaku %3$d menit; cek folder spam kalau tidak ada.</string>
+    <string name="code_label">Kode</string>
+    <string name="code_not_received">Tidak menerima kode?</string>
+    <string name="code_resend">Kirim kode baru</string>
+    <string name="code_start_over">Mulai ulang</string>
+    <string name="code_wrong_email">Salah email?</string>
+    <string name="err_bad_credentials">Email dan kata sandi itu tidak cocok.</string>
+    <string name="err_code_failed">Gagal memeriksa kode. Coba lagi.</string>
+    <string name="err_email_required">Masukkan emailmu.</string>
+    <string name="err_expired">Kode ini sudah kedaluwarsa. Masuk lagi untuk mendapat kode baru.</string>
+    <string name="err_failed">Gagal masuk. Cek koneksimu lalu coba lagi.</string>
+    <string name="err_forgot_failed">Gagal mengirim tautan. Coba lagi sebentar lagi.</string>
+    <string name="err_google_cancelled">Masuk dengan Google dibatalkan.</string>
+    <string name="err_google_failed">Masuk dengan Google gagal. Coba lagi.</string>
+    <string name="err_google_unavailable">Masuk dengan Google sedang tidak tersedia.</string>
+    <string name="err_locked">Terlalu banyak kode salah. Masuk lagi untuk mendapat kode baru.</string>
+    <string name="err_missing_fields">Masukkan email dan kata sandimu.</string>
+    <string name="err_no_more_codes">Tidak ada kode lagi yang bisa dikirim untuk proses masuk ini. Mulai ulang untuk mencoba lagi.</string>
+    <string name="err_resend_failed">Email kode gagal terkirim. Coba lagi sebentar lagi.</string>
+    <string name="err_six_digits">Masukkan kode 6 digit dari email.</string>
+    <plurals name="err_wait">
+        <item quantity="other">Tunggu %1$d detik sebelum meminta kode lagi.</item>
+    </plurals>
+    <plurals name="err_wrong_code">
+        <item quantity="other">Kode itu salah. Sisa %1$d percobaan.</item>
+    </plurals>
+    <string name="forgot_body">Masukkan emailmu, nanti kami kirim tautan untuk memilih kata sandi baru.</string>
+    <string name="forgot_busy">Mengirim</string>
+    <string name="forgot_have_account">Sudah punya akun?</string>
+    <string name="forgot_submit">Kirim tautan</string>
+    <string name="forgot_title">Lupa kata sandi?</string>
+    <string name="note_resent">Kode baru terkirim. Kode lama tidak berlaku lagi.</string>
+    <string name="note_reset_sent">Tautan terkirim.</string>
+    <string name="reset_back">Kembali ke halaman masuk</string>
+    <string name="reset_other_email">Pakai email lain</string>
+    <string name="reset_sent_body">Kalau %1$s punya akun Nomi, tautan untuk memilih kata sandi baru sedang dikirim. Tautannya berlaku satu jam. Cek folder spam kalau tidak ada.</string>
+    <string name="signin_busy">Sedang masuk</string>
+    <string name="signin_email">Email</string>
+    <string name="signin_forgot_link">Lupa kata sandi?</string>
+    <string name="signin_hide_password">Sembunyikan kata sandi</string>
+    <string name="signin_log_in">Masuk</string>
+    <string name="signin_or">ATAU</string>
+    <string name="signin_password">Kata sandi</string>
+    <string name="signin_show_password">Tampilkan kata sandi</string>
+    <string name="signin_welcome_body">Masuk dan lanjutkan dari tempat krumu berhenti.</string>
+    <string name="signin_welcome_title">Selamat datang kembali</string>
+</resources>

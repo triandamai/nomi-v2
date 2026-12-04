@@ -67,6 +67,25 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.untitledChat
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.chat_back
+import ai.nomi.feature.chat.resources.chat_desk_placeholder
+import ai.nomi.feature.chat.resources.chat_gone
+import ai.nomi.feature.chat.resources.chat_loading
+import ai.nomi.feature.chat.resources.chat_placeholder
+import ai.nomi.feature.chat.resources.chat_thinking_suffix
+import ai.nomi.feature.chat.resources.chat_went_wrong
+import ai.nomi.feature.chat.resources.starter_order_form
+import ai.nomi.feature.chat.resources.starter_preorders
+import ai.nomi.feature.chat.resources.starter_saturday
+import ai.nomi.feature.chat.resources.starter_spending
+import ai.nomi.feature.chat.resources.starter_stretch
+import ai.nomi.feature.chat.resources.starter_ten_minutes
+import ai.nomi.feature.chat.resources.starter_warung_menu
+import ai.nomi.feature.chat.resources.starter_website
+import org.jetbrains.compose.resources.stringResource
 
 const val CHAT_SCREEN_TAG = "chat-screen"
 
@@ -75,15 +94,9 @@ internal const val FILL = 1f
 private const val NO_ITEMS = 0
 private const val USER_ROLE = "user"
 /** `chat_nav_working`: "{name} · thinking". */
-private const val WORKING_SUFFIX = " · thinking"
 private const val LAST_OFFSET = 1
-private const val UNTITLED = "New chat"
 /** `mobile_message`: what the composer asks on a phone. */
-internal const val PLACEHOLDER = "Message Nomi"
 /** `chat_placeholder`: what it asks on a desktop. */
-internal const val DESK_PLACEHOLDER = "Ask anything…"
-private const val BACK_LABEL = "Back"
-private const val LOADING = "Loading messages"
 
 /** Below this width (or on a finger) the chat is the phone's (`phone` in `ChatView.svelte`). */
 internal val PhoneBreakpoint = 768.dp
@@ -111,18 +124,18 @@ private val LoadingSize = 20.dp
 
 /** The blank chat's starters (`STARTERS`, App / Home → Suggestions Ce004), each to who owns it. */
 internal val DeskStarters = listOf(
-    Crew.Dana to "Summarize this week’s spending",
-    Crew.Rena to "Plan my Saturday",
-    Crew.Koda to "Start a small website project",
-    Crew.Kala to "Remind me to stretch at 4pm",
+    Crew.Dana to Res.string.starter_spending,
+    Crew.Rena to Res.string.starter_saturday,
+    Crew.Koda to Res.string.starter_website,
+    Crew.Kala to Res.string.starter_stretch,
 )
 
 /** A phone's New chat (`PHONE_STARTERS`, kEp8c): the pen's own four. */
 internal val PhoneStarterList = listOf(
-    Crew.Koda to "Build a menu page for my warung",
-    Crew.Maya to "Turn a photo of my price list into an order form",
-    Crew.Nomi to "What can I build in 10 minutes?",
-    Crew.Rena to "Remind me to check pre-orders at 4pm",
+    Crew.Koda to Res.string.starter_warung_menu,
+    Crew.Maya to Res.string.starter_order_form,
+    Crew.Nomi to Res.string.starter_ten_minutes,
+    Crew.Rena to Res.string.starter_preorders,
 )
 
 /**
@@ -150,7 +163,8 @@ fun ChatScreen(
     onBack: (() -> Unit)? = null,
     /** Inside a project's workspace, whose own bar names it: no app bar, and the composer asks for project work. */
     embedded: Boolean = false,
-    placeholder: String = PLACEHOLDER,
+    /** The composer's prompt; null: the chat's own ("Message Nomi", "Ask anything…" on a desktop). */
+    placeholder: String? = null,
 ) {
     val chat by viewModel.chat.collectAsStateWithLifecycle()
     val composer by viewModel.composer.collectAsStateWithLifecycle()
@@ -225,7 +239,8 @@ fun ChatContent(
     /** Drops a message that wasn't sent, by its id. */
     onDiscardSend: (String) -> Unit = {},
     showAppBar: Boolean = true,
-    placeholder: String = PLACEHOLDER,
+    /** The composer's prompt; null: the chat's own ("Message Nomi", "Ask anything…" on a desktop). */
+    placeholder: String? = null,
     /** Each reply's feedback beyond its stored rating, by message id. */
     feedback: Map<String, ReplyFeedbackState> = emptyMap(),
     replies: ReplyHandlers = ReplyHandlers(),
@@ -237,10 +252,11 @@ fun ChatContent(
         val phone = chatIsPhone()
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
-        val shownTitle = title.ifBlank { UNTITLED }
+        val shownTitle = title.ifBlank { untitledChat() }
+        val loadingLabel = stringResource(Res.string.chat_loading)
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (showAppBar) {
-                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let { answering(it) }) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
             }
             val pad = when {
                 phone -> PaddingValues(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom)
@@ -250,7 +266,7 @@ fun ChatContent(
             }
             Box(Modifier.weight(FILL).fillMaxWidth()) {
                 when {
-                    chat == null -> DsSpinner(LoadingSize, Ds.text3, Modifier.align(Alignment.Center).semantics { contentDescription = LOADING })
+                    chat == null -> DsSpinner(LoadingSize, Ds.text3, Modifier.align(Alignment.Center).semantics { contentDescription = loadingLabel })
                     chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null ->
                         EmptyThread(phone, onSuggestion, Modifier.padding(pad).align(if (phone) Alignment.BottomCenter else Alignment.Center))
                     else -> Thread(
@@ -260,9 +276,9 @@ fun ChatContent(
                 }
             }
             val notices = listOfNotNull(
-                chat?.lastError?.let { "Something went wrong" },
-                if (chat?.accessLost == true) "This chat isn’t here" else null,
-                composer.error,
+                chat?.lastError?.let { stringResource(Res.string.chat_went_wrong) },
+                if (chat?.accessLost == true) stringResource(Res.string.chat_gone) else null,
+                composer.error?.resolve(),
             )
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
@@ -270,7 +286,7 @@ fun ChatContent(
                     value = composer.draft,
                     onValueChange = onDraftChange,
                     onSend = onSend,
-                    placeholder = placeholder,
+                    placeholder = placeholder ?: stringResource(Res.string.chat_placeholder),
                     waiting = composer.sending,
                 )
             } else {
@@ -288,7 +304,7 @@ fun ChatContent(
                         value = composer.draft,
                         onValueChange = onDraftChange,
                         onSend = onSend,
-                        placeholder = if (placeholder == PLACEHOLDER) DESK_PLACEHOLDER else placeholder,
+                        placeholder = placeholder ?: stringResource(Res.string.chat_desk_placeholder),
                         waiting = composer.sending,
                         pickerAbove = true,
                     )
@@ -307,7 +323,7 @@ private fun DeskTopBar(title: String, onBack: (() -> Unit)?, padX: Dp) {
             horizontalArrangement = Arrangement.spacedBy(TopBarGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onBack != null) DsIconButton(Lucide.ChevronLeft, BACK_LABEL, onBack, variant = DsIconButtonVariant.Ghost)
+            if (onBack != null) DsIconButton(Lucide.ChevronLeft, stringResource(Res.string.chat_back), onBack, variant = DsIconButtonVariant.Ghost)
             // Rename, pin, move and the chat's menu wait for data native doesn't have yet: left out, not drawn dead.
             ChatTopBar(title, Modifier.weight(FILL))
         }
@@ -319,8 +335,9 @@ private fun DeskTopBar(title: String, onBack: (() -> Unit)?, padX: Dp) {
 @Composable
 private fun EmptyThread(phone: Boolean, onSuggestion: (String) -> Unit, modifier: Modifier) {
     val list = if (phone) PhoneStarterList else DeskStarters
-    val items = list.map { (crew, label) -> Starter(crew, label, "→ ${crew.name.lowercase()}") }
-    val pick = { index: Int -> list[index].let { (crew, label) -> onSuggestion(withMention(label, crew)) } }
+    val labels = list.map { stringResource(it.second) }
+    val items = list.mapIndexed { i, (crew, _) -> Starter(crew, labels[i], "→ ${crew.name.lowercase()}") }
+    val pick = { index: Int -> onSuggestion(withMention(labels[index], list[index].first)) }
     Box(modifier.widthIn(max = ColumnMaxWidth).fillMaxWidth()) {
         if (phone) PhoneStarters(items, pick) else Starters(items, pick)
     }
@@ -418,10 +435,11 @@ internal suspend fun LazyListState.followToEnd(last: Int) {
  * Who answers in the chat, under the phone's title (`answering` in `ChatView.svelte`): whoever is at it ("Koda is
  * working…"), else the last of the crew to reply, else Nomi.
  */
+@Composable
 private fun answering(chat: ChatState): ComposerAgent {
     chat.activeAgent?.let { active ->
         val crew = Crew.forAgentType(active.agentType)
-        return ComposerAgent(crew, "${crew.displayName}$WORKING_SUFFIX")
+        return ComposerAgent(crew, stringResource(Res.string.chat_thinking_suffix, crew.displayName))
     }
     val last = chat.messages.lastOrNull { it.role != USER_ROLE && it.agentDisplayName != null } ?: return ComposerAgent(Crew.Nomi, Crew.Nomi.displayName)
     return ComposerAgent(crewOf(last), last.agentDisplayName ?: Crew.Nomi.displayName)

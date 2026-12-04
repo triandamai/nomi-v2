@@ -20,14 +20,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.load_failed_connection
+import ai.nomi.app.resources.save_failed
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 
 /** Traffic periods the monitor offers, as the web's. */
 val TRAFFIC_RANGES = listOf("1h", "24h", "7d")
 private const val DEFAULT_RANGE = "24h"
 /** How long typing settles before a name is checked or organizations are searched. */
 private const val TYPING_SETTLE_MS = 300L
-private const val LOAD_FAILED = "Couldn't load this. Check your connection and try again."
-private const val SAVE_FAILED = "Couldn't save that. Try again."
+private val LOAD_FAILED = uiText(Res.string.load_failed_connection)
+private val SAVE_FAILED = uiText(Res.string.save_failed)
 
 /** The Domain sheet: the address, the name being typed, and what the backend says about it. */
 data class AddressState(
@@ -36,7 +41,7 @@ data class AddressState(
     val check: AddressCheck? = null,
     val checking: Boolean = false,
     val saving: Boolean = false,
-    val error: String? = null,
+    val error: UiText? = null,
 )
 
 /** The Monitor sheet over [range]. */
@@ -49,7 +54,7 @@ data class DataState(
     val sql: String = "",
     val running: Boolean = false,
     val result: DataQueryResult? = null,
-    val queryError: String? = null,
+    val queryError: UiText? = null,
 )
 
 /** The Settings sheet: showcase, and moving or deleting the project. */
@@ -59,7 +64,7 @@ data class SettingsState(
     val search: String = "",
     val targets: List<TransferTarget> = emptyList(),
     val busy: Boolean = false,
-    val error: String? = null,
+    val error: UiText? = null,
 )
 
 /**
@@ -176,7 +181,7 @@ class ProjectToolsViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (refused: ApiException) {
-                mutableData.update { it.copy(running = false, result = null, queryError = refused.message ?: SAVE_FAILED) }
+                mutableData.update { it.copy(running = false, result = null, queryError = refused.message?.let { UiText.Raw(it) } ?: SAVE_FAILED) }
             } catch (e: Exception) {
                 log("project tools: query failed: $e")
                 mutableData.update { it.copy(running = false, result = null, queryError = LOAD_FAILED) }

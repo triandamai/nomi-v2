@@ -61,6 +61,30 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.i18n.textTemplate
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_back
+import ai.nomi.designsystem.resources.ds_before_plan
+import ai.nomi.designsystem.resources.ds_change_answer
+import ai.nomi.designsystem.resources.ds_chat_step
+import ai.nomi.designsystem.resources.ds_default
+import ai.nomi.designsystem.resources.ds_make_plan
+import ai.nomi.designsystem.resources.ds_next
+import ai.nomi.designsystem.resources.ds_nothing_runs_yet
+import ai.nomi.designsystem.resources.ds_own_answer
+import ai.nomi.designsystem.resources.ds_question_of
+import ai.nomi.designsystem.resources.ds_question_titled
+import ai.nomi.designsystem.resources.ds_recommended
+import ai.nomi.designsystem.resources.ds_review_n
+import ai.nomi.designsystem.resources.ds_show_suggestions
+import ai.nomi.designsystem.resources.ds_skip
+import ai.nomi.designsystem.resources.ds_skipped
+import ai.nomi.designsystem.resources.ds_something_else
+import ai.nomi.designsystem.resources.ds_you_skipped
+import ai.nomi.designsystem.resources.ds_your_answers
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 // Flow / Mobile Chat — Clarify → plan, steps 1–5 (frontend-new `thread/PhoneClarifySheet.svelte`, with `chat/clarify.ts`'s logic, which
 // ds/chat already ports as ClarifyQuestion, ClarifyAnswer, initialAnswer and isAnswered): the crew's questions before a plan, one at a time
@@ -171,10 +195,11 @@ fun PhoneClarifySheet(
         state = next
         onProgressChange?.invoke(next)
     }
+    val announce = textTemplate(Res.string.ds_question_titled, 3)
     fun go(step: Int) {
         typing = state.answers.getOrNull(step) is ClarifyAnswer.Other
         set(state.copy(step = step))
-        if (step < total) announcement = "Question ${step + 1} of $total: ${questions[step].title}"
+        if (step < total) announcement = announce(step + 1, total, questions[step].title)
     }
     fun next() {
         if (isAnswered(answer)) go(state.step + 1)
@@ -196,7 +221,7 @@ fun PhoneClarifySheet(
         open, onClose,
         title = if (reviewing) REVIEW_TITLE else EYEBROW,
         modifier = modifier,
-        subtitle = if (reviewing) REVIEW_SUB else "$chat · ${state.step + 1} of $total",
+        subtitle = if (reviewing) REVIEW_SUB else stringResource(Res.string.ds_chat_step, chat, state.step + 1, total),
     ) {
         if (announcement.isNotEmpty()) Box(Modifier.size(0.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = announcement })
         Column(
@@ -245,7 +270,7 @@ fun PhoneClarifySheet(
                         question.multiple && state.step > 0 -> PhonePenButton(BACK, { go(state.step - 1) }, Modifier.weight(1f), secondary = true)
                         else -> PhonePenButton(SKIP, ::skip, Modifier.weight(1f), secondary = true)
                     }
-                    if (question.multiple) PhonePenButton("Review $ticked", ::next, Modifier.weight(1f), icon = Lucide.ListChecks, enabled = ticked > 0)
+                    if (question.multiple) PhonePenButton(stringResource(Res.string.ds_review_n, ticked), ::next, Modifier.weight(1f), icon = Lucide.ListChecks, enabled = ticked > 0)
                     else PhonePenButton(NEXT, ::next, Modifier.weight(1f), icon = Lucide.ArrowRight, enabled = isAnswered(answer))
                 }
             }
@@ -256,9 +281,10 @@ fun PhoneClarifySheet(
 /** Mobile / Progress as the flow draws it: answered segments accent, the current one text, the rest border-strong. */
 @Composable
 private fun Segments(step: Int, total: Int) {
+    val questionLabel = stringResource(Res.string.ds_question_of, step + 1, total)
     Row(
         Modifier.fillMaxWidth().semantics {
-            contentDescription = "Question ${step + 1} of $total"
+            contentDescription = questionLabel
             progressBarRangeInfo = ProgressBarRangeInfo((step + 1).toFloat(), 1f..total.toFloat(), maxOf(0, total - PROGRESS_ENDS))
         },
         horizontalArrangement = Arrangement.spacedBy(SegmentGap),
@@ -350,7 +376,7 @@ private fun OwnAnswer(number: Int, value: String, focus: FocusRequester, onChang
             Modifier
                 .weight(1f)
                 .focusRequester(focus)
-                .semantics { contentDescription = OWN_ANSWER }
+                .describedAs(Res.string.ds_own_answer)
                 .onPreviewKeyEvent { event ->
                     val enter = event.key == Key.Enter || event.key == Key.NumPadEnter
                     if (event.type == KeyEventType.KeyDown && enter) { onNext(); true } else false
@@ -374,7 +400,7 @@ private fun SuggestionsLink(count: Int, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         DsIcon(Lucide.List, SuggestGlyph, Ds.text3)
-        DsText("Show the $count suggestions", Ds.ui, Ds.text2)
+        DsText(pluralStringResource(Res.plurals.ds_show_suggestions, count, count), Ds.ui, Ds.text2)
     }
 }
 
@@ -390,7 +416,7 @@ private fun Review(questions: List<ClarifyQuestion>, state: ClarifyProgress, onG
         if (state.skipped[index] && text.isNotEmpty()) {
             Row(Modifier.padding(top = NoteTop, bottom = NoteBottom), horizontalArrangement = Arrangement.spacedBy(NoteGap)) {
                 DsIcon(Lucide.Info, NoteGlyph, Ds.text3, Modifier.padding(top = NoteGlyphTop))
-                DsText("You skipped ${one.topic.lowercase()}, so I picked $text.", Ds.ui, Ds.text3)
+                DsText(stringResource(Res.string.ds_you_skipped, one.topic.lowercase(), text), Ds.ui, Ds.text3)
             }
         }
     }
@@ -411,7 +437,7 @@ private fun ReviewRow(title: String, answer: String, isDefault: Boolean, onClick
                 .dsFocusRing(focused, DsShapes.xs, Ds.focus, RowRing, -RowRing)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(role = Role.Button, onClick = onClick)
-                .semantics(mergeDescendants = true) { contentDescription = "Change $title: $read" }
+                .describedAs(Res.string.ds_change_answer, title, read, mergeDescendants = true)
                 .padding(top = ReviewTop, bottom = ReviewBottom),
             horizontalArrangement = Arrangement.spacedBy(ReviewGap),
             verticalAlignment = Alignment.CenterVertically,
@@ -428,15 +454,27 @@ private fun ReviewRow(title: String, answer: String, isDefault: Boolean, onClick
 }
 
 // Web messages/en.json.
-private const val EYEBROW = "Before I plan"
-private const val REVIEW_TITLE = "Your answers"
-private const val REVIEW_SUB = "Nothing runs yet"
-private const val OTHER = "Something else…"
-private const val OWN_ANSWER = "Your own answer"
-private const val RECOMMENDED = "Recommended"
-private const val SKIPPED = "Skipped"
-private const val DEFAULT = "Default"
-private const val BACK = "Back"
-private const val SKIP = "Skip"
-private const val NEXT = "Next"
-private const val MAKE_THE_PLAN = "Make the plan"
+private val EYEBROW: String
+    @Composable get() = stringResource(Res.string.ds_before_plan)
+private val REVIEW_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_your_answers)
+private val REVIEW_SUB: String
+    @Composable get() = stringResource(Res.string.ds_nothing_runs_yet)
+private val OTHER: String
+    @Composable get() = stringResource(Res.string.ds_something_else)
+private val OWN_ANSWER: String
+    @Composable get() = stringResource(Res.string.ds_own_answer)
+private val RECOMMENDED: String
+    @Composable get() = stringResource(Res.string.ds_recommended)
+private val SKIPPED: String
+    @Composable get() = stringResource(Res.string.ds_skipped)
+private val DEFAULT: String
+    @Composable get() = stringResource(Res.string.ds_default)
+private val BACK: String
+    @Composable get() = stringResource(Res.string.ds_back)
+private val SKIP: String
+    @Composable get() = stringResource(Res.string.ds_skip)
+private val NEXT: String
+    @Composable get() = stringResource(Res.string.ds_next)
+private val MAKE_THE_PLAN: String
+    @Composable get() = stringResource(Res.string.ds_make_plan)

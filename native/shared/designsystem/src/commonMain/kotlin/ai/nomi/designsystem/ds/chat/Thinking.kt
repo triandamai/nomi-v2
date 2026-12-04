@@ -52,6 +52,22 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_add_step
+import ai.nomi.designsystem.resources.ds_ask_changes
+import ai.nomi.designsystem.resources.ds_collapsed
+import ai.nomi.designsystem.resources.ds_discard
+import ai.nomi.designsystem.resources.ds_draft
+import ai.nomi.designsystem.resources.ds_draft_plan
+import ai.nomi.designsystem.resources.ds_expanded
+import ai.nomi.designsystem.resources.ds_move_step_down
+import ai.nomi.designsystem.resources.ds_move_step_up
+import ai.nomi.designsystem.resources.ds_plan
+import ai.nomi.designsystem.resources.ds_plan_owner_note
+import ai.nomi.designsystem.resources.ds_remove_step
+import ai.nomi.designsystem.resources.ds_run_plan
+import ai.nomi.designsystem.resources.ds_stop_plan
+import org.jetbrains.compose.resources.stringResource
 
 private const val PARAGRAPH_BREAK = "\n\n"
 private const val DRAGGING_ALPHA = 0.4f
@@ -68,12 +84,13 @@ internal fun LeftRuled(color: androidx.compose.ui.graphics.Color = Ds.border, co
 /** A row you press to fold something open: its icon, label, meta and a turning chevron. */
 @Composable
 private fun FoldButton(open: Boolean, onToggle: () -> Unit, label: String, icon: ai.nomi.designsystem.icon.NomiGlyph, meta: String? = null) {
+    val openState = stringResource(if (open) Res.string.ds_expanded else Res.string.ds_collapsed)
     Row(
         Modifier
             .heightIn(min = 32.dp)
             .clip(DsShapes.xs)
             .clickable(role = Role.Button, onClick = onToggle)
-            .semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+            .semantics { stateDescription = openState },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -156,13 +173,13 @@ fun PlanCard(subject: String, steps: List<PlanStep>, modifier: Modifier = Modifi
         modifier,
         header = {
             DsIcon(Lucide.ListChecks, 14.dp, Ds.text2)
-            Text("Plan", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text)
+            Text(stringResource(Res.string.ds_plan), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text)
             DsText(subject, Ds.ui, Ds.text2, Modifier.weight(1f), singleLine = true)
             AnimatedContent(done, label = "plan-done") { Text("$it of ${steps.size} done", style = Ds.label, color = Ds.text3) }
         },
         footer = {
-            Text("Each step goes to the crew member who owns it", style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
-            if (onStop != null) DsButton("Stop plan", onStop, variant = DsButtonVariant.Ghost, iconStart = Lucide.Square)
+            Text(stringResource(Res.string.ds_plan_owner_note), style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
+            if (onStop != null) DsButton(stringResource(Res.string.ds_stop_plan), onStop, variant = DsButtonVariant.Ghost, iconStart = Lucide.Square)
         },
     ) {
         steps.forEachIndexed { index, step ->
@@ -212,14 +229,14 @@ fun DraftPlanCard(
         modifier,
         header = {
             DsIcon(Lucide.FilePen, 14.dp, Ds.text2)
-            DsCardTitle("Draft plan")
-            DsTag(TagKind.Neutral, "Draft")
+            DsCardTitle(stringResource(Res.string.ds_draft_plan))
+            DsTag(TagKind.Neutral, stringResource(Res.string.ds_draft))
         },
         footer = {
             Text(estimate, style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this))
-            DsButton("Discard", onDiscard, variant = DsButtonVariant.Ghost, iconStart = Lucide.X)
-            DsButton("Ask for changes", onChanges, variant = DsButtonVariant.Secondary)
-            DsButton("Run plan", onRun, iconEnd = Lucide.Play)
+            DsButton(stringResource(Res.string.ds_discard), onDiscard, variant = DsButtonVariant.Ghost, iconStart = Lucide.X)
+            DsButton(stringResource(Res.string.ds_ask_changes), onChanges, variant = DsButtonVariant.Secondary)
+            DsButton(stringResource(Res.string.ds_run_plan), onRun, iconEnd = Lucide.Play)
         },
     ) {
         Text(intro, style = Ds.ui, color = Ds.text2, modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp))
@@ -232,8 +249,8 @@ fun DraftPlanCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column {
-                        DsBareIcon(Lucide.ChevronUp, "Move step ${index + 1} up", { onMove?.invoke(index, index - 1) }, size = 12.dp, enabled = index > 0, modifier = Modifier.height(22.dp))
-                        DsBareIcon(Lucide.ChevronDown, "Move step ${index + 1} down", { onMove?.invoke(index, index + 1) }, size = 12.dp, enabled = index < steps.lastIndex, modifier = Modifier.height(22.dp))
+                        DsBareIcon(Lucide.ChevronUp, stringResource(Res.string.ds_move_step_up, index + 1), { onMove?.invoke(index, index - 1) }, size = 12.dp, enabled = index > 0, modifier = Modifier.height(22.dp))
+                        DsBareIcon(Lucide.ChevronDown, stringResource(Res.string.ds_move_step_down, index + 1), { onMove?.invoke(index, index + 1) }, size = 12.dp, enabled = index < steps.lastIndex, modifier = Modifier.height(22.dp))
                     }
                     Text(stepNumber(index), style = Ds.label, color = Ds.text3)
                     Text(step.label, style = Ds.ui, color = Ds.text, modifier = Modifier.weight(1f))
@@ -247,7 +264,7 @@ fun DraftPlanCard(
                         Text(step.owner.name, style = Ds.caption, color = Ds.text2)
                         DsIcon(Lucide.ChevronDown, 12.dp, Ds.text3)
                     }
-                    DsBareIcon(Lucide.X, "Remove step ${index + 1}", { onRemove?.invoke(index) })
+                    DsBareIcon(Lucide.X, stringResource(Res.string.ds_remove_step, index + 1), { onRemove?.invoke(index) })
                 }
             }
             Row(
@@ -256,7 +273,7 @@ fun DraftPlanCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsIcon(Lucide.Plus, 14.dp, Ds.text3)
-                Text("Add a step", style = Ds.ui, color = Ds.text3)
+                Text(stringResource(Res.string.ds_add_step), style = Ds.ui, color = Ds.text3)
             }
         }
     }

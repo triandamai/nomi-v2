@@ -60,3 +60,7 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    packageOfResClass = "ai.nomi.app.resources"
+}

@@ -27,31 +27,40 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.feature.settings.resources.Res
+import ai.nomi.feature.settings.resources.layout_classic
+import ai.nomi.feature.settings.resources.layout_classic_about
+import ai.nomi.feature.settings.resources.layout_stage
+import ai.nomi.feature.settings.resources.layout_stage_about
+import ai.nomi.feature.settings.resources.layout_today
+import ai.nomi.feature.settings.resources.layout_today_about
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 data class HomeLayoutSpec(
     val id: String,
-    val name: String,
-    val description: String,
+    val name: StringResource,
+    val description: StringResource,
     val isGlass: Boolean,
 )
 
 val HOME_LAYOUT_OPTIONS = listOf(
     HomeLayoutSpec(
         id = "stage",
-        name = "Stage",
-        description = "Centered stage with hero composer and crew",
+        name = Res.string.layout_stage,
+        description = Res.string.layout_stage_about,
         isGlass = true,
     ),
     HomeLayoutSpec(
         id = "classic",
-        name = "Classic",
-        description = "Side-by-side composer and crew roster",
+        name = Res.string.layout_classic,
+        description = Res.string.layout_classic_about,
         isGlass = false,
     ),
     HomeLayoutSpec(
         id = "today",
-        name = "Today",
-        description = "Daily agenda with compact tools and activity",
+        name = Res.string.layout_today,
+        description = Res.string.layout_today_about,
         isGlass = false,
     ),
 )
@@ -85,13 +94,13 @@ fun HomeLayoutPicker(
                 LayoutThumbnail(spec.id, spec.isGlass)
 
                 Text(
-                    text = spec.name,
+                    text = stringResource(spec.name),
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight(650)),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(top = 4.dp, start = 4.dp),
                 )
                 Text(
-                    text = spec.description,
+                    text = stringResource(spec.description),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(start = 4.dp),

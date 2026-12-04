@@ -73,6 +73,60 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_ask_about_screen
+import ai.nomi.designsystem.resources.ds_ask_before_live
+import ai.nomi.designsystem.resources.ds_asks_in_line
+import ai.nomi.designsystem.resources.ds_attach_file
+import ai.nomi.designsystem.resources.ds_back
+import ai.nomi.designsystem.resources.ds_bad_reply
+import ai.nomi.designsystem.resources.ds_build_it
+import ai.nomi.designsystem.resources.ds_building_project
+import ai.nomi.designsystem.resources.ds_change_ready_short
+import ai.nomi.designsystem.resources.ds_chat_options
+import ai.nomi.designsystem.resources.ds_close
+import ai.nomi.designsystem.resources.ds_close_app_ok
+import ai.nomi.designsystem.resources.ds_copied
+import ai.nomi.designsystem.resources.ds_copy
+import ai.nomi.designsystem.resources.ds_copy_link
+import ai.nomi.designsystem.resources.ds_copy_value
+import ai.nomi.designsystem.resources.ds_dns_name
+import ai.nomi.designsystem.resources.ds_dns_not_found
+import ai.nomi.designsystem.resources.ds_dns_verified
+import ai.nomi.designsystem.resources.ds_dns_waiting
+import ai.nomi.designsystem.resources.ds_good_reply
+import ai.nomi.designsystem.resources.ds_keep_planning
+import ai.nomi.designsystem.resources.ds_let_first
+import ai.nomi.designsystem.resources.ds_live
+import ai.nomi.designsystem.resources.ds_message_nomi
+import ai.nomi.designsystem.resources.ds_meta_plan
+import ai.nomi.designsystem.resources.ds_more
+import ai.nomi.designsystem.resources.ds_not_sent
+import ai.nomi.designsystem.resources.ds_one_change_phone
+import ai.nomi.designsystem.resources.ds_open
+import ai.nomi.designsystem.resources.ds_project_options
+import ai.nomi.designsystem.resources.ds_provider_said
+import ai.nomi.designsystem.resources.ds_publish
+import ai.nomi.designsystem.resources.ds_publish_changes
+import ai.nomi.designsystem.resources.ds_question_of
+import ai.nomi.designsystem.resources.ds_recommended
+import ai.nomi.designsystem.resources.ds_record_voice
+import ai.nomi.designsystem.resources.ds_reply_actions
+import ai.nomi.designsystem.resources.ds_retry
+import ai.nomi.designsystem.resources.ds_review_preview
+import ai.nomi.designsystem.resources.ds_send
+import ai.nomi.designsystem.resources.ds_share
+import ai.nomi.designsystem.resources.ds_step_of_eta
+import ai.nomi.designsystem.resources.ds_stop
+import ai.nomi.designsystem.resources.ds_stop_reply
+import ai.nomi.designsystem.resources.ds_to_person
+import ai.nomi.designsystem.resources.ds_unread
+import ai.nomi.designsystem.resources.ds_up_to_date
+import ai.nomi.designsystem.resources.ds_view_chat
+import ai.nomi.designsystem.resources.ds_view_preview
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val PRESSED_POP = 1.12f
 
@@ -145,12 +199,12 @@ private fun RoundTool(icon: NomiGlyph, label: String, onClick: () -> Unit, press
 @Composable
 fun ActionBar(text: String, modifier: Modifier = Modifier, feedback: ReplyFeedback? = null, onLike: (() -> Unit)? = null, onDislike: (() -> Unit)? = null, onShare: (() -> Unit)? = null, onMore: (() -> Unit)? = null) {
     val copier = rememberCopier()
-    Row(modifier.semantics { contentDescription = "Reply actions" }, verticalAlignment = Alignment.CenterVertically) {
-        RoundTool(Lucide.Copy, if (copier.copied) "Copied" else "Copy", { copier.copy(text) }) { CopyGlyph(copier.copied, 18.dp, Ds.text2) }
-        if (onLike != null) RoundTool(Lucide.ThumbsUp, "Good reply", onLike, feedback == ReplyFeedback.Liked)
-        if (onDislike != null) RoundTool(Lucide.ThumbsDown, "Bad reply", onDislike, feedback == ReplyFeedback.Disliked)
-        if (onShare != null) RoundTool(Lucide.Share, "Share", onShare)
-        if (onMore != null) RoundTool(Lucide.Ellipsis, "More", onMore)
+    Row(modifier.describedAs(Res.string.ds_reply_actions), verticalAlignment = Alignment.CenterVertically) {
+        RoundTool(Lucide.Copy, if (copier.copied) stringResource(Res.string.ds_copied) else stringResource(Res.string.ds_copy), { copier.copy(text) }) { CopyGlyph(copier.copied, 18.dp, Ds.text2) }
+        if (onLike != null) RoundTool(Lucide.ThumbsUp, stringResource(Res.string.ds_good_reply), onLike, feedback == ReplyFeedback.Liked)
+        if (onDislike != null) RoundTool(Lucide.ThumbsDown, stringResource(Res.string.ds_bad_reply), onDislike, feedback == ReplyFeedback.Disliked)
+        if (onShare != null) RoundTool(Lucide.Share, stringResource(Res.string.ds_share), onShare)
+        if (onMore != null) RoundTool(Lucide.Ellipsis, stringResource(Res.string.ds_more), onMore)
     }
 }
 
@@ -219,9 +273,9 @@ fun AskBar(onAsk: () -> Unit, onVoice: () -> Unit, modifier: Modifier = Modifier
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Mascot(agent, 20.dp)
-            DsText("Ask ${agent.displayName} about this screen", PhoneType.body, Ds.text3, singleLine = true)
+            DsText(stringResource(Res.string.ds_ask_about_screen, agent.displayName), PhoneType.body, Ds.text3, singleLine = true)
         }
-        RoundTool(Lucide.Mic, "Record a voice note", onVoice)
+        RoundTool(Lucide.Mic, stringResource(Res.string.ds_record_voice), onVoice)
     }
 }
 
@@ -236,7 +290,7 @@ fun AskQueue(asks: List<Ask>, modifier: Modifier = Modifier, onFirst: ((Int) -> 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mascot(Crew.Koda, 20.dp)
-                Text(if (asks.size == 1) "1 ask in line" else "${asks.size} asks in line", style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
+                Text(pluralStringResource(Res.plurals.ds_asks_in_line, asks.size, asks.size), style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
             }
             asks.forEach { ask ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -248,8 +302,8 @@ fun AskQueue(asks: List<Ask>, modifier: Modifier = Modifier, onFirst: ((Int) -> 
                     if (ask.state == AskState.Running) DsSpinner(18.dp, Ds.text2)
                 }
             }
-            Text("One change at a time, so edits never collide.", style = Ds.ui, color = Ds.text3)
-            if (onFirst != null && next > 0) PhoneButton("Let ${asks[next].who.first} go first", { onFirst(next) }, variant = PhoneButtonVariant.Secondary, icon = Lucide.ChevronsUpDown)
+            Text(stringResource(Res.string.ds_one_change_phone), style = Ds.ui, color = Ds.text3)
+            if (onFirst != null && next > 0) PhoneButton(stringResource(Res.string.ds_let_first, asks[next].who.first), { onFirst(next) }, variant = PhoneButtonVariant.Secondary, icon = Lucide.ChevronsUpDown)
         }
     }
 }
@@ -262,7 +316,7 @@ fun BuildPlanCard(project: String, summary: String, steps: List<String>, outcome
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mascot(Crew.Koda, 20.dp)
                 Text("Koda", style = PhoneType.small.copy(fontWeight = FontWeight.Medium), color = Ds.text)
-                Text("plan", style = Ds.label, color = Ds.text3)
+                Text(stringResource(Res.string.ds_meta_plan), style = Ds.label, color = Ds.text3)
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(project, style = Ds.label, color = Ds.text3)
@@ -283,11 +337,11 @@ fun BuildPlanCard(project: String, summary: String, steps: List<String>, outcome
                 DsIcon(Lucide.Sparkles, 14.dp, Ds.accent, Modifier.padding(top = 2.dp))
                 Text(outcome, style = PhoneType.small, color = Ds.text)
             }
-            PhoneButton("Build it", onBuild, icon = Lucide.ArrowRight)
+            PhoneButton(stringResource(Res.string.ds_build_it), onBuild, icon = Lucide.ArrowRight)
             Text(cost, style = Ds.caption, color = Ds.text3, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PhoneButton("Ask before it goes live", onAskFirst, Modifier.weight(1f), PhoneButtonVariant.Secondary)
-                PhoneButton("Keep planning", onKeep, Modifier.weight(1f), PhoneButtonVariant.Secondary)
+                PhoneButton(stringResource(Res.string.ds_ask_before_live), onAskFirst, Modifier.weight(1f), PhoneButtonVariant.Secondary)
+                PhoneButton(stringResource(Res.string.ds_keep_planning), onKeep, Modifier.weight(1f), PhoneButtonVariant.Secondary)
             }
         }
     }
@@ -318,7 +372,7 @@ fun BuildProgress(project: String, elapsed: String, step: String, current: Int, 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Mascot(Crew.Koda, 20.dp, working = true)
-                Text("Building $project", style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
+                Text(stringResource(Res.string.ds_building_project, project), style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
                 Text(elapsed, style = Ds.label, color = Ds.text2)
             }
             StepSegments(current, total)
@@ -326,10 +380,10 @@ fun BuildProgress(project: String, elapsed: String, step: String, current: Int, 
                 DsSpinner(14.dp, Ds.text2)
                 AnimatedContent(step, Modifier.weight(1f), label = "build-step") { Text(it, style = Ds.mono, color = Ds.text) }
             }
-            Text("Step $current of $total · $label · $eta", style = Ds.ui, color = Ds.text2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(stringResource(Res.string.ds_step_of_eta, current, total, label, eta), style = Ds.ui, color = Ds.text2, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DsIcon(Lucide.Bell, 14.dp, Ds.text3, Modifier.padding(top = 2.dp))
-                Text("You can close the app. We'll notify you when it's live.", style = Ds.caption, color = Ds.text3)
+                Text(stringResource(Res.string.ds_close_app_ok), style = Ds.caption, color = Ds.text3)
             }
             Row(
                 Modifier.align(Alignment.CenterHorizontally).heightIn(min = MinTouch).clip(DsShapes.full).clickable(role = Role.Button, onClick = onStop).padding(horizontal = 16.dp),
@@ -337,7 +391,7 @@ fun BuildProgress(project: String, elapsed: String, step: String, current: Int, 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsIcon(Lucide.Square, 14.dp, Ds.danger)
-                Text("Stop", style = PhoneType.small, color = Ds.danger)
+                Text(stringResource(Res.string.ds_stop), style = PhoneType.small, color = Ds.danger)
             }
         }
     }
@@ -361,12 +415,12 @@ fun ChangeReady(who: Person, meta: String, onPublish: () -> Unit, onReview: () -
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 PeerAvatar(who.initials, peer = who.peer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${who.first}'s change is ready", style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
+                    Text(stringResource(Res.string.ds_change_ready_short, who.first), style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
                     Text(meta, style = Ds.label, color = Ds.text3)
                 }
             }
-            PhoneButton("Publish", onPublish, icon = Lucide.ArrowUp)
-            PhoneButton("Review in preview", onReview, variant = PhoneButtonVariant.Secondary, icon = Lucide.Eye)
+            PhoneButton(stringResource(Res.string.ds_publish), onPublish, icon = Lucide.ArrowUp)
+            PhoneButton(stringResource(Res.string.ds_review_preview), onReview, variant = PhoneButtonVariant.Secondary, icon = Lucide.Eye)
         }
     }
 }
@@ -390,7 +444,7 @@ fun ChatRow(agent: Crew, title: String, onClick: () -> Unit, modifier: Modifier 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DsText(preview ?: "", PhoneType.small, Ds.text2, Modifier.weight(1f), singleLine = true)
                 androidx.compose.animation.AnimatedVisibility(unread, enter = scaleIn(DsMotion.spatial()), exit = scaleOut(DsMotion.fast())) {
-                    Box(Modifier.size(8.dp).clip(DsShapes.full).background(Ds.accent).semantics { contentDescription = "Unread" })
+                    Box(Modifier.size(8.dp).clip(DsShapes.full).background(Ds.accent).describedAs(Res.string.ds_unread))
                 }
             }
         }
@@ -409,7 +463,7 @@ fun MobileComposer(
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
     notice: String? = null,
-    placeholder: String = "Message Nomi",
+    placeholder: String = stringResource(Res.string.ds_message_nomi),
     onAttach: (() -> Unit)? = null,
     onRecord: (() -> Unit)? = null,
     onStop: (() -> Unit)? = null,
@@ -427,7 +481,7 @@ fun MobileComposer(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Bottom) {
             if (onAttach != null) {
-                Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.surface2).clickable(role = Role.Button, onClick = onAttach).semantics { contentDescription = "Attach a file" }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.surface2).clickable(role = Role.Button, onClick = onAttach).describedAs(Res.string.ds_attach_file), contentAlignment = Alignment.Center) {
                     DsIcon(Lucide.Plus, 20.dp, Ds.text2)
                 }
             }
@@ -436,7 +490,7 @@ fun MobileComposer(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsBareField(value, onValueChange, placeholder, PhoneType.body, Modifier.weight(1f).padding(vertical = 10.dp), singleLine = false)
-                if (onRecord != null) DsBareIcon(Lucide.Mic, "Record a voice note", onRecord, size = 20.dp, tint = Ds.text2)
+                if (onRecord != null) DsBareIcon(Lucide.Mic, stringResource(Res.string.ds_record_voice), onRecord, size = 20.dp, tint = Ds.text2)
             }
             val mode = when {
                 streaming && onStop != null -> 2
@@ -447,10 +501,10 @@ fun MobileComposer(
             val quick = DsMotion.fast<Float>()
             AnimatedContent(mode, transitionSpec = { scaleIn(pop) + fadeIn(quick) togetherWith scaleOut(quick) + fadeOut(quick) }, label = "phone-send") { m ->
                 when (m) {
-                    2 -> Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.text).clickable(role = Role.Button) { onStop?.invoke() }.semantics { contentDescription = "Stop reply" }, contentAlignment = Alignment.Center) {
+                    2 -> Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.text).clickable(role = Role.Button) { onStop?.invoke() }.describedAs(Res.string.ds_stop_reply), contentAlignment = Alignment.Center) {
                         DsIcon(Lucide.Square, 14.dp, Ds.bg)
                     }
-                    1 -> Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.accent).clickable(role = Role.Button) { onSend(value.trim()) }.semantics { contentDescription = "Send" }, contentAlignment = Alignment.Center) {
+                    1 -> Box(Modifier.size(MinTouch).clip(DsShapes.full).background(Ds.accent).clickable(role = Role.Button) { onSend(value.trim()) }.describedAs(Res.string.ds_send), contentAlignment = Alignment.Center) {
                         DsIcon(Lucide.ArrowUp, 20.dp, Ds.accentInk)
                     }
                     else -> Spacer(Modifier.size(0.dp))
@@ -468,14 +522,14 @@ enum class DnsState { Waiting, Verified, Failed }
 fun DnsRecord(type: String, name: String, value: String, state: DnsState, modifier: Modifier = Modifier) {
     val copier = rememberCopier()
     val (label, tint) = when (state) {
-        DnsState.Waiting -> "waiting" to Ds.warning
-        DnsState.Verified -> "verified" to Ds.accent
-        DnsState.Failed -> "not found" to Ds.danger
+        DnsState.Waiting -> stringResource(Res.string.ds_dns_waiting) to Ds.warning
+        DnsState.Verified -> stringResource(Res.string.ds_dns_verified) to Ds.accent
+        DnsState.Failed -> stringResource(Res.string.ds_dns_not_found) to Ds.danger
     }
     Column(modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.border, DsShapes.md).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(type, style = Ds.label.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.clip(DsShapes.xs).background(Ds.surface2).padding(horizontal = 6.dp, vertical = 2.dp))
-            Text("Name: $name", style = PhoneType.small, color = Ds.text, modifier = Modifier.weight(1f))
+            Text(stringResource(Res.string.ds_dns_name, name), style = PhoneType.small, color = Ds.text, modifier = Modifier.weight(1f))
             AnimatedContent(state, label = "dns-state") {
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(6.dp).clip(DsShapes.full).background(tint))
@@ -485,7 +539,7 @@ fun DnsRecord(type: String, name: String, value: String, state: DnsState, modifi
         }
         Row(Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.bg).padding(start = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             DsText(value, Ds.mono, Ds.text, Modifier.weight(1f), singleLine = true)
-            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) "Copied" else "Copy $value", { copier.copy(value) }, size = 18.dp, tint = Ds.text2)
+            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) stringResource(Res.string.ds_copied) else stringResource(Res.string.ds_copy_value, value), { copier.copy(value) }, size = 18.dp, tint = Ds.text2)
         }
     }
 }
@@ -512,7 +566,7 @@ fun ErrorCard(
         }
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.bg).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("$provider said", style = Ds.caption, color = Ds.text3)
+                Text(stringResource(Res.string.ds_provider_said, provider), style = Ds.caption, color = Ds.text3)
                 Text(reason, style = PhoneType.small.copy(fontFamily = Ds.label.fontFamily), color = Ds.text)
             }
             if (meta != null) Text(meta, style = Ds.label, color = Ds.text3)
@@ -532,16 +586,16 @@ fun LiveCard(meta: String, url: String, summary: String, onOpen: () -> Unit, onS
                 Mascot(Crew.Koda, 20.dp)
                 Text("Koda", style = PhoneType.small.copy(fontWeight = FontWeight.Medium), color = Ds.text)
                 DsText(meta, Ds.label, Ds.text3, Modifier.weight(1f), singleLine = true)
-                DsStatus(StatusKind.Live, "Live")
+                DsStatus(StatusKind.Live, stringResource(Res.string.ds_live))
             }
             Row(Modifier.fillMaxWidth().clip(DsShapes.sm).background(Ds.bg).dsOutline(Ds.border).padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DsIcon(Lucide.Globe, 14.dp, Ds.text2)
                 DsText(url.removePrefix("https://").removePrefix("http://"), Ds.mono, Ds.text, Modifier.weight(1f), singleLine = true)
-                DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) "Copied" else "Copy link", { copier.copy(url) }, size = 18.dp, tint = Ds.text2)
+                DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) stringResource(Res.string.ds_copied) else stringResource(Res.string.ds_copy_link), { copier.copy(url) }, size = 18.dp, tint = Ds.text2)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PhoneButton("Open", onOpen, Modifier.weight(1f), icon = Lucide.ExternalLink)
-                PhoneButton("Share", onShare, Modifier.weight(1f), PhoneButtonVariant.Secondary, Lucide.Share)
+                PhoneButton(stringResource(Res.string.ds_open), onOpen, Modifier.weight(1f), icon = Lucide.ExternalLink)
+                PhoneButton(stringResource(Res.string.ds_share), onShare, Modifier.weight(1f), PhoneButtonVariant.Secondary, Lucide.Share)
             }
             Text(summary, style = Ds.caption, color = Ds.text3)
         }
@@ -552,7 +606,7 @@ fun LiveCard(meta: String, url: String, summary: String, onOpen: () -> Unit, onS
 @Composable
 fun NavBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, who: Pair<Crew, String>? = null, onMenu: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().height(56.dp).background(Ds.bg).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        DsBareIcon(Lucide.ChevronLeft, "Back", onBack, size = 26.dp, tint = Ds.accent)
+        DsBareIcon(Lucide.ChevronLeft, stringResource(Res.string.ds_back), onBack, size = 26.dp, tint = Ds.accent)
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
             DsText(title, PhoneType.title.copy(fontWeight = FontWeight.SemiBold), Ds.text, Modifier.semantics { heading() }, singleLine = true)
             if (who != null) {
@@ -562,7 +616,7 @@ fun NavBar(title: String, onBack: () -> Unit, modifier: Modifier = Modifier, who
                 }
             }
         }
-        if (onMenu != null) DsBareIcon(Lucide.Ellipsis, "Chat options", onMenu, size = 22.dp, tint = Ds.text2) else Spacer(Modifier.size(MinTouch))
+        if (onMenu != null) DsBareIcon(Lucide.Ellipsis, stringResource(Res.string.ds_chat_options), onMenu, size = 22.dp, tint = Ds.text2) else Spacer(Modifier.size(MinTouch))
     }
 }
 
@@ -583,7 +637,7 @@ fun PhoneOption(title: String, checked: Boolean, onSelect: () -> Unit, modifier:
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = PhoneType.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
             if (detail != null) Text(detail, style = Ds.ui, color = Ds.text3)
-            if (recommended) DsTag(TagKind.Go, "Recommended")
+            if (recommended) DsTag(TagKind.Go, stringResource(Res.string.ds_recommended))
         }
         RadioMark(checked, Modifier.size(22.dp))
     }
@@ -618,7 +672,7 @@ fun PhoneToast(kind: PhoneToastKind, title: String, modifier: Modifier = Modifie
 /** Which question of how many, as segments (web mobile Progress). */
 @Composable
 fun MobileProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
-    Box(modifier.semantics { contentDescription = "Question $current of $total" }) { StepSegments(current + 1, total, doneColor = Ds.text, nowColor = Ds.borderStrong) }
+    Box(modifier.describedAs(Res.string.ds_question_of, current, total)) { StepSegments(current + 1, total, doneColor = Ds.text, nowColor = Ds.borderStrong) }
 }
 
 enum class PublishReady { Idle, Ready }
@@ -627,7 +681,7 @@ enum class PublishReady { Idle, Ready }
 @Composable
 fun ProjectNav(project: String, status: String, publish: PublishReady, onBack: () -> Unit, onMenu: () -> Unit, modifier: Modifier = Modifier, live: Boolean = true, count: Int = 0, onPublish: (() -> Unit)? = null) {
     Row(modifier.fillMaxWidth().height(52.dp).background(Ds.bg).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        DsBareIcon(Lucide.ChevronLeft, "Back", onBack, size = 22.dp, tint = Ds.text)
+        DsBareIcon(Lucide.ChevronLeft, stringResource(Res.string.ds_back), onBack, size = 22.dp, tint = Ds.text)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             DsText(project, PhoneType.body.copy(fontWeight = FontWeight.SemiBold), Ds.text, singleLine = true)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -648,15 +702,15 @@ fun ProjectNav(project: String, status: String, publish: PublishReady, onBack: (
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (r) {
                         DsIcon(Lucide.Rocket, 14.dp, Ds.accentInk)
-                        Text(if (count > 0) "Publish $count changes" else "Publish", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.accentInk)
+                        Text(if (count > 0) pluralStringResource(Res.plurals.ds_publish_changes, count, count) else stringResource(Res.string.ds_publish), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.accentInk)
                     } else {
                         DsIcon(Lucide.Check, 14.dp, Ds.text3)
-                        Text("Up to date", style = Ds.ui, color = Ds.text2)
+                        Text(stringResource(Res.string.ds_up_to_date), style = Ds.ui, color = Ds.text2)
                     }
                 }
             }
         }
-        DsBareIcon(Lucide.Ellipsis, "Project options", onMenu, size = 22.dp, tint = Ds.text2)
+        DsBareIcon(Lucide.Ellipsis, stringResource(Res.string.ds_project_options), onMenu, size = 22.dp, tint = Ds.text2)
     }
 }
 
@@ -672,7 +726,7 @@ fun SheetHeader(title: String, onClose: () -> Unit, modifier: Modifier = Modifie
                 Text(title, style = PhoneType.title.copy(fontWeight = FontWeight.SemiBold), color = Ds.text, modifier = Modifier.semantics { heading() })
                 if (subtitle != null) Text(subtitle, style = Ds.ui, color = Ds.text3)
             }
-            DsBareIcon(Lucide.X, "Close", onClose, size = 20.dp, tint = Ds.text2)
+            DsBareIcon(Lucide.X, stringResource(Res.string.ds_close), onClose, size = 20.dp, tint = Ds.text2)
         }
     }
 }
@@ -732,7 +786,7 @@ private fun StatLine(row: StatRow, strong: Boolean) {
 /** A teammate's message in a shared build, in their colour, with when and to whom. */
 @Composable
 fun TeammateBubble(who: Person, text: String, modifier: Modifier = Modifier, time: String? = null, to: String? = null, phone: Boolean = true) {
-    val meta = listOfNotNull(time, to?.let { "to $it" }).joinToString(" · ")
+    val meta = listOfNotNull(time, to?.let { stringResource(Res.string.ds_to_person, it) }).joinToString(" · ")
     val (bg, ink) = when (who.peer) {
         1 -> Ds.peer1Bg to Ds.peer1
         2 -> Ds.peer2Bg to Ds.peer2
@@ -764,8 +818,8 @@ fun UserMessage(text: String, modifier: Modifier = Modifier, failed: Boolean = f
         if (failed) {
             Row(Modifier.padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 DsIcon(Lucide.Alert, 12.dp, Ds.danger)
-                Text("not sent", style = Ds.label, color = Ds.danger)
-                if (onRetry != null) DsTextAction("Retry", onRetry)
+                Text(stringResource(Res.string.ds_not_sent), style = Ds.label, color = Ds.danger)
+                if (onRetry != null) DsTextAction(stringResource(Res.string.ds_retry), onRetry)
             }
         }
     }
@@ -787,7 +841,7 @@ fun WorkspaceSwitch(value: WorkspaceView, onChange: (WorkspaceView) -> Unit, mod
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     DsIcon(icon, 15.dp, if (checked) Ds.text else Ds.text2)
-                    Text(if (view == WorkspaceView.Chat) "Chat" else "Preview", style = PhoneType.small.copy(fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal), color = if (checked) Ds.text else Ds.text2)
+                    Text(stringResource(if (view == WorkspaceView.Chat) Res.string.ds_view_chat else Res.string.ds_view_preview), style = PhoneType.small.copy(fontWeight = if (checked) FontWeight.Medium else FontWeight.Normal), color = if (checked) Ds.text else Ds.text2)
                     if (view == WorkspaceView.Preview && previewCount != null && previewCount > 0) {
                         Text(previewCount.toString(), style = Ds.label, color = Ds.accentInk, modifier = Modifier.clip(DsShapes.full).background(Ds.accent).padding(horizontal = 6.dp))
                     }

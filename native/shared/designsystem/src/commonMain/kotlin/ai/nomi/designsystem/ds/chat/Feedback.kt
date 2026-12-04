@@ -70,6 +70,49 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_add_note
+import ai.nomi.designsystem.resources.ds_anyone_link
+import ai.nomi.designsystem.resources.ds_anyone_link_hint
+import ai.nomi.designsystem.resources.ds_bad_reply
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_close
+import ai.nomi.designsystem.resources.ds_copied
+import ai.nomi.designsystem.resources.ds_copy
+import ai.nomi.designsystem.resources.ds_copy_link
+import ai.nomi.designsystem.resources.ds_delete_reply
+import ai.nomi.designsystem.resources.ds_delete_reply_body
+import ai.nomi.designsystem.resources.ds_delete_reply_q
+import ai.nomi.designsystem.resources.ds_good_reply
+import ai.nomi.designsystem.resources.ds_hide_amounts
+import ai.nomi.designsystem.resources.ds_hide_amounts_hint
+import ai.nomi.designsystem.resources.ds_include_chat
+import ai.nomi.designsystem.resources.ds_include_chat_hint
+import ai.nomi.designsystem.resources.ds_link_expires
+import ai.nomi.designsystem.resources.ds_n_msgs
+import ai.nomi.designsystem.resources.ds_reason_ignored
+import ai.nomi.designsystem.resources.ds_reason_inaccurate
+import ai.nomi.designsystem.resources.ds_reason_other
+import ai.nomi.designsystem.resources.ds_reason_outdated
+import ai.nomi.designsystem.resources.ds_reason_toolong
+import ai.nomi.designsystem.resources.ds_reason_unsafe
+import ai.nomi.designsystem.resources.ds_reason_wrongcrew
+import ai.nomi.designsystem.resources.ds_regenerate
+import ai.nomi.designsystem.resources.ds_reply_actions
+import ai.nomi.designsystem.resources.ds_revoke_link
+import ai.nomi.designsystem.resources.ds_send_feedback
+import ai.nomi.designsystem.resources.ds_share
+import ai.nomi.designsystem.resources.ds_thanks_chat
+import ai.nomi.designsystem.resources.ds_thanks_reply
+import ai.nomi.designsystem.resources.ds_this_reply
+import ai.nomi.designsystem.resources.ds_undo
+import ai.nomi.designsystem.resources.ds_what_share
+import ai.nomi.designsystem.resources.ds_what_wrong
+import ai.nomi.designsystem.resources.ds_whole_chat
+import ai.nomi.designsystem.resources.ds_you_deleted
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val PRESSED_POP = 1.12f
 
@@ -105,23 +148,23 @@ fun ResponseActions(
     onDelete: (() -> Unit)? = null,
 ) {
     val copier = rememberCopier()
-    Row(modifier.fillMaxWidth().semantics { contentDescription = "Reply actions" }, verticalAlignment = Alignment.CenterVertically) {
-        ToolButton(Lucide.Copy, if (copier.copied) "Copied" else "Copy", { copier.copy(text) }) { CopyGlyph(copier.copied, 14.dp, Ds.text3) }
-        if (onLike != null) ToolButton(Lucide.ThumbsUp, "Good reply", onLike, feedback == ReplyFeedback.Liked, pressedInk = Ds.accent)
-        if (onDislike != null) ToolButton(Lucide.ThumbsDown, "Bad reply", onDislike, feedback == ReplyFeedback.Disliked)
-        if (onShare != null) ToolButton(Lucide.Share, "Share", onShare)
-        if (onRegenerate != null) ToolButton(Lucide.Refresh, "Regenerate", onRegenerate)
+    Row(modifier.fillMaxWidth().describedAs(Res.string.ds_reply_actions), verticalAlignment = Alignment.CenterVertically) {
+        ToolButton(Lucide.Copy, if (copier.copied) stringResource(Res.string.ds_copied) else stringResource(Res.string.ds_copy), { copier.copy(text) }) { CopyGlyph(copier.copied, 14.dp, Ds.text3) }
+        if (onLike != null) ToolButton(Lucide.ThumbsUp, stringResource(Res.string.ds_good_reply), onLike, feedback == ReplyFeedback.Liked, pressedInk = Ds.accent)
+        if (onDislike != null) ToolButton(Lucide.ThumbsDown, stringResource(Res.string.ds_bad_reply), onDislike, feedback == ReplyFeedback.Disliked)
+        if (onShare != null) ToolButton(Lucide.Share, stringResource(Res.string.ds_share), onShare)
+        if (onRegenerate != null) ToolButton(Lucide.Refresh, stringResource(Res.string.ds_regenerate), onRegenerate)
         if (onDelete != null) {
             DsVerticalRule(Modifier.padding(horizontal = 2.dp))
-            ToolButton(Lucide.Trash, "Delete reply", onDelete)
+            ToolButton(Lucide.Trash, stringResource(Res.string.ds_delete_reply), onDelete)
         }
         if (meta != null) DsText(meta, Ds.label, Ds.text3, Modifier.weight(1f).padding(start = 12.dp), singleLine = true)
     }
 }
 
-enum class DislikeReason(val label: String) {
-    Inaccurate("Not accurate"), Ignored("Didn't do what I asked"), WrongCrew("Wrong crew member"),
-    TooLong("Too long"), Outdated("Out of date"), Unsafe("Unsafe or harmful"), Other("Other"),
+enum class DislikeReason(val label: StringResource) {
+    Inaccurate(Res.string.ds_reason_inaccurate), Ignored(Res.string.ds_reason_ignored), WrongCrew(Res.string.ds_reason_wrongcrew),
+    TooLong(Res.string.ds_reason_toolong), Outdated(Res.string.ds_reason_outdated), Unsafe(Res.string.ds_reason_unsafe), Other(Res.string.ds_reason_other),
 }
 
 /** What went wrong with a reply: pick reasons (two rows), add a note, optionally include the whole chat, then send. */
@@ -139,8 +182,8 @@ fun DislikeFeedback(
     var includeChat by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md)) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("What went wrong?", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
-            DsBareIcon(Lucide.X, "Close", onCancel)
+            Text(stringResource(Res.string.ds_what_wrong), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
+            DsBareIcon(Lucide.X, stringResource(Res.string.ds_close), onCancel)
         }
         Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(DislikeReason.entries.take(3), DislikeReason.entries.drop(3)).forEach { row ->
@@ -158,14 +201,14 @@ fun DislikeFeedback(
                             AnimatedVisibility(on, enter = scaleIn(DsMotion.spatial()) + fadeIn(DsMotion.fast()), exit = scaleOut(DsMotion.fast()) + fadeOut(DsMotion.fast())) {
                                 DsIcon(Lucide.Check, 12.dp, ink)
                             }
-                            Text(reason.label, style = Ds.ui, color = ink)
+                            Text(stringResource(reason.label), style = Ds.ui, color = ink)
                         }
                     }
                 }
             }
         }
         DsBareField(
-            note, { note = it }, "Add a note (optional)", Ds.caption,
+            note, { note = it }, stringResource(Res.string.ds_add_note), Ds.caption,
             Modifier.padding(start = 14.dp, end = 14.dp, top = 4.dp, bottom = 10.dp).fillMaxWidth().height(72.dp).clip(DsShapes.sm).background(Ds.bg)
                 .border(Hairline, Ds.borderStrong, DsShapes.sm).padding(horizontal = 9.dp, vertical = 7.dp),
             singleLine = false,
@@ -176,14 +219,14 @@ fun DislikeFeedback(
         ) {
             CheckMark(includeChat, null, Modifier.padding(top = 1.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("Include the whole chat", style = Ds.caption, color = Ds.text)
-                Text("Off by default. Only this reply and your note are sent; amounts and names stay masked.", style = Ds.caption, color = Ds.text3)
+                Text(stringResource(Res.string.ds_include_chat), style = Ds.caption, color = Ds.text)
+                Text(stringResource(Res.string.ds_include_chat_hint), style = Ds.caption, color = Ds.text3)
             }
         }
         HorizontalDivider(thickness = Hairline, color = Ds.border)
         Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-            DsButton("Cancel", onCancel, variant = DsButtonVariant.Ghost)
-            DsButton("Send feedback", { onSend(reasons.toList(), note.trim(), includeChat) }, enabled = !sending && (reasons.isNotEmpty() || note.isNotBlank()), loading = sending)
+            DsButton(stringResource(Res.string.ds_cancel), onCancel, variant = DsButtonVariant.Ghost)
+            DsButton(stringResource(Res.string.ds_send_feedback), { onSend(reasons.toList(), note.trim(), includeChat) }, enabled = !sending && (reasons.isNotEmpty() || note.isNotBlank()), loading = sending)
         }
     }
 }
@@ -194,7 +237,7 @@ fun FeedbackSent(modifier: Modifier = Modifier, withChat: Boolean = false, retry
     NoteRow(modifier, Ds.surface) {
         DsIcon(Lucide.Check, 14.dp, Ds.accent)
         Text(
-            if (withChat) "Thanks. Feedback sent with the whole chat." else "Thanks. Feedback sent with this reply only.",
+            stringResource(if (withChat) Res.string.ds_thanks_chat else Res.string.ds_thanks_reply),
             style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f),
         )
         if (retryLabel != null && onRetry != null) DsTextAction(retryLabel, onRetry, color = Ds.text)
@@ -206,9 +249,9 @@ fun FeedbackSent(modifier: Modifier = Modifier, withChat: Boolean = false, retry
 fun DeletedReply(name: String, modifier: Modifier = Modifier, onUndo: (() -> Unit)? = null, onRegenerate: (() -> Unit)? = null) {
     NoteRow(modifier, Color.Transparent, outline = true) {
         DsIcon(Lucide.Trash, 14.dp, Ds.text3)
-        Text("You deleted $name's reply", style = Ds.caption.copy(fontStyle = FontStyle.Italic), color = Ds.text3, modifier = Modifier.weight(1f))
-        if (onUndo != null) DsTextAction("Undo", onUndo)
-        if (onRegenerate != null) DsTextAction("Regenerate", onRegenerate)
+        Text(stringResource(Res.string.ds_you_deleted, name), style = Ds.caption.copy(fontStyle = FontStyle.Italic), color = Ds.text3, modifier = Modifier.weight(1f))
+        if (onUndo != null) DsTextAction(stringResource(Res.string.ds_undo), onUndo)
+        if (onRegenerate != null) DsTextAction(stringResource(Res.string.ds_regenerate), onRegenerate)
     }
 }
 
@@ -216,12 +259,12 @@ fun DeletedReply(name: String, modifier: Modifier = Modifier, onUndo: (() -> Uni
 @Composable
 fun DeleteReplyDialog(open: Boolean, name: String, onDelete: () -> Unit, onDismiss: () -> Unit, inline: Boolean = false) {
     DsDialog(
-        open, onDismiss, "Delete this reply?",
-        description = "$name's reply and its cards leave this chat. Your message stays, so you can ask again. Things the crew already did, like a sent email, aren't undone.",
+        open, onDismiss, stringResource(Res.string.ds_delete_reply_q),
+        description = stringResource(Res.string.ds_delete_reply_body, name),
         inline = inline,
         actions = {
-            DsButton("Cancel", onDismiss, variant = DsButtonVariant.Secondary)
-            DsButton("Delete reply", { onDelete(); onDismiss() }, variant = DsButtonVariant.Danger, iconStart = Lucide.Trash)
+            DsButton(stringResource(Res.string.ds_cancel), onDismiss, variant = DsButtonVariant.Secondary)
+            DsButton(stringResource(Res.string.ds_delete_reply), { onDelete(); onDismiss() }, variant = DsButtonVariant.Danger, iconStart = Lucide.Trash)
         },
     )
 }
@@ -266,12 +309,12 @@ fun SharePanel(
     Column(modifier.fillMaxWidth()) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Share", style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
-                DsBareIcon(Lucide.X, "Close", onClose)
+                Text(stringResource(Res.string.ds_share), style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text, modifier = Modifier.weight(1f))
+                DsBareIcon(Lucide.X, stringResource(Res.string.ds_close), onClose)
             }
             DsSegmented(
-                "What to share",
-                listOf(SegmentOption("reply", "This reply"), SegmentOption("chat", "Whole chat", "$chatMessages msgs")),
+                stringResource(Res.string.ds_what_share),
+                listOf(SegmentOption("reply", stringResource(Res.string.ds_this_reply)), SegmentOption("chat", stringResource(Res.string.ds_whole_chat), stringResource(Res.string.ds_n_msgs, chatMessages))),
                 if (current.scope == ShareScope.Reply) "reply" else "chat",
                 { update(current.copy(scope = if (it == "reply") ShareScope.Reply else ShareScope.Chat)) },
                 surface = SegmentedSurface.Bg,
@@ -288,10 +331,10 @@ fun SharePanel(
                 Text(preview.excerpt, style = Ds.caption, color = Ds.text2)
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                ToggleLine("Hide amounts and names", "Shows Rp ••• and initials. Your records never leave Nomi.", current.mask) { update(current.copy(mask = it)) }
-                ToggleLine("Anyone with the link can view", "Read-only. No sign-in, no replies.", current.anyone) { update(current.copy(anyone = it)) }
+                ToggleLine(stringResource(Res.string.ds_hide_amounts), stringResource(Res.string.ds_hide_amounts_hint), current.mask) { update(current.copy(mask = it)) }
+                ToggleLine(stringResource(Res.string.ds_anyone_link), stringResource(Res.string.ds_anyone_link_hint), current.anyone) { update(current.copy(anyone = it)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Link expires", style = Ds.ui, color = Ds.text, modifier = Modifier.weight(1f))
+                    Text(stringResource(Res.string.ds_link_expires), style = Ds.ui, color = Ds.text, modifier = Modifier.weight(1f))
                     DsChip(ChipKind.Option, expiry, icon = Lucide.Hourglass, onClick = onExpiry)
                 }
             }
@@ -304,11 +347,11 @@ fun SharePanel(
                     DsIcon(Lucide.Link, 12.dp, Ds.text3)
                     DsText(url.removePrefix("https://").removePrefix("http://"), Ds.mono, Ds.text, singleLine = true)
                 }
-                DsButton("Copy link", { copier.copy(url); onCopy?.invoke() }, iconEnd = if (copier.copied) Lucide.Check else Lucide.Copy)
+                DsButton(stringResource(Res.string.ds_copy_link), { copier.copy(url); onCopy?.invoke() }, iconEnd = if (copier.copied) Lucide.Check else Lucide.Copy)
             }
         }
         HorizontalDivider(thickness = Hairline, color = Ds.border)
-        Text("You can revoke this link any time in Settings › Data", style = Ds.caption, color = Ds.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        Text(stringResource(Res.string.ds_revoke_link), style = Ds.caption, color = Ds.text3, modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
     }
 }
 

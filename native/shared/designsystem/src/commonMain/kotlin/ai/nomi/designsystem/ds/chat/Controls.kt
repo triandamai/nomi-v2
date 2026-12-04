@@ -98,6 +98,83 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_as_list
+import ai.nomi.designsystem.resources.ds_ask_instead
+import ai.nomi.designsystem.resources.ds_attach_footer
+import ai.nomi.designsystem.resources.ds_can_leave
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_cancel_upload
+import ai.nomi.designsystem.resources.ds_chat_name
+import ai.nomi.designsystem.resources.ds_collapsed
+import ai.nomi.designsystem.resources.ds_connect
+import ai.nomi.designsystem.resources.ds_connect_disconnect
+import ai.nomi.designsystem.resources.ds_connect_safe
+import ai.nomi.designsystem.resources.ds_connect_service
+import ai.nomi.designsystem.resources.ds_continue
+import ai.nomi.designsystem.resources.ds_copied
+import ai.nomi.designsystem.resources.ds_crew_working
+import ai.nomi.designsystem.resources.ds_delete_chat
+import ai.nomi.designsystem.resources.ds_discard
+import ai.nomi.designsystem.resources.ds_discard_recording
+import ai.nomi.designsystem.resources.ds_draft_kept
+import ai.nomi.designsystem.resources.ds_edit
+import ai.nomi.designsystem.resources.ds_expanded
+import ai.nomi.designsystem.resources.ds_export
+import ai.nomi.designsystem.resources.ds_from_drive
+import ai.nomi.designsystem.resources.ds_from_memory
+import ai.nomi.designsystem.resources.ds_from_memory_more
+import ai.nomi.designsystem.resources.ds_handed
+import ai.nomi.designsystem.resources.ds_jump_latest
+import ai.nomi.designsystem.resources.ds_loading_older
+import ai.nomi.designsystem.resources.ds_manage
+import ai.nomi.designsystem.resources.ds_members_see
+import ai.nomi.designsystem.resources.ds_more_detail
+import ai.nomi.designsystem.resources.ds_move_chat
+import ai.nomi.designsystem.resources.ds_move_chat_title
+import ai.nomi.designsystem.resources.ds_move_to_project
+import ai.nomi.designsystem.resources.ds_new_replies
+import ai.nomi.designsystem.resources.ds_new_version
+import ai.nomi.designsystem.resources.ds_new_version_of
+import ai.nomi.designsystem.resources.ds_new_while_away
+import ai.nomi.designsystem.resources.ds_no_projects_match
+import ai.nomi.designsystem.resources.ds_not_now
+import ai.nomi.designsystem.resources.ds_nothing_undone
+import ai.nomi.designsystem.resources.ds_other_model
+import ai.nomi.designsystem.resources.ds_paste_link
+import ai.nomi.designsystem.resources.ds_photo
+import ai.nomi.designsystem.resources.ds_pin_sidebar
+import ai.nomi.designsystem.resources.ds_recording
+import ai.nomi.designsystem.resources.ds_remove_named
+import ai.nomi.designsystem.resources.ds_rename_chat
+import ai.nomi.designsystem.resources.ds_rename_keys
+import ai.nomi.designsystem.resources.ds_resume
+import ai.nomi.designsystem.resources.ds_save_send
+import ai.nomi.designsystem.resources.ds_saved_memory
+import ai.nomi.designsystem.resources.ds_search_projects
+import ai.nomi.designsystem.resources.ds_send_as_file
+import ai.nomi.designsystem.resources.ds_share_chat
+import ai.nomi.designsystem.resources.ds_shorter
+import ai.nomi.designsystem.resources.ds_sign_in_again
+import ai.nomi.designsystem.resources.ds_signed_out
+import ai.nomi.designsystem.resources.ds_signed_out_body
+import ai.nomi.designsystem.resources.ds_start_over
+import ai.nomi.designsystem.resources.ds_stop_all
+import ai.nomi.designsystem.resources.ds_stop_reply
+import ai.nomi.designsystem.resources.ds_stopped_by_you
+import ai.nomi.designsystem.resources.ds_supervisor_stopped
+import ai.nomi.designsystem.resources.ds_too_long
+import ai.nomi.designsystem.resources.ds_transcribed
+import ai.nomi.designsystem.resources.ds_try_again
+import ai.nomi.designsystem.resources.ds_undo
+import ai.nomi.designsystem.resources.ds_unpin_sidebar
+import ai.nomi.designsystem.resources.ds_upload_file
+import ai.nomi.designsystem.resources.ds_upload_progress_of
+import ai.nomi.designsystem.resources.ds_use_recording
+import ai.nomi.designsystem.resources.ds_writing
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** One bar of the voice recorder's level meter. */
 const val DS_LEVEL_BAR_TAG = "ds-level-bar"
@@ -118,12 +195,12 @@ enum class AttachSource { File, Photo, Drive, Link }
 fun AttachMenu(max: String, onPick: (AttachSource) -> Unit, modifier: Modifier = Modifier, driveBy: String? = null, inline: Boolean = false, trigger: @Composable (open: () -> Unit, expanded: Boolean) -> Unit = { _, _ -> }) {
     DsMenu(
         listOfNotNull(
-            MenuEntry.Item("Upload a file", Lucide.Paperclip, onSelect = { onPick(AttachSource.File) }),
-            MenuEntry.Item("Photo or screenshot", Lucide.Image, onSelect = { onPick(AttachSource.Photo) }),
-            driveBy?.let { MenuEntry.Item("From Google Drive", Lucide.HardDrive, meta = it, onSelect = { onPick(AttachSource.Drive) }) },
-            MenuEntry.Item("Paste a link", Lucide.Link, onSelect = { onPick(AttachSource.Link) }),
+            MenuEntry.Item(stringResource(Res.string.ds_upload_file), Lucide.Paperclip, onSelect = { onPick(AttachSource.File) }),
+            MenuEntry.Item(stringResource(Res.string.ds_photo), Lucide.Image, onSelect = { onPick(AttachSource.Photo) }),
+            driveBy?.let { MenuEntry.Item(stringResource(Res.string.ds_from_drive), Lucide.HardDrive, meta = it, onSelect = { onPick(AttachSource.Drive) }) },
+            MenuEntry.Item(stringResource(Res.string.ds_paste_link), Lucide.Link, onSelect = { onPick(AttachSource.Link) }),
         ),
-        modifier, footer = "PDF, images, sheets, zip · max $max", wide = true, inline = inline, trigger = trigger,
+        modifier, footer = stringResource(Res.string.ds_attach_footer, max), wide = true, inline = inline, trigger = trigger,
     )
 }
 
@@ -142,13 +219,13 @@ fun AttachmentChip(name: String, detail: String, modifier: Modifier = Modifier, 
         Column(Modifier.weight(1f, fill = uploading), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             DsText(name, Ds.mono, Ds.text, singleLine = true)
             if (uploading) {
-                Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().height(3.dp).clip(DsShapes.xs).background(Ds.surface2).semantics { contentDescription = "$name ${(fill * PERCENT).toInt()}%" }) {
+                Box(Modifier.padding(vertical = 2.dp).fillMaxWidth().height(3.dp).clip(DsShapes.xs).background(Ds.surface2).describedAs(Res.string.ds_upload_progress_of, name, "${(fill * PERCENT).toInt()}%")) {
                     Box(Modifier.fillMaxWidth(fill).fillMaxHeight().clip(DsShapes.xs).background(Ds.accent))
                 }
             }
             DsText(detail, Ds.label, Ds.text3, singleLine = true)
         }
-        if (onRemove != null) DsBareIcon(Lucide.X, if (uploading) "Cancel upload of $name" else "Remove $name", onRemove, tint = Ds.text2)
+        if (onRemove != null) DsBareIcon(Lucide.X, if (uploading) stringResource(Res.string.ds_cancel_upload, name) else stringResource(Res.string.ds_remove_named, name), onRemove, tint = Ds.text2)
     }
 }
 
@@ -160,7 +237,7 @@ fun AttachmentImage(description: String, modifier: Modifier = Modifier, onRemove
         if (onRemove != null) {
             Box(
                 Modifier.align(Alignment.TopEnd).offset(6.dp, (-6).dp).size(20.dp).clip(DsShapes.full).background(Ds.surface).border(Hairline, Ds.borderStrong, DsShapes.full)
-                    .clickable(role = Role.Button, onClick = onRemove).semantics { contentDescription = "Remove $description" },
+                    .clickable(role = Role.Button, onClick = onRemove).describedAs(Res.string.ds_remove_named, description),
                 contentAlignment = Alignment.Center,
             ) { DsIcon(Lucide.X, 12.dp, Ds.text2) }
         }
@@ -179,14 +256,14 @@ fun ComposerLimit(count: String, max: String, modifier: Modifier = Modifier, onF
             DsIcon(Lucide.Alert, 12.dp, Ds.danger)
             Text("$count / $max", style = Ds.label, color = Ds.danger)
         }
-        Text("Too long for one message.", style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
-        if (onFile != null) DsTextAction("Send as a file instead", onFile, color = Ds.text)
+        Text(stringResource(Res.string.ds_too_long), style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
+        if (onFile != null) DsTextAction(stringResource(Res.string.ds_send_as_file), onFile, color = Ds.text)
     }
 }
 
 /** "Copied", in a small inverse chip that pops in. */
 @Composable
-fun CopiedNote(modifier: Modifier = Modifier, label: String = "Copied") {
+fun CopiedNote(modifier: Modifier = Modifier, label: String = stringResource(Res.string.ds_copied)) {
     Row(
         modifier.clip(DsShapes.sm).background(Ds.text).padding(horizontal = 8.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -226,11 +303,11 @@ fun MessageEditor(value: String, onSave: (String) -> Unit, onCancel: () -> Unit,
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    if (version != null) "Sends as a new version. The old reply stays in $version." else "Sends as a new version. The old reply stays.",
+                    if (version != null) stringResource(Res.string.ds_new_version_of, version) else stringResource(Res.string.ds_new_version),
                     style = Ds.label, color = Ds.text3, modifier = Modifier.footerNote(this),
                 )
-                DsButton("Cancel", onCancel, variant = DsButtonVariant.Ghost)
-                DsButton("Save & send", { onSave(text.trim()) }, iconEnd = Lucide.ArrowUp, enabled = changed)
+                DsButton(stringResource(Res.string.ds_cancel), onCancel, variant = DsButtonVariant.Ghost)
+                DsButton(stringResource(Res.string.ds_save_send), { onSave(text.trim()) }, iconEnd = Lucide.ArrowUp, enabled = changed)
             }
         }
     }
@@ -248,12 +325,12 @@ data class RegenerateModel(val name: String, val source: String, val icon: NomiG
 @Composable
 fun RegenerateMenu(onPick: (RegenerateChoice) -> Unit, modifier: Modifier = Modifier, models: List<RegenerateModel> = emptyList(), inline: Boolean = false, trigger: @Composable (open: () -> Unit, expanded: Boolean) -> Unit = { _, _ -> }) {
     val styles = listOf(
-        MenuEntry.Item("Try again", Lucide.Refresh, shortcut = "⌘R", onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Again)) }),
-        MenuEntry.Item("Shorter", Lucide.Minimize, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Shorter)) }),
-        MenuEntry.Item("More detail", Lucide.Maximize, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Longer)) }),
-        MenuEntry.Item("As a list", Lucide.List, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.List)) }),
+        MenuEntry.Item(stringResource(Res.string.ds_try_again), Lucide.Refresh, shortcut = "⌘R", onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Again)) }),
+        MenuEntry.Item(stringResource(Res.string.ds_shorter), Lucide.Minimize, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Shorter)) }),
+        MenuEntry.Item(stringResource(Res.string.ds_more_detail), Lucide.Maximize, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.Longer)) }),
+        MenuEntry.Item(stringResource(Res.string.ds_as_list), Lucide.List, onSelect = { onPick(RegenerateChoice.WithStyle(RegenerateChoice.Style.List)) }),
     )
-    val others = if (models.isEmpty()) emptyList() else listOf(MenuEntry.Divider, MenuEntry.Group("With another model")) +
+    val others = if (models.isEmpty()) emptyList() else listOf(MenuEntry.Divider, MenuEntry.Group(stringResource(Res.string.ds_other_model))) +
         models.map { MenuEntry.Item(it.name, it.icon, meta = it.source, onSelect = { onPick(RegenerateChoice.WithModel(it.name)) }) }
     DsMenu(styles + others, modifier, wide = true, inline = inline, trigger = trigger)
 }
@@ -266,7 +343,7 @@ fun StopHint(onStop: () -> Unit, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Stop reply", style = Ds.caption, color = Ds.text)
+        Text(stringResource(Res.string.ds_stop_reply), style = Ds.caption, color = Ds.text)
         Text("esc", style = Ds.label, color = Ds.text3)
     }
 }
@@ -279,11 +356,11 @@ fun StopHint(onStop: () -> Unit, modifier: Modifier = Modifier) {
 fun VoiceRecorder(elapsed: String, levels: List<Float>, language: String, onCancel: () -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier, fading: Int = 0) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 56.dp).clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md).padding(horizontal = 6.dp)
-            .semantics { contentDescription = "Recording" },
+            .describedAs(Res.string.ds_recording),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DsIconButton(Lucide.X, "Discard recording", onCancel, variant = DsIconButtonVariant.Ghost)
+        DsIconButton(Lucide.X, stringResource(Res.string.ds_discard_recording), onCancel, variant = DsIconButtonVariant.Ghost)
         Box(Modifier.size(8.dp).alpha(blinkAlpha()).clip(DsShapes.full).background(Ds.danger))
         Text(elapsed, style = Ds.label, color = Ds.text)
         Row(Modifier.weight(1f).height(28.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -293,7 +370,7 @@ fun VoiceRecorder(elapsed: String, levels: List<Float>, language: String, onCanc
             }
         }
         Text(language, style = Ds.label, color = Ds.text3)
-        DsIconButton(Lucide.Check, "Use recording", onDone, variant = DsIconButtonVariant.Send)
+        DsIconButton(Lucide.Check, stringResource(Res.string.ds_use_recording), onDone, variant = DsIconButtonVariant.Send)
     }
 }
 
@@ -302,7 +379,7 @@ fun VoiceRecorder(elapsed: String, levels: List<Float>, language: String, onCanc
 fun VoiceTranscribed(duration: String, modifier: Modifier = Modifier) {
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         DsIcon(Lucide.Mic, 12.dp, Ds.text3, Modifier.padding(top = 1.dp))
-        Text("transcribed from $duration of audio · edit before sending", style = Ds.label, color = Ds.text3)
+        Text(stringResource(Res.string.ds_transcribed, duration), style = Ds.label, color = Ds.text3)
     }
 }
 
@@ -358,14 +435,14 @@ fun ReplyText(
         Row(verticalAlignment = Alignment.Bottom) {
             DsText(text, Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), Ds.text2, Modifier.weight(1f, fill = false))
             if (status == ReplyStatus.Streaming) {
-                Box(Modifier.padding(start = 2.dp, bottom = 4.dp).width(8.dp).height(16.dp).alpha(blinkAlpha()).background(Ds.accent).semantics { contentDescription = "Writing…" })
+                Box(Modifier.padding(start = 2.dp, bottom = 4.dp).width(8.dp).height(16.dp).alpha(blinkAlpha()).background(Ds.accent).describedAs(Res.string.ds_writing))
             }
         }
         AnimatedVisibility(status == ReplyStatus.Stopped, enter = fadeIn(DsMotion.effects()), exit = fadeOut(DsMotion.fast())) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 DsIcon(Lucide.Square, 12.dp, Ds.text3)
-                Text("stopped by you · $elapsed", style = Ds.label, color = Ds.text3)
-                if (onContinue != null) DsTextAction("Continue", onContinue)
+                Text(stringResource(Res.string.ds_stopped_by_you, elapsed), style = Ds.label, color = Ds.text3)
+                if (onContinue != null) DsTextAction(stringResource(Res.string.ds_continue), onContinue)
             }
         }
         AnimatedVisibility(status == ReplyStatus.Interrupted, enter = fadeIn(DsMotion.effects()) + slideInVertically(DsMotion.spatial()) { -it / 2 }, exit = fadeOut(DsMotion.fast()) + slideOutVertically(DsMotion.fast()) { -it / 2 }) {
@@ -376,8 +453,8 @@ fun ReplyText(
             ) {
                 DsIcon(Lucide.Unplug, 14.dp, Ds.warning)
                 Text(reason, style = Ds.caption, color = Ds.text, modifier = Modifier.weight(1f).widthIn(min = 160.dp))
-                if (onRestart != null) DsButton("Start over", onRestart, variant = DsButtonVariant.Ghost, iconStart = Lucide.RotateCcw)
-                if (onContinue != null) DsButton("Continue", onContinue, variant = DsButtonVariant.Secondary, iconEnd = Lucide.ArrowRight)
+                if (onRestart != null) DsButton(stringResource(Res.string.ds_start_over), onRestart, variant = DsButtonVariant.Ghost, iconStart = Lucide.RotateCcw)
+                if (onContinue != null) DsButton(stringResource(Res.string.ds_continue), onContinue, variant = DsButtonVariant.Secondary, iconEnd = Lucide.ArrowRight)
             }
         }
     }
@@ -390,13 +467,13 @@ enum class ChatAction { Rename, Pin, Move, Export, Share, Delete }
 fun ChatMenu(onPick: (ChatAction) -> Unit, modifier: Modifier = Modifier, pinned: Boolean = false, inline: Boolean = false, trigger: @Composable (open: () -> Unit, expanded: Boolean) -> Unit = { _, _ -> }) {
     DsMenu(
         listOf(
-            MenuEntry.Item("Rename chat", Lucide.Pencil, shortcut = "F2", onSelect = { onPick(ChatAction.Rename) }),
-            MenuEntry.Item(if (pinned) "Unpin from sidebar" else "Pin to sidebar", if (pinned) Lucide.PinOff else Lucide.Pin, onSelect = { onPick(ChatAction.Pin) }),
-            MenuEntry.Item("Move to a project", Lucide.FolderInput, onSelect = { onPick(ChatAction.Move) }),
-            MenuEntry.Item("Export", Lucide.Download, meta = "md · pdf", onSelect = { onPick(ChatAction.Export) }),
-            MenuEntry.Item("Share whole chat", Lucide.Share, onSelect = { onPick(ChatAction.Share) }),
+            MenuEntry.Item(stringResource(Res.string.ds_rename_chat), Lucide.Pencil, shortcut = "F2", onSelect = { onPick(ChatAction.Rename) }),
+            MenuEntry.Item(stringResource(if (pinned) Res.string.ds_unpin_sidebar else Res.string.ds_pin_sidebar), if (pinned) Lucide.PinOff else Lucide.Pin, onSelect = { onPick(ChatAction.Pin) }),
+            MenuEntry.Item(stringResource(Res.string.ds_move_to_project), Lucide.FolderInput, onSelect = { onPick(ChatAction.Move) }),
+            MenuEntry.Item(stringResource(Res.string.ds_export), Lucide.Download, meta = "md · pdf", onSelect = { onPick(ChatAction.Export) }),
+            MenuEntry.Item(stringResource(Res.string.ds_share_chat), Lucide.Share, onSelect = { onPick(ChatAction.Share) }),
             MenuEntry.Divider,
-            MenuEntry.Item("Delete chat", Lucide.Trash, danger = true, onSelect = { onPick(ChatAction.Delete) }),
+            MenuEntry.Item(stringResource(Res.string.ds_delete_chat), Lucide.Trash, danger = true, onSelect = { onPick(ChatAction.Delete) }),
         ),
         modifier, wide = true, inline = inline, trigger = trigger,
     )
@@ -409,7 +486,7 @@ fun DateDivider(label: String, modifier: Modifier = Modifier) = Divider(label, l
 /** Where the replies you missed start, in the accent. */
 @Composable
 fun NewDivider(count: Int, modifier: Modifier = Modifier) =
-    (if (count == 1) "NEW · 1 reply while you were away" else "NEW · $count replies while you were away").let { Divider(it, it, Ds.accent, Ds.accent, modifier) }
+    pluralStringResource(Res.plurals.ds_new_while_away, count, count).let { Divider(it, it, Ds.accent, Ds.accent, modifier) }
 
 /** A rule, a label, a rule: it is named [name] (the label as written), and drawn as [label] (capitals, as the web's CSS does). */
 @Composable
@@ -435,7 +512,7 @@ fun JumpToLatest(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier)
         DsIcon(Lucide.ArrowDown, 14.dp, Ds.text)
         AnimatedContent(count, label = "jump-count") {
             Text(
-                when (it) { 0 -> "Jump to latest"; 1 -> "1 new reply"; else -> "$it new replies" },
+                if (it == 0) stringResource(Res.string.ds_jump_latest) else pluralStringResource(Res.plurals.ds_new_replies, it, it),
                 style = Ds.caption.copy(fontWeight = FontWeight.Medium), color = Ds.text,
             )
         }
@@ -447,7 +524,7 @@ fun JumpToLatest(count: Int, onClick: () -> Unit, modifier: Modifier = Modifier)
 fun LoadingOlder(modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().padding(vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite }, horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
         DsSpinner(12.dp, Ds.text3)
-        Text("Loading older messages…", style = Ds.label, color = Ds.text3)
+        Text(stringResource(Res.string.ds_loading_older), style = Ds.label, color = Ds.text3)
     }
 }
 
@@ -461,15 +538,15 @@ fun MoveDialog(open: Boolean, projects: List<MoveProject>, onMove: (String) -> U
     val shown = projects.filter { it.name.contains(query.trim(), ignoreCase = true) }
     val target = projects.firstOrNull { it.id == chosen }
     DsDialog(
-        open, onDismiss, "Move chat to a project", wide = true, inline = inline,
+        open, onDismiss, stringResource(Res.string.ds_move_chat_title), wide = true, inline = inline,
         actions = {
-            DsButton("Cancel", onDismiss, variant = DsButtonVariant.Secondary)
-            DsButton("Move chat", { chosen?.let { onMove(it); onDismiss() } }, iconEnd = Lucide.FolderInput, enabled = chosen != null)
+            DsButton(stringResource(Res.string.ds_cancel), onDismiss, variant = DsButtonVariant.Secondary)
+            DsButton(stringResource(Res.string.ds_move_chat), { chosen?.let { onMove(it); onDismiss() } }, iconEnd = Lucide.FolderInput, enabled = chosen != null)
         },
     ) {
-        DsSearch(query, { query = it }, "Search projects")
+        DsSearch(query, { query = it }, stringResource(Res.string.ds_search_projects))
         Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (shown.isEmpty()) Text("No projects match", style = Ds.caption, color = Ds.text3, modifier = Modifier.padding(8.dp))
+            if (shown.isEmpty()) Text(stringResource(Res.string.ds_no_projects_match), style = Ds.caption, color = Ds.text3, modifier = Modifier.padding(8.dp))
             shown.forEach { project ->
                 val on = chosen == project.id
                 val bg by animateColorAsState(if (on) Ds.surface2 else Color.Transparent, DsMotion.fast(), label = "move-bg")
@@ -490,7 +567,7 @@ fun MoveDialog(open: Boolean, projects: List<MoveProject>, onMove: (String) -> U
         AnimatedVisibility(target?.shared != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 DsIcon(Lucide.Users, 12.dp, Ds.text3, Modifier.padding(top = 2.dp))
-                Text("Members of ${target?.shared ?: ""} will see this chat. Your memory and money records stay personal.", style = Ds.caption, color = Ds.text3)
+                Text(stringResource(Res.string.ds_members_see, target?.shared ?: ""), style = Ds.caption, color = Ds.text3)
             }
         }
     }
@@ -514,12 +591,12 @@ fun RenameField(value: String, onSave: (String) -> Unit, onCancel: () -> Unit, m
                         else -> false
                     }
                 }
-                .semantics { contentDescription = "Chat name" },
+                .describedAs(Res.string.ds_chat_name),
             singleLine = true,
             textStyle = Ds.ui.copy(color = Ds.text),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(Ds.accent),
         )
-        Text("↵ save · esc cancel", style = Ds.label, color = Ds.text3)
+        Text(stringResource(Res.string.ds_rename_keys), style = Ds.label, color = Ds.text3)
     }
 }
 
@@ -528,7 +605,7 @@ fun RenameField(value: String, onSave: (String) -> Unit, onCancel: () -> Unit, m
 fun BackgroundNote(modifier: Modifier = Modifier, eta: String? = null) {
     NoteRow(modifier.semantics { liveRegion = LiveRegionMode.Polite }, Ds.surface) {
         DsSpinner(14.dp, Ds.text2)
-        Text("You can leave this chat. I'll post the result here and in Inbox.", style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
+        Text(stringResource(Res.string.ds_can_leave), style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
         if (eta != null) Text(eta, style = Ds.label, color = Ds.text3)
     }
 }
@@ -579,20 +656,20 @@ fun ConnectPrompt(agent: Crew, icon: NomiGlyph, service: String, why: String, re
         header = {
             Box(Modifier.size(28.dp).clip(DsShapes.sm).background(agent.tint), contentAlignment = Alignment.Center) { DsIcon(icon, 14.dp, Ds.text) }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text("Connect $service", style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text)
+                Text(stringResource(Res.string.ds_connect_service, service), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text)
                 Text(why, style = Ds.label, color = Ds.text3)
             }
         },
         footer = {
             DsText(alternative ?: "", Ds.caption, Ds.text3, Modifier.footerNote(this))
-            if (onLater != null) DsButton("Not now", onLater, variant = DsButtonVariant.Ghost)
-            DsButton("Connect", onConnect, iconEnd = Lucide.ArrowUpRight)
+            if (onLater != null) DsButton(stringResource(Res.string.ds_not_now), onLater, variant = DsButtonVariant.Ghost)
+            DsButton(stringResource(Res.string.ds_connect), onConnect, iconEnd = Lucide.ArrowUpRight)
         },
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ConnectLine(Lucide.Eye, Ds.text2, reads)
-            ConnectLine(Lucide.ShieldCheck, Ds.accent, "Nothing is created or changed without asking")
-            ConnectLine(Lucide.Unplug, Ds.text2, "Disconnect any time in Settings › Connections")
+            ConnectLine(Lucide.ShieldCheck, Ds.accent, stringResource(Res.string.ds_connect_safe))
+            ConnectLine(Lucide.Unplug, Ds.text2, stringResource(Res.string.ds_connect_disconnect))
         }
     }
 }
@@ -615,9 +692,9 @@ fun CrewWorking(crew: List<Crew>, modifier: Modifier = Modifier, onStop: (() -> 
     ) {
         MascotStack(crew, working = true)
         AnimatedContent(crew.size, Modifier.weight(1f), label = "crew-count") {
-            Text(if (it == 1) "1 crew member working on this chat" else "$it crew working on this chat", style = Ds.caption, color = Ds.text)
+            Text(pluralStringResource(Res.plurals.ds_crew_working, it, it), style = Ds.caption, color = Ds.text)
         }
-        if (onStop != null) DsButton("Stop all", onStop, variant = DsButtonVariant.GhostDanger, iconStart = Lucide.Square)
+        if (onStop != null) DsButton(stringResource(Res.string.ds_stop_all), onStop, variant = DsButtonVariant.GhostDanger, iconStart = Lucide.Square)
     }
 }
 
@@ -628,9 +705,9 @@ fun Handoff(from: StepOwner, to: StepOwner, modifier: Modifier = Modifier, reaso
         Mascot(from.agent, 20.dp)
         DsIcon(Lucide.ArrowRight, 12.dp, Ds.text3)
         Mascot(to.agent, 20.dp, working = true)
-        Text("${from.name} handed this to ${to.name}", style = Ds.caption, color = Ds.text2)
+        Text(stringResource(Res.string.ds_handed, from.name, to.name), style = Ds.caption, color = Ds.text2)
         Text(reason ?: "", style = Ds.label, color = Ds.text3, modifier = Modifier.weight(1f))
-        if (onBack != null) DsTextAction("Ask ${from.name} instead", onBack)
+        if (onBack != null) DsTextAction(stringResource(Res.string.ds_ask_instead, from.name), onBack)
     }
 }
 
@@ -639,9 +716,9 @@ fun Handoff(from: StepOwner, to: StepOwner, modifier: Modifier = Modifier, reaso
 fun MemorySaved(fact: String, modifier: Modifier = Modifier, onEdit: (() -> Unit)? = null, onUndo: (() -> Unit)? = null) {
     NoteRow(modifier.semantics { liveRegion = LiveRegionMode.Polite }, Ds.surface) {
         DsIcon(Lucide.BookmarkPlus, 14.dp, Ds.accent)
-        Text("Saved to memory: $fact", style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
-        if (onEdit != null) DsTextAction("Edit", onEdit)
-        if (onUndo != null) DsTextAction("Undo", onUndo)
+        Text(stringResource(Res.string.ds_saved_memory, fact), style = Ds.caption, color = Ds.text2, modifier = Modifier.weight(1f))
+        if (onEdit != null) DsTextAction(stringResource(Res.string.ds_edit), onEdit)
+        if (onUndo != null) DsTextAction(stringResource(Res.string.ds_undo), onUndo)
     }
 }
 
@@ -652,21 +729,22 @@ fun MemorySaved(fact: String, modifier: Modifier = Modifier, onEdit: (() -> Unit
 @Composable
 fun MemoryUsed(fact: String, modifier: Modifier = Modifier, onManage: (() -> Unit)? = null, more: List<String> = emptyList()) {
     var open by remember { mutableStateOf(false) }
+    val openState = stringResource(if (open) Res.string.ds_expanded else Res.string.ds_collapsed)
     Column(modifier) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             Row(
                 Modifier.then(
                     if (more.isEmpty()) Modifier
-                    else (if (NomiTheme.coarsePointer) Modifier.heightIn(min = MinTouch) else Modifier).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = if (open) "Expanded" else "Collapsed" },
+                    else (if (NomiTheme.coarsePointer) Modifier.heightIn(min = MinTouch) else Modifier).clip(DsShapes.xs).clickable(role = Role.Button) { open = !open }.semantics { stateDescription = openState },
                 ),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsIcon(Lucide.Bookmark, 12.dp, Ds.text3)
-                DsText(if (more.isEmpty()) "From memory: $fact" else "From memory: $fact and ${more.size} more", Ds.caption, Ds.text3)
+                DsText(if (more.isEmpty()) stringResource(Res.string.ds_from_memory, fact) else stringResource(Res.string.ds_from_memory_more, fact, more.size), Ds.caption, Ds.text3)
                 if (more.isNotEmpty()) DsChevron(open, 12.dp, Ds.text3)
             }
-            if (onManage != null) DsTextAction("Manage", onManage)
+            if (onManage != null) DsTextAction(stringResource(Res.string.ds_manage), onManage)
         }
         AnimatedVisibility(open && more.isNotEmpty()) {
             Column(Modifier.padding(start = MEMORY_LIST_INDENT, top = MEMORY_LIST_GAP), verticalArrangement = Arrangement.spacedBy(MEMORY_LIST_GAP)) {
@@ -684,14 +762,14 @@ fun SessionExpired(onSignIn: () -> Unit, modifier: Modifier = Modifier, draft: S
         background = Ds.surface,
         footer = {
             Box(Modifier.footerNote(this))
-            DsButton("Sign in again", onSignIn, iconEnd = Lucide.ArrowRight)
+            DsButton(stringResource(Res.string.ds_sign_in_again), onSignIn, iconEnd = Lucide.ArrowRight)
         },
     ) {
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DsIcon(Lucide.LogIn, 18.dp, Ds.text2)
-            Text("You've been signed out", style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
+            Text(stringResource(Res.string.ds_signed_out), style = Ds.body.copy(fontWeight = FontWeight.Medium), color = Ds.text)
             Text(
-                "Your session ended, so this message wasn't sent. It's saved on this device and goes out after you sign in. The crew's running tasks keep going.",
+                stringResource(Res.string.ds_signed_out_body),
                 style = Ds.ui, color = Ds.text2,
             )
             if (draft != null) {
@@ -702,7 +780,7 @@ fun SessionExpired(onSignIn: () -> Unit, modifier: Modifier = Modifier, draft: S
                 ) {
                     DsIcon(Lucide.FilePen, 12.dp, Ds.text3)
                     DsText(draft, Ds.caption, Ds.text2, Modifier.weight(1f), singleLine = true)
-                    Text("draft kept", style = Ds.label, color = Ds.text3)
+                    Text(stringResource(Res.string.ds_draft_kept), style = Ds.label, color = Ds.text3)
                 }
             }
         }
@@ -719,13 +797,13 @@ fun SupervisorStopped(tasks: List<StoppedTask>, modifier: Modifier = Modifier, m
         modifier,
         header = {
             Mascot(Crew.Supervisor, 20.dp)
-            DsCardTitle(if (tasks.size == 1) "Supervisor stopped 1 task" else "Supervisor stopped ${tasks.size} tasks")
+            DsCardTitle(pluralStringResource(Res.plurals.ds_supervisor_stopped, tasks.size, tasks.size))
             if (meta != null) Text(meta, style = Ds.label, color = Ds.text3)
         },
         footer = {
-            Text("Nothing that left Nomi was undone.", style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
-            if (onDiscard != null) DsButton("Discard", onDiscard, variant = DsButtonVariant.Ghost)
-            if (onResume != null) DsButton("Resume", onResume, variant = DsButtonVariant.Secondary, iconEnd = Lucide.Play)
+            Text(stringResource(Res.string.ds_nothing_undone), style = Ds.caption, color = Ds.text3, modifier = Modifier.footerNote(this))
+            if (onDiscard != null) DsButton(stringResource(Res.string.ds_discard), onDiscard, variant = DsButtonVariant.Ghost)
+            if (onResume != null) DsButton(stringResource(Res.string.ds_resume), onResume, variant = DsButtonVariant.Secondary, iconEnd = Lucide.Play)
         },
     ) {
         Column(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {

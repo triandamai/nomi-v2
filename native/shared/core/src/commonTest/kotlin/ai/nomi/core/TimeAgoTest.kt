@@ -5,20 +5,20 @@ import kotlin.test.assertEquals
 
 class TimeAgoTest {
     private val now = 1_800_000_000_000L
-    private fun ago(minutes: Long) = timeAgo(now - minutes * 60_000L, now)
+    private fun before(minutes: Long) = ago(now - minutes * 60_000L, now)
 
-    @Test fun underAMinuteIsJustNow() = assertEquals("just now", ago(0))
+    @Test fun underAMinuteIsJustNow() = assertEquals(Ago.JustNow, before(0))
     @Test fun minutesHoursAndDays() {
-        assertEquals("5m ago", ago(5))
-        assertEquals("2h ago", ago(2 * 60))
-        assertEquals("yesterday", ago(24 * 60))
-        assertEquals("3d ago", ago(3 * 24 * 60))
+        assertEquals(Ago.Minutes(5), before(5))
+        assertEquals(Ago.Hours(2), before(2 * 60))
+        assertEquals(Ago.Yesterday, before(24 * 60))
+        assertEquals(Ago.Days(3), before(3 * 24 * 60))
     }
     @Test fun monthsAndYears() {
-        assertEquals("last mo.", ago(30L * 24 * 60))
-        assertEquals("4mo ago", ago(4 * 30L * 24 * 60))
-        assertEquals("last yr.", ago(12 * 30L * 24 * 60))
-        assertEquals("2y ago", ago(24 * 30L * 24 * 60))
+        assertEquals(Ago.LastMonth, before(30L * 24 * 60))
+        assertEquals(Ago.Months(4), before(4 * 30L * 24 * 60))
+        assertEquals(Ago.LastYear, before(12 * 30L * 24 * 60))
+        assertEquals(Ago.Years(2), before(24 * 30L * 24 * 60))
     }
-    @Test fun aFutureTimeIsJustNow() = assertEquals("just now", timeAgo(now + 60_000L, now))
+    @Test fun aFutureTimeIsJustNow() = assertEquals(Ago.JustNow, ago(now + 60_000L, now))
 }

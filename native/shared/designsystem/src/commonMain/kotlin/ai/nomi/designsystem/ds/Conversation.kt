@@ -38,6 +38,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_copied
+import ai.nomi.designsystem.resources.ds_copy_message
+import ai.nomi.designsystem.resources.ds_delete_message
+import ai.nomi.designsystem.resources.ds_discard
+import ai.nomi.designsystem.resources.ds_edit
+import ai.nomi.designsystem.resources.ds_edit_message
+import ai.nomi.designsystem.resources.ds_edited_at
+import ai.nomi.designsystem.resources.ds_next_version
+import ai.nomi.designsystem.resources.ds_not_sent
+import ai.nomi.designsystem.resources.ds_prev_version
+import ai.nomi.designsystem.resources.ds_queued
+import ai.nomi.designsystem.resources.ds_retry
+import ai.nomi.designsystem.resources.ds_sending
+import ai.nomi.designsystem.resources.ds_writing_meta
+import org.jetbrains.compose.resources.stringResource
 
 private const val COPIED_MS = 1500L
 private const val UNSENT_ALPHA = 0.85f
@@ -209,7 +226,7 @@ fun FileRow(path: String, modifier: Modifier = Modifier, change: String? = null,
         }
         DsText(path, Ds.label, if (state == FileState.Writing) Ds.text else Ds.text2, Modifier.weight(1f), singleLine = true)
         when {
-            state == FileState.Writing -> DsText("writing", style = Ds.label, color = Ds.text2)
+            state == FileState.Writing -> DsText(stringResource(Res.string.ds_writing_meta), style = Ds.label, color = Ds.text2)
             change != null -> DsText(change, style = Ds.label, color = Ds.text3)
         }
     }
@@ -316,31 +333,31 @@ fun MessageUser(
                 when (now) {
                     SendStatus.Sending -> {
                         DsSpinner(12.dp, Ds.text3)
-                        DsText("sending…", style = Ds.label, color = Ds.text3)
+                        DsText(stringResource(Res.string.ds_sending), style = Ds.label, color = Ds.text3)
                     }
                     SendStatus.Queued -> {
                         DsIcon(Lucide.Hourglass, 12.dp, Ds.text3)
-                        DsText("queued · sends when you're back online", style = Ds.label, color = Ds.text3)
-                        if (onCancel != null) DsTextAction("Cancel", onCancel)
+                        DsText(stringResource(Res.string.ds_queued), style = Ds.label, color = Ds.text3)
+                        if (onCancel != null) DsTextAction(stringResource(Res.string.ds_cancel), onCancel)
                     }
                     SendStatus.Failed -> {
                         DsIcon(Lucide.Alert, 12.dp, Ds.danger)
-                        DsText("not sent", style = Ds.label, color = Ds.danger)
-                        if (onRetry != null) DsTextAction("Retry", onRetry)
-                        if (onEdit != null) DsTextAction("Edit", onEdit)
-                        if (onDiscard != null) DsTextAction("Discard", onDiscard)
+                        DsText(stringResource(Res.string.ds_not_sent), style = Ds.label, color = Ds.danger)
+                        if (onRetry != null) DsTextAction(stringResource(Res.string.ds_retry), onRetry)
+                        if (onEdit != null) DsTextAction(stringResource(Res.string.ds_edit), onEdit)
+                        if (onDiscard != null) DsTextAction(stringResource(Res.string.ds_discard), onDiscard)
                     }
                     SendStatus.Sent -> when {
                         edited || version != null -> {
-                            if (edited && time != null) DsText("edited · $time", style = Ds.label, color = Ds.text3)
+                            if (edited && time != null) DsText(stringResource(Res.string.ds_edited_at, time), style = Ds.label, color = Ds.text3)
                             if (version != null) VersionSwitcher(version.current, version.total, version.onPrev, version.onNext)
                         }
                         // Nothing to copy or edit to offer, and no time to show: nothing extra once sent.
                         time == null && onEdit == null && onDelete == null -> Unit
                         else -> {
-                            DsBareIcon(Lucide.Copy, if (copier.copied) "Copied" else "Copy message", { copier.copy(text) }, size = 13.dp)
-                            if (onEdit != null) DsBareIcon(Lucide.Pencil, "Edit message", onEdit, size = 13.dp)
-                            if (onDelete != null) DsBareIcon(Lucide.Trash, "Delete message", onDelete, size = 13.dp)
+                            DsBareIcon(Lucide.Copy, if (copier.copied) stringResource(Res.string.ds_copied) else stringResource(Res.string.ds_copy_message), { copier.copy(text) }, size = 13.dp)
+                            if (onEdit != null) DsBareIcon(Lucide.Pencil, stringResource(Res.string.ds_edit_message), onEdit, size = 13.dp)
+                            if (onDelete != null) DsBareIcon(Lucide.Trash, stringResource(Res.string.ds_delete_message), onDelete, size = 13.dp)
                             if (time != null) DsText(time, style = Ds.label, color = Ds.text3)
                         }
                     }
@@ -354,8 +371,8 @@ fun MessageUser(
 @Composable
 fun VersionSwitcher(current: Int, total: Int, onPrev: () -> Unit, onNext: () -> Unit, modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
-        DsBareIcon(Lucide.ChevronLeft, "Previous version", onPrev, size = 12.dp, tint = Ds.text2, enabled = current > 1)
+        DsBareIcon(Lucide.ChevronLeft, stringResource(Res.string.ds_prev_version), onPrev, size = 12.dp, tint = Ds.text2, enabled = current > 1)
         AnimatedContent(current, label = "version") { DsText("$it / $total", style = Ds.label, color = Ds.text2) }
-        DsBareIcon(Lucide.ChevronRight, "Next version", onNext, size = 12.dp, tint = Ds.text2, enabled = current < total)
+        DsBareIcon(Lucide.ChevronRight, stringResource(Res.string.ds_next_version), onNext, size = 12.dp, tint = Ds.text2, enabled = current < total)
     }
 }

@@ -49,6 +49,18 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_just_now
+import ai.nomi.designsystem.resources.ds_tick_coding
+import ai.nomi.designsystem.resources.ds_tick_coding_text
+import ai.nomi.designsystem.resources.ds_tick_money
+import ai.nomi.designsystem.resources.ds_tick_money_text
+import ai.nomi.designsystem.resources.ds_tick_personality
+import ai.nomi.designsystem.resources.ds_tick_personality_text
+import ai.nomi.designsystem.resources.ds_tick_planning
+import ai.nomi.designsystem.resources.ds_tick_planning_text
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 /** `.stage`: 40px corners with a tight bottom-left, like the speech bubbles. */
 private val StageShape = RoundedCornerShape(topStart = 40.dp, topEnd = 40.dp, bottomEnd = 40.dp, bottomStart = 12.dp)
@@ -81,13 +93,13 @@ private const val HERO_OVERHANG_Y = 0.16f
 private val HeroSequence = listOf("cookie9", "flower5", "clover4", "sunny8")
 
 /** One line of the ticker: what a crew member just did (copy from the web's `auth_tick_*`). */
-private data class Tick(val agent: String, val name: String, val text: String)
+private data class Tick(val agent: String, val name: StringResource, val text: StringResource)
 
 private val Ticks = listOf(
-    Tick("money", "Money", "found 3 subscriptions you stopped using"),
-    Tick("planning", "Planning", "moved your dentist reminder to 09:00"),
-    Tick("coding", "Coding", "published a preview of portfolio-site"),
-    Tick("personality", "Personality", "kept replies short, like you asked"),
+    Tick("money", Res.string.ds_tick_money, Res.string.ds_tick_money_text),
+    Tick("planning", Res.string.ds_tick_planning, Res.string.ds_tick_planning_text),
+    Tick("coding", Res.string.ds_tick_coding, Res.string.ds_tick_coding_text),
+    Tick("personality", Res.string.ds_tick_personality, Res.string.ds_tick_personality_text),
 )
 
 /** A crew member drifting on the stage: where it sits (fractions of the stage) and how it floats. */
@@ -158,7 +170,8 @@ private fun Floating(periodMs: Int, modifier: Modifier, content: @Composable () 
 private val TickerAvatar = 36.dp
 private val TickerGap = 12.dp
 private const val TICKER_NAME_WEIGHT = 700
-private const val TICKER_TIME = "just now"
+private val TICKER_TIME: String
+    @Composable get() = stringResource(Res.string.ds_just_now)
 
 @Composable
 private fun Ticker(modifier: Modifier) {
@@ -190,8 +203,8 @@ private fun Ticker(modifier: Modifier) {
         ) {
             AgentShape(agentIdentity(tick.agent), TickerAvatar, working = true)
             Column(Modifier.weight(1f)) {
-                Text(tick.name, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight(TICKER_NAME_WEIGHT)), color = MaterialTheme.colorScheme.onSurface)
-                Text(tick.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(stringResource(tick.name), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight(TICKER_NAME_WEIGHT)), color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(tick.text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
             Text(TICKER_TIME, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.Top))
         }

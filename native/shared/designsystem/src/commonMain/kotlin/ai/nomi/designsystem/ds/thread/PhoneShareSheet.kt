@@ -41,6 +41,20 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_anyone_help_short
+import ai.nomi.designsystem.resources.ds_anyone_link_short
+import ai.nomi.designsystem.resources.ds_copy_link
+import ai.nomi.designsystem.resources.ds_hide_amounts
+import ai.nomi.designsystem.resources.ds_hide_amounts_short
+import ai.nomi.designsystem.resources.ds_mail
+import ai.nomi.designsystem.resources.ds_more
+import ai.nomi.designsystem.resources.ds_read_only_link
+import ai.nomi.designsystem.resources.ds_share
+import ai.nomi.designsystem.resources.ds_this_reply
+import ai.nomi.designsystem.resources.ds_what_share
+import ai.nomi.designsystem.resources.ds_whole_chat
+import org.jetbrains.compose.resources.stringResource
 
 // Flow / Mobile Chat (frontend-new `ds/thread/PhoneShareSheet.svelte`): the phone's share sheet, on phase 1's DsBottomSheet. The share targets open
 // through the platform's URI handler, and the phone's own share ("More") is drawn only when the page gives it.
@@ -57,18 +71,30 @@ private val ShareTargetWidth = 65.dp
 private val ShareTargetTile = 52.dp
 private val ShareTargetGlyph = 22.dp
 private val ShareTargetGap = 6.dp
-private const val SHARE_TITLE = "Share"
-private const val SHARE_READ_ONLY = "Read-only link"
-private const val SHARE_SCOPE = "What to share"
-private const val SHARE_REPLY = "This reply"
-private const val SHARE_CHAT = "Whole chat"
-private const val SHARE_MASK = "Hide amounts and names"
-private const val SHARE_MASK_HELP = "Shows Rp ••• and initials"
-private const val SHARE_ANYONE = "Anyone with the link"
-private const val SHARE_ANYONE_HELP = "Read-only, no sign-in"
-private const val SHARE_COPY = "Copy link"
-private const val SHARE_MAIL = "Mail"
-private const val MORE = "More"
+private val SHARE_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_share)
+private val SHARE_READ_ONLY: String
+    @Composable get() = stringResource(Res.string.ds_read_only_link)
+private val SHARE_SCOPE: String
+    @Composable get() = stringResource(Res.string.ds_what_share)
+private val SHARE_REPLY: String
+    @Composable get() = stringResource(Res.string.ds_this_reply)
+private val SHARE_CHAT: String
+    @Composable get() = stringResource(Res.string.ds_whole_chat)
+private val SHARE_MASK: String
+    @Composable get() = stringResource(Res.string.ds_hide_amounts)
+private val SHARE_MASK_HELP: String
+    @Composable get() = stringResource(Res.string.ds_hide_amounts_short)
+private val SHARE_ANYONE: String
+    @Composable get() = stringResource(Res.string.ds_anyone_link_short)
+private val SHARE_ANYONE_HELP: String
+    @Composable get() = stringResource(Res.string.ds_anyone_help_short)
+private val SHARE_COPY: String
+    @Composable get() = stringResource(Res.string.ds_copy_link)
+private val SHARE_MAIL: String
+    @Composable get() = stringResource(Res.string.ds_mail)
+private val MORE: String
+    @Composable get() = stringResource(Res.string.ds_more)
 
 /** The characters JavaScript's `encodeURIComponent` leaves alone. */
 private const val URI_UNRESERVED = "-_.!~*'()"

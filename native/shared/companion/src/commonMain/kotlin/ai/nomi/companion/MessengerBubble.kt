@@ -51,6 +51,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.bubble_collapse
+import ai.nomi.companion.resources.bubble_dismiss
+import ai.nomi.companion.resources.bubble_hide
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.stringResource
 
 const val MESSENGER_BUBBLE_TAG = "messenger-bubble"
 const val BUBBLE_SPEECH_CARD_TAG = "bubble-speech-card"
@@ -337,14 +343,14 @@ fun BubbleSpeechCard(
         verticalArrangement = Arrangement.spacedBy(SmallGap),
     ) {
         Text(
-            text = card.title,
+            text = card.title.resolve(),
             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
             color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = card.body,
+            text = card.body.resolve(),
             style = MaterialTheme.typography.bodySmall,
             color = colors.onSurfaceVariant,
             maxLines = PREVIEW_MAX_LINES,
@@ -393,7 +399,7 @@ fun BubbleQuickChatCard(
             IconButton(onClick = onDismiss ?: onClose) {
                 NomiIcon(
                     NomiIcons.Close,
-                    contentDescription = if (onDismiss != null) "Hide bubble" else "Collapse",
+                    contentDescription = stringResource(if (onDismiss != null) Res.string.bubble_hide else Res.string.bubble_collapse),
                     tint = colors.onSurfaceVariant,
                 )
             }
@@ -427,7 +433,7 @@ fun BubbleDismissTarget(
     ) {
         NomiIcon(
             NomiIcons.Close,
-            contentDescription = "Dismiss bubble",
+            contentDescription = stringResource(Res.string.bubble_dismiss),
             tint = if (captured) colors.onErrorContainer else colors.inverseOnSurface,
         )
     }

@@ -36,6 +36,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.connections_health
+import ai.nomi.app.resources.connections_intro
+import ai.nomi.app.resources.connections_loading
+import ai.nomi.app.resources.connections_no_match
+import ai.nomi.app.resources.connections_productivity
+import ai.nomi.app.resources.connections_search
+import ai.nomi.app.resources.connections_title
+import ai.nomi.app.resources.connections_used_by
+import ai.nomi.app.resources.memory_search
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.stringResource
 
 private const val FONT_WEIGHT_BOLD = 700
 private const val FONT_WEIGHT_SEMI = 600
@@ -57,12 +69,12 @@ fun ConnectionsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     NomiPage(
-        title = "Connections",
+        title = stringResource(Res.string.connections_title),
         modifier = modifier,
     ) {
         if (state.loading && state.overview == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading connections")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.connections_loading))
             }
         } else {
             ConnectionsContent(
@@ -78,7 +90,18 @@ private fun ConnectionsContent(
     state: ConnectionsUiState,
     onQueryChange: (String) -> Unit,
 ) {
-    val categories = listOf("Productivity", "Health")
+    val categories = listOf(
+        CATEGORY_PRODUCTIVITY to stringResource(Res.string.connections_productivity),
+        CATEGORY_HEALTH to stringResource(Res.string.connections_health),
+    )
+    val descriptions = state.connectors.associate { it.id to stringResource(it.description) }
+    val query = state.query.trim()
+    val shown = state.connectors.filter {
+        query.isEmpty() ||
+            it.name.contains(query, ignoreCase = true) ||
+            descriptions[it.id].orEmpty().contains(query, ignoreCase = true) ||
+            it.agent.contains(query, ignoreCase = true)
+    }
 
     Column(
         Modifier
@@ -88,7 +111,7 @@ private fun ConnectionsContent(
         verticalArrangement = Arrangement.spacedBy(SectionSpacing),
     ) {
         Text(
-            "Every app the crew can work in, grouped by kind and searchable.",
+            stringResource(Res.string.connections_intro),
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -96,28 +119,28 @@ private fun ConnectionsContent(
         NomiTextField(
             value = state.query,
             onValueChange = onQueryChange,
-            label = "Search",
-            placeholder = "Search connections...",
+            label = stringResource(Res.string.memory_search),
+            placeholder = stringResource(Res.string.connections_search),
             modifier = Modifier.fillMaxWidth(),
         )
 
-        categories.forEach { category ->
-            val itemsInCategory = state.filteredConnectors.filter { it.category == category }
+        categories.forEach { (category, title) ->
+            val itemsInCategory = shown.filter { it.category == category }
             if (itemsInCategory.isNotEmpty()) {
-                NomiSectionHeader(category)
+                NomiSectionHeader(title)
                 NomiListPanel {
                     itemsInCategory.forEach { connector ->
-                        ConnectorRow(connector)
+                        ConnectorRow(connector, descriptions[connector.id].orEmpty())
                     }
                 }
             }
         }
 
-        if (state.filteredConnectors.isEmpty()) {
+        if (shown.isEmpty()) {
             NomiListPanel {
                 Box(Modifier.fillMaxWidth().padding(InnerCardPadding), contentAlignment = Alignment.Center) {
                     Text(
-                        "No connections match \"${state.query}\"",
+                        stringResource(Res.string.connections_no_match, state.query),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -128,7 +151,7 @@ private fun ConnectionsContent(
 }
 
 @Composable
-private fun ConnectorRow(connector: ConnectorItem) {
+private fun ConnectorRow(connector: ConnectorItem, description: String) {
     val colors = MaterialTheme.colorScheme
     val badgeBg = when {
         connector.connected -> colors.primaryContainer
@@ -159,7 +182,7 @@ private fun ConnectorRow(connector: ConnectorItem) {
                 color = colors.onSurface,
             )
             Text(
-                "${connector.description} · Used by ${connector.agent}",
+                stringResource(Res.string.connections_used_by, description, connector.agent),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
             )
@@ -171,7 +194,7 @@ private fun ConnectorRow(connector: ConnectorItem) {
                 .padding(horizontal = BadgePaddingH, vertical = BadgePaddingV),
         ) {
             Text(
-                text = connector.statusText,
+                text = connector.statusText.resolve(),
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight(FONT_WEIGHT_SEMI)),
                 color = badgeInk,
             )

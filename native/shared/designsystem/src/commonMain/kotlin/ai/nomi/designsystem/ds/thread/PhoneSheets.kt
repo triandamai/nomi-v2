@@ -70,6 +70,42 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_connect_google
+import ai.nomi.designsystem.resources.ds_connect_safe
+import ai.nomi.designsystem.resources.ds_connect_service
+import ai.nomi.designsystem.resources.ds_connect_with_github
+import ai.nomi.designsystem.resources.ds_connect_with_google
+import ai.nomi.designsystem.resources.ds_disconnect_any
+import ai.nomi.designsystem.resources.ds_disconnect_in
+import ai.nomi.designsystem.resources.ds_include_chat
+import ai.nomi.designsystem.resources.ds_include_chat_help
+import ai.nomi.designsystem.resources.ds_kept
+import ai.nomi.designsystem.resources.ds_members_see_short
+import ai.nomi.designsystem.resources.ds_move_chat
+import ai.nomi.designsystem.resources.ds_move_to_project
+import ai.nomi.designsystem.resources.ds_needs_it
+import ai.nomi.designsystem.resources.ds_no_projects_match
+import ai.nomi.designsystem.resources.ds_not_now
+import ai.nomi.designsystem.resources.ds_note_hint
+import ai.nomi.designsystem.resources.ds_note_label
+import ai.nomi.designsystem.resources.ds_only_needed
+import ai.nomi.designsystem.resources.ds_open_connections
+import ai.nomi.designsystem.resources.ds_past_date
+import ai.nomi.designsystem.resources.ds_pick_any
+import ai.nomi.designsystem.resources.ds_run_plan
+import ai.nomi.designsystem.resources.ds_run_plan_q
+import ai.nomi.designsystem.resources.ds_save
+import ai.nomi.designsystem.resources.ds_search_projects
+import ai.nomi.designsystem.resources.ds_send_feedback
+import ai.nomi.designsystem.resources.ds_sign_in_again
+import ai.nomi.designsystem.resources.ds_signed_out
+import ai.nomi.designsystem.resources.ds_signed_out_phone
+import ai.nomi.designsystem.resources.ds_tell_myself
+import ai.nomi.designsystem.resources.ds_what_wrong
 
 // Flow / Mobile Chat (frontend-new `ds/thread/Phone{Approval,Connect,Dislike,Form,Move,Run,SignedOut}Sheet.svelte`): the phone chat's
 // bottom sheets, on phase 1's DsBottomSheet. The clarify sheet is in PhoneClarifySheet.kt. Where the web posts a form or follows a link (Connect,
@@ -250,26 +286,26 @@ fun PhoneConnectSheet(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val title = if (provider == PhoneConnectProvider.Google) "Connect Google $service" else "Connect $service"
-    DsBottomSheet(open, onClose, title, modifier, subtitle = "$agentName needs it to answer you") {
+    val title = if (provider == PhoneConnectProvider.Google) stringResource(Res.string.ds_connect_google, service) else stringResource(Res.string.ds_connect_service, service)
+    DsBottomSheet(open, onClose, title, modifier, subtitle = stringResource(Res.string.ds_needs_it, agentName)) {
         Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(ConnectGap)) {
             Row(horizontalArrangement = Arrangement.spacedBy(ConnectLeadGap), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.size(ConnectTile).clip(DsShapes.lg).background(agent.tint), contentAlignment = Alignment.Center) {
                     DsIcon(serviceGlyph(services.firstOrNull()), ConnectTileGlyph, agent.ink)
                 }
-                DsText("You can disconnect any time.", Ds.body.copy(lineHeight = ConnectLeadLine), Ds.text, Modifier.weight(1f))
+                DsText(stringResource(Res.string.ds_disconnect_any), Ds.body.copy(lineHeight = ConnectLeadLine), Ds.text, Modifier.weight(1f))
             }
-            ConnectLine(Lucide.Eye, Ds.text2, "Only what this request needs is read")
-            ConnectLine(Lucide.ShieldCheck, Ds.accent, "Nothing is created or changed without asking")
-            ConnectLine(Lucide.Unplug, Ds.text2, "Disconnect in You › Connections")
+            ConnectLine(Lucide.Eye, Ds.text2, stringResource(Res.string.ds_only_needed))
+            ConnectLine(Lucide.ShieldCheck, Ds.accent, stringResource(Res.string.ds_connect_safe))
+            ConnectLine(Lucide.Unplug, Ds.text2, stringResource(Res.string.ds_disconnect_in))
             when (provider) {
-                PhoneConnectProvider.Other -> PhonePenButton("Open Connections", onOpenConnections, icon = Lucide.ArrowUpRight)
+                PhoneConnectProvider.Other -> PhonePenButton(stringResource(Res.string.ds_open_connections), onOpenConnections, icon = Lucide.ArrowUpRight)
                 else -> PhonePenButton(
-                    if (provider == PhoneConnectProvider.Google) "Connect with Google" else "Connect with GitHub",
+                    stringResource(if (provider == PhoneConnectProvider.Google) Res.string.ds_connect_with_google else Res.string.ds_connect_with_github),
                     { onConnect(services, resume) }, icon = Lucide.ArrowUpRight,
                 )
             }
-            PhonePenButton("I’ll tell $agentName myself", { onAnswer(); onClose() }, secondary = true)
+            PhonePenButton(stringResource(Res.string.ds_tell_myself, agentName), { onAnswer(); onClose() }, secondary = true)
         }
     }
 }
@@ -311,13 +347,13 @@ fun PhoneDislikeSheet(
         Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(DislikeGap)) {
             DsHitArea {
                 FlowRow(
-                    Modifier.semantics { contentDescription = DISLIKE_TITLE },
+                    Modifier.describedAs(Res.string.ds_what_wrong),
                     horizontalArrangement = Arrangement.spacedBy(DislikeChipGap),
                     verticalArrangement = Arrangement.spacedBy(DislikeChipGap),
                 ) {
                     PhoneReasons.forEach { reason ->
                         val chosen = reason in reasons
-                        DislikeChip(reason.label, chosen) { if (chosen) reasons.remove(reason) else reasons.add(reason) }
+                        DislikeChip(stringResource(reason.label), chosen) { if (chosen) reasons.remove(reason) else reasons.add(reason) }
                     }
                 }
             }
@@ -332,7 +368,7 @@ fun PhoneDislikeSheet(
                     .padding(DislikeNotePad),
             ) {
                 DsBareField(
-                    note, { note = it }, NOTE_PLACEHOLDER, Ds.phone, Modifier.fillMaxWidth().semantics { contentDescription = NOTE_LABEL },
+                    note, { note = it }, NOTE_PLACEHOLDER, Ds.phone, Modifier.fillMaxWidth().describedAs(Res.string.ds_note_label),
                     singleLine = false, interaction = interaction,
                 )
             }
@@ -594,16 +630,16 @@ fun PhoneMoveSheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 DsIcon(Lucide.Search, MoveSearchGlyph, Ds.text3)
-                DsBareField(query, { query = it }, MOVE_SEARCH, Ds.phone, Modifier.weight(1f).semantics { contentDescription = MOVE_SEARCH })
+                DsBareField(query, { query = it }, MOVE_SEARCH, Ds.phone, Modifier.weight(1f).describedAs(Res.string.ds_search_projects))
             }
-            Column(Modifier.selectableGroup().semantics { contentDescription = MOVE_TITLE }, verticalArrangement = Arrangement.spacedBy(MoveGap)) {
+            Column(Modifier.selectableGroup().describedAs(Res.string.ds_move_to_project), verticalArrangement = Arrangement.spacedBy(MoveGap)) {
                 shown.forEach { project -> MoveRow(project, project.id == chosen) { chosen = project.id } }
                 if (shown.isEmpty()) DsText(MOVE_NONE, Ds.ui, Ds.text3, Modifier.padding(horizontal = MoveNoneX, vertical = MoveNoneY))
             }
             if (target?.shared != null) {
                 Row(Modifier.padding(start = MoveNoneX, end = MoveNoneX, top = MoveNoteTop, bottom = MoveNoteBottom), horizontalArrangement = Arrangement.spacedBy(MoveNoteGap)) {
                     DsIcon(Lucide.Users, MoveNoteGlyph, Ds.text3, Modifier.padding(top = MoveNoteGlyphTop))
-                    DsText("${target.shared} members will see this chat. Memory and money records stay personal.", Ds.ui, Ds.text3, Modifier.weight(1f))
+                    DsText(stringResource(Res.string.ds_members_see_short, target.shared), Ds.ui, Ds.text3, Modifier.weight(1f))
                 }
             }
             PhonePenButton(MOVE_CONFIRM, { target?.let { onClose(); onMove(it.id) } }, icon = Lucide.FolderInput, enabled = canMove)
@@ -658,7 +694,7 @@ fun PhoneRunSheet(
     var chosen by remember(open, options) { mutableStateOf(start) }
     DsBottomSheet(open, onClose, RUN_TITLE, modifier, subtitle) {
         Column(PhoneSheetBody, verticalArrangement = Arrangement.spacedBy(RunGap)) {
-            Column(Modifier.selectableGroup().semantics { contentDescription = RUN_TITLE }, verticalArrangement = Arrangement.spacedBy(RunGap)) {
+            Column(Modifier.selectableGroup().describedAs(Res.string.ds_run_plan_q), verticalArrangement = Arrangement.spacedBy(RunGap)) {
                 options.forEachIndexed { index, option ->
                     PhoneChoice(option.title, chosen == index, { chosen = index }, key = index + 1, detail = option.detail, recommended = option.recommended)
                 }
@@ -715,24 +751,45 @@ fun PhoneSignedOutSheet(open: Boolean, onSignIn: () -> Unit, modifier: Modifier 
 }
 
 // Web messages/en.json.
-private const val CANCEL = "Cancel"
-private const val SAVE = "Save"
-private const val PAST_DATE = "That date has passed."
-private const val DISLIKE_TITLE = "What went wrong?"
-private const val DISLIKE_PICK_ANY = "Pick any that apply"
-private const val NOTE_LABEL = "What should it have said?"
-private const val NOTE_PLACEHOLDER = "What should it have said? (optional)"
-private const val INCLUDE_CHAT = "Include the whole chat"
-private const val INCLUDE_CHAT_HELP = "Off: only this reply and your note, masked"
-private const val SEND_FEEDBACK = "Send feedback"
-private const val MOVE_TITLE = "Move to a project"
-private const val MOVE_SEARCH = "Search projects"
-private const val MOVE_NONE = "No projects match"
-private const val MOVE_CONFIRM = "Move chat"
-private const val RUN_TITLE = "Run this plan?"
-private const val RUN_NOT_NOW = "Not now"
-private const val RUN_RUN = "Run plan"
-private const val SIGNED_OUT_TITLE = "You've been signed out"
-private const val SIGNED_OUT_BODY = "Your session ended, so this message wasn’t sent. It’s saved on this phone and goes out after you sign in. Running crew tasks keep going."
-private const val KEPT = "kept"
-private const val SIGN_IN_AGAIN = "Sign in again"
+private val CANCEL: String
+    @Composable get() = stringResource(Res.string.ds_cancel)
+private val SAVE: String
+    @Composable get() = stringResource(Res.string.ds_save)
+private val PAST_DATE: String
+    @Composable get() = stringResource(Res.string.ds_past_date)
+private val DISLIKE_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_what_wrong)
+private val DISLIKE_PICK_ANY: String
+    @Composable get() = stringResource(Res.string.ds_pick_any)
+private val NOTE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_note_label)
+private val NOTE_PLACEHOLDER: String
+    @Composable get() = stringResource(Res.string.ds_note_hint)
+private val INCLUDE_CHAT: String
+    @Composable get() = stringResource(Res.string.ds_include_chat)
+private val INCLUDE_CHAT_HELP: String
+    @Composable get() = stringResource(Res.string.ds_include_chat_help)
+private val SEND_FEEDBACK: String
+    @Composable get() = stringResource(Res.string.ds_send_feedback)
+private val MOVE_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_move_to_project)
+private val MOVE_SEARCH: String
+    @Composable get() = stringResource(Res.string.ds_search_projects)
+private val MOVE_NONE: String
+    @Composable get() = stringResource(Res.string.ds_no_projects_match)
+private val MOVE_CONFIRM: String
+    @Composable get() = stringResource(Res.string.ds_move_chat)
+private val RUN_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_run_plan_q)
+private val RUN_NOT_NOW: String
+    @Composable get() = stringResource(Res.string.ds_not_now)
+private val RUN_RUN: String
+    @Composable get() = stringResource(Res.string.ds_run_plan)
+private val SIGNED_OUT_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_signed_out)
+private val SIGNED_OUT_BODY: String
+    @Composable get() = stringResource(Res.string.ds_signed_out_phone)
+private val KEPT: String
+    @Composable get() = stringResource(Res.string.ds_kept)
+private val SIGN_IN_AGAIN: String
+    @Composable get() = stringResource(Res.string.ds_sign_in_again)

@@ -60,6 +60,41 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.action_cancel
+import ai.nomi.app.resources.action_save
+import ai.nomi.app.resources.action_saving
+import ai.nomi.app.resources.load_failed
+import ai.nomi.app.resources.money_add
+import ai.nomi.app.resources.money_add_tx
+import ai.nomi.app.resources.money_amount
+import ai.nomi.app.resources.money_budget
+import ai.nomi.app.resources.money_budget_hint
+import ai.nomi.app.resources.money_budget_of
+import ai.nomi.app.resources.money_categories
+import ai.nomi.app.resources.money_category
+import ai.nomi.app.resources.money_category_hint
+import ai.nomi.app.resources.money_daily
+import ai.nomi.app.resources.money_delta
+import ai.nomi.app.resources.money_description
+import ai.nomi.app.resources.money_description_hint
+import ai.nomi.app.resources.money_empty
+import ai.nomi.app.resources.money_expense
+import ai.nomi.app.resources.money_income
+import ai.nomi.app.resources.money_limit
+import ai.nomi.app.resources.money_limit_hint
+import ai.nomi.app.resources.money_loading
+import ai.nomi.app.resources.money_next
+import ai.nomi.app.resources.money_prev
+import ai.nomi.app.resources.money_prev_total
+import ai.nomi.app.resources.money_progress
+import ai.nomi.app.resources.money_set
+import ai.nomi.app.resources.money_set_budget
+import ai.nomi.app.resources.money_title
+import ai.nomi.app.resources.money_total
+import ai.nomi.app.resources.money_transactions
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.stringResource
 
 private const val ZERO_CENTS = 0L
 private const val CENTS_DIVISOR = 100.0
@@ -111,7 +146,7 @@ fun MoneyScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     NomiPage(
-        title = "Money",
+        title = stringResource(Res.string.money_title),
         modifier = modifier,
         actions = {
             NomiButton(
@@ -121,13 +156,13 @@ fun MoneyScreen(
             ) {
                 NomiIcon(NomiIcons.Plus, contentDescription = null, size = 16.dp)
                 Spacer(Modifier.width(SmallSpacing))
-                Text("Add")
+                Text(stringResource(Res.string.money_add))
             }
         },
     ) {
         if (state.loading && state.summary == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading money data")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.money_loading))
             }
         } else {
             val summary = state.summary
@@ -141,7 +176,7 @@ fun MoneyScreen(
             } else if (state.error != null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        state.error ?: "Failed to load",
+                        state.error?.resolve() ?: stringResource(Res.string.load_failed),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -198,7 +233,7 @@ private fun MoneyContent(
 
         // Daily Chart
         if (summary.byDay.isNotEmpty()) {
-            NomiSectionHeader("Daily Spending")
+            NomiSectionHeader(stringResource(Res.string.money_daily))
             DailySpendingChart(summary.byDay)
         }
 
@@ -209,25 +244,25 @@ private fun MoneyContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                NomiSectionHeader("Categories & Budgets")
+                NomiSectionHeader(stringResource(Res.string.money_categories))
                 NomiButton(
                     onClick = onOpenBudget,
                     variant = NomiButtonVariant.Tonal,
                     size = NomiButtonSize.Small,
                 ) {
-                    Text("Budget")
+                    Text(stringResource(Res.string.money_budget))
                 }
             }
             CategoryBreakdownCard(summary.byCategory, summary.budgets, summary.totalCents)
         }
 
         // Transactions List
-        NomiSectionHeader("Transactions (${summary.transactions.size})")
+        NomiSectionHeader(stringResource(Res.string.money_transactions, summary.transactions.size))
         if (summary.transactions.isEmpty()) {
             NomiListPanel {
                 Box(Modifier.fillMaxWidth().padding(InnerCardPadding), contentAlignment = Alignment.Center) {
                     Text(
-                        "No transactions in this period",
+                        stringResource(Res.string.money_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -255,7 +290,7 @@ private fun MonthHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconButton(onClick = onPrevious) {
-            NomiIcon(NomiIcons.ChevronLeft, contentDescription = "Previous month")
+            NomiIcon(NomiIcons.ChevronLeft, contentDescription = stringResource(Res.string.money_prev))
         }
         Text(
             text = month,
@@ -266,7 +301,7 @@ private fun MonthHeader(
             color = MaterialTheme.colorScheme.onSurface,
         )
         IconButton(onClick = onNext) {
-            NomiIcon(NomiIcons.ChevronRight, contentDescription = "Next month")
+            NomiIcon(NomiIcons.ChevronRight, contentDescription = stringResource(Res.string.money_next))
         }
     }
 }
@@ -279,7 +314,7 @@ private fun SpendingHeroCard(summary: MoneySummaryDto) {
             verticalArrangement = Arrangement.spacedBy(MediumSpacing),
         ) {
             Text(
-                "Total Spent",
+                stringResource(Res.string.money_total),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -299,7 +334,7 @@ private fun SpendingHeroCard(summary: MoneySummaryDto) {
                 if (summary.incomeCents > ZERO_CENTS) {
                     Column {
                         Text(
-                            "Income",
+                            stringResource(Res.string.money_income),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -313,10 +348,10 @@ private fun SpendingHeroCard(summary: MoneySummaryDto) {
                 if (summary.previousTotalCents > ZERO_CENTS) {
                     val delta = summary.totalCents - summary.previousTotalCents
                     val percent = ((delta.toDouble() / summary.previousTotalCents) * PERCENT_MULTIPLIER).toLong()
-                    val deltaText = if (delta >= ZERO_CENTS) "+$percent% vs last mo" else "$percent% vs last mo"
+                    val deltaText = stringResource(Res.string.money_delta, if (delta >= ZERO_CENTS) "+$percent%" else "$percent%")
                     Column {
                         Text(
-                            "Previous Month",
+                            stringResource(Res.string.money_prev_total),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -418,12 +453,12 @@ private fun CategoryBreakdownCard(
                     }
                     NomiWavyProgress(
                         progress = { progressFraction },
-                        contentDescription = "${cat.category} progress",
+                        contentDescription = stringResource(Res.string.money_progress, cat.category),
                         modifier = Modifier.fillMaxWidth().height(CategoryBarHeight),
                     )
                     if (budget != null) {
                         Text(
-                            "Budget: ${formatCents(budget.limitCents)}",
+                            stringResource(Res.string.money_budget_of, formatCents(budget.limitCents)),
                             style = MaterialTheme.typography.labelSmall,
                             color = if (cat.cents > budget.limitCents) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -482,19 +517,19 @@ private fun AddTransactionDialog(
                 verticalArrangement = Arrangement.spacedBy(MediumSpacing),
             ) {
                 Text(
-                    "Add Transaction",
+                    stringResource(Res.string.money_add_tx),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_BOLD)),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(SmallSpacing)) {
                     NomiFilterChip(
-                        label = "Expense",
+                        label = stringResource(Res.string.money_expense),
                         selected = kind == "expense",
                         onClick = { kind = "expense" },
                     )
                     NomiFilterChip(
-                        label = "Income",
+                        label = stringResource(Res.string.money_income),
                         selected = kind == "income",
                         onClick = { kind = "income" },
                     )
@@ -503,15 +538,15 @@ private fun AddTransactionDialog(
                 NomiTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = "Description",
-                    placeholder = "e.g. Groceries",
+                    label = stringResource(Res.string.money_description),
+                    placeholder = stringResource(Res.string.money_description_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 NomiTextField(
                     value = amount,
                     onValueChange = { amount = it },
-                    label = "Amount",
+                    label = stringResource(Res.string.money_amount),
                     placeholder = "e.g. 12.50",
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -519,8 +554,8 @@ private fun AddTransactionDialog(
                 NomiTextField(
                     value = category,
                     onValueChange = { category = it },
-                    label = "Category",
-                    placeholder = "Food, Rent, Tech",
+                    label = stringResource(Res.string.money_category),
+                    placeholder = stringResource(Res.string.money_category_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -530,7 +565,7 @@ private fun AddTransactionDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NomiButton(onClick = onDismiss, variant = NomiButtonVariant.Text) {
-                        Text("Cancel")
+                        Text(stringResource(Res.string.action_cancel))
                     }
                     Spacer(Modifier.width(SmallSpacing))
                     NomiButton(
@@ -542,7 +577,7 @@ private fun AddTransactionDialog(
                         variant = NomiButtonVariant.Filled,
                         enabled = !saving && amount.isNotBlank(),
                     ) {
-                        Text(if (saving) "Saving..." else "Save")
+                        Text(stringResource(if (saving) Res.string.action_saving else Res.string.action_save))
                     }
                 }
             }
@@ -572,7 +607,7 @@ private fun SetBudgetDialog(
                 verticalArrangement = Arrangement.spacedBy(MediumSpacing),
             ) {
                 Text(
-                    "Set Budget",
+                    stringResource(Res.string.money_set_budget),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_BOLD)),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -580,16 +615,16 @@ private fun SetBudgetDialog(
                 NomiTextField(
                     value = category,
                     onValueChange = { category = it },
-                    label = "Category",
-                    placeholder = "Food, Transport...",
+                    label = stringResource(Res.string.money_category),
+                    placeholder = stringResource(Res.string.money_budget_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 NomiTextField(
                     value = limit,
                     onValueChange = { limit = it },
-                    label = "Monthly Limit",
-                    placeholder = "e.g. 500",
+                    label = stringResource(Res.string.money_limit),
+                    placeholder = stringResource(Res.string.money_limit_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -599,7 +634,7 @@ private fun SetBudgetDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NomiButton(onClick = onDismiss, variant = NomiButtonVariant.Text) {
-                        Text("Cancel")
+                        Text(stringResource(Res.string.action_cancel))
                     }
                     Spacer(Modifier.width(SmallSpacing))
                     NomiButton(
@@ -611,7 +646,7 @@ private fun SetBudgetDialog(
                         variant = NomiButtonVariant.Filled,
                         enabled = !saving && limit.isNotBlank(),
                     ) {
-                        Text(if (saving) "Saving..." else "Set")
+                        Text(stringResource(if (saving) Res.string.action_saving else Res.string.money_set))
                     }
                 }
             }

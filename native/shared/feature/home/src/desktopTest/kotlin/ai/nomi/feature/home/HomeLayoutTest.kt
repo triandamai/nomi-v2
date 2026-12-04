@@ -1,5 +1,6 @@
 package ai.nomi.feature.home
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.data.Session
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.CrewMemberDto
@@ -13,8 +14,8 @@ class HomeLayoutTest {
     @get:Rule val rule = createComposeRule()
 
     private val baseState = HomeUiState(
-        greeting = "Good afternoon, Ana.",
-        subtitle = "What should we get done?",
+        greeting = UiText.Raw("Good afternoon, Ana."),
+        subtitle = UiText.Raw("What should we get done?"),
         crew = listOf(
             CrewMemberDto("chitchat", "Nomi", "Talks with you", false, null, null, null, "idle", ""),
             CrewMemberDto("coding", "Coder", "Builds software", false, null, null, null, "working", "Refactoring"),

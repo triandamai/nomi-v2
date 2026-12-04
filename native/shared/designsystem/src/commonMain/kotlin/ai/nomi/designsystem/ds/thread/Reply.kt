@@ -82,6 +82,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_retry
+import org.jetbrains.compose.resources.stringResource
 
 /** `opacity-40`, and a phone's `opacity-35` (Message controls bRx3K). */
 private const val DIMMED_ALPHA = 0.4f
@@ -228,7 +231,7 @@ fun FailedReply(
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FailedGap)) {
         DsText(text, Ds.body.copy(lineHeight = RELAXED_LINE_HEIGHT), Ds.text2)
-        ErrorCallout(title, details = details, actions = listOfNotNull(onRetry?.let { ErrorAction("Retry", Lucide.RotateCcw, it) }) + actions)
+        ErrorCallout(title, details = details, actions = listOfNotNull(onRetry?.let { ErrorAction(stringResource(Res.string.ds_retry), Lucide.RotateCcw, it) }) + actions)
     }
 }
 

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chats_empty_body">Mulai dengan Chat baru. Setiap percakapan dengan kru ada di sini.</string>
+    <string name="chats_empty_title">Belum ada obrolan</string>
+    <string name="chats_loading">memuat obrolan…</string>
+    <string name="chats_no_match_body">Tidak ada judul atau pesan terakhir obrolan yang memuat "%1$s".</string>
+    <string name="chats_no_match_title">Tidak ada yang cocok</string>
+    <string name="chats_no_messages">Belum ada pesan</string>
+    <string name="chats_search">Cari obrolan…</string>
+    <string name="chats_title">Obrolan</string>
+</resources>

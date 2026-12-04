@@ -4,6 +4,7 @@ import ai.nomi.app.screens.projects.ProjectFilter
 import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.app.screens.projects.ProjectsViewModel
 import ai.nomi.data.ProjectsRepository
+import ai.nomi.designsystem.i18n.text
 import ai.nomi.data.SessionScope
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.ProjectsApi
@@ -160,7 +161,7 @@ class ProjectsViewModelTest {
 
         assertEquals(null, opened)
         assertEquals(false, vm.newProject.value.starting)
-        assertEquals("Couldn't start a new project. Try again.", vm.newProject.value.error)
+        assertEquals("Couldn't start a new project. Try again.", vm.newProject.value.error?.text())
         assertEquals("x", vm.newProject.value.prompt)
     }
 }

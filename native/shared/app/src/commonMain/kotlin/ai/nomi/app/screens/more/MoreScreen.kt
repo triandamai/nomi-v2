@@ -31,6 +31,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.more_always
+import ai.nomi.app.resources.more_customize
+import ai.nomi.app.resources.more_intro
+import ai.nomi.app.resources.more_pin
+import ai.nomi.app.resources.more_title
+import ai.nomi.app.resources.more_unpin
+import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun MoreScreen(
@@ -59,7 +67,7 @@ fun MoreContent(
 ) {
     val colors = MaterialTheme.colorScheme
 
-    NomiPage(title = "All Features", modifier = modifier) {
+    NomiPage(title = stringResource(Res.string.more_title), modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -69,7 +77,7 @@ fun MoreContent(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
-                    text = "Everything in Nomi in one place, opened from the drawer's More. Each place can be pinned to the drawer (or unpinned) right here; the drawer's order is set in Preferences.",
+                    text = stringResource(Res.string.more_intro),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )
@@ -78,7 +86,7 @@ fun MoreContent(
                     modifier = Modifier.padding(top = 4.dp),
                 ) {
                     Text(
-                        "Customize drawer order",
+                        stringResource(Res.string.more_customize),
                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                         color = colors.primary,
                     )
@@ -88,7 +96,7 @@ fun MoreContent(
             NomiFeatures.Sections.forEach { section ->
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = section.title,
+                        text = stringResource(section.title),
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = colors.onSurface,
                     )
@@ -130,12 +138,12 @@ fun MoreContent(
 
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
-                                        text = feat.label,
+                                        text = stringResource(feat.label),
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                                         color = colors.onSurface,
                                     )
                                     Text(
-                                        text = feat.description,
+                                        text = stringResource(feat.description),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = colors.onSurfaceVariant,
                                     )
@@ -148,7 +156,7 @@ fun MoreContent(
                                     ) {
                                         NomiIcon(
                                             NomiIcons.Lock,
-                                            contentDescription = "Always in drawer",
+                                            contentDescription = stringResource(Res.string.more_always),
                                             tint = colors.onSurfaceVariant.copy(alpha = 0.6f),
                                             size = 18.dp,
                                         )
@@ -161,7 +169,7 @@ fun MoreContent(
                                     ) {
                                         NomiIcon(
                                             NomiIcons.Pin,
-                                            contentDescription = if (isPinned) "Unpin ${feat.label} from drawer" else "Pin ${feat.label} to drawer",
+                                            contentDescription = stringResource(if (isPinned) Res.string.more_unpin else Res.string.more_pin, stringResource(feat.label)),
                                             tint = if (isPinned) colors.primary else colors.onSurfaceVariant.copy(alpha = 0.5f),
                                             size = 20.dp,
                                         )

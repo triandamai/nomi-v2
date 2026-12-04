@@ -1,6 +1,6 @@
 package ai.nomi.app.screens.projects
 
-import ai.nomi.core.timeAgo
+import ai.nomi.designsystem.i18n.timeAgo
 import ai.nomi.designsystem.brand.NomiPageTitle
 import ai.nomi.designsystem.ds.ChipKind
 import ai.nomi.designsystem.ds.Crew
@@ -89,6 +89,60 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
 import kotlin.time.Instant
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.projects_ask_fix
+import ai.nomi.app.resources.projects_building
+import ai.nomi.app.resources.projects_chats
+import ai.nomi.app.resources.projects_close
+import ai.nomi.app.resources.projects_code
+import ai.nomi.app.resources.projects_contents
+import ai.nomi.app.resources.projects_data
+import ai.nomi.app.resources.projects_database
+import ai.nomi.app.resources.projects_deploy_number
+import ai.nomi.app.resources.projects_deploys
+import ai.nomi.app.resources.projects_deploys_label
+import ai.nomi.app.resources.projects_draft
+import ai.nomi.app.resources.projects_empty
+import ai.nomi.app.resources.projects_empty_body
+import ai.nomi.app.resources.projects_failed
+import ai.nomi.app.resources.projects_files
+import ai.nomi.app.resources.projects_filter
+import ai.nomi.app.resources.projects_filter_all
+import ai.nomi.app.resources.projects_filter_attention
+import ai.nomi.app.resources.projects_filter_building
+import ai.nomi.app.resources.projects_git_repo
+import ai.nomi.app.resources.projects_intro
+import ai.nomi.app.resources.projects_issues
+import ai.nomi.app.resources.projects_live
+import ai.nomi.app.resources.projects_live_caps
+import ai.nomi.app.resources.projects_load_failed
+import ai.nomi.app.resources.projects_loading
+import ai.nomi.app.resources.projects_meta_draft
+import ai.nomi.app.resources.projects_no_backend
+import ai.nomi.app.resources.projects_no_description
+import ai.nomi.app.resources.projects_no_match
+import ai.nomi.app.resources.projects_no_match_body
+import ai.nomi.app.resources.projects_not_published
+import ai.nomi.app.resources.projects_open
+import ai.nomi.app.resources.projects_open_workspace
+import ai.nomi.app.resources.projects_options
+import ai.nomi.app.resources.projects_preview
+import ai.nomi.app.resources.projects_prompt_hint
+import ai.nomi.app.resources.projects_reason
+import ai.nomi.app.resources.projects_search
+import ai.nomi.app.resources.projects_sets_up
+import ai.nomi.app.resources.projects_show_details
+import ai.nomi.app.resources.projects_sort_name
+import ai.nomi.app.resources.projects_sort_updated
+import ai.nomi.app.resources.projects_stack_app
+import ai.nomi.app.resources.projects_stack_caps
+import ai.nomi.app.resources.projects_start
+import ai.nomi.app.resources.projects_title
+import ai.nomi.app.resources.projects_visit
+import ai.nomi.app.resources.projects_writing_code
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 const val PROJECTS_SCREEN_TAG = "projects_screen"
 
@@ -128,20 +182,31 @@ private fun toneFor(name: String): Crew {
     return Tones[kotlin.math.abs(hash % Tones.size)]
 }
 
-private fun ProjectFilter.label() = when (this) {
-    ProjectFilter.All -> "All"
-    ProjectFilter.Live -> "Live"
-    ProjectFilter.Building -> "Building"
-    ProjectFilter.Attention -> "Needs attention"
+@Composable
+private fun ProjectFilter.label() = stringResource(
+    when (this) {
+        ProjectFilter.All -> Res.string.projects_filter_all
+        ProjectFilter.Live -> Res.string.projects_live
+        ProjectFilter.Building -> Res.string.projects_filter_building
+        ProjectFilter.Attention -> Res.string.projects_filter_attention
+    },
+)
+
+/** "2 chats · deploy #3 · 4h ago" under a card, as its parts. */
+@Composable
+private fun ProjectDto.metaParts(nowMs: Long): List<String> {
+    val chats = chatsCount ?: 1
+    val deploys = deploysCount?.takeIf { it > 0 }?.let { stringResource(Res.string.projects_deploy_number, it) }
+        ?: stringResource(Res.string.projects_meta_draft)
+    val updatedMs = runCatching { Instant.parse(updatedAt).toEpochMilliseconds() }.getOrNull()
+    val updated = updatedMs?.let { timeAgo(it, nowMs) } ?: updatedAt
+    return listOf(pluralStringResource(Res.plurals.projects_chats, chats.toInt(), chats), deploys, updated)
 }
 
-/** "2 chats · deploy #3 · 4h ago" under a card. */
-private fun ProjectDto.meta(nowMs: Long): String {
-    val chats = chatsCount ?: 1
-    val deploys = deploysCount?.takeIf { it > 0 }?.let { "deploy #$it" } ?: "draft"
-    val updated = runCatching { timeAgo(Instant.parse(updatedAt).toEpochMilliseconds(), nowMs) }.getOrDefault(updatedAt)
-    return "$chats ${if (chats == 1L) "chat" else "chats"} · $deploys · $updated"
-}
+@Composable
+private fun ProjectDto.meta(nowMs: Long): String = metaParts(nowMs).joinToString(META_SEPARATOR)
+
+private const val META_SEPARATOR = " · "
 
 @Composable
 fun ProjectsScreen(
@@ -188,9 +253,9 @@ fun ProjectsContent(
             item(key = "title") { Heading() }
             item(key = "hero") { HeroPrompt(newProject, onPrompt, onStartBuilding) }
             when (state) {
-                ProjectsUiState.Loading -> items(SKELETON_ROWS) { SkeletonRow(if (it == 0) "loading projects…" else "") }
+                ProjectsUiState.Loading -> items(SKELETON_ROWS) { SkeletonRow(if (it == 0) stringResource(Res.string.projects_loading) else "") }
                 is ProjectsUiState.Error -> item(key = "error") {
-                    ErrorCallout("Couldn't load projects", details = listOf(ErrorDetail("reason", state.message, strong = true)))
+                    ErrorCallout(stringResource(Res.string.projects_load_failed), details = listOf(ErrorDetail(stringResource(Res.string.projects_reason), state.message.resolve(), strong = true)))
                 }
                 is ProjectsUiState.Ready -> {
                     item(key = "toolbar") { Toolbar(state, onQuery, onFilter, onToggleSort) }
@@ -198,9 +263,9 @@ fun ProjectsContent(
                     if (shown.isEmpty()) {
                         item(key = "empty") {
                             if (state.query.isBlank()) {
-                                EmptyState(Lucide.Folder, "No projects here yet", "Start one and Rena will ask what you need.", count = 0)
+                                EmptyState(Lucide.Folder, stringResource(Res.string.projects_empty), stringResource(Res.string.projects_empty_body), count = 0)
                             } else {
-                                EmptyState(Lucide.Search, "Nothing matches", "No project matches \"${state.query}\".")
+                                EmptyState(Lucide.Search, stringResource(Res.string.projects_no_match), stringResource(Res.string.projects_no_match_body, state.query))
                             }
                         }
                     } else {
@@ -240,10 +305,9 @@ fun ProjectsContent(
 @Composable
 private fun Heading() {
     Column(verticalArrangement = Arrangement.spacedBy(ChipGap)) {
-        NomiPageTitle("Projects")
+        NomiPageTitle(stringResource(Res.string.projects_title))
         Text(
-            "Apps Koda builds and ships for you. Each one has its own code, live URL and data, and you can export it any time. " +
-                "For questions and planning, use Chats.",
+            stringResource(Res.string.projects_intro),
             style = Ds.caption,
             color = Ds.text2,
         )
@@ -262,7 +326,7 @@ private fun HeroPrompt(state: NewProjectState, onPrompt: (String) -> Unit, onSta
             Mascot(Crew.Koda, HeroMascot)
             Box(Modifier.weight(1f)) {
                 if (state.prompt.isEmpty()) {
-                    Text("Describe an app to build, e.g. a booking page for my barbershop…", style = Ds.body, color = Ds.text3)
+                    Text(stringResource(Res.string.projects_prompt_hint), style = Ds.body, color = Ds.text3)
                 }
                 BasicTextField(
                     state.prompt,
@@ -278,14 +342,14 @@ private fun HeroPrompt(state: NewProjectState, onPrompt: (String) -> Unit, onSta
         }
         DsRule()
         FlowRow(horizontalArrangement = Arrangement.spacedBy(ChipGap), verticalArrangement = Arrangement.spacedBy(ChipGap), itemVerticalAlignment = Alignment.CenterVertically) {
-            Text("Koda sets up", style = Ds.ui, color = Ds.text3)
-            DsChip(ChipKind.Provision, "git repo", icon = Lucide.GitBranch)
-            DsChip(ChipKind.Provision, "database · optional", icon = Lucide.Database)
+            Text(stringResource(Res.string.projects_sets_up), style = Ds.ui, color = Ds.text3)
+            DsChip(ChipKind.Provision, stringResource(Res.string.projects_git_repo), icon = Lucide.GitBranch)
+            DsChip(ChipKind.Provision, stringResource(Res.string.projects_database), icon = Lucide.Database)
         }
         AnimatedVisibility(state.error != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-            Text(state.error.orEmpty(), style = Ds.caption, color = Ds.danger)
+            Text(state.error?.resolve().orEmpty(), style = Ds.caption, color = Ds.danger)
         }
-        DsButton("Start building", onStart, Modifier.fillMaxWidth(), iconEnd = Lucide.ArrowRight, loading = state.starting)
+        DsButton(stringResource(Res.string.projects_start), onStart, Modifier.fillMaxWidth(), iconEnd = Lucide.ArrowRight, loading = state.starting)
     }
 }
 
@@ -295,16 +359,16 @@ private fun Toolbar(state: ProjectsUiState.Ready, onQuery: (String) -> Unit, onF
     Column(verticalArrangement = Arrangement.spacedBy(CardRowGap)) {
         Box(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             DsSegmented(
-                "Filter projects",
+                stringResource(Res.string.projects_filter),
                 ProjectFilter.entries.map { SegmentOption(it.name, it.label(), state.count(it).toString()) },
                 state.filter.name,
                 { onFilter(ProjectFilter.valueOf(it)) },
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(CardRowGap), verticalAlignment = Alignment.CenterVertically) {
-            DsSearch(state.query, onQuery, "Search projects", Modifier.weight(1f), plain = true)
+            DsSearch(state.query, onQuery, stringResource(Res.string.projects_search), Modifier.weight(1f), plain = true)
             DsButton(
-                if (state.sort == ProjectSort.Updated) "Updated" else "Name",
+                stringResource(if (state.sort == ProjectSort.Updated) Res.string.projects_sort_updated else Res.string.projects_sort_name),
                 onToggleSort,
                 variant = DsButtonVariant.Secondary,
                 iconEnd = Lucide.ChevronDown,
@@ -332,16 +396,16 @@ private fun StatusLine(project: ProjectDto) {
     Row(horizontalArrangement = Arrangement.spacedBy(ChipGap), verticalAlignment = Alignment.CenterVertically) {
         val state = project.state()
         when (state) {
-            ProjectState.Working -> DsStatus(StatusKind.Working, "Koda is building", agent = Crew.Koda, small = true)
-            ProjectState.Live -> DsStatus(StatusKind.Live, "Live", small = true)
-            ProjectState.Failed -> DsStatus(StatusKind.Failed, "Deploy failed", small = true)
-            ProjectState.Idle -> DsStatus(StatusKind.Idle, "Draft", small = true)
+            ProjectState.Working -> DsStatus(StatusKind.Working, stringResource(Res.string.projects_building), agent = Crew.Koda, small = true)
+            ProjectState.Live -> DsStatus(StatusKind.Live, stringResource(Res.string.projects_live), small = true)
+            ProjectState.Failed -> DsStatus(StatusKind.Failed, stringResource(Res.string.projects_failed), small = true)
+            ProjectState.Idle -> DsStatus(StatusKind.Idle, stringResource(Res.string.projects_draft), small = true)
         }
         val detail = when (state) {
-            ProjectState.Working -> project.stack?.let { "$it app" } ?: "writing code"
-            ProjectState.Live -> project.host() ?: "not published"
-            ProjectState.Failed -> "${project.openIssues} issue(s)"
-            ProjectState.Idle -> "not published"
+            ProjectState.Working -> project.stack?.let { stringResource(Res.string.projects_stack_app, it) } ?: stringResource(Res.string.projects_writing_code)
+            ProjectState.Live -> project.host() ?: stringResource(Res.string.projects_not_published)
+            ProjectState.Failed -> pluralStringResource(Res.plurals.projects_issues, project.openIssues.toInt(), project.openIssues)
+            ProjectState.Idle -> stringResource(Res.string.projects_not_published)
         }
         Text(detail, style = Ds.mono, color = Ds.text3, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
@@ -353,20 +417,20 @@ private fun ProjectCard(project: ProjectDto, nowMs: Long, selected: Boolean, onS
     val edge by animateColorAsState(if (selected) Ds.text else Ds.border, DsMotion.fast(), label = "card-edge")
     Column(
         modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(Ds.surface).border(BorderWidth, edge, MaterialTheme.shapes.large)
-            .clickable(role = Role.Button, onClickLabel = "Show details", onClick = onSelect).padding(CardPadding),
+            .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.projects_show_details), onClick = onSelect).padding(CardPadding),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(CardRowGap), verticalAlignment = Alignment.Top) {
             ToneMark(project.name, ToneSize)
             Column(Modifier.weight(1f)) {
                 Text(project.name, style = Ds.body, color = Ds.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(project.description?.ifBlank { null } ?: "No description yet.", style = Ds.caption, color = Ds.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(project.description?.ifBlank { null } ?: stringResource(Res.string.projects_no_description), style = Ds.caption, color = Ds.text2, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             DsMenu(
                 listOfNotNull(
-                    MenuEntry.Item("Open", Lucide.ArrowRight, onSelect = onOpen),
-                    project.deployUrl?.let { url -> MenuEntry.Item("Visit", Lucide.ExternalLink, onSelect = { runCatching { uri.openUri(url) } }) },
+                    MenuEntry.Item(stringResource(Res.string.projects_open), Lucide.ArrowRight, onSelect = onOpen),
+                    project.deployUrl?.let { url -> MenuEntry.Item(stringResource(Res.string.projects_visit), Lucide.ExternalLink, onSelect = { runCatching { uri.openUri(url) } }) },
                 ),
-            ) { open, _ -> DsIconButton(Lucide.Ellipsis, "Project options", open, variant = DsIconButtonVariant.Ghost) }
+            ) { open, _ -> DsIconButton(Lucide.Ellipsis, stringResource(Res.string.projects_options), open, variant = DsIconButtonVariant.Ghost) }
         }
         Box(Modifier.padding(top = StatusTop)) { StatusLine(project) }
         Column(Modifier.padding(top = FooterTop)) {
@@ -374,9 +438,9 @@ private fun ProjectCard(project: ProjectDto, nowMs: Long, selected: Boolean, onS
             Row(Modifier.padding(top = FooterPadTop), horizontalArrangement = Arrangement.spacedBy(CardRowGap), verticalAlignment = Alignment.CenterVertically) {
                 Text(project.meta(nowMs), style = Ds.mono, color = Ds.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (project.state() == ProjectState.Failed) {
-                    DsButton("Ask Koda to fix", onOpen, variant = DsButtonVariant.Secondary, iconEnd = Lucide.Sparkles)
+                    DsButton(stringResource(Res.string.projects_ask_fix), onOpen, variant = DsButtonVariant.Secondary, iconEnd = Lucide.Sparkles)
                 } else {
-                    DsButton("Open", onOpen, variant = DsButtonVariant.Secondary, iconEnd = Lucide.ArrowRight)
+                    DsButton(stringResource(Res.string.projects_open), onOpen, variant = DsButtonVariant.Secondary, iconEnd = Lucide.ArrowRight)
                 }
             }
         }
@@ -396,47 +460,59 @@ private fun ProjectSheet(project: ProjectDto, nowMs: Long, onDismiss: () -> Unit
                 Column(Modifier.weight(1f)) {
                     Text(project.name, style = Ds.body, color = Ds.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(
-                        "${project.state().name.lowercase()} · ${project.meta(nowMs).substringAfter(" · ")}",
+                        (listOf(project.stateLabel()) + project.metaParts(nowMs).drop(1)).joinToString(META_SEPARATOR),
                         style = Ds.caption,
                         color = Ds.text3,
                     )
                 }
-                DsIconButton(Lucide.X, "Close", onDismiss, variant = DsIconButtonVariant.Ghost)
+                DsIconButton(Lucide.X, stringResource(Res.string.projects_close), onDismiss, variant = DsIconButtonVariant.Ghost)
             }
             Column(
                 Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(Ds.surface2).border(BorderWidth, Ds.border, MaterialTheme.shapes.large).padding(PreviewPadding),
                 verticalArrangement = Arrangement.spacedBy(ChipGap),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(project.stack?.let { "${it.uppercase()} APP" } ?: "APPLICATION PREVIEW", style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.weight(1f))
-                    if (project.deployUrl != null) Text("LIVE", style = Ds.labelCaps, color = Ds.accent)
+                    Text(project.stack?.let { stringResource(Res.string.projects_stack_caps, it.uppercase()) } ?: stringResource(Res.string.projects_preview), style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.weight(1f))
+                    if (project.deployUrl != null) Text(stringResource(Res.string.projects_live_caps), style = Ds.labelCaps, color = Ds.accent)
                 }
                 DsRule()
                 Text(project.name, style = MaterialTheme.typography.titleMedium, color = Ds.text)
-                Text(project.description?.ifBlank { null } ?: "No description yet.", style = Ds.caption, color = Ds.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(project.description?.ifBlank { null } ?: stringResource(Res.string.projects_no_description), style = Ds.caption, color = Ds.text2, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(ChipGap), verticalArrangement = Arrangement.spacedBy(ChipGap)) {
-                    DsChip(ChipKind.Provision, "${project.filesCount ?: 0} files", icon = Lucide.FileCode)
+                    DsChip(ChipKind.Provision, pluralStringResource(Res.plurals.projects_files, (project.filesCount ?: 0).toInt(), project.filesCount ?: 0), icon = Lucide.FileCode)
                     DsChip(ChipKind.Provision, backendLabel(project.backend), icon = Lucide.Database)
-                    project.deploysCount?.takeIf { it > 0 }?.let { DsChip(ChipKind.Provision, "$it deploys", icon = Lucide.Rocket) }
+                    project.deploysCount?.takeIf { it > 0 }?.let { DsChip(ChipKind.Provision, pluralStringResource(Res.plurals.projects_deploys, it.toInt(), it), icon = Lucide.Rocket) }
                 }
             }
             Column {
-                Text("WHAT'S IN THIS PROJECT", style = Ds.labelCaps, color = Ds.text2)
-                KVRow("Code", "${project.filesCount ?: 0} files", icon = Lucide.FileCode)
-                KVRow("URL", project.host() ?: "not published", icon = Lucide.Globe)
-                KVRow("Data", backendLabel(project.backend), icon = Lucide.Database)
-                KVRow("Deploys", project.deploysCount?.toString() ?: "0", icon = Lucide.Rocket)
+                Text(stringResource(Res.string.projects_contents), style = Ds.labelCaps, color = Ds.text2)
+                KVRow(stringResource(Res.string.projects_code), pluralStringResource(Res.plurals.projects_files, (project.filesCount ?: 0).toInt(), project.filesCount ?: 0), icon = Lucide.FileCode)
+                KVRow("URL", project.host() ?: stringResource(Res.string.projects_not_published), icon = Lucide.Globe)
+                KVRow(stringResource(Res.string.projects_data), backendLabel(project.backend), icon = Lucide.Database)
+                KVRow(stringResource(Res.string.projects_deploys_label), project.deploysCount?.toString() ?: "0", icon = Lucide.Rocket)
             }
-            DsButton("Open workspace", onOpen, Modifier.fillMaxWidth(), iconEnd = Lucide.ArrowRight)
+            DsButton(stringResource(Res.string.projects_open_workspace), onOpen, Modifier.fillMaxWidth(), iconEnd = Lucide.ArrowRight)
             if (live && project.deployUrl != null) {
-                DsButton("Visit", { runCatching { uri.openUri(project.deployUrl!!) } }, Modifier.fillMaxWidth(), variant = DsButtonVariant.Secondary, iconEnd = Lucide.ExternalLink)
+                DsButton(stringResource(Res.string.projects_visit), { runCatching { uri.openUri(project.deployUrl!!) } }, Modifier.fillMaxWidth(), variant = DsButtonVariant.Secondary, iconEnd = Lucide.ExternalLink)
             }
         }
     }
 }
 
+@Composable
 private fun backendLabel(backend: String?) = when (backend) {
     "relay" -> "Relay"
     "drizzle" -> "PostgreSQL"
-    else -> "None"
+    else -> stringResource(Res.string.projects_no_backend)
 }
+
+/** The project's state as its status line says it. */
+@Composable
+private fun ProjectDto.stateLabel() = stringResource(
+    when (state()) {
+        ProjectState.Working -> Res.string.projects_building
+        ProjectState.Live -> Res.string.projects_live
+        ProjectState.Failed -> Res.string.projects_failed
+        ProjectState.Idle -> Res.string.projects_draft
+    },
+)

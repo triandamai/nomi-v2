@@ -8,8 +8,11 @@ import ai.nomi.designsystem.ds.SkeletonRow
 import ai.nomi.designsystem.ds.mobile.ChatRow
 import ai.nomi.designsystem.icon.Lucide
 
-import ai.nomi.core.UNTITLED_CHAT
-import ai.nomi.core.timeAgo
+import ai.nomi.designsystem.i18n.timeAgo
+import ai.nomi.designsystem.i18n.untitledChat
+import ai.nomi.designsystem.resources.Res as DsRes
+import ai.nomi.designsystem.resources.action_refresh
+import ai.nomi.designsystem.resources.state_refreshing
 import ai.nomi.data.Session
 import ai.nomi.designsystem.component.NomiListPanel
 import ai.nomi.designsystem.component.NomiLoadingIndicator
@@ -40,6 +43,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
+import ai.nomi.feature.chats.resources.Res
+import ai.nomi.feature.chats.resources.chats_empty_body
+import ai.nomi.feature.chats.resources.chats_empty_title
+import ai.nomi.feature.chats.resources.chats_loading
+import ai.nomi.feature.chats.resources.chats_no_match_body
+import ai.nomi.feature.chats.resources.chats_no_match_title
+import ai.nomi.feature.chats.resources.chats_no_messages
+import ai.nomi.feature.chats.resources.chats_search
+import ai.nomi.feature.chats.resources.chats_title
+import org.jetbrains.compose.resources.stringResource
 
 const val CHATS_SCREEN_TAG = "chats-screen"
 
@@ -47,7 +60,6 @@ private const val SKELETON_ROWS = 3
 private val RefreshIndicatorSize = 24.dp
 private val RowAvatar = 32.dp
 private val ListBottomPadding = 20.dp
-private const val NO_MESSAGES = "No messages yet"
 
 /** [selectedId] highlights the chat open next to the list on wide windows. */
 @Composable
@@ -83,34 +95,34 @@ fun ChatsContent(
     }
 
     NomiPage(
-        title = "Chats",
+        title = stringResource(Res.string.chats_title),
         modifier = modifier.testTag(CHATS_SCREEN_TAG),
         actions = {
             if (refreshing) {
-                NomiLoadingIndicator(size = RefreshIndicatorSize, contentDescription = "Refreshing")
+                NomiLoadingIndicator(size = RefreshIndicatorSize, contentDescription = stringResource(DsRes.string.state_refreshing))
             } else {
-                IconButton(onClick = onRefresh) { NomiIcon(NomiIcons.Refresh, contentDescription = "Refresh") }
+                IconButton(onClick = onRefresh) { NomiIcon(NomiIcons.Refresh, contentDescription = stringResource(DsRes.string.action_refresh)) }
             }
         },
     ) {
         when {
-            chats == null -> repeat(SKELETON_ROWS) { SkeletonRow(if (it == 0) "loading chats…" else "") }
-            chats.isEmpty() -> EmptyState(Lucide.Message, "No chats yet", "Start one with New chat. Every conversation with the crew lands here.")
+            chats == null -> repeat(SKELETON_ROWS) { SkeletonRow(if (it == 0) stringResource(Res.string.chats_loading) else "") }
+            chats.isEmpty() -> EmptyState(Lucide.Message, stringResource(Res.string.chats_empty_title), stringResource(Res.string.chats_empty_body))
             else -> {
-                DsSearch(query, { query = it }, "Search chats…")
+                DsSearch(query, { query = it }, stringResource(Res.string.chats_search))
                 val shown = filtered.orEmpty()
                 if (shown.isEmpty()) {
-                    EmptyState(Lucide.Search, "Nothing matches", "No chat's title or last message has \"$query\".")
+                    EmptyState(Lucide.Search, stringResource(Res.string.chats_no_match_title), stringResource(Res.string.chats_no_match_body, query))
                 } else {
                     LazyColumn(Modifier.fillMaxWidth().padding(bottom = ListBottomPadding)) {
                         items(shown, key = { it.id }) { session ->
                             ChatRow(
                                 agent = Crew.Nomi,
-                                title = session.title.ifEmpty { UNTITLED_CHAT },
+                                title = session.title.ifEmpty { untitledChat() },
                                 onClick = { onOpenChat(session.id) },
                                 modifier = Modifier.animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast()),
                                 time = timeAgo(session.updatedAt, nowMs),
-                                preview = session.lastMessagePreview.ifBlank { NO_MESSAGES },
+                                preview = session.lastMessagePreview.ifBlank { stringResource(Res.string.chats_no_messages) },
                                 unread = session.unread,
                                 selected = session.id == selectedId,
                             )

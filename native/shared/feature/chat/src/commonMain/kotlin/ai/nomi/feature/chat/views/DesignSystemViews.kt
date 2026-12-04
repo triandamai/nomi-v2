@@ -31,12 +31,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
+import ai.nomi.designsystem.i18n.textTemplate
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.cart_save
+import ai.nomi.feature.chat.resources.cart_swap
+import ai.nomi.feature.chat.resources.view_answered
+import ai.nomi.feature.chat.resources.view_confirm
+import ai.nomi.feature.chat.resources.view_picked
+import org.jetbrains.compose.resources.stringResource
 
 // The views the web draws with the design system's chat cards (`components/views/*View.svelte`), drawn here with the
 // same cards from `ai.nomi.designsystem.ds.chat`.
 
 private val AnsweredGap = 6.dp
-private const val ANSWERED = "Answered"
 
 private fun money(amount: Double, timeZone: TimeZone) = formatValue(Scalar.Num(amount), ValueFormat.Money, timeZone)
 
@@ -98,6 +105,7 @@ internal fun SelectionViewBlock(view: ChatView.Selection, agent: String?, answer
     val picked = remember(view) { mutableStateListOf<Boolean>().apply { addAll(view.items.map { it.selected }) } }
     var sent by rememberSaveable(view) { mutableStateOf<String?>(null) }
     val done = answered || sent != null || onSend == null
+    val pickedText = textTemplate(Res.string.view_picked)
     val priced = view.items.any { it.amount != null }
     val sum = view.items.indices.sumOf { if (picked[it]) view.items[it].amount ?: 0.0 else 0.0 }
     val total = if (!priced) null else money(sum, timeZone).let { if (view.per != null) "$it / ${view.per}" else it }
@@ -106,10 +114,10 @@ internal fun SelectionViewBlock(view: ChatView.Selection, agent: String?, answer
             agent = Crew.forAgentType(agent),
             question = view.question,
             items = view.items.map { SelectionItem(it.name, it.detail, it.amount?.let { a -> money(a, timeZone) }) },
-            confirmLabel = view.confirmLabel ?: "Confirm",
+            confirmLabel = view.confirmLabel ?: stringResource(Res.string.view_confirm),
             onConfirm = { indices ->
                 if (!done && indices.isNotEmpty()) {
-                    val text = "I picked: ${indices.joinToString(", ") { view.items[it].name }}"
+                    val text = pickedText(indices.joinToString(", ") { view.items[it].name })
                     onSend?.invoke(text)
                     sent = text
                 }
@@ -118,7 +126,7 @@ internal fun SelectionViewBlock(view: ChatView.Selection, agent: String?, answer
             total = total,
             onChange = { next -> next.forEachIndexed { index, on -> if (index < picked.size) picked[index] = on } },
         )
-        if (done && (answered || sent != null)) AnsweredNote(sent ?: ANSWERED)
+        if (done && (answered || sent != null)) AnsweredNote(sent ?: stringResource(Res.string.view_answered))
     }
 }
 
@@ -131,6 +139,8 @@ internal fun CartViewBlock(view: ChatView.Cart, answered: Boolean, onSend: ((Str
     val uri = LocalUriHandler.current
     val quantities = remember(view) { mutableStateListOf<Int>().apply { addAll(view.items.map { it.quantity }) } }
     val ask: ((String) -> Unit)? = if (!answered) onSend else null
+    val swapText = textTemplate(Res.string.cart_swap, 2)
+    val saveText = textTemplate(Res.string.cart_save, 2)
     val subtotal = view.items.indices.sumOf { i -> val item = view.items[i]; if (!item.available) 0.0 else (item.price ?: 0.0) * quantities[i] }
     Cart(
         title = view.title,
@@ -151,11 +161,11 @@ internal fun CartViewBlock(view: ChatView.Cart, answered: Boolean, onSend: ((Str
         delivery = view.delivery?.let { money(it, timeZone) },
         note = view.note,
         onQuantity = { index, quantity -> if (quantity >= 0) quantities[index] = quantity },
-        onSwap = ask?.let { send -> { index: Int -> view.items[index].let { send("Swap ${it.name}: ${it.swap}") } } },
+        onSwap = ask?.let { send -> { index: Int -> view.items[index].let { send(swapText(it.name, it.swap.orEmpty())) } } },
         onSave = ask?.let { send ->
             {
                 val items = view.items.indices.filter { view.items[it].available && quantities[it] > 0 }.joinToString(", ") { "${quantities[it]}× ${view.items[it].name}" }
-                send("Save ${view.title} as a shopping list: $items")
+                send(saveText(view.title, items))
             }
         },
     )

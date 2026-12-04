@@ -69,6 +69,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_added
+import ai.nomi.designsystem.resources.ds_draft
+import ai.nomi.designsystem.resources.ds_draft_plan_of
+import ai.nomi.designsystem.resources.ds_edit_named
+import ai.nomi.designsystem.resources.ds_nothing_sent_undone
+import ai.nomi.designsystem.resources.ds_recommended
+import ai.nomi.designsystem.resources.ds_resume
+import ai.nomi.designsystem.resources.ds_step_owner
+import ai.nomi.designsystem.resources.ds_supervisor_stopped
+import ai.nomi.designsystem.resources.ds_task_done
+import ai.nomi.designsystem.resources.ds_task_not_started
+import ai.nomi.designsystem.resources.ds_task_stopped
+import ai.nomi.designsystem.resources.ds_task_stopped_why
+import ai.nomi.designsystem.resources.ds_use_option
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 // Flow / Mobile Chat (frontend-new `ds/thread/Phone{DraftPlan,Decision,ErrorCard,FormCard,Supervisor}.svelte`): the cards the phone chat folds into
 // the thread. Split from PhoneFlows.kt, which holds the bubbles, the editor and the bars.
@@ -166,8 +183,8 @@ fun PhoneDraftPlan(title: String, intro: String, steps: List<PhonePlanStep>, mod
             verticalAlignment = Alignment.CenterVertically,
         ) {
             DsIcon(Lucide.FilePenLine, PlanHeaderGlyph, Ds.text2)
-            DsText("Draft plan · $title", Ds.title, Ds.text, Modifier.weight(1f).semantics { heading() }, singleLine = true)
-            DsTag(TagKind.Neutral, if (version != null && version > 1) "V$version" else "Draft")
+            DsText(stringResource(Res.string.ds_draft_plan_of, title), Ds.title, Ds.text, Modifier.weight(1f).semantics { heading() }, singleLine = true)
+            DsTag(TagKind.Neutral, if (version != null && version > 1) "V$version" else stringResource(Res.string.ds_draft))
         }
         DsRule()
         DsText(intro, Ds.ui.copy(lineHeight = PlanIntroLine), Ds.text2, Modifier.padding(start = PlanIntroStart, end = PlanIntroStart, top = PlanIntroTop, bottom = PlanIntroBottom))
@@ -184,14 +201,16 @@ fun PhoneDraftPlan(title: String, intro: String, steps: List<PhonePlanStep>, mod
 @Composable
 private fun PlanStep(index: Int, step: PhonePlanStep) {
     val outer = if (step.added) PlanAddedOutdent else PlanListInset
+    val stepLabel = stringResource(Res.string.ds_step_owner, index + 1, step.owner.name)
+    val addedLabel = stringResource(Res.string.ds_added)
     val inner = if (step.added) PlanAddedInset else 0.dp
     Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = outer)
             .semantics {
-                contentDescription = "Step ${index + 1}, ${step.owner.name}"
-                if (step.added) stateDescription = "added"
+                contentDescription = stepLabel
+                if (step.added) stateDescription = addedLabel
             }
             .then(if (step.added) Modifier.clip(DsShapes.sm).background(Ds.accentBg) else Modifier)
             .padding(horizontal = inner, vertical = PlanStepVert),
@@ -233,7 +252,7 @@ fun PhoneDecision(question: String, options: List<DecisionOption>, onConfirm: (I
                 PhoneChoice(option.title, chosen == index, { chosen = index }, key = at + FIRST_KEY, detail = option.detail, recommended = option.suggested)
             }
         }
-        PhonePenButton("Use ${if (chosen >= 0) options[chosen].title else ""}".trim(), { if (chosen >= 0) onConfirm(chosen) }, icon = Lucide.Check, enabled = chosen >= 0)
+        PhonePenButton(stringResource(Res.string.ds_use_option, if (chosen >= 0) options[chosen].title else "").trim(), { if (chosen >= 0) onConfirm(chosen) }, icon = Lucide.Check, enabled = chosen >= 0)
     }
 }
 
@@ -258,7 +277,7 @@ internal fun PhoneChoice(title: String, checked: Boolean, onSelect: () -> Unit, 
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(OptionTextGap)) {
             DsText(title, Ds.phone, Ds.text, weight = FontWeight.Medium)
             if (detail != null) DsText(detail, Ds.ui.copy(lineHeight = OptionDetailLine), Ds.text3)
-            if (recommended) DsTag(TagKind.Go, "Recommended")
+            if (recommended) DsTag(TagKind.Go, stringResource(Res.string.ds_recommended))
         }
         RadioMark(checked, Modifier.size(RadioSize))
     }
@@ -335,7 +354,7 @@ fun PhoneFormCard(title: String, values: String, onEdit: () -> Unit, modifier: M
                     DsText(owner.name, Ds.caption, Ds.text3)
                 }
             }
-            DsIconButton(Lucide.Pencil, "Edit $title", onEdit, variant = DsIconButtonVariant.Ghost, small = true)
+            DsIconButton(Lucide.Pencil, stringResource(Res.string.ds_edit_named, title), onEdit, variant = DsIconButtonVariant.Ghost, small = true)
         }
     }
 }
@@ -353,7 +372,7 @@ fun PhoneSupervisor(tasks: List<StoppedTask>, modifier: Modifier = Modifier, onR
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Mascot(Crew.Supervisor, StopFace)
-            DsText(if (tasks.size == 1) "Supervisor stopped 1 task" else "Supervisor stopped ${tasks.size} tasks", Ds.title, Ds.text, Modifier.weight(1f))
+            DsText(pluralStringResource(Res.plurals.ds_supervisor_stopped, tasks.size, tasks.size), Ds.title, Ds.text, Modifier.weight(1f))
         }
         DsRule()
         Column(Modifier.fillMaxWidth().padding(horizontal = StopListInset, vertical = StopListVert)) {
@@ -383,18 +402,19 @@ fun PhoneSupervisor(tasks: List<StoppedTask>, modifier: Modifier = Modifier, onR
                 horizontalArrangement = Arrangement.spacedBy(StopFooterGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                DsText("Nothing sent was undone.", Ds.caption, Ds.text3, Modifier.weight(1f))
+                DsText(stringResource(Res.string.ds_nothing_sent_undone), Ds.caption, Ds.text3, Modifier.weight(1f))
                 if (onResume != null) DsHitArea { ResumeButton(onResume) }
             }
         }
     }
 }
 
+@Composable
 private fun stateLabel(task: StoppedTask): String = when {
-    task.state == TaskState.Done -> "done"
-    task.state == TaskState.Waiting -> "not started"
-    task.detail != null -> "stopped · ${task.detail}"
-    else -> "stopped"
+    task.state == TaskState.Done -> stringResource(Res.string.ds_task_done)
+    task.state == TaskState.Waiting -> stringResource(Res.string.ds_task_not_started)
+    task.detail != null -> stringResource(Res.string.ds_task_stopped_why, task.detail)
+    else -> stringResource(Res.string.ds_task_stopped)
 }
 
 /** Resume keeps the pen's 30; a finger's 44 is the hit area around it. */
@@ -417,7 +437,7 @@ private fun ResumeButton(onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(ResumeGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        DsText("Resume", Ds.ui, Ds.text)
+        DsText(stringResource(Res.string.ds_resume), Ds.ui, Ds.text)
         DsIcon(Lucide.Play, ResumeGlyph, Ds.text2)
     }
 }

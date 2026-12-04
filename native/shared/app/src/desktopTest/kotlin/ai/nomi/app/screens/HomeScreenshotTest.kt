@@ -1,5 +1,6 @@
 package ai.nomi.app.screens
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.data.Session
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.navigation.NomiNavItem
@@ -54,8 +55,8 @@ class HomeScreenshotTest {
     @get:Rule val rule = createComposeRule()
 
     private val state = HomeUiState(
-        greeting = "Afternoon, Ana.",
-        subtitle = "Your crew is working in 1 chat.",
+        greeting = UiText.Raw("Afternoon, Ana."),
+        subtitle = UiText.Raw("Your crew is working in 1 chat."),
         crew = listOf(
             CrewMemberDto("chitchat", "Nomi", "Talks things through with you", false, null, null, null, "working", "Planning your Saturday"),
             CrewMemberDto("money", "Dana", "Keeps an eye on your money", false, null, null, null, "waiting", "Approve the gym refund"),

@@ -48,6 +48,77 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.action_cancel
+import ai.nomi.app.resources.action_saving
+import ai.nomi.app.resources.tool_address_later
+import ai.nomi.app.resources.tool_admins_only
+import ai.nomi.app.resources.tool_backend_asleep
+import ai.nomi.app.resources.tool_backend_setup
+import ai.nomi.app.resources.tool_blurb
+import ai.nomi.app.resources.tool_blurb_hint
+import ai.nomi.app.resources.tool_change_address
+import ai.nomi.app.resources.tool_checking
+import ai.nomi.app.resources.tool_confirm_delete
+import ai.nomi.app.resources.tool_confirm_move
+import ai.nomi.app.resources.tool_containers
+import ai.nomi.app.resources.tool_delete
+import ai.nomi.app.resources.tool_delete_body
+import ai.nomi.app.resources.tool_delete_project
+import ai.nomi.app.resources.tool_dev_data
+import ai.nomi.app.resources.tool_development
+import ai.nomi.app.resources.tool_free_instead
+import ai.nomi.app.resources.tool_lives_at
+import ai.nomi.app.resources.tool_loading_address
+import ai.nomi.app.resources.tool_loading_production
+import ai.nomi.app.resources.tool_loading_tables
+import ai.nomi.app.resources.tool_logs
+import ai.nomi.app.resources.tool_monitor_sub
+import ai.nomi.app.resources.tool_more_hidden
+import ai.nomi.app.resources.tool_move
+import ai.nomi.app.resources.tool_move_action
+import ai.nomi.app.resources.tool_name
+import ai.nomi.app.resources.tool_name_free
+import ai.nomi.app.resources.tool_name_taken
+import ai.nomi.app.resources.tool_no_logs
+import ai.nomi.app.resources.tool_no_production
+import ai.nomi.app.resources.tool_no_tables
+import ai.nomi.app.resources.tool_not_reporting
+import ai.nomi.app.resources.tool_offline
+import ai.nomi.app.resources.tool_offline_body
+import ai.nomi.app.resources.tool_personal
+import ai.nomi.app.resources.tool_prod_data
+import ai.nomi.app.resources.tool_prod_read_only
+import ai.nomi.app.resources.tool_production
+import ai.nomi.app.resources.tool_publish_first
+import ai.nomi.app.resources.tool_query
+import ai.nomi.app.resources.tool_query_table
+import ai.nomi.app.resources.tool_requests
+import ai.nomi.app.resources.tool_rows
+import ai.nomi.app.resources.tool_rows_approx
+import ai.nomi.app.resources.tool_rows_changed
+import ai.nomi.app.resources.tool_run
+import ai.nomi.app.resources.tool_running
+import ai.nomi.app.resources.tool_same
+import ai.nomi.app.resources.tool_search_orgs
+import ai.nomi.app.resources.tool_server_errors
+import ai.nomi.app.resources.tool_setup_failed
+import ai.nomi.app.resources.tool_setup_failed_why
+import ai.nomi.app.resources.tool_showcase
+import ai.nomi.app.resources.tool_showcase_toggle
+import ai.nomi.app.resources.tool_sql_hint
+import ai.nomi.app.resources.tool_tables
+import ai.nomi.app.resources.tool_visitors
+import ai.nomi.app.resources.tool_vs_before
+import ai.nomi.app.resources.try_again
+import ai.nomi.app.resources.ws_database
+import ai.nomi.app.resources.ws_domain
+import ai.nomi.app.resources.ws_monitor
+import ai.nomi.app.resources.ws_settings
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val FILL = 1f
 private const val TITLE_WEIGHT = 700
@@ -83,46 +154,46 @@ internal fun ColumnScope.DomainSheet(
     onRetry: () -> Unit,
 ) {
     when (val loaded = state.address) {
-        Loadable.Loading -> SheetLoading("Loading address")
+        Loadable.Loading -> SheetLoading(stringResource(Res.string.tool_loading_address))
         is Loadable.Failed -> SheetRetry(loaded.message, onRetry)
         is Loadable.Ready -> {
             val address = loaded.value
             val hostname = address.hostname
-            ToolTitle("Domain", hostname ?: "Gets an address on its first publish")
+            ToolTitle(stringResource(Res.string.ws_domain), hostname ?: stringResource(Res.string.tool_address_later))
             if (hostname == null) {
-                SheetNote("Publish the project first: production gets its address then.")
+                SheetNote(stringResource(Res.string.tool_publish_first))
                 return
             }
             if (!address.canEdit) {
-                SheetNote("Only the project's admins can change its address.")
+                SheetNote(stringResource(Res.string.tool_admins_only))
                 return
             }
             val check = state.check
             NomiTextField(
                 value = state.draft,
                 onValueChange = onEdit,
-                label = "Name",
+                label = stringResource(Res.string.tool_name),
                 supportingText = when {
-                    state.checking -> "Checking…"
-                    check?.available == true -> "${check.hostname ?: state.draft} is free"
-                    check != null -> check.message ?: "That name is taken"
-                    else -> hostname.substringAfter('.').let { "Your app lives at <name>.$it" }
+                    state.checking -> stringResource(Res.string.tool_checking)
+                    check?.available == true -> stringResource(Res.string.tool_name_free, check.hostname ?: state.draft)
+                    check != null -> check.message ?: stringResource(Res.string.tool_name_taken)
+                    else -> stringResource(Res.string.tool_lives_at, hostname.substringAfter('.'))
                 },
                 isError = state.check?.available == false,
                 modifier = Modifier.fillMaxWidth(),
             )
             check?.takeIf { !it.available && it.suggestions.isNotEmpty() }?.suggestions?.let { free ->
-                Text("Free instead", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = RowGap))
+                Text(stringResource(Res.string.tool_free_instead), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = RowGap))
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = RowGap), horizontalArrangement = Arrangement.spacedBy(RowGap)) {
                     free.forEach { name -> NomiFilterChip(label = name, selected = false, onClick = { onEdit(name) }) }
                 }
             }
-            state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             Row(Modifier.fillMaxWidth().padding(top = RowGap), horizontalArrangement = Arrangement.End) {
                 NomiButton(
                     onClick = onSave,
                     enabled = !state.saving && state.draft.isNotBlank() && state.draft != address.subdomain && state.check?.available != false,
-                ) { Text(if (state.saving) "Saving…" else "Change address") }
+                ) { Text(stringResource(if (state.saving) Res.string.action_saving else Res.string.tool_change_address)) }
             }
         }
     }
@@ -131,7 +202,7 @@ internal fun ColumnScope.DomainSheet(
 /** `MonitorPanel.svelte`: production's traffic, its containers and its latest logs. */
 @Composable
 internal fun ColumnScope.MonitorSheet(state: HealthState, onRange: (String) -> Unit, onRetry: () -> Unit) {
-    ToolTitle("Monitor", "How production is doing")
+    ToolTitle(stringResource(Res.string.ws_monitor), stringResource(Res.string.tool_monitor_sub))
     NomiButtonGroup(
         options = TRAFFIC_RANGES.map { ButtonGroupOption(it, it) },
         selected = state.range,
@@ -139,32 +210,32 @@ internal fun ColumnScope.MonitorSheet(state: HealthState, onRange: (String) -> U
         modifier = Modifier.fillMaxWidth().padding(bottom = SectionGap),
     )
     when (val loaded = state.health) {
-        Loadable.Loading -> SheetLoading("Loading production")
+        Loadable.Loading -> SheetLoading(stringResource(Res.string.tool_loading_production))
         is Loadable.Failed -> SheetRetry(loaded.message, onRetry)
         is Loadable.Ready -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
             val health = loaded.value
             val traffic = health.traffic
             if (traffic == null && health.containers.isEmpty() && health.logLines.isEmpty()) {
-                SheetNote(health.logNote ?: "Nothing runs in production yet. Publish to see its traffic here.")
+                SheetNote(health.logNote ?: stringResource(Res.string.tool_no_production))
                 return@Column
             }
             traffic?.let { t ->
                 Row(horizontalArrangement = Arrangement.spacedBy(StatGap)) {
-                    Stat("Visitors", t.totals.visitors, t.previous.visitors, Modifier.weight(FILL))
-                    Stat("Requests", t.totals.requests, t.previous.requests, Modifier.weight(FILL))
+                    Stat(stringResource(Res.string.tool_visitors), t.totals.visitors, t.previous.visitors, Modifier.weight(FILL))
+                    Stat(stringResource(Res.string.tool_requests), t.totals.requests, t.previous.requests, Modifier.weight(FILL))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(StatGap)) {
-                    Stat("Server errors", t.totals.errors5xx, t.previous.errors5xx, Modifier.weight(FILL))
+                    Stat(stringResource(Res.string.tool_server_errors), t.totals.errors5xx, t.previous.errors5xx, Modifier.weight(FILL))
                     Stat("p95", t.totals.p95Ms, t.previous.p95Ms, Modifier.weight(FILL), suffix = " ms")
                 }
                 if (t.requestsPerBucket.any { it > 0 }) Spark(t.requestsPerBucket)
             }
             if (health.containers.isNotEmpty()) {
-                Section("Containers") { health.containers.forEach { ContainerRow(it) } }
+                Section(stringResource(Res.string.tool_containers)) { health.containers.forEach { ContainerRow(it) } }
             }
-            Section("Logs") {
+            Section(stringResource(Res.string.tool_logs)) {
                 if (health.logLines.isEmpty()) {
-                    Text(health.logNote ?: "No log lines yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(health.logNote ?: stringResource(Res.string.tool_no_logs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Text(
                         health.logLines.takeLast(LOG_LINES_SHOWN).joinToString("\n"),
@@ -204,13 +275,14 @@ private fun Stat(label: String, value: Double?, previous: Double?, modifier: Mod
 }
 
 /** "+12% vs before", or null when either period is unknown or empty. */
+@Composable
 private fun change(value: Double?, previous: Double?): String? {
     if (value == null || previous == null || previous == 0.0) return null
     val percent = ((value - previous) / previous * PERCENT).toInt()
     return when {
-        percent > NO_CHANGE -> "+$percent% vs before"
-        percent < NO_CHANGE -> "$percent% vs before"
-        else -> "Same as before"
+        percent > NO_CHANGE -> stringResource(Res.string.tool_vs_before, "+$percent%")
+        percent < NO_CHANGE -> stringResource(Res.string.tool_vs_before, "$percent%")
+        else -> stringResource(Res.string.tool_same)
     }
 }
 
@@ -247,7 +319,7 @@ private fun ContainerRow(container: ContainerStat) {
         val memory = container.memoryBytes?.let { used ->
             "RAM ${formatBytes(used)}" + (container.memoryLimitBytes?.let { " / ${formatBytes(it)}" } ?: "")
         }
-        Text(listOfNotNull(cpu, memory).joinToString(" · ").ifEmpty { "Not reporting" }, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(listOfNotNull(cpu, memory).joinToString(" · ").ifEmpty { stringResource(Res.string.tool_not_reporting) }, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -262,58 +334,58 @@ internal fun ColumnScope.DatabaseSheet(
     onRetry: () -> Unit,
     onRetrySetup: () -> Unit,
 ) {
-    ToolTitle(if (relay) "Relay" else "Database", if (state.production) "Production data" else "Development data")
+    ToolTitle(if (relay) "Relay" else stringResource(Res.string.ws_database), stringResource(if (state.production) Res.string.tool_prod_data else Res.string.tool_dev_data))
     NomiButtonGroup(
-        options = listOf(ButtonGroupOption(SOURCE_DEV, "Development"), ButtonGroupOption(SOURCE_PROD, "Production")),
+        options = listOf(ButtonGroupOption(SOURCE_DEV, stringResource(Res.string.tool_development)), ButtonGroupOption(SOURCE_PROD, stringResource(Res.string.tool_production))),
         selected = if (state.production) SOURCE_PROD else SOURCE_DEV,
         onSelect = { onSource(it == SOURCE_PROD) },
         modifier = Modifier.fillMaxWidth().padding(bottom = SectionGap),
     )
     when (val loaded = state.data) {
-        Loadable.Loading -> SheetLoading("Loading tables")
+        Loadable.Loading -> SheetLoading(stringResource(Res.string.tool_loading_tables))
         is Loadable.Failed -> SheetRetry(loaded.message, onRetry)
         is Loadable.Ready -> Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
             val data = loaded.value
             if (data.setupState != null) {
                 SheetNote(
                     when (data.setupState) {
-                        "failed" -> "Setting up its backend failed${data.setupError?.let { ": $it" } ?: "."}"
-                        "sleeping" -> "Its backend is asleep; it wakes on the next visit."
-                        else -> "Its backend is being set up."
+                        "failed" -> data.setupError?.let { stringResource(Res.string.tool_setup_failed_why, it) } ?: stringResource(Res.string.tool_setup_failed)
+                        "sleeping" -> stringResource(Res.string.tool_backend_asleep)
+                        else -> stringResource(Res.string.tool_backend_setup)
                     },
                 )
-                if (data.setupState == "failed") NomiButton(onClick = onRetrySetup, variant = NomiButtonVariant.Tonal) { Text("Try again") }
+                if (data.setupState == "failed") NomiButton(onClick = onRetrySetup, variant = NomiButtonVariant.Tonal) { Text(stringResource(Res.string.try_again)) }
                 return@Column
             }
-            Section("Tables") {
+            Section(stringResource(Res.string.tool_tables)) {
                 if (data.tables.isEmpty()) {
-                    Text("No tables yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(stringResource(Res.string.tool_no_tables), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 data.tables.forEach { table ->
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Query ${table.name}") { onSql("select * from ${table.name} limit $ROWS_SHOWN") }.padding(vertical = RowPaddingV / 2)) {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = stringResource(Res.string.tool_query_table, table.name)) { onSql("select * from ${table.name} limit $ROWS_SHOWN") }.padding(vertical = RowPaddingV / 2)) {
                         Text(table.name, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(FILL))
                         Text(
-                            listOfNotNull(table.rows?.let { "~$it rows" }, table.detail).joinToString(" · "),
+                            listOfNotNull(table.rows?.let { pluralStringResource(Res.plurals.tool_rows_approx, it.toInt(), it) }, table.detail).joinToString(" · "),
                             style = NomiTheme.metaStyle,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
             }
-            Section("Query") {
+            Section(stringResource(Res.string.tool_query)) {
                 NomiTextField(
                     value = state.sql,
                     onValueChange = onSql,
                     label = "SQL",
-                    placeholder = "select * from …",
+                    placeholder = stringResource(Res.string.tool_sql_hint),
                     singleLine = false,
-                    supportingText = if (state.production) "Production is read-only here." else null,
+                    supportingText = if (state.production) stringResource(Res.string.tool_prod_read_only) else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Row(Modifier.fillMaxWidth().padding(top = RowGap), horizontalArrangement = Arrangement.End) {
-                    NomiButton(onClick = onRun, enabled = state.sql.isNotBlank() && !state.running) { Text(if (state.running) "Running…" else "Run") }
+                    NomiButton(onClick = onRun, enabled = state.sql.isNotBlank() && !state.running) { Text(stringResource(if (state.running) Res.string.tool_running else Res.string.tool_run)) }
                 }
-                state.queryError?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+                state.queryError?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
                 state.result?.let { ResultTable(it) }
             }
         }
@@ -323,9 +395,16 @@ internal fun ColumnScope.DatabaseSheet(
 @Composable
 private fun ResultTable(result: DataQueryResult) {
     val colors = MaterialTheme.colorScheme
+    val changed = (result.rowsAffected ?: 0).toInt()
+    val count = if (result.columns.isEmpty()) {
+        pluralStringResource(Res.plurals.tool_rows_changed, changed, changed)
+    } else {
+        pluralStringResource(Res.plurals.tool_rows, result.rows.size, result.rows.size)
+    }
+    val moreHidden = stringResource(Res.string.tool_more_hidden)
     val summary = buildString {
-        if (result.columns.isEmpty()) append("${result.rowsAffected ?: 0} rows changed") else append("${result.rows.size} rows")
-        if (result.truncated) append(" (more not shown)")
+        append(count)
+        if (result.truncated) append(moreHidden)
         append(" · ${result.tookMs.toInt()} ms")
     }
     Text(summary, style = NomiTheme.metaStyle, color = colors.onSurfaceVariant, modifier = Modifier.padding(vertical = RowGap))
@@ -377,27 +456,27 @@ internal fun ColumnScope.SettingsSheet(
     var confirming by rememberSaveable { mutableStateOf<String?>(null) }
     var typed by rememberSaveable { mutableStateOf("") }
     var target by rememberSaveable { mutableStateOf<String?>(null) }
-    ToolTitle("Settings", projectName)
+    ToolTitle(stringResource(Res.string.ws_settings), projectName)
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
-        state.error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        state.error?.let { Text(it.resolve(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         val showcase = (state.showcase as? Loadable.Ready)?.value
-        Section("Showcase") {
+        Section(stringResource(Res.string.tool_showcase)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show this app on the public showcase", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(FILL))
+                Text(stringResource(Res.string.tool_showcase_toggle), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(FILL))
                 NomiSwitch(checked = showcase?.showcase == true, onCheckedChange = onShowcase, enabled = showcase?.canEdit == true && !state.busy)
             }
             if (showcase?.canEdit == true) {
-                NomiTextField(value = state.blurb, onValueChange = onBlurb, label = "Blurb", placeholder = "One line about it", modifier = Modifier.fillMaxWidth())
+                NomiTextField(value = state.blurb, onValueChange = onBlurb, label = stringResource(Res.string.tool_blurb), placeholder = stringResource(Res.string.tool_blurb_hint), modifier = Modifier.fillMaxWidth())
             }
         }
         if (canPublish) {
-            Section("Production") {
-                Text("Take the live app down. Publishing again brings it back.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                NomiButton(onClick = onTakeOffline, variant = NomiButtonVariant.Outlined, enabled = !state.busy) { Text("Take offline") }
+            Section(stringResource(Res.string.tool_production)) {
+                Text(stringResource(Res.string.tool_offline_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                NomiButton(onClick = onTakeOffline, variant = NomiButtonVariant.Outlined, enabled = !state.busy) { Text(stringResource(Res.string.tool_offline)) }
             }
         }
-        Section("Move to another organization") {
-            NomiTextField(value = state.search, onValueChange = onSearch, label = "Search organizations", modifier = Modifier.fillMaxWidth())
+        Section(stringResource(Res.string.tool_move)) {
+            NomiTextField(value = state.search, onValueChange = onSearch, label = stringResource(Res.string.tool_search_orgs), modifier = Modifier.fillMaxWidth())
             state.targets.forEach { org ->
                 Row(
                     Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(role = Role.Button) {
@@ -407,12 +486,12 @@ internal fun ColumnScope.SettingsSheet(
                     }.padding(vertical = RowPaddingV / 2),
                 ) {
                     Text(org.name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(FILL))
-                    Text(if (org.personal) "Personal" else org.ownerName.orEmpty(), style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(if (org.personal) stringResource(Res.string.tool_personal) else org.ownerName.orEmpty(), style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
-        Section("Delete") {
-            Text("Deletes the project, its files and its publishes for good.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Section(stringResource(Res.string.tool_delete)) {
+            Text(stringResource(Res.string.tool_delete_body), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NomiButton(
                 onClick = {
                     confirming = CONFIRM_DELETE
@@ -421,18 +500,18 @@ internal fun ColumnScope.SettingsSheet(
                 variant = NomiButtonVariant.Outlined,
                 colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                 enabled = !state.busy,
-            ) { Text("Delete project") }
+            ) { Text(stringResource(Res.string.tool_delete_project)) }
         }
         confirming?.let { which ->
-            Section(if (which == CONFIRM_DELETE) "Type the project's name to delete it" else "Type the project's name to move it") {
+            Section(stringResource(if (which == CONFIRM_DELETE) Res.string.tool_confirm_delete else Res.string.tool_confirm_move)) {
                 NomiTextField(value = typed, onValueChange = { typed = it }, label = projectName, modifier = Modifier.fillMaxWidth())
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(RowGap, Alignment.End)) {
-                    NomiButton(onClick = { confirming = null }, variant = NomiButtonVariant.Text) { Text("Cancel") }
+                    NomiButton(onClick = { confirming = null }, variant = NomiButtonVariant.Text) { Text(stringResource(Res.string.action_cancel)) }
                     NomiButton(
                         onClick = { if (which == CONFIRM_DELETE) onDelete(typed) else target?.let { onTransfer(it, typed) } },
                         enabled = typed.trim() == projectName.trim() && !state.busy,
                         size = NomiButtonSize.Small,
-                    ) { Text(if (which == CONFIRM_DELETE) "Delete" else "Move") }
+                    ) { Text(stringResource(if (which == CONFIRM_DELETE) Res.string.tool_delete else Res.string.tool_move_action)) }
                 }
             }
         }
@@ -469,9 +548,9 @@ private fun SheetLoading(label: String) {
 }
 
 @Composable
-private fun SheetRetry(message: String, onRetry: () -> Unit) {
+private fun SheetRetry(message: UiText, onRetry: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        NomiButton(onClick = onRetry, variant = NomiButtonVariant.Tonal) { Text("Try again") }
+        Text(message.resolve(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        NomiButton(onClick = onRetry, variant = NomiButtonVariant.Tonal) { Text(stringResource(Res.string.try_again)) }
     }
 }

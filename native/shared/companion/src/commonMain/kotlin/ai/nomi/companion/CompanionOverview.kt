@@ -4,6 +4,10 @@ import ai.nomi.data.AgentActivity
 import ai.nomi.data.ChatState
 import ai.nomi.data.MESSAGE_STATUS_FAILED
 import ai.nomi.data.Session
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.companion_not_sent
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 
 /** Chats the companion lists: the few most recent, unread first. */
 const val COMPANION_CHATS_SHOWN = 3
@@ -13,7 +17,6 @@ const val COMPANION_PROJECTS_SHOWN = 4
 
 private const val ROLE_USER = "user"
 private const val ROLE_ASSISTANT = "assistant"
-private const val UNTITLED_CHAT = "New chat"
 
 /** A crew agent working right now, and in which chat. [name] is the crew member's name when the roster is known. */
 data class CompanionCrewMember(
@@ -40,7 +43,7 @@ data class CompanionConversation(
     val answer: String?,
     val answering: Boolean,
     val phase: String?,
-    val error: String?,
+    val error: UiText?,
 )
 
 /** Everything the expanded companion shows besides the card that opened it. */
@@ -63,7 +66,7 @@ fun crewAtWork(active: List<AgentActivity>, sessions: List<Session>, roster: Map
                 name = roster[agent.agentType] ?: agent.agentType.replaceFirstChar { it.uppercase() },
                 phase = agent.phase,
                 sessionId = agent.sessionId,
-                chatTitle = titles[agent.sessionId]?.ifBlank { null } ?: UNTITLED_CHAT,
+                chatTitle = titles[agent.sessionId].orEmpty(),
             )
         }
 }
@@ -74,7 +77,7 @@ fun recentChats(sessions: List<Session>, active: List<AgentActivity>): List<Comp
     return sessions
         .sortedWith(compareByDescending<Session> { it.unread }.thenByDescending { it.updatedAt })
         .take(COMPANION_CHATS_SHOWN)
-        .map { CompanionChat(it.id, it.title.ifBlank { UNTITLED_CHAT }, it.lastMessagePreview, it.unread, it.id in working) }
+        .map { CompanionChat(it.id, it.title, it.lastMessagePreview, it.unread, it.id in working) }
 }
 
 /** The conversation in [sessionId] as the companion shows it: the latest question and what answers it. */
@@ -93,8 +96,8 @@ fun conversationOf(sessionId: String, chat: ChatState): CompanionConversation {
         answering = answering || draft != null,
         phase = chat.draft?.phase ?: chat.activeAgent?.phase,
         error = when {
-            failedToSend -> "Not sent. Open the chat to retry."
-            else -> chat.lastError
+            failedToSend -> uiText(Res.string.companion_not_sent)
+            else -> chat.lastError?.let { UiText.Raw(it) }
         },
     )
 }

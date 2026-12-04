@@ -74,27 +74,60 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.yield
 import kotlin.math.roundToInt
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_add_vision
+import ai.nomi.designsystem.resources.ds_close
+import ai.nomi.designsystem.resources.ds_download
+import ai.nomi.designsystem.resources.ds_download_named
+import ai.nomi.designsystem.resources.ds_esc_closes_short
+import ai.nomi.designsystem.resources.ds_models_providers
+import ai.nomi.designsystem.resources.ds_no_vision
+import ai.nomi.designsystem.resources.ds_preview_failed
+import ai.nomi.designsystem.resources.ds_preview_failed_body
+import ai.nomi.designsystem.resources.ds_swipe_closes
+import ai.nomi.designsystem.resources.ds_switch_model
+import ai.nomi.designsystem.resources.ds_text_only
+import ai.nomi.designsystem.resources.ds_try_again
+import ai.nomi.designsystem.resources.ds_vision_models
+import ai.nomi.designsystem.resources.ds_zoom_in
+import ai.nomi.designsystem.resources.ds_zoom_out
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.i18n.describedAs
 
 // Chat responses -> Chat / File Viewer (G534E), Loading, Error, Image (rCBA7), and Flow / Chat - Attachments steps 12-13: the viewers of a
 // chat's files and the menu of models that can see a picture (frontend-new `ds/thread` FileViewer, PhotoViewer, VisionModelMenu).
 // There is no image loader: a photo is drawn as its frame, and a file's download is a callback the screen may leave out (no button).
 
-private const val DOWNLOAD_PREFIX = "Download "
-private const val CLOSE_LABEL = "Close"
-private const val ZOOM_IN_LABEL = "Zoom in"
-private const val ZOOM_OUT_LABEL = "Zoom out"
-private const val ESC_CLOSES = "esc closes"
-private const val SWIPE_CLOSES = "swipe down closes"
-private const val ERROR_TITLE = "The preview didn’t load"
-private const val ERROR_BODY = "Your file is fine and still in this chat. Try again, or download it and open page 1 yourself."
-private const val TRY_AGAIN = "Try again"
-private const val DOWNLOAD = "Download"
-private const val SWITCH_MODEL = "Switch model"
-private const val SHEET_SUBTITLE = "Models that can see images"
-private const val NONE_TITLE = "No model here can see images"
-private const val NONE_ADD = "Add one in Models & providers"
-private const val MODELS_PROVIDERS = "Models & providers"
-private const val SEND_TEXT_ONLY = "Send text only"
+private val CLOSE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_close)
+private val ZOOM_IN_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_zoom_in)
+private val ZOOM_OUT_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_zoom_out)
+private val ESC_CLOSES: String
+    @Composable get() = stringResource(Res.string.ds_esc_closes_short)
+private val SWIPE_CLOSES: String
+    @Composable get() = stringResource(Res.string.ds_swipe_closes)
+private val ERROR_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_preview_failed)
+private val ERROR_BODY: String
+    @Composable get() = stringResource(Res.string.ds_preview_failed_body)
+private val TRY_AGAIN: String
+    @Composable get() = stringResource(Res.string.ds_try_again)
+private val DOWNLOAD: String
+    @Composable get() = stringResource(Res.string.ds_download)
+private val SWITCH_MODEL: String
+    @Composable get() = stringResource(Res.string.ds_switch_model)
+private val SHEET_SUBTITLE: String
+    @Composable get() = stringResource(Res.string.ds_vision_models)
+private val NONE_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_no_vision)
+private val NONE_ADD: String
+    @Composable get() = stringResource(Res.string.ds_add_vision)
+private val MODELS_PROVIDERS: String
+    @Composable get() = stringResource(Res.string.ds_models_providers)
+private val SEND_TEXT_ONLY: String
+    @Composable get() = stringResource(Res.string.ds_text_only)
 private const val ELAPSED_PREFIX = "· "
 
 private val ZoomSteps = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -308,7 +341,7 @@ private fun ViewerHeader(name: String, meta: String, phone: Boolean, close: Focu
             DsText(name, if (phone) monoStyle(Ds.ui) else Ds.mono, Ds.text, singleLine = true)
             DsText(meta, Ds.label, Ds.text3, singleLine = true)
         }
-        if (onDownload != null) FileIconButton(Lucide.Download, "$DOWNLOAD_PREFIX$name", onDownload)
+        if (onDownload != null) FileIconButton(Lucide.Download, stringResource(Res.string.ds_download_named, name), onDownload)
         if (!phone) FileIconButton(Lucide.X, CLOSE_LABEL, onClose, Modifier.focusRequester(close))
     }
 }
@@ -436,7 +469,7 @@ fun PhotoViewer(
                         DsText("${(zoom * PERCENT).roundToInt()}%", Ds.label, Ds.text2, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                         FileIconButton(Lucide.ZoomIn, ZOOM_IN_LABEL, { step = (step + 1).coerceAtMost(ZoomSteps.lastIndex) }, enabled = step < ZoomSteps.lastIndex)
                     }
-                    if (onDownload != null) FileIconButton(Lucide.Download, "$DOWNLOAD_PREFIX$name", onDownload)
+                    if (onDownload != null) FileIconButton(Lucide.Download, stringResource(Res.string.ds_download_named, name), onDownload)
                     if (!phone) FileIconButton(Lucide.X, CLOSE_LABEL, onClose, Modifier.focusRequester(close))
                 }
                 DsRule()
@@ -583,7 +616,7 @@ private fun MenuRow(
 private fun ModelMenu(modifier: Modifier, groups: List<VisionGroup>, hidden: String?, onOpenSettings: (() -> Unit)?, focus: MenuFocus, onPick: (String) -> Unit, onClose: () -> Unit) {
     var index = 0
     Column(
-        modifier.menuBox(MenuWidth).menuKeys(focus, onClose).padding(MenuPad).semantics { contentDescription = SWITCH_MODEL },
+        modifier.menuBox(MenuWidth).menuKeys(focus, onClose).padding(MenuPad).describedAs(Res.string.ds_switch_model),
         verticalArrangement = Arrangement.spacedBy(MenuGap),
     ) {
         groups.forEach { group ->
@@ -618,7 +651,7 @@ private fun ModelMenu(modifier: Modifier, groups: List<VisionGroup>, hidden: Str
 @Composable
 private fun EmptyMenu(modifier: Modifier, hidden: String?, onOpenSettings: (() -> Unit)?, focus: MenuFocus, onTextOnly: () -> Unit, onClose: () -> Unit) {
     var index = 0
-    Column(modifier.menuBox(MenuEmptyWidth).menuKeys(focus, onClose).semantics { contentDescription = NONE_TITLE }) {
+    Column(modifier.menuBox(MenuEmptyWidth).menuKeys(focus, onClose).describedAs(Res.string.ds_no_vision)) {
         Column(
             Modifier.fillMaxWidth().padding(start = MenuEmptyHeadPadX, end = MenuEmptyHeadPadX, top = MenuEmptyHeadTop, bottom = MenuEmptyHeadBottom),
             verticalArrangement = Arrangement.spacedBy(MenuEmptyHeadGap),

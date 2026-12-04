@@ -65,6 +65,15 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_attach_file
+import ai.nomi.designsystem.resources.ds_hint_address
+import ai.nomi.designsystem.resources.ds_hint_newline
+import ai.nomi.designsystem.resources.ds_hint_send
+import ai.nomi.designsystem.resources.ds_message
+import ai.nomi.designsystem.resources.ds_record_voice
+import ai.nomi.designsystem.resources.ds_send
+import org.jetbrains.compose.resources.stringResource
 
 // Design System / Nomi → Inputs (frontend-new `ds/inputs`). Sizes are the web's, in dp.
 private val CheckSize = 16.dp
@@ -639,12 +648,12 @@ fun DsComposer(
     agent: ComposerAgent,
     model: String,
     modifier: Modifier = Modifier,
-    hints: List<KeyHintItem> = listOf(KeyHintItem("↵", "send"), KeyHintItem("⇧↵", "new line"), KeyHintItem("@", "address crew")),
+    hints: List<KeyHintItem> = listOf(KeyHintItem("↵", stringResource(Res.string.ds_hint_send)), KeyHintItem("⇧↵", stringResource(Res.string.ds_hint_newline)), KeyHintItem("@", stringResource(Res.string.ds_hint_address))),
     showHints: Boolean = !targetIsCoarse(),
-    fieldLabel: String = "Message",
-    attachLabel: String = "Attach a file",
-    recordLabel: String = "Record a voice note",
-    sendLabel: String = "Send",
+    fieldLabel: String = stringResource(Res.string.ds_message),
+    attachLabel: String = stringResource(Res.string.ds_attach_file),
+    recordLabel: String = stringResource(Res.string.ds_record_voice),
+    sendLabel: String = stringResource(Res.string.ds_send),
     onSend: (String) -> Unit = {},
     onAttach: () -> Unit = {},
     onRecord: () -> Unit = {},

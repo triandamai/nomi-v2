@@ -45,6 +45,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.questions_else
+import ai.nomi.feature.chat.resources.questions_else_hint
+import ai.nomi.feature.chat.resources.questions_intro
+import ai.nomi.feature.chat.resources.questions_multiple
+import ai.nomi.feature.chat.resources.questions_send
+import ai.nomi.feature.chat.resources.view_answered
+import ai.nomi.feature.chat.resources.view_send
+import ai.nomi.feature.chat.resources.view_yes
+import org.jetbrains.compose.resources.stringResource
 
 // The views that answer for the person (frontend/src/lib/components/views/*.svelte, blocks/QuestionsCard.svelte): each
 // sends its answer as the person's message through [onSend]; once sent — or once the person has replied since
@@ -56,7 +66,6 @@ private val ChoiceMinHeight = 36.dp
 private val HeadAvatar = 28.dp
 private const val HIGHLIGHT_SP = 32f
 private const val CARD_TITLE_SP = 17f
-private const val ANSWERED = "Answered"
 
 private val CardFieldPaddingH = 12.dp
 private val CardFieldPaddingV = 4.dp
@@ -190,7 +199,7 @@ internal fun DecisionViewBlock(view: ChatView.Decision, agent: String?, answered
                 }
             }
         }
-        if (done) ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
+        if (done) ViewText(stringResource(Res.string.view_answered), style = detailStyle(), color = Ds.text2)
     }
 }
 
@@ -220,9 +229,10 @@ internal fun FormViewBlock(view: ChatView.Form, answered: Boolean, onSend: ((Str
     val checks = remember(view) { mutableStateMapOf<String, Boolean>().apply { view.fields.forEach { put(it.key, it.default == Scalar.Bool(true)) } } }
     var sent by rememberSaveable { mutableStateOf(false) }
     val done = answered || sent
+    val yes = stringResource(Res.string.view_yes)
     fun answer(f: ChatView.FormField) = when (f.type) {
         ChatView.FieldType.Select, ChatView.FieldType.Multiselect -> picks[f.key].orEmpty().joinToString(", ")
-        ChatView.FieldType.Checkbox -> if (checks[f.key] == true) "Yes" else ""
+        ChatView.FieldType.Checkbox -> if (checks[f.key] == true) yes else ""
         else -> values[f.key].orEmpty()
     }
     val missing = view.fields.any { it.required && answer(it).isBlank() }
@@ -265,11 +275,11 @@ internal fun FormViewBlock(view: ChatView.Form, answered: Boolean, onSend: ((Str
             }
         }
         if (done) {
-            ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
+            ViewText(stringResource(Res.string.view_answered), style = detailStyle(), color = Ds.text2)
         } else {
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 DsButton(
-                    view.submitLabel ?: "Send",
+                    view.submitLabel ?: stringResource(Res.string.view_send),
                     { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
                     enabled = !missing && message.isNotEmpty() && onSend != null,
                 )
@@ -293,12 +303,12 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
     ViewFrame(null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(GapMd)) {
             Mascot(crewFor(agent), HeadAvatar)
-            ViewText(block.intro ?: "A few questions first", style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
+            ViewText(block.intro ?: stringResource(Res.string.questions_intro), style = rowStyle().copy(fontWeight = TitleWeight), color = Ds.text)
         }
         block.questions.forEachIndexed { q, question ->
             Column(verticalArrangement = Arrangement.spacedBy(GapSm)) {
                 ViewText(question.question, style = rowStyle().copy(fontWeight = StrongWeight), color = Ds.text)
-                if (question.multiple) ViewText("Pick any that apply", style = smallStyle(), color = Ds.text2)
+                if (question.multiple) ViewText(stringResource(Res.string.questions_multiple), style = smallStyle(), color = Ds.text2)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(GapM), verticalArrangement = Arrangement.spacedBy(GapM)) {
                     question.options.forEach { (label, _) ->
                         val on = picked[q].contains(label)
@@ -315,12 +325,12 @@ internal fun QuestionsBlock(block: Questions, agent: String?, answered: Boolean,
             }
         }
         if (done) {
-            ViewText(ANSWERED, style = detailStyle(), color = Ds.text2)
+            ViewText(stringResource(Res.string.view_answered), style = detailStyle(), color = Ds.text2)
         } else {
-            DsTextField("Anything else", note, { note = it }, Modifier.fillMaxWidth(), placeholder = "Anything else, or your own answer…")
+            DsTextField(stringResource(Res.string.questions_else), note, { note = it }, Modifier.fillMaxWidth(), placeholder = stringResource(Res.string.questions_else_hint))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                 DsButton(
-                    "Send answers",
+                    stringResource(Res.string.questions_send),
                     { if (onSend != null && message.isNotEmpty()) { onSend(message); sent = true } },
                     enabled = message.isNotEmpty() && onSend != null,
                 )

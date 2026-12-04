@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="chats_empty_body">Start one with New chat. Every conversation with the crew lands here.</string>
+    <string name="chats_empty_title">No chats yet</string>
+    <string name="chats_loading">loading chats…</string>
+    <string name="chats_no_match_body">No chat's title or last message has "%1$s".</string>
+    <string name="chats_no_match_title">Nothing matches</string>
+    <string name="chats_no_messages">No messages yet</string>
+    <string name="chats_search">Search chats…</string>
+    <string name="chats_title">Chats</string>
+</resources>

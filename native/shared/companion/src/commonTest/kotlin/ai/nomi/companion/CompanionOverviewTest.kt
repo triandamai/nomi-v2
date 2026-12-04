@@ -1,5 +1,9 @@
 package ai.nomi.companion
 
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.companion_not_sent
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 import ai.nomi.data.AgentActivity
 import ai.nomi.data.ChatState
 import ai.nomi.data.Draft
@@ -31,7 +35,8 @@ class CompanionOverviewTest {
             roster = mapOf("money" to "Finley"),
         )
         assertEquals(listOf("Finley", "Research"), crew.map { it.name })
-        assertEquals(listOf("Budget", "New chat"), crew.map { it.chatTitle })
+        // A chat with no title yet is named on screen ("New chat" in the app's language).
+        assertEquals(listOf("Budget", ""), crew.map { it.chatTitle })
     }
 
     @Test
@@ -73,10 +78,10 @@ class CompanionOverviewTest {
     fun failuresStopTheWait() {
         val unsent = conversationOf("s", ChatState(listOf(message("q", "user", "Hi?", MESSAGE_STATUS_FAILED)), null, null))
         assertFalse(unsent.answering)
-        assertEquals("Not sent. Open the chat to retry.", unsent.error)
+        assertEquals(uiText(Res.string.companion_not_sent), unsent.error)
 
         val failed = conversationOf("s", ChatState(listOf(message("q", "user", "Hi?")), null, null, lastError = "model overloaded"))
         assertFalse(failed.answering)
-        assertEquals("model overloaded", failed.error)
+        assertEquals(UiText.Raw("model overloaded"), failed.error)
     }
 }

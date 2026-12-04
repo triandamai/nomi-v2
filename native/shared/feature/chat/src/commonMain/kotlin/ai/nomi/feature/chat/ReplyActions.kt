@@ -4,22 +4,22 @@ const val RATING_UP = "up"
 const val RATING_DOWN = "down"
 
 /** What went wrong with a reply (`DislikeFeedback.svelte`), in the web's two rows. */
-enum class DislikeReason(val wire: String, val label: String) {
-    Inaccurate("inaccurate", "Not accurate"),
-    Ignored("ignored", "Didn't do what I asked"),
-    WrongCrew("wrong_crew", "Wrong crew member"),
-    TooLong("too_long", "Too long"),
-    Outdated("outdated", "Out of date"),
-    Unsafe("unsafe", "Unsafe or harmful"),
-    Other("other", "Other"),
+enum class DislikeReason(val wire: String) {
+    Inaccurate("inaccurate"),
+    Ignored("ignored"),
+    WrongCrew("wrong_crew"),
+    TooLong("too_long"),
+    Outdated("outdated"),
+    Unsafe("unsafe"),
+    Other("other"),
 }
 
 /** How a reply is asked for again (`RegenerateMenu.svelte`). */
-enum class RegenerateStyle(val wire: String, val label: String) {
-    Again("again", "Try again"),
-    Shorter("shorter", "Shorter"),
-    Longer("longer", "Longer"),
-    List("list", "As a list"),
+enum class RegenerateStyle(val wire: String) {
+    Again("again"),
+    Shorter("shorter"),
+    Longer("longer"),
+    List("list"),
 }
 
 /** A thumbs-down's details, as the form sends them. */

@@ -19,3 +19,7 @@ kotlin {
         }
     }
 }
+
+compose.resources {
+    packageOfResClass = "ai.nomi.feature.settings.resources"
+}

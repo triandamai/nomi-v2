@@ -45,6 +45,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_new_chat
+import ai.nomi.designsystem.resources.ds_tagline_after
+import ai.nomi.designsystem.resources.ds_tagline_before
+import ai.nomi.designsystem.resources.ds_verb_builds
+import ai.nomi.designsystem.resources.ds_verb_remembers
+import ai.nomi.designsystem.resources.ds_verb_works
+import org.jetbrains.compose.resources.stringResource
 
 /** The brand face at its heaviest, tightly tracked: the wordmark and the auth stage's headline. */
 private val BrandTracking = (-0.045).em
@@ -95,7 +103,7 @@ private const val FAB_LABEL_WEIGHT = 650
  * gradient, a large-increased corner that tightens on press; [compact] is the 56dp square the rail shows.
  */
 @Composable
-fun NomiNewChatButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "New chat", compact: Boolean = false) {
+fun NomiNewChatButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = stringResource(Res.string.ds_new_chat), compact: Boolean = false) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val rest = if (compact) NomiCorners.large else NomiCorners.largeIncreased
@@ -124,9 +132,11 @@ fun NomiNewChatButton(onClick: () -> Unit, modifier: Modifier = Modifier, label:
 }
 
 /** `$lib/tagline`: the verbs the auth stage's line rolls through. */
-val TaglineVerbs = listOf("remembers", "builds", "works")
-private const val TAGLINE_BEFORE = "A small crew of agents that"
-private const val TAGLINE_AFTER = "for you."
+val TaglineVerbs = listOf(Res.string.ds_verb_remembers, Res.string.ds_verb_builds, Res.string.ds_verb_works)
+private val TAGLINE_BEFORE: String
+    @Composable get() = stringResource(Res.string.ds_tagline_before)
+private val TAGLINE_AFTER: String
+    @Composable get() = stringResource(Res.string.ds_tagline_after)
 private const val TAGLINE_STEP_MS = 2200L
 private const val LEAD_WIDTH_EM = 6.6f
 
@@ -156,7 +166,7 @@ fun TaglineWheel(style: TextStyle, color: Color, modifier: Modifier = Modifier, 
                 targetState = index,
                 transitionSpec = { slideInVertically(spatial) { it } togetherWith slideOutVertically(spatial) { -it } },
                 label = "tagline",
-            ) { i -> Text(TaglineVerbs[i], style = style, color = color) }
+            ) { i -> Text(stringResource(TaglineVerbs[i]), style = style, color = color) }
             Text(" $TAGLINE_AFTER", style = style, color = color)
         }
     }

@@ -68,6 +68,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_cancel_upload
+import ai.nomi.designsystem.resources.ds_close
+import ai.nomi.designsystem.resources.ds_fix_images
+import ai.nomi.designsystem.resources.ds_fix_images_phone
+import ai.nomi.designsystem.resources.ds_kind_private
+import ai.nomi.designsystem.resources.ds_open_named
+import ai.nomi.designsystem.resources.ds_remove
+import ai.nomi.designsystem.resources.ds_remove_named
+import ai.nomi.designsystem.resources.ds_retry
+import ai.nomi.designsystem.resources.ds_retry_named
+import ai.nomi.designsystem.resources.ds_retry_or_remove
+import ai.nomi.designsystem.resources.ds_sent_files
+import ai.nomi.designsystem.resources.ds_switch_model
+import ai.nomi.designsystem.resources.ds_text_only
+import org.jetbrains.compose.resources.stringResource
 
 // Chat responses -> Attachment / Uploading, Ready, Failed, Rejected and Model Warning, Chat / User / With Files, and the Shared link's
 // private files (frontend-new `ds/thread` ComposerFile, SentFiles, FileNote, FileSheetHeader, ModelFix). The viewers and the vision
@@ -76,20 +93,21 @@ import kotlin.math.roundToInt
 
 internal const val FILE_CHIP_BOX_TAG = "file-chip-box"
 internal const val FILE_THUMB_TAG = "file-chip-thumb"
-internal const val FILE_CLOSE_LABEL = "Close"
+internal val FILE_CLOSE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_close)
 
-private const val OPEN_PREFIX = "Open "
-private const val REMOVE_PREFIX = "Remove "
-private const val CANCEL_PREFIX = "Cancel upload of "
-private const val RETRY_PREFIX = "Retry "
-private const val MORE_PREFIX = "Retry or remove "
-private const val RETRY_LABEL = "Retry"
-private const val REMOVE_LABEL = "Remove"
-private const val SENT_FILES_LABEL = "Files sent with this message"
-private const val FIX_LABEL = "Switch to a model that can see images, or send your message without the photo."
-private const val FIX_PHONE_LABEL = "Switch to a model that can see images, or send without the photo."
-private const val SWITCH_MODEL_LABEL = "Switch model"
-private const val TEXT_ONLY_LABEL = "Send text only"
+private val RETRY_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_retry)
+private val REMOVE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_remove)
+private val FIX_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_fix_images)
+private val FIX_PHONE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_fix_images_phone)
+private val SWITCH_MODEL_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_switch_model)
+private val TEXT_ONLY_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_text_only)
 
 internal const val PERCENT = 100
 private const val BYTES_PER_STEP = 1024L
@@ -186,8 +204,9 @@ data class ThreadFile(val name: String, val sizeBytes: Long, val mime: String, v
     fun meta(): String = "$kind · ${formatFileSize(sizeBytes)}"
 
     /** The same file as a card in a sent message. */
+    @Composable
     fun sentItem(locked: Boolean = false, onOpen: (() -> Unit)? = null) =
-        SentFileItem(name, if (locked) "$kind · private" else meta(), if (isImage) previewUrl else null, locked, onOpen)
+        SentFileItem(name, if (locked) stringResource(Res.string.ds_kind_private, kind) else meta(), if (isImage) previewUrl else null, locked, onOpen)
 }
 
 private fun decimal(value: Double, places: Int): String {
@@ -313,7 +332,7 @@ private fun PreviewPicture(name: String, badge: Boolean, onPreview: () -> Unit, 
                 .background(Ds.surface2)
                 .dsOutline(Ds.borderStrong)
                 .clickable(role = Role.Button, onClick = onPreview)
-                .semantics { contentDescription = "$OPEN_PREFIX$name" },
+                .describedAs(Res.string.ds_open_named, name),
         )
         if (onRemove != null && badge) {
             Box(
@@ -326,7 +345,7 @@ private fun PreviewPicture(name: String, badge: Boolean, onPreview: () -> Unit, 
                     .background(Ds.surface)
                     .border(Hairline, Ds.borderStrong, DsShapes.full)
                     .clickable(role = Role.Button, onClick = onRemove)
-                    .semantics { contentDescription = "$REMOVE_PREFIX$name" },
+                    .describedAs(Res.string.ds_remove_named, name),
                 contentAlignment = Alignment.Center,
             ) { DsIcon(Lucide.X, ChipBadgeGlyph, Ds.text2) }
         }
@@ -366,7 +385,7 @@ private fun ChipBox(
     ) {
         if (onPreview != null) {
             Row(
-                Modifier.weight(1f, fill = false).chipRing(DsShapes.xs).clickable(role = Role.Button, onClick = onPreview).semantics { contentDescription = "$OPEN_PREFIX$name" },
+                Modifier.weight(1f, fill = false).chipRing(DsShapes.xs).clickable(role = Role.Button, onClick = onPreview).describedAs(Res.string.ds_open_named, name),
                 horizontalArrangement = Arrangement.spacedBy(ChipGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) { ChipBody(name, status, detail, progress, thumb) }
@@ -375,14 +394,14 @@ private fun ChipBox(
         }
         when {
             status == FileStatus.Uploading || status == FileStatus.Ready || status == FileStatus.Warning ->
-                if (onRemove != null) RemoveX(if (status == FileStatus.Uploading) "$CANCEL_PREFIX$name" else "$REMOVE_PREFIX$name", onRemove)
+                if (onRemove != null) RemoveX(if (status == FileStatus.Uploading) stringResource(Res.string.ds_cancel_upload, name) else stringResource(Res.string.ds_remove_named, name), onRemove)
             phone && onMore != null -> Box(
                 Modifier
                     .size(ChipMoreSide)
                     .chipRing(DsShapes.xs)
                     .clip(DsShapes.xs)
                     .clickable(role = Role.Button, onClick = onMore)
-                    .semantics { contentDescription = "$MORE_PREFIX$name" },
+                    .describedAs(Res.string.ds_retry_or_remove, name),
                 contentAlignment = Alignment.Center,
             ) { DsIcon(Lucide.Ellipsis, ChipIcon, Ds.text2) }
             else -> Row(
@@ -390,8 +409,8 @@ private fun ChipBox(
                 horizontalArrangement = Arrangement.spacedBy(ChipActionsGap),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (status == FileStatus.Failed && onRetry != null) ChipAction(RETRY_LABEL, "$RETRY_PREFIX$name", Ds.text, FontWeight.Medium, onRetry)
-                if (onRemove != null) ChipAction(REMOVE_LABEL, "$REMOVE_PREFIX$name", Ds.text2, null, onRemove)
+                if (status == FileStatus.Failed && onRetry != null) ChipAction(RETRY_LABEL, stringResource(Res.string.ds_retry_named, name), Ds.text, FontWeight.Medium, onRetry)
+                if (onRemove != null) ChipAction(REMOVE_LABEL, stringResource(Res.string.ds_remove_named, name), Ds.text2, null, onRemove)
             }
         }
     }
@@ -616,7 +635,7 @@ fun SentFiles(files: List<SentFileItem>, modifier: Modifier = Modifier, phone: B
     Column(modifier.fillMaxWidth(), horizontalAlignment = side) {
         Column(
             (if (grid) Modifier.widthIn(max = if (phone) SentPhoneGrid else SentDeskGrid).fillMaxWidth() else Modifier)
-                .semantics { contentDescription = SENT_FILES_LABEL },
+                .describedAs(Res.string.ds_sent_files),
             verticalArrangement = Arrangement.spacedBy(gap),
             horizontalAlignment = side,
         ) {
@@ -639,7 +658,7 @@ private fun SentFileCell(file: SentFileItem, grid: Boolean, allImages: Boolean, 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val onOpen = file.onOpen
-    val open = "$OPEN_PREFIX${file.name}"
+    val open = stringResource(Res.string.ds_open_named, file.name)
     if (file.image != null && !file.locked) {
         val size = when {
             grid && allImages -> Modifier.fillMaxWidth().height(if (phone) SentGridPictureOnPhone else SentGridPictureDesk)

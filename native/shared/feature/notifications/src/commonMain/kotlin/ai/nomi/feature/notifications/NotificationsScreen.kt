@@ -10,7 +10,7 @@ import ai.nomi.designsystem.ds.SegmentedSurface
 import ai.nomi.designsystem.ds.SkeletonRow
 import ai.nomi.designsystem.icon.Lucide
 
-import ai.nomi.core.timeAgo
+import ai.nomi.designsystem.i18n.timeAgo
 import ai.nomi.data.NotificationItem
 import ai.nomi.designsystem.component.NomiButton
 import ai.nomi.designsystem.component.NomiButtonSize
@@ -48,6 +48,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Clock
+import ai.nomi.feature.notifications.resources.Res
+import ai.nomi.feature.notifications.resources.inbox_empty_all
+import ai.nomi.feature.notifications.resources.inbox_empty_promo
+import ai.nomi.feature.notifications.resources.inbox_empty_read
+import ai.nomi.feature.notifications.resources.inbox_empty_unread
+import ai.nomi.feature.notifications.resources.inbox_filter_all
+import ai.nomi.feature.notifications.resources.inbox_filter_promo
+import ai.nomi.feature.notifications.resources.inbox_filter_read
+import ai.nomi.feature.notifications.resources.inbox_filter_unread
+import ai.nomi.feature.notifications.resources.inbox_loading
+import ai.nomi.feature.notifications.resources.inbox_mark_all_read
+import ai.nomi.feature.notifications.resources.inbox_show
+import ai.nomi.feature.notifications.resources.inbox_title
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 
 const val NOTIFICATIONS_SCREEN_TAG = "notifications-screen"
 
@@ -60,11 +75,11 @@ private val EmptyGap = 12.dp
 private val FilterGap = 8.dp
 private val ListBottomPadding = 20.dp
 
-enum class NotificationFilter(val label: String, val emptyMessage: String) {
-    All("All", "You're all caught up."),
-    Unread("Unread", "Nothing unread right now."),
-    Read("Read", "No read notifications yet."),
-    Promo("Promo", "No promotions yet."),
+enum class NotificationFilter(val label: StringResource, val emptyMessage: StringResource) {
+    All(Res.string.inbox_filter_all, Res.string.inbox_empty_all),
+    Unread(Res.string.inbox_filter_unread, Res.string.inbox_empty_unread),
+    Read(Res.string.inbox_filter_read, Res.string.inbox_empty_read),
+    Promo(Res.string.inbox_filter_promo, Res.string.inbox_empty_promo),
 }
 
 /** Tapping a notification marks it read and hands its link (if any) to [onOpenLink]. */
@@ -109,18 +124,18 @@ fun NotificationsContent(
     }
 
     NomiPage(
-        title = "Inbox",
+        title = stringResource(Res.string.inbox_title),
         modifier = modifier.testTag(NOTIFICATIONS_SCREEN_TAG),
         actions = {
             if (items.orEmpty().any { it.readAt == null }) {
-                NomiButton(onClick = onMarkAllRead, variant = NomiButtonVariant.Tonal, size = NomiButtonSize.Small) { Text("Mark all read") }
+                NomiButton(onClick = onMarkAllRead, variant = NomiButtonVariant.Tonal, size = NomiButtonSize.Small) { Text(stringResource(Res.string.inbox_mark_all_read)) }
             }
         },
     ) {
         if (items != null) {
             val all = items
             DsSegmented(
-                "Show",
+                stringResource(Res.string.inbox_show),
                 NotificationFilter.entries.map { entry ->
                     val count = when (entry) {
                         NotificationFilter.All -> all.size
@@ -128,7 +143,7 @@ fun NotificationsContent(
                         NotificationFilter.Read -> all.count { it.readAt != null }
                         NotificationFilter.Promo -> all.count { it.kind == "promo" }
                     }
-                    SegmentOption(entry.name, entry.label, count.toString())
+                    SegmentOption(entry.name, stringResource(entry.label), count.toString())
                 },
                 filter.name,
                 { filter = NotificationFilter.valueOf(it) },
@@ -139,8 +154,8 @@ fun NotificationsContent(
         }
 
         when {
-            filtered == null -> repeat(SKELETON_ROWS) { SkeletonRow(if (it == 0) "loading your inbox…" else "") }
-            filtered.isEmpty() -> EmptyState(Lucide.Inbox, filter.label, filter.emptyMessage)
+            filtered == null -> repeat(SKELETON_ROWS) { SkeletonRow(if (it == 0) stringResource(Res.string.inbox_loading) else "") }
+            filtered.isEmpty() -> EmptyState(Lucide.Inbox, stringResource(filter.label), stringResource(filter.emptyMessage))
             else -> NomiListPanel(Modifier.padding(bottom = ListBottomPadding)) {
                 LazyColumn(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large)) {
                     items(filtered, key = { it.id }) { item ->

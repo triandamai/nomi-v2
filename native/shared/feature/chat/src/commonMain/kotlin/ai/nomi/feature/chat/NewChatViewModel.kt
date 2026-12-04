@@ -9,9 +9,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.newchat_failed
 
 /** `home_start_failed`: the web's toast title when a chat didn't start. */
-private const val START_FAILED = "Couldn’t start the chat"
+private val START_FAILED = uiText(Res.string.newchat_failed)
 
 /**
  * A blank chat (`routes/(app)/chat/new`): the draft, and its first message, which makes the chat. [create] makes the
@@ -31,8 +35,8 @@ class NewChatViewModel(
     private val mutableBusy = MutableStateFlow(false)
     val busy: StateFlow<Boolean> = mutableBusy.asStateFlow()
 
-    private val mutableError = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = mutableError.asStateFlow()
+    private val mutableError = MutableStateFlow<UiText?>(null)
+    val error: StateFlow<UiText?> = mutableError.asStateFlow()
 
     /** The chat made by a start whose message didn't go, so the retry sends to it instead of making another. */
     private var createdId: String? = null

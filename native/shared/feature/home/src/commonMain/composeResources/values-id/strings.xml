@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="greeting_afternoon">Siang.</string>
+    <string name="greeting_afternoon_name">Siang, %1$s.</string>
+    <string name="greeting_evening">Malam.</string>
+    <string name="greeting_evening_name">Malam, %1$s.</string>
+    <string name="greeting_morning">Pagi.</string>
+    <string name="greeting_morning_name">Pagi, %1$s.</string>
+    <string name="greeting_still_up">Masih bangun.</string>
+    <string name="greeting_still_up_name">Masih bangun, %1$s.</string>
+    <string name="home_all_chats">Semua chat</string>
+    <string name="home_all_plans">Semua rencana</string>
+    <string name="home_desktop_hint">Enter untuk kirim · Shift+Enter untuk baris baru</string>
+    <string name="home_done">Selesai</string>
+    <string name="home_due_today">Jatuh tempo hari ini</string>
+    <string name="home_due_today_repeat">Jatuh tempo hari ini · %1$s</string>
+    <string name="home_needs_you">Butuh kamu</string>
+    <string name="home_no_messages">Belum ada pesan</string>
+    <string name="home_placeholder">Tanya Nomi, atau serahkan sesuatu ke kru…</string>
+    <string name="home_plans">Rencana berjalan</string>
+    <string name="home_plans_empty">Belum ada rencana atau daftar tugas yang aktif.</string>
+    <string name="home_recent">Terbaru</string>
+    <string name="home_recent_empty">Belum ada — chatmu akan muncul di sini.</string>
+    <string name="home_reminders">Pengingat</string>
+    <string name="home_start">Mulai chat</string>
+    <string name="home_start_failed">Gagal memulai chat baru.</string>
+    <string name="home_subtitle_idle">Apa yang mau kita selesaikan?</string>
+    <plurals name="home_subtitle_working">
+        <item quantity="other">Krumu sedang bekerja di %1$d chat.</item>
+    </plurals>
+    <string name="home_suggest_saturday">Rencanakan hari Sabtuku</string>
+    <string name="home_suggest_spending">Ringkas pengeluaran minggu ini</string>
+    <string name="home_suggest_stretch">Ingatkan aku peregangan jam 4 sore</string>
+    <string name="home_suggest_website">Mulai proyek situs web kecil</string>
+    <string name="home_today">Hari ini</string>
+    <string name="home_today_empty">Tidak ada pengingat atau rutinitas hari ini.</string>
+    <string name="home_while_out">Selama kamu pergi</string>
+    <string name="home_while_out_empty">Tidak ada yang berubah selama kamu pergi.</string>
+    <plurals name="home_working">
+        <item quantity="other">%1$d bekerja</item>
+    </plurals>
+    <string name="home_your_crew">Krumu</string>
+</resources>

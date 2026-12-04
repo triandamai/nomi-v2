@@ -38,15 +38,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.untitledChat
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.chat_desk_placeholder
+import ai.nomi.feature.chat.resources.chat_placeholder
+import ai.nomi.feature.chat.resources.newchat_intro
+import ai.nomi.feature.chat.resources.newchat_title
+import org.jetbrains.compose.resources.stringResource
 
 const val NEW_CHAT_SCREEN_TAG = "new-chat-screen"
 
 /** `nav_new_chat`: the phone nav bar's title. */
-private const val NEW_CHAT = "New chat"
 /** `chat_blank_title`: the question over the blank chat. */
-private const val BLANK_TITLE = "What should the crew pick up?"
 /** `home_intro`: the line under it on a phone. */
-private const val INTRO = "What should we get done? Ask Nomi, or hand it straight to someone on the crew."
 
 private val PhoneStackTop = 48.dp
 private val PhoneStackGap = 20.dp
@@ -80,7 +86,7 @@ fun NewChatScreen(viewModel: NewChatViewModel, onStarted: (String) -> Unit, onBa
 fun NewChatContent(
     draft: String,
     busy: Boolean,
-    error: String?,
+    error: UiText?,
     onDraftChange: (String) -> Unit,
     onSend: () -> Unit,
     onStarter: (String) -> Unit,
@@ -92,13 +98,14 @@ fun NewChatContent(
     val field = remember { FocusRequester() }
     val focusOnOpen: @Composable () -> Unit = { FocusOnOpen(field) }
     val list = if (phone) PhoneStarterList else DeskStarters
-    val items = remember(list) { list.map { (crew, label) -> Starter(crew, label, "→ ${crew.name.lowercase()}") } }
-    val pick = { index: Int -> list[index].let { (crew, label) -> onStarter(withMention(label, crew)) } }
-    val notice: @Composable (Modifier) -> Unit = { m -> if (error != null) ErrorCallout(error, m) }
+    val labels = list.map { stringResource(it.second) }
+    val items = remember(list, labels) { list.mapIndexed { i, (crew, _) -> Starter(crew, labels[i], "→ ${crew.name.lowercase()}") } }
+    val pick = { index: Int -> onStarter(withMention(labels[index], list[index].first)) }
+    val notice: @Composable (Modifier) -> Unit = { m -> if (error != null) ErrorCallout(error.resolve(), m) }
     Column(modifier.fillMaxSize().background(Ds.bg).safeDrawingPadding().imePadding().testTag(NEW_CHAT_SCREEN_TAG)) {
         if (phone) {
             focusOnOpen()
-            PhoneChatNavBar(NEW_CHAT, onBack = onBack, who = ComposerAgent(Crew.Nomi, "Nomi"))
+            PhoneChatNavBar(untitledChat(), onBack = onBack, who = ComposerAgent(Crew.Nomi, "Nomi"))
             Column(
                 Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom),
@@ -109,13 +116,13 @@ fun NewChatContent(
                     verticalArrangement = Arrangement.spacedBy(PhoneStackGap),
                 ) {
                     Mascot(Crew.Nomi, PhoneMascot)
-                    DsText(BLANK_TITLE, Ds.phoneDisplay.copy(textAlign = TextAlign.Center), Ds.text, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold)
-                    DsText(INTRO, Ds.body.copy(textAlign = TextAlign.Center), Ds.text2, Modifier.fillMaxWidth())
+                    DsText(stringResource(Res.string.newchat_title), Ds.phoneDisplay.copy(textAlign = TextAlign.Center), Ds.text, Modifier.fillMaxWidth(), weight = FontWeight.SemiBold)
+                    DsText(stringResource(Res.string.newchat_intro), Ds.body.copy(textAlign = TextAlign.Center), Ds.text2, Modifier.fillMaxWidth())
                     PhoneStarters(items, pick)
                 }
             }
             notice(Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap))
-            PhoneComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = PLACEHOLDER, waiting = busy, focus = field)
+            PhoneComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = stringResource(Res.string.chat_placeholder), waiting = busy, focus = field)
         } else {
             BoxWithWidth { wide ->
                 focusOnOpen()
@@ -126,7 +133,7 @@ fun NewChatContent(
                             Modifier.align(Alignment.Center).widthIn(max = ColumnMaxWidth).fillMaxWidth().padding(bottom = DeskPadBottom),
                             verticalArrangement = Arrangement.spacedBy(DeskStackGap),
                         ) {
-                            DsText(BLANK_TITLE, Ds.display, Ds.text, weight = FontWeight.Medium)
+                            DsText(stringResource(Res.string.newchat_title), Ds.display, Ds.text, weight = FontWeight.Medium)
                             Starters(items, pick)
                         }
                     }
@@ -136,7 +143,7 @@ fun NewChatContent(
                         verticalArrangement = Arrangement.spacedBy(DockGap),
                     ) {
                         notice(Modifier)
-                        ChatComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = DESK_PLACEHOLDER, waiting = busy, pickerAbove = true, focus = field)
+                        ChatComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = stringResource(Res.string.chat_desk_placeholder), waiting = busy, pickerAbove = true, focus = field)
                     }
                 }
             }

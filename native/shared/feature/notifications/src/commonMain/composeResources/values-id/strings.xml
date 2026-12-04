@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_empty_all">Semua sudah kamu baca.</string>
+    <string name="inbox_empty_promo">Belum ada promo.</string>
+    <string name="inbox_empty_read">Belum ada notifikasi yang dibaca.</string>
+    <string name="inbox_empty_unread">Belum ada yang perlu dibaca.</string>
+    <string name="inbox_filter_all">Semua</string>
+    <string name="inbox_filter_promo">Promo</string>
+    <string name="inbox_filter_read">Dibaca</string>
+    <string name="inbox_filter_unread">Belum dibaca</string>
+    <string name="inbox_loading">memuat kotak masukmu…</string>
+    <string name="inbox_mark_all_read">Tandai semua dibaca</string>
+    <string name="inbox_show">Tampilkan</string>
+    <string name="inbox_title">Kotak masuk</string>
+</resources>

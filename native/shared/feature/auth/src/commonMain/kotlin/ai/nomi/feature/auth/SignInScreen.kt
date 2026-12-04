@@ -62,6 +62,8 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -88,6 +90,34 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.feature.auth.resources.Res
+import ai.nomi.feature.auth.resources.check_email_title
+import ai.nomi.feature.auth.resources.code_busy
+import ai.nomi.feature.auth.resources.code_continue
+import ai.nomi.feature.auth.resources.code_label
+import ai.nomi.feature.auth.resources.code_not_received
+import ai.nomi.feature.auth.resources.code_resend
+import ai.nomi.feature.auth.resources.code_start_over
+import ai.nomi.feature.auth.resources.code_wrong_email
+import ai.nomi.feature.auth.resources.forgot_body
+import ai.nomi.feature.auth.resources.forgot_busy
+import ai.nomi.feature.auth.resources.forgot_have_account
+import ai.nomi.feature.auth.resources.forgot_submit
+import ai.nomi.feature.auth.resources.forgot_title
+import ai.nomi.feature.auth.resources.reset_back
+import ai.nomi.feature.auth.resources.reset_other_email
+import ai.nomi.feature.auth.resources.reset_sent_body
+import ai.nomi.feature.auth.resources.signin_busy
+import ai.nomi.feature.auth.resources.signin_email
+import ai.nomi.feature.auth.resources.signin_forgot_link
+import ai.nomi.feature.auth.resources.signin_hide_password
+import ai.nomi.feature.auth.resources.signin_log_in
+import ai.nomi.feature.auth.resources.signin_or
+import ai.nomi.feature.auth.resources.signin_password
+import ai.nomi.feature.auth.resources.signin_show_password
+import ai.nomi.feature.auth.resources.signin_welcome_body
+import ai.nomi.feature.auth.resources.signin_welcome_title
+import org.jetbrains.compose.resources.stringResource
 
 const val SIGN_IN_SCREEN_TAG = "sign-in-screen"
 const val SIGN_IN_CODE_FIELD_TAG = "sign-in-code"
@@ -144,7 +174,7 @@ fun SignInScreen(viewModel: SignInViewModel, modifier: Modifier = Modifier, open
     LaunchedEffect(state.toast) {
         val toast = state.toast ?: return@LaunchedEffect
         viewModel.toastShown()
-        snackbar.showSnackbar(toast)
+        snackbar.showSnackbar(toast.text())
     }
     LifecycleResumeEffect(viewModel) {
         viewModel.onResumed()
@@ -259,7 +289,7 @@ private fun Heading(title: String, subtitle: String, wide: Boolean) {
 
 @Composable
 private fun ColumnScope.PasswordStep(state: SignInUiState, wide: Boolean, actions: SignInActions) {
-    Heading("Welcome back", "Log in and pick up where your crew left off.", wide)
+    Heading(stringResource(Res.string.signin_welcome_title), stringResource(Res.string.signin_welcome_body), wide)
     Column {
         actions.onGoogle?.let { google ->
             GoogleButton(onClick = google, busy = state.googleBusy)
@@ -267,12 +297,12 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, wide: Boolean, action
         }
         Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
             AnimatedVisibility(state.error != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                ErrorLine(state.error.orEmpty())
+                ErrorLine(state.error?.resolve().orEmpty())
             }
             NomiTextField(
                 value = state.email,
                 onValueChange = actions.onEmailChange,
-                label = "Email",
+                label = stringResource(Res.string.signin_email),
                 enabled = !state.busy,
                 isError = state.error != null,
                 modifier = Modifier.fillMaxWidth(),
@@ -281,7 +311,7 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, wide: Boolean, action
             Column(verticalArrangement = Arrangement.spacedBy(ForgotGap)) {
                 PasswordField(state, actions)
                 Text(
-                    "Forgot password?",
+                    stringResource(Res.string.signin_forgot_link),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
@@ -293,7 +323,7 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, wide: Boolean, action
                         .padding(horizontal = LinkPadding),
                 )
             }
-            PrimaryAction(state.busy, busyDescription = "Signing in", label = "Log in", onClick = actions.onSubmit)
+            PrimaryAction(state.busy, busyDescription = stringResource(Res.string.signin_busy), label = stringResource(Res.string.signin_log_in), onClick = actions.onSubmit)
         }
     }
 }
@@ -303,10 +333,12 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, wide: Boolean, action
 private fun PasswordField(state: SignInUiState, actions: SignInActions) {
     val fadeIn = fadeIn(DsMotion.effects())
     val fadeOut = fadeOut(DsMotion.effects())
+    val hidePassword = stringResource(Res.string.signin_hide_password)
+    val showPassword = stringResource(Res.string.signin_show_password)
     NomiTextField(
         value = state.password,
         onValueChange = actions.onPasswordChange,
-        label = "Password",
+        label = stringResource(Res.string.signin_password),
         enabled = !state.busy,
         isError = state.error != null,
         modifier = Modifier.fillMaxWidth(),
@@ -317,9 +349,9 @@ private fun PasswordField(state: SignInUiState, actions: SignInActions) {
             Box(
                 Modifier.size(LinkTarget).clip(CircleShape).clickable(
                     role = Role.Button,
-                    onClickLabel = if (state.showPassword) "Hide password" else "Show password",
+                    onClickLabel = if (state.showPassword) hidePassword else showPassword,
                     onClick = actions.onTogglePassword,
-                ).semantics { contentDescription = if (state.showPassword) "Hide password" else "Show password" },
+                ).semantics { contentDescription = if (state.showPassword) hidePassword else showPassword },
                 contentAlignment = Alignment.Center,
             ) {
                 AnimatedContent(state.showPassword, transitionSpec = { fadeIn togetherWith fadeOut }, label = "password-eye") { shown ->
@@ -335,7 +367,7 @@ private fun PasswordField(state: SignInUiState, actions: SignInActions) {
 private fun OrDivider() {
     Row(Modifier.fillMaxWidth().padding(vertical = OrMargin), horizontalArrangement = Arrangement.spacedBy(OrGap), verticalAlignment = Alignment.CenterVertically) {
         HorizontalDivider(Modifier.weight(FILL), color = MaterialTheme.colorScheme.outlineVariant)
-        Text("OR", style = Ds.labelCaps, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.signin_or), style = Ds.labelCaps, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider(Modifier.weight(FILL), color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
@@ -343,21 +375,21 @@ private fun OrDivider() {
 /** `forgot-password/+page.svelte`, before sending: the email, and the link's way back. */
 @Composable
 private fun ColumnScope.ForgotStep(state: SignInUiState, wide: Boolean, actions: SignInActions) {
-    Heading("Forgot your password?", "Enter your email and we'll send you a link to choose a new one.", wide)
+    Heading(stringResource(Res.string.forgot_title), stringResource(Res.string.forgot_body), wide)
     Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
         NomiTextField(
             value = state.email,
             onValueChange = actions.onEmailChange,
-            label = "Email",
+            label = stringResource(Res.string.signin_email),
             enabled = !state.busy,
             isError = state.error != null,
-            supportingText = state.error,
+            supportingText = state.error?.resolve(),
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { actions.onSendReset() }),
         )
-        PrimaryAction(state.busy, busyDescription = "Sending", label = "Send reset link", onClick = actions.onSendReset)
-        SwitchLine("Have an account?", "Log in", actions.onCloseForgot, enabled = !state.busy)
+        PrimaryAction(state.busy, busyDescription = stringResource(Res.string.forgot_busy), label = stringResource(Res.string.forgot_submit), onClick = actions.onSendReset)
+        SwitchLine(stringResource(Res.string.forgot_have_account), stringResource(Res.string.signin_log_in), actions.onCloseForgot, enabled = !state.busy)
     }
 }
 
@@ -365,17 +397,16 @@ private fun ColumnScope.ForgotStep(state: SignInUiState, wide: Boolean, actions:
 @Composable
 private fun ColumnScope.ResetSentStep(email: String, wide: Boolean, actions: SignInActions) {
     Heading(
-        "Check your email",
-        "If $email has a Nomi account, a link to choose a new password is on its way. It works for an hour. " +
-            "Check your spam folder if it isn't there.",
+        stringResource(Res.string.check_email_title),
+        stringResource(Res.string.reset_sent_body, email),
         wide,
     )
     Column(verticalArrangement = Arrangement.spacedBy(SentGap)) {
         NomiButton(onClick = actions.onCloseForgot, variant = NomiButtonVariant.Gradient, size = NomiButtonSize.Medium, modifier = Modifier.fillMaxWidth()) {
-            Text("Back to sign in")
+            Text(stringResource(Res.string.reset_back))
         }
         NomiButton(onClick = actions.onForgotAgain, variant = NomiButtonVariant.Text, size = NomiButtonSize.Medium, modifier = Modifier.fillMaxWidth()) {
-            Text("Use a different email")
+            Text(stringResource(Res.string.reset_other_email))
         }
     }
 }
@@ -392,37 +423,37 @@ private fun SwitchLine(prompt: String, label: String, onClick: () -> Unit, enabl
 /** The emailed-code step, worded like the web's verify page. */
 @Composable
 private fun ColumnScope.CodeStep(state: SignInUiState, challenge: VerificationInfo, wide: Boolean, actions: SignInActions) {
-    Heading("Check your email", challenge.instructions(), wide)
+    Heading(stringResource(Res.string.check_email_title), challenge.instructions(), wide)
     Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
         if (state.mustStartOver) {
-            state.error?.let { ErrorLine(it) }
+            state.error?.let { ErrorLine(it.resolve()) }
             NomiButton(onClick = actions.onStartOver, variant = NomiButtonVariant.Gradient, size = NomiButtonSize.Medium, modifier = Modifier.fillMaxWidth()) {
-                Text("Start over")
+                Text(stringResource(Res.string.code_start_over))
             }
             return@Column
         }
         NomiTextField(
             value = state.code,
             onValueChange = actions.onCodeChange,
-            label = "Code",
+            label = stringResource(Res.string.code_label),
             enabled = !state.busy,
             isError = state.error != null,
-            supportingText = state.error ?: state.notice,
+            supportingText = (state.error ?: state.notice)?.resolve(),
             modifier = Modifier.fillMaxWidth().testTag(SIGN_IN_CODE_FIELD_TAG),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { actions.onSubmitCode() }),
         )
-        PrimaryAction(state.busy, busyDescription = "Checking", label = "Continue", onClick = actions.onSubmitCode)
+        PrimaryAction(state.busy, busyDescription = stringResource(Res.string.code_busy), label = stringResource(Res.string.code_continue), onClick = actions.onSubmitCode)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Didn't get it?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.code_not_received), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NomiButton(onClick = actions.onResendCode, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small, enabled = !state.busy) {
-                Text("Send a new code")
+                Text(stringResource(Res.string.code_resend))
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Wrong email?", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.code_wrong_email), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             NomiButton(onClick = actions.onStartOver, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small, enabled = !state.busy) {
-                Text("Start over")
+                Text(stringResource(Res.string.code_start_over))
             }
         }
     }

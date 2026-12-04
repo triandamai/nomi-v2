@@ -32,6 +32,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_continue_google
+import ai.nomi.designsystem.resources.ds_opening_google
+import org.jetbrains.compose.resources.stringResource
 
 // `GoogleButton.svelte`: an M3 outlined pill with Google's multicolour G (its required mark for sign-in buttons).
 // While the browser is on its way to Google the G turns into a spinner and the button holds still.
@@ -64,7 +68,8 @@ private fun GoogleG(modifier: Modifier = Modifier) {
 
 /** "Continue with Google". [busy] while the browser goes to Google (or its answer is being checked). */
 @Composable
-fun GoogleButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = "Continue with Google", busy: Boolean = false) {
+fun GoogleButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: String = stringResource(Res.string.ds_continue_google), busy: Boolean = false) {
+    val openingGoogle = stringResource(Res.string.ds_opening_google)
     val colors = MaterialTheme.colorScheme
     val fadeIn = fadeIn(DsMotion.effects())
     val fadeOut = fadeOut(DsMotion.effects())
@@ -75,7 +80,7 @@ fun GoogleButton(onClick: () -> Unit, modifier: Modifier = Modifier, label: Stri
             .clip(CircleShape)
             .border(OutlineWidth, colors.outline, CircleShape)
             .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
-            .semantics { if (busy) stateDescription = "Opening Google" }
+            .semantics { if (busy) stateDescription = openingGoogle }
             .alpha(if (busy) BUSY_ALPHA else 1f)
             .padding(horizontal = ButtonPadding),
         horizontalArrangement = Arrangement.spacedBy(ContentGap, Alignment.CenterHorizontally),

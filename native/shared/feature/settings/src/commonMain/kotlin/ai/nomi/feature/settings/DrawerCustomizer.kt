@@ -35,6 +35,24 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.feature.settings.resources.Res
+import ai.nomi.feature.settings.resources.drawer_add
+import ai.nomi.feature.settings.resources.drawer_always
+import ai.nomi.feature.settings.resources.drawer_available
+import ai.nomi.feature.settings.resources.drawer_available_empty
+import ai.nomi.feature.settings.resources.drawer_locked
+import ai.nomi.feature.settings.resources.drawer_move_down
+import ai.nomi.feature.settings.resources.drawer_move_up
+import ai.nomi.feature.settings.resources.drawer_pinned
+import ai.nomi.feature.settings.resources.drawer_pinned_empty
+import ai.nomi.feature.settings.resources.drawer_recents
+import ai.nomi.feature.settings.resources.drawer_recents_count
+import ai.nomi.feature.settings.resources.drawer_recents_hint
+import ai.nomi.feature.settings.resources.drawer_recents_show
+import ai.nomi.feature.settings.resources.drawer_remove
+import ai.nomi.feature.settings.resources.timezone
+import ai.nomi.feature.settings.resources.timezone_choose
+import org.jetbrains.compose.resources.stringResource
 
 private val RecentsLimitOptions = listOf(
     NomiGroupOption("5", "5"),
@@ -78,7 +96,7 @@ fun DrawerCustomizer(
 
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         // --- 1. Permanent Section ---
-        NomiSectionHeader("Always in drawer")
+        NomiSectionHeader(stringResource(Res.string.drawer_always))
         NomiListPanel {
             NomiFeatures.PermanentIds.forEach { id ->
                 val feat = NomiFeatures.All[id] ?: return@forEach
@@ -90,10 +108,10 @@ fun DrawerCustomizer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    NomiIcon(NomiIcons.Lock, contentDescription = "Locked", tint = colors.onSurfaceVariant, size = 18.dp)
+                    NomiIcon(NomiIcons.Lock, contentDescription = stringResource(Res.string.drawer_locked), tint = colors.onSurfaceVariant, size = 18.dp)
                     NomiIcon(feat.glyph, contentDescription = null, tint = colors.primary, size = 20.dp)
                     Text(
-                        feat.label,
+                        stringResource(feat.label),
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
                     )
@@ -102,10 +120,10 @@ fun DrawerCustomizer(
         }
 
         // --- 2. Pinned Items Section ---
-        NomiSectionHeader("Pinned features")
+        NomiSectionHeader(stringResource(Res.string.drawer_pinned))
         if (pins.isEmpty()) {
             Text(
-                "No features pinned. Add features below.",
+                stringResource(Res.string.drawer_pinned_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -125,7 +143,7 @@ fun DrawerCustomizer(
                         NomiIcon(NomiIcons.DragHandle, contentDescription = null, tint = colors.onSurfaceVariant, size = 18.dp)
                         NomiIcon(feat.glyph, contentDescription = null, tint = colors.onSurface, size = 20.dp)
                         Text(
-                            feat.label,
+                            stringResource(feat.label),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                             color = colors.onSurface,
                             modifier = Modifier.weight(1f),
@@ -137,7 +155,7 @@ fun DrawerCustomizer(
                         ) {
                             NomiIcon(
                                 NomiIcons.ChevronUp,
-                                contentDescription = "Move ${feat.label} up",
+                                contentDescription = stringResource(Res.string.drawer_move_up, stringResource(feat.label)),
                                 tint = if (index > 0) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.38f),
                                 size = 18.dp,
                             )
@@ -149,7 +167,7 @@ fun DrawerCustomizer(
                         ) {
                             NomiIcon(
                                 NomiIcons.ChevronDown,
-                                contentDescription = "Move ${feat.label} down",
+                                contentDescription = stringResource(Res.string.drawer_move_down, stringResource(feat.label)),
                                 tint = if (index < pins.size - 1) colors.onSurfaceVariant else colors.onSurfaceVariant.copy(alpha = 0.38f),
                                 size = 18.dp,
                             )
@@ -160,7 +178,7 @@ fun DrawerCustomizer(
                         ) {
                             NomiIcon(
                                 NomiIcons.Close,
-                                contentDescription = "Remove ${feat.label} from drawer",
+                                contentDescription = stringResource(Res.string.drawer_remove, stringResource(feat.label)),
                                 tint = colors.onSurfaceVariant,
                                 size = 18.dp,
                             )
@@ -171,10 +189,10 @@ fun DrawerCustomizer(
         }
 
         // --- 3. Available Section ---
-        NomiSectionHeader("Available features")
+        NomiSectionHeader(stringResource(Res.string.drawer_available))
         if (available.isEmpty()) {
             Text(
-                "All available features are pinned.",
+                stringResource(Res.string.drawer_available_empty),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
@@ -194,12 +212,12 @@ fun DrawerCustomizer(
                         NomiIcon(feat.glyph, contentDescription = null, tint = colors.onSurfaceVariant, size = 20.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                feat.label,
+                                stringResource(feat.label),
                                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.onSurface,
                             )
                             Text(
-                                feat.description,
+                                stringResource(feat.description),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.onSurfaceVariant,
                                 maxLines = 1,
@@ -211,7 +229,7 @@ fun DrawerCustomizer(
                         ) {
                             NomiIcon(
                                 NomiIcons.Plus,
-                                contentDescription = "Add ${feat.label} to drawer",
+                                contentDescription = stringResource(Res.string.drawer_add, stringResource(feat.label)),
                                 tint = colors.primary,
                                 size = 20.dp,
                             )
@@ -222,7 +240,7 @@ fun DrawerCustomizer(
         }
 
         // --- 4. Recents Section ---
-        NomiSectionHeader("Recent chats")
+        NomiSectionHeader(stringResource(Res.string.drawer_recents))
         NomiListPanel {
             Row(
                 modifier = Modifier
@@ -233,12 +251,12 @@ fun DrawerCustomizer(
             ) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        "Show recent chats",
+                        stringResource(Res.string.drawer_recents_show),
                         style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = colors.onSurface,
                     )
                     Text(
-                        "Keep your recent conversations handy in the sidebar",
+                        stringResource(Res.string.drawer_recents_hint),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
@@ -253,7 +271,7 @@ fun DrawerCustomizer(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "Number of recents to show",
+                        stringResource(Res.string.drawer_recents_count),
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant,
                     )
@@ -268,7 +286,7 @@ fun DrawerCustomizer(
         }
 
         // --- 5. Timezone Section ---
-        NomiSectionHeader("Timezone")
+        NomiSectionHeader(stringResource(Res.string.timezone))
         NomiListPanel {
             var tzExpanded by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth()) {
@@ -282,7 +300,7 @@ fun DrawerCustomizer(
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "Timezone",
+                            stringResource(Res.string.timezone),
                             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
                             color = colors.onSurface,
                         )
@@ -292,7 +310,7 @@ fun DrawerCustomizer(
                             color = colors.primary,
                         )
                     }
-                    NomiIcon(NomiIcons.ChevronDown, contentDescription = "Choose timezone", tint = colors.onSurfaceVariant, size = 18.dp)
+                    NomiIcon(NomiIcons.ChevronDown, contentDescription = stringResource(Res.string.timezone_choose), tint = colors.onSurfaceVariant, size = 18.dp)
                 }
                 DropdownMenu(
                     expanded = tzExpanded,

@@ -14,6 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.feature.settings.resources.Res
+import ai.nomi.feature.settings.resources.settings_mode
+import ai.nomi.feature.settings.resources.theme_dark
+import ai.nomi.feature.settings.resources.theme_hint
+import ai.nomi.feature.settings.resources.theme_light
+import ai.nomi.feature.settings.resources.theme_system
+import org.jetbrains.compose.resources.stringResource
 
 /** The appearance setting: light, dark, or following the system. The pen has one accent, so there is no colour theme. */
 @Composable
@@ -24,21 +31,21 @@ fun AppearancePicker(
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(ModeGap)) {
         Text(
-            text = "MODE",
+            text = stringResource(Res.string.settings_mode),
             style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace, letterSpacing = LabelTracking),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         NomiButtonGroup(
             options = listOf(
-                ButtonGroupOption(THEME_LIGHT, "Light"),
-                ButtonGroupOption(THEME_DARK, "Dark"),
-                ButtonGroupOption(THEME_SYSTEM, "System"),
+                ButtonGroupOption(THEME_LIGHT, stringResource(Res.string.theme_light)),
+                ButtonGroupOption(THEME_DARK, stringResource(Res.string.theme_dark)),
+                ButtonGroupOption(THEME_SYSTEM, stringResource(Res.string.theme_system)),
             ),
             selected = mode,
             onSelect = onSelectMode,
         )
         Text(
-            text = "Follows your system theme when set to System.",
+            text = stringResource(Res.string.theme_hint),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

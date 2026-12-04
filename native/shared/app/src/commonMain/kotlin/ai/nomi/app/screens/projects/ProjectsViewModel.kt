@@ -10,6 +10,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.projects_load_failed_reason
+import ai.nomi.app.resources.projects_start_failed
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 
 /** The web's filter tabs (`projects/+page.svelte`): all, live, building, needs attention. */
 enum class ProjectFilter { All, Live, Building, Attention }
@@ -49,7 +54,7 @@ sealed interface ProjectsUiState {
                 }
             }
     }
-    data class Error(val message: String) : ProjectsUiState
+    data class Error(val message: UiText) : ProjectsUiState
 }
 
 private fun ProjectDto.matches(filter: ProjectFilter): Boolean = when (filter) {
@@ -66,9 +71,9 @@ private fun ProjectDto.matches(query: String): Boolean =
         createdBy.contains(query, ignoreCase = true)
 
 /** The "describe an app" card: what's typed, and whether the project is being started. */
-data class NewProjectState(val prompt: String = "", val starting: Boolean = false, val error: String? = null)
+data class NewProjectState(val prompt: String = "", val starting: Boolean = false, val error: UiText? = null)
 
-private const val MESSAGE_START_FAILED = "Couldn't start a new project. Try again."
+private val MESSAGE_START_FAILED = uiText(Res.string.projects_start_failed)
 
 class ProjectsViewModel(
     private val repo: ProjectsRepository,
@@ -97,7 +102,7 @@ class ProjectsViewModel(
                     mutableState.value = previous?.copy(projects = projects) ?: ProjectsUiState.Ready(projects = projects)
                 }
                 .onFailure { e ->
-                    if (previous == null) mutableState.value = ProjectsUiState.Error(e.message ?: "Failed to load projects")
+                    if (previous == null) mutableState.value = ProjectsUiState.Error(e.message?.let { UiText.Raw(it) } ?: uiText(Res.string.projects_load_failed_reason))
                 }
         }
     }

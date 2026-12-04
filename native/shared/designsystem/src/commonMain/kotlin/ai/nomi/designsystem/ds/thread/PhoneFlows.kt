@@ -69,6 +69,21 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_cancel
+import ai.nomi.designsystem.resources.ds_continue
+import ai.nomi.designsystem.resources.ds_crew_working_short
+import ai.nomi.designsystem.resources.ds_cut_off
+import ai.nomi.designsystem.resources.ds_not_sent
+import ai.nomi.designsystem.resources.ds_queued_phone
+import ai.nomi.designsystem.resources.ds_retry
+import ai.nomi.designsystem.resources.ds_send
+import ai.nomi.designsystem.resources.ds_start_over
+import ai.nomi.designsystem.resources.ds_stop_all
+import ai.nomi.designsystem.resources.ds_your_message
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.i18n.describedAs
 
 // Flow / Mobile Chat (frontend-new `ds/thread/Phone{MessageBubble,PendingMessage,MessageEditor,CrewWorking,CutNotice,FlowBar,QuickReplies}.svelte`):
 // the phone chat's inline pieces that sit in the thread or over the composer. The plan, decision, error, form and supervisor cards are in PhonePlan.kt.
@@ -318,7 +333,7 @@ fun PhoneMessageEditor(value: String, version: String, onSave: (String) -> Unit,
                 .fillMaxWidth()
                 .heightIn(max = EditorMaxField)
                 .focusRequester(focus)
-                .semantics { contentDescription = EDIT_FIELD }
+                .describedAs(Res.string.ds_your_message)
                 .onPreviewKeyEvent { event ->
                     when {
                         event.type != KeyEventType.KeyDown -> false
@@ -358,7 +373,7 @@ fun PhoneCrewWorking(crew: List<Crew>, modifier: Modifier = Modifier, onStop: ((
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MascotStack(crew, CrewFace)
-        DsText("${crew.size} crew working", Ds.caption, Ds.text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
+        DsText(pluralStringResource(Res.plurals.ds_crew_working_short, crew.size, crew.size), Ds.caption, Ds.text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         if (onStop != null) DsButton(STOP_ALL, onStop, variant = DsButtonVariant.GhostDanger, iconStart = Lucide.Square)
     }
 }
@@ -380,7 +395,7 @@ fun PhoneCutNotice(seconds: Int, onContinue: () -> Unit, modifier: Modifier = Mo
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(CutTitleGap), verticalAlignment = Alignment.CenterVertically) {
             DsIcon(Lucide.Unplug, CutGlyph, Ds.warning)
-            DsText("Reply cut off after ${seconds}s", Ds.body, Ds.text, weight = FontWeight.Medium)
+            DsText(stringResource(Res.string.ds_cut_off, seconds), Ds.body, Ds.text, weight = FontWeight.Medium)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(ButtonGap)) {
             if (onRestart != null) PhonePenButton(START_OVER, onRestart, Modifier.weight(1f), secondary = true)
@@ -435,12 +450,21 @@ fun PhoneFlowBar(label: String, action: String, onClick: () -> Unit, modifier: M
 }
 
 // Web messages/en.json.
-private const val NOT_SENT = "not sent"
-private const val QUEUED = "queued · sends when you’re back"
-private const val RETRY = "Retry"
-private const val CANCEL = "Cancel"
-private const val SEND = "Send"
-private const val EDIT_FIELD = "Your message"
-private const val STOP_ALL = "Stop all"
-private const val START_OVER = "Start over"
-private const val CONTINUE = "Continue"
+private val NOT_SENT: String
+    @Composable get() = stringResource(Res.string.ds_not_sent)
+private val QUEUED: String
+    @Composable get() = stringResource(Res.string.ds_queued_phone)
+private val RETRY: String
+    @Composable get() = stringResource(Res.string.ds_retry)
+private val CANCEL: String
+    @Composable get() = stringResource(Res.string.ds_cancel)
+private val SEND: String
+    @Composable get() = stringResource(Res.string.ds_send)
+private val EDIT_FIELD: String
+    @Composable get() = stringResource(Res.string.ds_your_message)
+private val STOP_ALL: String
+    @Composable get() = stringResource(Res.string.ds_stop_all)
+private val START_OVER: String
+    @Composable get() = stringResource(Res.string.ds_start_over)
+private val CONTINUE: String
+    @Composable get() = stringResource(Res.string.ds_continue)

@@ -9,6 +9,17 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.step_status_current
+import ai.nomi.feature.chat.resources.step_status_done
+import ai.nomi.feature.chat.resources.step_status_failed
+import ai.nomi.feature.chat.resources.step_status_skipped
+import ai.nomi.feature.chat.resources.step_status_upcoming
+import ai.nomi.feature.chat.resources.task_done
+import ai.nomi.feature.chat.resources.task_failed
+import ai.nomi.feature.chat.resources.task_queued
+import ai.nomi.feature.chat.resources.task_running
+import org.jetbrains.compose.resources.StringResource
 
 // Views: what the crew shows in a chat bubble when plain text isn't the best fit (`{kind: "view", view: …}` blocks).
 // Mirrors frontend/src/lib/views/types.ts and the backend's catalog (nomi-agent-core/src/views.rs); the web's
@@ -62,8 +73,9 @@ sealed interface ChatView {
         val verdict: String?,
     ) : ChatView { override val name get() = "comparison" }
 
-    enum class StepStatus(val wire: String, val spoken: String) {
-        Done("done", "done"), Current("current", "in progress"), Upcoming("upcoming", "to do"), Failed("failed", "failed"), Skipped("skipped", "skipped");
+    enum class StepStatus(val wire: String, val spoken: StringResource) {
+        Done("done", Res.string.step_status_done), Current("current", Res.string.step_status_current), Upcoming("upcoming", Res.string.step_status_upcoming),
+        Failed("failed", Res.string.step_status_failed), Skipped("skipped", Res.string.step_status_skipped);
 
         companion object {
             fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Upcoming
@@ -132,8 +144,8 @@ sealed interface ChatView {
         override val name get() = "link"
     }
 
-    enum class TaskStatus(val wire: String, val label: String) {
-        Queued("queued", "Queued"), Running("running", "Running"), Done("done", "Done"), Failed("failed", "Failed");
+    enum class TaskStatus(val wire: String, val label: StringResource) {
+        Queued("queued", Res.string.task_queued), Running("running", Res.string.task_running), Done("done", Res.string.task_done), Failed("failed", Res.string.task_failed);
 
         companion object {
             fun of(wire: String?) = entries.firstOrNull { it.wire == wire } ?: Queued

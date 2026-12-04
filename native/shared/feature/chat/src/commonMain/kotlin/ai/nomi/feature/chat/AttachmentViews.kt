@@ -46,6 +46,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import org.jetbrains.compose.resources.decodeToImageBitmap
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.attachment_close
+import ai.nomi.feature.chat.resources.attachment_close_image
+import ai.nomi.feature.chat.resources.attachment_open
+import ai.nomi.feature.chat.resources.file_kind_file
+import org.jetbrains.compose.resources.stringResource
 
 private val ImagesMaxWidth = 280.dp
 private val ImageGap = 4.dp
@@ -60,7 +66,6 @@ private val PreviewMaxHeight = 240.dp
 private val PreviewPadding = 12.dp
 private val ViewerPadding = 8.dp
 private const val SEPARATOR = " · "
-private const val FILE_KIND = "File"
 private const val NO_EXTENSION = ""
 
 /**
@@ -93,8 +98,9 @@ fun MessageAttachments(files: List<Attachment>, modifier: Modifier = Modifier, p
 }
 
 /** "PDF · 4.2 KB": the file's kind from its name, and its size. */
+@Composable
 private fun fileMeta(file: Attachment): String {
-    val kind = file.name.substringAfterLast('.', NO_EXTENSION).uppercase().ifEmpty { FILE_KIND }
+    val kind = file.name.substringAfterLast('.', NO_EXTENSION).uppercase().ifEmpty { stringResource(Res.string.file_kind_file) }
     val size = file.size ?: file.text?.encodeToByteArray()?.size?.toLong()
     return listOfNotNull(kind, size?.let(::formatBytes)).joinToString(SEPARATOR)
 }
@@ -136,13 +142,14 @@ private fun ImageGrid(images: List<Attachment>, onOpen: (Attachment) -> Unit) {
 @Composable
 private fun AttachedImage(image: Attachment, ratio: Float, modifier: Modifier, onOpen: (Attachment) -> Unit) {
     val bitmap = rememberPreview(image.id)
+    val openLabel = stringResource(Res.string.attachment_open, image.name)
     Box(
         modifier
             .aspectRatio(ratio)
             .background(Ds.surface2)
             .dsOutline(Ds.border, DsShapes.xs2)
-            .semantics { contentDescription = "Open ${image.name}" }
-            .clickable(role = Role.Image, onClickLabel = "Open ${image.name}") { onOpen(image) },
+            .semantics { contentDescription = openLabel }
+            .clickable(role = Role.Image, onClickLabel = openLabel) { onOpen(image) },
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
@@ -176,7 +183,7 @@ private fun ImageViewer(image: Attachment, onClose: () -> Unit) {
             Modifier
                 .fillMaxSize()
                 .background(Ds.overlay)
-                .clickable(onClickLabel = "Close", onClick = onClose)
+                .clickable(onClickLabel = stringResource(Res.string.attachment_close), onClick = onClose)
                 .safeDrawingPadding(),
             contentAlignment = Alignment.Center,
         ) {
@@ -185,7 +192,7 @@ private fun ImageViewer(image: Attachment, onClose: () -> Unit) {
             } else {
                 DsText(image.name, Ds.body, Ds.text)
             }
-            DsIconButton(Lucide.X, "Close image", onClose, Modifier.align(Alignment.TopEnd).padding(ViewerPadding), variant = DsIconButtonVariant.Outline)
+            DsIconButton(Lucide.X, stringResource(Res.string.attachment_close_image), onClose, Modifier.align(Alignment.TopEnd).padding(ViewerPadding), variant = DsIconButtonVariant.Outline)
         }
     }
 }

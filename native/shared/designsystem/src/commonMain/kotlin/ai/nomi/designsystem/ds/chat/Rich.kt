@@ -72,6 +72,39 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_added_line
+import ai.nomi.designsystem.resources.ds_apply_change
+import ai.nomi.designsystem.resources.ds_checkout_on
+import ai.nomi.designsystem.resources.ds_copied
+import ai.nomi.designsystem.resources.ds_copy
+import ai.nomi.designsystem.resources.ds_copy_table
+import ai.nomi.designsystem.resources.ds_crew_caps
+import ai.nomi.designsystem.resources.ds_delivery
+import ai.nomi.designsystem.resources.ds_download_table
+import ai.nomi.designsystem.resources.ds_due_now
+import ai.nomi.designsystem.resources.ds_edit_reminder
+import ai.nomi.designsystem.resources.ds_fewer
+import ai.nomi.designsystem.resources.ds_files_caps
+import ai.nomi.designsystem.resources.ds_items
+import ai.nomi.designsystem.resources.ds_lines_changed
+import ai.nomi.designsystem.resources.ds_mark_done
+import ai.nomi.designsystem.resources.ds_mention
+import ai.nomi.designsystem.resources.ds_more_of
+import ai.nomi.designsystem.resources.ds_out_of_stock
+import ai.nomi.designsystem.resources.ds_quantity_of
+import ai.nomi.designsystem.resources.ds_reject
+import ai.nomi.designsystem.resources.ds_removed_line
+import ai.nomi.designsystem.resources.ds_save_list
+import ai.nomi.designsystem.resources.ds_snooze_1h
+import ai.nomi.designsystem.resources.ds_source_n
+import ai.nomi.designsystem.resources.ds_sources
+import ai.nomi.designsystem.resources.ds_subtotal
+import ai.nomi.designsystem.resources.ds_total
+import ai.nomi.designsystem.resources.ds_wants_change
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private val MENTION_PAD = 6.dp
 private const val CODE_LINE_HEIGHT = 1.7f
@@ -86,7 +119,7 @@ fun Citation(n: Int, title: String, modifier: Modifier = Modifier, onClick: (() 
             .clip(DsShapes.xs)
             .background(Ds.surface2)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier)
-            .semantics { contentDescription = "Source $n: $title" }
+            .describedAs(Res.string.ds_source_n, n, title)
             .padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) { Text(n.toString(), style = Ds.micro, color = Ds.text2) }
@@ -99,7 +132,7 @@ data class Source(val title: String, val kind: SourceKind, val detail: String? =
 @Composable
 fun Sources(sources: List<Source>, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionLabel("Sources")
+        SectionLabel(stringResource(Res.string.ds_sources))
         sources.forEachIndexed { index, source ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Citation(index + 1, source.title)
@@ -152,7 +185,7 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 CopyGlyph(copier.copied, 12.dp, Ds.text3)
-                AnimatedContent(copier.copied, label = "code-copy") { Text(if (it) "Copied" else "Copy", style = Ds.caption, color = Ds.text2) }
+                AnimatedContent(copier.copied, label = "code-copy") { Text(stringResource(if (it) Res.string.ds_copied else Res.string.ds_copy), style = Ds.caption, color = Ds.text2) }
             }
         },
     ) {
@@ -187,7 +220,7 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
         header = {
             DsIcon(Lucide.FileDiff, 14.dp, Ds.text2)
             DsText(path, Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
-            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$added lines added, $removed removed" }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.describedAs(Res.string.ds_lines_changed, added, removed, mergeDescendants = true), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("+$added", style = Ds.label, color = Ds.accent)
                 Text("−$removed", style = Ds.label, color = Ds.danger)
             }
@@ -198,13 +231,13 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
                     if (request != null) {
                         Mascot(request.agent, 20.dp)
                         Text(
-                            if (request.files == 1) "${request.name} wants to change 1 file" else "${request.name} wants to change ${request.files} files",
+                            pluralStringResource(Res.plurals.ds_wants_change, request.files, request.name, request.files),
                             style = Ds.caption, color = Ds.text2,
                         )
                     }
                 }
-                if (onReject != null) DsButton("Reject", onReject, variant = DsButtonVariant.Secondary)
-                if (onApply != null) DsButton("Apply change", onApply, iconEnd = Lucide.Check)
+                if (onReject != null) DsButton(stringResource(Res.string.ds_reject), onReject, variant = DsButtonVariant.Secondary)
+                if (onApply != null) DsButton(stringResource(Res.string.ds_apply_change), onApply, iconEnd = Lucide.Check)
             }
         } else {
             null
@@ -225,7 +258,7 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
                     Row(
                         Modifier.fillMaxWidth().background(bg).then(
                             if (line.kind == DiffLineKind.Context) Modifier
-                            else Modifier.semantics(mergeDescendants = true) { contentDescription = (if (line.kind == DiffLineKind.Add) "Added: " else "Removed: ") + line.text },
+                            else Modifier.describedAs(if (line.kind == DiffLineKind.Add) Res.string.ds_added_line else Res.string.ds_removed_line, line.text, mergeDescendants = true),
                         ),
                     ) {
                         Text(line.old?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
@@ -314,8 +347,8 @@ fun DataTable(
         header = {
             DsIcon(Lucide.Table, 14.dp, Ds.text2)
             DsCardTitle(title, singleLine = true)
-            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, if (copier.copied) "Copied" else "Copy table", { copier.copy(tableTsv(columns, rows, total)) })
-            if (onDownload != null) DsBareIcon(Lucide.Download, "Download table", { onDownload(tableFileName(title), tableCsv(columns, rows, total)) })
+            DsBareIcon(if (copier.copied) Lucide.Check else Lucide.Copy, stringResource(if (copier.copied) Res.string.ds_copied else Res.string.ds_copy_table), { copier.copy(tableTsv(columns, rows, total)) })
+            if (onDownload != null) DsBareIcon(Lucide.Download, stringResource(Res.string.ds_download_table), { onDownload(tableFileName(title), tableCsv(columns, rows, total)) })
         },
         footer = if (source != null || linkLabel != null) {
             {
@@ -427,7 +460,7 @@ fun MentionPicker(options: List<MentionOption>, active: Int, onActive: (Int) -> 
     val files = options.filterIsInstance<MentionOption.FileRef>()
     Column(
         modifier.widthIn(max = 360.dp).clip(DsShapes.md).background(Ds.surface).dsOutline(Ds.borderStrong, DsShapes.md).padding(6.dp)
-            .semantics { contentDescription = "Mention someone or a file" },
+            .describedAs(Res.string.ds_mention),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         @Composable
@@ -459,11 +492,11 @@ fun MentionPicker(options: List<MentionOption>, active: Int, onActive: (Int) -> 
             }
         }
         if (crew.isNotEmpty()) {
-            Text("CREW", style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(stringResource(Res.string.ds_crew_caps), style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             crew.forEachIndexed { index, item -> option(item, index) }
         }
         if (files.isNotEmpty()) {
-            Text("FILES", style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
+            Text(stringResource(Res.string.ds_files_caps), style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
             files.forEachIndexed { index, item -> option(item, crew.size + index) }
         }
     }
@@ -480,7 +513,7 @@ fun Reminder(
     modifier: Modifier = Modifier,
     due: Boolean = false,
     owner: StepOwner? = null,
-    doneLabel: String = "Mark done",
+    doneLabel: String = stringResource(Res.string.ds_mark_done),
     onEdit: (() -> Unit)? = null,
     onSnooze: (() -> Unit)? = null,
     onDone: (() -> Unit)? = null,
@@ -500,18 +533,18 @@ fun Reminder(
         }
         Column(Modifier.weight(1f).widthIn(min = 160.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(title, style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.text)
-            Text(if (due) "due now · $whenLabel" else whenLabel, style = Ds.label, color = if (due) Ds.warning else Ds.text3)
+            Text(if (due) stringResource(Res.string.ds_due_now, whenLabel) else whenLabel, style = Ds.label, color = if (due) Ds.warning else Ds.text3)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             if (due) {
-                if (onSnooze != null) DsButton("Snooze 1h", onSnooze, variant = DsButtonVariant.Ghost, iconStart = Lucide.AlarmClock)
+                if (onSnooze != null) DsButton(stringResource(Res.string.ds_snooze_1h), onSnooze, variant = DsButtonVariant.Ghost, iconStart = Lucide.AlarmClock)
                 if (onDone != null) DsButton(doneLabel, onDone, variant = DsButtonVariant.Secondary, iconEnd = Lucide.Check)
             } else {
                 if (owner != null) {
                     Mascot(owner.agent, 20.dp)
                     Text(owner.name, style = Ds.caption, color = Ds.text3)
                 }
-                if (onEdit != null) DsIconButton(Lucide.Pencil, "Edit reminder", onEdit, variant = DsIconButtonVariant.Ghost, small = true)
+                if (onEdit != null) DsIconButton(Lucide.Pencil, stringResource(Res.string.ds_edit_reminder), onEdit, variant = DsIconButtonVariant.Ghost, small = true)
             }
         }
     }
@@ -551,12 +584,12 @@ fun Cart(
         header = {
             DsIcon(Lucide.Basket, 14.dp, Ds.text2)
             DsCardTitle(title, singleLine = true)
-            Text("$store · ${if (items.size == 1) "1 item" else "${items.size} items"}", style = Ds.label, color = Ds.text3)
+            Text("$store · " + pluralStringResource(Res.plurals.ds_items, items.size, items.size), style = Ds.label, color = Ds.text3)
         },
         footer = {
             DsText(note ?: "", Ds.caption, Ds.text3, Modifier.footerNote(this))
-            if (onSave != null) DsButton("Save as list", onSave, variant = DsButtonVariant.Ghost, iconStart = Lucide.Bookmark)
-            DsButton("Checkout on $store", onCheckout, iconEnd = Lucide.ArrowUpRight)
+            if (onSave != null) DsButton(stringResource(Res.string.ds_save_list), onSave, variant = DsButtonVariant.Ghost, iconStart = Lucide.Bookmark)
+            DsButton(stringResource(Res.string.ds_checkout_on, store), onCheckout, iconEnd = Lucide.ArrowUpRight)
         },
     ) {
         items.forEachIndexed { index, item ->
@@ -573,7 +606,7 @@ fun Cart(
                     DsText(item.name, Ds.ui, if (item.available) Ds.text else Ds.text3, singleLine = true)
                     when {
                         !item.available -> {
-                            Text("out of stock", style = Ds.label, color = Ds.warning)
+                            Text(stringResource(Res.string.ds_out_of_stock), style = Ds.label, color = Ds.warning)
                             if (item.swap != null && onSwap != null) DsTextAction(item.swap, { onSwap(index) }, underline = true)
                             else if (item.swap != null) Text(item.swap, style = Ds.caption, color = Ds.text2)
                         }
@@ -582,23 +615,23 @@ fun Cart(
                 }
                 Row(
                     Modifier.height(26.dp).clip(DsShapes.sm).dsOutline(Ds.borderStrong).alpha(if (item.available) 1f else OUT_OF_STOCK_ALPHA)
-                        .semantics(mergeDescendants = false) { contentDescription = "Quantity of ${item.name}" },
+                        .describedAs(Res.string.ds_quantity_of, item.name),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StepperButton(Lucide.Minus, "Fewer ${item.name}", item.available && onQuantity != null && item.quantity > 0) { onQuantity?.invoke(index, item.quantity - 1) }
+                    StepperButton(Lucide.Minus, stringResource(Res.string.ds_fewer, item.name), item.available && onQuantity != null && item.quantity > 0) { onQuantity?.invoke(index, item.quantity - 1) }
                     AnimatedContent(item.quantity, label = "cart-qty") {
                         Text(it.toString(), style = Ds.label, color = Ds.text, textAlign = TextAlign.Center, modifier = Modifier.width(20.dp))
                     }
-                    StepperButton(Lucide.Plus, "More ${item.name}", item.available && onQuantity != null) { onQuantity?.invoke(index, item.quantity + 1) }
+                    StepperButton(Lucide.Plus, stringResource(Res.string.ds_more_of, item.name), item.available && onQuantity != null) { onQuantity?.invoke(index, item.quantity + 1) }
                 }
                 Text(item.price, style = Ds.mono, color = if (item.available) Ds.text else Ds.text3, textAlign = TextAlign.End, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 72.dp))
             }
         }
         HorizontalDivider(thickness = Hairline, color = Ds.border)
         Column(Modifier.fillMaxWidth().background(Ds.surface).padding(start = 14.dp, end = 14.dp, top = 9.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            CartLine("Subtotal", subtotal)
-            if (delivery != null) CartLine("Delivery", delivery)
-            CartLine("Total", total, strong = true)
+            CartLine(stringResource(Res.string.ds_subtotal), subtotal)
+            if (delivery != null) CartLine(stringResource(Res.string.ds_delivery), delivery)
+            CartLine(stringResource(Res.string.ds_total), total, strong = true)
         }
     }
 }

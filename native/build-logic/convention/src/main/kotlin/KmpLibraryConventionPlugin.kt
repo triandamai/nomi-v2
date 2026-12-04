@@ -2,6 +2,7 @@ import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.plugins.ExtensionAware
+import org.gradle.api.tasks.testing.Test
 import org.gradle.kotlin.dsl.configure
 import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
 
@@ -31,6 +32,12 @@ class KmpLibraryConventionPlugin : Plugin<Project> {
             sourceSets.commonTest.dependencies {
                 implementation(kotlin("test"))
             }
+        }
+
+        // Tests read the English strings (composeResources/values) whatever the machine's language.
+        tasks.withType(Test::class.java).configureEach {
+            systemProperty("user.language", "en")
+            systemProperty("user.country", "US")
         }
     }
 

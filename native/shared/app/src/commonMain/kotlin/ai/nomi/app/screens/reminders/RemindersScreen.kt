@@ -56,6 +56,34 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.action_cancel
+import ai.nomi.app.resources.action_new
+import ai.nomi.app.resources.action_save
+import ai.nomi.app.resources.action_saving
+import ai.nomi.app.resources.load_failed
+import ai.nomi.app.resources.reminders_cancel
+import ai.nomi.app.resources.reminders_cancel_task
+import ai.nomi.app.resources.reminders_completed
+import ai.nomi.app.resources.reminders_done_on
+import ai.nomi.app.resources.reminders_due
+import ai.nomi.app.resources.reminders_empty
+import ai.nomi.app.resources.reminders_field
+import ai.nomi.app.resources.reminders_hint
+import ai.nomi.app.resources.reminders_loading
+import ai.nomi.app.resources.reminders_new
+import ai.nomi.app.resources.reminders_notes
+import ai.nomi.app.resources.reminders_notes_hint
+import ai.nomi.app.resources.reminders_runs_at
+import ai.nomi.app.resources.reminders_scheduled
+import ai.nomi.app.resources.reminders_snooze
+import ai.nomi.app.resources.reminders_snooze_10m
+import ai.nomi.app.resources.reminders_snooze_1h
+import ai.nomi.app.resources.reminders_snooze_tomorrow
+import ai.nomi.app.resources.reminders_title
+import ai.nomi.app.resources.reminders_upcoming
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.stringResource
 
 private const val FONT_WEIGHT_BOLD = 700
 private const val FONT_WEIGHT_SEMI = 600
@@ -80,7 +108,7 @@ fun RemindersScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     NomiPage(
-        title = "Reminders",
+        title = stringResource(Res.string.reminders_title),
         modifier = modifier,
         actions = {
             NomiButton(
@@ -90,13 +118,13 @@ fun RemindersScreen(
             ) {
                 NomiIcon(NomiIcons.Plus, contentDescription = null, size = 16.dp)
                 Spacer(Modifier.width(SmallSpacing))
-                Text("New")
+                Text(stringResource(Res.string.action_new))
             }
         },
     ) {
         if (state.loading && state.reminders == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading reminders")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.reminders_loading))
             }
         } else {
             val remindersData = state.reminders
@@ -113,7 +141,7 @@ fun RemindersScreen(
             } else if (state.error != null) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(
-                        state.error ?: "Failed to load",
+                        state.error?.resolve() ?: stringResource(Res.string.load_failed),
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodyLarge,
                     )
@@ -151,12 +179,12 @@ private fun RemindersContent(
         verticalArrangement = Arrangement.spacedBy(SectionSpacing),
     ) {
         // Upcoming Reminders
-        NomiSectionHeader("Upcoming (${data.upcoming.size})")
+        NomiSectionHeader(stringResource(Res.string.reminders_upcoming, data.upcoming.size))
         if (data.upcoming.isEmpty()) {
             NomiListPanel {
                 Box(Modifier.fillMaxWidth().padding(InnerCardPadding), contentAlignment = Alignment.Center) {
                     Text(
-                        "No upcoming reminders. Relax!",
+                        stringResource(Res.string.reminders_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -179,7 +207,7 @@ private fun RemindersContent(
 
         // Scheduled Agent Tasks
         if (data.scheduledTasks.isNotEmpty()) {
-            NomiSectionHeader("Scheduled Agent Tasks (${data.scheduledTasks.size})")
+            NomiSectionHeader(stringResource(Res.string.reminders_scheduled, data.scheduledTasks.size))
             NomiListPanel {
                 data.scheduledTasks.forEach { task ->
                     ScheduledTaskRow(
@@ -192,7 +220,7 @@ private fun RemindersContent(
 
         // Past Reminders
         if (data.past.isNotEmpty()) {
-            NomiSectionHeader("Completed (${data.past.size})")
+            NomiSectionHeader(stringResource(Res.string.reminders_completed, data.past.size))
             NomiListPanel {
                 data.past.forEach { reminder ->
                     PastReminderRow(reminder)
@@ -245,35 +273,35 @@ private fun ReminderItemRow(
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {
-                NomiIcon(NomiIcons.Clock, contentDescription = "Snooze options")
+                NomiIcon(NomiIcons.Clock, contentDescription = stringResource(Res.string.reminders_snooze))
             }
             DropdownMenu(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
             ) {
                 DropdownMenuItem(
-                    text = { Text("+10 minutes") },
+                    text = { Text(stringResource(Res.string.reminders_snooze_10m)) },
                     onClick = {
                         menuExpanded = false
                         onSnooze10m()
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("+1 hour") },
+                    text = { Text(stringResource(Res.string.reminders_snooze_1h)) },
                     onClick = {
                         menuExpanded = false
                         onSnooze1h()
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Tomorrow") },
+                    text = { Text(stringResource(Res.string.reminders_snooze_tomorrow)) },
                     onClick = {
                         menuExpanded = false
                         onSnoozeTomorrow()
                     },
                 )
                 DropdownMenuItem(
-                    text = { Text("Cancel reminder", color = MaterialTheme.colorScheme.error) },
+                    text = { Text(stringResource(Res.string.reminders_cancel), color = MaterialTheme.colorScheme.error) },
                     onClick = {
                         menuExpanded = false
                         onCancel()
@@ -290,7 +318,7 @@ private fun ScheduledTaskRow(
     onCancel: () -> Unit,
 ) {
     val runText = task.runAt.take(DATE_PREFIX_LEN).replace('T', ' ')
-    val subtitle = "Runs at $runText by ${task.agent}"
+    val subtitle = stringResource(Res.string.reminders_runs_at, runText, task.agent)
 
     Row(
         Modifier
@@ -316,7 +344,7 @@ private fun ScheduledTaskRow(
             )
         }
         IconButton(onClick = onCancel) {
-            NomiIcon(NomiIcons.Close, contentDescription = "Cancel task")
+            NomiIcon(NomiIcons.Close, contentDescription = stringResource(Res.string.reminders_cancel_task))
         }
     }
 }
@@ -327,7 +355,7 @@ private fun PastReminderRow(reminder: ReminderDto) {
     NomiRow(
         title = reminder.title,
         onClick = null,
-        line = "Completed · $completedDate",
+        line = stringResource(Res.string.reminders_done_on, completedDate),
         leading = {
             Box(
                 Modifier
@@ -367,7 +395,7 @@ private fun CreateReminderDialog(
                 verticalArrangement = Arrangement.spacedBy(MediumSpacing),
             ) {
                 Text(
-                    "New Reminder",
+                    stringResource(Res.string.reminders_new),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_BOLD)),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -375,15 +403,15 @@ private fun CreateReminderDialog(
                 NomiTextField(
                     value = title,
                     onValueChange = { title = it },
-                    label = "Reminder",
-                    placeholder = "Remind me to...",
+                    label = stringResource(Res.string.reminders_field),
+                    placeholder = stringResource(Res.string.reminders_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 NomiTextField(
                     value = dueAt,
                     onValueChange = { dueAt = it },
-                    label = "Due Date & Time",
+                    label = stringResource(Res.string.reminders_due),
                     placeholder = "YYYY-MM-DDTHH:MM:SS",
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -401,8 +429,8 @@ private fun CreateReminderDialog(
                 NomiTextField(
                     value = notes,
                     onValueChange = { notes = it },
-                    label = "Notes",
-                    placeholder = "Notes (optional)",
+                    label = stringResource(Res.string.reminders_notes),
+                    placeholder = stringResource(Res.string.reminders_notes_hint),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -412,7 +440,7 @@ private fun CreateReminderDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NomiButton(onClick = onDismiss, variant = NomiButtonVariant.Text) {
-                        Text("Cancel")
+                        Text(stringResource(Res.string.action_cancel))
                     }
                     Spacer(Modifier.width(SmallSpacing))
                     NomiButton(
@@ -424,7 +452,7 @@ private fun CreateReminderDialog(
                         variant = NomiButtonVariant.Filled,
                         enabled = !saving && title.isNotBlank(),
                     ) {
-                        Text(if (saving) "Saving..." else "Save")
+                        Text(stringResource(if (saving) Res.string.action_saving else Res.string.action_save))
                     }
                 }
             }

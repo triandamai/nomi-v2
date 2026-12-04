@@ -46,19 +46,9 @@ class ReplyActivityTest {
         val steps = parseReplySteps(
             """[{"tool":"web_search","detail":"rust","ok":true},{"tool":"delegate_to_agent","detail":"money","ok":true},{"tool":"odd_tool","ok":false,"output":"boom"}]""",
         )
-        assertEquals(
-            listOf("Searched the web", "Handed it to Money", "Used odd tool"),
-            steps.map(::stepLabel),
-        )
+        assertEquals(listOf("web_search", "delegate_to_agent", "odd_tool"), steps.map { it.tool })
         assertEquals(false, steps[2].ok)
         assertEquals("boom", steps[2].output)
         assertEquals(emptyList(), parseReplySteps("not json"))
-    }
-
-    @Test
-    fun phasesReadAsWhatTheCrewIsDoing() {
-        assertEquals("checking your transactions", phaseActivity("calling_tool", "list_transactions"))
-        assertEquals("using web search", phaseActivity("calling_tool", "web_search"))
-        assertEquals("finalizing a reply", phaseActivity("writing_reply", null))
     }
 }

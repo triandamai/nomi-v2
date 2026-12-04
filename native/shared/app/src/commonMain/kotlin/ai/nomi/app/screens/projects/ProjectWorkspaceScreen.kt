@@ -126,6 +126,102 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.action_cancel
+import ai.nomi.app.resources.issue_bug
+import ai.nomi.app.resources.issue_critical
+import ai.nomi.app.resources.issue_feature
+import ai.nomi.app.resources.issue_high
+import ai.nomi.app.resources.issue_low
+import ai.nomi.app.resources.issue_medium
+import ai.nomi.app.resources.issue_task
+import ai.nomi.app.resources.projects_files
+import ai.nomi.app.resources.projects_live
+import ai.nomi.app.resources.projects_not_published
+import ai.nomi.app.resources.try_again
+import ai.nomi.app.resources.ws_admin_publish
+import ai.nomi.app.resources.ws_all_files
+import ai.nomi.app.resources.ws_all_projects
+import ai.nomi.app.resources.ws_ask_about
+import ai.nomi.app.resources.ws_ask_lines
+import ai.nomi.app.resources.ws_backend_setup
+import ai.nomi.app.resources.ws_building
+import ai.nomi.app.resources.ws_close
+import ai.nomi.app.resources.ws_closed
+import ai.nomi.app.resources.ws_closed_count
+import ai.nomi.app.resources.ws_database
+import ai.nomi.app.resources.ws_deploy
+import ai.nomi.app.resources.ws_dismiss
+import ai.nomi.app.resources.ws_domain
+import ai.nomi.app.resources.ws_everyone
+import ai.nomi.app.resources.ws_export
+import ai.nomi.app.resources.ws_failed
+import ai.nomi.app.resources.ws_file_issue
+import ai.nomi.app.resources.ws_files_caps
+import ai.nomi.app.resources.ws_files_count
+import ai.nomi.app.resources.ws_fix_request
+import ai.nomi.app.resources.ws_issue_details
+import ai.nomi.app.resources.ws_issue_title
+import ai.nomi.app.resources.ws_issues
+import ai.nomi.app.resources.ws_issues_body
+import ai.nomi.app.resources.ws_issues_count
+import ai.nomi.app.resources.ws_loading_file
+import ai.nomi.app.resources.ws_loading_issues
+import ai.nomi.app.resources.ws_loading_logs
+import ai.nomi.app.resources.ws_loading_members
+import ai.nomi.app.resources.ws_loading_preview
+import ai.nomi.app.resources.ws_loading_publishes
+import ai.nomi.app.resources.ws_logged_errors
+import ai.nomi.app.resources.ws_logs_run
+import ai.nomi.app.resources.ws_members
+import ai.nomi.app.resources.ws_monitor
+import ai.nomi.app.resources.ws_more_tools
+import ai.nomi.app.resources.ws_new_issue
+import ai.nomi.app.resources.ws_no_closed
+import ai.nomi.app.resources.ws_no_files
+import ai.nomi.app.resources.ws_no_files_body
+import ai.nomi.app.resources.ws_no_logs
+import ai.nomi.app.resources.ws_no_open
+import ai.nomi.app.resources.ws_no_publishes
+import ai.nomi.app.resources.ws_no_publishes_body
+import ai.nomi.app.resources.ws_not_published
+import ai.nomi.app.resources.ws_only_added
+import ai.nomi.app.resources.ws_open_app
+import ai.nomi.app.resources.ws_open_browser
+import ai.nomi.app.resources.ws_open_count
+import ai.nomi.app.resources.ws_open_file
+import ai.nomi.app.resources.ws_open_issues
+import ai.nomi.app.resources.ws_open_live
+import ai.nomi.app.resources.ws_opening
+import ai.nomi.app.resources.ws_owner
+import ai.nomi.app.resources.ws_phone
+import ai.nomi.app.resources.ws_placeholder
+import ai.nomi.app.resources.ws_planning
+import ai.nomi.app.resources.ws_publish
+import ai.nomi.app.resources.ws_publish_hint
+import ai.nomi.app.resources.ws_publishing
+import ai.nomi.app.resources.ws_publishing_dot
+import ai.nomi.app.resources.ws_publishing_ellipsis
+import ai.nomi.app.resources.ws_read_only
+import ai.nomi.app.resources.ws_ready
+import ai.nomi.app.resources.ws_reopen
+import ai.nomi.app.resources.ws_schema_data
+import ai.nomi.app.resources.ws_settings
+import ai.nomi.app.resources.ws_share
+import ai.nomi.app.resources.ws_step_code
+import ai.nomi.app.resources.ws_stopped
+import ai.nomi.app.resources.ws_tab_chat
+import ai.nomi.app.resources.ws_tab_code
+import ai.nomi.app.resources.ws_tab_preview
+import ai.nomi.app.resources.ws_tab_terminal
+import ai.nomi.app.resources.ws_tabs
+import ai.nomi.app.resources.ws_went_wrong
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.textTemplate
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 const val PROJECT_WORKSPACE_TAG = "project_workspace"
 
@@ -136,7 +232,6 @@ private const val TAB_CHAT = "chat"
 private const val TAB_PREVIEW = "preview"
 private const val TAB_CODE = "code"
 private const val TAB_TERMINAL = "terminal"
-private const val PROJECT_PLACEHOLDER = "Ask Koda to build or change something"
 private const val URL_SCHEME = "://"
 private const val FILL = 1f
 private const val TITLE_WEIGHT = 700
@@ -203,7 +298,7 @@ fun ChatDestination(
         is ProjectLookup.Project -> ProjectWorkspace(found.project, workspace, chat, onBack, modifier)
         ProjectLookup.Unknown -> if (knownProject) {
             Box(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Opening project")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.ws_opening))
             }
         } else {
             ChatScreen(chat, modifier, onBack = onBack)
@@ -278,7 +373,7 @@ private fun ProjectWorkspace(
         },
         onExport = { sheet = ProjectSheet.Export },
     ) {
-        ChatScreen(chat, embedded = true, placeholder = PROJECT_PLACEHOLDER)
+        ChatScreen(chat, embedded = true, placeholder = stringResource(Res.string.ws_placeholder))
     }
 
     sheet?.let { which ->
@@ -344,7 +439,7 @@ data class TerminalLog(val lines: Loadable<List<String>>, val note: String? = nu
 fun ProjectWorkspaceContent(
     project: ProjectInfo,
     deploy: Loadable<ProjectDeployInfo>,
-    notice: String?,
+    notice: UiText?,
     openFile: OpenFile?,
     tab: String,
     onTabChange: (String) -> Unit,
@@ -367,12 +462,12 @@ fun ProjectWorkspaceContent(
         Column(Modifier.statusBarsPadding()) {
             ProjectTopBar(project, ready, onBack, onPublish = onPublish, onOpenTool = onOpenTool, onExport = onExport)
             DsTabs(
-                "Project",
+                stringResource(Res.string.ws_tabs),
                 listOf(
-                    TabItem(TAB_CHAT, "Chat"),
-                    TabItem(TAB_PREVIEW, "Preview"),
-                    TabItem(TAB_CODE, "Code"),
-                    TabItem(TAB_TERMINAL, "Terminal"),
+                    TabItem(TAB_CHAT, stringResource(Res.string.ws_tab_chat)),
+                    TabItem(TAB_PREVIEW, stringResource(Res.string.ws_tab_preview)),
+                    TabItem(TAB_CODE, stringResource(Res.string.ws_tab_code)),
+                    TabItem(TAB_TERMINAL, stringResource(Res.string.ws_tab_terminal)),
                 ),
                 tab,
                 { next ->
@@ -383,13 +478,13 @@ fun ProjectWorkspaceContent(
             )
             AnimatedVisibility(notice != null, enter = expandVertically(DsMotion.spatial()) + fadeIn(), exit = shrinkVertically(DsMotion.fast()) + fadeOut()) {
                 Text(
-                    notice.orEmpty(),
+                    notice?.resolve().orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.errorContainer)
-                        .clickable(onClickLabel = "Dismiss", onClick = onDismissNotice)
+                        .clickable(onClickLabel = stringResource(Res.string.ws_dismiss), onClick = onDismissNotice)
                         .padding(horizontal = PanePadding, vertical = NoticePaddingV),
                 )
             }
@@ -434,7 +529,7 @@ private fun ProjectTopBar(
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxWidth().padding(horizontal = BarPaddingH, vertical = BarPaddingV)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
-            DsIconButton(Lucide.ArrowLeft, "All projects", onBack, variant = DsIconButtonVariant.Ghost)
+            DsIconButton(Lucide.ArrowLeft, stringResource(Res.string.ws_all_projects), onBack, variant = DsIconButtonVariant.Ghost)
             Mascot(Crew.Nomi, BrandSize)
             Column(Modifier.weight(FILL)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
@@ -453,14 +548,14 @@ private fun ProjectTopBar(
                     Text(project.orgName, style = Ds.caption, color = Ds.text2, maxLines = 1)
                     when {
                         liveUrl != null -> Row(
-                            Modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClickLabel = "Open the live app") { runCatching { uri.openUri(liveUrl) } },
+                            Modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ws_open_live)) { runCatching { uri.openUri(liveUrl) } },
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(StatusGap),
                         ) {
                             Text("· ${liveUrl.substringAfter(URL_SCHEME).trimEnd('/')}", style = Ds.caption, color = Ds.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             DsIcon(Lucide.ExternalLink, UrlGlyph, Ds.accent)
                         }
-                        deploy?.publishing == true -> Text("· Publishing…", style = Ds.caption, color = Ds.text2)
+                        deploy?.publishing == true -> Text(stringResource(Res.string.ws_publishing_dot), style = Ds.caption, color = Ds.text2)
                     }
                 }
             }
@@ -471,7 +566,7 @@ private fun ProjectTopBar(
             horizontalArrangement = Arrangement.spacedBy(ToolsGap),
         ) {
             DsButton(
-                if (project.openIssues > 0) "Issues · ${project.openIssues}" else "Issues",
+                if (project.openIssues > 0) stringResource(Res.string.ws_issues_count, project.openIssues) else stringResource(Res.string.ws_issues),
                 { onOpenTool(ProjectSheet.Issues) },
                 variant = DsButtonVariant.Secondary,
                 iconStart = Lucide.Alert,
@@ -495,22 +590,22 @@ private fun ShareSplit(onShare: () -> Unit, onOpenTool: (ProjectSheet) -> Unit, 
             horizontalArrangement = Arrangement.spacedBy(ToolInnerGap),
         ) {
             DsIcon(Lucide.Share, ToolGlyph, Ds.text2)
-            Text("Share", style = MaterialTheme.typography.labelLarge, color = Ds.text)
+            Text(stringResource(Res.string.ws_share), style = MaterialTheme.typography.labelLarge, color = Ds.text)
         }
         Box(Modifier.width(Hairline).height(SplitRule).background(Ds.borderStrong))
         DsMenu(
             listOf(
-                MenuEntry.Item("Deploy", Lucide.Rocket, onSelect = { onOpenTool(ProjectSheet.Deploy) }),
-                MenuEntry.Item("Domain", Lucide.Globe, onSelect = { onOpenTool(ProjectSheet.Domain) }),
-                MenuEntry.Item("Monitor", Lucide.Activity, onSelect = { onOpenTool(ProjectSheet.Monitor) }),
-                MenuEntry.Item("Database", Lucide.Database, onSelect = { onOpenTool(ProjectSheet.Database) }),
+                MenuEntry.Item(stringResource(Res.string.ws_deploy), Lucide.Rocket, onSelect = { onOpenTool(ProjectSheet.Deploy) }),
+                MenuEntry.Item(stringResource(Res.string.ws_domain), Lucide.Globe, onSelect = { onOpenTool(ProjectSheet.Domain) }),
+                MenuEntry.Item(stringResource(Res.string.ws_monitor), Lucide.Activity, onSelect = { onOpenTool(ProjectSheet.Monitor) }),
+                MenuEntry.Item(stringResource(Res.string.ws_database), Lucide.Database, onSelect = { onOpenTool(ProjectSheet.Database) }),
                 MenuEntry.Divider,
-                MenuEntry.Item("Export", Lucide.Download, onSelect = onExport),
-                MenuEntry.Item("Settings", Lucide.Settings, onSelect = { onOpenTool(ProjectSheet.Settings) }),
+                MenuEntry.Item(stringResource(Res.string.ws_export), Lucide.Download, onSelect = onExport),
+                MenuEntry.Item(stringResource(Res.string.ws_settings), Lucide.Settings, onSelect = { onOpenTool(ProjectSheet.Settings) }),
             ),
         ) { open, expanded ->
             Box(
-                Modifier.size(TOUCH_TARGET).clickable(role = Role.Button, onClickLabel = "More tools", onClick = open),
+                Modifier.size(TOUCH_TARGET).clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ws_more_tools), onClick = open),
                 contentAlignment = Alignment.Center,
             ) { DsChevron(expanded, ToolGlyph, Ds.text2) }
         }
@@ -531,11 +626,12 @@ private fun StatusChip(status: String) {
 private const val STATUS_READY = "ready"
 private const val PUBLISH_FAILED = "failed"
 
+@Composable
 private fun statusLabel(status: String) = when (status) {
-    "planning" -> "Planning"
-    "building" -> "Building"
-    STATUS_READY -> "Ready"
-    "failed" -> "Failed"
+    "planning" -> stringResource(Res.string.ws_planning)
+    "building" -> stringResource(Res.string.ws_building)
+    STATUS_READY -> stringResource(Res.string.ws_ready)
+    "failed" -> stringResource(Res.string.ws_failed)
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
@@ -550,30 +646,30 @@ private fun PreviewPane(project: ProjectInfo, deploy: Loadable<ProjectDeployInfo
     val uri = LocalUriHandler.current
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PanePadding), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
         when (deploy) {
-            Loadable.Loading -> CenteredLoading("Loading preview")
+            Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_preview))
             is Loadable.Failed -> RetryNote(deploy.message, onRetry)
             is Loadable.Ready -> {
                 val info = deploy.value
                 val url = info.url
                 AddressBar(
                     status = when {
-                        info.publishing -> "Publishing"
-                        url != null -> "Live"
-                        else -> "Stopped"
+                        info.publishing -> stringResource(Res.string.ws_publishing)
+                        url != null -> stringResource(Res.string.projects_live)
+                        else -> stringResource(Res.string.ws_stopped)
                     },
                     running = url != null,
-                    address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: "not published",
+                    address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: stringResource(Res.string.projects_not_published),
                     onOpen = url?.let { { runCatching { uri.openUri(it) } } },
                 )
-                DeviceBar("Phone", onDevice = {})
+                DeviceBar(stringResource(Res.string.ws_phone), onDevice = {})
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     PhoneFrame(width = PhoneWidth) {
                         when {
                             info.publishing -> PreviewBuilding(
                                 listOf(
-                                    BuildingStep("Writing code", StepState.Done),
-                                    BuildingStep("Building", StepState.Running),
-                                    BuildingStep("Publishing", StepState.Waiting),
+                                    BuildingStep(stringResource(Res.string.ws_step_code), StepState.Done),
+                                    BuildingStep(stringResource(Res.string.ws_building), StepState.Running),
+                                    BuildingStep(stringResource(Res.string.ws_publishing), StepState.Waiting),
                                 ),
                             )
                             url != null -> LivePreview(project, url, info.publishes.firstOrNull(), onOpen = { runCatching { uri.openUri(url) } })
@@ -581,7 +677,7 @@ private fun PreviewPane(project: ProjectInfo, deploy: Loadable<ProjectDeployInfo
                         }
                     }
                 }
-                info.backendSetupStep?.let { step -> Text("Setting up its backend: $step", style = Ds.caption, color = Ds.text2) }
+                info.backendSetupStep?.let { step -> Text(stringResource(Res.string.ws_backend_setup, step), style = Ds.caption, color = Ds.text2) }
                 info.backendSetupError?.let { Text(it, style = Ds.caption, color = Ds.danger) }
             }
         }
@@ -598,7 +694,7 @@ private fun AddressBar(status: String, running: Boolean, address: String, onOpen
     ) {
         DsStatus(if (running) StatusKind.Live else StatusKind.Idle, status, small = true)
         Text(address, style = Ds.mono, color = Ds.text2, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(FILL))
-        if (onOpen != null) DsIconButton(Lucide.ExternalLink, "Open in the browser", onOpen, variant = DsIconButtonVariant.Ghost, small = true)
+        if (onOpen != null) DsIconButton(Lucide.ExternalLink, stringResource(Res.string.ws_open_browser), onOpen, variant = DsIconButtonVariant.Ghost, small = true)
     }
 }
 
@@ -614,7 +710,7 @@ private fun ColumnScope.LivePreview(project: ProjectInfo, url: String, latest: P
         Text(project.name, style = MaterialTheme.typography.titleMedium, color = PhoneInk)
         Text(url.substringAfter(URL_SCHEME).trimEnd('/'), style = Ds.mono, color = PhoneInkSoft)
         latest?.let { Text(publishLabel(it.status), style = Ds.caption, color = PhoneInkSoft) }
-        DsButton("Open the app", onOpen, iconEnd = Lucide.ExternalLink)
+        DsButton(stringResource(Res.string.ws_open_app), onOpen, iconEnd = Lucide.ExternalLink)
     }
 }
 
@@ -626,14 +722,14 @@ private fun ColumnScope.NotPublished(info: ProjectDeployInfo, onPublish: () -> U
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         DsIcon(Lucide.Rocket, EmptyGlyph, PhoneInkSoft)
-        Text("Not published yet", style = MaterialTheme.typography.titleSmall, color = PhoneInk)
+        Text(stringResource(Res.string.ws_not_published), style = MaterialTheme.typography.titleSmall, color = PhoneInk)
         Text(
-            if (info.canPublish) "Publish to put it online and see it here." else "A project admin can publish it.",
+            stringResource(if (info.canPublish) Res.string.ws_publish_hint else Res.string.ws_admin_publish),
             style = Ds.caption,
             color = PhoneInkSoft,
             textAlign = TextAlign.Center,
         )
-        if (info.canPublish) DsButton("Publish", onPublish, iconStart = Lucide.Rocket)
+        if (info.canPublish) DsButton(stringResource(Res.string.ws_publish), onPublish, iconStart = Lucide.Rocket)
     }
 }
 
@@ -642,18 +738,19 @@ private fun ColumnScope.NotPublished(info: ProjectDeployInfo, onPublish: () -> U
 private fun TerminalPane(project: ProjectInfo, log: TerminalLog, onRetry: () -> Unit, onAskKoda: (String) -> Unit) {
     Box(Modifier.fillMaxSize().padding(PanePadding)) {
         when (val lines = log.lines) {
-            Loadable.Loading -> CenteredLoading("Loading logs")
+            Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_logs))
             is Loadable.Failed -> RetryNote(lines.message, onRetry)
             is Loadable.Ready -> {
-                val shown = lines.value.map(::termLine).ifEmpty { listOf(TermLine(TermLineKind.Out, log.note ?: "No logs yet. They show once the app is published.")) }
+                val shown = lines.value.map(::termLine).ifEmpty { listOf(TermLine(TermLineKind.Out, log.note ?: stringResource(Res.string.ws_no_logs))) }
                 val failed = shown.any { it.kind == TermLineKind.Error }
+                val fixRequest = stringResource(Res.string.ws_fix_request)
                 Terminal(
-                    run = "logs · ${project.name}",
-                    note = "read-only",
+                    run = stringResource(Res.string.ws_logs_run, project.name),
+                    note = stringResource(Res.string.ws_read_only),
                     lines = shown,
                     modifier = Modifier.fillMaxSize(),
-                    failureTitle = if (failed) "The app logged errors" else null,
-                    onFix = if (failed) ({ onAskKoda("The app is logging errors. Look at its latest logs and fix what's failing.") }) else null,
+                    failureTitle = if (failed) stringResource(Res.string.ws_logged_errors) else null,
+                    onFix = if (failed) ({ onAskKoda(fixRequest) }) else null,
                 )
             }
         }
@@ -683,24 +780,26 @@ private fun CodePane(files: List<ProjectFileEntry>, current: OpenFile?, onOpen: 
     if (current != null) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = BarPaddingH), verticalAlignment = Alignment.CenterVertically) {
-                DsIconButton(Lucide.ArrowLeft, "All files", onClose, variant = DsIconButtonVariant.Ghost)
-                Text("FILES", style = Ds.labelCaps, color = Ds.text3)
+                DsIconButton(Lucide.ArrowLeft, stringResource(Res.string.ws_all_files), onClose, variant = DsIconButtonVariant.Ghost)
+                Text(stringResource(Res.string.ws_files_caps), style = Ds.labelCaps, color = Ds.text3)
             }
             when (val text = current.text) {
-                Loadable.Loading -> CenteredLoading("Loading file")
+                Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_file))
                 is Loadable.Failed -> RetryNote(text.message) { onOpen(current.path) }
                 is Loadable.Ready -> {
                     val lines = remember(text.value) { codeTokens(text.value) }
+                    val askAbout = textTemplate(Res.string.ws_ask_about)
+                    val askLines = textTemplate(Res.string.ws_ask_lines, 2)
                     CodeView(
                         tree = emptyList(),
                         path = current.path.substringAfterLast('/'),
                         lines = lines,
-                        onAsk = { onAskKoda("About `${current.path}`: ") },
+                        onAsk = { onAskKoda(askAbout(current.path)) },
                         onAskLines = { from, to ->
-                            onAskKoda("About `${current.path}` lines ${if (from == to) "$from" else "$from–$to"}: ")
+                            onAskKoda(askLines(current.path, if (from == to) "$from" else "$from–$to"))
                         },
                         modifier = Modifier.fillMaxSize().padding(horizontal = CodePadding).padding(bottom = CodePadding),
-                        meta = "read-only",
+                        meta = stringResource(Res.string.ws_read_only),
                         showTree = false,
                     )
                 }
@@ -710,18 +809,18 @@ private fun CodePane(files: List<ProjectFileEntry>, current: OpenFile?, onOpen: 
     }
     if (files.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(PanePadding), contentAlignment = Alignment.Center) {
-            EmptyState(Lucide.FileCode, "No files yet", "Koda writes the project's files as it builds.")
+            EmptyState(Lucide.FileCode, stringResource(Res.string.ws_no_files), stringResource(Res.string.ws_no_files_body))
         }
         return
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = BarPaddingV)) {
-        item { Text("FILES · ${files.size}", style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = PanePadding, vertical = BarPaddingV)) }
+        item { Text(stringResource(Res.string.ws_files_count, files.size), style = Ds.labelCaps, color = Ds.text3, modifier = Modifier.padding(horizontal = PanePadding, vertical = BarPaddingV)) }
         items(files, key = { it.path }) { file ->
             Row(
                 Modifier
                     .fillMaxWidth()
                     .animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast())
-                    .clickable(role = Role.Button, onClickLabel = "Open ${file.path}") { onOpen(file.path) }
+                    .clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ws_open_file, file.path)) { onOpen(file.path) }
                     .padding(horizontal = PanePadding, vertical = RowPaddingV),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(RowGap),
@@ -745,8 +844,8 @@ internal fun ExportSheet(project: ProjectInfo, webUrl: String, onClose: () -> Un
     val bytes = project.files.sumOf { it.sizeBytes }
     ExportPanel(
         project = project.name,
-        repo = "${project.files.size} files · ${formatBytes(bytes)}",
-        database = if (project.relay) "Relay · schema and data" else "PostgreSQL · schema and data",
+        repo = pluralStringResource(Res.plurals.projects_files, project.files.size, project.files.size) + " · " + formatBytes(bytes),
+        database = stringResource(Res.string.ws_schema_data, if (project.relay) "Relay" else "PostgreSQL"),
         onPush = { runCatching { uri.openUri("${webUrl.trimEnd('/')}/projects/session/${project.sessionId}") } },
         onDownload = { runCatching { uri.openUri("${webUrl.trimEnd('/')}/projects/${project.id}/api/export/zip") } },
         onClose = onClose,
@@ -755,8 +854,18 @@ internal fun ExportSheet(project: ProjectInfo, webUrl: String, onClose: () -> Un
 
 private const val KIND_BUG = "bug"
 private const val SEVERITY_MEDIUM = "medium"
-private val ISSUE_KINDS = listOf("bug" to "Bug", "feature" to "Feature", "task" to "Task")
-private val ISSUE_SEVERITIES = listOf("low" to "Low", "medium" to "Medium", "high" to "High", "critical" to "Critical")
+private val ISSUE_KINDS = listOf("bug" to Res.string.issue_bug, "feature" to Res.string.issue_feature, "task" to Res.string.issue_task)
+private val ISSUE_SEVERITIES = listOf(
+    "low" to Res.string.issue_low,
+    "medium" to Res.string.issue_medium,
+    "high" to Res.string.issue_high,
+    "critical" to Res.string.issue_critical,
+)
+
+/** A kind or severity as the person reads it; one the app doesn't know shows as the server sent it. */
+@Composable
+private fun List<Pair<String, StringResource>>.labelFor(value: String): String =
+    firstOrNull { it.first == value }?.let { stringResource(it.second) } ?: value.replaceFirstChar { it.uppercase() }
 
 /** `IssuesPanel.svelte`: open or closed issues, each closed or reopened in place, and a form to file one. */
 @Composable
@@ -764,8 +873,8 @@ private fun ColumnScope.IssuesSheet(project: ProjectInfo, viewModel: ProjectWork
     val issues by viewModel.issues.collectAsStateWithLifecycle()
     val closed by viewModel.showClosed.collectAsStateWithLifecycle()
     var filing by rememberSaveable { mutableStateOf(false) }
-    SheetTitle("Issues", project.name) {
-        if (!filing) NomiButton(onClick = { filing = true }, variant = NomiButtonVariant.Tonal) { Text("New issue") }
+    SheetTitle(stringResource(Res.string.ws_issues), project.name) {
+        if (!filing) NomiButton(onClick = { filing = true }, variant = NomiButtonVariant.Tonal) { Text(stringResource(Res.string.ws_new_issue)) }
     }
     if (filing) {
         NewIssueForm(
@@ -780,18 +889,18 @@ private fun ColumnScope.IssuesSheet(project: ProjectInfo, viewModel: ProjectWork
     val counts = (issues as? Loadable.Ready<ProjectIssueList>)?.value
     NomiButtonGroup(
         options = listOf(
-            ButtonGroupOption("open", counts?.let { "Open (${it.open})" } ?: "Open"),
-            ButtonGroupOption("closed", counts?.let { "Closed (${it.closed})" } ?: "Closed"),
+            ButtonGroupOption("open", counts?.let { stringResource(Res.string.ws_open_count, it.open) } ?: stringResource(Res.string.ws_open_issues)),
+            ButtonGroupOption("closed", counts?.let { stringResource(Res.string.ws_closed_count, it.closed) } ?: stringResource(Res.string.ws_closed)),
         ),
         selected = if (closed) "closed" else "open",
         onSelect = { viewModel.showClosedIssues(it == "closed") },
         modifier = Modifier.fillMaxWidth().padding(vertical = NoticePaddingV),
     )
     when (val list = issues) {
-        Loadable.Loading -> CenteredLoading("Loading issues")
+        Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_issues))
         is Loadable.Failed -> RetryNote(list.message, viewModel::refreshIssues)
         is Loadable.Ready -> if (list.value.issues.isEmpty()) {
-            EmptyNote(if (closed) "No closed issues" else "No open issues", "Bugs and to-dos for this project show up here.") {}
+            EmptyNote(stringResource(if (closed) Res.string.ws_no_closed else Res.string.ws_no_open), stringResource(Res.string.ws_issues_body)) {}
         } else {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 list.value.issues.forEach { issue ->
@@ -812,11 +921,11 @@ private fun IssueRow(issue: ProjectIssueInfo, onToggle: () -> Unit) {
             if (issue.body.isNotBlank()) {
                 Text(issue.body, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant, maxLines = ISSUE_BODY_LINES, overflow = TextOverflow.Ellipsis)
             }
-            val meta = listOfNotNull("#${issue.number}", issue.kind.replaceFirstChar { it.uppercase() }, issue.severity, issue.createdBy).joinToString(" · ")
+            val meta = listOfNotNull("#${issue.number}", ISSUE_KINDS.labelFor(issue.kind), ISSUE_SEVERITIES.labelFor(issue.severity), issue.createdBy).joinToString(" · ")
             Text(meta, style = NomiTheme.metaStyle, color = colors.onSurfaceVariant)
         }
         NomiButton(onClick = onToggle, variant = NomiButtonVariant.Text, size = NomiButtonSize.Small) {
-            Text(if (issue.open) "Close" else "Reopen")
+            Text(stringResource(if (issue.open) Res.string.ws_close else Res.string.ws_reopen))
         }
     }
 }
@@ -828,21 +937,21 @@ private fun NewIssueForm(onFile: (title: String, body: String, kind: String, sev
     var kind by rememberSaveable { mutableStateOf(KIND_BUG) }
     var severity by rememberSaveable { mutableStateOf(SEVERITY_MEDIUM) }
     Column(verticalArrangement = Arrangement.spacedBy(SectionGap)) {
-        NomiTextField(value = title, onValueChange = { title = it }, label = "Title", modifier = Modifier.fillMaxWidth())
-        NomiTextField(value = body, onValueChange = { body = it }, label = "Details", singleLine = false, modifier = Modifier.fillMaxWidth())
+        NomiTextField(value = title, onValueChange = { title = it }, label = stringResource(Res.string.ws_issue_title), modifier = Modifier.fillMaxWidth())
+        NomiTextField(value = body, onValueChange = { body = it }, label = stringResource(Res.string.ws_issue_details), singleLine = false, modifier = Modifier.fillMaxWidth())
         ChoiceRow(ISSUE_KINDS, kind) { kind = it }
         ChoiceRow(ISSUE_SEVERITIES, severity) { severity = it }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ToolsGap, Alignment.End)) {
-            NomiButton(onClick = onCancel, variant = NomiButtonVariant.Text) { Text("Cancel") }
-            NomiButton(onClick = { onFile(title, body, kind, severity) }, enabled = title.isNotBlank()) { Text("File issue") }
+            NomiButton(onClick = onCancel, variant = NomiButtonVariant.Text) { Text(stringResource(Res.string.action_cancel)) }
+            NomiButton(onClick = { onFile(title, body, kind, severity) }, enabled = title.isNotBlank()) { Text(stringResource(Res.string.ws_file_issue)) }
         }
     }
 }
 
 @Composable
-private fun ChoiceRow(choices: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit) {
+private fun ChoiceRow(choices: List<Pair<String, StringResource>>, selected: String, onSelect: (String) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
-        choices.forEach { (value, label) -> NomiFilterChip(label = label, selected = value == selected, onClick = { onSelect(value) }) }
+        choices.forEach { (value, label) -> NomiFilterChip(label = stringResource(label), selected = value == selected, onClick = { onSelect(value) }) }
     }
 }
 
@@ -850,16 +959,16 @@ private fun ChoiceRow(choices: List<Pair<String, String>>, selected: String, onS
 @Composable
 private fun ColumnScope.DeploySheet(deploy: Loadable<ProjectDeployInfo>, onPublish: () -> Unit, onRetry: () -> Unit) {
     val ready = (deploy as? Loadable.Ready)?.value
-    SheetTitle("Deploy", ready?.url?.substringAfter(URL_SCHEME) ?: "Not published yet") {
+    SheetTitle(stringResource(Res.string.ws_deploy), ready?.url?.substringAfter(URL_SCHEME) ?: stringResource(Res.string.ws_not_published)) {
         if (ready?.canPublish == true) {
-            NomiButton(onClick = onPublish, enabled = !ready.publishing) { Text(if (ready.publishing) "Publishing…" else "Publish") }
+            NomiButton(onClick = onPublish, enabled = !ready.publishing) { Text(stringResource(if (ready.publishing) Res.string.ws_publishing_ellipsis else Res.string.ws_publish)) }
         }
     }
     when (deploy) {
-        Loadable.Loading -> CenteredLoading("Loading publishes")
+        Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_publishes))
         is Loadable.Failed -> RetryNote(deploy.message, onRetry)
         is Loadable.Ready -> if (deploy.value.publishes.isEmpty()) {
-            EmptyNote("No publishes yet", "Each publish shows here with how it went.") {}
+            EmptyNote(stringResource(Res.string.ws_no_publishes), stringResource(Res.string.ws_no_publishes_body)) {}
         } else {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 deploy.value.publishes.forEach { publish ->
@@ -884,10 +993,11 @@ private fun PublishLine(publish: ProjectPublishInfo) {
 /** `YYYY-MM-DD` at the start of an RFC 3339 timestamp. */
 private const val DATE_LENGTH = 10
 
+@Composable
 private fun publishLabel(status: String) = when (status) {
-    "running" -> "Publishing"
-    "succeeded" -> "Live"
-    "failed" -> "Failed"
+    "running" -> stringResource(Res.string.ws_publishing)
+    "succeeded" -> stringResource(Res.string.projects_live)
+    "failed" -> stringResource(Res.string.ws_failed)
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
@@ -896,9 +1006,9 @@ private fun publishLabel(status: String) = when (status) {
 private fun ColumnScope.MembersSheet(viewModel: ProjectWorkspaceViewModel) {
     val team by viewModel.team.collectAsStateWithLifecycle()
     val ready = (team as? Loadable.Ready<ProjectTeam>)?.value
-    SheetTitle("Members", if (ready?.orgWide == true) "Everyone in the organization" else "Only the people added") {}
+    SheetTitle(stringResource(Res.string.ws_members), stringResource(if (ready?.orgWide == true) Res.string.ws_everyone else Res.string.ws_only_added)) {}
     when (val loaded = team) {
-        Loadable.Loading -> CenteredLoading("Loading members")
+        Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_members))
         is Loadable.Failed -> RetryNote(loaded.message, viewModel::refreshTeam)
         is Loadable.Ready -> Column(Modifier.verticalScroll(rememberScrollState())) {
             loaded.value.people.forEach { person ->
@@ -909,7 +1019,7 @@ private fun ColumnScope.MembersSheet(viewModel: ProjectWorkspaceViewModel) {
                         person.email?.let { Text(it, style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     }
                     Text(
-                        if (person.isOwner) "Owner" else person.role.replaceFirstChar { it.uppercase() },
+                        if (person.isOwner) stringResource(Res.string.ws_owner) else person.role.replaceFirstChar { it.uppercase() },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -957,9 +1067,9 @@ private fun EmptyNote(title: String, body: String, action: @Composable () -> Uni
 }
 
 @Composable
-private fun RetryNote(message: String, onRetry: () -> Unit) {
-    EmptyNote("Something went wrong", message) {
-        NomiButton(onClick = onRetry, variant = NomiButtonVariant.Tonal) { Text("Try again") }
+private fun RetryNote(message: UiText, onRetry: () -> Unit) {
+    EmptyNote(stringResource(Res.string.ws_went_wrong), message.resolve()) {
+        NomiButton(onClick = onRetry, variant = NomiButtonVariant.Tonal) { Text(stringResource(Res.string.try_again)) }
     }
 }
 

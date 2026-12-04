@@ -52,6 +52,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ai.nomi.companion.resources.Res
+import ai.nomi.companion.resources.panel_open
+import ai.nomi.designsystem.i18n.resolve
+import org.jetbrains.compose.resources.stringResource
 
 const val DYNAMIC_ISLAND_TAG = "dynamic-island"
 
@@ -436,14 +440,14 @@ private fun PeekIslandCard(
         AgentShape(identity = identity, size = ExpandedAvatarSize, working = true, face = true, lookAt = lookAt)
         Column(Modifier.weight(FILL)) {
             Text(
-                card.title,
+                card.title.resolve(),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
                 color = NotchForeground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                card.body,
+                card.body.resolve(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = NotchForeground.copy(alpha = MUTED_TEXT_ALPHA),
                 maxLines = PEEK_BODY_MAX_LINES,
@@ -451,7 +455,7 @@ private fun PeekIslandCard(
             )
         }
         NomiButton(onClick = { onOpenLink(card.link) }, variant = NomiButtonVariant.Tonal, size = NomiButtonSize.Small) {
-            Text("Open")
+            Text(stringResource(Res.string.panel_open))
         }
     }
 }

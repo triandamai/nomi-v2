@@ -58,6 +58,34 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
 import kotlin.math.sqrt
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.action_cancel
+import ai.nomi.app.resources.action_save
+import ai.nomi.app.resources.action_saving
+import ai.nomi.app.resources.memory_all
+import ai.nomi.app.resources.memory_confirm
+import ai.nomi.app.resources.memory_content
+import ai.nomi.app.resources.memory_count
+import ai.nomi.app.resources.memory_delete
+import ai.nomi.app.resources.memory_edit
+import ai.nomi.app.resources.memory_edit_title
+import ai.nomi.app.resources.memory_empty
+import ai.nomi.app.resources.memory_kind_fact
+import ai.nomi.app.resources.memory_kind_goal
+import ai.nomi.app.resources.memory_kind_habit
+import ai.nomi.app.resources.memory_kind_preference
+import ai.nomi.app.resources.memory_loading
+import ai.nomi.app.resources.memory_map
+import ai.nomi.app.resources.memory_no_match
+import ai.nomi.app.resources.memory_search
+import ai.nomi.app.resources.memory_search_hint
+import ai.nomi.app.resources.memory_stat_confirm
+import ai.nomi.app.resources.memory_stat_recalled
+import ai.nomi.app.resources.memory_stat_total
+import ai.nomi.app.resources.memory_title
+import ai.nomi.app.resources.memory_used
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val FONT_WEIGHT_BOLD = 700
 private const val FONT_WEIGHT_SEMI = 600
@@ -94,12 +122,12 @@ fun MemoryScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     NomiPage(
-        title = "Memory",
+        title = stringResource(Res.string.memory_title),
         modifier = modifier,
     ) {
         if (state.loading && state.memories.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading memory")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.memory_loading))
             }
         } else {
             MemoryContent(
@@ -148,7 +176,7 @@ private fun MemoryContent(
 
         // 2D Vector Map Canvas
         if (state.memories.isNotEmpty()) {
-            NomiSectionHeader("Memory Map")
+            NomiSectionHeader(stringResource(Res.string.memory_map))
             MemoryVectorCanvas(
                 memories = state.memories,
                 selectedId = state.selectedId,
@@ -167,12 +195,12 @@ private fun MemoryContent(
         )
 
         // Memory List
-        NomiSectionHeader("Memories (${state.filteredMemories.size})")
+        NomiSectionHeader(stringResource(Res.string.memory_count, state.filteredMemories.size))
         if (state.filteredMemories.isEmpty()) {
             NomiListPanel {
                 Box(Modifier.fillMaxWidth().padding(InnerCardPadding), contentAlignment = Alignment.Center) {
                     Text(
-                        if (state.query.isNotBlank()) "No memories match \"${state.query}\"" else "No memories stored yet",
+                        if (state.query.isNotBlank()) stringResource(Res.string.memory_no_match, state.query) else stringResource(Res.string.memory_empty),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -204,17 +232,17 @@ private fun MemoryStatsRow(memories: List<MemoryItemDto>) {
         horizontalArrangement = Arrangement.spacedBy(SmallSpacing),
     ) {
         StatCard(
-            title = "Memories",
+            title = stringResource(Res.string.memory_stat_total),
             value = totalCount.toString(),
             modifier = Modifier.weight(1f),
         )
         StatCard(
-            title = "Recalled",
+            title = stringResource(Res.string.memory_stat_recalled),
             value = totalRecalled.toString(),
             modifier = Modifier.weight(1f),
         )
         StatCard(
-            title = "To Confirm",
+            title = stringResource(Res.string.memory_stat_confirm),
             value = needsCheckCount.toString(),
             modifier = Modifier.weight(1f),
             alert = needsCheckCount > 0,
@@ -367,8 +395,8 @@ private fun MemoryFilterToolbar(
         NomiTextField(
             value = query,
             onValueChange = onQueryChange,
-            label = "Search",
-            placeholder = "Search memories...",
+            label = stringResource(Res.string.memory_search),
+            placeholder = stringResource(Res.string.memory_search_hint),
             modifier = Modifier.fillMaxWidth(),
         )
 
@@ -377,19 +405,31 @@ private fun MemoryFilterToolbar(
             horizontalArrangement = Arrangement.spacedBy(SmallSpacing),
         ) {
             NomiFilterChip(
-                label = "All",
+                label = stringResource(Res.string.memory_all),
                 selected = selectedKind == null,
                 onClick = { onKindFilter(null) },
             )
-            listOf("Fact", "Preference", "Goal", "Habit").forEach { kind ->
+            MemoryKinds.forEach { kind ->
                 NomiFilterChip(
-                    label = kind,
+                    label = kindLabel(kind),
                     selected = selectedKind.equals(kind, ignoreCase = true),
                     onClick = { onKindFilter(if (selectedKind.equals(kind, ignoreCase = true)) null else kind) },
                 )
             }
         }
     }
+}
+
+private val MemoryKinds = listOf("fact", "preference", "goal", "habit")
+
+/** A memory's kind as the person reads it; a kind the app doesn't know shows as the server sent it. */
+@Composable
+private fun kindLabel(kind: String): String = when (kind.lowercase()) {
+    "fact" -> stringResource(Res.string.memory_kind_fact)
+    "preference" -> stringResource(Res.string.memory_kind_preference)
+    "goal" -> stringResource(Res.string.memory_kind_goal)
+    "habit" -> stringResource(Res.string.memory_kind_habit)
+    else -> kind.replaceFirstChar { it.uppercase() }
 }
 
 @Composable
@@ -421,7 +461,7 @@ private fun MemoryItemRow(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                "${memory.kind.replaceFirstChar { it.uppercase() }} · used ${memory.uses} times",
+                pluralStringResource(Res.plurals.memory_used, memory.uses, kindLabel(memory.kind), memory.uses),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -432,15 +472,15 @@ private fun MemoryItemRow(
                 variant = NomiButtonVariant.Tonal,
                 size = NomiButtonSize.Small,
             ) {
-                Text("Confirm")
+                Text(stringResource(Res.string.memory_confirm))
             }
             Spacer(Modifier.width(SmallSpacing))
         }
         IconButton(onClick = onEdit) {
-            NomiIcon(NomiIcons.Pencil, contentDescription = "Edit memory")
+            NomiIcon(NomiIcons.Pencil, contentDescription = stringResource(Res.string.memory_edit))
         }
         IconButton(onClick = onDelete) {
-            NomiIcon(NomiIcons.Delete, contentDescription = "Delete memory")
+            NomiIcon(NomiIcons.Delete, contentDescription = stringResource(Res.string.memory_delete))
         }
     }
 }
@@ -456,7 +496,6 @@ private fun EditMemoryDialog(
     var content by remember { mutableStateOf(memory.content) }
     var kind by remember { mutableStateOf(memory.kind) }
 
-    val kindOptions = listOf("fact", "preference", "goal", "habit")
 
     BasicAlertDialog(onDismissRequest = onDismiss) {
         Surface(
@@ -469,7 +508,7 @@ private fun EditMemoryDialog(
                 verticalArrangement = Arrangement.spacedBy(MediumSpacing),
             ) {
                 Text(
-                    "Edit Memory",
+                    stringResource(Res.string.memory_edit_title),
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_BOLD)),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -477,15 +516,15 @@ private fun EditMemoryDialog(
                 NomiTextField(
                     value = content,
                     onValueChange = { content = it },
-                    label = "Memory",
-                    placeholder = "Memory content",
+                    label = stringResource(Res.string.memory_title),
+                    placeholder = stringResource(Res.string.memory_content),
                     modifier = Modifier.fillMaxWidth(),
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-                    kindOptions.forEach { opt ->
+                    MemoryKinds.forEach { opt ->
                         NomiFilterChip(
-                            label = opt.replaceFirstChar { it.uppercase() },
+                            label = kindLabel(opt),
                             selected = kind == opt,
                             onClick = { kind = opt },
                         )
@@ -498,7 +537,7 @@ private fun EditMemoryDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     NomiButton(onClick = onDismiss, variant = NomiButtonVariant.Text) {
-                        Text("Cancel")
+                        Text(stringResource(Res.string.action_cancel))
                     }
                     Spacer(Modifier.width(SmallSpacing))
                     NomiButton(
@@ -510,7 +549,7 @@ private fun EditMemoryDialog(
                         variant = NomiButtonVariant.Filled,
                         enabled = !saving && content.isNotBlank(),
                     ) {
-                        Text(if (saving) "Saving..." else "Save")
+                        Text(stringResource(if (saving) Res.string.action_saving else Res.string.action_save))
                     }
                 }
             }

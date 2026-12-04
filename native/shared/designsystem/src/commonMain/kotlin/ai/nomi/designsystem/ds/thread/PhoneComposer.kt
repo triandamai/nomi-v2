@@ -49,6 +49,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.i18n.describedAs
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_record_voice
 
 // Flow / Mobile Chat — Start & answer → Composer (frontend-new `ds/thread/PhoneComposer.svelte`): the phone's composer, split from the
 // chat's (Composer.kt) which it shares the field, the "@" picker and the Stop guard with.
@@ -200,7 +203,7 @@ fun PhoneComposer(
                         )
                         if (onMic != null) {
                             Box(
-                                Modifier.size(targetHeight(PhoneMicGlyph + PhonePillTop + PhonePillBottom)).clickable(role = Role.Button, onClick = onMic).semantics { contentDescription = RECORD_LABEL },
+                                Modifier.size(targetHeight(PhoneMicGlyph + PhonePillTop + PhonePillBottom)).clickable(role = Role.Button, onClick = onMic).describedAs(Res.string.ds_record_voice),
                                 contentAlignment = Alignment.Center,
                             ) { DsIcon(Lucide.Mic, PhoneMicGlyph, Ds.text2) }
                         }

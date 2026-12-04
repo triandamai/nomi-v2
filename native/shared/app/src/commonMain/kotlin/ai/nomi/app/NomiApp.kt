@@ -1,6 +1,6 @@
 package ai.nomi.app
 
-import ai.nomi.core.timeAgo
+import ai.nomi.designsystem.i18n.timeAgo
 import kotlin.time.Clock
 import ai.nomi.app.nav.Chat
 import ai.nomi.app.nav.Chats
@@ -133,6 +133,27 @@ import ai.nomi.data.NomiEngine
 import org.koin.compose.koinInject
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.app_loading
+import ai.nomi.app.resources.app_open_menu
+import ai.nomi.app.resources.nav_settings
+import ai.nomi.app.resources.snack_chat_done
+import ai.nomi.app.resources.snack_chat_failed
+import ai.nomi.app.resources.snack_needs_input
+import ai.nomi.app.resources.snack_new_reply
+import ai.nomi.app.resources.snack_view
+import ai.nomi.designsystem.i18n.untitledChat
+import ai.nomi.designsystem.resources.Res as DsRes
+import ai.nomi.designsystem.resources.feature_chats
+import ai.nomi.designsystem.resources.feature_connections
+import ai.nomi.designsystem.resources.feature_home
+import ai.nomi.designsystem.resources.feature_memory
+import ai.nomi.designsystem.resources.feature_money
+import ai.nomi.designsystem.resources.feature_notifications
+import ai.nomi.designsystem.resources.feature_projects
+import ai.nomi.designsystem.resources.feature_reminders
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 private const val FILL = 1f
 private const val HALF = 2
@@ -150,16 +171,17 @@ private val BubbleBottomInset = 24.dp
 private val DismissBottomOffset = 36.dp
 private val DismissCaptureRadius = 72.dp
 
+@Composable
 private fun NomiRoute.navItem(unread: Int): NomiNavItem<NomiRoute>? = when (this) {
-    Home -> NomiNavItem(this, "Home", NomiIcons.Home)
-    Chats -> NomiNavItem(this, "Chats", NomiIcons.Chat)
-    ai.nomi.app.nav.Projects -> NomiNavItem(this, "Projects", NomiIcons.Folder)
-    Money -> NomiNavItem(this, "Money", NomiIcons.Wallet)
-    Reminders -> NomiNavItem(this, "Reminders", NomiIcons.Clock)
-    Memory -> NomiNavItem(this, "Memory", NomiIcons.Memory)
-    Notifications -> NomiNavItem(this, "Inbox", NomiIcons.Bell, badge = unread)
-    Connections -> NomiNavItem(this, "Connections", NomiIcons.Link)
-    Settings -> NomiNavItem(this, "Settings", NomiIcons.Settings)
+    Home -> NomiNavItem(this, stringResource(DsRes.string.feature_home), NomiIcons.Home)
+    Chats -> NomiNavItem(this, stringResource(DsRes.string.feature_chats), NomiIcons.Chat)
+    ai.nomi.app.nav.Projects -> NomiNavItem(this, stringResource(DsRes.string.feature_projects), NomiIcons.Folder)
+    Money -> NomiNavItem(this, stringResource(DsRes.string.feature_money), NomiIcons.Wallet)
+    Reminders -> NomiNavItem(this, stringResource(DsRes.string.feature_reminders), NomiIcons.Clock)
+    Memory -> NomiNavItem(this, stringResource(DsRes.string.feature_memory), NomiIcons.Memory)
+    Notifications -> NomiNavItem(this, stringResource(DsRes.string.feature_notifications), NomiIcons.Bell, badge = unread)
+    Connections -> NomiNavItem(this, stringResource(DsRes.string.feature_connections), NomiIcons.Link)
+    Settings -> NomiNavItem(this, stringResource(Res.string.nav_settings), NomiIcons.Settings)
     else -> null
 }
 
@@ -193,7 +215,7 @@ fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
     NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark, reducedMotion = reducedMotion) {
         if (!restored) {
             Box(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading")
+                NomiLoadingIndicator(contentDescription = stringResource(Res.string.app_loading))
             }
         } else {
             NomiShell(signedIn)
@@ -243,8 +265,8 @@ private fun NomiShell(signedIn: Boolean) {
             when (signal) {
                 is CompanionSignal.NewReply -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = signal.preview.ifBlank { "New reply" },
-                        actionLabel = "View",
+                        message = signal.preview.ifBlank { getString(Res.string.snack_new_reply) },
+                        actionLabel = getString(Res.string.snack_view),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
@@ -253,7 +275,7 @@ private fun NomiShell(signedIn: Boolean) {
                     if (backStack.currentTopLevel != Notifications) {
                         val result = snackbarHostState.showSnackbar(
                             message = signal.title,
-                            actionLabel = "View",
+                            actionLabel = getString(Res.string.snack_view),
                             duration = SnackbarDuration.Short,
                         )
                         if (result == SnackbarResult.ActionPerformed) {
@@ -264,24 +286,24 @@ private fun NomiShell(signedIn: Boolean) {
                 }
                 is CompanionSignal.NeedsYou -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = signal.title?.takeIf { it.isNotBlank() } ?: "A chat needs your input",
-                        actionLabel = "View",
+                        message = signal.title?.takeIf { it.isNotBlank() } ?: getString(Res.string.snack_needs_input),
+                        actionLabel = getString(Res.string.snack_view),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
                 }
                 is CompanionSignal.ChatDone -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = signal.title?.takeIf { it.isNotBlank() } ?: "Chat finished",
-                        actionLabel = "View",
+                        message = signal.title?.takeIf { it.isNotBlank() } ?: getString(Res.string.snack_chat_done),
+                        actionLabel = getString(Res.string.snack_view),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
                 }
                 is CompanionSignal.ChatFailed -> {
                     val result = snackbarHostState.showSnackbar(
-                        message = signal.title?.takeIf { it.isNotBlank() } ?: "Something went wrong in chat",
-                        actionLabel = "View",
+                        message = signal.title?.takeIf { it.isNotBlank() } ?: getString(Res.string.snack_chat_failed),
+                        actionLabel = getString(Res.string.snack_view),
                         duration = SnackbarDuration.Short,
                     )
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
@@ -306,7 +328,8 @@ private fun NomiShell(signedIn: Boolean) {
     val drawerRecentsLimit by appearanceRepo.drawerRecentsLimit.collectAsStateWithLifecycle()
     val recentChatItems = if (drawerRecentsEnabled) {
         val nowMs = Clock.System.now().toEpochMilliseconds()
-        allSessions.take(drawerRecentsLimit).map { NomiRecentChat(it.id, it.title.ifBlank { "Untitled chat" }, timeAgo(it.updatedAt, nowMs)) }
+        val untitled = untitledChat()
+        allSessions.take(drawerRecentsLimit).map { NomiRecentChat(it.id, it.title.ifBlank { untitled }, timeAgo(it.updatedAt, nowMs)) }
     } else emptyList()
     val usageBrief = usageBriefDto?.let {
         NomiUsageBrief(
@@ -373,7 +396,7 @@ private fun NomiShell(signedIn: Boolean) {
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
-                                NomiIcon(NomiIcons.Menu, contentDescription = "Open navigation menu")
+                                NomiIcon(NomiIcons.Menu, contentDescription = stringResource(Res.string.app_open_menu))
                             }
                             Row(
                                 modifier = Modifier.clickable { backStack.selectTopLevel(Home) },
@@ -399,7 +422,7 @@ private fun NomiShell(signedIn: Boolean) {
                                     }
                                 }
                             ) {
-                                NomiIcon(NomiIcons.Bell, contentDescription = "Inbox")
+                                NomiIcon(NomiIcons.Bell, contentDescription = stringResource(DsRes.string.feature_notifications))
                             }
                         }
                     }

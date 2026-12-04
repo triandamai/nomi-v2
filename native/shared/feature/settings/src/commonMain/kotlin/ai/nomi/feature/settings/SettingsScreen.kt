@@ -5,7 +5,6 @@ import ai.nomi.data.THEME_LIGHT
 import ai.nomi.data.THEME_SYSTEM
 import ai.nomi.designsystem.component.NomiButtonGroup
 import ai.nomi.designsystem.component.NomiFilterChip
-import ai.nomi.designsystem.component.NomiGroupOption
 import ai.nomi.designsystem.component.NomiListPanel
 import ai.nomi.designsystem.component.NomiRow
 import ai.nomi.designsystem.component.NomiSectionHeader
@@ -41,6 +40,27 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.feature.settings.resources.Res
+import ai.nomi.feature.settings.resources.settings_about
+import ai.nomi.feature.settings.resources.settings_appearance
+import ai.nomi.feature.settings.resources.settings_bubble
+import ai.nomi.feature.settings.resources.settings_bubble_about
+import ai.nomi.feature.settings.resources.settings_companion
+import ai.nomi.feature.settings.resources.settings_connections
+import ai.nomi.feature.settings.resources.settings_connections_about
+import ai.nomi.feature.settings.resources.settings_design_system
+import ai.nomi.feature.settings.resources.settings_design_system_about
+import ai.nomi.feature.settings.resources.settings_drawer
+import ai.nomi.feature.settings.resources.settings_home_layout
+import ai.nomi.feature.settings.resources.settings_integrations
+import ai.nomi.feature.settings.resources.settings_integrations_about
+import ai.nomi.feature.settings.resources.settings_island
+import ai.nomi.feature.settings.resources.settings_island_about
+import ai.nomi.feature.settings.resources.settings_log_out
+import ai.nomi.feature.settings.resources.settings_platform
+import ai.nomi.feature.settings.resources.settings_your_account
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.feature.settings.resources.settings_title
 
 const val SETTINGS_SCREEN_TAG = "settings-screen"
 
@@ -55,12 +75,6 @@ private val ToggleRowVerticalPadding = 8.dp
 private val ToggleRowGap = 14.dp
 private const val FILL = 1f
 private const val TITLE_WEIGHT = 650
-
-private val ThemeModeOptions = listOf(
-    NomiGroupOption(THEME_LIGHT, "Light"),
-    NomiGroupOption(THEME_DARK, "Dark"),
-    NomiGroupOption(THEME_SYSTEM, "System"),
-)
 
 @Composable
 fun SettingsScreen(
@@ -133,7 +147,7 @@ fun SettingsContent(
     onOpenConnections: () -> Unit = {},
     onOpenDesignSystem: () -> Unit = {},
 ) {
-    NomiPage(title = "Settings", modifier = modifier.testTag(SETTINGS_SCREEN_TAG)) {
+    NomiPage(title = stringResource(Res.string.settings_title), modifier = modifier.testTag(SETTINGS_SCREEN_TAG)) {
         Column(
             Modifier
                 .fillMaxWidth()
@@ -144,32 +158,32 @@ fun SettingsContent(
             val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: profile?.username
             NomiListPanel {
                 NomiRow(
-                    title = name ?: profile?.email ?: "Your account",
+                    title = name ?: profile?.email ?: stringResource(Res.string.settings_your_account),
                     line = if (name != null) profile?.email else null,
                     onClick = null,
                     leading = { IconBadge(NomiIcons.Person, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) },
                 )
                 NomiRow(
-                    title = "Connections",
-                    line = "Connected accounts and integrations",
+                    title = stringResource(Res.string.settings_connections),
+                    line = stringResource(Res.string.settings_connections_about),
                     onClick = onOpenConnections,
                     leading = { IconBadge(NomiIcons.Link, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) },
                 )
             }
 
-            NomiSectionHeader("Appearance")
+            NomiSectionHeader(stringResource(Res.string.settings_appearance))
             AppearancePicker(
                 mode = theme,
                 onSelectMode = onSelectTheme,
             )
 
-            NomiSectionHeader("Home layout")
+            NomiSectionHeader(stringResource(Res.string.settings_home_layout))
             HomeLayoutPicker(
                 current = homeLayout,
                 onSelectLayout = onSelectHomeLayout,
             )
 
-            NomiSectionHeader("Navigation drawer")
+            NomiSectionHeader(stringResource(Res.string.settings_drawer))
             DrawerCustomizer(
                 pins = drawerPins,
                 onMovePin = onMovePin,
@@ -183,37 +197,37 @@ fun SettingsContent(
                 onSelectTimezone = onSelectTimezone,
             )
 
-            NomiSectionHeader("Companion")
+            NomiSectionHeader(stringResource(Res.string.settings_companion))
             NomiListPanel {
                 CompanionToggleRow(
-                    title = "Dynamic Island",
-                    subtitle = "Top-of-screen pill that expands on hover",
+                    title = stringResource(Res.string.settings_island),
+                    subtitle = stringResource(Res.string.settings_island_about),
                     checked = islandEnabled,
                     onCheckedChange = onIslandEnabledChange,
                 )
                 CompanionToggleRow(
-                    title = "Chat head bubble",
-                    subtitle = "Floating bubble for live replies and quick chat",
+                    title = stringResource(Res.string.settings_bubble),
+                    subtitle = stringResource(Res.string.settings_bubble_about),
                     checked = bubbleEnabled,
                     onCheckedChange = onBubbleEnabledChange,
                 )
             }
 
-            NomiSectionHeader("Integrations")
+            NomiSectionHeader(stringResource(Res.string.settings_integrations))
             NomiListPanel {
                 NomiRow(
-                    title = "Connections",
-                    line = "Google Workspace, Hevy and health integrations",
+                    title = stringResource(Res.string.settings_connections),
+                    line = stringResource(Res.string.settings_integrations_about),
                     onClick = onOpenConnections,
                     leading = { IconBadge(NomiIcons.Link, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) },
                 )
             }
 
-            NomiSectionHeader("About")
+            NomiSectionHeader(stringResource(Res.string.settings_about))
             NomiListPanel {
                 NomiRow(
-                    title = "Design system",
-                    line = "Every component, as on the web's design sheets",
+                    title = stringResource(Res.string.settings_design_system),
+                    line = stringResource(Res.string.settings_design_system_about),
                     onClick = onOpenDesignSystem,
                     leading = { IconBadge(NomiIcons.Sparkle, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
                 )
@@ -221,12 +235,12 @@ fun SettingsContent(
 
             NomiListPanel {
                 NomiRow(
-                    title = "Log out",
+                    title = stringResource(Res.string.settings_log_out),
                     onClick = onSignOut,
                     leading = { IconBadge(NomiIcons.Logout, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) },
                 )
             }
-            Text("Nomi for ${platformName()}", style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(Res.string.settings_platform, platformName()), style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

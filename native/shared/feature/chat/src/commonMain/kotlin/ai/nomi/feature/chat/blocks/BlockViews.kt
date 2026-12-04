@@ -17,6 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.block_web_only
+import ai.nomi.feature.chat.resources.plan_draft
+import ai.nomi.feature.chat.resources.plan_version
+import org.jetbrains.compose.resources.stringResource
 
 private const val FALLBACK_AGENT = "Nomi"
 
@@ -62,7 +67,6 @@ fun MessageBlocks(
     }
 }
 
-private fun possessive(agent: String?) = "${agent ?: FALLBACK_AGENT}’s"
 
 /** `PlanBlock.svelte`'s card: whose draft, its version, and the plan's title (its steps open on the web). */
 @Composable
@@ -72,8 +76,8 @@ private fun PlanBlock(block: ContentBlock.Plan, agent: String?) {
         strong = false,
         header = {
             Mascot(Crew.forAgentType(agent), CardMascot)
-            DsCardTitle("${possessive(agent)} draft", singleLine = true)
-            DsText("VERSION ${block.version}", Ds.labelCaps, Ds.text3)
+            DsCardTitle(stringResource(Res.string.plan_draft, agent ?: FALLBACK_AGENT), singleLine = true)
+            DsText(stringResource(Res.string.plan_version, block.version), Ds.labelCaps, Ds.text3)
         },
     ) {
         DsText(block.title, Ds.ui, Ds.text, Modifier.padding(CardBodyPadding), weight = FontWeight.Medium)
@@ -86,7 +90,7 @@ private fun FallbackCard(text: String, phone: Boolean) {
     DsCard(Modifier.widthIn(max = CardMaxWidth), strong = false) {
         Column(Modifier.padding(CardBodyPadding), verticalArrangement = Arrangement.spacedBy(CardBodyGap)) {
             if (text.isNotBlank()) Prose(text, phone = phone)
-            DsText("SHOWN IN FULL ON THE WEB", Ds.labelCaps, Ds.text3)
+            DsText(stringResource(Res.string.block_web_only), Ds.labelCaps, Ds.text3)
         }
     }
 }

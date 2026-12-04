@@ -23,6 +23,56 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.uiText
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.activity_complete_task
+import ai.nomi.feature.chat.resources.activity_create_project
+import ai.nomi.feature.chat.resources.activity_delegate
+import ai.nomi.feature.chat.resources.activity_delete_file
+import ai.nomi.feature.chat.resources.activity_finalizing
+import ai.nomi.feature.chat.resources.activity_list_files
+import ai.nomi.feature.chat.resources.activity_list_personality_versions
+import ai.nomi.feature.chat.resources.activity_list_recent_agent_activity
+import ai.nomi.feature.chat.resources.activity_list_transactions
+import ai.nomi.feature.chat.resources.activity_read_file
+import ai.nomi.feature.chat.resources.activity_retrying
+import ai.nomi.feature.chat.resources.activity_rollback_personality
+import ai.nomi.feature.chat.resources.activity_running
+import ai.nomi.feature.chat.resources.activity_running_command
+import ai.nomi.feature.chat.resources.activity_set_personality
+import ai.nomi.feature.chat.resources.activity_summarize_budget
+import ai.nomi.feature.chat.resources.activity_thinking
+import ai.nomi.feature.chat.resources.activity_update_todos
+import ai.nomi.feature.chat.resources.activity_using
+import ai.nomi.feature.chat.resources.activity_using_tool
+import ai.nomi.feature.chat.resources.activity_working
+import ai.nomi.feature.chat.resources.activity_write_file
+import ai.nomi.feature.chat.resources.activity_write_plan
+import ai.nomi.feature.chat.resources.reasoning_thinking
+import ai.nomi.feature.chat.resources.step_cancel_reminder
+import ai.nomi.feature.chat.resources.step_create_project
+import ai.nomi.feature.chat.resources.step_create_reminder
+import ai.nomi.feature.chat.resources.step_delegate
+import ai.nomi.feature.chat.resources.step_delete_file
+import ai.nomi.feature.chat.resources.step_edit_file
+import ai.nomi.feature.chat.resources.step_handed_to
+import ai.nomi.feature.chat.resources.step_list_reminders
+import ai.nomi.feature.chat.resources.step_list_transactions
+import ai.nomi.feature.chat.resources.step_read_attachment
+import ai.nomi.feature.chat.resources.step_read_file
+import ai.nomi.feature.chat.resources.step_read_web_page
+import ai.nomi.feature.chat.resources.step_run_command
+import ai.nomi.feature.chat.resources.step_search_files
+import ai.nomi.feature.chat.resources.step_summarize_budget
+import ai.nomi.feature.chat.resources.step_used
+import ai.nomi.feature.chat.resources.step_web_search
+import ai.nomi.feature.chat.resources.step_write_file
+import ai.nomi.feature.chat.resources.step_write_files
+import ai.nomi.feature.chat.resources.steps_count
+import org.jetbrains.compose.resources.pluralStringResource
+import org.jetbrains.compose.resources.stringResource
 
 private const val ROLE_ASSISTANT = "assistant"
 /** Older thinking steps were plain text starting with this, with no block (`$lib/reasoning`). */
@@ -89,69 +139,67 @@ fun groupThinking(messages: List<Message>): List<ThreadEntry> {
 }
 
 /** What a step did, in the past tense (`stepLabel`): "Searched the web", "Handed it to Money". */
-fun stepLabel(step: ReplyStep): String {
-    if (step.tool == TOOL_DELEGATE && step.detail != null) return "Handed it to ${agentLabel(step.detail)}"
-    return StepLabels[step.tool] ?: "Used ${step.tool.replace('_', ' ')}"
+fun stepLabel(step: ReplyStep): UiText {
+    if (step.tool == TOOL_DELEGATE && step.detail != null) return uiText(Res.string.step_handed_to, agentLabel(step.detail))
+    return StepLabels[step.tool]?.let { uiText(it) } ?: uiText(Res.string.step_used, step.tool.replace('_', ' '))
 }
 
 private val StepLabels = mapOf(
-    "cancel_reminder" to "Cancelled a reminder",
-    "create_project" to "Set up the project",
-    "create_reminder" to "Set a reminder",
-    TOOL_DELEGATE to "Handed it over",
-    "delete_file" to "Deleted a file",
-    "edit_file" to "Edited a file",
-    "list_reminders" to "Checked reminders",
-    "list_transactions" to "Checked transactions",
-    "read_attachment" to "Read the attachment",
-    "read_file" to "Read a file",
-    "read_web_page" to "Read a page",
-    "run_command" to "Ran",
-    "search_files" to "Searched the code",
-    "summarize_budget" to "Summed up the budget",
-    "web_search" to "Searched the web",
-    "write_file" to "Wrote a file",
-    "write_files" to "Wrote files",
+    "cancel_reminder" to Res.string.step_cancel_reminder,
+    "create_project" to Res.string.step_create_project,
+    "create_reminder" to Res.string.step_create_reminder,
+    TOOL_DELEGATE to Res.string.step_delegate,
+    "delete_file" to Res.string.step_delete_file,
+    "edit_file" to Res.string.step_edit_file,
+    "list_reminders" to Res.string.step_list_reminders,
+    "list_transactions" to Res.string.step_list_transactions,
+    "read_attachment" to Res.string.step_read_attachment,
+    "read_file" to Res.string.step_read_file,
+    "read_web_page" to Res.string.step_read_web_page,
+    "run_command" to Res.string.step_run_command,
+    "search_files" to Res.string.step_search_files,
+    "summarize_budget" to Res.string.step_summarize_budget,
+    "web_search" to Res.string.step_web_search,
+    "write_file" to Res.string.step_write_file,
+    "write_files" to Res.string.step_write_files,
 )
 
 /** What a tool call is doing, fit to follow "is" (`toolActivityLabel`): "checking your transactions". */
-fun toolActivity(tool: String): String = ToolActivities[tool] ?: "using ${tool.replace('_', ' ')}"
+fun toolActivity(tool: String): UiText = ToolActivities[tool]?.let { uiText(it) } ?: uiText(Res.string.activity_using, tool.replace('_', ' '))
 
 private val ToolActivities = mapOf(
-    "complete_task" to "wrapping up",
-    TOOL_DELEGATE to "delegating to another agent",
-    "update_todos" to "updating the to-do list",
-    "write_plan" to "writing the plan",
-    "list_transactions" to "checking your transactions",
-    "summarize_budget" to "summarizing your budget",
-    "create_project" to "setting up the project",
-    "read_file" to "reading a file",
-    "write_file" to "writing a file",
-    "delete_file" to "deleting a file",
-    "list_files" to "listing files",
-    "set_personality" to "updating its personality",
-    "rollback_personality" to "rolling back its personality",
-    "list_personality_versions" to "checking personality history",
-    "list_recent_agent_activity" to "checking recent agent activity",
+    "complete_task" to Res.string.activity_complete_task,
+    TOOL_DELEGATE to Res.string.activity_delegate,
+    "update_todos" to Res.string.activity_update_todos,
+    "write_plan" to Res.string.activity_write_plan,
+    "list_transactions" to Res.string.activity_list_transactions,
+    "summarize_budget" to Res.string.activity_summarize_budget,
+    "create_project" to Res.string.activity_create_project,
+    "read_file" to Res.string.activity_read_file,
+    "write_file" to Res.string.activity_write_file,
+    "delete_file" to Res.string.activity_delete_file,
+    "list_files" to Res.string.activity_list_files,
+    "set_personality" to Res.string.activity_set_personality,
+    "rollback_personality" to Res.string.activity_rollback_personality,
+    "list_personality_versions" to Res.string.activity_list_personality_versions,
+    "list_recent_agent_activity" to Res.string.activity_list_recent_agent_activity,
 )
 
 /** What the crew's phase reads as after "Nomi is" (`phaseActivity`). */
-fun phaseActivity(phase: String, detail: String?): String = when (phase) {
-    "thinking" -> "thinking"
-    "writing_reply", "writing" -> "finalizing a reply"
-    "calling_tool" -> detail?.let(::toolActivity) ?: "using a tool"
-    "running_command" -> detail?.let { "running $it" } ?: "running a command"
-    "retrying" -> "trying again"
-    else -> "working"
+fun phaseActivity(phase: String, detail: String?): UiText = when (phase) {
+    "thinking" -> uiText(Res.string.activity_thinking)
+    "writing_reply", "writing" -> uiText(Res.string.activity_finalizing)
+    "calling_tool" -> detail?.let(::toolActivity) ?: uiText(Res.string.activity_using_tool)
+    "running_command" -> detail?.let { uiText(Res.string.activity_running, it) } ?: uiText(Res.string.activity_running_command)
+    "retrying" -> uiText(Res.string.activity_retrying)
+    else -> uiText(Res.string.activity_working)
 }
 
 /** An agent type as a name, for hand-offs (`agentTypeFallbackLabel`). */
 private fun agentLabel(agentType: String): String = agentType.replaceFirstChar { it.uppercase() }
 
 /** `reasoning_thinking`: the reasoning's label while it runs, and when how long it took isn't known. */
-private const val THINKING = "Thinking"
 private const val PARAGRAPH_BREAK = "\n\n"
-private const val ONE_STEP = 1
 private val ActivityGap = 12.dp
 
 /**
@@ -165,12 +213,12 @@ fun ActivityDisclosure(thinking: List<String>, steps: List<ReplyStep>, live: Boo
     var stepsOpen by rememberSaveable(steps.size) { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ActivityGap)) {
         if (thinking.isNotEmpty() || live) {
-            Reasoning(THINKING, thinking.joinToString(PARAGRAPH_BREAK), thoughtOpen, { thoughtOpen = !thoughtOpen }, live = live)
+            Reasoning(stringResource(Res.string.reasoning_thinking), thinking.joinToString(PARAGRAPH_BREAK), thoughtOpen, { thoughtOpen = !thoughtOpen }, live = live)
         }
         if (steps.isNotEmpty()) {
             ThoughtSteps(
-                label = if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps",
-                steps = steps.map { ThoughtStep(stepLabel(it), if (it.ok) StepState.Done else StepState.Failed, it.detail) },
+                label = pluralStringResource(Res.plurals.steps_count, steps.size, steps.size),
+                steps = steps.map { ThoughtStep(stepLabel(it).resolve(), if (it.ok) StepState.Done else StepState.Failed, it.detail) },
                 open = stepsOpen,
                 onToggle = { stepsOpen = !stepsOpen },
             )

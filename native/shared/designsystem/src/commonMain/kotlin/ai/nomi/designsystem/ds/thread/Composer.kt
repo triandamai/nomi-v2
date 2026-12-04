@@ -96,6 +96,22 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import kotlin.time.TimeSource
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_attach_file
+import ai.nomi.designsystem.resources.ds_back
+import ai.nomi.designsystem.resources.ds_chat_options
+import ai.nomi.designsystem.resources.ds_crew
+import ai.nomi.designsystem.resources.ds_hint_newline
+import ai.nomi.designsystem.resources.ds_message
+import ai.nomi.designsystem.resources.ds_nomi_credits
+import ai.nomi.designsystem.resources.ds_record_voice
+import ai.nomi.designsystem.resources.ds_send
+import ai.nomi.designsystem.resources.ds_share_chat
+import ai.nomi.designsystem.resources.ds_stop_reply
+import ai.nomi.designsystem.resources.ds_thinking
+import ai.nomi.designsystem.resources.ds_try
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.i18n.describedAs
 
 // Flow / Chat — Ask → think → answer (ENb07), Flow / Mobile Chat — Start & answer, and Manage chat & long threads (J3ks0): where a message
 // is written, and a chat's own top bars (frontend-new `ds/thread`). Sizes are the web's, in dp; the web's CSS border is a stroke that takes
@@ -103,20 +119,33 @@ import kotlin.time.TimeSource
 
 internal const val SETTLE_MS = 500L
 internal const val NEVER_SENT = Long.MIN_VALUE / 2
-private const val NOMI_CREDITS = "Nomi credits"
-private const val THINKING_TITLE = "Thinking"
-internal const val FIELD_LABEL = "Message"
-internal const val ATTACH_LABEL = "Attach a file"
-internal const val RECORD_LABEL = "Record a voice note"
-internal const val SEND_LABEL = "Send"
-internal const val STOP_LABEL = "Stop reply"
-private const val BACK_LABEL = "Back"
-private const val OPTIONS_LABEL = "Chat options"
-private const val SHARE_LABEL = "Share whole chat"
-private const val STARTERS_TITLE = "Try"
-internal const val CREW_LABEL = "Crew"
+private val NOMI_CREDITS: String
+    @Composable get() = stringResource(Res.string.ds_nomi_credits)
+private val THINKING_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_thinking)
+internal val FIELD_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_message)
+internal val ATTACH_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_attach_file)
+internal val RECORD_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_record_voice)
+internal val SEND_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_send)
+internal val STOP_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_stop_reply)
+private val BACK_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_back)
+private val OPTIONS_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_chat_options)
+private val SHARE_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_share_chat)
+private val STARTERS_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_try)
+internal val CREW_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_crew)
 private const val SEND_HINT = "send"
-private const val NEWLINE_HINT = "new line"
+private val NEWLINE_HINT: String
+    @Composable get() = stringResource(Res.string.ds_hint_newline)
 private const val MENTION_QUERY = """(^|\s)@(\w*)$"""
 private const val MENTION_QUERY_GROUP = 2
 private const val ENTER_SENDS_KEYS = "↵"
@@ -331,7 +360,7 @@ internal fun ComposerTextField(
         modifier = modifier
             .onFocusChanged { state.focused = it.isFocused }
             .onPreviewKeyEvent { state.pickerKey(it) || onKey(it) }
-            .semantics { contentDescription = FIELD_LABEL },
+            .describedAs(Res.string.ds_message),
         textStyle = style.copy(color = Ds.text),
         cursorBrush = SolidColor(Ds.accent),
         onTextLayout = { onLines(it.lineCount) },
@@ -360,7 +389,7 @@ private fun StopButton(onStop: () -> Unit, modifier: Modifier = Modifier) {
                 .background(Ds.text)
                 .onFocusChanged { focused = it.isFocused }
                 .clickable(interaction, indication = null, role = Role.Button, onClick = onStop)
-                .semantics { contentDescription = STOP_LABEL },
+                .describedAs(Res.string.ds_stop_reply),
             contentAlignment = Alignment.Center,
         ) { DsIcon(Lucide.Square, StopGlyph, Ds.bg) }
         if (hovered || focused) {

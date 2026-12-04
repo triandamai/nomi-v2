@@ -8,7 +8,10 @@ import ai.nomi.network.EmailCodeError
 import ai.nomi.network.EmailCodeException
 import ai.nomi.network.SignInResult
 import ai.nomi.network.VerificationInfo
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.text
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -93,7 +96,7 @@ class SignInViewModelTest {
         assertEquals(listOf("a@b.c"), graph.auth.forgotten)
         assertEquals(SignInStep.ResetSent, vm.state.value.step)
         assertEquals("a@b.c", vm.state.value.resetSentTo)
-        assertEquals("Reset link sent.", vm.state.value.toast)
+        assertEquals("Reset link sent.", vm.state.value.toast.shown())
         vm.forgotAgain()
         assertEquals(SignInStep.Forgot, vm.state.value.step)
         vm.closeForgot()
@@ -105,14 +108,14 @@ class SignInViewModelTest {
         val vm = koin.get<SignInViewModel>()
         vm.openForgot()
         vm.sendResetLink()
-        assertEquals("Enter your email.", vm.state.value.error)
+        assertEquals("Enter your email.", vm.state.value.error.shown())
         assertTrue(graph.auth.forgotten.isEmpty())
 
         graph.auth.nextForgot = Result.failure(IllegalStateException("offline"))
         vm.onEmailChange("a@b.c")
         vm.sendResetLink()
         assertEquals(SignInStep.Forgot, vm.state.value.step)
-        assertEquals("Couldn't send the link. Try again in a moment.", vm.state.value.error)
+        assertEquals("Couldn't send the link. Try again in a moment.", vm.state.value.error.shown())
     }
 
     @Test
@@ -139,7 +142,7 @@ class SignInViewModelTest {
         GoogleSignInReturns.deliver("nomi://auth/google?error=access_denied")
 
         assertFalse(vm.state.value.googleBusy)
-        assertEquals("Google sign-in was cancelled.", vm.state.value.error)
+        assertEquals("Google sign-in was cancelled.", vm.state.value.error.shown())
         assertFalse(koin.get<SessionGate>().signedIn.value)
     }
 
@@ -181,7 +184,7 @@ class SignInViewModelTest {
         vm.submitCode()
 
         assertTrue(graph.auth.verified.isEmpty())
-        assertEquals(SIX_DIGITS, vm.state.value.error)
+        assertEquals(SIX_DIGITS, vm.state.value.error.shown())
     }
 
     @Test
@@ -192,7 +195,7 @@ class SignInViewModelTest {
 
         vm.submitCode()
 
-        assertEquals("That code isn't right. 2 tries left.", vm.state.value.error)
+        assertEquals("That code isn't right. 2 tries left.", vm.state.value.error.shown())
         assertEquals("", vm.state.value.code)
         assertFalse(vm.state.value.mustStartOver)
         assertFalse(koin.get<SessionGate>().signedIn.value)
@@ -222,14 +225,17 @@ class SignInViewModelTest {
 
         assertEquals(listOf("c1"), graph.auth.resends)
         assertEquals("c2", vm.state.value.challenge?.challengeId)
-        assertEquals("New code sent. The old one no longer works.", vm.state.value.notice)
+        assertEquals("New code sent. The old one no longer works.", vm.state.value.notice.shown())
 
         graph.auth.nextResend = Result.failure(EmailCodeException(EmailCodeError.Wait(42)))
         vm.resendCode()
-        assertEquals("Wait 42 seconds before asking for another code.", vm.state.value.error)
+        assertEquals("Wait 42 seconds before asking for another code.", vm.state.value.error.shown())
     }
 
     private companion object {
         const val SIX_DIGITS = "Enter the 6-digit code from the email."
     }
 }
+
+/** The words a message shows, in the test JVM's (English) language. */
+private fun UiText?.shown(): String? = this?.let { runBlocking { it.text() } }

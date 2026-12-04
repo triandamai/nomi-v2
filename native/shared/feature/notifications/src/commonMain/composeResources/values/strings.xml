@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="inbox_empty_all">You're all caught up.</string>
+    <string name="inbox_empty_promo">No promotions yet.</string>
+    <string name="inbox_empty_read">No read notifications yet.</string>
+    <string name="inbox_empty_unread">Nothing unread right now.</string>
+    <string name="inbox_filter_all">All</string>
+    <string name="inbox_filter_promo">Promo</string>
+    <string name="inbox_filter_read">Read</string>
+    <string name="inbox_filter_unread">Unread</string>
+    <string name="inbox_loading">loading your inbox…</string>
+    <string name="inbox_mark_all_read">Mark all read</string>
+    <string name="inbox_show">Show</string>
+    <string name="inbox_title">Inbox</string>
+</resources>

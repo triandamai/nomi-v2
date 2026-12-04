@@ -80,21 +80,59 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.resolve
+import ai.nomi.designsystem.i18n.uiText
+import ai.nomi.feature.chat.resources.Res
+import ai.nomi.feature.chat.resources.action_cancel
+import ai.nomi.feature.chat.resources.action_delete
+import ai.nomi.feature.chat.resources.activity_working
+import ai.nomi.feature.chat.resources.day_month
+import ai.nomi.feature.chat.resources.day_today
+import ai.nomi.feature.chat.resources.day_yesterday
+import ai.nomi.feature.chat.resources.delete_msg_body
+import ai.nomi.feature.chat.resources.delete_msg_title
+import ai.nomi.feature.chat.resources.live_step
+import ai.nomi.feature.chat.resources.mine_copy
+import ai.nomi.feature.chat.resources.mine_title
+import ai.nomi.feature.chat.resources.month_short_1
+import ai.nomi.feature.chat.resources.month_short_10
+import ai.nomi.feature.chat.resources.month_short_11
+import ai.nomi.feature.chat.resources.month_short_12
+import ai.nomi.feature.chat.resources.month_short_2
+import ai.nomi.feature.chat.resources.month_short_3
+import ai.nomi.feature.chat.resources.month_short_4
+import ai.nomi.feature.chat.resources.month_short_5
+import ai.nomi.feature.chat.resources.month_short_6
+import ai.nomi.feature.chat.resources.month_short_7
+import ai.nomi.feature.chat.resources.month_short_8
+import ai.nomi.feature.chat.resources.month_short_9
+import ai.nomi.feature.chat.resources.msg_discard
+import ai.nomi.feature.chat.resources.msg_more
+import ai.nomi.feature.chat.resources.msg_not_sent
+import ai.nomi.feature.chat.resources.msg_retry
+import ai.nomi.feature.chat.resources.regen_again
+import ai.nomi.feature.chat.resources.regen_list
+import ai.nomi.feature.chat.resources.regen_longer
+import ai.nomi.feature.chat.resources.regen_shorter
+import ai.nomi.feature.chat.resources.regen_subtitle
+import ai.nomi.feature.chat.resources.regen_title
+import ai.nomi.feature.chat.resources.reply_bad
+import ai.nomi.feature.chat.resources.reply_copy
+import ai.nomi.feature.chat.resources.reply_delete
+import ai.nomi.feature.chat.resources.reply_good
+import ai.nomi.feature.chat.resources.reply_share
+import ai.nomi.feature.chat.resources.reply_sheet_title
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
 import ai.nomi.designsystem.ds.thread.Dislike as PenDislike
 
 private const val ROLE_USER = "user"
 private const val FALLBACK_AGENT = "Nomi"
 private const val MINUTES_PAD = 2
-private const val MONTH_CHARS = 3
 private const val ONE_DAY = 1
-private const val NOT_SENT = "not sent"
-private const val RETRY = "Retry"
 /** `draft_discard`. */
-private const val DISCARD = "Discard"
 /** `mine_sheet_title`, `mine_copy`. */
-private const val MINE_TITLE = "Your message"
-private const val MINE_COPY = "Copy text"
-private const val MORE_LABEL = "More"
 private const val LIFTED_ALPHA = 0f
 private const val SHOWN_ALPHA = 1f
 private val NoteGap = 6.dp
@@ -117,18 +155,18 @@ private val ReplyStackGap = 12.dp
 private val StatusOnlyKinds = setOf("suggestions", "run_failed")
 
 /** `RegenerateMenu`'s choices on a phone, as the web's regenerate sheet lists them. */
-private val RegenerateRows: List<Triple<RegenerateStyle, NomiGlyph, String>> = listOf(
-    Triple(RegenerateStyle.Again, Lucide.Refresh, "Try again"),
-    Triple(RegenerateStyle.Shorter, Lucide.Minimize, "Shorter"),
-    Triple(RegenerateStyle.Longer, Lucide.Maximize, "More detail"),
-    Triple(RegenerateStyle.List, Lucide.List, "As a list"),
+private val RegenerateRows: List<Triple<RegenerateStyle, NomiGlyph, StringResource>> = listOf(
+    Triple(RegenerateStyle.Again, Lucide.Refresh, Res.string.regen_again),
+    Triple(RegenerateStyle.Shorter, Lucide.Minimize, Res.string.regen_shorter),
+    Triple(RegenerateStyle.Longer, Lucide.Maximize, Res.string.regen_longer),
+    Triple(RegenerateStyle.List, Lucide.List, Res.string.regen_list),
 )
 
 /** One row of the thread, in order. */
 internal sealed interface ThreadRow {
     val key: String
 
-    data class Day(val label: String, override val key: String) : ThreadRow
+    data class Day(val label: UiText, override val key: String) : ThreadRow
     data class User(val message: Message) : ThreadRow { override val key get() = message.id }
 
     /** A reply (or thinking still waiting for one); [latest] once nothing came after it, [answered] once the person replied. */
@@ -214,7 +252,7 @@ internal fun ThreadRowView(
     state: ThreadState,
 ) {
     when (row) {
-        is ThreadRow.Day -> DateDivider(row.label)
+        is ThreadRow.Day -> DateDivider(row.label.resolve())
         is ThreadRow.User -> {
             val time = clock(row.message.createdAt, timeZone)
             UserTurn(
@@ -240,8 +278,8 @@ internal fun ThreadRowView(
         }
         is ThreadRow.Working -> {
             val crew = Crew.forAgentType(row.agent?.agentType)
-            val activity = row.agent?.let { phaseActivity(it.phase, it.detail) } ?: "working"
-            AgentReply(crew, crew.displayName, phone = phone) { LiveStep("${crew.displayName} is $activity…") }
+            val activity = (row.agent?.let { phaseActivity(it.phase, it.detail) } ?: uiText(Res.string.activity_working)).resolve()
+            AgentReply(crew, crew.displayName, phone = phone) { LiveStep(stringResource(Res.string.live_step, crew.displayName, activity)) }
         }
     }
 }
@@ -283,6 +321,7 @@ private fun UserTurn(
     val sending = message.status == MESSAGE_STATUS_SENDING
     val failed = message.status == MESSAGE_STATUS_FAILED
     val split = remember(message.content) { splitAttachments(message.content) }
+    val moreLabel = stringResource(Res.string.msg_more)
     if (phone) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(UserStackGap)) {
             if (split.files.isNotEmpty()) MessageAttachments(split.files, phone = true)
@@ -292,7 +331,7 @@ private fun UserTurn(
                     Modifier
                         .alpha(if (lifted) LIFTED_ALPHA else SHOWN_ALPHA)
                         .pointerInput(onMore) { detectTapGestures(onLongPress = { onMore() }) }
-                        .semantics { onLongClick(MORE_LABEL) { onMore(); true } },
+                        .semantics { onLongClick(moreLabel) { onMore(); true } },
                 ) {
                     // On its way it's the plain bubble (online sends are quick); only a send that failed says so.
                     if (failed) PhonePendingMessage(split.text, failed = true, onRetry, onDiscard) else PhoneMessageBubble(split.text)
@@ -324,9 +363,9 @@ private fun UserTurn(
 private fun FailedFilesNote(onRetry: () -> Unit, onDiscard: () -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(NoteGap), verticalAlignment = Alignment.CenterVertically) {
         DsIcon(Lucide.Alert, NoteGlyph, Ds.danger)
-        DsText(NOT_SENT, Ds.label, Ds.danger)
-        DsButton(RETRY, onRetry, variant = DsButtonVariant.Ghost)
-        DsButton(DISCARD, onDiscard, variant = DsButtonVariant.GhostDanger)
+        DsText(stringResource(Res.string.msg_not_sent), Ds.label, Ds.danger)
+        DsButton(stringResource(Res.string.msg_retry), onRetry, variant = DsButtonVariant.Ghost)
+        DsButton(stringResource(Res.string.msg_discard), onDiscard, variant = DsButtonVariant.GhostDanger)
     }
 }
 
@@ -428,11 +467,11 @@ internal fun ThreadOverlays(
             DsDialog(
                 open = true,
                 onDismiss = dismiss,
-                title = "Delete this message?",
-                description = "It's removed from the chat, and the crew's reply to it goes too. This can't be undone.",
+                title = stringResource(Res.string.delete_msg_title),
+                description = stringResource(Res.string.delete_msg_body),
                 actions = {
-                    DsButton("Cancel", dismiss, variant = DsButtonVariant.Ghost)
-                    DsButton("Delete", delete, variant = DsButtonVariant.Danger)
+                    DsButton(stringResource(Res.string.action_cancel), dismiss, variant = DsButtonVariant.Ghost)
+                    DsButton(stringResource(Res.string.action_delete), delete, variant = DsButtonVariant.Danger)
                 },
             )
         }
@@ -442,26 +481,26 @@ internal fun ThreadOverlays(
     val close = { state.sheet = null }
     val actions = state.sheet as? ReplySheet.Actions
     // A reply's sheet (Like & dislike, step 1): the quick tiles, then what else it can do.
-    DsBottomSheet(actions != null, close, "Reply", subtitle = actions?.let { "${it.name} · ${it.time}" }) {
+    DsBottomSheet(actions != null, close, stringResource(Res.string.reply_sheet_title), subtitle = actions?.let { "${it.name} · ${it.time}" }) {
         if (actions != null) {
             val message = actions.message
             DsSheetTiles(
                 listOf(
-                    SheetTile(Lucide.ThumbsUp, "Good", pressed = actions.liked) { replies.rate(message.id, if (actions.liked) null else RATING_UP); close() },
-                    SheetTile(Lucide.ThumbsDown, "Bad") { state.sheet = ReplySheet.Dislike(message) },
-                    SheetTile(Lucide.Copy, "Copy") { clipboard.setText(AnnotatedString(message.content)); close() },
-                    SheetTile(Lucide.Share, "Share") { replies.share(message.id) {}; close() },
+                    SheetTile(Lucide.ThumbsUp, stringResource(Res.string.reply_good), pressed = actions.liked) { replies.rate(message.id, if (actions.liked) null else RATING_UP); close() },
+                    SheetTile(Lucide.ThumbsDown, stringResource(Res.string.reply_bad)) { state.sheet = ReplySheet.Dislike(message) },
+                    SheetTile(Lucide.Copy, stringResource(Res.string.reply_copy)) { clipboard.setText(AnnotatedString(message.content)); close() },
+                    SheetTile(Lucide.Share, stringResource(Res.string.reply_share)) { replies.share(message.id) {}; close() },
                 ),
             )
-            if (actions.latest) SheetRow(Lucide.Refresh, "Regenerate", { state.sheet = ReplySheet.Regenerate(message) })
+            if (actions.latest) SheetRow(Lucide.Refresh, stringResource(Res.string.regen_title), { state.sheet = ReplySheet.Regenerate(message) })
             DsRule()
-            SheetRow(Lucide.Trash, "Delete reply", { close(); state.deleting = Deleting(message.id, actions.name) }, danger = true)
+            SheetRow(Lucide.Trash, stringResource(Res.string.reply_delete), { close(); state.deleting = Deleting(message.id, actions.name) }, danger = true)
         }
     }
     val regenerate = state.sheet as? ReplySheet.Regenerate
-    DsBottomSheet(regenerate != null, close, "Regenerate", subtitle = "Each result is kept as a version") {
+    DsBottomSheet(regenerate != null, close, stringResource(Res.string.regen_title), subtitle = stringResource(Res.string.regen_subtitle)) {
         if (regenerate != null) {
-            RegenerateRows.forEach { (style, icon, label) -> SheetRow(icon, label, { replies.regenerate(regenerate.message.id, style); close() }) }
+            RegenerateRows.forEach { (style, icon, label) -> SheetRow(icon, stringResource(label), { replies.regenerate(regenerate.message.id, style); close() }) }
         }
     }
     val dislike = state.sheet as? ReplySheet.Dislike
@@ -488,12 +527,12 @@ internal fun ThreadOverlays(
     val mine = state.sheet as? ReplySheet.Mine
     val mineText = mine?.let { splitAttachments(it.message.content).text }.orEmpty()
     DsBottomSheet(
-        mine != null, close, MINE_TITLE, subtitle = mine?.time,
+        mine != null, close, stringResource(Res.string.mine_title), subtitle = mine?.time,
         lifted = if (mineText.isNotEmpty()) ({ PhoneMessageBubble(mineText, lifted = true) }) else null,
     ) {
         if (mine != null) {
-            SheetRow(Lucide.Copy, MINE_COPY, { clipboard.setText(AnnotatedString(mineText)); close() })
-            if (mine.failed) SheetRow(Lucide.Trash, DISCARD, { onDiscardSend(mine.message.id); close() }, danger = true)
+            SheetRow(Lucide.Copy, stringResource(Res.string.mine_copy), { clipboard.setText(AnnotatedString(mineText)); close() })
+            if (mine.failed) SheetRow(Lucide.Trash, stringResource(Res.string.msg_discard), { onDiscardSend(mine.message.id); close() }, danger = true)
         }
     }
 }
@@ -501,14 +540,21 @@ internal fun ThreadOverlays(
 private fun dayOf(epochMs: Long, timeZone: TimeZone): LocalDate = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone).date
 
 /** "Today", "Yesterday", or the date ("12 Nov"), as the thread's day dividers say it. */
-private fun dayLabel(day: LocalDate, timeZone: TimeZone): String {
+private fun dayLabel(day: LocalDate, timeZone: TimeZone): UiText {
     val today = Clock.System.now().toLocalDateTime(timeZone).date
     return when (day) {
-        today -> "Today"
-        today.minus(ONE_DAY, DateTimeUnit.DAY) -> "Yesterday"
-        else -> "${day.day} ${day.month.name.take(MONTH_CHARS).lowercase().replaceFirstChar { it.uppercase() }}"
+        today -> uiText(Res.string.day_today)
+        today.minus(ONE_DAY, DateTimeUnit.DAY) -> uiText(Res.string.day_yesterday)
+        else -> uiText(Res.string.day_month, day.day, MonthsShort[day.month.ordinal])
     }
 }
+
+/** "Jan" … "Dec" in the app's language, by month (January first). */
+internal val MonthsShort = listOf(
+    Res.string.month_short_1, Res.string.month_short_2, Res.string.month_short_3, Res.string.month_short_4,
+    Res.string.month_short_5, Res.string.month_short_6, Res.string.month_short_7, Res.string.month_short_8,
+    Res.string.month_short_9, Res.string.month_short_10, Res.string.month_short_11, Res.string.month_short_12,
+)
 
 private fun clock(epochMs: Long, timeZone: TimeZone): String {
     val local = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone)

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="bubble_collapse">Collapse</string>
+    <string name="bubble_dismiss">Dismiss bubble</string>
+    <string name="bubble_hide">Hide bubble</string>
+    <string name="card_chat_done">Chat finished</string>
+    <string name="card_chat_stopped">Chat stopped</string>
+    <string name="card_done_body">Your crew wrapped up.</string>
+    <string name="card_failed_body">Something went wrong in this chat.</string>
+    <string name="card_needs_input">Needs your input</string>
+    <string name="card_new_reply">New reply</string>
+    <string name="card_tap_to_read">Tap to read the reply</string>
+    <string name="card_wait_answer">Waiting for your answer</string>
+    <string name="card_wait_approval">Waiting for your approval</string>
+    <string name="card_wait_connect">Waiting for a connection</string>
+    <string name="companion_not_sent">Not sent. Open the chat to retry.</string>
+    <string name="panel_answering">Answering…</string>
+    <string name="panel_ask">Ask Nomi anything…</string>
+    <string name="panel_asking">Asking Nomi</string>
+    <string name="panel_crew">Crew at work</string>
+    <string name="panel_follow_up">Ask a follow-up…</string>
+    <string name="panel_new_question">New question</string>
+    <string name="panel_open">Open</string>
+    <string name="panel_open_nomi">Open Nomi</string>
+    <string name="panel_open_project">Open %1$s</string>
+    <string name="panel_projects">Projects</string>
+    <string name="panel_ready">Ready when you are</string>
+    <string name="panel_recent">Recent chats</string>
+    <string name="panel_reply">Reply…</string>
+    <string name="panel_send">Send</string>
+    <string name="panel_working">Working…</string>
+    <string name="phase_thinking">Thinking…</string>
+    <string name="phase_tool">Using a tool…</string>
+    <string name="phase_writing">Writing a reply…</string>
+</resources>

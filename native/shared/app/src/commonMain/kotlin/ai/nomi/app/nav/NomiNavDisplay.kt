@@ -40,6 +40,9 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.window.core.layout.WindowSizeClass
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.nav_pick_chat
+import org.jetbrains.compose.resources.stringResource
 
 /**
  * The app's screens over [backStack]. Each entry gets its own ViewModel store, cleared when the entry leaves the
@@ -138,6 +141,6 @@ private fun NoChatSelected() {
         verticalArrangement = Arrangement.spacedBy(NoChatGap, Alignment.CenterVertically),
     ) {
         AgentShape(NomiIdentity, NoChatAvatar, face = true)
-        Text("Pick a chat to read it here.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(Res.string.nav_pick_chat), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
