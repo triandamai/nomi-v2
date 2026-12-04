@@ -43,6 +43,8 @@ impl Http {
             .use_preconfigured_tls((*tls).clone())
             .connect_timeout(CONNECT_TIMEOUT)
             .timeout(REQUEST_TIMEOUT)
+            .tcp_keepalive(Duration::from_secs(30))
+            .pool_idle_timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(POOL_IDLE_PER_HOST)
             .user_agent(USER_AGENT)
             // Never follow a redirect off HTTPS, or anywhere a bearer token could leak.
@@ -76,11 +78,24 @@ impl Http {
     }
 }
 
+fn error_chain(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        out.push_str(": ");
+        out.push_str(&cause.to_string());
+        source = cause.source();
+    }
+    out
+}
+
 pub(crate) fn transport_error(error: reqwest::Error) -> NomiError {
+    let detail = error_chain(&error);
+    tracing::warn!(%detail, "network request failed");
     let reason = if error.is_timeout() {
-        "the request timed out".to_owned()
+        format!("the request timed out ({detail})")
     } else {
-        error.to_string()
+        detail
     };
     NomiError::Network { reason }
 }
