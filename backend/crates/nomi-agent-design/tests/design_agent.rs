@@ -665,3 +665,49 @@ async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: P
     assert!(spent.contains("used up"), "{spent}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
 }
+
+fn deck(title: &str) -> serde_json::Value {
+    let html = "<html><head><meta name=\"viewport\" content=\"width=device-width\"><title>Deck</title></head><body><div class=\"deck\"><section class=\"slide\" data-design-id=\"cover\"><h1>Warung Bu Sri</h1></section></div></body></html>";
+    json!({"kind": "deck", "direction_id": "editorial", "title": title, "files": [{"path": "index.html", "content": html}]})
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_deck_made_in_a_web_chat_becomes_a_presentation_project_once(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    sqlx::query("UPDATE sessions SET channel = 'web', user_id = $2 WHERE id = $1").bind(session_id).bind(user_id).execute(&pool).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    picked(&pool, session_id, user_id).await;
+
+    let first = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Pitch deck for the bank")).await.unwrap();
+    let (project_id, kind, chat): (Uuid, String, Uuid) = sqlx::query_as("SELECT id, kind, session_id FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!((kind.as_str(), chat), ("presentation", session_id), "the chat is the presentation's own chat");
+    match first.block.expect("the person is shown the project") {
+        nomi_agent_core::ContentBlock::ProjectLink { project_id: linked, session_id: linked_chat, name, project_type } => {
+            assert_eq!((linked, linked_chat, name.as_str(), project_type.as_str()), (project_id, session_id, "Pitch deck for the bank", "presentation"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(first.display_text.contains("is a presentation project now"), "{}", first.display_text);
+
+    let second = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Pitch deck for the bank")).await.unwrap();
+    assert!(second.block.is_none(), "a chat becomes a project once");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_or_a_deck_outside_the_web_app_stays_a_chat(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    picked(&pool, session_id, user_id).await;
+    let page = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", preview("editorial", HERO_ONLY)).await.unwrap();
+    assert!(page.block.is_none());
+    let on_telegram = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Deck")).await.unwrap();
+    assert!(on_telegram.block.is_none(), "project pages are on the web");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 0);
+}

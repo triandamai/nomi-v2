@@ -30,6 +30,14 @@ pub async fn session_project(conn: &mut PoolConnection<Postgres>, session_id: Uu
         .await?)
 }
 
+/// What the chat's project is (`web`, `presentation`, `video`), if it's a project chat.
+pub async fn session_project_kind(conn: &mut PoolConnection<Postgres>, session_id: Uuid) -> Result<Option<String>, TurnError> {
+    Ok(sqlx::query_scalar("SELECT kind FROM projects WHERE id = chat_project($1)")
+        .bind(session_id)
+        .fetch_optional(&mut **conn)
+        .await?)
+}
+
 /// Whether the chat is on the web (the only place with project pages).
 pub async fn is_web_session(conn: &mut PoolConnection<Postgres>, session_id: Uuid) -> Result<bool, TurnError> {
     let channel: Option<String> = sqlx::query_scalar("SELECT channel FROM sessions WHERE id = $1").bind(session_id).fetch_optional(&mut **conn).await?;
