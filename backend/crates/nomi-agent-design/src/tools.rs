@@ -697,7 +697,16 @@ impl Tool for SavePreview {
         let mut said = saved_message(session_id, version, &artifact.manifest, &missing, published.as_ref());
         said.push_str(&from_draft_message(&from_draft));
         said.push_str(&resolved_message(version, &resolved, still_open));
-        Ok(ToolOutcome::text(said))
+        // A deck or a video in an ordinary web chat becomes a project; the person is shown its card.
+        let adopted = crate::project::adopt(&mut **conn, session_id, user_id, artifact.manifest.kind, &artifact.manifest.title).await.unwrap_or_else(|e| {
+            tracing::error!(error = %e, "design preview: the chat couldn't be made a project");
+            None
+        });
+        let block = adopted.map(|(project_id, project_type)| {
+            said.push_str(&format!("\nThis chat is a {project_type} project now: \"{}\". The person was shown its card and taken to it.", artifact.manifest.title));
+            ContentBlock::ProjectLink { project_id, session_id, name: artifact.manifest.title.clone(), project_type: project_type.to_string() }
+        });
+        Ok(ToolOutcome { display_text: said, block, media: Vec::new() })
     }
 }
 

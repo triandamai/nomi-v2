@@ -3,6 +3,7 @@
 pub mod library;
 pub mod reading;
 pub mod render;
+pub mod project;
 pub mod tools;
 
 use nomi_agent_core::ToolContext;

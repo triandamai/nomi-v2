@@ -349,6 +349,23 @@ async fn run_locked_turn(
     // Rena or Koda take it like any other message there, and see the file in it.
     // The members this person switched off: the router passes them by.
     let off = nomi_agent_core::personal_crew::disabled_agent_types(conn, user_id).await;
+
+    // A presentation's or a video's chat is Sora's: she made it and changes it.
+    if in_project && projects::session_project_kind(conn, session_id).await?.is_some_and(|kind| kind != "web") {
+        let design = nomi_agent_core::crew::DESIGN_AGENT_TYPE;
+        if let Some(sora) = registry.find(design).filter(|a| !off.contains(a.agent_type().as_ref())) {
+            let agent_session_id = match routing::find_active_agent_session(conn, session_id, sender_channel_identity_id).await? {
+                Some(active) if routing::load_active_agent_session_details(conn, active).await?.agent_type == design => active,
+                Some(active) => {
+                    let details = routing::load_active_agent_session_details(conn, active).await?;
+                    routing::complete_agent_session(conn, mqtt, active, session_id, &details.agent_type, "completed", "handed over to design").await?;
+                    routing::spawn_agent_session(conn, mqtt, session_id, sender_channel_identity_id, design, sora.display_name().as_ref()).await?
+                }
+                None => routing::spawn_agent_session(conn, mqtt, session_id, sender_channel_identity_id, design, sora.display_name().as_ref()).await?,
+            };
+            return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, sora, session_id, agent_session_id, sender_channel_identity_id, user_id).await;
+        }
+    }
     if !in_project && nomi_agent_core::attachments::has_attachments(text) {
         if let Some(files) = registry.find(nomi_agent_core::attachments::FILES_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref())) {
             return run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, files, session_id, session_id, sender_channel_identity_id, user_id).await;
