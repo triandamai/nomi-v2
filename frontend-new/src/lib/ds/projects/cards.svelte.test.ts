@@ -321,3 +321,43 @@ describe('PhoneProjectDetail (Mobile / Project Detail)', () => {
 		expect(onback).toHaveBeenCalledOnce();
 	});
 });
+
+// Projects → Project / Card / Presentation (C9Rhdh), Making (xZvob) and Video (S8SL1S).
+describe('a presentation or a video project', () => {
+	it('wears its kind on Sora’s tint and always opens its studio', async () => {
+		const { container } = await render(ProjectCard, { name: 'Pitch deck for the bank', description: 'Short pitch for Bu Sri’s stall', tone: 'nomi', kind: 'presentation', status: 'live', statusLabel: 'ready', detail: 'Opens in Presentation Studio', footer: 'presentation · 1 chat · 2h ago', href: '/projects/p1' });
+		const tile = container.querySelector('article > div > span')!;
+		expect([box(tile).width, box(tile).height]).toEqual([36, 36]);
+		expect(tile.querySelector('svg')).not.toBeNull();
+		await expect.element(page.getByText('presentation · 1 chat · 2h ago')).toBeVisible();
+		await expect.element(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/projects/p1');
+	});
+
+	it('shows Sora at work while she makes it, still with Open', async () => {
+		await render(ProjectCard, { name: 'Weekly specials', description: 'Menu', tone: 'nomi', kind: 'video', status: 'building', statusLabel: 'Sora is making it', footer: 'video · 1 chat · started 10:21', href: '/projects/p2' });
+		await expect.element(page.getByText('Sora is making it')).toBeVisible();
+		await expect.element(page.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/projects/p2');
+		await expect.element(page.getByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+	});
+});
+
+// Projects → Project / Composer (MDdO8) and its Presentation (A0tHe) and Video (uHhMg) variants.
+describe('ProjectComposer’s kind of project', () => {
+	it('asks Sora for a deck or a video once its kind is picked', async () => {
+		const onbuild = vi.fn();
+		const screen = await render(ProjectComposer, { domain: 'trian.space', onbuild, onimport: () => {} });
+		await expect.element(page.getByRole('radio', { name: 'Web app' })).toHaveAttribute('aria-checked', 'true');
+		await expect.element(page.getByRole('button', { name: /Import from GitHub/ })).toBeVisible();
+		await page.getByRole('radio', { name: 'Presentation' }).click();
+		await expect.element(page.getByRole('textbox')).toHaveAttribute('placeholder', 'Describe the deck you need, e.g. a pitch for the bank…');
+		await expect.element(page.getByRole('button', { name: /Make the deck/ })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: /Import from GitHub/ })).not.toBeInTheDocument();
+		await expect.element(page.getByText('git repo')).not.toBeInTheDocument();
+		await page.getByRole('radio', { name: 'Video' }).click();
+		await expect.element(page.getByRole('button', { name: /Make the video/ })).toBeVisible();
+		await page.getByRole('textbox').fill('A pre-order promo');
+		await page.getByRole('button', { name: /Make the video/ }).click();
+		expect(onbuild).toHaveBeenCalledWith('A pre-order promo');
+		screen.unmount();
+	});
+});

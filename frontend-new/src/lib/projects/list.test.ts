@@ -35,10 +35,10 @@ describe('the project cards', () => {
 			['invoice', 'draft', null],
 			['done', 'draft', null],
 		]);
-		expect(cards[0]).toMatchObject({ url: 'warung.trian.space', footer: '2 chats · deploy #3 · 2d ago', description: 'Menu and pre-order', href: '/projects/warung' });
+		expect(cards[0]).toMatchObject({ url: 'warung.trian.space', footer: 'web app · 2 chats · deploy #3 · 2d ago', description: 'Menu and pre-order', href: '/projects/warung' });
 		expect(cards[1].detail).toBe('nothing deployed · files kept');
-		expect(cards[2]).toMatchObject({ footer: '1 chat · 2d ago', description: 'Started by Mario' });
-		expect(projectCards([project('fresh', { updated_at: '2026-11-13T09:59:30Z' })], now)[0].footer).toBe('1 chat · just now');
+		expect(cards[2]).toMatchObject({ footer: 'web app · 1 chat · 2d ago', description: 'Started by Mario' });
+		expect(projectCards([project('fresh', { updated_at: '2026-11-13T09:59:30Z' })], now)[0].footer).toBe('web app · 1 chat · just now');
 	});
 
 	it('shows Koda at work, a publish running, and Deploy only where this Nomi publishes', () => {
@@ -97,6 +97,21 @@ describe('the project cards', () => {
 		const [first] = projectCards([project('warung')], now);
 		const [again] = projectCards([project('warung')], now);
 		expect(first.tone).toBe(again.tone);
+	});
+});
+
+describe('presentations and videos', () => {
+	it('say what they are, open in their studio, and show Sora at work', () => {
+		const [deck, video, making] = projectCards(
+			[project('deck', { kind: 'presentation', description: 'For the bank' }), project('promo', { kind: 'video' }), project('specials', { kind: 'presentation' })],
+			now,
+			{ active: new Set(['s-specials']) },
+		);
+		expect(deck).toMatchObject({ kind: 'presentation', status: 'live', statusLabel: 'ready', footer: 'presentation · 1 chat · 2d ago', href: '/projects/deck', next: null });
+		expect(deck.detail).toBe('Opens in Presentation Studio');
+		expect(video).toMatchObject({ kind: 'video', footer: 'video · 1 chat · 2d ago' });
+		expect(video.detail).toBe('Opens in its chat with Sora');
+		expect(making).toMatchObject({ status: 'building', statusLabel: 'Sora is making it', next: null });
 	});
 });
 

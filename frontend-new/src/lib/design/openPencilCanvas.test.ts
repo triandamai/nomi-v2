@@ -642,4 +642,119 @@ describe('a .pen version the canvas could not read', () => {
 		expect(model.penUnreadable).toBe(false);
 		expect(model.frames.length).toBeGreaterThanOrEqual(2);
 	});
+
+	it('preserves white text on dark buttons, draws ellipses, vector icons, shadows, and centered text', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			children: [
+				{
+					type: 'frame',
+					id: 'home',
+					name: 'Home',
+					width: 390,
+					height: 600,
+					fill: '#FAF8F5',
+					layout: 'vertical',
+					gap: 16,
+					padding: 20,
+					children: [
+						{
+							type: 'frame',
+							id: 'cta-btn',
+							width: 200,
+							height: 48,
+							fill: '#1F6F5C',
+							cornerRadius: 10,
+							effect: { type: 'shadow', color: '#00000033', offset: { x: 0, y: 6 }, blur: 16 },
+							layout: 'horizontal',
+							justifyContent: 'center',
+							alignItems: 'center',
+							children: [
+								{
+									type: 'text',
+									id: 'cta-label',
+									content: 'Pesan sekarang',
+									fontSize: 16,
+									fontWeight: 600,
+									textAlign: 'center',
+									fill: '#FFFFFF'
+								}
+							]
+						},
+						{
+							type: 'ellipse',
+							id: 'avatar-dot',
+							width: 40,
+							height: 40,
+							fill: '#C85A32'
+						},
+						{
+							type: 'path',
+							id: 'icon-check',
+							width: 20,
+							height: 20,
+							geometry: 'M4 12 L10 18 L20 6',
+							stroke: { align: 'center', thickness: 2, fill: '#1A1917' }
+						}
+					]
+				}
+			]
+		});
+
+		const model = buildStudioSceneModel({
+			directions,
+			preview: { ...preview, pen_files: ['canvas.pen'] },
+			activeDirection: directions[0],
+			rawPenJson: rawPen
+		});
+
+		const calls: Array<{ method: string; args: unknown[]; fillStyle?: string; textAlign?: string; shadowBlur?: number }> = [];
+		const dummyCtx: any = {
+			measureText: (text: string) => ({ width: text.length * 8 }),
+			save: () => calls.push({ method: 'save', args: [] }),
+			restore: () => calls.push({ method: 'restore', args: [] }),
+			scale: (...args: unknown[]) => calls.push({ method: 'scale', args }),
+			translate: (...args: unknown[]) => calls.push({ method: 'translate', args }),
+			clearRect: (...args: unknown[]) => calls.push({ method: 'clearRect', args }),
+			beginPath: () => calls.push({ method: 'beginPath', args: [] }),
+			rect: (...args: unknown[]) => calls.push({ method: 'rect', args }),
+			roundRect: (...args: unknown[]) => calls.push({ method: 'roundRect', args }),
+			ellipse: (...args: unknown[]) => calls.push({ method: 'ellipse', args }),
+			moveTo: (...args: unknown[]) => calls.push({ method: 'moveTo', args }),
+			lineTo: (...args: unknown[]) => calls.push({ method: 'lineTo', args }),
+			bezierCurveTo: (...args: unknown[]) => calls.push({ method: 'bezierCurveTo', args }),
+			fill: (...args: unknown[]) => calls.push({ method: 'fill', args, fillStyle: dummyCtx.fillStyle, shadowBlur: dummyCtx.shadowBlur }),
+			stroke: (...args: unknown[]) => calls.push({ method: 'stroke', args }),
+			fillText: (...args: unknown[]) => calls.push({ method: 'fillText', args, fillStyle: dummyCtx.fillStyle, textAlign: dummyCtx.textAlign }),
+			fillRect: (...args: unknown[]) => calls.push({ method: 'fillRect', args }),
+			strokeRect: (...args: unknown[]) => calls.push({ method: 'strokeRect', args }),
+			clip: () => calls.push({ method: 'clip', args: [] })
+		};
+
+		const canvas: any = { clientWidth: 800, clientHeight: 800, getContext: () => dummyCtx };
+		paintOpenPencilSceneCanvas(canvas, model, {
+			panX: 0,
+			panY: 0,
+			zoom: 1,
+			hoveredNodeId: null,
+			selectedNodeId: null
+		});
+
+		// 1. White text on dark primary button stays white and centered
+		const ctaText = calls.find((c) => c.method === 'fillText' && c.args[0] === 'Pesan sekarang');
+		expect(ctaText).toBeDefined();
+		expect(ctaText?.fillStyle?.toLowerCase()).toMatch(/#ffffff|rgb\(255,\s*255,\s*255\)/);
+		expect(ctaText?.textAlign).toBe('center');
+
+		// 2. Drop shadow was applied to the button fill
+		const shadowedFill = calls.find((c) => c.method === 'fill' && c.shadowBlur === 16);
+		expect(shadowedFill).toBeDefined();
+
+		// 3. Ellipse drew a real ellipse
+		expect(calls.some((c) => c.method === 'ellipse')).toBe(true);
+
+		// 4. SVG path icon traced vector segments
+		expect(calls.some((c) => c.method === 'moveTo')).toBe(true);
+		expect(calls.some((c) => c.method === 'lineTo')).toBe(true);
+	});
 });

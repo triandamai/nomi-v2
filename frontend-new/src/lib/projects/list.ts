@@ -1,6 +1,6 @@
 import { m } from '$lib/paraglide/messages';
 import { ago } from '$lib/adapters/time';
-import type { ProjectSummary } from '$lib/adapters/api';
+import type { ProjectKind, ProjectSummary } from '$lib/adapters/api';
 import type { CrewId } from '$lib/ds/agents/crew';
 import type { ProjectStatus } from '$lib/ds/projects/ProjectCard.svelte';
 import type { ProjectFilter } from '$lib/ds/projects/ProjectToolbar.svelte';
@@ -17,6 +17,8 @@ import type { ProjectSort } from '$lib/ds/projects/SortMenu.svelte';
 
 export type ProjectCardData = {
 	id: string;
+	/** What it is, and so where it opens. */
+	kind: ProjectKind;
 	sessionId: string;
 	name: string;
 	description: string;
@@ -75,7 +77,15 @@ const filesLabel = (count: number) => (count === 1 ? m.projects_files_one() : m.
 
 type Shown = Pick<ProjectCardData, 'status' | 'statusLabel' | 'meta' | 'detail' | 'next' | 'questions'> & { url?: string };
 
+// A presentation or a video opens in its studio, whatever it's doing: ready, or Sora at work on it.
+function madeBySora(project: ProjectSummary, context: CardContext): Shown {
+	const opens = project.kind === 'video' ? m.projects_opens_video() : m.projects_opens_presentation();
+	if (context.active?.has(project.session_id)) return { status: 'building', statusLabel: m.project_card_making({ agent: 'Sora' }), detail: opens, next: null };
+	return { status: 'live', statusLabel: m.projects_status_ready(), detail: opens, next: null };
+}
+
 function stateOf(project: ProjectSummary, context: CardContext, now: Date): Shown {
+	if (project.kind === 'presentation' || project.kind === 'video') return madeBySora(project, context);
 	const files = project.files_count ?? 0;
 	const deploys = project.deploys_count ?? 0;
 	const since = context.deploying?.[project.id];
@@ -95,14 +105,18 @@ function stateOf(project: ProjectSummary, context: CardContext, now: Date): Show
 	return { status: 'draft', detail: files ? m.projects_draft_detail({ files: filesLabel(files) }) : m.projects_draft_empty(), next: files && context.publishing ? 'deploy' : null };
 }
 
+const TYPE_WORD: Record<ProjectKind, () => string> = { web: m.project_type_web, presentation: m.project_type_presentation, video: m.project_type_video };
+
 export function projectCards(projects: ProjectSummary[], now: Date, context: CardContext = {}): ProjectCardData[] {
 	return projects.map((project) => {
 		const chats = project.chats_count ?? 0;
 		const deploys = project.deploys_count ?? 0;
 		const { url, ...shown } = stateOf(project, context, now);
-		const footer = [chats === 1 ? m.projects_chats_one() : m.projects_chats({ count: chats }), ...(deploys ? [m.projects_deploy({ number: deploys })] : []), now.getTime() - Date.parse(project.updated_at) < 60_000 ? m.projects_just_now() : m.projects_ago({ when: ago(project.updated_at, now) })];
+		const kind = project.kind ?? 'web';
+		const footer = [TYPE_WORD[kind](), chats === 1 ? m.projects_chats_one() : m.projects_chats({ count: chats }), ...(deploys ? [m.projects_deploy({ number: deploys })] : []), now.getTime() - Date.parse(project.updated_at) < 60_000 ? m.projects_just_now() : m.projects_ago({ when: ago(project.updated_at, now) })];
 		return {
 			id: project.id,
+			kind,
 			sessionId: project.session_id,
 			name: project.name,
 			description: project.description?.trim() || m.projects_started_by({ name: project.created_by }),

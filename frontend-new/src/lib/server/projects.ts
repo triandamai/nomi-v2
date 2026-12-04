@@ -59,8 +59,9 @@ export async function loadProjects(event: ApiEvent): Promise<LoadedProjects> {
 export type Started = { ok: true; sessionId: string; projectId: string; sent: boolean } | { ok: false; status: number; needsWorkspace?: boolean; message: string };
 
 /** A new project in the workspace, its chat started with what the person described. */
-export async function startProject(event: ApiEvent, orgId: string | null, description: string): Promise<Started> {
-	const made = await call(event, '/api/projects', { method: 'POST', body: JSON.stringify(orgId ? { org_id: orgId } : {}) });
+export async function startProject(event: ApiEvent, orgId: string | null, description: string, kind: 'web' | 'presentation' | 'video' = 'web'): Promise<Started> {
+	const body = { ...(orgId && { org_id: orgId }), ...(kind !== 'web' && { kind }) };
+	const made = await call(event, '/api/projects', { method: 'POST', body: JSON.stringify(body) });
 	if (!made.ok) {
 		const message = (await made.text()).trim().slice(0, 200);
 		return { ok: false, status: made.status, ...((made.status === 409 || made.status === 404) && { needsWorkspace: true }), message };

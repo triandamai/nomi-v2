@@ -29,9 +29,9 @@ const TRIMMED_MARK: &str = "[Trimmed to save room:";
 /// whole when it's longer than this.
 const TRIM_INPUT_OVER_CHARS: usize = 400;
 /// Tools whose results are instructions the agent keeps following (a stack's guide, the
-/// person's plan): never trimmed, so a long build doesn't drift from them. They're a few
-/// thousand characters each.
-const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan"];
+/// person's plan, Sora's design skills): never trimmed, so a long build doesn't drift from them
+/// or waste turns re-reading them.
+const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan", "read_design_skill"];
 
 /// Roughly how much text a conversation carries (files sent as media aren't counted: they're
 /// only ever in the newest message).

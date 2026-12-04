@@ -277,6 +277,7 @@
         "generate_image",
         "propose_directions",
         "save_preview",
+        "patch_preview",
         "read_preview",
         "screenshot_preview",
         "approve_version",
@@ -290,6 +291,7 @@
         "create_handoff": false,
         "generate_image": true,
         "list_connected_tools": false,
+        "patch_preview": false,
         "propose_directions": false,
         "read_design_skill": false,
         "read_preview": false,
@@ -3140,6 +3142,96 @@
         "type": "object"
       }
     },
+    "patch_preview": {
+      "description": "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback.",
+      "input_schema": {
+        "properties": {
+          "ops": {
+            "description": "Ordered list of surgical edits to apply to the .pen document",
+            "items": {
+              "properties": {
+                "id": {
+                  "description": "Target node id (for update or remove)",
+                  "type": "string"
+                },
+                "index": {
+                  "description": "Optional child index (for insert; appends if omitted)",
+                  "type": "integer"
+                },
+                "name": {
+                  "description": "Variable name without $ (for set_variable)",
+                  "type": "string"
+                },
+                "node": {
+                  "description": "New .pen node to insert (for insert)",
+                  "type": "object"
+                },
+                "op": {
+                  "enum": [
+                    "update",
+                    "remove",
+                    "insert",
+                    "set_variable"
+                  ],
+                  "type": "string"
+                },
+                "parent_id": {
+                  "description": "Parent frame id (for insert)",
+                  "type": "string"
+                },
+                "props": {
+                  "description": "Properties to merge into the node (for update; null removes a key)",
+                  "type": "object"
+                },
+                "screen_id": {
+                  "description": "Optional top-level frame id to scope the edit",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Variable definition, e.g. {\"type\":\"color\",\"value\":\"#1F6F5C\"} (for set_variable)"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "resolves": {
+            "description": "Open feedback numbers this patched version resolves",
+            "items": {
+              "properties": {
+                "feedback": {
+                  "type": "integer"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "feedback",
+                "note"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Optional updated version title; keeps the previous title when omitted",
+            "type": "string"
+          },
+          "version": {
+            "description": "Preview version to patch; defaults to the newest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ops"
+        ],
+        "type": "object"
+      }
+    },
     "post_crew_note": {
       "description": "Pin a short note to this chat's crew notes, which every crew member working here reads: a fact or decision the others should keep to (\"Budget is 5 million rupiah\", \"They want the site in Indonesian\", \"Logged the receipt, don't log it again\"). One fact per note; not for chatting with the person.",
       "input_schema": {
@@ -4469,6 +4561,10 @@
     },
     "make_file": {
       "gateable": false,
+      "quiet": false
+    },
+    "patch_preview": {
+      "gateable": true,
       "quiet": false
     },
     "post_crew_note": {

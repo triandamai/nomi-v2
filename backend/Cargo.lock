@@ -4142,6 +4142,7 @@ dependencies = [
  "chrono",
  "nomi-agent-chitchat",
  "nomi-agent-core",
+ "nomi-agent-design",
  "nomi-agent-files",
  "nomi-agent-money",
  "nomi-agent-personality",

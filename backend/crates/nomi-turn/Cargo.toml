@@ -20,6 +20,7 @@ tokio = { version = "1", features = ["time"] }
 tracing = "0.1"
 
 [dev-dependencies]
+nomi-agent-design = { path = "../nomi-agent-design" }
 nomi-agent-money = { path = "../nomi-agent-money" }
 nomi-agent-chitchat = { path = "../nomi-agent-chitchat" }
 nomi-agent-files = { path = "../nomi-agent-files" }

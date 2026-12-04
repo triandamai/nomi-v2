@@ -6,7 +6,7 @@
 		"build": "DcG0H Design System / Build",
 		"projects": "URIB6 Design System / Projects"
 	},
-	"exported": "2026-10-30; projects 2026-11-11",
+	"exported": "2026-10-30; projects 2026-12-04",
 	"viewport": "1600 wide; sections relative to the sheet's DS Header, boards relative to their section",
 	"sheets": {
 		"nomi": {
@@ -190,21 +190,21 @@
 		"projects": {
 			"sections": [
 				["DS Header", 0, 112],
-				["Page parts", 176, 811],
-				["Projects", 1051, 3994]
+				["Page parts", 176, 821],
+				["Projects", 1061, 5090]
 			],
 			"boards": {
 				"Page parts": [
-					["Top bar & header", 0, 60, 1472, 363],
-					["Toolbar & sections", 0, 447, 1472, 364]
+					["Top bar & header", 0, 60, 1472, 373],
+					["Toolbar & sections", 0, 457, 1472, 364]
 				],
 				"Projects": [
-					["Project cards", 0, 60, 1472, 913],
-					["Menus & confirms", 0, 997, 1472, 446],
-					["Workspace dialogs", 0, 1467, 1472, 444],
-					["Toolbar, empty & error", 0, 1935, 1472, 631],
-					["Import from GitHub", 0, 2590, 1472, 654],
-					["Project detail", 0, 3268, 1472, 726]
+					["Project cards", 0, 60, 1472, 1381],
+					["Menus & confirms", 0, 1465, 1472, 446],
+					["Workspace dialogs", 0, 1935, 1472, 444],
+					["Toolbar, empty & error", 0, 2403, 1472, 631],
+					["Import from GitHub", 0, 3058, 1472, 654],
+					["Project detail", 0, 3736, 1472, 1354]
 				]
 			}
 		}

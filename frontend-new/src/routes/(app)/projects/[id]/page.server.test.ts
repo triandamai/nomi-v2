@@ -30,6 +30,27 @@ describe('a project’s workspace', () => {
 		expect(await thrown(() => load(at(() => new Response('', { status: 404 }), { id: 'p1' }).event as never))).toMatchObject({ status: 404 });
 	});
 
+	it('opens a presentation in Presentation Studio, with its chat and its newest deck', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Pitch deck', kind: 'presentation', session_id: 's1', files: [], stack: 'static' });
+			if (call.url.endsWith('/api/sessions/s1/design')) return json({ previews: [{ version: 3, kind: 'deck', title: 'Pitch deck', preview_token: 'tk' }], approval: { version: 2 } });
+			if (call.url.endsWith('/api/design/preview/tk/index.html')) return new Response('<div class="deck"><section class="slide"><h1>Warung</h1></section></div>');
+			if (call.url.includes('/api/sessions/s1/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		const loaded = (await load(event as never)) as { kind?: string; title: string; studio: { deck: { version: number } | null; slides: unknown[]; approval: unknown } };
+		expect(loaded.kind).toBe('presentation');
+		expect(loaded.title).toBe('Pitch deck');
+		expect(loaded.studio.deck?.version).toBe(3);
+		expect(loaded.studio.slides).toEqual([{ title: 'Warung', notes: '' }]);
+		expect(loaded.studio.approval).toEqual({ version: 2 });
+	});
+
+	it('opens a video in its chat with Sora, until Video Maker Studio is here', async () => {
+		const { event } = at((call) => (call.url.endsWith('/api/projects/p1') ? json({ id: 'p1', name: 'Promo', kind: 'video', session_id: 's9', files: [], stack: 'static' }) : json({ projects: [] })), { id: 'p1' });
+		expect(await thrown(() => load(event as never))).toMatchObject({ status: 303, location: '/chat/s9' });
+	});
+
 	it('serves the project’s files to a grant in the address, sandboxed, and nothing without one', async () => {
 		const grant = sealPreview('p1', 'token-1');
 		const { api, event } = at(() => new Response('<h1>Warung</h1>', { headers: { 'content-type': 'text/html' } }), { id: 'p1', path: `~${grant}/` });

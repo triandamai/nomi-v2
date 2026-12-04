@@ -71,6 +71,11 @@ These override any default commit or PR behaviour of any tool.
 
 ## Working agreements
 
+- No comments. Every code change runs the `no-comments` skill on its diff
+  before it is committed or handed off. Code explains itself through names,
+  types and structure; only the keeps listed in `.claude/agents/comment-sicko.md`
+  survive.
+
 - Real content only. Indonesian context: `Rp 249.000`, `26 Jul 2026`, Budi Santoso.
   No lorem ipsum in code, fixtures, or designs.
 - Every user-facing surface ships five states: empty, loading, error, populated, mobile.

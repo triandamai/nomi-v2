@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { Activity, ArrowDownAZ, Building2, Calendar, CircleCheck, FolderPlus, MessageCircle, Wrench, CalendarCheck, CircleAlert, Clock, FileText, FolderSearch, Plus, SearchX, Settings, Store, X } from '@lucide/svelte';
+	import { Activity, ArrowDownAZ, Building2, Calendar, CircleCheck, FolderPlus, MessageCircle, Wrench, CalendarCheck, CircleAlert, Clock, FileText, FolderSearch, Plus, SearchX, Settings, Store, X, Clapperboard, Presentation } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import { madeFacts, type MadeSummary } from '$lib/projects/made';
 	import { onMount, tick } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -108,10 +110,12 @@
 
 	let description = $state('');
 	let starting = $state(false);
+	// The kind of project the composer starts (Web app · Presentation · Video).
+	let newKind = $state<'web' | 'presentation' | 'video'>('web');
 	async function build(text: string) {
 		if (starting) return;
 		starting = true;
-		const result = await pageAction(PATH, 'start', { description: text, org: orgId ?? '' });
+		const result = await pageAction(PATH, 'start', { description: text, org: orgId ?? '', kind: newKind });
 		starting = false;
 		if (!result.ok && result.message) toasts.show({ kind: 'error', title: m.projects_start_failed(), detail: result.message });
 	}
@@ -139,6 +143,19 @@
 
 	// The detail panel: what's in the selected project, read when it's selected.
 	let selectedId = $state<string | null>(null);
+	// A selected presentation's facts (its slides, versions and files), read when it's picked.
+	let made = $state<{ id: string; facts: ReturnType<typeof madeFacts> } | null>(null);
+	$effect(() => {
+		const card = selected;
+		if (!card || card.kind !== 'presentation' || made?.id === card.id) return;
+		const id = card.id;
+		void fetch(`/projects/${encodeURIComponent(id)}/summary`)
+			.then((response) => (response.ok ? (response.json() as Promise<MadeSummary>) : null))
+			.then((summary) => {
+				if (summary) made = { id, facts: madeFacts(summary) };
+			})
+			.catch(() => {});
+	});
 	const selected = $derived(cards.find((card) => card.id === selectedId) ?? null);
 	let about = $state<Record<string, ProjectAbout | null>>({});
 	async function readAbout(id: string): Promise<ProjectAbout | null> {
@@ -459,6 +476,7 @@
 							<li data-project={card.id}>
 								<ProjectCard
 									phone
+									kind={card.kind}
 									name={card.name}
 									description={card.description}
 									tone={card.tone}
@@ -505,7 +523,7 @@
 					action={{ label: m.projects_choose_workspace(), onclick: () => goto('/settings/workspaces') }}
 				/>
 			{:else}
-				<ProjectComposer bind:value={description} domain={data.list?.base_domain ?? ''} onbuild={build} />
+				<ProjectComposer bind:value={description} bind:kind={newKind} domain={data.list?.base_domain ?? ''} onbuild={build} />
 				{#if retrying}
 					<ul class="flex flex-wrap gap-4">
 						{#each { length: 4 }, index (index)}<li><ProjectCardLoading /></li>{/each}
@@ -519,6 +537,7 @@
 							{#each shown as card (card.id)}
 								<li data-project={card.id}>
 									<ProjectCard
+										kind={card.kind}
 										name={card.name}
 										description={card.description}
 										tone={card.tone}
@@ -608,7 +627,7 @@
 {/if}
 <BottomSheet open={phoneSheet?.kind === 'new'} title={m.projects_phone_new_title()} subtitle={m.projects_phone_new_body()} onclose={sheetClosed('new')}>
 	<div class="px-4 pt-1 pb-2">
-		<ProjectComposer phone bind:value={description} domain={data.list?.base_domain ?? ''} onbuild={(text) => ((phoneSheet = null), void build(text))} />
+		<ProjectComposer phone bind:value={description} bind:kind={newKind} domain={data.list?.base_domain ?? ''} onbuild={(text) => ((phoneSheet = null), void build(text))} />
 	</div>
 </BottomSheet>
 <BottomSheet open={phoneSheet?.kind === 'sort'} title={m.projects_phone_sort_title()} onclose={sheetClosed('sort')}>
@@ -633,6 +652,8 @@
 	<div class="fixed inset-y-0 right-0 z-30 flex w-full overflow-y-auto bg-bg shadow-float sm:w-95 xl:static xl:z-auto xl:shadow-none">
 		<ProjectDetailPanel
 			docked
+			kind={card.kind}
+			made={made?.id === card.id ? made.facts : { files: card.kind === 'web' ? undefined : m.projects_files_none() }}
 			name={card.name}
 			tone={card.tone}
 			live={liveLine(card, read, now)}
@@ -646,9 +667,13 @@
 			onclose={closePanel}
 		>
 			{#snippet preview()}
-				<div class="flex h-full items-center justify-center" style="background: var(--crew-{card.tone}-bg)">
-					<span aria-hidden="true" class="font-app text-display font-semibold" style="color: var(--crew-{card.tone}-ink)">{card.name.charAt(0).toUpperCase()}</span>
-				</div>
+				{#if card.kind !== 'web'}
+					<div class="flex h-full items-center justify-center bg-crew-sora-bg text-crew-sora-ink"><Icon icon={card.kind === 'video' ? Clapperboard : Presentation} size={26} /></div>
+				{:else}
+					<div class="flex h-full items-center justify-center" style="background: var(--crew-{card.tone}-bg)">
+						<span aria-hidden="true" class="font-app text-display font-semibold" style="color: var(--crew-{card.tone}-ink)">{card.name.charAt(0).toUpperCase()}</span>
+					</div>
+				{/if}
 			{/snippet}
 		</ProjectDetailPanel>
 	</div>
