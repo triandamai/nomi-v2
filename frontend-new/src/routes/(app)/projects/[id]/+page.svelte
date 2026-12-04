@@ -82,9 +82,11 @@
 
 	// Opened by itself from the chat that started it (Flow / Chat — Open the project you asked for,
 	// step 2): say so, with the way back, and drop the mark so a reload doesn't say it again.
+	let announcedFrom: string | null = null;
 	$effect(() => {
 		const came = fromChat(page.url);
-		if (!came) return;
+		if (!came || announcedFrom === came.href) return;
+		announcedFrom = came.href;
 		untrack(() => {
 			replaceState(came.rest, page.state);
 			toasts.show({ kind: 'info', title: m.project_opened_from_chat(), action: { label: m.project_back_to_chat(), onclick: () => void goto(came.href) } });
