@@ -262,6 +262,16 @@ impl SubAgent for DesignAgent {
     fn reads_plans(&self) -> bool {
         true
     }
+
+    /// `.pen` scene graphs are verbose JSON; 16k output tokens avoids mid-file cut-offs and retries.
+    fn max_output_tokens(&self) -> Option<u32> {
+        Some(16_384)
+    }
+
+    /// Multi-screen design + visual check + patch pass can exceed the default 10-turn cap.
+    fn max_tool_turns(&self) -> u32 {
+        16
+    }
 }
 
 #[cfg(test)]
@@ -297,7 +307,7 @@ mod tests {
     #[test]
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
         let names: Vec<String> = DesignAgent::new().tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::SAVE_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
     }
 
     #[test]

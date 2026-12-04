@@ -1468,21 +1468,148 @@ function resolveNodeStrokeCss(
 	return null;
 }
 
+function cssColorLuminance(css: string | null): number {
+	if (!css) return 1;
+	const s = css.trim().toLowerCase();
+	let r = 255;
+	let g = 255;
+	let b = 255;
+	if (s.startsWith('#')) {
+		const hex = s.slice(1);
+		if (hex.length === 3 || hex.length === 4) {
+			r = parseInt(hex[0] + hex[0], 16);
+			g = parseInt(hex[1] + hex[1], 16);
+			b = parseInt(hex[2] + hex[2], 16);
+		} else if (hex.length === 6 || hex.length === 8) {
+			r = parseInt(hex.slice(0, 2), 16);
+			g = parseInt(hex.slice(2, 4), 16);
+			b = parseInt(hex.slice(4, 6), 16);
+		} else {
+			return 1;
+		}
+	} else {
+		const m = s.match(/rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)/);
+		if (!m) return 1;
+		r = Number(m[1]);
+		g = Number(m[2]);
+		b = Number(m[3]);
+	}
+	return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
+function isNearWhiteCss(css: string): boolean {
+	const s = css.trim().toLowerCase();
+	if (s === '#fff' || s === '#ffffff' || s === 'white' || s === 'rgb(255, 255, 255)' || s === 'rgba(255, 255, 255, 1)') {
+		return true;
+	}
+	return cssColorLuminance(s) > 0.94;
+}
+
+function nodeRadii(node: SceneNode): number | [number, number, number, number] {
+	if (node.independentCorners) {
+		return [
+			node.topLeftRadius || 0,
+			node.topRightRadius || 0,
+			node.bottomRightRadius || 0,
+			node.bottomLeftRadius || 0
+		];
+	}
+	return node.cornerRadius || 0;
+}
+
 function roundedRectPath(
 	ctx: CanvasRenderingContext2D,
 	x: number,
 	y: number,
 	w: number,
 	h: number,
-	r: number
+	r: number | [number, number, number, number]
 ): void {
-	const radius = Math.max(0, Math.min(r, Math.min(w, h) / 2));
+	const maxR = Math.min(w, h) / 2;
+	const clamped = Array.isArray(r)
+		? r.map((v) => Math.max(0, Math.min(v, maxR)))
+		: Math.max(0, Math.min(r, maxR));
 	ctx.beginPath();
 	if (typeof ctx.roundRect === 'function') {
-		ctx.roundRect(x, y, w, h, radius);
+		ctx.roundRect(x, y, w, h, clamped);
 	} else {
 		ctx.rect(x, y, w, h);
 	}
+}
+
+function traceEllipsePath(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number
+): void {
+	const cx = x + w / 2;
+	const cy = y + h / 2;
+	const rx = Math.max(0.5, w / 2);
+	const ry = Math.max(0.5, h / 2);
+	ctx.beginPath();
+	if (typeof ctx.ellipse === 'function') {
+		ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+	} else if (typeof ctx.arc === 'function') {
+		ctx.arc(cx, cy, Math.min(rx, ry), 0, Math.PI * 2);
+	} else {
+		ctx.rect(x, y, w, h);
+	}
+}
+
+function traceVectorNetwork(
+	ctx: CanvasRenderingContext2D,
+	ox: number,
+	oy: number,
+	vn: NonNullable<SceneNode['vectorNetwork']>
+): boolean {
+	if (!vn.vertices?.length || !vn.segments?.length) return false;
+	ctx.beginPath();
+	let prevEnd = -1;
+	for (const seg of vn.segments) {
+		const a = vn.vertices[seg.start];
+		const b = vn.vertices[seg.end];
+		if (!a || !b) continue;
+		if (seg.start !== prevEnd) {
+			ctx.moveTo(ox + a.x, oy + a.y);
+		}
+		const ts = seg.tangentStart;
+		const te = seg.tangentEnd;
+		const hasCurve =
+			(ts && (Math.abs(ts.x) > 0.001 || Math.abs(ts.y) > 0.001)) ||
+			(te && (Math.abs(te.x) > 0.001 || Math.abs(te.y) > 0.001));
+		if (hasCurve && typeof ctx.bezierCurveTo === 'function') {
+			ctx.bezierCurveTo(
+				ox + a.x + (ts?.x ?? 0),
+				oy + a.y + (ts?.y ?? 0),
+				ox + b.x + (te?.x ?? 0),
+				oy + b.y + (te?.y ?? 0),
+				ox + b.x,
+				oy + b.y
+			);
+		} else if (typeof ctx.lineTo === 'function') {
+			ctx.lineTo(ox + b.x, oy + b.y);
+		}
+		prevEnd = seg.end;
+	}
+	return true;
+}
+
+function firstDropShadow(
+	node: SceneNode
+): { color: string; blur: number; dx: number; dy: number } | null {
+	if (!Array.isArray(node.effects)) return null;
+	for (const eff of node.effects) {
+		if (!eff || eff.visible === false || eff.type !== 'DROP_SHADOW') continue;
+		return {
+			color: eff.color ? colorToCSS(eff.color) : 'rgba(0, 0, 0, 0.14)',
+			blur: eff.radius || 0,
+			dx: eff.offset?.x || 0,
+			dy: eff.offset?.y || 0
+		};
+	}
+	return null;
 }
 
 /**
@@ -1541,26 +1668,34 @@ export function paintOpenPencilSceneCanvas(
 	const componentCss = view.componentCss || '#8B5CF6';
 
 	const topNodes = model.graph.getChildren(model.pageId);
-	const topNodeIds = new Set(topNodes.map((n) => n.id));
 
-	function drawSceneSubtree(node: SceneNode, isTopLevel = false): void {
+	function drawSceneSubtree(node: SceneNode, isTopLevel = false, inheritedBg: string | null = null): void {
 		if (!node.visible) return;
 		const bounds = model.graph.getAbsoluteBounds(node.id);
 		let fillCss = resolveNodeFillCss(model.graph, node);
 		let stroke = resolveNodeStrokeCss(model.graph, node);
-		const radius = node.cornerRadius || 0;
+		const radius = nodeRadii(node);
 
 		ctx.save();
 		if (node.opacity < 1) {
 			ctx.globalAlpha *= node.opacity;
 		}
+		if (node.rotation && Math.abs(node.rotation) > 0.01 && typeof ctx.rotate === 'function') {
+			const cx = bounds.x + bounds.width / 2;
+			const cy = bounds.y + bounds.height / 2;
+			ctx.translate(cx, cy);
+			ctx.rotate((node.rotation * Math.PI) / 180);
+			ctx.translate(-cx, -cy);
+		}
 
+		let currentBg = inheritedBg;
 		let filled = false;
 		if (isTopLevel && (node.type === 'FRAME' || node.type === 'COMPONENT')) {
 			if (!fillCss) {
 				const bgVar = model.variables.find((v) => v.name === 'color-bg');
 				fillCss = bgVar?.cssValue || '#FAF8F5';
 			}
+			currentBg = fillCss;
 			if (!stroke) {
 				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1 };
 			}
@@ -1584,14 +1719,12 @@ export function paintOpenPencilSceneCanvas(
 				(node as unknown as { value?: string }).value ||
 				(node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '') ||
 				'';
+			const bgLum = cssColorLuminance(currentBg);
 			let textColor = fillCss;
-			if (
-				!textColor ||
-				textColor === '#FFFFFF' ||
-				textColor === 'rgb(255, 255, 255)' ||
-				textColor === 'rgba(255, 255, 255, 1)' ||
-				textColor === 'white'
-			) {
+			if (!textColor) {
+				textColor = bgLum < 0.45 ? '#F5F5F4' : '#1A1917';
+			} else if (isNearWhiteCss(textColor) && bgLum > 0.72) {
+				// Only rescue accidental white-on-light text; preserve white text on dark/brand fills.
 				textColor = '#1A1917';
 			}
 			const weight = node.fontWeight || 400;
@@ -1600,28 +1733,80 @@ export function paintOpenPencilSceneCanvas(
 			ctx.font = `${weight} ${size}px ${family}`;
 			ctx.fillStyle = textColor;
 			ctx.textBaseline = 'top';
-			const text = rawText;
-			const measuredW = ctx.measureText(text).width;
-			const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
-			// Simple word wrap within bounds
-			const words = text.split(/\s+/);
-			let line = '';
-			let lineY = bounds.y + 2;
-			const lineHeight = node.lineHeight || Math.round(size * 1.38);
+			if (node.letterSpacing && Math.abs(node.letterSpacing) > 0.01 && 'letterSpacing' in ctx) {
+				(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${node.letterSpacing}px`;
+			}
+			const alignH = node.textAlignHorizontal;
+			let tx = bounds.x;
+			if (alignH === 'CENTER') {
+				ctx.textAlign = 'center';
+				tx = bounds.x + bounds.width / 2;
+			} else if (alignH === 'RIGHT') {
+				ctx.textAlign = 'right';
+				tx = bounds.x + bounds.width;
+			} else {
+				ctx.textAlign = 'left';
+			}
+			const rawLh = node.lineHeight;
+			const lineHeight = rawLh ? (rawLh < 5 ? Math.round(size * rawLh) : rawLh) : Math.round(size * 1.38);
 			const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
-			for (const word of words) {
-				const testLine = line ? `${line} ${word}` : word;
-				if (ctx.measureText(testLine).width > maxW && line) {
-					ctx.fillText(line, bounds.x, lineY);
-					line = word;
+			let lineY = bounds.y + 2;
+			for (const para of rawText.split('\n')) {
+				if (lineY > maxBottom) break;
+				const measuredW = ctx.measureText(para).width;
+				const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
+				const words = para.split(/\s+/);
+				let line = '';
+				for (const word of words) {
+					const testLine = line ? `${line} ${word}` : word;
+					if (ctx.measureText(testLine).width > maxW && line) {
+						ctx.fillText(line, tx, lineY);
+						line = word;
+						lineY += lineHeight;
+						if (lineY > maxBottom) break;
+					} else {
+						line = testLine;
+					}
+				}
+				if (line && lineY <= maxBottom) {
+					ctx.fillText(line, tx, lineY);
 					lineY += lineHeight;
-					if (lineY > maxBottom) break;
-				} else {
-					line = testLine;
 				}
 			}
-			if (line && lineY <= maxBottom) {
-				ctx.fillText(line, bounds.x, lineY);
+		} else if (node.type === 'ELLIPSE') {
+			if (fillCss) currentBg = fillCss;
+			const shadow = firstDropShadow(node);
+			if (fillCss) {
+				ctx.save();
+				if (shadow) {
+					ctx.shadowColor = shadow.color;
+					ctx.shadowBlur = shadow.blur;
+					ctx.shadowOffsetX = shadow.dx;
+					ctx.shadowOffsetY = shadow.dy;
+				}
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.fillStyle = fillCss;
+				ctx.fill();
+				ctx.restore();
+			}
+			if (stroke) {
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.strokeStyle = stroke.css;
+				ctx.lineWidth = stroke.weight;
+				ctx.stroke();
+			}
+		} else if (node.type === 'VECTOR' && node.vectorNetwork && traceVectorNetwork(ctx, bounds.x, bounds.y, node.vectorNetwork)) {
+			if (fillCss) {
+				ctx.fillStyle = fillCss;
+				const rule = node.vectorNetwork.regions?.[0]?.windingRule === 'EVENODD' ? 'evenodd' : 'nonzero';
+				ctx.fill(rule);
+			}
+			if (stroke) {
+				ctx.strokeStyle = stroke.css;
+				ctx.lineWidth = stroke.weight;
+				ctx.lineCap = 'round';
+				ctx.lineJoin = 'round';
+				ctx.stroke();
 			}
 		} else {
 			let activeFill = fillCss;
@@ -1634,14 +1819,26 @@ export function paintOpenPencilSceneCanvas(
 					if (comp) {
 						if (!activeFill) activeFill = resolveNodeFillCss(model.graph, comp);
 						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp);
-						if (!activeRadius) activeRadius = comp.cornerRadius || 0;
+						if (!activeRadius || (Array.isArray(activeRadius) && activeRadius.every((v) => v === 0))) {
+							activeRadius = nodeRadii(comp);
+						}
 					}
 				}
 			}
+			if (activeFill) currentBg = activeFill;
+			const shadow = !isTopLevel ? firstDropShadow(node) : null;
 			if (!filled && activeFill) {
+				ctx.save();
+				if (shadow) {
+					ctx.shadowColor = shadow.color;
+					ctx.shadowBlur = shadow.blur;
+					ctx.shadowOffsetX = shadow.dx;
+					ctx.shadowOffsetY = shadow.dy;
+				}
 				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
 				ctx.fillStyle = activeFill;
 				ctx.fill();
+				ctx.restore();
 			}
 			if (activeStroke) {
 				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
@@ -1667,7 +1864,7 @@ export function paintOpenPencilSceneCanvas(
 					ctx.translate(bounds.x - compBounds.x, bounds.y - compBounds.y);
 					for (const childId of comp.childIds) {
 						const child = model.graph.getNode(childId);
-						if (child) drawSceneSubtree(child, false);
+						if (child) drawSceneSubtree(child, false, currentBg);
 					}
 					ctx.restore();
 				}
@@ -1676,13 +1873,13 @@ export function paintOpenPencilSceneCanvas(
 
 		for (const childId of node.childIds) {
 			const child = model.graph.getNode(childId);
-			if (child) drawSceneSubtree(child, false);
+			if (child) drawSceneSubtree(child, false, currentBg);
 		}
 		ctx.restore();
 	}
 
 	for (const topNode of topNodes) {
-		drawSceneSubtree(topNode, true);
+		drawSceneSubtree(topNode, true, null);
 	}
 
 	// 2. Draw hover and selection outlines in OpenPencil / Figma style

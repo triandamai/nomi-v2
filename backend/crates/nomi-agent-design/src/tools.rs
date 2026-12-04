@@ -26,6 +26,7 @@ pub const READ_DESIGN_SKILL: &str = "read_design_skill";
 pub const GENERATE_IMAGE: &str = "generate_image";
 pub const PROPOSE_DIRECTIONS: &str = "propose_directions";
 pub const SAVE_PREVIEW: &str = "save_preview";
+pub const PATCH_PREVIEW: &str = "patch_preview";
 pub const READ_PREVIEW: &str = "read_preview";
 pub const SCREENSHOT_PREVIEW: &str = "screenshot_preview";
 pub const CREATE_HANDOFF: &str = "create_handoff";
@@ -701,6 +702,278 @@ impl Tool for SavePreview {
     }
 }
 
+/// Applies surgical JSON patch operations to `.pen` files in `files`, returning the updated file list.
+pub fn apply_pen_patch(files: &[ArtifactFile], ops: &[Value]) -> Result<Vec<ArtifactFile>, String> {
+    if ops.is_empty() {
+        return Err("ops must contain at least one operation".to_string());
+    }
+    let mut updated = files.to_vec();
+    let mut pen_docs: Vec<(usize, Value)> = Vec::new();
+    for (idx, file) in updated.iter().enumerate() {
+        if file.path.ends_with(".pen") {
+            let parsed: Value = serde_json::from_str(&file.content).map_err(|e| format!("{}: invalid .pen JSON ({e})", file.path))?;
+            pen_docs.push((idx, parsed));
+        }
+    }
+    if pen_docs.is_empty() {
+        return Err("this preview has no .pen files to patch".to_string());
+    }
+
+    fn update_node_in(node: &mut Value, target_id: &str, props: &serde_json::Map<String, Value>) -> usize {
+        let mut count = 0;
+        if node.get("id").and_then(Value::as_str) == Some(target_id) {
+            if let Some(obj) = node.as_object_mut() {
+                for (k, v) in props {
+                    if v.is_null() {
+                        obj.remove(k);
+                    } else {
+                        obj.insert(k.clone(), v.clone());
+                    }
+                }
+                count += 1;
+            }
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                count += update_node_in(child, target_id, props);
+            }
+        }
+        count
+    }
+
+    fn remove_node_in(children: &mut Vec<Value>, target_id: &str) -> usize {
+        let before = children.len();
+        children.retain(|c| c.get("id").and_then(Value::as_str) != Some(target_id));
+        let mut removed = before - children.len();
+        for child in children.iter_mut() {
+            if let Some(nested) = child.get_mut("children").and_then(Value::as_array_mut) {
+                removed += remove_node_in(nested, target_id);
+            }
+        }
+        removed
+    }
+
+    fn insert_node_in(node: &mut Value, parent_id: &str, new_node: &Value, index: Option<usize>) -> bool {
+        if node.get("id").and_then(Value::as_str) == Some(parent_id) {
+            if let Some(obj) = node.as_object_mut() {
+                let entry = obj.entry("children".to_string()).or_insert_with(|| Value::Array(Vec::new()));
+                if let Some(children) = entry.as_array_mut() {
+                    let pos = index.map(|i| i.min(children.len())).unwrap_or(children.len());
+                    children.insert(pos, new_node.clone());
+                    return true;
+                }
+            }
+        }
+        if let Some(children) = node.get_mut("children").and_then(Value::as_array_mut) {
+            for child in children.iter_mut() {
+                if insert_node_in(child, parent_id, new_node, index) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    for (op_idx, op) in ops.iter().enumerate() {
+        let kind = op.get("op").and_then(Value::as_str).map(str::trim).ok_or_else(|| format!("ops[{op_idx}]: op is required"))?;
+        let screen_id = op.get("screen_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        match kind {
+            "update" => {
+                let id = op.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: id is required for update"))?;
+                let props = op.get("props").and_then(Value::as_object).ok_or_else(|| format!("ops[{op_idx}]: props must be an object"))?;
+                let mut hits = 0usize;
+                for (_, doc) in &mut pen_docs {
+                    if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
+                        for frame in frames.iter_mut() {
+                            if let Some(sid) = screen_id {
+                                if frame.get("id").and_then(Value::as_str) != Some(sid) {
+                                    continue;
+                                }
+                            }
+                            hits += update_node_in(frame, id, props);
+                        }
+                    }
+                }
+                if hits == 0 {
+                    return Err(format!("ops[{op_idx}]: no node with id \"{id}\" found"));
+                }
+            }
+            "remove" => {
+                let id = op.get("id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: id is required for remove"))?;
+                let mut hits = 0usize;
+                for (_, doc) in &mut pen_docs {
+                    if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
+                        if let Some(sid) = screen_id {
+                            for frame in frames.iter_mut() {
+                                if frame.get("id").and_then(Value::as_str) == Some(sid) {
+                                    if let Some(nested) = frame.get_mut("children").and_then(Value::as_array_mut) {
+                                        hits += remove_node_in(nested, id);
+                                    }
+                                }
+                            }
+                        } else {
+                            hits += remove_node_in(frames, id);
+                        }
+                    }
+                }
+                if hits == 0 {
+                    return Err(format!("ops[{op_idx}]: no node with id \"{id}\" found"));
+                }
+            }
+            "insert" => {
+                let parent_id = op.get("parent_id").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: parent_id is required for insert"))?;
+                let new_node = op.get("node").filter(|v| v.is_object()).ok_or_else(|| format!("ops[{op_idx}]: node must be an object"))?;
+                let index = op.get("index").and_then(Value::as_u64).map(|i| i as usize);
+                let mut inserted = false;
+                for (_, doc) in &mut pen_docs {
+                    if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
+                        for frame in frames.iter_mut() {
+                            if let Some(sid) = screen_id {
+                                if frame.get("id").and_then(Value::as_str) != Some(sid) {
+                                    continue;
+                                }
+                            }
+                            if insert_node_in(frame, parent_id, new_node, index) {
+                                inserted = true;
+                                break;
+                            }
+                        }
+                    }
+                    if inserted {
+                        break;
+                    }
+                }
+                if !inserted {
+                    return Err(format!("ops[{op_idx}]: no parent node with id \"{parent_id}\" found"));
+                }
+            }
+            "set_variable" => {
+                let name = op.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: name is required for set_variable"))?;
+                let value = op.get("value").filter(|v| !v.is_null()).ok_or_else(|| format!("ops[{op_idx}]: value is required for set_variable"))?;
+                let target_idx = pen_docs.iter().position(|(i, _)| updated[*i].path == PEN_ENTRY).unwrap_or(0);
+                let doc_obj = pen_docs[target_idx].1.as_object_mut().ok_or("root .pen document must be an object")?;
+                let vars = doc_obj.entry("variables".to_string()).or_insert_with(|| json!({}));
+                let vars_obj = vars.as_object_mut().ok_or("variables must be an object")?;
+                vars_obj.insert(name.to_string(), value.clone());
+            }
+            other => return Err(format!("ops[{op_idx}]: unknown op \"{other}\" (use update, remove, insert, or set_variable)")),
+        }
+    }
+
+    for (idx, doc) in pen_docs {
+        updated[idx].content = serde_json::to_string(&doc).map_err(|e| format!("failed to serialize {}: {e}", updated[idx].path))?;
+    }
+    Ok(updated)
+}
+
+/// `patch_preview`: applies surgical node/variable edits to the latest `.pen` preview and saves a
+/// new version without rewriting the entire file.
+pub struct PatchPreview;
+
+#[async_trait]
+impl Tool for PatchPreview {
+    fn definition(&self) -> ToolDefinition {
+        ToolDefinition {
+            name: PATCH_PREVIEW.to_string(),
+            description: "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, \
+                          or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. \
+                          Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback."
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "version": {"type": "integer", "description": "Preview version to patch; defaults to the newest"},
+                    "title": {"type": "string", "description": "Optional updated version title; keeps the previous title when omitted"},
+                    "ops": {
+                        "type": "array",
+                        "description": "Ordered list of surgical edits to apply to the .pen document",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": ["update", "remove", "insert", "set_variable"]},
+                                "id": {"type": "string", "description": "Target node id (for update or remove)"},
+                                "screen_id": {"type": "string", "description": "Optional top-level frame id to scope the edit"},
+                                "props": {"type": "object", "description": "Properties to merge into the node (for update; null removes a key)"},
+                                "parent_id": {"type": "string", "description": "Parent frame id (for insert)"},
+                                "node": {"type": "object", "description": "New .pen node to insert (for insert)"},
+                                "index": {"type": "integer", "description": "Optional child index (for insert; appends if omitted)"},
+                                "name": {"type": "string", "description": "Variable name without $ (for set_variable)"},
+                                "value": {"description": "Variable definition, e.g. {\"type\":\"color\",\"value\":\"#1F6F5C\"} (for set_variable)"}
+                            },
+                            "required": ["op"]
+                        }
+                    },
+                    "resolves": {
+                        "type": "array",
+                        "description": "Open feedback numbers this patched version resolves",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "feedback": {"type": "integer"},
+                                "note": {"type": "string"}
+                            },
+                            "required": ["feedback", "note"]
+                        }
+                    }
+                },
+                "required": ["ops"]
+            }),
+        }
+    }
+
+    fn group(&self) -> &'static str {
+        GROUP
+    }
+
+    fn keywords(&self) -> &'static [&'static str] {
+        &["design", "preview", "patch", "edit", "update"]
+    }
+
+    async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
+        let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
+        let ops = input.get("ops").and_then(Value::as_array).ok_or("ops must be a list of patch operations")?;
+        let resolutions = design_feedback::parse_resolutions(&input)?;
+        let unsaved = |e: sqlx::Error| {
+            tracing::error!(error = %e, "design preview: patch failed");
+            "the preview couldn't be patched right now".to_string()
+        };
+        let asked = input.get("version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok());
+        let (base_version, manifest) = match asked {
+            Some(v) => {
+                let m = design_artifact::version(&mut **conn, session_id, v).await.map_err(unsaved)?;
+                (v, m.ok_or_else(|| format!("this chat has no preview version {v}"))?)
+            }
+            None => design_artifact::latest(&mut **conn, session_id)
+                .await
+                .map_err(unsaved)?
+                .ok_or_else(|| format!("there is no preview in this chat yet: build one with {SAVE_PREVIEW}"))?,
+        };
+        let files = design_artifact::files(&mut **conn, session_id, base_version).await.map_err(unsaved)?;
+        let patched = apply_pen_patch(&files, ops)?;
+        let title = input.get("title").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).unwrap_or(&manifest.title);
+        let synth_input = json!({
+            "direction_id": manifest.direction_id,
+            "title": title,
+            "kind": manifest.kind.name(),
+        });
+        let mut artifact = DesignArtifact::from_files(&synth_input, patched)?;
+        artifact.inherit_descriptions(&manifest, &synth_input);
+        let missing = artifact.manifest.missing_since(&manifest);
+        let feedback = design_feedback::list(&mut **conn, session_id).await.map_err(unsaved)?;
+        design_feedback::check_open(&resolutions, &feedback)?;
+        let directions_version = design_directions::latest(&mut **conn, session_id).await.map_err(unsaved)?.map(|(v, _, _)| v);
+        let version = design_artifact::save(&mut **conn, session_id, agent_session_id, user_id, directions_version, &artifact).await.map_err(unsaved)?;
+        let resolved = design_feedback::resolve(&mut **conn, session_id, version, &resolutions).await.map_err(|e| {
+            tracing::error!(error = %e, "design preview: feedback couldn't be marked");
+            format!("version {version} is saved, but the feedback it dealt with couldn't be marked")
+        })?;
+        let still_open = feedback.iter().filter(|f| f.status == Status::Open && !resolved.contains(&f.number)).count();
+        let mut said = format!("Patched {} op(s) from version {base_version}. {}", ops.len(), saved_message(session_id, version, &artifact.manifest, &missing, None));
+        said.push_str(&resolved_message(version, &resolved, still_open));
+        Ok(ToolOutcome::text(said))
+    }
+}
+
 /// Text folded for comparing what someone said: lowercase, with runs of whitespace as one space.
 fn folded(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -915,6 +1188,7 @@ pub fn own_tools(mcp: &SharedMcpOps, publisher: &SharedStaticPublisher, source: 
         Box::new(GenerateImage { config: images.clone() }),
         Box::new(ProposeDirections),
         Box::new(SavePreview { publisher: publisher.clone() }),
+        Box::new(PatchPreview),
         Box::new(ReadPreview),
         Box::new(ScreenshotPreview),
         Box::new(ApproveVersion),
@@ -1174,5 +1448,43 @@ pub(crate) mod tests {
         assert!(!quoted_in("can you make the header bigger?", "approve"));
         assert!(!quoted_in("ok", ""), "an empty quote is no approval");
         assert!(!quoted_in("ok", "o"), "one letter is no approval");
+    }
+
+    #[test]
+    fn patch_preview_updates_inserts_removes_and_sets_variables() {
+        let doc = json!({
+            "version": "1.0",
+            "variables": { "color-primary": { "type": "color", "value": "#1F6F5C" } },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "home",
+                    "name": "Home",
+                    "width": 390,
+                    "children": [
+                        { "type": "text", "id": "hero-title", "content": "Old", "fontSize": 24, "fill": "#111111" },
+                        { "type": "rectangle", "id": "old-box", "width": 100, "height": 40 }
+                    ]
+                }
+            ]
+        });
+        let files = vec![ArtifactFile { path: "canvas.pen".into(), content: doc.to_string() }];
+        let ops = vec![
+            json!({ "op": "update", "id": "hero-title", "props": { "content": "New", "fontSize": 32 } }),
+            json!({ "op": "remove", "id": "old-box" }),
+            json!({ "op": "insert", "parent_id": "home", "node": { "type": "text", "id": "hero-sub", "content": "Sub" } }),
+            json!({ "op": "set_variable", "name": "color-primary", "value": { "type": "color", "value": "#C85A32" } }),
+        ];
+        let patched = apply_pen_patch(&files, &ops).unwrap();
+        let out: Value = serde_json::from_str(&patched[0].content).unwrap();
+        assert_eq!(out["variables"]["color-primary"]["value"], "#C85A32");
+        let children = out["children"][0]["children"].as_array().unwrap();
+        assert_eq!(children.len(), 2);
+        assert_eq!(children[0]["content"], "New");
+        assert_eq!(children[0]["fontSize"], 32);
+        assert_eq!(children[1]["id"], "hero-sub");
+
+        let err = apply_pen_patch(&files, &[json!({ "op": "update", "id": "missing", "props": { "x": 1 } })]).unwrap_err();
+        assert!(err.contains("no node with id \"missing\""), "{err}");
     }
 }
