@@ -5,6 +5,7 @@ import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsCard
 import ai.nomi.designsystem.ds.DsCardTitle
 import ai.nomi.designsystem.ds.DsText
+import ai.nomi.designsystem.ds.ErrorCallout
 import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.ds.thread.Prose
 import ai.nomi.feature.chat.ApprovalState
@@ -56,6 +57,11 @@ fun MessageBlocks(
                 is ContentBlock.Reasoning -> ReasoningBlock(block.text)
                 is ContentBlock.View -> ai.nomi.feature.chat.views.ChatViewBlock(block.view, agent, answered, onSend, timeZone, phone)
                 is ContentBlock.Questions -> ai.nomi.feature.chat.views.QuestionsBlock(block.block, agent, answered, onSend)
+                is ContentBlock.Notice -> {
+                    val text = block.text?.takeIf { it.isNotBlank() } ?: fallbackText
+                    if (text.isNotBlank()) Prose(text, phone = phone)
+                }
+                ContentBlock.RunFailed -> if (fallbackText.isNotBlank()) ErrorCallout(fallbackText)
                 is ContentBlock.Unknown -> if (index == firstUnknown) FallbackCard(fallbackText, phone)
             }
         }

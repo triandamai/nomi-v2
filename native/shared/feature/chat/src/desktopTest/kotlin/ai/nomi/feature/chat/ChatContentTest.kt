@@ -220,7 +220,7 @@ class ChatContentTest {
     }
 
     @Test
-    fun streamingChunksDoNotCountAsNewReplies() {
+    fun newActivityScrollsToLatestMessage() {
         val long = (1..FOLLOW_PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
         val first = listOf(message("u1", "user", "First question", 1), message("r1", "assistant", long, 2))
         var state by mutableStateOf(chat(*first.toTypedArray()).copy(draft = Draft("t1", "Looking", phase = null, updatedAt = 3)))
@@ -229,23 +229,53 @@ class ChatContentTest {
                 Box(Modifier.size(DeskWidth, DeskHeight)) { Screen(state, {}) }
             }
         }
-        // Back in the long reply (the thread's second row), so the reader is neither at the end nor at the very top.
+        // Scroll back into the long reply so the reader is away from the end.
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Paragraph 3 of", substring = true))
         rule.waitForIdle()
         rule.onNodeWithText("Jump to latest").assertExists()
 
-        // Three more chunks of the same reply: still no new reply.
-        listOf("Looking at", "Looking at the stalls", "Looking at the stalls on Saturday").forEachIndexed { i, text ->
-            state = state.copy(draft = Draft("t1", text, phase = null, updatedAt = 4L + i))
-            rule.waitForIdle()
-        }
-        rule.onNodeWithText("Jump to latest").assertExists()
-        rule.onAllNodesWithText("new repl", substring = true).assertCountEquals(0)
-
-        // A real new message does count.
-        state = chat(*(first + message("r2", "assistant", "Done.", 9)).toTypedArray()).copy(draft = state.draft)
+        // New streaming activity scrolls back to the latest bubble.
+        state = state.copy(draft = Draft("t1", "Looking at the stalls on Saturday", phase = null, updatedAt = 4))
         rule.waitForIdle()
-        rule.onNodeWithText("1 new reply").assertExists()
+        rule.onNodeWithText("Looking at the stalls on Saturday").assertIsDisplayed()
+
+        // Scroll back up again, then arrive with a brand new message: scrolls straight to it.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Paragraph 3 of", substring = true))
+        rule.waitForIdle()
+        state = chat(*(first + message("r2", "assistant", "All done.", 9)).toTypedArray())
+        rule.waitForIdle()
+        rule.onNodeWithText("All done.").assertIsDisplayed()
+        rule.onAllNodesWithText("new repl", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun suggestionsRenderNativelyWithoutWebFallbackBanner() {
+        val sent = mutableListOf<String>()
+        val suggestionsJson = """[{"kind":"suggestions","items":["Publish it","Add checkout"]}]"""
+        val messages = listOf(
+            message("u1", "user", "Build a shop", 1),
+            message("r1", "assistant", "Your shop is ready.", 2),
+            Message("s-msg", "s1", "assistant", "chitchat", "Nomi", "Publish it · Add checkout", suggestionsJson, 3, MESSAGE_STATUS_SENT),
+        )
+        var state by mutableStateOf(chat(*messages.toTypedArray()))
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(LocalWindowWidth provides PhoneWidth) {
+                    Box(Modifier.size(PhoneWidth, PhoneHeight)) {
+                        ChatContent("Shop", state, ChatComposerState(), {}, {}, {}, onBack = {}, timeZone = TimeZone.UTC, onSendAnswer = { sent += it })
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Publish it").assertIsDisplayed()
+        rule.onNodeWithText("Add checkout").assertIsDisplayed()
+        rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
+
+        // Once the user replies, older suggestions disappear cleanly.
+        state = chat(*(messages + message("u2", "user", "Publish it", 4)).toTypedArray())
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Add checkout").assertCountEquals(0)
+        rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
     }
 
     private fun scrolled(): Float =

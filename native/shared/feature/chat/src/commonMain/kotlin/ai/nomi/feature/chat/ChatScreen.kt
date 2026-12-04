@@ -56,11 +56,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -393,21 +391,14 @@ private fun Thread(
     val list = rememberLazyListState()
     val count = rows.size
     val state = rememberThreadState()
-    // Where the reader is: following the newest line, or scrolled back (then new replies wait behind Jump to latest).
     val atEnd by remember { derivedStateOf { !list.canScrollForward } }
-    var unseen by remember { mutableIntStateOf(NO_ITEMS) }
     val scope = rememberCoroutineScope()
-    // Follow the conversation: new messages and streaming text keep the newest line in view, unless the reader
-    // scrolled back to read; then what arrives is counted on the jump button instead.
-    // Only a new row is a new reply: the words of one already streaming in keep it followed but are not counted again.
-    var counted by remember { mutableIntStateOf(count) }
-    LaunchedEffect(count, chat.draft?.text?.length) {
-        val added = count != counted
-        counted = count
-        if (count <= NO_ITEMS) return@LaunchedEffect
-        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.followToEnd(count - LAST_OFFSET) else if (added) unseen++
+    val lastRowKey = rows.lastOrNull()?.key
+    val lastMessage = chat.messages.lastOrNull()
+    // Follow every new activity (new message, bubble, streaming chunk, or agent status) down to the latest message.
+    LaunchedEffect(count, lastRowKey, chat.messages.size, lastMessage?.id, lastMessage?.content?.length, chat.draft?.text?.length, chat.activeAgent) {
+        if (count > NO_ITEMS) list.followToEnd(count - LAST_OFFSET)
     }
-    LaunchedEffect(atEnd) { if (atEnd) unseen = NO_ITEMS }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
@@ -430,14 +421,14 @@ private fun Thread(
                 }
             }
         }
-        // Back to the bottom when the reader has scrolled up, with how many replies came in meanwhile.
+        // Back to the bottom when the reader has scrolled up.
         AnimatedVisibility(
             visible = !atEnd && count > NO_ITEMS,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = JumpLift),
             enter = slideInVertically(DsMotion.spatial()) { it } + fadeIn(DsMotion.effects()),
             exit = slideOutVertically(DsMotion.fast()) { it } + fadeOut(DsMotion.fast()),
         ) {
-            JumpToLatest(unseen, onClick = { scope.launch { list.followToEnd(count - LAST_OFFSET) } })
+            JumpToLatest(NO_ITEMS, onClick = { scope.launch { list.followToEnd(count - LAST_OFFSET) } })
         }
     }
     ThreadOverlays(phone, state, replies, onDiscardSend, dislikeSettled)
