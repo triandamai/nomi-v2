@@ -1,5 +1,7 @@
 package ai.nomi.feature.chat
 
+import androidx.compose.animation.togetherWith
+
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 
 import ai.nomi.data.ChatState
@@ -255,14 +257,33 @@ fun ChatContent(
                 else -> PaddingValues(start = DeskPadX, end = DeskPadX, top = DeskPadTop, bottom = DeskPadBottom)
             }
             Box(Modifier.weight(FILL).fillMaxWidth()) {
-                when {
-                    chat == null -> DsSpinner(LoadingSize, Ds.text3, Modifier.align(Alignment.Center).semantics { contentDescription = LOADING })
-                    chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null ->
-                        EmptyThread(phone, onSuggestion, Modifier.padding(pad).align(if (phone) Alignment.BottomCenter else Alignment.Center))
-                    else -> Thread(
-                        chat, phone, pad, timeZone, approvals, onResolveApproval, onSendAnswer, onRetrySend, onDiscardSend,
-                        feedback, { id -> awaitDislike(latestFeedback, id) }, replies,
-                    )
+                val threadStage = when {
+                    chat == null -> 0
+                    chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null -> 1
+                    else -> 2
+                }
+                val enter = androidx.compose.animation.fadeIn(DsMotion.effects())
+                val exit = androidx.compose.animation.fadeOut(DsMotion.fast())
+                androidx.compose.animation.AnimatedContent(
+                    targetState = threadStage,
+                    transitionSpec = { enter togetherWith exit },
+                    label = "chat-thread-stage",
+                ) { stage ->
+                    Box(Modifier.fillMaxSize()) {
+                        when (stage) {
+                            0 -> ai.nomi.designsystem.ds.ChatThreadShimmer(
+                                label = LOADING,
+                                modifier = Modifier.align(Alignment.TopCenter),
+                            )
+                            1 -> EmptyThread(phone, onSuggestion, Modifier.padding(pad).align(if (phone) Alignment.BottomCenter else Alignment.Center))
+                            else -> if (chat != null) {
+                                Thread(
+                                    chat, phone, pad, timeZone, approvals, onResolveApproval, onSendAnswer, onRetrySend, onDiscardSend,
+                                    feedback, { id -> awaitDislike(latestFeedback, id) }, replies,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             val notices = listOfNotNull(

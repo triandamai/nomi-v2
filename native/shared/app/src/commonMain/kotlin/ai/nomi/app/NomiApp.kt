@@ -386,7 +386,12 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                 }
                 NomiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(SnackbarPadding))
             }
-            if (tabBarShown) {
+            val reducedMotion = NomiTheme.reducedMotion
+            androidx.compose.animation.AnimatedVisibility(
+                visible = tabBarShown,
+                enter = if (reducedMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInVertically(ai.nomi.designsystem.ds.DsMotion.spatial()) { it } + androidx.compose.animation.fadeIn(ai.nomi.designsystem.ds.DsMotion.effects()),
+                exit = if (reducedMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutVertically(ai.nomi.designsystem.ds.DsMotion.fast()) { it } + androidx.compose.animation.fadeOut(ai.nomi.designsystem.ds.DsMotion.fast()),
+            ) {
                 TabBar(TAB_BAR_LABEL, tabs, onSelect = { backStack.selectTopLevel(it.key as NomiRoute) })
             }
         }

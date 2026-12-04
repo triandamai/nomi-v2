@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.projects
 
+import androidx.compose.animation.togetherWith
+
 import ai.nomi.core.fill
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
@@ -167,16 +169,31 @@ fun PhoneProjectDetailContent(
     LaunchedEffect(state is ProjectsUiState.Ready && project == null) { if (state is ProjectsUiState.Ready && project == null) onBack() }
     val toasts = remember { DsToasts() }
     Box(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().navigationBarsPadding().imePadding()) {
-    Column(Modifier.fillMaxSize()) {
-        when {
-            project != null -> Detail(project, onBack, onOpenChat, onAsk, toasts, webUrl, nowMs)
-            state is ProjectsUiState.Error -> {
-                PhoneBackBar(BACK, onBack)
-                Box(Modifier.padding(horizontal = ErrorSide)) { PhoneLoadError(state.message, onRetry = onRetry) }
-            }
-            else -> {
-                PhoneBackBar(BACK, onBack)
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NomiLoadingIndicator(contentDescription = "Loading a project") }
+    val stage = when {
+        project != null -> 2
+        state is ProjectsUiState.Error -> 1
+        else -> 0
+    }
+    val enter = androidx.compose.animation.fadeIn(ai.nomi.designsystem.ds.DsMotion.effects())
+    val exit = androidx.compose.animation.fadeOut(ai.nomi.designsystem.ds.DsMotion.fast())
+    androidx.compose.animation.AnimatedContent(
+        targetState = stage,
+        transitionSpec = { enter togetherWith exit },
+        label = "project-detail-stage",
+    ) { shown ->
+        Column(Modifier.fillMaxSize()) {
+            when (shown) {
+                2 -> if (project != null) Detail(project, onBack, onOpenChat, onAsk, toasts, webUrl, nowMs)
+                1 -> {
+                    PhoneBackBar(BACK, onBack)
+                    Box(Modifier.padding(horizontal = ErrorSide)) {
+                        PhoneLoadError((state as? ProjectsUiState.Error)?.message.orEmpty(), onRetry = onRetry)
+                    }
+                }
+                else -> {
+                    PhoneBackBar(BACK, onBack)
+                    ai.nomi.designsystem.ds.ProjectDetailShimmer()
+                }
             }
         }
     }

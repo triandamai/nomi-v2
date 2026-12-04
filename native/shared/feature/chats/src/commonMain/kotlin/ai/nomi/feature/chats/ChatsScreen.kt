@@ -1,12 +1,17 @@
 package ai.nomi.feature.chats
 
+import ai.nomi.designsystem.ds.ChatListShimmer
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.DsMotion
 import ai.nomi.designsystem.ds.DsSearch
 import ai.nomi.designsystem.ds.EmptyState
-import ai.nomi.designsystem.ds.SkeletonRow
 import ai.nomi.designsystem.ds.mobile.ChatRow
 import ai.nomi.designsystem.icon.Lucide
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.layout.Column
 
 import ai.nomi.core.UNTITLED_CHAT
 import ai.nomi.core.timeAgo
@@ -93,27 +98,40 @@ fun ChatsContent(
             }
         },
     ) {
-        when {
-            chats == null -> repeat(SKELETON_ROWS) { SkeletonRow(if (it == 0) "loading chats…" else "") }
-            chats.isEmpty() -> EmptyState(Lucide.Message, "No chats yet", "Start one with New chat. Every conversation with the crew lands here.")
-            else -> {
-                DsSearch(query, { query = it }, "Search chats…")
-                val shown = filtered.orEmpty()
-                if (shown.isEmpty()) {
-                    EmptyState(Lucide.Search, "Nothing matches", "No chat's title or last message has \"$query\".")
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().padding(bottom = ListBottomPadding)) {
-                        items(shown, key = { it.id }) { session ->
-                            ChatRow(
-                                agent = Crew.Nomi,
-                                title = session.title.ifEmpty { UNTITLED_CHAT },
-                                onClick = { onOpenChat(session.id) },
-                                modifier = Modifier.animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast()),
-                                time = timeAgo(session.updatedAt, nowMs),
-                                preview = session.lastMessagePreview.ifBlank { NO_MESSAGES },
-                                unread = session.unread,
-                                selected = session.id == selectedId,
-                            )
+        val stage = when {
+            chats == null -> 0
+            chats.isEmpty() -> 1
+            else -> 2
+        }
+        val enter = fadeIn(DsMotion.effects())
+        val exit = fadeOut(DsMotion.fast())
+        AnimatedContent(
+            targetState = stage,
+            transitionSpec = { enter togetherWith exit },
+            label = "chats-list-stage",
+        ) { shownStage ->
+            when (shownStage) {
+                0 -> ChatListShimmer(rows = SKELETON_ROWS * 2, label = "Loading chats")
+                1 -> EmptyState(Lucide.Message, "No chats yet", "Start one with New chat. Every conversation with the crew lands here.")
+                else -> Column(Modifier.fillMaxWidth()) {
+                    DsSearch(query, { query = it }, "Search chats…")
+                    val shown = filtered.orEmpty()
+                    if (shown.isEmpty()) {
+                        EmptyState(Lucide.Search, "Nothing matches", "No chat's title or last message has \"$query\".")
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().padding(bottom = ListBottomPadding)) {
+                            items(shown, key = { it.id }) { session ->
+                                ChatRow(
+                                    agent = Crew.Nomi,
+                                    title = session.title.ifEmpty { UNTITLED_CHAT },
+                                    onClick = { onOpenChat(session.id) },
+                                    modifier = Modifier.animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast()),
+                                    time = timeAgo(session.updatedAt, nowMs),
+                                    preview = session.lastMessagePreview.ifBlank { NO_MESSAGES },
+                                    unread = session.unread,
+                                    selected = session.id == selectedId,
+                                )
+                            }
                         }
                     }
                 }
