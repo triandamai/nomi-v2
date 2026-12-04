@@ -7,14 +7,19 @@ import ai.nomi.designsystem.shape.FaceMood
 import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.shape.agentIdentity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,8 +57,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
 
 const val MESSENGER_BUBBLE_TAG = "messenger-bubble"
 const val BUBBLE_SPEECH_CARD_TAG = "bubble-speech-card"
@@ -63,8 +68,8 @@ val BubbleSizeDp = 60.dp
 val DismissTargetSizeDp = 56.dp
 
 /** The companion panel's widest and tallest; hosts shrink it to the room beside the head. */
-val QuickChatWidth = 360.dp
-val QuickChatMaxHeight = 520.dp
+val QuickChatWidth = 320.dp
+val QuickChatMaxHeight = 260.dp
 
 /** The space between the head and what opens beside it. */
 val BubblePanelGap = 10.dp
@@ -83,11 +88,11 @@ private const val PREVIEW_MAX_LINES = 2
 private const val CAPTURED_SCALE = 1.18f
 private const val NORMAL_SCALE = 1f
 private const val EXPANDED_HEAD_SCALE = 0.92f
-private const val LIQUID_DAMPING_RATIO = 0.76f
-private const val LIQUID_STIFFNESS = 520f
-private const val LIQUID_FADE_IN_MS = 140
-private const val LIQUID_FADE_OUT_MS = 160
-private const val LIQUID_INITIAL_SCALE = 0.68f
+private const val EXPAND_DURATION_MS = 240
+private const val COLLAPSE_DURATION_MS = 200
+private const val LIQUID_FADE_IN_MS = 180
+private const val LIQUID_FADE_OUT_MS = 150
+private const val LIQUID_INITIAL_SCALE = 0.90f
 private const val ORIGIN_START = 0f
 private const val ORIGIN_END = 1f
 private const val ORIGIN_TOP = 0f
@@ -100,7 +105,7 @@ private const val LOOK_LEVEL = 0f
 
 /**
  * Messenger-style floating chat-head bubble (`AgentShape` 60dp with Nomi's live eyes, unread badge, beside-the-head
- * speech peek card, and expandable quick-chat overlay).
+ * speech peek card, and expandable live-activity card).
  *
  * The head never moves when something opens: the panel opens below it, or above it when [opensUp] (the host decides
  * with [panelPlacement]), at most [panelMaxHeight] tall and [panelMaxWidth] wide, and the peek card lines up with the
@@ -156,10 +161,10 @@ fun MessengerBubble(
     val identity = agentKey?.let(::agentIdentity) ?: NomiIdentity
     val isExpanded = state is CompanionUiState.Expanded
 
-    val liquidFloatSpec = spring<Float>(
-        dampingRatio = LIQUID_DAMPING_RATIO,
-        stiffness = LIQUID_STIFFNESS,
-    )
+    val expandSizeSpec = tween<IntSize>(durationMillis = EXPAND_DURATION_MS, easing = FastOutSlowInEasing)
+    val collapseSizeSpec = tween<IntSize>(durationMillis = COLLAPSE_DURATION_MS, easing = FastOutSlowInEasing)
+    val expandFloatSpec = tween<Float>(durationMillis = EXPAND_DURATION_MS, easing = FastOutSlowInEasing)
+    val collapseFloatSpec = tween<Float>(durationMillis = COLLAPSE_DURATION_MS, easing = FastOutSlowInEasing)
     val cardOrigin = TransformOrigin(
         pivotFractionX = if (dockedRight) ORIGIN_END else ORIGIN_START,
         pivotFractionY = if (opensUp) ORIGIN_BOTTOM else ORIGIN_TOP,
@@ -179,63 +184,70 @@ fun MessengerBubble(
         pivotFractionX = if (dockedRight) ORIGIN_END else ORIGIN_START,
         pivotFractionY = ORIGIN_CENTER,
     )
+    val horizontalExpandAlign = if (dockedRight) Alignment.End else Alignment.Start
+    val verticalExpandAlign = if (opensUp) Alignment.Bottom else Alignment.Top
 
     val panel: @Composable () -> Unit = {
         AnimatedVisibility(
             visible = isExpanded,
             enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                scaleIn(
-                    animationSpec = liquidFloatSpec,
-                    initialScale = LIQUID_INITIAL_SCALE,
-                    transformOrigin = cardOrigin,
-                ),
+                expandVertically(expandSizeSpec, expandFrom = verticalExpandAlign) +
+                expandHorizontally(expandSizeSpec, expandFrom = horizontalExpandAlign) +
+                scaleIn(expandFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin),
             exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                scaleOut(
-                    animationSpec = liquidFloatSpec,
-                    targetScale = LIQUID_INITIAL_SCALE,
-                    transformOrigin = cardOrigin,
-                ),
+                shrinkVertically(collapseSizeSpec, shrinkTowards = verticalExpandAlign) +
+                shrinkHorizontally(collapseSizeSpec, shrinkTowards = horizontalExpandAlign) +
+                scaleOut(collapseFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin),
         ) {
-            BubbleQuickChatCard(
-                card = card,
-                working = (state as? CompanionUiState.Expanded)?.working,
-                overview = overview,
-                onOpenLink = onOpenLink,
-                onOpenApp = onOpenApp,
-                onClose = onTapHead,
-                onDismiss = onDismiss,
-                onAsk = onAsk,
-                onNewConversation = onNewConversation,
-                onOpenConversation = onOpenConversation,
-                maxWidth = panelMaxWidth,
-                maxHeight = panelMaxHeight,
-            )
+            Box(
+                Modifier.padding(
+                    top = if (opensUp) 0.dp else BubblePanelGap,
+                    bottom = if (opensUp) BubblePanelGap else 0.dp,
+                ),
+            ) {
+                BubbleQuickChatCard(
+                    card = card,
+                    working = (state as? CompanionUiState.Expanded)?.working,
+                    overview = overview,
+                    onOpenLink = onOpenLink,
+                    onOpenApp = onOpenApp,
+                    onClose = onTapHead,
+                    onDismiss = onDismiss,
+                    onAsk = onAsk,
+                    onNewConversation = onNewConversation,
+                    onOpenConversation = onOpenConversation,
+                    maxWidth = panelMaxWidth,
+                    maxHeight = panelMaxHeight,
+                )
+            }
         }
     }
 
     Column(
         modifier = modifier.testTag(MESSENGER_BUBBLE_TAG),
         horizontalAlignment = if (dockedRight) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(BubblePanelGap),
     ) {
         if (opensUp) panel()
         Row(
             verticalAlignment = if (opensUp) Alignment.Bottom else Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             if (dockedRight) {
                 AnimatedVisibility(
                     visible = state is CompanionUiState.Peeking && card != null,
                     enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                        scaleIn(liquidFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
+                        expandHorizontally(expandSizeSpec, expandFrom = Alignment.End) +
+                        scaleIn(expandFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
                     exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                        scaleOut(liquidFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
+                        shrinkHorizontally(collapseSizeSpec, shrinkTowards = Alignment.End) +
+                        scaleOut(collapseFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
                 ) {
                     card?.let {
-                        BubbleSpeechCard(
-                            card = it,
-                            onClick = onTapHead,
-                        )
+                        Box(Modifier.padding(end = RowGap)) {
+                            BubbleSpeechCard(
+                                card = it,
+                                onClick = onTapHead,
+                            )
+                        }
                     }
                 }
             }
@@ -258,15 +270,19 @@ fun MessengerBubble(
                 AnimatedVisibility(
                     visible = state is CompanionUiState.Peeking && card != null,
                     enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                        scaleIn(liquidFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
+                        expandHorizontally(expandSizeSpec, expandFrom = Alignment.Start) +
+                        scaleIn(expandFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
                     exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                        scaleOut(liquidFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
+                        shrinkHorizontally(collapseSizeSpec, shrinkTowards = Alignment.Start) +
+                        scaleOut(collapseFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
                 ) {
                     card?.let {
-                        BubbleSpeechCard(
-                            card = it,
-                            onClick = onTapHead,
-                        )
+                        Box(Modifier.padding(start = RowGap)) {
+                            BubbleSpeechCard(
+                                card = it,
+                                onClick = onTapHead,
+                            )
+                        }
                     }
                 }
             }

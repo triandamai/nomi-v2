@@ -100,11 +100,10 @@ class CompanionController(
         )
     }.stateIn(scope, SharingStarted.Eagerly, CompanionOverview())
 
-    /** Brings the roster and project shortcuts up to date; called as the companion opens. */
+    /** Brings the crew roster up to date; called as the companion opens. */
     fun refreshOverview() {
         scope.launch {
             runLogged("crew roster") { crewNames.value = loadCrewNames() }
-            runLogged("projects") { projects.value = loadProjects() }
         }
     }
 

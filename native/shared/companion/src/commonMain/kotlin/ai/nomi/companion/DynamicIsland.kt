@@ -58,13 +58,13 @@ const val DYNAMIC_ISLAND_TAG = "dynamic-island"
 
 val IslandCollapsedWidth = 188.dp
 val IslandWorkingWidth = 248.dp
-/** A peek is wide enough for a reply's first lines; the open panel for the crew, chats and an answer. */
-val IslandPeekWidth = 420.dp
-val IslandExpandedWidth = 460.dp
+/** A peek shows the latest event; the open panel shows running agents and the latest activity. */
+val IslandPeekWidth = 380.dp
+val IslandExpandedWidth = 400.dp
 val IslandCollapsedHeight = 32.dp
 val IslandWorkingHeight = 36.dp
-val IslandPeekHeight = 96.dp
-val IslandExpandedHeight = 440.dp
+val IslandPeekHeight = 84.dp
+val IslandExpandedHeight = 200.dp
 /** A notched Mac's camera housing, when the screen doesn't say how tall its menu bar is. */
 val DefaultNotchHeight = 38.dp
 
