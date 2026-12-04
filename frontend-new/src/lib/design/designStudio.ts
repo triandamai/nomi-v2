@@ -28,6 +28,8 @@ export type StudioPreview = {
 	version: number;
 	direction_id: string;
 	title: string;
+	/** What it is: a design, a deck, a video or an asset. */
+	kind?: 'design' | 'deck' | 'video' | 'asset';
 	pages: StudioPage[];
 	elements: StudioElement[];
 	/** The unguessable name the version's files are served under. */

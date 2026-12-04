@@ -27,6 +27,7 @@ export const CATEGORIES = [
 	{ key: 'auth', title: 'Sign in', blurb: 'The sign-in, sign-up and code screens, and the parts their forms are made of.' },
 	{ key: 'admin', title: 'Admin', blurb: 'The admin console’s pieces: its navigation, tables, forms, access levels and usage.' },
 	{ key: 'design', title: 'Design Studio', blurb: 'Spatial vector canvas, style-tile directions, token inspection, and approval handoff.' },
+	{ key: 'studio', title: 'Studio', blurb: 'Presentation Studio and Video Maker Studio: the header, the slides, their notes and the way through them.' },
 ] as const;
 
 export type CategoryKey = (typeof CATEGORIES)[number]['key'];

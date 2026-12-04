@@ -96,7 +96,9 @@
 	const isInbox = $derived(page.route.id === INBOX && !page.error);
 	const isProjects = $derived(page.route.id === PROJECTS && !page.error);
 	// A project's workspace has its own bar and no sidebar (Flow / Build draws it edge to edge).
-	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error);
+	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind !== 'presentation');
+	// A presentation opens in Presentation Studio, inside the app's frame (Flow / Presentation Studio).
+	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind === 'presentation');
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
 	// Settings' own index is the You tab on a phone, with its large title.
 	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
@@ -163,7 +165,7 @@
 	const tabs = $derived([
 		{ href: '/', label: m.nav_home(), icon: House, current: isHome },
 		{ href: '/chats', label: m.nav_chats(), icon: MessageCircle, current: isChats },
-		{ href: '/projects', label: m.nav_projects(), icon: Folder, current: isProjects },
+		{ href: '/projects', label: m.nav_projects(), icon: Folder, current: isProjects || isStudio },
 		{ href: '/inbox', label: m.nav_inbox(), icon: Inbox, current: isInbox },
 		{ href: '/settings', label: m.nav_you(), icon: User, current: isSettings },
 	]);
@@ -651,6 +653,8 @@
 			{/snippet}
 		</SettingsTopBar></div>
 		</div>
+	{:else if isStudio}
+		<TopBar title={m.nav_projects()} meta={(page.data.title as string | undefined) ?? ''} />
 	{:else if isProjects}
 		<ProjectTopBar
 			workspaces={data.workspaces}

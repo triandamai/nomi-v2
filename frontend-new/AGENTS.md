@@ -955,6 +955,14 @@ steps; what isn't there yet is left out, not drawn dead:
   on the ask that's next, so the phone offers Let … go first only when that one is the teammate's ask
   behind yours. The Usage sheet (tokens & cost) isn't on the phone's ··· yet: the pen draws no row. Nor is Sora's Design pane (the desktop's Design tab, once a project has previews or
   directions): the pen draws no phone frame for it.
+- Presentations and videos are projects too (Flow / Presentation Studio `eUQ70`, Video Maker Studio
+  `dVvzU`): Projects shows them with their kind's card and panel, and the composer's kind switch starts
+  one. A presentation opens in Presentation Studio inside the app's frame: its slides (each the deck's
+  own page in its preview mode, sandboxed), the slide with where the deck is and its notes, Present and
+  Approve, and Sora's chat beside it. Left out until the render service is there: Export (PDF and
+  PowerPoint), and the panel's Files row reads a dash. Until Video Maker Studio is built, a video opens
+  in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
+  Studio".
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

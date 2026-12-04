@@ -31,7 +31,9 @@ export const actions: Actions = {
 		const description = String(form.get('description') ?? '').trim();
 		if (!description) return fail(400, { message: m.projects_describe() });
 		const org = String(form.get('org') ?? '') || null;
-		const started = await startProject(event, org, description);
+		const asked = String(form.get('kind') ?? 'web');
+		const kind = asked === 'presentation' || asked === 'video' ? asked : 'web';
+		const started = await startProject(event, org, description, kind);
 		if (!started.ok) return fail(started.status, { needsWorkspace: started.needsWorkspace ?? false, message: started.needsWorkspace ? m.projects_needs_workspace() : started.message || m.projects_start_failed() });
 		redirect(303, `/projects/${started.projectId}`);
 	},

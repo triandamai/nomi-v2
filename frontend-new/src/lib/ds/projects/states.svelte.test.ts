@@ -164,6 +164,24 @@ describe('ProjectDetailPanel (I1bGE)', () => {
 		onclose: () => {},
 	});
 
+	it('opens a presentation in Presentation Studio, with only what a presentation has (I1bGE → Detail Panel / Presentation)', async () => {
+		await render(ProjectDetailPanel, { ...props(), name: 'Pitch deck for the bank', kind: 'presentation', live: 'ready · 2h ago', made: { size: '12 · 16:9 · speaker notes', versions: '4 · version 4 approved', files: 'none yet' }, chats: [{ title: 'Pitch deck for the bank', age: '2h', href: '/chat/c1' }] });
+		await expect.element(page.getByRole('link', { name: 'Open in Presentation Studio' })).toHaveAttribute('href', '/projects/p1');
+		await expect.element(page.getByText('Slides', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('12 · 16:9 · speaker notes')).toBeVisible();
+		await expect.element(page.getByText('4 · version 4 approved')).toBeVisible();
+		await expect.element(page.getByText('Files', { exact: true })).toBeVisible();
+		await expect.element(page.getByText('Code', { exact: true })).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Ask Sora to change something' })).toBeVisible();
+	});
+
+	it('opens a video in its chat with Sora, until Video Maker Studio is here', async () => {
+		await render(ProjectDetailPanel, { ...props(), name: '12-second promo', kind: 'video' });
+		await expect.element(page.getByRole('link', { name: 'Open the chat with Sora' })).toBeVisible();
+		await expect.element(page.getByText('Scenes', { exact: true })).toBeVisible();
+		expect(page.getByText('—', { exact: true }).elements().length).toBe(3);
+	});
+
 	it('docks beside the list: the column’s full height, no radius, one stroke on its left', async () => {
 		await render(ProjectDetailPanel, { ...props(), docked: true });
 		const panel = page.getByRole('complementary', { name: 'salah-daily-tracker' }).element();
