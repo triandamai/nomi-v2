@@ -1,5 +1,6 @@
 package ai.nomi.data
 
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -19,7 +20,10 @@ sealed interface GoogleReturn {
 object GoogleSignInReturns {
     const val LINK_PREFIX = "nomi://auth/google"
     private const val CANCELLED = "cancelled"
-    private val returns = MutableSharedFlow<GoogleReturn>(extraBufferCapacity = 1)
+    private val returns = MutableSharedFlow<GoogleReturn>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
     val flow: SharedFlow<GoogleReturn> = returns.asSharedFlow()
 
     /** Whether [link] is Google's answer (and not a link to a page of the app). */
