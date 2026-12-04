@@ -353,3 +353,87 @@ async fn a_gateway_that_refuses_fails_the_checkout(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn checkout_reprices_when_plan_price_changes_after_abandoned_checkout(pool: PgPool) {
+    let _g = GLOBALS.lock().await;
+    let app = App::new(pool.clone());
+    let ana = app.person("ana@acme.test").await;
+    let pro = plan_id(&pool, "pro").await;
+    let new_price: i64 = 129_000;
+    sqlx::query("UPDATE plans SET price_idr = $2 WHERE id = $1")
+        .bind(pro)
+        .bind(PRICE_IDR)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let xendit = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/invoices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "inv_old", "external_id": "ignored", "status": "PENDING", "amount": PRICE_IDR,
+            "invoice_url": "https://checkout.xendit.test/inv_old", "currency": "IDR"
+        })))
+        .up_to_n_times(1)
+        .mount(&xendit)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/invoices/inv_old/expire!"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "inv_old", "external_id": "ignored", "status": "EXPIRED", "amount": PRICE_IDR,
+            "invoice_url": "https://checkout.xendit.test/inv_old", "currency": "IDR"
+        })))
+        .expect(1)
+        .mount(&xendit)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v2/invoices"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": "inv_new", "external_id": "ignored", "status": "PENDING", "amount": new_price,
+            "invoice_url": "https://checkout.xendit.test/inv_new", "currency": "IDR"
+        })))
+        .expect(1)
+        .mount(&xendit)
+        .await;
+    payments(&pool, ana.id, Some(&xendit.uri())).await;
+
+    let (status, first) = app
+        .send("POST", &format!("/api/plans/{pro}/checkout"), &ana, json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["url"], "https://checkout.xendit.test/inv_old");
+
+    // User backs out without paying, then the plan price changes.
+    sqlx::query("UPDATE plans SET price_idr = $2 WHERE id = $1")
+        .bind(pro)
+        .bind(new_price)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, second) = app
+        .send("POST", &format!("/api/plans/{pro}/checkout"), &ana, json!({}))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second["url"], "https://checkout.xendit.test/inv_new");
+
+    let old_status: String = sqlx::query_scalar(
+        "SELECT status FROM payments WHERE user_id = $1 AND provider_invoice_id = 'inv_old'",
+    )
+    .bind(ana.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(old_status, "cancelled");
+
+    let (new_status, new_amount): (String, i64) = sqlx::query_as(
+        "SELECT status, amount FROM payments WHERE user_id = $1 AND provider_invoice_id = 'inv_new'",
+    )
+    .bind(ana.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((new_status.as_str(), new_amount), ("pending", new_price));
+}
+

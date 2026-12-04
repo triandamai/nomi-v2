@@ -12,7 +12,7 @@ use nomi_i18n::Locale;
 use nomi_payment::doku::DokuClient;
 use nomi_payment::xendit::XenditClient;
 use nomi_payment::{CreateInvoiceRequest, PaymentGateway, PaymentProviderKind, PaymentStatus};
-use nomi_usage::billing::{self, Activation, BillingConfig, Payment, Quote, QuoteError, STATUS_EXPIRED, STATUS_FAILED, STATUS_PAID};
+use nomi_usage::billing::{self, Activation, BillingConfig, Payment, Quote, QuoteError, STATUS_CANCELLED, STATUS_EXPIRED, STATUS_FAILED, STATUS_PAID};
 use nomi_usage::plans;
 
 use crate::notifications::{self, Kind, Notice};
@@ -189,6 +189,56 @@ pub async fn start_payment(
             Err(CheckoutError::Gateway(e.to_string()))
         }
     }
+}
+
+async fn cancel_stale_payment(pool: &PgPool, payment: &Payment) -> Result<(), sqlx::Error> {
+    if let Some(invoice_id) = payment.provider_invoice_id.as_deref() {
+        if let Some(gateway) = gateway_of(payment).await {
+            if let Err(e) = gateway.client.expire_invoice(invoice_id).await {
+                tracing::warn!(error = %e, payment_id = %payment.id, "couldn't expire stale invoice before re-quoting");
+            }
+        }
+    }
+    billing::release(pool, payment.id, STATUS_CANCELLED).await?;
+    Ok(())
+}
+
+/// Reuses an open pending payment for `(plan_id, months, code)` when it still matches the current
+/// quote. If pricing or discounts changed (or the quote is no longer valid), cancels the stale
+/// pending payment and creates a fresh invoice at the current price.
+#[allow(clippy::too_many_arguments)]
+pub async fn checkout_or_reuse(
+    pool: &PgPool,
+    user_id: Uuid,
+    plan_id: Uuid,
+    months: i32,
+    code: Option<&str>,
+    cfg: &BillingConfig,
+    gateway: Option<&Gateway>,
+    origin: Option<&str>,
+) -> Result<Payment, CheckoutError> {
+    let code = billing::normalize_code(code);
+    let open = billing::reusable_payment(pool, user_id, plan_id, months, code.as_deref()).await?;
+    let quote_res = match &open {
+        Some(existing) => billing::quote_replacing(pool, user_id, plan_id, months, code.as_deref(), cfg, existing.id).await,
+        None => billing::quote(pool, user_id, plan_id, months, code.as_deref(), cfg).await,
+    };
+    let quote = match quote_res {
+        Ok(q) => q,
+        Err(e) => {
+            if let Some(stale) = open {
+                cancel_stale_payment(pool, &stale).await?;
+            }
+            return Err(CheckoutError::Quote(e));
+        }
+    };
+    if let Some(existing) = open {
+        if existing.matches_quote(&quote) {
+            return Ok(existing);
+        }
+        cancel_stale_payment(pool, &existing).await?;
+    }
+    start_payment(pool, user_id, &quote, billing::KIND_NEW, cfg, gateway, origin).await
 }
 
 /// What applying a gateway's word about a payment did.
