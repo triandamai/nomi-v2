@@ -1,5 +1,6 @@
 package ai.nomi.feature.home
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.ds.mobile.Tab
 import ai.nomi.designsystem.ds.mobile.TabBar
@@ -45,7 +46,7 @@ class PhoneHomeTest {
     private var draft by mutableStateOf("")
     private val started = mutableListOf<String>()
 
-    private fun show(state: () -> HomeUiState = { HomeUiState(greeting = "Morning, Budi.", crew = crew) }, withTabBar: Boolean = true) = rule.setContent {
+    private fun show(state: () -> HomeUiState = { HomeUiState(greeting = UiText.Raw("Morning, Budi."), crew = crew) }, withTabBar: Boolean = true) = rule.setContent {
         NomiTheme(reducedMotion = true, coarsePointer = true) {
             CompositionLocalProvider(LocalWindowWidth provides PhoneWidth) {
                 Column(Modifier.width(PhoneWidth).height(PhoneHeight)) {
@@ -141,7 +142,7 @@ class PhoneHomeTest {
 
     @Test
     fun the_Nomi_To_chip_shows_before_the_crew_loads() {
-        show({ HomeUiState(greeting = "Morning, Budi.") })
+        show({ HomeUiState(greeting = UiText.Raw("Morning, Budi.")) })
         rule.onNodeWithContentDescription("Send to Nomi, change").assertExists()
     }
 

@@ -1,5 +1,6 @@
 package ai.nomi.app.screens
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.app.NomiShell
 import ai.nomi.app.TestGraph
 import ai.nomi.app.nav.Home as HomeRoute
@@ -114,7 +115,7 @@ class PhoneScreenshotTest {
     @get:Rule val rule = createComposeRule()
 
     private val home = HomeUiState(
-        greeting = "Selamat sore, Budi.",
+        greeting = UiText.Raw("Selamat sore, Budi."),
         crew = listOf(
             CrewMemberDto("chitchat", "Nomi", "Talks things through with you", false, null, null, null, "working", "Planning your Saturday"),
             CrewMemberDto("money", "Dana", "Keeps an eye on your money", false, null, null, null, "waiting", "Approve the gym refund"),

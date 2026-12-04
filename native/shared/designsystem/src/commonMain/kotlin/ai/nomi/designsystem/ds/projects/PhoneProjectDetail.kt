@@ -113,8 +113,8 @@ private val EXPORT: String
     @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_export)
 private val CHATS: String
     @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_chats)
-private val ACTIONS: String
-    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_actions)
+@Composable
+private fun actionsLabel(name: String): String = stringResource(Res.string.ds_phoneprojectdetail_actions, name)
 
 const val PHONE_PROJECT_DETAIL_TAG = "phone-project-detail"
 const val PHONE_PROJECT_DOT_TAG = "phone-project-dot"
@@ -184,7 +184,7 @@ fun PhoneProjectDetail(
     ask: (@Composable () -> Unit)? = null,
 ) {
     Column(modifier.fillMaxSize().background(Ds.bg).testTag(PHONE_PROJECT_DETAIL_TAG).semantics { contentDescription = name }) {
-        PhoneBackBar(backLabel, onBack, trailing = if (onMore != null) ({ MoreButton(ACTIONS.replace("%s", name), onMore) }) else null)
+        PhoneBackBar(backLabel, onBack, trailing = if (onMore != null) ({ MoreButton(actionsLabel(name), onMore) }) else null)
         Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState())) {
             Column(
                 Modifier.fillMaxWidth().padding(start = ScreenSide, end = ScreenSide, top = ScreenTop, bottom = ScreenBottom),
