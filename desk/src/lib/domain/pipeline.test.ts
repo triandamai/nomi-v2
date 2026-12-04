@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIVE_POLL_MS, SETTLED_POLL_MS, formatDuration, jobState, pipelineDelay } from './pipeline';
+import { ACTIVE_POLL_MS, SETTLED_POLL_MS, formatDuration, jobState, pipelineDelay, runPill } from './pipeline';
 import type { Pipeline, PipelineJob } from './types';
 
 const run = (status: string, conclusion: string | null = null): Pipeline => ({ found: true, runId: 1, status, conclusion, url: 'https://github.com/run/1', jobs: [] });
@@ -30,4 +30,16 @@ describe('jobState', () => {
 	it('cancelled', () => expect(jobState(job('completed', 'cancelled'))).toBe('cancelled'));
 	it('skipped', () => expect(jobState(job('completed', 'skipped'))).toBe('skipped'));
 	it('anything else completed is a failure', () => expect(jobState(job('completed', 'timed_out'))).toBe('failure'));
+});
+
+describe('runPill', () => {
+	const published = { status: 'published' as const, runStatus: null, runConclusion: null };
+	it('says nothing for drafts', () => expect(runPill({ ...published, status: 'draft' })).toBeNull());
+	it('says nothing for failed publishes', () => expect(runPill({ ...published, status: 'failed' })).toBeNull());
+	it('waits for the pipeline when there is no run yet', () => expect(runPill(published)).toEqual({ label: 'Waiting for pipeline', tone: 'muted' }));
+	it('queued', () => expect(runPill({ ...published, runStatus: 'queued' })).toEqual({ label: 'Queued', tone: 'muted' }));
+	it('running', () => expect(runPill({ ...published, runStatus: 'in_progress' })).toEqual({ label: 'Running', tone: 'warn' }));
+	it('succeeded', () => expect(runPill({ ...published, runStatus: 'completed', runConclusion: 'success' })).toEqual({ label: 'Succeeded', tone: 'go' }));
+	it('failed', () => expect(runPill({ ...published, runStatus: 'completed', runConclusion: 'failure' })).toEqual({ label: 'Failed', tone: 'stop' }));
+	it('cancelled', () => expect(runPill({ ...published, runStatus: 'completed', runConclusion: 'cancelled' })).toEqual({ label: 'Cancelled', tone: 'muted' }));
 });

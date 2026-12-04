@@ -242,6 +242,20 @@ suite('releases', () => {
 		expect((await releases.getRelease(draft.id))!.runId).toBe(RUN_ID);
 	});
 
+	it('stores the run status and conclusion each time it is polled', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		await releases.publish(gh, draft.id, trian);
+		const url = 'https://github.com/triandamai/nomi-v2/actions/runs/7311';
+		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url, jobs: [] };
+		await releases.pipeline(gh, draft.id);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ runStatus: 'in_progress', runConclusion: null });
+		state.run = { found: true, runId: RUN_ID, status: 'completed', conclusion: 'failure', url, jobs: [] };
+		await releases.pipeline(gh, draft.id);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ runStatus: 'completed', runConclusion: 'failure' });
+	});
+
 	it('lets only the creator or an admin delete a draft', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);

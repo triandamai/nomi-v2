@@ -3,6 +3,7 @@
 	import { Plus } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
+	import { runPill } from '$lib/domain/pipeline';
 	import { compareVersions, parseVersion } from '$lib/domain/semver';
 	import type { Release } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
@@ -18,6 +19,20 @@
 		published: { tone: 'go', label: 'Published' },
 	};
 	const ENVIRONMENT: Record<Release['environment'], string> = { staging: 'Staging', production: 'Production' };
+
+	let runs = $state<Record<number, Pick<Release, 'runStatus' | 'runConclusion'>>>({});
+
+	$effect(() => {
+		let cancelled = false;
+		data.runs
+			?.then((refreshed) => {
+				if (!cancelled) runs = refreshed;
+			})
+			.catch(() => {});
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	$effect(() => {
 		if (data.picked && data.connected) panelOpen = true;
@@ -56,13 +71,14 @@
 				<h2 class="font-mono text-caption text-text-3">v{g.version}</h2>
 				<ul class="flex flex-col gap-2">
 					{#each g.releases as r (r.id)}
+						{@const run = runPill({ ...r, ...runs[r.id] })}
 						<li>
 							<a href={`/releases/${r.id}`} class="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-md border border-border bg-surface p-3.5 hover:border-border-strong">
 								<div class="flex min-w-0 flex-1 basis-80 flex-col gap-1">
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-ui font-medium break-all">{r.tag}</span>
 										<Pill tone={STATUS[r.status].tone} label={STATUS[r.status].label} />
-										{#if r.status === 'published'}<Pill tone={r.runId ? 'info' : 'muted'} label={r.runId ? 'Pipeline found' : 'Pipeline not found yet'} />{/if}
+										{#if run}<Pill tone={run.tone} label={run.label} />{/if}
 									</div>
 									<p class="text-caption text-text-2">
 										{ENVIRONMENT[r.environment]} · <span class="font-mono">{r.branch}</span> · {r.status === 'published' ? `${r.publishedByName} · ${fmtDateTime(r.publishedAt)}` : `${r.createdByName} · ${fmtDateTime(r.createdAt)}`}

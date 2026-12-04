@@ -88,6 +88,8 @@ export type Release = {
 	publishedByName: string | null;
 	publishedAt: string | null;
 	runId: number | null;
+	runStatus: string | null;
+	runConclusion: string | null;
 	approvals: Approval[];
 };
 export type PipelineJob = { name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; url: string };

@@ -38,6 +38,8 @@ function toRelease(r: Row, approvals: Approval[]): Release {
 		publishedByName: r.published_by_name,
 		publishedAt: r.published_at ? ts(r.published_at) : null,
 		runId: r.run_id === null ? null : Number(r.run_id),
+		runStatus: r.run_status,
+		runConclusion: r.run_conclusion,
 		approvals,
 	};
 }
@@ -230,7 +232,7 @@ export async function pipeline(gh: GitHub, id: number): Promise<Pipeline> {
 	const release = await getRelease(id);
 	if (!release || release.status !== 'published') return { found: false };
 	const run = await gh.findRun(release.tag, release.commitSha);
-	if (run.found && run.runId !== release.runId) await sql()`UPDATE releases SET run_id = ${run.runId} WHERE id = ${id}`;
+	if (run.found) await sql()`UPDATE releases SET run_id = ${run.runId}, run_status = ${run.status}, run_conclusion = ${run.conclusion} WHERE id = ${id}`;
 	return run;
 }
 

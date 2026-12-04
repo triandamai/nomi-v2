@@ -4,7 +4,7 @@
 	import { formatDuration, jobState, type JobState } from '$lib/domain/pipeline';
 	import type { Release } from '$lib/domain/types';
 	import Pill, { type Tone } from './Pill.svelte';
-	import { pollPipeline } from './pipeline.svelte.js';
+	import { pollPipeline } from './poll-pipeline.svelte';
 
 	let { release }: { release: Pick<Release, 'id' | 'tag' | 'environment'> } = $props();
 
@@ -14,7 +14,7 @@
 
 	const releaseId = $derived(release.id);
 	let attempt = $state(0);
-	let poll = $state<ReturnType<typeof pollPipeline> | null>(null);
+	let poll = $state.raw<ReturnType<typeof pollPipeline> | null>(null);
 
 	$effect(() => {
 		attempt;

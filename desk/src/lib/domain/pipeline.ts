@@ -1,4 +1,4 @@
-import type { Pipeline, PipelineJob } from './types';
+import type { Pipeline, PipelineJob, Release } from './types';
 
 export const ACTIVE_POLL_MS = 10_000;
 export const SETTLED_POLL_MS = 30_000;
@@ -28,4 +28,16 @@ export function jobState(job: Pick<PipelineJob, 'status' | 'conclusion'>): JobSt
 	if (job.status !== 'completed') return 'queued';
 	if (job.conclusion === 'success' || job.conclusion === 'cancelled' || job.conclusion === 'skipped') return job.conclusion;
 	return 'failure';
+}
+
+export type RunPill = { label: 'Waiting for pipeline' | 'Queued' | 'Running' | 'Succeeded' | 'Failed' | 'Cancelled'; tone: 'go' | 'warn' | 'stop' | 'muted' };
+
+export function runPill(r: Pick<Release, 'status' | 'runStatus' | 'runConclusion'>): RunPill | null {
+	if (r.status !== 'published') return null;
+	if (!r.runStatus) return { label: 'Waiting for pipeline', tone: 'muted' };
+	if (r.runStatus === 'in_progress') return { label: 'Running', tone: 'warn' };
+	if (r.runStatus !== 'completed') return { label: 'Queued', tone: 'muted' };
+	if (r.runConclusion === 'success') return { label: 'Succeeded', tone: 'go' };
+	if (r.runConclusion === 'cancelled') return { label: 'Cancelled', tone: 'muted' };
+	return { label: 'Failed', tone: 'stop' };
 }

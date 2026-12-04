@@ -9,7 +9,7 @@
 	import Person from '$lib/ui/Person.svelte';
 	import Pill, { type Tone } from '$lib/ui/Pill.svelte';
 	import Pipeline from '$lib/ui/Pipeline.svelte';
-	import { FieldErrors, api } from '$lib/ui/client.svelte';
+	import { FieldErrors, api, toast } from '$lib/ui/client.svelte';
 
 	let { data } = $props();
 
@@ -74,12 +74,15 @@
 	const canDelete = $derived(!published && (data.user.role === 'admin' || data.user.id === release.createdBy));
 
 	async function run(kind: NonNullable<typeof busy>, work: () => Promise<unknown>) {
+		if (busy) return;
 		busy = kind;
 		try {
 			await work();
-		} catch {
+		} catch (error) {
+			if (error instanceof FieldErrors) toast(Object.values(error.errors)[0] ?? error.message);
 		} finally {
 			busy = null;
+			await invalidate('desk:release');
 		}
 	}
 
