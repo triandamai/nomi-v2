@@ -1,5 +1,6 @@
 package ai.nomi.app.screens
 
+import ai.nomi.app.composed
 import ai.nomi.app.screens.projects.ProjectFilter
 import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.app.screens.projects.ProjectsViewModel
@@ -266,7 +267,7 @@ class ProjectsViewModelTest {
     }
 
     @Test
-    fun aWorkspaceRowSaysTheRoleWhoIsInItAndHowManyProjects() {
+    fun aWorkspaceRowSaysTheRoleWhoIsInItAndHowManyProjects() = composed {
         assertEquals("Owner · only you · 3 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o1", "Budi Santoso", "owner", 1, 3)))
         assertEquals("Member · 4 members · 1 project", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o2", "Warung Kopi Budi", "member", 4, 1)))
         assertEquals("guest · 2 members · 0 projects", ai.nomi.app.screens.projects.workspaceMeta(WorkspaceDto("o3", "Toko Batik", "guest", 2, 0)))

@@ -1,5 +1,6 @@
 package ai.nomi.app
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.app.screens.projects.NewProjectState
 import ai.nomi.app.screens.projects.ProjectFilter
 import ai.nomi.app.screens.projects.ProjectSort
@@ -70,7 +71,7 @@ class PhoneProjectsScreenTest {
     @Test
     fun a_failed_load_says_so_with_its_reason_and_retries() {
         var retries = 0
-        show(ProjectsUiState.Error("503 from Nomi’s server"), onRetry = { retries++ })
+        show(ProjectsUiState.Error(UiText.Raw("503 from Nomi’s server")), onRetry = { retries++ })
         rule.onNodeWithText("Couldn’t load your projects").assertIsDisplayed()
         rule.onNodeWithText("Your apps are still live; only this list failed.").assertIsDisplayed()
         rule.onNodeWithText("503 from Nomi’s server").assertIsDisplayed()

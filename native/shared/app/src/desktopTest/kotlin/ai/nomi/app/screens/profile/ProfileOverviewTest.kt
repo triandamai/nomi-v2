@@ -1,5 +1,6 @@
 package ai.nomi.app.screens.profile
 
+import ai.nomi.app.composed
 import ai.nomi.designsystem.ds.profile.PhoneStatTile
 import ai.nomi.network.ProfileDayDto
 import ai.nomi.network.ProfileDto
@@ -25,14 +26,14 @@ private fun stats(current: Int, best: Int = 9, longest: Int = 7, lifetime: Long 
 /** The phone Profile's overview, after frontend-new `settings/profile.ts` (`statTiles`, `heatmap`, `mostActiveDay`) and the page's phone part. */
 class ProfileOverviewTest {
     @Test
-    fun `the lifetime tile reads the compact tokens and when they joined`() {
+    fun `the lifetime tile reads the compact tokens and when they joined`() = composed {
         assertEquals(PhoneStatTile("Lifetime tokens", "412.3K", "since 26 Jul"), lifetimeTile(stats(4), JOINED))
         assertEquals("0", lifetimeTile(stats(0, lifetime = 0), JOINED).value)
         assertEquals("1M", lifetimeTile(stats(0, lifetime = 999_960), JOINED).value)
     }
 
     @Test
-    fun `the current streak says how far to the best`() {
+    fun `the current streak says how far to the best`() = composed {
         assertEquals(PhoneStatTile("Current streak", "4 days", "best is 9 — 5 to go"), currentStreakTile(stats(4)))
         assertEquals("1 day", currentStreakTile(stats(1)).value)
         // The longest streak counts as the best when it is longer than the target.
@@ -42,7 +43,7 @@ class ProfileOverviewTest {
     }
 
     @Test
-    fun `no streak yet says to start one, not a zero to go`() {
+    fun `no streak yet says to start one, not a zero to go`() = composed {
         val tile = currentStreakTile(stats(0, best = 0, longest = 0))
         assertEquals(PhoneStatTile("Current streak", "0 days", "use Nomi today to start one"), tile)
         assertEquals("use Nomi today to start one", currentStreakTile(stats(0)).note)
@@ -81,7 +82,7 @@ class ProfileOverviewTest {
     }
 
     @Test
-    fun `the overview puts lifetime then the current streak over the quarter`() {
+    fun `the overview puts lifetime then the current streak over the quarter`() = composed {
         val profile = ProfileDto("Budi Santoso", "budi", "budi@nomi.test", joinedAt = JOINED, stats = stats(4), activity = Activity)
         val overview = profileOverview(profile, TODAY)
         assertEquals(listOf("Lifetime tokens", "Current streak"), overview.tiles.map { it.label })
@@ -91,7 +92,7 @@ class ProfileOverviewTest {
     }
 
     @Test
-    fun `a profile with no activity has an empty quarter and no busiest day`() {
+    fun `a profile with no activity has an empty quarter and no busiest day`() = composed {
         val overview = profileOverview(ProfileDto("Budi Santoso", "budi", "budi@nomi.test", joinedAt = JOINED), TODAY)
         assertEquals("0 tokens in the last 13 weeks", overview.total)
         assertNull(overview.note)

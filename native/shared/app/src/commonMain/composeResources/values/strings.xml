@@ -92,7 +92,7 @@
     <string name="more_customize">Customize drawer order</string>
     <string name="more_intro">Everything in Nomi in one place, opened from the drawer's More. Each place can be pinned to the drawer (or unpinned) right here; the drawer's order is set in Preferences.</string>
     <string name="more_pin">Pin %1$s to drawer</string>
-    <string name="more_title">All features</string>
+    <string name="more_title">All Features</string>
     <string name="more_unpin">Unpin %1$s from drawer</string>
     <string name="nav_pick_chat">Pick a chat to read it here.</string>
     <string name="nav_settings">Settings</string>

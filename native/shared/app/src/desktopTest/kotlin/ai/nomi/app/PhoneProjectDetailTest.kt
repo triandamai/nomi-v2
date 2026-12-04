@@ -1,5 +1,6 @@
 package ai.nomi.app
 
+import ai.nomi.designsystem.i18n.UiText
 import ai.nomi.app.nav.Home
 import ai.nomi.app.screens.FakeProjectsApi
 import ai.nomi.app.screens.projects.PROJECTS_SCREEN_TAG
@@ -154,7 +155,7 @@ class PhoneProjectDetailTest {
     @Test
     fun a_failed_load_says_so_under_the_back_bar_and_retries() {
         var retries = 0
-        showContent(ProjectsUiState.Error("503 from Nomi’s server"), onRetry = { retries++ })
+        showContent(ProjectsUiState.Error(UiText.Raw("503 from Nomi’s server")), onRetry = { retries++ })
         rule.onNodeWithText("503 from Nomi’s server").assertIsDisplayed()
         rule.onNode(hasText("Projects") and hasClickAction()).assertExists()
         rule.onNode(hasText("Retry") and hasClickAction()).performClick()
