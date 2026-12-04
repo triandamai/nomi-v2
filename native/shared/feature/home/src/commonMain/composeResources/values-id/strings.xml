@@ -40,4 +40,5 @@
         <item quantity="other">%1$d bekerja</item>
     </plurals>
     <string name="home_your_crew">Krumu</string>
+    <string name="home_phone_to_title">Kirim ke</string>
 </resources>

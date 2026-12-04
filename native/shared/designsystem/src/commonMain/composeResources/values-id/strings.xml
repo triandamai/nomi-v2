@@ -488,4 +488,87 @@
     <string name="unread_meta">Baru</string>
     <string name="untitled_chat">Chat baru</string>
     <string name="ds_publishing_ellipsis">Merilis…</string>
+    <string name="ds_plan_free">Gratis</string>
+    <string-array name="month_short">
+        <item>Jan</item>
+        <item>Feb</item>
+        <item>Mar</item>
+        <item>Apr</item>
+        <item>Mei</item>
+        <item>Jun</item>
+        <item>Jul</item>
+        <item>Agu</item>
+        <item>Sep</item>
+        <item>Okt</item>
+        <item>Nov</item>
+        <item>Des</item>
+    </string-array>
+    <string name="ds_phonechrome_theme_label">Tema</string>
+    <string name="ds_phonechrome_theme_system">Sistem</string>
+    <string name="ds_phonechrome_theme_light">Terang</string>
+    <string name="ds_phonechrome_theme_dark">Gelap</string>
+    <string name="ds_phoneaskbar_ask_bar">Minta Koda mengubah sesuatu…</string>
+    <string name="ds_phoneaskbar_send">Kirim</string>
+    <string name="ds_phoneprojectcards_cancel">Batal</string>
+    <string name="ds_phoneprojectcards_connection_loading">Memuat proyek</string>
+    <string name="ds_phoneprojectcards_status_live">Live</string>
+    <string name="ds_phoneprojectcards_status_building">Koda sedang membangun</string>
+    <string name="ds_phoneprojectcards_status_stopped">Dihentikan</string>
+    <string name="ds_phoneprojectcards_status_failed">Deploy gagal</string>
+    <string name="ds_phoneprojectcards_status_draft">Draf</string>
+    <string name="ds_phoneprojectcards_status_importing">Koda sedang mengimpor</string>
+    <string name="ds_phoneprojectcards_status_question">Koda punya satu pertanyaan</string>
+    <string name="ds_phoneprojectcards_status_questions">Koda punya %1$d pertanyaan</string>
+    <string name="ds_phoneprojectcards_status_down">Mati</string>
+    <string name="ds_phoneprojectcards_action_open">Buka</string>
+    <string name="ds_phoneprojectcards_action_stop">Hentikan</string>
+    <string name="ds_phoneprojectcards_action_resume">Lanjutkan</string>
+    <string name="ds_phoneprojectcards_action_fix">Minta Koda memperbaiki</string>
+    <string name="ds_phoneprojectcards_action_deploy">Deploy</string>
+    <string name="ds_phoneprojectcards_action_answer">Jawab</string>
+    <string name="ds_phoneprojectcards_action_check">Minta Koda memeriksa</string>
+    <string name="ds_phoneprojectcards_card_actions">Tindakan %1$s</string>
+    <string name="ds_phoneprojectcards_composer_label">Jelaskan aplikasi yang ingin dibangun</string>
+    <string name="ds_phoneprojectcards_composer_placeholder">Jelaskan aplikasi yang ingin dibangun, mis. halaman booking untuk barbershop-ku…</string>
+    <string name="ds_phoneprojectcards_provisions">Yang didapat proyek</string>
+    <string name="ds_phoneprojectcards_provision_repo">repo git</string>
+    <string name="ds_phoneprojectcards_provision_database">database · %1$s</string>
+    <string name="ds_phoneprojectcards_provision_optional">opsional</string>
+    <string name="ds_phoneprojectcards_start_building">Mulai bangun</string>
+    <string name="ds_phoneprojectdetail_open_workspace">Buka workspace</string>
+    <string name="ds_phoneprojectdetail_visit">Kunjungi</string>
+    <string name="ds_phoneprojectdetail_parts">Isi proyek ini</string>
+    <string name="ds_phoneprojectdetail_part_code">Kode</string>
+    <string name="ds_phoneprojectdetail_part_url">URL</string>
+    <string name="ds_phoneprojectdetail_part_data">Data</string>
+    <string name="ds_phoneprojectdetail_part_deploys">Deploy</string>
+    <string name="ds_phoneprojectdetail_part_members">Anggota</string>
+    <string name="ds_phoneprojectdetail_export">Ekspor</string>
+    <string name="ds_phoneprojectdetail_chats">Chat di proyek ini</string>
+    <string name="ds_phoneprojectdetail_actions">Tindakan %1$s</string>
+    <string name="ds_phoneprojects_clear_search">Hapus pencarian</string>
+    <string name="ds_phoneprojects_cancel">Batal</string>
+    <string name="ds_phoneprojects_menu_open">Buka workspace</string>
+    <string name="ds_phoneprojects_menu_visit">Kunjungi situs live</string>
+    <string name="ds_phoneprojects_menu_rename">Ganti nama</string>
+    <string name="ds_phoneprojects_menu_duplicate">Duplikat</string>
+    <string name="ds_phoneprojects_menu_move">Pindahkan ke workspace…</string>
+    <string name="ds_phoneprojects_menu_share">Bagikan…</string>
+    <string name="ds_phoneprojects_menu_export">Ekspor repo</string>
+    <string name="ds_phoneprojects_menu_settings">Pengaturan</string>
+    <string name="ds_phoneprojects_menu_take_down">Turunkan</string>
+    <string name="ds_phoneprojects_menu_delete">Hapus proyek</string>
+    <string name="ds_phoneprojects_load_error_title">Proyekmu tidak bisa dimuat</string>
+    <string name="ds_phoneprojects_load_error_body">Aplikasimu tetap jalan; hanya daftar ini yang gagal.</string>
+    <string name="ds_phoneprojects_retry">Coba lagi</string>
+    <string name="ds_phoneworkspacelist_shared_title">Dibagikan di ruang kerja</string>
+    <string name="ds_phoneworkspacelist_shared_body">Proyek dan obrolannya</string>
+    <string name="ds_phoneworkspacelist_personal_title">Selalu pribadi</string>
+    <string name="ds_phoneworkspacelist_personal_body">Obrolan, memori, keuangan, dan kotak masukmu</string>
+    <string name="ds_phonesettings_account_logout">Keluar</string>
+    <string name="ds_phonehome_to_label">Kirim ke %1$s, ganti</string>
+    <string name="ds_code_show_less">Tampilkan lebih sedikit</string>
+    <plurals name="ds_code_show_all">
+        <item quantity="other">Tampilkan semua %1$d baris</item>
+    </plurals>
 </resources>

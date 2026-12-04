@@ -1,5 +1,6 @@
 package ai.nomi.designsystem.ds.projects
 
+import ai.nomi.designsystem.i18n.describedAs
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsButton
@@ -94,6 +95,24 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phoneprojects_cancel
+import ai.nomi.designsystem.resources.ds_phoneprojects_clear_search
+import ai.nomi.designsystem.resources.ds_phoneprojects_load_error_body
+import ai.nomi.designsystem.resources.ds_phoneprojects_load_error_title
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_delete
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_duplicate
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_export
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_move
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_open
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_rename
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_settings
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_share
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_take_down
+import ai.nomi.designsystem.resources.ds_phoneprojects_menu_visit
+import ai.nomi.designsystem.resources.ds_phoneprojects_retry
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
 
 // The phone's Projects (frontend-new `ds/projects/Phone*.svelte`, plus the `phone` branches of ProjectCard, ProjectCardLoading, LoadError,
 // ProjectEmpty and ProjectComposer), in dp (1 Tailwind unit = 4). Native has no i18n, so a string carries its `en.json` key in a comment.
@@ -187,18 +206,10 @@ private val RingWidth = 2.dp
 private val RingOffset = 2.dp
 
 // Copy: frontend-new/messages/en.json, by key.
-private const val CLEAR_SEARCH = "Clear search" // projects_clear_search
-private const val CANCEL = "Cancel" // action_cancel
-private const val MENU_OPEN = "Open workspace" // projects_menu_open
-private const val MENU_VISIT = "Visit live site" // projects_menu_visit
-private const val MENU_RENAME = "Rename" // projects_menu_rename
-private const val MENU_DUPLICATE = "Duplicate" // projects_menu_duplicate
-private const val MENU_MOVE = "Move to workspace…" // projects_menu_move
-private const val MENU_SHARE = "Share…" // projects_menu_share
-private const val MENU_EXPORT = "Export repo" // projects_menu_export
-private const val MENU_SETTINGS = "Settings" // projects_menu_settings
-private const val MENU_TAKE_DOWN = "Take down" // projects_menu_take_down
-private const val MENU_DELETE = "Delete project" // projects_menu_delete
+private val CLEAR_SEARCH: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojects_clear_search)
+private val CANCEL: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojects_cancel)
 
 /** `font-mono text-ui`: machine output at the UI size. */
 @Composable
@@ -383,7 +394,7 @@ fun PhoneProjectSearch(
                                 onValueChange("")
                                 requester.requestFocus()
                             }
-                            .semantics { contentDescription = CLEAR_SEARCH },
+                            .describedAs(Res.string.ds_phoneprojects_clear_search),
                         contentAlignment = Alignment.Center,
                     ) { DsIcon(Lucide.X, ClearGlyph, Ds.surface2) }
                 }
@@ -610,9 +621,13 @@ fun PhoneProjectBoxEmpty(
     }
 }
 
-private const val LOAD_ERROR_TITLE = "Couldn’t load your projects" // projects_phone_load_error_title
-private const val LOAD_ERROR_BODY = "Your apps are still live; only this list failed." // projects_phone_load_error_body
-private const val RETRY = "Retry" // action_retry
+private val LOAD_ERROR_TITLE: String
+
+    @Composable get() = stringResource(Res.string.ds_phoneprojects_load_error_title)
+private val LOAD_ERROR_BODY: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojects_load_error_body)
+private val RETRY: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojects_retry)
 
 /** Project / Load Error on a phone: [PhoneProjectEmpty] in danger, with the [reason] in mono and Retry where [onRetry] is given. */
 @Composable
@@ -653,20 +668,47 @@ sealed interface PhoneMenuEntry {
  * The rows that open something further (Move, Share, Settings) end in a chevron. Visiting and taking down only apply to a [live] project.
  * Only the actions given show.
  */
-fun phoneProjectMenu(actions: ProjectActions, live: Boolean): List<PhoneMenuEntry> {
+@Composable
+fun phoneProjectMenu(actions: ProjectActions, live: Boolean): List<PhoneMenuEntry> = phoneProjectMenu(actions, live, projectMenuLabels())
+
+/** The card sheet's row labels, read in the app's language. */
+internal class ProjectMenuLabels(
+    val open: String,
+    val visit: String,
+    val rename: String,
+    val duplicate: String,
+    val move: String,
+    val share: String,
+    val export: String,
+    val settings: String,
+    val takeDown: String,
+    val delete: String,
+)
+
+private val ProjectMenuKeys = listOf(Res.string.ds_phoneprojects_menu_open, Res.string.ds_phoneprojects_menu_visit, Res.string.ds_phoneprojects_menu_rename, Res.string.ds_phoneprojects_menu_duplicate, Res.string.ds_phoneprojects_menu_move, Res.string.ds_phoneprojects_menu_share, Res.string.ds_phoneprojects_menu_export, Res.string.ds_phoneprojects_menu_settings, Res.string.ds_phoneprojects_menu_take_down, Res.string.ds_phoneprojects_menu_delete)
+
+@Composable
+private fun projectMenuLabels(): ProjectMenuLabels = ProjectMenuKeys.map { stringResource(it) }.toLabels()
+
+/** [ProjectMenuLabels] outside composition (tests). */
+internal suspend fun projectMenuLabelsNow(): ProjectMenuLabels = ProjectMenuKeys.map { getString(it) }.toLabels()
+
+private fun List<String>.toLabels() = ProjectMenuLabels(this[0], this[1], this[2], this[3], this[4], this[5], this[6], this[7], this[8], this[9])
+
+internal fun phoneProjectMenu(actions: ProjectActions, live: Boolean, labels: ProjectMenuLabels): List<PhoneMenuEntry> {
     fun row(label: String, icon: NomiGlyph, onSelect: (() -> Unit)?, more: Boolean = false, danger: Boolean = false): PhoneMenuRow? =
         onSelect?.let { PhoneMenuRow(label, icon, it, more, danger) }
     val groups = listOf(
-        listOf(row(MENU_OPEN, Lucide.AppWindow, actions.onOpen), if (live) row(MENU_VISIT, Lucide.ArrowUpRight, actions.onVisit) else null),
+        listOf(row(labels.open, Lucide.AppWindow, actions.onOpen), if (live) row(labels.visit, Lucide.ArrowUpRight, actions.onVisit) else null),
         listOf(
-            row(MENU_RENAME, Lucide.Pencil, actions.onRename),
-            row(MENU_DUPLICATE, Lucide.Copy, actions.onDuplicate),
-            row(MENU_MOVE, Lucide.FolderInput, actions.onMove, more = true),
-            row(MENU_SHARE, Lucide.Share, actions.onShare, more = true),
-            row(MENU_EXPORT, Lucide.Download, actions.onExport),
-            row(MENU_SETTINGS, Lucide.Settings, actions.onSettings, more = true),
+            row(labels.rename, Lucide.Pencil, actions.onRename),
+            row(labels.duplicate, Lucide.Copy, actions.onDuplicate),
+            row(labels.move, Lucide.FolderInput, actions.onMove, more = true),
+            row(labels.share, Lucide.Share, actions.onShare, more = true),
+            row(labels.export, Lucide.Download, actions.onExport),
+            row(labels.settings, Lucide.Settings, actions.onSettings, more = true),
         ),
-        listOf(if (live) row(MENU_TAKE_DOWN, Lucide.Power, actions.onTakeDown) else null, row(MENU_DELETE, Lucide.Trash, actions.onDelete, danger = true)),
+        listOf(if (live) row(labels.takeDown, Lucide.Power, actions.onTakeDown) else null, row(labels.delete, Lucide.Trash, actions.onDelete, danger = true)),
     ).map { group -> group.filterNotNull() }.filter { it.isNotEmpty() }
     return groups.flatMapIndexed { index, group ->
         (if (index == 0) emptyList() else listOf(PhoneMenuEntry.Separator)) + group.map { PhoneMenuEntry.Row(it) }

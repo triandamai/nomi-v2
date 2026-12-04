@@ -1,6 +1,5 @@
 package ai.nomi.designsystem.ds.chat
 
-import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.CopyGlyph
 import ai.nomi.designsystem.ds.Ds
@@ -110,6 +109,8 @@ import ai.nomi.designsystem.resources.ds_total
 import ai.nomi.designsystem.resources.ds_wants_change
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.resources.ds_code_show_all
+import ai.nomi.designsystem.resources.ds_code_show_less
 
 private val MENTION_PAD = 6.dp
 private const val CODE_LINE_HEIGHT = 1.7f
@@ -192,7 +193,7 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
             {
                 DsHitArea {
                     DsText(
-                        if (open) "Show less" else "Show all %d lines".fill(allLines.size),
+                        if (open) stringResource(Res.string.ds_code_show_less) else pluralStringResource(Res.plurals.ds_code_show_all, allLines.size, allLines.size),
                         Ds.caption, Ds.text2,
                         Modifier.clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
                     )

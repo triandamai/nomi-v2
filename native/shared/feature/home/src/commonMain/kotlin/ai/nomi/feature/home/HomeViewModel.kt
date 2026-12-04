@@ -122,7 +122,7 @@ class HomeViewModel(
     val files: StateFlow<List<ComposerUpload>> = uploads?.chips ?: MutableStateFlow(emptyList())
 
     /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
-    val removedLine: StateFlow<String?> = uploads?.removedLine ?: MutableStateFlow(null)
+    val removedLine: StateFlow<UiText?> = uploads?.removedLine ?: MutableStateFlow(null)
 
     /** Files picked in the system's picker: each uploads now. */
     fun attach(picked: List<PickedFile>) {

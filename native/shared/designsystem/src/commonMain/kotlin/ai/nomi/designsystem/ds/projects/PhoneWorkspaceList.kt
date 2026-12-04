@@ -25,6 +25,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phoneworkspacelist_personal_body
+import ai.nomi.designsystem.resources.ds_phoneworkspacelist_personal_title
+import ai.nomi.designsystem.resources.ds_phoneworkspacelist_shared_body
+import ai.nomi.designsystem.resources.ds_phoneworkspacelist_shared_title
+import org.jetbrains.compose.resources.stringResource
 
 // Mobile / Workspace Sheet's body (frontend-new `ds/projects/PhoneWorkspaceList.svelte`, Flow / Mobile Projects — Workspaces & people, a9NrP).
 
@@ -44,10 +50,15 @@ private val RuleGap = 10.dp
 private val RuleGlyph = 16.dp
 private const val FILL = 1f
 
-private const val SHARED_TITLE = "Shared in a workspace" // workspace_shared_title
-private const val SHARED_BODY = "Projects and their chats" // workspace_shared_body
-private const val PERSONAL_TITLE = "Always personal" // workspace_personal_title
-private const val PERSONAL_BODY = "Your chats, memory, money and inbox" // workspace_personal_body
+private val SHARED_TITLE: String
+
+    @Composable get() = stringResource(Res.string.ds_phoneworkspacelist_shared_title)
+private val SHARED_BODY: String
+    @Composable get() = stringResource(Res.string.ds_phoneworkspacelist_shared_body)
+private val PERSONAL_TITLE: String
+    @Composable get() = stringResource(Res.string.ds_phoneworkspacelist_personal_title)
+private val PERSONAL_BODY: String
+    @Composable get() = stringResource(Res.string.ds_phoneworkspacelist_personal_body)
 
 /** A workspace in the switcher: its name and the line under it (the role, who's in it, how many projects). */
 data class PhoneWorkspace(val id: String, val name: String, val meta: String)

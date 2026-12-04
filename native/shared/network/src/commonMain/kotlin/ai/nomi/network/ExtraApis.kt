@@ -205,7 +205,8 @@ interface ConnectionsApi {
 
 @Serializable
 data class UsagePlanDto(
-    val name: String = "Free",
+    /** None when the backend names no plan: the app calls it the free plan, in the person's language. */
+    val name: String? = null,
     @SerialName("monthly_tokens") val monthlyTokens: Long = 0,
 )
 

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_failed_connection">Gagal mengunggah · koneksi terputus</string>
+    <string name="files_failed_server">Gagal mengunggah · kesalahan server</string>
+    <string name="files_failed_storage">Gagal mengunggah · penyimpanan penuh</string>
+    <string name="files_failed_too_large">Gagal mengunggah · terlalu besar</string>
+    <string name="files_rejected">File %1$s tidak bisa dibaca</string>
+    <string name="files_rejected_plain">File ini tidak bisa dibaca</string>
+    <string name="files_uploading">Mengunggah · %1$s</string>
+    <string name="files_again">Mengunggah ulang · %1$s</string>
+    <string name="files_hint_failed_one">1 file belum terunggah. Coba lagi atau hapus untuk mengirim.</string>
+    <string name="files_hint_failed_many">%1$d file belum terunggah. Coba lagi atau hapus untuk mengirim.</string>
+    <string name="files_hint_rejected">Hapus %1$s untuk mengirim.</string>
+    <string name="files_removed_one">%1$s dihapus · 1 file siap</string>
+    <string name="files_removed_many">%1$s dihapus · %2$d file siap</string>
+    <string name="files_removed_none">%1$s dihapus</string>
+    <string name="attach_file">Unggah file</string>
+</resources>

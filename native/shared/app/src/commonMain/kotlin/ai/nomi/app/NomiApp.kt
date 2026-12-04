@@ -1,5 +1,6 @@
 package ai.nomi.app
 
+import ai.nomi.designsystem.i18n.appLanguage
 import ai.nomi.designsystem.i18n.timeAgo
 import kotlin.time.Clock
 import ai.nomi.app.nav.Chat
@@ -147,6 +148,7 @@ import ai.nomi.app.resources.snack_new_reply
 import ai.nomi.app.resources.snack_view
 import ai.nomi.designsystem.i18n.untitledChat
 import ai.nomi.designsystem.resources.Res as DsRes
+import ai.nomi.designsystem.resources.ds_plan_free
 import ai.nomi.designsystem.resources.feature_chats
 import ai.nomi.designsystem.resources.feature_connections
 import ai.nomi.designsystem.resources.feature_home
@@ -213,6 +215,9 @@ fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
     val engine = koinInject<NomiEngine>()
     LifecycleEventEffect(Lifecycle.Event.ON_START) { engine.appInForeground(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { engine.appInForeground(false) }
+    // The backend writes in the device's language; a change of language while the app runs follows here.
+    val language = appLanguage()
+    LaunchedEffect(language) { engine.languageChanged(language.code) }
     LaunchedEffect(signedIn, appearance) {
         if (signedIn) appearance.refresh()
     }
@@ -339,7 +344,7 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     } else emptyList()
     val usageBrief = usageBriefDto?.let {
         NomiUsageBrief(
-            planName = it.plan.name,
+            planName = it.plan.name ?: stringResource(DsRes.string.ds_plan_free),
             tokensUsed = it.tokensUsed,
             monthlyTokens = it.plan.monthlyTokens,
             canUpgrade = it.canUpgrade,

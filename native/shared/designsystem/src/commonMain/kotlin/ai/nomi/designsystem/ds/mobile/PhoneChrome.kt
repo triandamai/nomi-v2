@@ -47,6 +47,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phonechrome_theme_dark
+import ai.nomi.designsystem.resources.ds_phonechrome_theme_label
+import ai.nomi.designsystem.resources.ds_phonechrome_theme_light
+import ai.nomi.designsystem.resources.ds_phonechrome_theme_system
+import org.jetbrains.compose.resources.stringResource
 
 // Phone chrome (frontend-new `ds/chrome/{TabBar,LargeTitle,PhoneBackBar,ThemePickerButton}.svelte`), in dp (1 Tailwind unit = 4).
 private val TabBarSide = 12.dp
@@ -78,10 +84,14 @@ private const val BACK_CHEVRON_STROKE = 1.5f
 private val BackChevron = NomiGlyph(Lucide.ChevronLeft.strokes, BACK_CHEVRON_STROKE)
 
 // Native has no i18n layer; the comment names the frontend-new/messages/en.json key each string copies.
-private const val THEME_LABEL = "Theme" // account_theme
-private const val THEME_SYSTEM = "System" // theme_system
-private const val THEME_LIGHT = "Light" // theme_light
-private const val THEME_DARK = "Dark" // theme_dark
+private val THEME_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_phonechrome_theme_label)
+private val THEME_SYSTEM: String
+    @Composable get() = stringResource(Res.string.ds_phonechrome_theme_system)
+private val THEME_LIGHT: String
+    @Composable get() = stringResource(Res.string.ds_phonechrome_theme_light)
+private val THEME_DARK: String
+    @Composable get() = stringResource(Res.string.ds_phonechrome_theme_dark)
 /** Below this width every screen is a phone's (the web's PHONE query: `max-width: 767px`). */
 val PhoneBreakpoint = 768.dp
 
@@ -185,7 +195,8 @@ fun PhoneBackBar(label: String, onBack: () -> Unit, modifier: Modifier = Modifie
 
 private class ThemeChoice(val mode: String, val label: String, val icon: NomiGlyph)
 
-private val ThemeChoices = listOf(
+private val ThemeChoices: List<ThemeChoice>
+    @Composable get() = listOf(
     ThemeChoice(THEME_MODE_SYSTEM, THEME_SYSTEM, Lucide.Monitor),
     ThemeChoice(THEME_MODE_LIGHT, THEME_LIGHT, Lucide.Sun),
     ThemeChoice(THEME_MODE_DARK, THEME_DARK, Lucide.Moon),

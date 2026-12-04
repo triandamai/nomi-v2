@@ -1,6 +1,5 @@
 package ai.nomi.app.screens.projects
 
-import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
 import ai.nomi.designsystem.ds.DsPhoneToastRegion
@@ -50,6 +49,59 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.proj_phonepro_attention_empty_body
+import ai.nomi.app.resources.proj_phonepro_attention_empty_title
+import ai.nomi.app.resources.proj_phonepro_building_empty_body
+import ai.nomi.app.resources.proj_phonepro_building_empty_title
+import ai.nomi.app.resources.proj_phonepro_choose_workspace
+import ai.nomi.app.resources.proj_phonepro_clear_search
+import ai.nomi.app.resources.proj_phonepro_deploy_number
+import ai.nomi.app.resources.proj_phonepro_draft_empty
+import ai.nomi.app.resources.proj_phonepro_draft_files
+import ai.nomi.app.resources.proj_phonepro_failed_first
+import ai.nomi.app.resources.proj_phonepro_failed_live
+import ai.nomi.app.resources.proj_phonepro_files_many
+import ai.nomi.app.resources.proj_phonepro_files_one
+import ai.nomi.app.resources.proj_phonepro_filter
+import ai.nomi.app.resources.proj_phonepro_filter_all
+import ai.nomi.app.resources.proj_phonepro_filter_attention
+import ai.nomi.app.resources.proj_phonepro_filter_building
+import ai.nomi.app.resources.proj_phonepro_filter_live
+import ai.nomi.app.resources.proj_phonepro_first_body
+import ai.nomi.app.resources.proj_phonepro_first_title
+import ai.nomi.app.resources.proj_phonepro_live_empty_body
+import ai.nomi.app.resources.proj_phonepro_live_empty_title
+import ai.nomi.app.resources.proj_phonepro_live_stays
+import ai.nomi.app.resources.proj_phonepro_members
+import ai.nomi.app.resources.proj_phonepro_new
+import ai.nomi.app.resources.proj_phonepro_new_body
+import ai.nomi.app.resources.proj_phonepro_new_title
+import ai.nomi.app.resources.proj_phonepro_no_match_title
+import ai.nomi.app.resources.proj_phonepro_no_workspace_body
+import ai.nomi.app.resources.proj_phonepro_no_workspace_title
+import ai.nomi.app.resources.proj_phonepro_only_you
+import ai.nomi.app.resources.proj_phonepro_projects_many
+import ai.nomi.app.resources.proj_phonepro_projects_one
+import ai.nomi.app.resources.proj_phonepro_role_admin
+import ai.nomi.app.resources.proj_phonepro_role_member
+import ai.nomi.app.resources.proj_phonepro_role_owner
+import ai.nomi.app.resources.proj_phonepro_search
+import ai.nomi.app.resources.proj_phonepro_sort
+import ai.nomi.app.resources.proj_phonepro_sort_name
+import ai.nomi.app.resources.proj_phonepro_sort_title
+import ai.nomi.app.resources.proj_phonepro_sort_updated
+import ai.nomi.app.resources.proj_phonepro_started_by
+import ai.nomi.app.resources.proj_phonepro_tab_empty_body
+import ai.nomi.app.resources.proj_phonepro_tab_empty_title
+import ai.nomi.app.resources.proj_phonepro_title
+import ai.nomi.app.resources.proj_phonepro_workspace
+import ai.nomi.app.resources.proj_phonepro_workspace_choose_failed
+import ai.nomi.app.resources.proj_phonepro_workspace_chosen
+import ai.nomi.app.resources.proj_phonepro_workspaces_body
+import ai.nomi.app.resources.proj_phonepro_workspaces_title
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.proj_phonepro_no_match_body
 
 // Projects on a phone: the `phone.current` branch of frontend-new `(app)/projects/+page.svelte`. The header draws the workspace chip (its sheet
 // switches where projects come from), the title, New and the theme; native has no people count, Invite or workspace settings yet, so the sheet
@@ -64,57 +116,88 @@ private val NewSheetTop = 4.dp
 private val NewSheetBottom = 8.dp
 private const val SKELETON_CARDS = 3
 
-private const val TITLE = "Projects" // nav_projects
-private const val SEARCH = "Search projects" // projects_search
-private const val SORT = "Sort" // projects_phone_sort
-private const val FILTER = "Show projects" // projects_filter
-private const val NEW = "New" // projects_phone_new
-private const val NEW_TITLE = "New project" // projects_phone_new_title
-private const val NEW_BODY = "Koda builds it and gives it a URL" // projects_phone_new_body
-private const val SORT_TITLE = "Sort projects" // projects_phone_sort_title
-private const val SORT_UPDATED = "Updated" // projects_sort_updated
-private const val SORT_NAME = "Name · A–Z" // projects_phone_sort_name
-private const val FILTER_ALL = "All" // projects_filter_all
-private const val FILTER_LIVE = "Live" // projects_filter_live
-private const val FILTER_BUILDING = "Building" // projects_filter_building
-private const val FILTER_ATTENTION = "Needs you" // projects_phone_needs_you
-private const val FIRST_TITLE = "No projects yet" // projects_phone_first_title
-private const val FIRST_BODY = "Describe an app and Koda builds it, with its own code, URL and chats." // projects_phone_first_body
-private const val NO_MATCH_TITLE = "No projects match “%s”" // projects_no_match_title
-private const val NO_MATCH_BODY = "Search looks at names and descriptions." // projects_no_match_body, without the workspace native has none of
-private const val CLEAR_SEARCH = "Clear search" // projects_clear_search
-private const val TAB_EMPTY_TITLE = "Nothing here right now" // projects_tab_empty_title
-private const val TAB_EMPTY_BODY = "No project is in this state." // projects_tab_empty_body
-private const val LIVE_EMPTY_TITLE = "Nothing is live yet" // projects_live_empty_title
-private const val LIVE_EMPTY_BODY = "Publish a project and it shows up here, with its address." // projects_live_empty_body
-private const val BUILDING_EMPTY_TITLE = "Nothing is building" // projects_building_empty_title
-private const val BUILDING_EMPTY_BODY = "When Koda builds a project, it shows up here with the step it’s on." // projects_building_empty_body
-private const val ATTENTION_EMPTY_TITLE = "Nothing needs attention" // projects_attention_empty_title
-private const val ATTENTION_EMPTY_BODY = "When a deploy fails or Koda is waiting on you, the project shows up here." // projects_attention_empty_body
-private const val DRAFT_EMPTY = "not deployed yet" // projects_draft_empty
-private const val DRAFT_FILES = "not deployed yet · %s" // projects_draft_detail
-private const val FILES_ONE = "1 file" // projects_files_one
-private const val FILES_MANY = "%d files" // projects_files
-private const val LIVE_STAYS = "deploy #%d stays live" // projects_live_stays
-private const val FAILED_LIVE = "The last deploy failed · #%d is still live" // projects_failed_live
-private const val FAILED_FIRST = "The first deploy failed" // projects_failed_first
-private const val STARTED_BY = "Started by %s" // projects_started_by
-private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
-private const val WORKSPACE = "Workspace: %s" // projects_phone_workspace
-private const val WORKSPACES_TITLE = "Workspaces" // projects_phone_workspaces
-private const val WORKSPACES_BODY = "Projects and their chats live in a workspace" // projects_phone_workspaces_body
-private const val CHOOSE_WORKSPACE = "Choose a workspace" // projects_choose_workspace
-private const val NO_WORKSPACE_TITLE = "Choose where your projects live" // projects_no_workspace_title
-private const val NO_WORKSPACE_BODY = "Projects belong to a workspace, so the people in it can build them with you." // projects_no_workspace_body
-private const val WORKSPACE_CHOSEN = "Projects now come from %s" // workspace_chosen
-private const val WORKSPACE_CHOOSE_FAILED = "Couldn’t change where projects come from" // workspace_choose_failed
-private const val ROLE_OWNER = "Owner" // workspace_role_owner
-private const val ROLE_ADMIN = "Admin" // workspace_role_admin
-private const val ROLE_MEMBER = "Member" // workspace_role_member
-private const val ONLY_YOU = "only you" // workspace_only_you
-private const val MEMBERS = "%d members" // workspace_members
-private const val PROJECTS_ONE = "1 project" // workspace_projects_one
-private const val PROJECTS_MANY = "%d projects" // workspace_projects
+private val TITLE: String
+
+    @Composable get() = stringResource(Res.string.proj_phonepro_title)
+private val SEARCH: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_search)
+private val SORT: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_sort)
+private val FILTER: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_filter)
+private val NEW: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_new)
+private val NEW_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_new_title)
+private val NEW_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_new_body)
+private val SORT_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_sort_title)
+private val SORT_UPDATED: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_sort_updated)
+private val SORT_NAME: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_sort_name)
+private val FILTER_ALL: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_filter_all)
+private val FILTER_LIVE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_filter_live)
+private val FILTER_BUILDING: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_filter_building)
+private val FILTER_ATTENTION: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_filter_attention)
+private val FIRST_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_first_title)
+private val FIRST_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_first_body)
+// projects_no_match_body, without the workspace native has none of
+private val NO_MATCH_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_no_match_body)
+private val CLEAR_SEARCH: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_clear_search)
+private val TAB_EMPTY_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_tab_empty_title)
+private val TAB_EMPTY_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_tab_empty_body)
+private val LIVE_EMPTY_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_live_empty_title)
+private val LIVE_EMPTY_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_live_empty_body)
+private val BUILDING_EMPTY_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_building_empty_title)
+private val BUILDING_EMPTY_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_building_empty_body)
+private val ATTENTION_EMPTY_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_attention_empty_title)
+private val ATTENTION_EMPTY_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_attention_empty_body)
+private val DRAFT_EMPTY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_draft_empty)
+private val FILES_ONE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_files_one)
+private val FAILED_FIRST: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_failed_first)
+private val WORKSPACES_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_workspaces_title)
+private val WORKSPACES_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_workspaces_body)
+private val CHOOSE_WORKSPACE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_choose_workspace)
+private val NO_WORKSPACE_TITLE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_no_workspace_title)
+private val NO_WORKSPACE_BODY: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_no_workspace_body)
+private val WORKSPACE_CHOOSE_FAILED: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_workspace_choose_failed)
+private val ROLE_OWNER: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_role_owner)
+private val ROLE_ADMIN: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_role_admin)
+private val ROLE_MEMBER: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_role_member)
+private val ONLY_YOU: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_only_you)
+private val PROJECTS_ONE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_projects_one)
 private const val META_SEPARATOR = " · "
 
 private enum class PhoneSheet { None, New, Sort, Card, Workspace }
@@ -127,8 +210,8 @@ internal fun workspaceMeta(workspace: WorkspaceDto): String = listOf(
         "member" -> ROLE_MEMBER
         else -> workspace.role
     },
-    if (workspace.members == 1L) ONLY_YOU else MEMBERS.fill(workspace.members),
-    if (workspace.projects == 1L) PROJECTS_ONE else PROJECTS_MANY.fill(workspace.projects),
+    if (workspace.members == 1L) ONLY_YOU else stringResource(Res.string.proj_phonepro_members, workspace.members),
+    if (workspace.projects == 1L) PROJECTS_ONE else stringResource(Res.string.proj_phonepro_projects_many, workspace.projects),
 ).joinToString(META_SEPARATOR)
 
 private fun ProjectFilter.phoneLabel() = when (this) {
@@ -171,16 +254,16 @@ internal fun ProjectDto.phoneStatus() = when (state()) {
 internal fun ProjectDto.phoneDetail(): String? {
     val deploys = deploysCount ?: 0
     return when (state()) {
-        ProjectState.Working -> deployUrl?.let { LIVE_STAYS.fill(deploys) }
-        ProjectState.Failed -> if (deployUrl != null) FAILED_LIVE.fill(deploys) else FAILED_FIRST
+        ProjectState.Working -> deployUrl?.let { stringResource(Res.string.proj_phonepro_live_stays, deploys) }
+        ProjectState.Failed -> if (deployUrl != null) stringResource(Res.string.proj_phonepro_failed_live, deploys) else FAILED_FIRST
         ProjectState.Live -> null
-        ProjectState.Idle -> filesCount?.takeIf { it > 0 }?.let { DRAFT_FILES.fill(if (it == 1L) FILES_ONE else FILES_MANY.fill(it)) } ?: DRAFT_EMPTY
+        ProjectState.Idle -> filesCount?.takeIf { it > 0 }?.let { stringResource(Res.string.proj_phonepro_draft_files, if (it == 1L) FILES_ONE else stringResource(Res.string.proj_phonepro_files_many, it)) } ?: DRAFT_EMPTY
     }
 }
 
 /** The card's line: the description, or who started it. */
 private fun ProjectDto.phoneDescription(): String? =
-    description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { STARTED_BY.fill(it) }
+    description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.proj_phonepro_started_by, it) }
 
 @Composable
 internal fun PhoneProjectsContent(
@@ -230,7 +313,7 @@ internal fun PhoneProjectsContent(
         Column(Modifier.background(Ds.bg)) {
             PhoneProjectsHeader(
                 title = TITLE,
-                labels = PhoneProjectsLabels(workspace = workspaceName?.let { WORKSPACE.fill(it) }.orEmpty(), new = NEW),
+                labels = PhoneProjectsLabels(workspace = workspaceName?.let { stringResource(Res.string.proj_phonepro_workspace, it) }.orEmpty(), new = NEW),
                 workspace = workspaceName,
                 onWorkspace = workspaceName?.let { { sheet = PhoneSheet.Workspace } },
                 onNew = { sheet = PhoneSheet.New },
@@ -278,7 +361,7 @@ internal fun PhoneProjectsContent(
                         shown.isEmpty() -> item(key = "empty") {
                             if (state.query.isNotBlank()) {
                                 PhoneProjectEmpty(
-                                    Lucide.SearchX, NO_MATCH_TITLE.fill(state.query.trim()), NO_MATCH_BODY,
+                                    Lucide.SearchX, stringResource(Res.string.proj_phonepro_no_match_title, state.query.trim()), NO_MATCH_BODY,
                                     action = PhoneEmptyAction(CLEAR_SEARCH, { onQuery("") }, Lucide.X),
                                 )
                             } else {
@@ -296,7 +379,7 @@ internal fun PhoneProjectsContent(
                                 tone = toneFor(project.name),
                                 status = project.phoneStatus(),
                                 footer = project.meta(nowMs),
-                                meta = project.deploysCount?.takeIf { it > 0 && project.state() == ProjectState.Live }?.let { DEPLOY_NUMBER.fill(it) },
+                                meta = project.deploysCount?.takeIf { it > 0 && project.state() == ProjectState.Live }?.let { stringResource(Res.string.proj_phonepro_deploy_number, it) },
                                 detail = project.phoneDetail(),
                                 url = project.host().takeIf { project.state() == ProjectState.Live },
                                 onOpen = open,
@@ -331,7 +414,7 @@ internal fun PhoneProjectsContent(
                 close()
                 onChooseWorkspace?.invoke(
                     id,
-                    { name -> toasts.show(ToastKind.Success, WORKSPACE_CHOSEN.fill(name)) },
+                    { name -> toasts.show(ToastKind.Success, stringResource(Res.string.proj_phonepro_workspace_chosen, name)) },
                     { toasts.show(ToastKind.Error, WORKSPACE_CHOOSE_FAILED) },
                 )
             },

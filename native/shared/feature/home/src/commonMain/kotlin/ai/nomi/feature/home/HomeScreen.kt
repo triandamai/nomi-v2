@@ -102,6 +102,7 @@ import ai.nomi.feature.home.resources.home_working
 import ai.nomi.feature.home.resources.home_your_crew
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import ai.nomi.feature.home.resources.home_phone_to_title
 
 const val HOME_SCREEN_TAG = "home-screen"
 
@@ -150,7 +151,7 @@ fun HomeScreen(
     HomeContent(
         state = state,
         files = files,
-        filesNote = removedLine,
+        filesNote = removedLine?.resolve(),
         onAttach = picker.takeIf { viewModel.canAttach },
         onRetryFile = viewModel::retryFile,
         onRemoveFile = viewModel::removeFile,
@@ -242,7 +243,6 @@ fun HomeContent(
 }
 
 // Copy from frontend-new/messages/en.json: phone_home_to_title, home_placeholder.
-private const val PHONE_TO_TITLE = "Send to"
 private const val NOMI_NAME = "Nomi"
 /** A second tap on a starter this soon after the first sends nothing (the ask card has the same 500ms settle). */
 private const val START_SETTLE_MS = 500L
@@ -315,14 +315,14 @@ private fun PhoneHome(
                     {
                         ComposerFiles(
                             files.list, files.note, phone = true, onRetry = files.onRetry, onRemove = files.onRemove,
-                            blocked = blockedLine(blockedReason(files.list)),
+                            blocked = blockedLine(blockedReason(files.list))?.resolve(),
                         )
                     }
                 },
             )
         }
     }
-    DsBottomSheet(open = sheet, onDismiss = { sheet = false }, title = PHONE_TO_TITLE) {
+    DsBottomSheet(open = sheet, onDismiss = { sheet = false }, title = stringResource(Res.string.home_phone_to_title)) {
         DsSheetOption(NOMI_NAME, { to = null; sheet = false }, chosen = target == NOMI_NAME, lead = { Mascot(Crew.Nomi, PhoneSheetMascot) })
         members.forEach { member ->
             DsSheetOption(member.name, { to = member.name; sheet = false }, chosen = target == member.name, lead = { Mascot(Crew.forAgentType(member.agentType), PhoneSheetMascot) })

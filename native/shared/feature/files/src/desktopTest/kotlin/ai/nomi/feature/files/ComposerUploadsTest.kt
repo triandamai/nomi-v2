@@ -1,5 +1,6 @@
 package ai.nomi.feature.files
 
+import ai.nomi.designsystem.i18n.text
 import ai.nomi.network.ApiException
 import ai.nomi.network.AttachmentsApi
 import ai.nomi.network.UploadedAttachmentDto
@@ -66,13 +67,13 @@ class ComposerUploadsTest {
         assertEquals(UploadStatus.Uploading, uploading.status)
         assertEquals(listOf(PDF to PDF_MIME), api.uploads)
         assertEquals(Blocked.Uploading, blockedReason(uploads.chips.value))
-        assertEquals("Uploading · 4,2 MB", chipDetail(uploading))
+        assertEquals("Uploading · 4,2 MB", chipDetail(uploading).text())
 
         api.gates.getValue(PDF).complete(Unit)
 
         val ready = uploads.chips.value.single()
         assertEquals(UploadStatus.Ready, ready.status)
-        assertEquals("PDF · 4,2 MB", chipDetail(ready))
+        assertEquals("PDF · 4,2 MB", chipDetail(ready).text())
         assertNull(blockedReason(uploads.chips.value))
         assertEquals("Ini mutasi bulan Oktober\n\n${reference("id-$PDF", PDF)}", uploads.message("  Ini mutasi bulan Oktober "))
         assertEquals(reference("id-$PDF", PDF), uploads.message(""))
@@ -88,15 +89,15 @@ class ComposerUploadsTest {
         val failed = uploads.chips.value.first()
         assertEquals(UploadStatus.Failed, failed.status)
         assertEquals(UploadFailure.TooLarge, failed.failure)
-        assertEquals("Upload failed · too large", chipDetail(failed))
+        assertEquals("Upload failed · too large", chipDetail(failed).text())
         assertEquals(Blocked.Failed(1), blockedReason(uploads.chips.value))
-        assertEquals("1 file didn’t upload. Retry or remove it to send.", blockedLine(blockedReason(uploads.chips.value)))
+        assertEquals("1 file didn’t upload. Retry or remove it to send.", blockedLine(blockedReason(uploads.chips.value))?.text())
 
         uploads.remove(failed.key)
 
         assertEquals(listOf(PHOTO), uploads.chips.value.map { it.name })
         assertNull(blockedReason(uploads.chips.value))
-        assertEquals("$PDF removed · 1 file ready", uploads.removedLine.value)
+        assertEquals("$PDF removed · 1 file ready", uploads.removedLine.value?.text())
         assertTrue(api.discarded.isEmpty(), "a failed upload is never on the backend")
     }
 
@@ -109,8 +110,8 @@ class ComposerUploadsTest {
 
         val rejected = uploads.chips.value.single()
         assertEquals(UploadStatus.Rejected, rejected.status)
-        assertEquals(".dmg files can’t be read", chipDetail(rejected))
-        assertEquals("Remove kasir.dmg to send.", blockedLine(blockedReason(uploads.chips.value)))
+        assertEquals(".dmg files can’t be read", chipDetail(rejected).text())
+        assertEquals("Remove kasir.dmg to send.", blockedLine(blockedReason(uploads.chips.value))?.text())
     }
 
     @Test
@@ -126,7 +127,7 @@ class ComposerUploadsTest {
 
         val again = uploads.chips.value.single()
         assertEquals(UploadStatus.Uploading, again.status)
-        assertEquals("Uploading again · 4,2 MB", chipDetail(again))
+        assertEquals("Uploading again · 4,2 MB", chipDetail(again).text())
 
         api.gates.getValue(PDF).complete(Unit)
         assertEquals(UploadStatus.Ready, uploads.chips.value.single().status)
@@ -184,7 +185,7 @@ class ComposerUploadsTest {
         val (pdf, video, longVideo) = uploads.chips.value
         assertEquals(UploadStatus.Failed, pdf.status)
         assertEquals(UploadFailure.TooLarge, pdf.failure)
-        assertEquals("Upload failed · too large", chipDetail(pdf))
+        assertEquals("Upload failed · too large", chipDetail(pdf).text())
         assertEquals(UploadStatus.Ready, video.status, "a video may be bigger than other files")
         assertEquals(UploadFailure.TooLarge, longVideo.failure)
         assertEquals(1, reads, "only the file under its limit was read")
@@ -222,13 +223,13 @@ class ComposerUploadsTest {
     }
 
     @Test
-    fun failures_read_from_the_status_as_the_web_does() {
+    fun failures_read_from_the_status_as_the_web_does() = runTest {
         assertEquals(UploadFailure.StorageFull, uploadFailure(ApiException(507, "storage_full")))
         assertEquals(UploadFailure.TooLarge, uploadFailure(ApiException(HTTP_TOO_LARGE, "too_large")))
         assertEquals(UploadFailure.Rejected, uploadFailure(ApiException(HTTP_UNSUPPORTED, "unsupported_type")))
         assertEquals(UploadFailure.ServerError, uploadFailure(ApiException(HTTP_SERVER_ERROR, "server_error")))
         assertEquals(UploadFailure.ConnectionLost, uploadFailure(IllegalStateException("offline")))
-        assertEquals("2 files didn’t upload. Retry or remove them to send.", blockedLine(Blocked.Failed(2)))
+        assertEquals("2 files didn’t upload. Retry or remove them to send.", blockedLine(Blocked.Failed(2))?.text())
         assertNull(blockedLine(Blocked.Uploading))
     }
 }

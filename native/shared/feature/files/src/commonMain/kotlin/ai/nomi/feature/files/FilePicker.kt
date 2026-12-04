@@ -2,8 +2,6 @@ package ai.nomi.feature.files
 
 import androidx.compose.runtime.Composable
 
-/** `attach_file`: what the system's file picker is titled, where it has a title. */
-internal const val ATTACH_FILE_TITLE = "Upload a file"
 
 /**
  * The system's own file picker (Android's document picker, iOS's Files sheet, the desktop's file dialog), any type, several

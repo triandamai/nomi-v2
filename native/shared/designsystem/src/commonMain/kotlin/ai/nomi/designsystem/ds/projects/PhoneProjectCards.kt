@@ -1,6 +1,6 @@
 package ai.nomi.designsystem.ds.projects
 
-import ai.nomi.core.fill
+import ai.nomi.designsystem.i18n.describedAs
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsButton
@@ -95,11 +95,40 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_answer
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_check
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_deploy
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_fix
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_open
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_resume
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_action_stop
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_cancel
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_card_actions
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_composer_label
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_composer_placeholder
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_connection_loading
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_provision_database
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_provision_optional
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_provision_repo
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_provisions
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_start_building
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_building
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_down
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_draft
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_failed
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_importing
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_live
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_question
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_questions
+import ai.nomi.designsystem.resources.ds_phoneprojectcards_status_stopped
+import org.jetbrains.compose.resources.stringResource
 
 // The phone project card, its loading card and the new-project composer (frontend-new `ds/projects/ProjectCard`, `ProjectCardLoading` and `ProjectComposer`, `phone` branches).
 
 private const val FILL = 1f
-private const val CANCEL = "Cancel" // action_cancel
+private val CANCEL: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_cancel)
 private val RingWidth = 2.dp
 private val RingOffset = 2.dp
 
@@ -145,31 +174,50 @@ private const val SHIMMER_MS = 1400
 private const val SHIMMER_FROM = 1.5f
 private const val SHIMMER_TO = -0.5f
 private const val SHIMMER_SPAN = 2f
-private const val CONNECTION_LOADING = "Loading a project" // projects_loading
-private const val STATUS_LIVE = "Live" // projects_status_live
-private const val STATUS_BUILDING = "Koda is building" // projects_status_building
-private const val STATUS_STOPPED = "Stopped" // projects_status_stopped
-private const val STATUS_FAILED = "Deploy failed" // projects_status_failed
-private const val STATUS_DRAFT = "Draft" // projects_status_draft
-private const val STATUS_IMPORTING = "Koda is importing" // projects_status_importing
-private const val STATUS_QUESTION = "Koda has a question" // projects_status_question
-private const val STATUS_QUESTIONS = "Koda has %d questions" // projects_status_questions
-private const val STATUS_DOWN = "Down" // projects_status_down
-private const val ACTION_OPEN = "Open" // projects_action_open
-private const val ACTION_STOP = "Stop" // projects_action_stop
-private const val ACTION_RESUME = "Resume" // projects_action_resume
-private const val ACTION_FIX = "Ask Koda to fix" // projects_action_fix
-private const val ACTION_DEPLOY = "Deploy" // projects_action_deploy
-private const val ACTION_ANSWER = "Answer" // projects_action_answer
-private const val ACTION_CHECK = "Ask Koda to check" // projects_action_check
-private const val CARD_ACTIONS = "%s actions" // projects_actions
-private const val COMPOSER_LABEL = "Describe an app to build" // projects_composer_label
-private const val COMPOSER_PLACEHOLDER = "Describe an app to build, e.g. a booking page for my barbershop…" // projects_composer_placeholder
-private const val PROVISIONS = "What the project gets" // projects_provisions
-private const val PROVISION_REPO = "git repo" // projects_provision_repo
-private const val PROVISION_DATABASE = "database · %s" // projects_provision_database
-private const val PROVISION_OPTIONAL = "optional" // projects_provision_optional
-private const val START_BUILDING = "Start building" // projects_start_building
+private val CONNECTION_LOADING: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_connection_loading)
+private val STATUS_LIVE: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_live)
+private val STATUS_BUILDING: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_building)
+private val STATUS_STOPPED: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_stopped)
+private val STATUS_FAILED: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_failed)
+private val STATUS_DRAFT: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_draft)
+private val STATUS_IMPORTING: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_importing)
+private val STATUS_QUESTION: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_question)
+private val STATUS_DOWN: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_status_down)
+private val ACTION_OPEN: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_open)
+private val ACTION_STOP: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_stop)
+private val ACTION_RESUME: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_resume)
+private val ACTION_FIX: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_fix)
+private val ACTION_DEPLOY: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_deploy)
+private val ACTION_ANSWER: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_answer)
+private val ACTION_CHECK: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_action_check)
+private val COMPOSER_LABEL: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_composer_label)
+private val COMPOSER_PLACEHOLDER: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_composer_placeholder)
+private val PROVISIONS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_provisions)
+private val PROVISION_REPO: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_provision_repo)
+private val PROVISION_OPTIONAL: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_provision_optional)
+private val START_BUILDING: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectcards_start_building)
 
 // ───────────────────────────── The card ─────────────────────────────
 
@@ -186,6 +234,7 @@ private fun PhoneProjectStatus.kind() = when (this) {
     PhoneProjectStatus.Attention -> StatusKind.Attention
 }
 
+@Composable
 private fun PhoneProjectStatus.label(questions: Int) = when (this) {
     PhoneProjectStatus.Live -> STATUS_LIVE
     PhoneProjectStatus.Building -> STATUS_BUILDING
@@ -193,10 +242,11 @@ private fun PhoneProjectStatus.label(questions: Int) = when (this) {
     PhoneProjectStatus.Failed -> STATUS_FAILED
     PhoneProjectStatus.Draft -> STATUS_DRAFT
     PhoneProjectStatus.Importing -> STATUS_IMPORTING
-    PhoneProjectStatus.Attention -> if (questions == 1) STATUS_QUESTION else STATUS_QUESTIONS.fill(questions)
+    PhoneProjectStatus.Attention -> if (questions == 1) STATUS_QUESTION else stringResource(Res.string.ds_phoneprojectcards_status_questions, questions)
     PhoneProjectStatus.Down -> STATUS_DOWN
 }
 
+@Composable
 private fun PhoneProjectStatus.action() = when (this) {
     PhoneProjectStatus.Live -> PhoneProjectAction(ACTION_OPEN, DsPhonePillVariant.Secondary, Lucide.ArrowRight)
     PhoneProjectStatus.Building -> PhoneProjectAction(ACTION_STOP, DsPhonePillVariant.Ghost, Lucide.Square)
@@ -267,7 +317,7 @@ fun PhoneProjectCard(
                             .ringed(DsShapes.full)
                             .clip(DsShapes.full)
                             .clickable(role = Role.Button, onClick = onMore)
-                            .semantics { contentDescription = CARD_ACTIONS.fill(name) },
+                            .describedAs(Res.string.ds_phoneprojectcards_card_actions, name),
                         contentAlignment = Alignment.Center,
                     ) { DsIcon(Lucide.Ellipsis, CardMoreGlyph, Ds.text3) }
                 }
@@ -431,7 +481,7 @@ fun PhoneProjectComposer(
                                 false
                             }
                         }
-                        .semantics { contentDescription = COMPOSER_LABEL },
+                        .describedAs(Res.string.ds_phoneprojectcards_composer_label),
                     textStyle = Ds.phone.copy(color = Ds.text, lineHeight = ComposerLine),
                     cursorBrush = SolidColor(Ds.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
@@ -439,13 +489,13 @@ fun PhoneProjectComposer(
                 )
             }
             FlowRow(
-                Modifier.semantics { contentDescription = PROVISIONS },
+                Modifier.describedAs(Res.string.ds_phoneprojectcards_provisions),
                 horizontalArrangement = Arrangement.spacedBy(ComposerChipGap),
                 verticalArrangement = Arrangement.spacedBy(ComposerChipGap),
             ) {
                 ProvisionChip(Lucide.GitBranch, PROVISION_REPO, lit = false)
                 if (domain.isNotEmpty()) ProvisionChip(Lucide.Globe, "*.$domain", lit = false)
-                ProvisionChip(Lucide.Database, PROVISION_DATABASE.fill(database ?: PROVISION_OPTIONAL), lit = database != null)
+                ProvisionChip(Lucide.Database, stringResource(Res.string.ds_phoneprojectcards_provision_database, database ?: PROVISION_OPTIONAL), lit = database != null)
             }
         }
         if (error != null) DsText(error, Ds.caption, Ds.danger)

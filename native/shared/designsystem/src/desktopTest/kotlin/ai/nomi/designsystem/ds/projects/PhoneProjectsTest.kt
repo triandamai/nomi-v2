@@ -341,7 +341,7 @@ class PhoneProjectsTest {
 
     private val actions = ProjectActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {})
 
-    private fun menuRows(actions: ProjectActions, live: Boolean) = phoneProjectMenu(actions, live).map {
+    private fun menuRows(actions: ProjectActions, live: Boolean) = phoneProjectMenu(actions, live, kotlinx.coroutines.runBlocking { projectMenuLabelsNow() }).map {
         when (it) {
             PhoneMenuEntry.Separator -> "—"
             is PhoneMenuEntry.Row -> "${it.row.label}${if (it.row.more) " ›" else ""}${if (it.row.danger) " !" else ""}"

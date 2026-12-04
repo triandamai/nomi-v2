@@ -45,6 +45,19 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_actions
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_chats
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_export
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_open_workspace
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_part_code
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_part_data
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_part_deploys
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_part_members
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_part_url
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_parts
+import ai.nomi.designsystem.resources.ds_phoneprojectdetail_visit
+import org.jetbrains.compose.resources.stringResource
 
 // A project on a phone (frontend-new `ds/projects/PhoneProjectDetail.svelte`), in dp (1 Tailwind unit = 4). Native has no serif face, so the tile's initial is sans.
 
@@ -80,17 +93,28 @@ private val MoreGlyph = 22.dp
 private const val HEADING_TRACKING_SP = -0.2f
 
 // Native has no i18n layer; the comment names the frontend-new/messages/en.json key each string copies.
-private const val OPEN_WORKSPACE = "Open workspace" // projects_menu_open
-private const val VISIT = "Visit" // projects_detail_visit
-private const val PARTS = "What’s in this project" // projects_detail_parts
-private const val PART_CODE = "Code" // projects_part_code
-private const val PART_URL = "URL" // projects_part_url
-private const val PART_DATA = "Data" // projects_part_data
-private const val PART_DEPLOYS = "Deploys" // projects_part_deploys
-private const val PART_MEMBERS = "Members" // projects_part_members
-private const val EXPORT = "Export" // projects_detail_export
-private const val CHATS = "Chats in this project" // projects_detail_chats
-private const val ACTIONS = "%s actions" // projects_actions
+private val OPEN_WORKSPACE: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_open_workspace)
+private val VISIT: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_visit)
+private val PARTS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_parts)
+private val PART_CODE: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_part_code)
+private val PART_URL: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_part_url)
+private val PART_DATA: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_part_data)
+private val PART_DEPLOYS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_part_deploys)
+private val PART_MEMBERS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_part_members)
+private val EXPORT: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_export)
+private val CHATS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_chats)
+private val ACTIONS: String
+    @Composable get() = stringResource(Res.string.ds_phoneprojectdetail_actions)
 
 const val PHONE_PROJECT_DETAIL_TAG = "phone-project-detail"
 const val PHONE_PROJECT_DOT_TAG = "phone-project-dot"
@@ -113,6 +137,7 @@ data class PhoneProjectChat(val title: String, val age: String, val onOpen: () -
 
 private class PartRow(val icon: NomiGlyph, val key: String, val value: String, val code: Boolean = false)
 
+@Composable
 private fun ProjectParts.rows(): List<PartRow> = listOfNotNull(
     PartRow(Lucide.GitBranch, PART_CODE, code, code = true),
     PartRow(Lucide.Globe, PART_URL, url),

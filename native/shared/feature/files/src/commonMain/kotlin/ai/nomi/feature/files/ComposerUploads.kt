@@ -1,6 +1,7 @@
 package ai.nomi.feature.files
 
-import ai.nomi.core.fill
+import ai.nomi.designsystem.i18n.UiText
+import ai.nomi.designsystem.i18n.uiText
 import ai.nomi.designsystem.ds.thread.formatFileSize
 import ai.nomi.network.ApiException
 import ai.nomi.network.AttachmentsApi
@@ -13,6 +14,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import ai.nomi.feature.files.resources.Res
+import ai.nomi.feature.files.resources.files_again
+import ai.nomi.feature.files.resources.files_failed_connection
+import ai.nomi.feature.files.resources.files_failed_server
+import ai.nomi.feature.files.resources.files_failed_storage
+import ai.nomi.feature.files.resources.files_failed_too_large
+import ai.nomi.feature.files.resources.files_hint_failed_many
+import ai.nomi.feature.files.resources.files_hint_failed_one
+import ai.nomi.feature.files.resources.files_hint_rejected
+import ai.nomi.feature.files.resources.files_rejected
+import ai.nomi.feature.files.resources.files_rejected_plain
+import ai.nomi.feature.files.resources.files_removed_many
+import ai.nomi.feature.files.resources.files_removed_none
+import ai.nomi.feature.files.resources.files_removed_one
+import ai.nomi.feature.files.resources.files_uploading
 
 // The composer's files (frontend-new `$lib/chat/uploads.svelte.ts` and `$lib/chat/attachments.ts`, UX contract
 // audit-chat-files): each file uploads the moment it's picked: uploading → ready, or failed (the connection, the server,
@@ -34,32 +50,8 @@ private const val VIDEO_MIME_PREFIX = "video/"
 const val MAX_FILE_BYTES = 10 * BYTES_PER_MB
 const val MAX_VIDEO_BYTES = 50 * BYTES_PER_MB
 
-/** `files_upload_failed` with each `files_reason_*`. */
-private const val UPLOAD_FAILED = "Upload failed · %s"
-private const val REASON_CONNECTION_LOST = "connection lost"
-private const val REASON_SERVER_ERROR = "server error"
-private const val REASON_STORAGE_FULL = "storage full"
-private const val REASON_TOO_LARGE = "too large"
-
-/** `files_rejected`, `files_rejected_plain`. */
-private const val REJECTED = "%s files can’t be read"
-private const val REJECTED_PLAIN = "This file can’t be read"
-
-/** Native copy: there is no byte count while the engine uploads, so the size stands in for `files_progress`. */
-private const val UPLOADING = "Uploading · %s"
-
-/** `files_again`, with the size for its progress (native copy, as [UPLOADING]). */
-private const val UPLOADING_AGAIN = "Uploading again · %s"
-
-/** `files_hint_failed_one`, `files_hint_failed_many`, `files_hint_rejected`. */
-private const val HINT_FAILED_ONE = "1 file didn’t upload. Retry or remove it to send."
-private const val HINT_FAILED_MANY = "%d files didn’t upload. Retry or remove them to send."
-private const val HINT_REJECTED = "Remove %s to send."
-
-/** `files_removed_one`, `files_removed_many`, `files_removed_none`. */
-private const val REMOVED_ONE = "%s removed · 1 file ready"
-private const val REMOVED_MANY = "%s removed · %d files ready"
-private const val REMOVED_NONE = "%s removed"
+// Copy from frontend-new/messages: files_upload_failed with each files_reason_*, files_rejected(_plain), files_again,
+// files_hint_*, files_removed_*. "Uploading · size" is native copy: there is no byte count while the engine uploads.
 
 /** A file the person picked: read only when it is uploaded (and again on Retry). [mime] is empty when unknown. */
 class PickedFile(val name: String, val mime: String, val size: Long, val read: suspend () -> ByteArray)
@@ -97,9 +89,9 @@ fun blockedReason(chips: List<ComposerUpload>): Blocked? {
 }
 
 /** The line under the composer that says why Send is off; null while files are only uploading (Send just waits). */
-fun blockedLine(blocked: Blocked?): String? = when (blocked) {
-    is Blocked.Rejected -> HINT_REJECTED.fill(blocked.name)
-    is Blocked.Failed -> if (blocked.count == ONE_FILE) HINT_FAILED_ONE else HINT_FAILED_MANY.fill(blocked.count)
+fun blockedLine(blocked: Blocked?): UiText? = when (blocked) {
+    is Blocked.Rejected -> uiText(Res.string.files_hint_rejected, blocked.name)
+    is Blocked.Failed -> if (blocked.count == ONE_FILE) uiText(Res.string.files_hint_failed_one) else uiText(Res.string.files_hint_failed_many, blocked.count)
     Blocked.Uploading, null -> null
 }
 
@@ -121,19 +113,21 @@ private fun extensionOf(name: String): String {
 /** "PDF", "JPG": the extension in capitals, else the kind. */
 private fun kindLabel(name: String, kind: String): String = extensionOf(name).drop(1).ifEmpty { kind }.uppercase()
 
-private fun reason(failure: UploadFailure?): String = when (failure) {
-    UploadFailure.ConnectionLost -> REASON_CONNECTION_LOST
-    UploadFailure.StorageFull -> REASON_STORAGE_FULL
-    UploadFailure.TooLarge -> REASON_TOO_LARGE
-    UploadFailure.ServerError, UploadFailure.Rejected, null -> REASON_SERVER_ERROR
-}
+private fun failedLine(failure: UploadFailure?): UiText = uiText(
+    when (failure) {
+        UploadFailure.ConnectionLost -> Res.string.files_failed_connection
+        UploadFailure.StorageFull -> Res.string.files_failed_storage
+        UploadFailure.TooLarge -> Res.string.files_failed_too_large
+        UploadFailure.ServerError, UploadFailure.Rejected, null -> Res.string.files_failed_server
+    },
+)
 
 /** What a chip says under the file's name. */
-fun chipDetail(chip: ComposerUpload): String = when (chip.status) {
-    UploadStatus.Uploading -> (if (chip.again) UPLOADING_AGAIN else UPLOADING).fill(formatFileSize(chip.size))
-    UploadStatus.Failed -> UPLOAD_FAILED.fill(reason(chip.failure))
-    UploadStatus.Rejected -> extensionOf(chip.name).let { if (it.isEmpty()) REJECTED_PLAIN else REJECTED.fill(it) }
-    UploadStatus.Ready -> "${kindLabel(chip.name, chip.uploaded?.kind.orEmpty())} · ${formatFileSize(chip.uploaded?.size ?: chip.size)}"
+fun chipDetail(chip: ComposerUpload): UiText = when (chip.status) {
+    UploadStatus.Uploading -> uiText(if (chip.again) Res.string.files_again else Res.string.files_uploading, formatFileSize(chip.size))
+    UploadStatus.Failed -> failedLine(chip.failure)
+    UploadStatus.Rejected -> extensionOf(chip.name).let { if (it.isEmpty()) uiText(Res.string.files_rejected_plain) else uiText(Res.string.files_rejected, it) }
+    UploadStatus.Ready -> UiText.Raw("${kindLabel(chip.name, chip.uploaded?.kind.orEmpty())} · ${formatFileSize(chip.uploaded?.size ?: chip.size)}")
 }
 
 /** The typed text followed by each file's reference tag. */
@@ -152,10 +146,10 @@ class ComposerUploads(
     private val mutableChips = MutableStateFlow<List<ComposerUpload>>(emptyList())
     val chips: StateFlow<List<ComposerUpload>> = mutableChips.asStateFlow()
 
-    private val mutableRemoved = MutableStateFlow<String?>(null)
+    private val mutableRemoved = MutableStateFlow<UiText?>(null)
 
     /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it is taken out. */
-    val removedLine: StateFlow<String?> = mutableRemoved.asStateFlow()
+    val removedLine: StateFlow<UiText?> = mutableRemoved.asStateFlow()
 
     private val files = mutableMapOf<String, PickedFile>()
     private val jobs = mutableMapOf<String, Job>()
@@ -198,9 +192,9 @@ class ComposerUploads(
         if (chip.status == UploadStatus.Failed || chip.status == UploadStatus.Rejected) {
             val ready = mutableChips.value.count { it.status == UploadStatus.Ready }
             mutableRemoved.value = when (ready) {
-                0 -> REMOVED_NONE.fill(chip.name)
-                ONE_FILE -> REMOVED_ONE.fill(chip.name)
-                else -> REMOVED_MANY.fill(chip.name, ready)
+                0 -> uiText(Res.string.files_removed_none, chip.name)
+                ONE_FILE -> uiText(Res.string.files_removed_one, chip.name)
+                else -> uiText(Res.string.files_removed_many, chip.name, ready)
             }
         }
     }

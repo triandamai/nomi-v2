@@ -1,6 +1,6 @@
 package ai.nomi.designsystem.ds.thread
 
-import ai.nomi.core.fill
+import ai.nomi.designsystem.i18n.describedAs
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsIcon
@@ -52,6 +52,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phonehome_to_label
+import org.jetbrains.compose.resources.stringResource
 
 // Home on a phone (frontend-new `ds/thread/PhoneHomeHero.svelte` and `PhoneAskCard.svelte`), in dp (1 Tailwind unit = 4).
 
@@ -87,8 +90,6 @@ private val CardPillGap = 6.dp
 private val CardPillMascot = 20.dp
 private val ModelTop = 4.dp
 private const val FILL = 1f
-
-private const val TO_LABEL = "Send to %s, change" // phone_home_to
 
 /** Who a message goes to. */
 data class PhoneAskTarget(val agent: Crew, val name: String)
@@ -219,7 +220,7 @@ fun PhoneAskCard(
                         .clip(DsShapes.full)
                         .background(Ds.surface2)
                         .clickable(role = Role.Button, onClick = onTo)
-                        .semantics { contentDescription = TO_LABEL.fill(to.name) }
+                        .describedAs(Res.string.ds_phonehome_to_label, to.name)
                         .padding(horizontal = CardPillPad),
                     horizontalArrangement = Arrangement.spacedBy(CardPillGap),
                     verticalAlignment = Alignment.CenterVertically,

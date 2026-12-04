@@ -291,7 +291,7 @@ fun ChatContent(
             val waiting = composer.sending || blocked == Blocked.Uploading
             val attached = composer.files.any { it.status == UploadStatus.Ready }
             val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
-                { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
+                { ComposerFiles(composer.files, composer.filesNote?.resolve(), phone, onRetryFile, onRemoveFile) }
             }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
@@ -304,7 +304,7 @@ fun ChatContent(
                     onAttach = onAttach,
                     files = files,
                     attached = attached,
-                    blocked = blockedLine(blocked),
+                    blocked = blockedLine(blocked)?.resolve(),
                 )
             } else {
                 Column(
@@ -327,7 +327,7 @@ fun ChatContent(
                         onAttach = onAttach,
                         files = files,
                         attached = attached,
-                        blocked = blockedLine(blocked),
+                        blocked = blockedLine(blocked)?.resolve(),
                     )
                 }
             }

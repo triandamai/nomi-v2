@@ -56,7 +56,7 @@ data class ChatComposerState(
     val error: UiText? = null,
     val files: List<ComposerUpload> = emptyList(),
     /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
-    val filesNote: String? = null,
+    val filesNote: UiText? = null,
 )
 
 /**

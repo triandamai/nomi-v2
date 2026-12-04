@@ -29,4 +29,6 @@
     <string name="general_zone_body">Dipakai untuk pengingat dan aktivitasmu.</string>
     <string name="general_zone_unset">Belum dipilih: pengingat memakai UTC sampai kamu memilih.</string>
     <string name="general_zone_choose">Pilih zona waktumu</string>
+    <string name="settings_sounds">Suara</string>
+    <string name="settings_sounds_about">Bunyi singkat saat pendamping terbuka, tertutup, dan bergerak</string>
 </resources>

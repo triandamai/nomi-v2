@@ -1,6 +1,6 @@
 package ai.nomi.app.screens.projects
 
-import ai.nomi.core.fill
+import ai.nomi.designsystem.i18n.shortMonth
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
@@ -45,6 +45,30 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.proj_phonepro_action_fix
+import ai.nomi.app.resources.proj_phonepro_ask
+import ai.nomi.app.resources.proj_phonepro_ask_failed
+import ai.nomi.app.resources.proj_phonepro_back
+import ai.nomi.app.resources.proj_phonepro_changing
+import ai.nomi.app.resources.proj_phonepro_chat_own
+import ai.nomi.app.resources.proj_phonepro_deploy_number
+import ai.nomi.app.resources.proj_phonepro_files_many
+import ai.nomi.app.resources.proj_phonepro_files_one
+import ai.nomi.app.resources.proj_phonepro_live_word
+import ai.nomi.app.resources.proj_phonepro_part_none
+import ai.nomi.app.resources.proj_phonepro_part_unknown
+import ai.nomi.app.resources.proj_phonepro_part_url_none
+import ai.nomi.app.resources.proj_phonepro_stack_static
+import ai.nomi.app.resources.proj_phonepro_status_failed
+import ai.nomi.app.resources.proj_phonepro_time_days
+import ai.nomi.app.resources.proj_phonepro_time_hours
+import ai.nomi.app.resources.proj_phonepro_time_minutes
+import ai.nomi.app.resources.proj_phonepro_time_now
+import ai.nomi.app.resources.proj_phonepro_time_weeks
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.proj_detail_loading
+import ai.nomi.app.resources.ws_schema_data
 
 // A project on a phone: the `phone.current && selected` branch of frontend-new `(app)/projects/+page.svelte`, with its adapters (`lib/projects/about.ts`)
 // ported for what native knows of a project. Native has no per-project overview (the live deploy's time, the failed deploy's number, the people who can
@@ -57,32 +81,39 @@ private const val HOURS_PER_DAY = 24L
 private const val DAYS_PER_WEEK = 7L
 private const val DAYS_PER_MONTH = 30L
 
-private const val BACK = "Projects" // nav_projects
-private const val ASK = "Ask Koda to change something" // projects_phone_ask
-private const val STATUS_FAILED = "Deploy failed" // projects_status_failed
-private const val CHANGING = "Koda is changing it · #%d stays live" // projects_detail_changing
-private const val LIVE_WORD = "live" // projects_live_word
-private const val DEPLOY_NUMBER = "deploy #%d" // projects_deploy
-private const val ASK_FAILED = "That didn’t go through. Try again." // action_failed
-private const val ACTION_FIX = "Ask Koda to fix" // projects_action_fix
-private const val CHAT_OWN = "Building it with Koda" // projects_chat_own
-private const val PART_UNKNOWN = "couldn’t be read" // projects_part_unknown
-private const val PART_NONE = "none yet" // projects_part_none
-private const val PART_URL_NONE = "after the first deploy" // projects_part_url_none
-private const val FILES_ONE = "1 file" // projects_files_one
-private const val FILES_MANY = "%d files" // projects_files
-private const val STACK_STATIC = "static site" // projects_stack_static
+private val BACK: String
+
+    @Composable get() = stringResource(Res.string.proj_phonepro_back)
+private val ASK: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_ask)
+private val STATUS_FAILED: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_status_failed)
+private val LIVE_WORD: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_live_word)
+private val ASK_FAILED: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_ask_failed)
+private val ACTION_FIX: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_action_fix)
+private val CHAT_OWN: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_chat_own)
+private val PART_UNKNOWN: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_part_unknown)
+private val PART_NONE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_part_none)
+private val PART_URL_NONE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_part_url_none)
+private val FILES_ONE: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_files_one)
+private val STACK_STATIC: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_stack_static)
 private const val STACK_SEPARATOR = " · "
-private const val TIME_NOW = "now" // time_now
-private const val TIME_MINUTES = "%dm" // time_minutes
-private const val TIME_HOURS = "%dh" // time_hours
-private const val TIME_DAYS = "%dd" // time_days
-private const val TIME_WEEKS = "%dw" // time_weeks
-private const val TIME_DATE = "%d %s" // the sidebar's "2 Aug"
-private val MONTHS = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-private val STACKS = mapOf("sveltekit" to "SvelteKit", "react" to "React", "vue" to "Vue", "astro" to "Astro", "static" to STACK_STATIC)
+private val TIME_NOW: String
+    @Composable get() = stringResource(Res.string.proj_phonepro_time_now)
+private val STACKS = mapOf("sveltekit" to "SvelteKit", "react" to "React", "vue" to "Vue", "astro" to "Astro")
+private const val STACK_STATIC_KEY = "static"
 
 /** `ago`: how long ago [iso] was in the short form: now, 5m, 2h, 3d, 2w, then "2 Aug". */
+@Composable
 internal fun shortAgo(iso: String, nowMs: Long): String {
     val then = runCatching { Instant.parse(iso) }.getOrNull() ?: return iso
     val minutes = (nowMs - then.toEpochMilliseconds()) / MILLIS_PER_MINUTE
@@ -90,11 +121,11 @@ internal fun shortAgo(iso: String, nowMs: Long): String {
     val days = hours / HOURS_PER_DAY
     return when {
         minutes < 1 -> TIME_NOW
-        hours < 1 -> TIME_MINUTES.fill(minutes)
-        days < 1 -> TIME_HOURS.fill(hours)
-        days < DAYS_PER_WEEK -> TIME_DAYS.fill(days)
-        days < DAYS_PER_MONTH -> TIME_WEEKS.fill(days / DAYS_PER_WEEK)
-        else -> then.toLocalDateTime(TimeZone.currentSystemDefault()).let { TIME_DATE.fill(it.day, MONTHS[it.month.ordinal]) }
+        hours < 1 -> stringResource(Res.string.proj_phonepro_time_minutes, minutes)
+        days < 1 -> stringResource(Res.string.proj_phonepro_time_hours, hours)
+        days < DAYS_PER_WEEK -> stringResource(Res.string.proj_phonepro_time_days, days)
+        days < DAYS_PER_MONTH -> stringResource(Res.string.proj_phonepro_time_weeks, days / DAYS_PER_WEEK)
+        else -> then.toLocalDateTime(TimeZone.currentSystemDefault()).let { date -> "${date.day} ${shortMonth(date.month.ordinal + 1).orEmpty()}" }
     }
 }
 
@@ -103,12 +134,12 @@ private fun ProjectDto.liveNumber(): Long? = deploysCount?.takeIf { it > 0 && de
 
 /** "live · deploy #14" beside the live dot, for a project with an address (the web's `liveLine`; native doesn't read when it went live). */
 private fun ProjectDto.liveLine(): String? =
-    if (deployUrl == null) null else listOfNotNull(LIVE_WORD, liveNumber()?.let { DEPLOY_NUMBER.fill(it) }).joinToString(STACK_SEPARATOR)
+    if (deployUrl == null) null else listOfNotNull(LIVE_WORD, liveNumber()?.let { stringResource(Res.string.proj_phonepro_deploy_number, it) }).joinToString(STACK_SEPARATOR)
 
 /** The state under the name (the web's `detailLine`): the failed deploy, Koda changing a live app, the live line, else the card's footer. */
 internal fun ProjectDto.detailLine(nowMs: Long): String = when (state()) {
     ProjectState.Failed -> phoneDetail() ?: STATUS_FAILED
-    ProjectState.Working -> if (deployUrl != null) liveNumber()?.let { CHANGING.fill(it) } ?: meta(nowMs) else liveLine() ?: meta(nowMs)
+    ProjectState.Working -> if (deployUrl != null) liveNumber()?.let { stringResource(Res.string.proj_phonepro_changing, it) } ?: meta(nowMs) else liveLine() ?: meta(nowMs)
     else -> liveLine() ?: meta(nowMs)
 }
 
@@ -122,7 +153,7 @@ private fun ProjectDto.dot() = when (state()) {
 /** "What's in this project" from what the list gives (the web's `panelParts`); the people who can open it aren't known, so no Members row. */
 internal fun ProjectDto.parts(): ProjectParts = ProjectParts(
     code = filesCount?.let { files ->
-        listOfNotNull(if (files == 1L) FILES_ONE else FILES_MANY.fill(files), stack?.let { STACKS[it] ?: it }).joinToString(STACK_SEPARATOR)
+        listOfNotNull(if (files == 1L) FILES_ONE else stringResource(Res.string.proj_phonepro_files_many, files), stack?.let { if (it == STACK_STATIC_KEY) STACK_STATIC else STACKS[it] ?: it }).joinToString(STACK_SEPARATOR)
     } ?: PART_UNKNOWN,
     url = host() ?: PART_URL_NONE,
     data = when (backend) {
@@ -176,7 +207,7 @@ fun PhoneProjectDetailContent(
             }
             else -> {
                 PhoneBackBar(BACK, onBack)
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NomiLoadingIndicator(contentDescription = "Loading a project") }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { NomiLoadingIndicator(contentDescription = stringResource(Res.string.proj_detail_loading)) }
             }
         }
     }
@@ -226,11 +257,11 @@ private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String)
         DsBottomSheet(exporting, { exporting = false }, project.name, header = { close ->
             ExportPanel(
                 project = project.name,
-                repo = project.filesCount?.let { if (it == 1L) FILES_ONE else FILES_MANY.fill(it) } ?: PART_UNKNOWN,
+                repo = project.filesCount?.let { if (it == 1L) FILES_ONE else stringResource(Res.string.proj_phonepro_files_many, it) } ?: PART_UNKNOWN,
                 onPush = { runCatching { uri.openUri("${webUrl.trimEnd('/')}/projects/session/${project.sessionId}") } },
                 onDownload = { runCatching { uri.openUri("${webUrl.trimEnd('/')}/projects/${project.id}/api/export/zip") } },
                 onClose = close,
-                database = project.backend?.let { if (it == "relay") "Relay · schema and data" else "PostgreSQL · schema and data" },
+                database = project.backend?.let { stringResource(Res.string.ws_schema_data, if (it == "relay") "Relay" else "PostgreSQL") },
             )
         }) {}
     }

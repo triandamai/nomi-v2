@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="files_failed_connection">Upload failed · connection lost</string>
+    <string name="files_failed_server">Upload failed · server error</string>
+    <string name="files_failed_storage">Upload failed · storage full</string>
+    <string name="files_failed_too_large">Upload failed · too large</string>
+    <string name="files_rejected">%1$s files can’t be read</string>
+    <string name="files_rejected_plain">This file can’t be read</string>
+    <string name="files_uploading">Uploading · %1$s</string>
+    <string name="files_again">Uploading again · %1$s</string>
+    <string name="files_hint_failed_one">1 file didn’t upload. Retry or remove it to send.</string>
+    <string name="files_hint_failed_many">%1$d files didn’t upload. Retry or remove them to send.</string>
+    <string name="files_hint_rejected">Remove %1$s to send.</string>
+    <string name="files_removed_one">%1$s removed · 1 file ready</string>
+    <string name="files_removed_many">%1$s removed · %2$d files ready</string>
+    <string name="files_removed_none">%1$s removed</string>
+    <string name="attach_file">Upload a file</string>
+</resources>

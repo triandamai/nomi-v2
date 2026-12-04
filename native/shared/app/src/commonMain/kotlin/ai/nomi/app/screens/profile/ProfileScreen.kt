@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.profile
 
+import ai.nomi.designsystem.i18n.shortMonth
 import ai.nomi.app.nav.PhoneInsideEffect
-import ai.nomi.core.fill
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsText
@@ -43,6 +43,27 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.proj_profiles_action_failed
+import ai.nomi.app.resources.proj_profiles_back_to_profile
+import ai.nomi.app.resources.proj_profiles_back_to_you
+import ai.nomi.app.resources.proj_profiles_field_name
+import ai.nomi.app.resources.proj_profiles_field_username
+import ai.nomi.app.resources.proj_profiles_group_activity
+import ai.nomi.app.resources.proj_profiles_group_details
+import ai.nomi.app.resources.proj_profiles_joined
+import ai.nomi.app.resources.proj_profiles_load_failed
+import ai.nomi.app.resources.proj_profiles_name_sub
+import ai.nomi.app.resources.proj_profiles_retry
+import ai.nomi.app.resources.proj_profiles_save
+import ai.nomi.app.resources.proj_profiles_saved
+import ai.nomi.app.resources.proj_profiles_username_chars
+import ai.nomi.app.resources.proj_profiles_username_help
+import ai.nomi.app.resources.proj_profiles_username_long
+import ai.nomi.app.resources.proj_profiles_username_taken
+import ai.nomi.app.resources.proj_profiles_username_yours
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.proj_profiles_loading
 
 // Settings › Profile on a phone: the `phone.current` branch of frontend-new `(app)/settings/profile/+page.svelte`: the person, the Details group,
 // and Activity (lifetime tokens, the current streak and the last 13 weeks; see ProfileOverview.kt). Native has no showcase, public switches or
@@ -51,26 +72,42 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 const val PROFILE_SCREEN_TAG = "profile-screen"
 const val PROFILE_LOAD_FAILED_TAG = "profile-load-failed"
-private const val LOADING = "Loading your profile"
+private val LOADING: String
+    @Composable get() = stringResource(Res.string.proj_profiles_loading)
 
-private const val BACK_TO_YOU = "You" // nav_you
-private const val BACK_TO_PROFILE = "Profile" // settings_profile
-private const val GROUP_DETAILS = "Details" // phone_profile_details
-private const val GROUP_ACTIVITY = "Token activity" // profile_activity
-private const val FIELD_NAME = "Display name" // profile_display_name
-private const val FIELD_USERNAME = "Username" // profile_username
-private const val NAME_SUB = "How your name shows across Nomi." // phone_profile_name_sub
-private const val JOINED = "joined %s" // profile_joined
-private const val LOAD_FAILED = "Your profile couldn’t load. Try again in a moment." // profile_load_failed
-private const val RETRY = "Retry" // action_retry
-private const val SAVE = "Save" // profile_save
-private const val SAVED = "Profile saved" // profile_saved
-private const val ACTION_FAILED = "That didn’t go through. Try again." // action_failed
-private const val USERNAME_HELP = "Letters, numbers, underscores and periods. Becomes your link." // profile_username_help
-private const val USERNAME_YOURS = "%s · yours" // profile_username_yours
-private const val USERNAME_TAKEN = "That username is taken. Try another." // profile_username_taken
-private const val USERNAME_LONG = "At most 32 characters." // profile_username_long
-private const val USERNAME_CHARS = "Letters, numbers, underscores and periods only." // profile_username_chars
+private val BACK_TO_YOU: String
+
+    @Composable get() = stringResource(Res.string.proj_profiles_back_to_you)
+private val BACK_TO_PROFILE: String
+    @Composable get() = stringResource(Res.string.proj_profiles_back_to_profile)
+private val GROUP_DETAILS: String
+    @Composable get() = stringResource(Res.string.proj_profiles_group_details)
+private val GROUP_ACTIVITY: String
+    @Composable get() = stringResource(Res.string.proj_profiles_group_activity)
+private val FIELD_NAME: String
+    @Composable get() = stringResource(Res.string.proj_profiles_field_name)
+private val FIELD_USERNAME: String
+    @Composable get() = stringResource(Res.string.proj_profiles_field_username)
+private val NAME_SUB: String
+    @Composable get() = stringResource(Res.string.proj_profiles_name_sub)
+private val LOAD_FAILED: String
+    @Composable get() = stringResource(Res.string.proj_profiles_load_failed)
+private val RETRY: String
+    @Composable get() = stringResource(Res.string.proj_profiles_retry)
+private val SAVE: String
+    @Composable get() = stringResource(Res.string.proj_profiles_save)
+private val SAVED: String
+    @Composable get() = stringResource(Res.string.proj_profiles_saved)
+private val ACTION_FAILED: String
+    @Composable get() = stringResource(Res.string.proj_profiles_action_failed)
+private val USERNAME_HELP: String
+    @Composable get() = stringResource(Res.string.proj_profiles_username_help)
+private val USERNAME_TAKEN: String
+    @Composable get() = stringResource(Res.string.proj_profiles_username_taken)
+private val USERNAME_LONG: String
+    @Composable get() = stringResource(Res.string.proj_profiles_username_long)
+private val USERNAME_CHARS: String
+    @Composable get() = stringResource(Res.string.proj_profiles_username_chars)
 
 private const val USERNAME_MAX = 32
 private val UsernameChars = Regex("^[A-Za-z0-9_.]*$")
@@ -100,7 +137,6 @@ internal fun cleanUsername(raw: String): String = raw.trim().removePrefix("@")
 internal fun ProfileDto.shownName(): String =
     displayName?.ifBlank { null } ?: username?.ifBlank { null } ?: email.substringBefore('@')
 
-private val MonthNames = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 private const val DATE_YEAR_END = 4
 private const val DATE_MONTH_START = 5
 private const val DATE_MONTH_END = 7
@@ -108,17 +144,19 @@ private const val DATE_DAY_START = 8
 private const val DATE_DAY_END = 10
 
 /** The web's `dayMonth(date, 'en', true)` for an RFC 3339 instant, in UTC: "3 Oct 2026"; null when it can't be read. */
+@Composable
 internal fun joinedDate(joinedAt: String?): String? {
     if (joinedAt == null || joinedAt.length < DATE_DAY_END) return null
     val year = joinedAt.substring(0, DATE_YEAR_END).toIntOrNull() ?: return null
-    val month = joinedAt.substring(DATE_MONTH_START, DATE_MONTH_END).toIntOrNull()?.let { MonthNames.getOrNull(it - 1) } ?: return null
+    val month = joinedAt.substring(DATE_MONTH_START, DATE_MONTH_END).toIntOrNull()?.let { shortMonth(it) } ?: return null
     val day = joinedAt.substring(DATE_DAY_START, DATE_DAY_END).toIntOrNull() ?: return null
     return "$day $month $year"
 }
 
 /** The mono line under the name: `@username · joined 3 Oct 2026` (the web's `handle`). */
+@Composable
 internal fun ProfileDto.handle(): String =
-    listOfNotNull(username?.ifBlank { null }?.let { "@$it" }, joinedDate(joinedAt)?.let { JOINED.fill(it) }).joinToString(" · ")
+    listOfNotNull(username?.ifBlank { null }?.let { "@$it" }, joinedDate(joinedAt)?.let { stringResource(Res.string.proj_profiles_joined, it) }).joinToString(" · ")
 
 /**
  * The person's Profile on a phone, over You: [onBack] is the back bar's "You". [webHost] (the web app's authority, no path) makes the username's link in
@@ -252,4 +290,4 @@ private fun FieldForm(
 
 /** What sits under the username while it's fine: how it becomes a link, or that it's yours already. */
 private fun usernameHelper(wanted: String, current: String?, webHost: String?): String =
-    if (wanted.isNotEmpty() && wanted == current && webHost != null) USERNAME_YOURS.fill("$webHost/@$wanted") else USERNAME_HELP
+    if (wanted.isNotEmpty() && wanted == current && webHost != null) stringResource(Res.string.proj_profiles_username_yours, "$webHost/@$wanted") else USERNAME_HELP

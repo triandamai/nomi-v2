@@ -42,4 +42,5 @@
         <item quantity="other">%1$d working</item>
     </plurals>
     <string name="home_your_crew">Your crew</string>
+    <string name="home_phone_to_title">Send to</string>
 </resources>

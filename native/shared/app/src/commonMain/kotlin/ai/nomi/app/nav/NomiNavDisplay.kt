@@ -49,6 +49,9 @@ import org.koin.core.parameter.parametersOf
 import ai.nomi.app.resources.Res
 import ai.nomi.app.resources.nav_pick_chat
 import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.nav_general_label
+import ai.nomi.app.resources.nav_home_label
+import ai.nomi.app.resources.nav_you_label
 
 /**
  * The app's screens over [backStack]. Each entry gets its own ViewModel store, cleared when the entry leaves the
@@ -183,9 +186,12 @@ fun NomiNavDisplay(
 
 
 private const val FILL = 1f
-private const val YOU_LABEL = "You" // nav_you
-private const val HOME_LABEL = "Home" // nav_home
-private const val GENERAL_LABEL = "General" // settings_general
+private val YOU_LABEL: String
+    @Composable get() = stringResource(Res.string.nav_you_label)
+private val HOME_LABEL: String
+    @Composable get() = stringResource(Res.string.nav_home_label)
+private val GENERAL_LABEL: String
+    @Composable get() = stringResource(Res.string.nav_general_label)
 
 /** What the back bar calls the screen it returns to: Home (a link), General (a page opened from it), else You. */
 private fun backLabel(below: NomiRoute?): String = when (below) {

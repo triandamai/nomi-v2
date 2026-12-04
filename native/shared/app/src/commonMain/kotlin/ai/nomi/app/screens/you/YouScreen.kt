@@ -1,6 +1,5 @@
 package ai.nomi.app.screens.you
 
-import ai.nomi.core.fill
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.SessionGate
 import ai.nomi.data.UsageRepository
@@ -33,6 +32,26 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.koin.compose.koinInject
+import ai.nomi.app.resources.Res
+import ai.nomi.designsystem.resources.Res as DsRes
+import ai.nomi.designsystem.resources.ds_plan_free
+import ai.nomi.app.resources.you_caption
+import ai.nomi.app.resources.you_detail_username
+import ai.nomi.app.resources.you_group_account
+import ai.nomi.app.resources.you_group_ai
+import ai.nomi.app.resources.you_group_life
+import ai.nomi.app.resources.you_group_workspace
+import ai.nomi.app.resources.you_plan
+import ai.nomi.app.resources.you_row_connections
+import ai.nomi.app.resources.you_row_general
+import ai.nomi.app.resources.you_row_legal
+import ai.nomi.app.resources.you_row_memory
+import ai.nomi.app.resources.you_row_money
+import ai.nomi.app.resources.you_row_profile
+import ai.nomi.app.resources.you_row_reminders
+import ai.nomi.app.resources.you_title
+import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.you_group_legal
 
 // The You tab on a phone: the page of frontend-new `(app)/settings/+page.svelte` (the `phone.current` branch). Native has no Crew, Models, Plan or
 // Workspaces screens, so those rows (and the plan link) are left out; Memory, Connections, Money and Reminders are native's own. Legal's
@@ -40,22 +59,33 @@ import org.koin.compose.koinInject
 
 const val YOU_SCREEN_TAG = "you-screen"
 
-private const val TITLE = "You" // nav_you
-private const val GROUP_ACCOUNT = "Account" // settings_account
-private const val GROUP_AI = "AI" // settings_ai
-private const val GROUP_WORKSPACE = "Workspace" // settings_workspace
-private const val GROUP_LIFE = "Life" // native's sidebar label for Money and Reminders
-private const val GROUP_LEGAL = "Legal" // settings_group_legal
-private const val ROW_PROFILE = "Profile" // settings_profile
-private const val ROW_GENERAL = "General" // settings_general
-private const val ROW_MEMORY = "Memory & context" // settings_memory
-private const val ROW_CONNECTIONS = "Connections" // settings_connections
-private const val ROW_MONEY = "Money" // native's sidebar label
-private const val ROW_REMINDERS = "Reminders" // native's sidebar label
-private const val ROW_LEGAL = "Terms & privacy" // settings_legal
-private const val DETAIL_USERNAME = "@%s · Profile" // phone_you_detail
-private const val PLAN = "%s plan" // usage_plan
-private const val CAPTION = "%s / %s tokens this month" // usage_caption
+private val TITLE: String
+
+    @Composable get() = stringResource(Res.string.you_title)
+private val GROUP_ACCOUNT: String
+    @Composable get() = stringResource(Res.string.you_group_account)
+private val GROUP_AI: String
+    @Composable get() = stringResource(Res.string.you_group_ai)
+private val GROUP_WORKSPACE: String
+    @Composable get() = stringResource(Res.string.you_group_workspace)
+private val GROUP_LIFE: String
+    @Composable get() = stringResource(Res.string.you_group_life)
+private val GROUP_LEGAL: String
+    @Composable get() = stringResource(Res.string.you_group_legal)
+private val ROW_PROFILE: String
+    @Composable get() = stringResource(Res.string.you_row_profile)
+private val ROW_GENERAL: String
+    @Composable get() = stringResource(Res.string.you_row_general)
+private val ROW_MEMORY: String
+    @Composable get() = stringResource(Res.string.you_row_memory)
+private val ROW_CONNECTIONS: String
+    @Composable get() = stringResource(Res.string.you_row_connections)
+private val ROW_MONEY: String
+    @Composable get() = stringResource(Res.string.you_row_money)
+private val ROW_REMINDERS: String
+    @Composable get() = stringResource(Res.string.you_row_reminders)
+private val ROW_LEGAL: String
+    @Composable get() = stringResource(Res.string.you_row_legal)
 
 private val ScreenBottom = 24.dp
 private val ScreenSide = 16.dp
@@ -83,17 +113,19 @@ internal fun formatTokens(tokens: Long): String {
 /** Who's signed in, as You names them: the display name, else the username, else the email. */
 internal class YouPerson(val name: String, val detail: String)
 
+@Composable
 internal fun ProfileDto.toYouPerson(): YouPerson = YouPerson(
     name = displayName?.ifBlank { null } ?: username ?: email,
-    detail = username?.takeIf { it.isNotBlank() }?.let { DETAIL_USERNAME.fill(it) } ?: ROW_PROFILE,
+    detail = username?.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.you_detail_username, it) } ?: ROW_PROFILE,
 )
 
 internal class YouPlan(val plan: String, val used: Float, val caption: String)
 
+@Composable
 internal fun UsageBriefDto.toYouPlan(): YouPlan = YouPlan(
-    plan = PLAN.fill(plan.name),
+    plan = stringResource(Res.string.you_plan, plan.name ?: stringResource(DsRes.string.ds_plan_free)),
     used = if (plan.monthlyTokens > 0) minOf(tokensUsed.toFloat() / plan.monthlyTokens, 1f) else 0f,
-    caption = CAPTION.fill(formatTokens(tokensUsed), formatTokens(plan.monthlyTokens)),
+    caption = stringResource(Res.string.you_caption, formatTokens(tokensUsed), formatTokens(plan.monthlyTokens)),
 )
 
 /** Where each row goes. A null [onProfile] leaves the person and the Profile row unclickable (nothing to open yet). */

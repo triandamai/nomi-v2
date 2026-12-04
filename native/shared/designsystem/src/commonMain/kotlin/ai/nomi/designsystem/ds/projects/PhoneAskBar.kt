@@ -1,5 +1,6 @@
 package ai.nomi.designsystem.ds.projects
 
+import ai.nomi.designsystem.i18n.describedAs
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsHitArea
@@ -48,6 +49,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phoneaskbar_ask_bar
+import ai.nomi.designsystem.resources.ds_phoneaskbar_send
+import org.jetbrains.compose.resources.stringResource
 
 // Mobile / Ask Bar (frontend-new `ds/projects/PhoneAskBar.svelte`), in dp (1 Tailwind unit = 4).
 
@@ -64,8 +69,11 @@ private val SendSize = 40.dp
 private val SendGlyph = 18.dp
 private val BarMascot = 20.dp
 
-private const val ASK_BAR = "Ask Koda for a change…" // pb_ask_bar
-private const val SEND = "Send" // composer_send
+private val ASK_BAR: String
+
+    @Composable get() = stringResource(Res.string.ds_phoneaskbar_ask_bar)
+private val SEND: String
+    @Composable get() = stringResource(Res.string.ds_phoneaskbar_send)
 
 /**
  * Mobile / Ask Bar, two ways. With [onAsk] (over the workspace preview) it's a 52 pill that goes to the chat when tapped. With [onSend] (at the
@@ -124,7 +132,7 @@ fun PhoneAskBar(
                     if (text.isNotBlank()) {
                         DsHitArea {
                             Box(
-                                Modifier.size(SendSize).clip(CircleShape).background(Ds.surface2).clickable(role = Role.Button, onClick = ::send).semantics { contentDescription = SEND },
+                                Modifier.size(SendSize).clip(CircleShape).background(Ds.surface2).clickable(role = Role.Button, onClick = ::send).describedAs(Res.string.ds_phoneaskbar_send),
                                 contentAlignment = Alignment.Center,
                             ) { DsIcon(Lucide.ArrowUp, SendGlyph, Ds.text) }
                         }

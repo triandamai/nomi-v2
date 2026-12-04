@@ -56,6 +56,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
+import ai.nomi.designsystem.resources.Res
+import ai.nomi.designsystem.resources.ds_phonesettings_account_logout
+import org.jetbrains.compose.resources.stringResource
 
 // The You tab's parts (frontend-new `ds/settings/{PhonePerson,PhonePlanCard,PhoneSettingsGroup}.svelte`), in dp (1 Tailwind unit = 4).
 // Native has no i18n, so a string carries its `en.json` key in a comment. Native cannot draw a photo, so a person is always initials.
@@ -101,7 +104,9 @@ private val RowLines = 2.dp
 private val RowGlyph = 18.dp
 private val RowChevron = 14.dp
 
-private const val ACCOUNT_LOGOUT = "Log out" // settings_logout
+private val ACCOUNT_LOGOUT: String
+
+    @Composable get() = stringResource(Res.string.ds_phonesettings_account_logout)
 
 /** Who a person is by their initials: the first letter of up to two words, capitals. */
 fun initialsOf(name: String): String =

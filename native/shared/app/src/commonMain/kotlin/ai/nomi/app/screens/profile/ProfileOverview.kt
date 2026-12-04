@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.profile
 
+import androidx.compose.runtime.Composable
 import ai.nomi.app.screens.you.formatTokens
-import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.profile.HEAT_LEVELS
 import ai.nomi.designsystem.ds.profile.HeatDay
 import ai.nomi.designsystem.ds.profile.PhoneStatTile
@@ -17,20 +17,31 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.ceil
 import kotlin.time.Instant
+import ai.nomi.app.resources.Res
+import ai.nomi.app.resources.proj_profileo_busiest
+import ai.nomi.app.resources.proj_profileo_current_streak
+import ai.nomi.app.resources.proj_profileo_day
+import ai.nomi.app.resources.proj_profileo_days
+import ai.nomi.app.resources.proj_profileo_lifetime
+import ai.nomi.app.resources.proj_profileo_since
+import ai.nomi.app.resources.proj_profileo_streak_best
+import ai.nomi.app.resources.proj_profileo_streak_left
+import ai.nomi.app.resources.proj_profileo_streak_start
+import ai.nomi.app.resources.proj_profileo_weeks_total
+import org.jetbrains.compose.resources.stringResource
 
 // The phone Profile's overview, after frontend-new `settings/profile.ts` (`statTiles`, `heatmap`, `mostActiveDay`) and the phone part of
 // `(app)/settings/profile/+page.svelte`: lifetime tokens and the current streak side by side, then the last 13 weeks of tokens.
 
-private const val LIFETIME = "Lifetime tokens" // profile_lifetime
-private const val SINCE = "since %s" // profile_since
-private const val CURRENT_STREAK = "Current streak" // profile_current_streak
-private const val STREAK_START = "use Nomi today to start one" // profile_streak_start
-private const val STREAK_LEFT = "best is %d — %d to go" // profile_streak_left
-private const val STREAK_BEST = "your best yet" // profile_streak_best
-private const val DAY = "%d day" // profile_day
-private const val DAYS = "%d days" // profile_days
-private const val WEEKS_TOTAL = "%s tokens in the last 13 weeks" // phone_profile_weeks
-private const val BUSIEST = "Most active %s" // phone_profile_busiest
+private val LIFETIME: String
+
+    @Composable get() = stringResource(Res.string.proj_profileo_lifetime)
+private val CURRENT_STREAK: String
+    @Composable get() = stringResource(Res.string.proj_profileo_current_streak)
+private val STREAK_START: String
+    @Composable get() = stringResource(Res.string.proj_profileo_streak_start)
+private val STREAK_BEST: String
+    @Composable get() = stringResource(Res.string.proj_profileo_streak_best)
 
 /** A phone shows a quarter of activity, not a year: a year at this width is too small to read. */
 const val PHONE_ACTIVITY_WEEKS = 13
@@ -45,11 +56,12 @@ internal data class ProfileOverview(val tiles: List<PhoneStatTile>, val total: S
 /** The last [weeks] weeks of tokens as Monday-first columns, the last holding [today]; the days after it are null. */
 internal data class Heatmap(val weeks: List<List<HeatDay?>>, val total: Long)
 
-private fun days(count: Int): String = (if (count == 1) DAY else DAYS).fill(count)
+@Composable
+private fun days(count: Int): String = stringResource(if (count == 1) Res.string.proj_profileo_day else Res.string.proj_profileo_days, count)
 
 /** "Lifetime tokens", the compact figure, and since when (the day they joined, without the year). */
 internal fun lifetimeTile(stats: ProfileStatsDto, joinedAt: String?): PhoneStatTile =
-    PhoneStatTile(LIFETIME, formatTokens(stats.lifetimeTokens), joinedDate(joinedAt)?.substringBeforeLast(' ')?.let { SINCE.fill(it) }.orEmpty())
+    PhoneStatTile(LIFETIME, formatTokens(stats.lifetimeTokens), joinedDate(joinedAt)?.substringBeforeLast(' ')?.let { stringResource(Res.string.proj_profileo_since, it) }.orEmpty())
 
 /** "Current streak" in days, and how far it is to the best (the longer of the target and the longest streak). */
 internal fun currentStreakTile(stats: ProfileStatsDto): PhoneStatTile {
@@ -57,7 +69,7 @@ internal fun currentStreakTile(stats: ProfileStatsDto): PhoneStatTile {
     val left = best - stats.currentStreakDays
     val note = when {
         stats.currentStreakDays == 0 -> STREAK_START
-        left > 0 -> STREAK_LEFT.fill(best, left)
+        left > 0 -> stringResource(Res.string.proj_profileo_streak_left, best, left)
         else -> STREAK_BEST
     }
     return PhoneStatTile(CURRENT_STREAK, days(stats.currentStreakDays), note)
@@ -99,9 +111,9 @@ internal fun profileOverview(profile: ProfileDto, today: String): ProfileOvervie
     val quarter = heatmap(profile.activity, today)
     return ProfileOverview(
         tiles = listOf(lifetimeTile(profile.stats, profile.joinedAt), currentStreakTile(profile.stats)),
-        total = WEEKS_TOTAL.fill(formatTokens(quarter.total)),
+        total = stringResource(Res.string.proj_profileo_weeks_total, formatTokens(quarter.total)),
         weeks = quarter.weeks,
-        note = mostActiveDay(quarter.weeks.flatten().filterNotNull())?.let { BUSIEST.fill(it) },
+        note = mostActiveDay(quarter.weeks.flatten().filterNotNull())?.let { stringResource(Res.string.proj_profileo_busiest, it) },
     )
 }
 

@@ -1,5 +1,6 @@
 package ai.nomi.feature.files
 
+import ai.nomi.designsystem.i18n.resolve
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsText
@@ -66,7 +67,7 @@ fun ComposerFiles(
                     ComposerFile(
                         name = file.name,
                         status = file.status.shown(),
-                        detail = chipDetail(file),
+                        detail = chipDetail(file).resolve(),
                         phone = phone,
                         onRetry = { onRetry(file.key) },
                         onRemove = { onRemove(file.key) },

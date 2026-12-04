@@ -29,4 +29,6 @@
     <string name="general_zone_body">Used for reminders and your activity.</string>
     <string name="general_zone_unset">Not chosen yet: reminders use UTC until you choose one.</string>
     <string name="general_zone_choose">Choose your time zone</string>
+    <string name="settings_sounds">Sounds</string>
+    <string name="settings_sounds_about">A short sound as the companion opens, closes and moves</string>
 </resources>

@@ -60,6 +60,8 @@ import ai.nomi.feature.settings.resources.settings_platform
 import ai.nomi.feature.settings.resources.settings_your_account
 import org.jetbrains.compose.resources.stringResource
 import ai.nomi.feature.settings.resources.settings_title
+import ai.nomi.feature.settings.resources.settings_sounds
+import ai.nomi.feature.settings.resources.settings_sounds_about
 
 const val SETTINGS_SCREEN_TAG = "settings-screen"
 
@@ -175,8 +177,8 @@ fun SettingsContent(
                 )
                 // Native copy: the web's companion has no sounds.
                 CompanionToggleRow(
-                    title = "Sounds",
-                    subtitle = "A short sound as the companion opens, closes and moves",
+                    title = stringResource(Res.string.settings_sounds),
+                    subtitle = stringResource(Res.string.settings_sounds_about),
                     checked = soundsEnabled,
                     onCheckedChange = onSoundsEnabledChange,
                 )
