@@ -21,15 +21,18 @@
 	const SKELETON_ROWS = [0, 1, 2];
 
 	$effect(() => {
-		data.branches?.then((result) => {
-			if (result.error || result.list.length) return;
-			fetch('/api/branches/options?kind=staging')
-				.then((res) => (res.ok ? res.json() : null))
-				.then((json) => {
-					if (json?.suggestions?.[0]) firstSuggestion = json.suggestions[0];
-				})
-				.catch(() => {});
-		});
+		let cancelled = false;
+		data.branches
+			?.then((result) => {
+				if (cancelled || result.error || result.list.length) return;
+				return fetch('/api/branches/options?kind=staging')
+					.then((res) => (res.ok ? res.json() : null))
+					.then((json) => {
+						if (!cancelled && json?.suggestions?.[0]) firstSuggestion = json.suggestions[0];
+					});
+			})
+			.catch(() => {});
+		return () => (cancelled = true);
 	});
 </script>
 
@@ -52,8 +55,8 @@
 
 {#if !data.connected}
 	<div class="rounded-md border border-dashed border-border-strong px-6 py-12 text-center">
-		<p class="text-ui font-medium">GitHub isn’t connected</p>
-		<p class="mt-1 text-caption text-text-2">Set DESK_GITHUB_TOKEN</p>
+		<p class="text-ui font-medium">GitHub isn’t connected. Set DESK_GITHUB_TOKEN.</p>
+		
 	</div>
 {:else}
 	{#await data.branches}
@@ -98,6 +101,11 @@
 				<div class="mt-4 flex justify-center"><Button label={`Create staging/${firstSuggestion}`} iconStart={Plus} onclick={() => (panelOpen = true)} /></div>
 			</div>
 		{/if}
+	{:catch}
+		<div role="alert" class="flex flex-wrap items-center gap-3 rounded-md border border-danger bg-danger-bg px-4 py-3">
+			<p class="min-w-0 flex-1 text-ui text-danger">Couldn’t load branches. Try again.</p>
+			<Button variant="secondary" label="Retry" onclick={() => invalidate('desk:branches')} />
+		</div>
 	{/await}
 {/if}
 
