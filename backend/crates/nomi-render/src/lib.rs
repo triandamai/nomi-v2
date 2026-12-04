@@ -256,8 +256,14 @@ mod tests {
         assert_eq!(validate_relative_path("_runtime/html-ppt/base.css").unwrap(), PathBuf::from("_runtime/html-ppt/base.css"));
     }
 
+    fn chrome_test_lock() -> &'static tokio::sync::Mutex<()> {
+        static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
+        LOCK.get_or_init(|| tokio::sync::Mutex::new(()))
+    }
+
     #[tokio::test]
     async fn renders_real_deck_to_pdf_and_pptx_when_chromium_is_installed() {
+        let _guard = chrome_test_lock().lock().await;
         let renderer = Renderer::new(RenderConfig::default());
         if !renderer.is_available() {
             return;
@@ -312,6 +318,7 @@ mod tests {
 
     #[tokio::test]
     async fn renders_sora_deck_with_real_html_ppt_runtime() {
+        let _guard = chrome_test_lock().lock().await;
         let renderer = Renderer::new(RenderConfig::default());
         if !renderer.is_available() {
             return;
@@ -395,6 +402,7 @@ mod tests {
 
     #[tokio::test]
     async fn validates_inputs_and_stages_binary_files() {
+        let _guard = chrome_test_lock().lock().await;
         let renderer = Renderer::new(RenderConfig::default());
         let empty_err = renderer
             .render(&RenderRequest {
@@ -450,6 +458,7 @@ mod tests {
     async fn renders_html_video_frames_into_ffmpeg_and_handles_ffmpeg_failure() {
         use std::os::unix::fs::PermissionsExt;
 
+        let _guard = chrome_test_lock().lock().await;
         let base = Renderer::new(RenderConfig::default());
         if !base.is_available() {
             return;
