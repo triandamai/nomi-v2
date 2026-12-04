@@ -10,8 +10,9 @@ RUN cargo build --release --bin nomi-orchestrator
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
-	&& apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core \
+	&& apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core chromium ffmpeg \
 	&& rm -rf /var/lib/apt/lists/*
+ENV CHROMIUM_PATH=/usr/bin/chromium FFMPEG_PATH=/usr/bin/ffmpeg
 COPY --from=builder /app/target/release/nomi-orchestrator /usr/local/bin/nomi-orchestrator
 
 # Runtime configuration (DATABASE_URL, JWT_SECRET, SETTINGS_ENCRYPTION_KEY,

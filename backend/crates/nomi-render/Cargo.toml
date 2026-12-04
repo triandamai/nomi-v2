@@ -1,0 +1,19 @@
+[package]
+name = "nomi-render"
+version = "0.1.0"
+edition = "2021"
+description = "In-process Rust export renderer for Sora's decks (PDF, PPTX) and HTML videos (MP4) using headless Chromium, ffmpeg, and pure-Rust OOXML."
+
+[dependencies]
+base64 = "0.22"
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tempfile = "3"
+tokio = { version = "1", features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
+tokio-tungstenite = "0.24"
+tracing = "0.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[dev-dependencies]
+nomi-agent-core = { path = "../nomi-agent-core" }

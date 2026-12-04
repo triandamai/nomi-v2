@@ -1,0 +1,556 @@
+//! In-process Rust export renderer for Sora's decks (PDF, PowerPoint) and HTML videos (MP4).
+//!
+//! Runs headless Chromium and `ffmpeg` on demand as short-lived, isolated subprocesses (empty
+//! environment, outbound network blocked, one job at a time via semaphore) so the backend incurs
+//! **0 MB idle memory** and requires **no Node.js or separate container**.
+
+pub mod cdp;
+pub mod deck;
+pub mod pptx;
+pub mod video;
+
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use tokio::sync::Semaphore;
+
+/// Supported export formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RenderKind {
+    DeckPdf,
+    DeckPptx,
+    VideoMp4,
+}
+
+impl RenderKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::DeckPdf => "deck-pdf",
+            Self::DeckPptx => "deck-pptx",
+            Self::VideoMp4 => "video-mp4",
+        }
+    }
+}
+
+/// One UTF-8 text file staged into the temporary render workspace.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RenderFile {
+    pub path: String,
+    pub content: String,
+}
+
+/// One binary asset (such as Sora's `_images/<file>` pictures) staged into the render workspace.
+#[derive(Debug, Clone)]
+pub struct RenderBinaryFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
+/// A render job request.
+#[derive(Debug, Clone)]
+pub struct RenderRequest {
+    pub kind: RenderKind,
+    pub title: Option<String>,
+    pub files: Vec<RenderFile>,
+    pub binary_files: Vec<RenderBinaryFile>,
+}
+
+/// The rendered export artifact.
+#[derive(Debug, Clone)]
+pub struct RenderOutput {
+    pub bytes: Vec<u8>,
+    pub content_type: &'static str,
+    pub extension: &'static str,
+}
+
+/// Errors returned by [`Renderer::render`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RenderError {
+    InvalidInput(String),
+    Unavailable(String),
+    Timeout(String),
+    Failed(String),
+    Internal(String),
+}
+
+impl fmt::Display for RenderError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidInput(m) => write!(f, "invalid render input: {m}"),
+            Self::Unavailable(m) => write!(f, "renderer unavailable: {m}"),
+            Self::Timeout(m) => write!(f, "render timed out: {m}"),
+            Self::Failed(m) => write!(f, "render failed: {m}"),
+            Self::Internal(m) => write!(f, "render internal error: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for RenderError {}
+
+/// Configuration for [`Renderer`].
+#[derive(Debug, Clone)]
+pub struct RenderConfig {
+    pub chromium_path: Option<PathBuf>,
+    pub ffmpeg_path: Option<PathBuf>,
+    pub deck_timeout: Duration,
+    pub video_timeout: Duration,
+    pub max_concurrent_jobs: usize,
+}
+
+impl Default for RenderConfig {
+    fn default() -> Self {
+        Self {
+            chromium_path: None,
+            ffmpeg_path: None,
+            deck_timeout: Duration::from_secs(120),
+            video_timeout: Duration::from_secs(180),
+            max_concurrent_jobs: 1,
+        }
+    }
+}
+
+/// Coordinates on-demand deck and video exports with concurrency limiting and workspace isolation.
+#[derive(Clone)]
+pub struct Renderer {
+    config: RenderConfig,
+    gate: Arc<Semaphore>,
+}
+
+impl Renderer {
+    pub fn new(config: RenderConfig) -> Self {
+        let permits = config.max_concurrent_jobs.max(1);
+        Self { config, gate: Arc::new(Semaphore::new(permits)) }
+    }
+
+    /// Process-wide shared renderer with default config (1 concurrent job, 0 MB idle memory).
+    pub fn shared() -> &'static Self {
+        static INSTANCE: OnceLock<Renderer> = OnceLock::new();
+        INSTANCE.get_or_init(|| Self::new(RenderConfig::default()))
+    }
+
+    /// Whether Chromium is available on this host (required for all exports).
+    pub fn is_available(&self) -> bool {
+        cdp::find_chromium(self.config.chromium_path.as_deref()).is_some()
+    }
+
+    /// Whether `ffmpeg` is available on this host (required for `VideoMp4`).
+    pub fn supports_video(&self) -> bool {
+        self.is_available() && video::find_ffmpeg(self.config.ffmpeg_path.as_deref()).is_some()
+    }
+
+    /// Runs a render job inside a fresh temporary directory, enforcing concurrency limits and timeouts.
+    pub async fn render(&self, req: &RenderRequest) -> Result<RenderOutput, RenderError> {
+        if req.files.is_empty() {
+            return Err(RenderError::InvalidInput("files cannot be empty".into()));
+        }
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let ffmpeg = match req.kind {
+            RenderKind::VideoMp4 => Some(
+                video::find_ffmpeg(self.config.ffmpeg_path.as_deref())
+                    .ok_or_else(|| RenderError::Unavailable("ffmpeg executable not found (set FFMPEG_PATH)".into()))?,
+            ),
+            RenderKind::DeckPdf | RenderKind::DeckPptx => None,
+        };
+
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-render-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create render tempdir: {e}")))?;
+
+        stage_files(tmp.path(), &req.files).await?;
+        stage_binary_files(tmp.path(), &req.binary_files).await?;
+
+        let timeout = match req.kind {
+            RenderKind::DeckPdf | RenderKind::DeckPptx => self.config.deck_timeout,
+            RenderKind::VideoMp4 => self.config.video_timeout,
+        };
+
+        let work = async {
+            match req.kind {
+                RenderKind::DeckPdf => deck::render_deck_pdf(&chromium, tmp.path()).await,
+                RenderKind::DeckPptx => deck::render_deck_pptx(&chromium, tmp.path(), req.title.as_deref()).await,
+                RenderKind::VideoMp4 => video::render_video_mp4(&chromium, ffmpeg.as_deref().unwrap(), tmp.path()).await,
+            }
+        };
+
+        tokio::time::timeout(timeout, work)
+            .await
+            .map_err(|_| RenderError::Timeout(format!("{} exceeded {:?}", req.kind.as_str(), timeout)))?
+    }
+}
+
+async fn stage_entry(root: &Path, path: &str, bytes: &[u8]) -> Result<(), RenderError> {
+    let rel = validate_relative_path(path)?;
+    let dest = root.join(rel);
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
+    }
+    tokio::fs::write(&dest, bytes)
+        .await
+        .map_err(|e| RenderError::Internal(format!("write {path} failed: {e}")))?;
+    Ok(())
+}
+
+/// Validates and writes text `files` into `root`, rejecting absolute paths or `..` traversal.
+pub async fn stage_files(root: &Path, files: &[RenderFile]) -> Result<(), RenderError> {
+    for file in files {
+        stage_entry(root, &file.path, file.content.as_bytes()).await?;
+    }
+    Ok(())
+}
+
+/// Validates and writes binary `files` (such as `_images/*`) into `root`.
+pub async fn stage_binary_files(root: &Path, files: &[RenderBinaryFile]) -> Result<(), RenderError> {
+    for file in files {
+        stage_entry(root, &file.path, &file.bytes).await?;
+    }
+    Ok(())
+}
+
+fn validate_relative_path(raw: &str) -> Result<PathBuf, RenderError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(RenderError::InvalidInput("file path cannot be empty".into()));
+    }
+    let path = Path::new(trimmed);
+    let mut clean = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Normal(part) => clean.push(part),
+            Component::CurDir => {}
+            Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
+                return Err(RenderError::InvalidInput(format!("unsafe file path \"{raw}\"")));
+            }
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return Err(RenderError::InvalidInput(format!("invalid file path \"{raw}\"")));
+    }
+    Ok(clean)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_path_traversal_and_absolute_paths() {
+        assert!(validate_relative_path("../etc/passwd").is_err());
+        assert!(validate_relative_path("/etc/passwd").is_err());
+        assert!(validate_relative_path("a/../../b").is_err());
+        assert!(validate_relative_path("").is_err());
+        assert_eq!(validate_relative_path("index.html").unwrap(), PathBuf::from("index.html"));
+        assert_eq!(validate_relative_path("_runtime/html-ppt/base.css").unwrap(), PathBuf::from("_runtime/html-ppt/base.css"));
+    }
+
+    #[tokio::test]
+    async fn renders_real_deck_to_pdf_and_pptx_when_chromium_is_installed() {
+        let renderer = Renderer::new(RenderConfig::default());
+        if !renderer.is_available() {
+            return;
+        }
+        let html = r#"<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { margin: 0; font-family: sans-serif; }
+    .deck > section.slide { width: 1920px; height: 1080px; display: flex; align-items: center; justify-content: center; background: #FAF8F5; color: #1A1917; font-size: 64px; page-break-after: always; }
+    .notes { display: none; }
+  </style>
+</head>
+<body>
+  <div class="deck">
+    <section class="slide"><h1>Roti Pagi</h1><aside class="notes">Welcome everyone</aside></section>
+    <section class="slide"><h2>Menu &amp; Harga</h2><aside class="notes">Highlight bestsellers</aside></section>
+  </div>
+</body>
+</html>"#;
+
+        let pdf = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: Some("Roti Pagi Deck".into()),
+                files: vec![RenderFile { path: "index.html".into(), content: html.into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(pdf.content_type, "application/pdf");
+        assert!(pdf.bytes.starts_with(b"%PDF-"), "expected valid PDF header");
+
+        let pptx = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPptx,
+                title: Some("Roti Pagi Deck".into()),
+                files: vec![RenderFile { path: "index.html".into(), content: html.into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert_eq!(pptx.extension, "pptx");
+        assert!(pptx.bytes.starts_with(b"PK\x03\x04"), "expected valid PPTX zip header");
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(pptx.bytes)).unwrap();
+        assert!(zip.by_name("ppt/slides/slide1.xml").is_ok());
+        assert!(zip.by_name("ppt/slides/slide2.xml").is_ok());
+        assert!(zip.by_name("ppt/notesSlides/notesSlide1.xml").is_ok());
+        assert!(zip.by_name("ppt/notesSlides/notesSlide2.xml").is_ok());
+    }
+
+    #[tokio::test]
+    async fn renders_sora_deck_with_real_html_ppt_runtime() {
+        let renderer = Renderer::new(RenderConfig::default());
+        if !renderer.is_available() {
+            return;
+        }
+        let html = r#"<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roti Pagi Pitch</title>
+  <link rel="stylesheet" href="_runtime/html-ppt/base.css">
+  <link rel="stylesheet" href="_runtime/html-ppt/themes/editorial-serif.css">
+</head>
+<body>
+  <div class="deck">
+    <section class="slide" data-design-id="slide-cover">
+      <h1>Roti Pagi</h1>
+      <p>Fresh sourdough every morning</p>
+      <aside class="notes">Introduce the bakery story</aside>
+    </section>
+    <section class="slide" data-design-id="slide-pricing">
+      <h2>Pricing</h2>
+      <p>Rp 18.000 per loaf</p>
+      <aside class="notes">Mention wholesale discounts</aside>
+    </section>
+  </div>
+  <script src="_runtime/html-ppt/runtime.js"></script>
+</body>
+</html>"#;
+
+        // Validate through Sora's exact DesignArtifact parser and bundle Sora's deck runtime.
+        let artifact = nomi_agent_core::design_artifact::DesignArtifact::parse(&serde_json::json!({
+            "direction_id": "editorial",
+            "kind": "deck",
+            "title": "Roti Pagi Pitch",
+            "files": [{ "path": "index.html", "content": html }]
+        }))
+        .unwrap();
+        let bundled = nomi_agent_core::deck_runtime::publishable_files(artifact.manifest.kind, &artifact.files);
+        let files: Vec<RenderFile> = bundled
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+
+        let pdf = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: Some(artifact.manifest.title.clone()),
+                files: files.clone(),
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert!(pdf.bytes.starts_with(b"%PDF-"));
+
+        let pptx = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPptx,
+                title: Some(artifact.manifest.title.clone()),
+                files,
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert!(pptx.bytes.starts_with(b"PK\x03\x04"));
+    }
+
+    #[test]
+    fn render_kind_strings_and_error_display_are_well_formed() {
+        assert_eq!(RenderKind::DeckPdf.as_str(), "deck-pdf");
+        assert_eq!(RenderKind::DeckPptx.as_str(), "deck-pptx");
+        assert_eq!(RenderKind::VideoMp4.as_str(), "video-mp4");
+        assert!(RenderError::InvalidInput("a".into()).to_string().contains("invalid render input: a"));
+        assert!(RenderError::Unavailable("b".into()).to_string().contains("renderer unavailable: b"));
+        assert!(RenderError::Timeout("c".into()).to_string().contains("render timed out: c"));
+        assert!(RenderError::Failed("d".into()).to_string().contains("render failed: d"));
+        assert!(RenderError::Internal("e".into()).to_string().contains("render internal error: e"));
+        let _ = Renderer::shared().is_available();
+        let _ = Renderer::shared().supports_video();
+    }
+
+    #[tokio::test]
+    async fn validates_inputs_and_stages_binary_files() {
+        let renderer = Renderer::new(RenderConfig::default());
+        let empty_err = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: None,
+                files: vec![],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(empty_err, RenderError::InvalidInput(_)));
+
+        let tmp = tempfile::tempdir().unwrap();
+        stage_binary_files(
+            tmp.path(),
+            &[RenderBinaryFile { path: "_images/a1b2.png".into(), bytes: vec![1, 2, 3] }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(tmp.path().join("_images/a1b2.png")).unwrap(), vec![1, 2, 3]);
+        assert!(stage_binary_files(tmp.path(), &[RenderBinaryFile { path: "../evil.png".into(), bytes: vec![1] }])
+            .await
+            .is_err());
+
+        // Missing chromium override falls back or errors cleanly when missing index.html.
+        if renderer.is_available() {
+            let no_index = renderer
+                .render(&RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: None,
+                    files: vec![RenderFile { path: "other.html".into(), content: "<p>hi</p>".into() }],
+                    binary_files: vec![],
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(no_index, RenderError::InvalidInput(_)));
+
+            let no_slides = renderer
+                .render(&RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: None,
+                    files: vec![RenderFile { path: "index.html".into(), content: "<html><body><p>no deck</p></body></html>".into() }],
+                    binary_files: vec![],
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(no_slides, RenderError::Failed(_)));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn renders_html_video_frames_into_ffmpeg_and_handles_ffmpeg_failure() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = Renderer::new(RenderConfig::default());
+        if !base.is_available() {
+            return;
+        }
+        let bin_dir = tempfile::tempdir().unwrap();
+
+        // 1. Fake ffmpeg that drains stdin PNG frames and writes a mock MP4 to the last arg.
+        let ok_ffmpeg = bin_dir.path().join("fake-ffmpeg-ok");
+        std::fs::write(
+            &ok_ffmpeg,
+            "#!/bin/sh\ncat > /dev/null\nfor last; do :; done\nprintf '\\000\\000\\000\\030ftypmp42' > \"$last\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ok_ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            ffmpeg_path: Some(ok_ffmpeg),
+            ..RenderConfig::default()
+        });
+        assert!(renderer.supports_video());
+
+        let video_html = r#"<!doctype html>
+<html>
+<head><style>@keyframes fade { from { opacity: 0; } to { opacity: 1; } } .box { animation: fade 0.5s linear; }</style></head>
+<body>
+  <div data-composition-id="promo" data-width="640" data-height="360" data-duration="0.5" data-fps="10">
+    <div class="box">Hello Nomi</div>
+  </div>
+</body>
+</html>"#;
+
+        let out = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: Some("Promo".into()),
+                files: vec![RenderFile { path: "index.html".into(), content: video_html.into() }],
+                binary_files: vec![RenderBinaryFile { path: "_images/a1b2.png".into(), bytes: vec![0x89, b'P', b'N', b'G'] }],
+            })
+            .await
+            .unwrap();
+        assert_eq!(out.content_type, "video/mp4");
+        assert_eq!(out.extension, "mp4");
+        assert!(out.bytes.len() >= 8);
+
+        // 2. Fake ffmpeg that fails with non-zero exit code.
+        let fail_ffmpeg = bin_dir.path().join("fake-ffmpeg-fail");
+        std::fs::write(&fail_ffmpeg, "#!/bin/sh\necho 'encode error' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&fail_ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fail_renderer = Renderer::new(RenderConfig {
+            ffmpeg_path: Some(fail_ffmpeg),
+            ..RenderConfig::default()
+        });
+        let err = fail_renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: None,
+                files: vec![RenderFile { path: "index.html".into(), content: video_html.into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RenderError::Failed(_)));
+
+        // 3. Missing index.html for video returns InvalidInput.
+        let no_index = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: None,
+                files: vec![RenderFile { path: "scene.html".into(), content: "<p>hi</p>".into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(no_index, RenderError::InvalidInput(_)));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn render_times_out_when_chromium_stalls() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let bin_dir = tempfile::tempdir().unwrap();
+        let slow = bin_dir.path().join("slow-chromium");
+        std::fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
+        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            chromium_path: Some(slow),
+            deck_timeout: Duration::from_millis(50),
+            ..RenderConfig::default()
+        });
+        let err = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: None,
+                files: vec![RenderFile { path: "index.html".into(), content: "<p>hi</p>".into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RenderError::Timeout(_)));
+    }
+}
+
