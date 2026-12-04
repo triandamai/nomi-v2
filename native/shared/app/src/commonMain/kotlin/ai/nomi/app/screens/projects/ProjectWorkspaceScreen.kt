@@ -19,40 +19,37 @@ import ai.nomi.designsystem.component.NomiTextField
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsButton
-import ai.nomi.designsystem.ds.DsButtonVariant
-import ai.nomi.designsystem.ds.DsChevron
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsIconButton
 import ai.nomi.designsystem.ds.DsIconButtonVariant
-import ai.nomi.designsystem.ds.DsMenu
 import ai.nomi.designsystem.ds.DsMotion
 import ai.nomi.designsystem.ds.DsShapes
 import ai.nomi.designsystem.ds.DsStatus
-import ai.nomi.designsystem.ds.DsTabs
 import ai.nomi.designsystem.ds.EmptyState
 import ai.nomi.designsystem.ds.Mascot
-import ai.nomi.designsystem.ds.MenuEntry
 import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.ds.StepState
-import ai.nomi.designsystem.ds.TabItem
 import ai.nomi.designsystem.ds.builds.BuildingStep
 import ai.nomi.designsystem.ds.builds.CodeView
 import ai.nomi.designsystem.ds.builds.DeviceBar
 import ai.nomi.designsystem.ds.builds.ExportPanel
 import ai.nomi.designsystem.ds.builds.PhoneFrame
 import ai.nomi.designsystem.ds.builds.PreviewBuilding
-import ai.nomi.designsystem.ds.builds.PublishButton
-import ai.nomi.designsystem.ds.builds.PublishState
 import ai.nomi.designsystem.ds.builds.TermLine
 import ai.nomi.designsystem.ds.builds.TermLineKind
 import ai.nomi.designsystem.ds.builds.Terminal
 import ai.nomi.designsystem.ds.chat.codeTokens
+import ai.nomi.designsystem.ds.mobile.NavBar
+import ai.nomi.designsystem.ds.mobile.PhoneButton
+import ai.nomi.designsystem.ds.mobile.PhoneButtonVariant
+import ai.nomi.designsystem.ds.mobile.ProjectNav
+import ai.nomi.designsystem.ds.mobile.PublishReady
+import ai.nomi.designsystem.ds.mobile.SheetHeader
+import ai.nomi.designsystem.ds.mobile.SheetRow
+import ai.nomi.designsystem.ds.mobile.WorkspaceSwitch
+import ai.nomi.designsystem.ds.mobile.WorkspaceView
+import ai.nomi.designsystem.ds.projects.PhoneAskBar
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.designsystem.icon.NomiGlyph
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.shape.AgentShape
-import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.chat.ChatScreen
 import ai.nomi.feature.chat.ChatViewModel
@@ -75,13 +72,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -92,12 +86,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -117,7 +108,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,6 +212,21 @@ import ai.nomi.designsystem.i18n.textTemplate
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import ai.nomi.app.resources.ws_deployments
+import ai.nomi.app.resources.ws_design
+import ai.nomi.app.resources.ws_design_body
+import ai.nomi.app.resources.ws_design_for
+import ai.nomi.app.resources.ws_files_n
+import ai.nomi.app.resources.ws_free_address
+import ai.nomi.app.resources.ws_live_deploy
+import ai.nomi.app.resources.ws_monitor_cost
+import ai.nomi.app.resources.ws_open_n
+import ai.nomi.app.resources.ws_read_only_cap
+import ai.nomi.app.resources.ws_relay_database
+import ai.nomi.app.resources.ws_traffic_logs
+import ai.nomi.app.resources.ws_under_hood
+import ai.nomi.app.resources.ws_web_app
+import ai.nomi.app.resources.ws_what_koda_ran
 
 const val PROJECT_WORKSPACE_TAG = "project_workspace"
 
@@ -231,6 +236,7 @@ private const val TOOLS_KEY_PREFIX = "tools:"
 private const val TAB_CHAT = "chat"
 private const val TAB_PREVIEW = "preview"
 private const val TAB_CODE = "code"
+private const val TAB_DESIGN = "design"
 private const val TAB_TERMINAL = "terminal"
 private const val URL_SCHEME = "://"
 private const val FILL = 1f
@@ -238,20 +244,11 @@ private const val TITLE_WEIGHT = 700
 
 private val BarPaddingH = 4.dp
 private val BarPaddingV = 4.dp
-private val BrandSize = 28.dp
-private val StatusPaddingH = 7.dp
-private val StatusPaddingV = 1.dp
-private val StatusCorner = 4.dp
 private val ToolInnerGap = 6.dp
 private val NoticePaddingV = 8.dp
 private const val ISSUE_BODY_LINES = 2
-private val ToolsPaddingH = 12.dp
 private val ToolsGap = 8.dp
 private val ToolPaddingH = 12.dp
-private val ToolPaddingV = 8.dp
-private val ToolGlyph = 18.dp
-private val CountPaddingH = 6.dp
-private val TabsPadding = 12.dp
 private val PanePadding = 16.dp
 private val SectionGap = 12.dp
 private val RowGap = 10.dp
@@ -262,23 +259,22 @@ private val CardPadding = 16.dp
 private val SheetPaddingBottom = 24.dp
 private val MemberAvatar = 36.dp
 private val EmptyMaxWidth = 320.dp
-private val StatusGap = 4.dp
-private val UrlGlyph = 12.dp
-private val SplitRule = 20.dp
 private val Hairline = 1.dp
 private val PhoneWidth = 300.dp
 private val PreviewMascot = 48.dp
 private val EmptyGlyph = 28.dp
+private val PreviewBottomClearance = 84.dp
 /** Inside the phone frame the page is white, whatever the theme. */
 private val PhoneInk = androidx.compose.ui.graphics.Color(0xFF111111)
 private val PhoneInkSoft = androidx.compose.ui.graphics.Color(0xFF5F6368)
 
 /** Which tool sheet is open over the workspace. */
-enum class ProjectSheet { Issues, Deploy, Domain, Monitor, Database, Members, Settings, Export }
+enum class ProjectSheet { Tools, Issues, Deploy, Domain, Monitor, Database, Members, Settings, Export }
 
 const val PROJECT_TAB_CHAT = TAB_CHAT
 const val PROJECT_TAB_PREVIEW = TAB_PREVIEW
 const val PROJECT_TAB_CODE = TAB_CODE
+const val PROJECT_TAB_DESIGN = TAB_DESIGN
 const val PROJECT_TAB_TERMINAL = TAB_TERMINAL
 
 /**
@@ -350,6 +346,7 @@ private fun ProjectWorkspace(
         onOpenTool = { which ->
             sheet = which
             when (which) {
+                ProjectSheet.Tools -> Unit
                 ProjectSheet.Issues -> viewModel.refreshIssues()
                 ProjectSheet.Export -> Unit
                 ProjectSheet.Deploy -> viewModel.refreshDeploy()
@@ -377,50 +374,80 @@ private fun ProjectWorkspace(
     }
 
     sheet?.let { which ->
+        val readyDeploy = (deploy as? Loadable.Ready)?.value
         ModalBottomSheet(
             onDismissRequest = { sheet = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            containerColor = if (which == ProjectSheet.Tools) Ds.surface else MaterialTheme.colorScheme.surfaceContainerLow,
+            dragHandle = if (which == ProjectSheet.Tools) null else ({ androidx.compose.material3.BottomSheetDefaults.DragHandle() }),
         ) {
-            Column(Modifier.fillMaxWidth().padding(horizontal = PanePadding).padding(bottom = SheetPaddingBottom).navigationBarsPadding()) {
-                when (which) {
-                    ProjectSheet.Issues -> IssuesSheet(project, viewModel)
-                    ProjectSheet.Export -> ExportSheet(project, webUrl, onClose = { sheet = null })
-                    ProjectSheet.Deploy -> DeploySheet(deploy, onPublish = viewModel::publish, onRetry = viewModel::refreshDeploy)
-                    ProjectSheet.Members -> MembersSheet(viewModel)
-                    ProjectSheet.Domain -> {
-                        val state by tools.address.collectAsStateWithLifecycle()
-                        DomainSheet(state, onEdit = tools::editAddress, onSave = tools::saveAddress, onRetry = tools::loadAddress)
-                    }
-                    ProjectSheet.Monitor -> {
-                        val state by tools.health.collectAsStateWithLifecycle()
-                        MonitorSheet(state, onRange = { tools.loadHealth(it) }, onRetry = { tools.loadHealth() })
-                    }
-                    ProjectSheet.Database -> {
-                        val state by tools.data.collectAsStateWithLifecycle()
-                        DatabaseSheet(
-                            state,
-                            relay = project.relay,
-                            onSource = { tools.loadData(it) },
-                            onSql = tools::editQuery,
-                            onRun = tools::runQuery,
-                            onRetry = { tools.loadData() },
-                            onRetrySetup = tools::retryRelay,
-                        )
-                    }
-                    ProjectSheet.Settings -> {
-                        val state by tools.settings.collectAsStateWithLifecycle()
-                        SettingsSheet(
-                            state,
-                            projectName = project.name,
-                            canPublish = (deploy as? Loadable.Ready)?.value?.canPublish == true,
-                            onBlurb = tools::editBlurb,
-                            onShowcase = tools::setShowcase,
-                            onTakeOffline = tools::takeOffline,
-                            onSearch = tools::searchTargets,
-                            onTransfer = tools::transfer,
-                            onDelete = tools::delete,
-                        )
+            if (which == ProjectSheet.Tools) {
+                ProjectToolsMenuSheet(
+                    project = project,
+                    deploy = readyDeploy,
+                    onClose = { sheet = null },
+                    onOpenTool = { next ->
+                        sheet = next
+                        when (next) {
+                            ProjectSheet.Tools -> Unit
+                            ProjectSheet.Issues -> viewModel.refreshIssues()
+                            ProjectSheet.Export -> Unit
+                            ProjectSheet.Deploy -> viewModel.refreshDeploy()
+                            ProjectSheet.Members -> viewModel.refreshTeam()
+                            ProjectSheet.Domain -> tools.loadAddress()
+                            ProjectSheet.Monitor -> tools.loadHealth()
+                            ProjectSheet.Database -> tools.loadData()
+                            ProjectSheet.Settings -> tools.loadSettings()
+                        }
+                    },
+                    onOpenScreen = { next ->
+                        sheet = null
+                        if (next == TAB_TERMINAL) tools.loadHealth()
+                        tab = next
+                    },
+                )
+            } else {
+                Column(Modifier.fillMaxWidth().padding(horizontal = PanePadding).padding(bottom = SheetPaddingBottom).navigationBarsPadding()) {
+                    when (which) {
+                        ProjectSheet.Tools -> Unit
+                        ProjectSheet.Issues -> IssuesSheet(project, viewModel)
+                        ProjectSheet.Export -> ExportSheet(project, webUrl, onClose = { sheet = null })
+                        ProjectSheet.Deploy -> DeploySheet(deploy, onPublish = viewModel::publish, onRetry = viewModel::refreshDeploy)
+                        ProjectSheet.Members -> MembersSheet(viewModel)
+                        ProjectSheet.Domain -> {
+                            val state by tools.address.collectAsStateWithLifecycle()
+                            DomainSheet(state, onEdit = tools::editAddress, onSave = tools::saveAddress, onRetry = tools::loadAddress)
+                        }
+                        ProjectSheet.Monitor -> {
+                            val state by tools.health.collectAsStateWithLifecycle()
+                            MonitorSheet(state, onRange = { tools.loadHealth(it) }, onRetry = { tools.loadHealth() })
+                        }
+                        ProjectSheet.Database -> {
+                            val state by tools.data.collectAsStateWithLifecycle()
+                            DatabaseSheet(
+                                state,
+                                relay = project.relay,
+                                onSource = { tools.loadData(it) },
+                                onSql = tools::editQuery,
+                                onRun = tools::runQuery,
+                                onRetry = { tools.loadData() },
+                                onRetrySetup = tools::retryRelay,
+                            )
+                        }
+                        ProjectSheet.Settings -> {
+                            val state by tools.settings.collectAsStateWithLifecycle()
+                            SettingsSheet(
+                                state,
+                                projectName = project.name,
+                                canPublish = readyDeploy?.canPublish == true,
+                                onBlurb = tools::editBlurb,
+                                onShowcase = tools::setShowcase,
+                                onTakeOffline = tools::takeOffline,
+                                onSearch = tools::searchTargets,
+                                onTransfer = tools::transfer,
+                                onDelete = tools::delete,
+                            )
+                        }
                     }
                 }
             }
@@ -432,8 +459,11 @@ private fun ProjectWorkspace(
 data class TerminalLog(val lines: Loadable<List<String>>, val note: String? = null)
 
 /**
- * The project's page (`projects/session/[id]`): its bar (brand, name and status, organization and live address,
- * Issues, Share with the other tools, Publish), then Chat / Preview / Code / Terminal. [chat] is the project's chat.
+ * The project's workspace on a phone (matching frontend-new `PhoneWorkspace.svelte`):
+ * - Main view (`Chat | Preview`): `ProjectNav` (back, name + live status, Publish pill, `···` tools menu)
+ *   above a two-way `WorkspaceSwitch` (`Chat | Preview`).
+ * - Pushed screens (`Code`, `Design`, `Terminal`): opened from the `···` Tools bottom sheet, with their
+ *   own `NavBar` and Back button returning to the workspace.
  */
 @Composable
 fun ProjectWorkspaceContent(
@@ -458,24 +488,48 @@ fun ProjectWorkspaceContent(
     chat: @Composable () -> Unit,
 ) {
     val ready = (deploy as? Loadable.Ready)?.value
-    Column(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(PROJECT_WORKSPACE_TAG)) {
+    val isPushed = tab == TAB_CODE || tab == TAB_DESIGN || tab == TAB_TERMINAL
+    Column(modifier.fillMaxSize().background(Ds.bg).testTag(PROJECT_WORKSPACE_TAG)) {
         Column(Modifier.statusBarsPadding()) {
-            ProjectTopBar(project, ready, onBack, onPublish = onPublish, onOpenTool = onOpenTool, onExport = onExport)
-            DsTabs(
-                stringResource(Res.string.ws_tabs),
-                listOf(
-                    TabItem(TAB_CHAT, stringResource(Res.string.ws_tab_chat)),
-                    TabItem(TAB_PREVIEW, stringResource(Res.string.ws_tab_preview)),
-                    TabItem(TAB_CODE, stringResource(Res.string.ws_tab_code)),
-                    TabItem(TAB_TERMINAL, stringResource(Res.string.ws_tab_terminal)),
-                ),
-                tab,
-                { next ->
-                    if (next == TAB_TERMINAL) onLoadTerminal()
-                    onTabChange(next)
-                },
-                Modifier.fillMaxWidth(),
-            )
+            when {
+                tab == TAB_CODE && openFile != null -> NavBar(
+                    title = openFile.path.substringAfterLast('/'),
+                    who = Crew.Koda to stringResource(Res.string.ws_read_only_cap),
+                    onBack = onCloseFile,
+                )
+                tab == TAB_CODE -> NavBar(
+                    title = stringResource(Res.string.ws_tab_code),
+                    who = Crew.Koda to stringResource(Res.string.ws_read_only_cap),
+                    onBack = { onTabChange(TAB_CHAT) },
+                )
+                tab == TAB_DESIGN -> NavBar(
+                    title = stringResource(Res.string.ws_design),
+                    who = Crew.Sora to stringResource(Res.string.ws_read_only_cap),
+                    onBack = { onTabChange(TAB_CHAT) },
+                )
+                tab == TAB_TERMINAL -> NavBar(
+                    title = stringResource(Res.string.ws_tab_terminal),
+                    who = Crew.Koda to stringResource(Res.string.ws_what_koda_ran),
+                    onBack = { onTabChange(TAB_CHAT) },
+                )
+                else -> {
+                    ProjectNav(
+                        project = project.name,
+                        status = workspaceStatusLine(project, ready),
+                        publish = ready.toPublishReady(),
+                        live = ready?.url != null,
+                        onBack = onBack,
+                        onMenu = { onOpenTool(ProjectSheet.Tools) },
+                        onPublish = if (ready != null && (ready.canPublish || ready.publishes.firstOrNull()?.status == PUBLISH_FAILED)) onPublish else null,
+                    )
+                    WorkspaceSwitch(
+                        value = if (tab == TAB_PREVIEW) WorkspaceView.Preview else WorkspaceView.Chat,
+                        onChange = { next ->
+                            onTabChange(if (next == WorkspaceView.Preview) TAB_PREVIEW else TAB_CHAT)
+                        },
+                    )
+                }
+            }
             AnimatedVisibility(notice != null, enter = expandVertically(DsMotion.spatial()) + fadeIn(), exit = shrinkVertically(DsMotion.fast()) + fadeOut()) {
                 Text(
                     notice?.resolve().orEmpty(),
@@ -493,10 +547,11 @@ fun ProjectWorkspaceContent(
         Box(Modifier.weight(FILL).consumeWindowInsets(WindowInsets.statusBars)) {
             val fadeIn = fadeIn(DsMotion.effects())
             val fadeOut = fadeOut(DsMotion.fast())
-            AnimatedContent(tab, transitionSpec = { fadeIn togetherWith fadeOut }, label = "project-tab") { shown ->
+            AnimatedContent(if (isPushed) tab else if (tab == TAB_PREVIEW) TAB_PREVIEW else TAB_CHAT, transitionSpec = { fadeIn togetherWith fadeOut }, label = "project-tab") { shown ->
                 when (shown) {
                     TAB_CHAT -> chat()
-                    TAB_PREVIEW -> PreviewPane(project, deploy, onPublish = onPublish, onRetry = onRetryDeploy)
+                    TAB_PREVIEW -> PreviewPane(project, deploy, onPublish = onPublish, onRetry = onRetryDeploy, onAsk = { onTabChange(TAB_CHAT) })
+                    TAB_DESIGN -> DesignPane(project)
                     TAB_TERMINAL -> TerminalPane(project, terminal, onRetry = onLoadTerminal, onAskKoda = onAskKoda)
                     else -> CodePane(project.files, openFile, onOpenFile, onCloseFile, onAskKoda)
                 }
@@ -505,121 +560,133 @@ fun ProjectWorkspaceContent(
     }
 }
 
-/** The web's PublishButton state from the latest publish. */
-private fun ProjectDeployInfo.publishState(): PublishState = when {
-    publishing -> PublishState.Publishing
-    publishes.firstOrNull()?.status == PUBLISH_FAILED -> PublishState.Failed
-    canPublish -> PublishState.Ready
-    else -> PublishState.Idle
+private fun ProjectDeployInfo?.toPublishReady(): PublishReady = when {
+    this == null -> PublishReady.Idle
+    publishing -> PublishReady.Publishing
+    publishes.firstOrNull()?.status == PUBLISH_FAILED -> PublishReady.Failed
+    canPublish -> PublishReady.Ready
+    else -> PublishReady.Idle
+}
+
+@Composable
+private fun workspaceStatusLine(project: ProjectInfo, deploy: ProjectDeployInfo?): String = when {
+    deploy?.publishing == true -> stringResource(Res.string.ws_publishing_ellipsis)
+    deploy?.url != null -> {
+        val count = deploy.publishes.size
+        if (count > 0) stringResource(Res.string.ws_live_deploy, count) else stringResource(Res.string.projects_live)
+    }
+    else -> statusLabel(project.status)
 }
 
 /**
- * `.topbar`: back, the brand, the project's name with its status, its organization and live address; then the
- * tools: Issues with its count, Share with the rest of the tools under its arrow, and Publish.
+ * The `···` Workspace Tools bottom sheet (matching frontend-new `PhoneWorkspace.svelte`):
+ * Deployments, Domain, Monitor & cost, Database/Relay, Issues, Settings; then Under the hood
+ * (Code, Design, Terminal); then Share and Export buttons.
  */
 @Composable
-private fun ProjectTopBar(
+internal fun ProjectToolsMenuSheet(
     project: ProjectInfo,
     deploy: ProjectDeployInfo?,
-    onBack: () -> Unit,
-    onPublish: () -> Unit,
+    onClose: () -> Unit,
     onOpenTool: (ProjectSheet) -> Unit,
-    onExport: () -> Unit,
+    onOpenScreen: (String) -> Unit,
 ) {
-    val uri = LocalUriHandler.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = BarPaddingH, vertical = BarPaddingV)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
-            DsIconButton(Lucide.ArrowLeft, stringResource(Res.string.ws_all_projects), onBack, variant = DsIconButtonVariant.Ghost)
-            Mascot(Crew.Nomi, BrandSize)
-            Column(Modifier.weight(FILL)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ToolsGap)) {
-                    Text(
-                        project.name,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
-                        color = Ds.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(FILL, fill = false).semantics { heading() },
-                    )
-                    StatusChip(project.status)
-                }
-                val liveUrl = deploy?.url
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(StatusGap)) {
-                    Text(project.orgName, style = Ds.caption, color = Ds.text2, maxLines = 1)
-                    when {
-                        liveUrl != null -> Row(
-                            Modifier.clip(DsShapes.xs).clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ws_open_live)) { runCatching { uri.openUri(liveUrl) } },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(StatusGap),
-                        ) {
-                            Text("· ${liveUrl.substringAfter(URL_SCHEME).trimEnd('/')}", style = Ds.caption, color = Ds.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            DsIcon(Lucide.ExternalLink, UrlGlyph, Ds.accent)
-                        }
-                        deploy?.publishing == true -> Text(stringResource(Res.string.ws_publishing_dot), style = Ds.caption, color = Ds.text2)
-                    }
-                }
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(start = ToolsPaddingH, end = ToolsPaddingH, top = BarPaddingV),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ToolsGap),
-        ) {
-            DsButton(
-                if (project.openIssues > 0) stringResource(Res.string.ws_issues_count, project.openIssues) else stringResource(Res.string.ws_issues),
-                { onOpenTool(ProjectSheet.Issues) },
-                variant = DsButtonVariant.Secondary,
-                iconStart = Lucide.Alert,
+    val liveHost = deploy?.url?.substringAfter(URL_SCHEME)?.trimEnd('/')
+    val subtitle = buildString {
+        append(if (project.stack.isNotBlank()) project.stack else stringResource(Res.string.ws_web_app))
+        append(" · ")
+        append(workspaceStatusLine(project, deploy))
+    }
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = SheetPaddingBottom)) {
+        SheetHeader(title = project.name, subtitle = subtitle, onClose = onClose)
+        Column(Modifier.fillMaxWidth()) {
+            SheetRow(
+                icon = Lucide.Rocket,
+                label = stringResource(Res.string.ws_deployments),
+                meta = deploy?.publishes?.size?.takeIf { it > 0 }?.toString(),
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Deploy) },
             )
-            ShareSplit(onShare = { onOpenTool(ProjectSheet.Members) }, onOpenTool = onOpenTool, onExport = onExport)
-            Spacer(Modifier.weight(FILL))
-            if (deploy != null && (deploy.canPublish || deploy.publishing)) {
-                PublishButton(deploy.publishState(), onPublish = onPublish, onRetry = onPublish)
+            SheetRow(
+                icon = Lucide.Link,
+                label = stringResource(Res.string.ws_domain),
+                meta = liveHost ?: stringResource(Res.string.ws_free_address),
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Domain) },
+            )
+            SheetRow(
+                icon = Lucide.Activity,
+                label = stringResource(Res.string.ws_monitor_cost),
+                meta = stringResource(Res.string.ws_traffic_logs),
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Monitor) },
+            )
+            SheetRow(
+                icon = Lucide.Database,
+                label = if (project.relay) stringResource(Res.string.ws_relay_database) else stringResource(Res.string.ws_database),
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Database) },
+            )
+            SheetRow(
+                icon = Lucide.Alert,
+                label = stringResource(Res.string.ws_issues),
+                meta = if (project.openIssues > 0) stringResource(Res.string.ws_open_n, project.openIssues) else null,
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Issues) },
+            )
+            SheetRow(
+                icon = Lucide.Settings,
+                label = stringResource(Res.string.ws_settings),
+                more = true,
+                onClick = { onOpenTool(ProjectSheet.Settings) },
+            )
+            Text(
+                stringResource(Res.string.ws_under_hood),
+                style = Ds.labelCaps,
+                color = Ds.text3,
+                modifier = Modifier.padding(start = PanePadding, end = PanePadding, top = SectionGap, bottom = BarPaddingV),
+            )
+            SheetRow(
+                icon = Lucide.Code,
+                label = stringResource(Res.string.ws_tab_code),
+                meta = if (project.files.isNotEmpty()) pluralStringResource(Res.plurals.ws_files_n, project.files.size, project.files.size) else stringResource(Res.string.ws_read_only_cap),
+                more = true,
+                onClick = { onOpenScreen(TAB_CODE) },
+            )
+            SheetRow(
+                icon = Lucide.Sparkles,
+                label = stringResource(Res.string.ws_design),
+                meta = stringResource(Res.string.ws_read_only_cap),
+                more = true,
+                onClick = { onOpenScreen(TAB_DESIGN) },
+            )
+            SheetRow(
+                icon = Lucide.Terminal,
+                label = stringResource(Res.string.ws_tab_terminal),
+                meta = stringResource(Res.string.ws_what_koda_ran),
+                more = true,
+                onClick = { onOpenScreen(TAB_TERMINAL) },
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = PanePadding).padding(top = SectionGap),
+                horizontalArrangement = Arrangement.spacedBy(ToolsGap),
+            ) {
+                PhoneButton(
+                    label = stringResource(Res.string.ws_share),
+                    icon = Lucide.Share,
+                    variant = PhoneButtonVariant.Secondary,
+                    onClick = { onOpenTool(ProjectSheet.Members) },
+                    modifier = Modifier.weight(FILL),
+                )
+                PhoneButton(
+                    label = stringResource(Res.string.ws_export),
+                    icon = Lucide.Download,
+                    variant = PhoneButtonVariant.Secondary,
+                    onClick = { onOpenTool(ProjectSheet.Export) },
+                    modifier = Modifier.weight(FILL),
+                )
             }
         }
-    }
-}
-
-/** The web's Share split button: Share opens the people; its arrow holds the project's other tools and Export. */
-@Composable
-private fun ShareSplit(onShare: () -> Unit, onOpenTool: (ProjectSheet) -> Unit, onExport: () -> Unit) {
-    Row(Modifier.clip(DsShapes.full).border(Hairline, Ds.borderStrong, DsShapes.full), verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            Modifier.heightIn(min = TOUCH_TARGET).clickable(role = Role.Button, onClick = onShare).padding(start = ToolPaddingH, end = ToolInnerGap),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(ToolInnerGap),
-        ) {
-            DsIcon(Lucide.Share, ToolGlyph, Ds.text2)
-            Text(stringResource(Res.string.ws_share), style = MaterialTheme.typography.labelLarge, color = Ds.text)
-        }
-        Box(Modifier.width(Hairline).height(SplitRule).background(Ds.borderStrong))
-        DsMenu(
-            listOf(
-                MenuEntry.Item(stringResource(Res.string.ws_deploy), Lucide.Rocket, onSelect = { onOpenTool(ProjectSheet.Deploy) }),
-                MenuEntry.Item(stringResource(Res.string.ws_domain), Lucide.Globe, onSelect = { onOpenTool(ProjectSheet.Domain) }),
-                MenuEntry.Item(stringResource(Res.string.ws_monitor), Lucide.Activity, onSelect = { onOpenTool(ProjectSheet.Monitor) }),
-                MenuEntry.Item(stringResource(Res.string.ws_database), Lucide.Database, onSelect = { onOpenTool(ProjectSheet.Database) }),
-                MenuEntry.Divider,
-                MenuEntry.Item(stringResource(Res.string.ws_export), Lucide.Download, onSelect = onExport),
-                MenuEntry.Item(stringResource(Res.string.ws_settings), Lucide.Settings, onSelect = { onOpenTool(ProjectSheet.Settings) }),
-            ),
-        ) { open, expanded ->
-            Box(
-                Modifier.size(TOUCH_TARGET).clickable(role = Role.Button, onClickLabel = stringResource(Res.string.ws_more_tools), onClick = open),
-                contentAlignment = Alignment.Center,
-            ) { DsChevron(expanded, ToolGlyph, Ds.text2) }
-        }
-    }
-}
-
-/** `.topbar__status`: planning, Koda building (his shape moving), ready. */
-@Composable
-private fun StatusChip(status: String) {
-    when (status) {
-        "building" -> DsStatus(StatusKind.Working, statusLabel(status), agent = Crew.Koda, small = true)
-        STATUS_READY -> DsStatus(StatusKind.Live, statusLabel(status), small = true)
-        "failed" -> DsStatus(StatusKind.Failed, statusLabel(status), small = true)
-        else -> DsStatus(StatusKind.Idle, statusLabel(status), small = true)
     }
 }
 
@@ -635,51 +702,75 @@ private fun statusLabel(status: String) = when (status) {
     else -> status.replaceFirstChar { it.uppercase() }
 }
 
-private val TOUCH_TARGET = 44.dp
+/** The Design pushed screen: Sora's design canvas state for the project. */
+@Composable
+private fun DesignPane(project: ProjectInfo) {
+    Box(Modifier.fillMaxSize().padding(PanePadding), contentAlignment = Alignment.Center) {
+        EmptyState(
+            Lucide.Sparkles,
+            stringResource(Res.string.ws_design_for, project.name),
+            stringResource(Res.string.ws_design_body),
+        )
+    }
+}
 
 /**
  * The Preview tab: the web's address bar (where it runs, open in the browser) and device bar, then the app in a
- * phone frame: live, being published (its steps), or not yet published.
+ * phone frame: live, being published (its steps), or not yet published, with the floating Ask bar.
  */
 @Composable
-private fun PreviewPane(project: ProjectInfo, deploy: Loadable<ProjectDeployInfo>, onPublish: () -> Unit, onRetry: () -> Unit) {
+private fun PreviewPane(
+    project: ProjectInfo,
+    deploy: Loadable<ProjectDeployInfo>,
+    onPublish: () -> Unit,
+    onRetry: () -> Unit,
+    onAsk: () -> Unit,
+) {
     val uri = LocalUriHandler.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(PanePadding), verticalArrangement = Arrangement.spacedBy(SectionGap)) {
-        when (deploy) {
-            Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_preview))
-            is Loadable.Failed -> RetryNote(deploy.message, onRetry)
-            is Loadable.Ready -> {
-                val info = deploy.value
-                val url = info.url
-                AddressBar(
-                    status = when {
-                        info.publishing -> stringResource(Res.string.ws_publishing)
-                        url != null -> stringResource(Res.string.projects_live)
-                        else -> stringResource(Res.string.ws_stopped)
-                    },
-                    running = url != null,
-                    address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: stringResource(Res.string.projects_not_published),
-                    onOpen = url?.let { { runCatching { uri.openUri(it) } } },
-                )
-                DeviceBar(stringResource(Res.string.ws_phone), onDevice = {})
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    PhoneFrame(width = PhoneWidth) {
-                        when {
-                            info.publishing -> PreviewBuilding(
-                                listOf(
-                                    BuildingStep(stringResource(Res.string.ws_step_code), StepState.Done),
-                                    BuildingStep(stringResource(Res.string.ws_building), StepState.Running),
-                                    BuildingStep(stringResource(Res.string.ws_publishing), StepState.Waiting),
-                                ),
-                            )
-                            url != null -> LivePreview(project, url, info.publishes.firstOrNull(), onOpen = { runCatching { uri.openUri(url) } })
-                            else -> NotPublished(info, onPublish)
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = PanePadding, end = PanePadding, top = PanePadding, bottom = PreviewBottomClearance),
+            verticalArrangement = Arrangement.spacedBy(SectionGap),
+        ) {
+            when (deploy) {
+                Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_preview))
+                is Loadable.Failed -> RetryNote(deploy.message, onRetry)
+                is Loadable.Ready -> {
+                    val info = deploy.value
+                    val url = info.url
+                    AddressBar(
+                        status = when {
+                            info.publishing -> stringResource(Res.string.ws_publishing)
+                            url != null -> stringResource(Res.string.projects_live)
+                            else -> stringResource(Res.string.ws_stopped)
+                        },
+                        running = url != null,
+                        address = url?.substringAfter(URL_SCHEME)?.trimEnd('/') ?: stringResource(Res.string.projects_not_published),
+                        onOpen = url?.let { { runCatching { uri.openUri(it) } } },
+                    )
+                    DeviceBar(stringResource(Res.string.ws_phone), onDevice = {})
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        PhoneFrame(width = PhoneWidth) {
+                            when {
+                                info.publishing -> PreviewBuilding(
+                                    listOf(
+                                        BuildingStep(stringResource(Res.string.ws_step_code), StepState.Done),
+                                        BuildingStep(stringResource(Res.string.ws_building), StepState.Running),
+                                        BuildingStep(stringResource(Res.string.ws_publishing), StepState.Waiting),
+                                    ),
+                                )
+                                url != null -> LivePreview(project, url, info.publishes.firstOrNull(), onOpen = { runCatching { uri.openUri(url) } })
+                                else -> NotPublished(info, onPublish)
+                            }
                         }
                     }
+                    info.backendSetupStep?.let { step -> Text(stringResource(Res.string.ws_backend_setup, step), style = Ds.caption, color = Ds.text2) }
+                    info.backendSetupError?.let { Text(it, style = Ds.caption, color = Ds.danger) }
                 }
-                info.backendSetupStep?.let { step -> Text(stringResource(Res.string.ws_backend_setup, step), style = Ds.caption, color = Ds.text2) }
-                info.backendSetupError?.let { Text(it, style = Ds.caption, color = Ds.danger) }
             }
+        }
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(PanePadding).navigationBarsPadding()) {
+            PhoneAskBar(onAsk = onAsk)
         }
     }
 }
@@ -778,11 +869,7 @@ private fun termLine(text: String): TermLine = TermLine(
 @Composable
 private fun CodePane(files: List<ProjectFileEntry>, current: OpenFile?, onOpen: (String) -> Unit, onClose: () -> Unit, onAskKoda: (String) -> Unit) {
     if (current != null) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = BarPaddingH), verticalAlignment = Alignment.CenterVertically) {
-                DsIconButton(Lucide.ArrowLeft, stringResource(Res.string.ws_all_files), onClose, variant = DsIconButtonVariant.Ghost)
-                Text(stringResource(Res.string.ws_files_caps), style = Ds.labelCaps, color = Ds.text3)
-            }
+        Column(Modifier.fillMaxSize().padding(top = BarPaddingV)) {
             when (val text = current.text) {
                 Loadable.Loading -> CenteredLoading(stringResource(Res.string.ws_loading_file))
                 is Loadable.Failed -> RetryNote(text.message) { onOpen(current.path) }

@@ -127,15 +127,11 @@ test('a reminder that went off needs the person until it’s done, or snoozed', 
 	]);
 });
 
-test('the person chooses which emails they get', async ({ page, context }) => {
+test('how notices reach you is set in Settings › Notifications', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/inbox', { waitUntil: 'networkidle' });
-	const promos = page.getByRole('switch', { name: 'Email news and offers' });
-	await expect(promos).toHaveAttribute('aria-checked', 'true');
-	await promos.click();
-	await expect(promos).toHaveAttribute('aria-checked', 'false');
-	await expect.poll(async () => (await (await api(account, '/api/notifications/preferences')).json()) as unknown).toEqual({ email_account: true, email_promos: false });
-	await page.reload({ waitUntil: 'networkidle' });
-	await expect(page.getByRole('switch', { name: 'Email news and offers' })).toHaveAttribute('aria-checked', 'false');
+	await page.getByRole('link', { name: 'Notifications', exact: true }).click();
+	await expect(page).toHaveURL(/\/settings\/notifications$/);
+	await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
 });

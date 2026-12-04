@@ -48,7 +48,7 @@ class EngineRepositoriesTest {
     @Test
     fun the_chat_list_and_inbox_read_the_engines_store() = engineTest { engine, _ ->
         val store = engine.account()
-        store.upsertSessions(listOf(SdkSession(CHAT, "Plans", "See you", updatedAt = 5, unread = true)))
+        store.upsertSessions(listOf(SdkSession(CHAT, "Plans", "See you", updatedAt = 5, unread = true, projectId = null)))
         store.upsertNotifications(listOf(SdkNotificationItem("n1", "deploy", "Live", "B", null, createdAt = 1, readAt = null)))
 
         val sessions = SessionRepository(engine)
@@ -106,8 +106,23 @@ class EngineRepositoriesTest {
     }
 
     @Test
+    fun the_chats_list_leaves_project_chats_out_but_other_lists_keep_them() = engineTest { engine, _ ->
+        engine.account().upsertSessions(
+            listOf(
+                SdkSession("plain", "Harga menu kopi", "Latte oat Rp 28.000", updatedAt = 2, unread = false, projectId = null),
+                SdkSession("in-project", "Toko Budi Santoso", "Siap, saya kerjakan", updatedAt = 3, unread = false, projectId = "p1"),
+            ),
+        )
+        val sessions = SessionRepository(engine)
+
+        assertEquals(listOf("plain"), sessions.observeChats().first { it.isNotEmpty() }.map { it.id })
+        assertEquals(listOf("in-project", "plain"), sessions.observeAll().first { it.size == 2 }.map { it.id })
+        assertEquals("p1", sessions.observeAll().first { it.size == 2 }.first().projectId)
+    }
+
+    @Test
     fun flows_follow_the_open_account() = engineTest { engine, _ ->
-        engine.account().upsertSessions(listOf(SdkSession(CHAT, "", "", updatedAt = 1, unread = false)))
+        engine.account().upsertSessions(listOf(SdkSession(CHAT, "", "", updatedAt = 1, unread = false, projectId = null)))
         val sessions = SessionRepository(engine)
         sessions.observeAll().first { it.isNotEmpty() }
 

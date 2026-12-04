@@ -16,6 +16,7 @@ import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.ProfileDto
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,8 +51,6 @@ import ai.nomi.feature.settings.resources.settings_connections
 import ai.nomi.feature.settings.resources.settings_connections_about
 import ai.nomi.feature.settings.resources.settings_design_system
 import ai.nomi.feature.settings.resources.settings_design_system_about
-import ai.nomi.feature.settings.resources.settings_drawer
-import ai.nomi.feature.settings.resources.settings_home_layout
 import ai.nomi.feature.settings.resources.settings_integrations
 import ai.nomi.feature.settings.resources.settings_integrations_about
 import ai.nomi.feature.settings.resources.settings_island
@@ -85,41 +84,30 @@ fun SettingsScreen(
 ) {
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
-    val homeLayout by viewModel.homeLayout.collectAsStateWithLifecycle()
-    val drawerPins by viewModel.drawerPins.collectAsStateWithLifecycle()
-    val drawerRecents by viewModel.drawerRecents.collectAsStateWithLifecycle()
-    val drawerRecentsLimit by viewModel.drawerRecentsLimit.collectAsStateWithLifecycle()
     val timezone by viewModel.timezone.collectAsStateWithLifecycle()
     val islandEnabled by viewModel.islandEnabled.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
+    val soundsEnabled by viewModel.soundsEnabled.collectAsStateWithLifecycle()
     SettingsContent(
         profile = profile,
         onSignOut = viewModel::signOut,
         modifier = modifier,
         theme = theme,
         onSelectTheme = viewModel::selectTheme,
-        homeLayout = homeLayout,
-        onSelectHomeLayout = viewModel::selectHomeLayout,
-        drawerPins = drawerPins,
-        onMovePin = viewModel::movePin,
-        onUnpin = viewModel::togglePin,
-        onPin = viewModel::togglePin,
-        drawerRecents = drawerRecents,
-        onToggleDrawerRecents = viewModel::toggleDrawerRecents,
-        drawerRecentsLimit = drawerRecentsLimit,
-        onSelectDrawerRecentsLimit = viewModel::selectDrawerRecentsLimit,
         timezone = timezone,
         onSelectTimezone = viewModel::selectTimezone,
         islandEnabled = islandEnabled,
         onIslandEnabledChange = viewModel::setIslandEnabled,
         bubbleEnabled = bubbleEnabled,
         onBubbleEnabledChange = viewModel::setBubbleEnabled,
+        soundsEnabled = soundsEnabled,
+        onSoundsEnabledChange = viewModel::setSoundsEnabled,
         onOpenConnections = onOpenConnections,
         onOpenDesignSystem = onOpenDesignSystem,
     )
 }
 
-/** The account and preferences page: who is signed in, appearance, home layout, companion surfaces, and signing out. */
+/** The account and preferences page: who is signed in, appearance, companion surfaces, and signing out. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsContent(
@@ -128,22 +116,14 @@ fun SettingsContent(
     modifier: Modifier = Modifier,
     theme: String = THEME_SYSTEM,
     onSelectTheme: (String) -> Unit = {},
-    homeLayout: String = "stage",
-    onSelectHomeLayout: (String) -> Unit = {},
-    drawerPins: List<String> = emptyList(),
-    onMovePin: (from: Int, to: Int) -> Unit = { _, _ -> },
-    onUnpin: (String) -> Unit = {},
-    onPin: (String) -> Unit = {},
-    drawerRecents: Boolean = true,
-    onToggleDrawerRecents: (Boolean) -> Unit = {},
-    drawerRecentsLimit: Int = 10,
-    onSelectDrawerRecentsLimit: (Int) -> Unit = {},
     timezone: String = "UTC",
     onSelectTimezone: (String) -> Unit = {},
     islandEnabled: Boolean = true,
     onIslandEnabledChange: (Boolean) -> Unit = {},
     bubbleEnabled: Boolean = true,
     onBubbleEnabledChange: (Boolean) -> Unit = {},
+    soundsEnabled: Boolean = true,
+    onSoundsEnabledChange: (Boolean) -> Unit = {},
     onOpenConnections: () -> Unit = {},
     onOpenDesignSystem: () -> Unit = {},
 ) {
@@ -177,25 +157,7 @@ fun SettingsContent(
                 onSelectMode = onSelectTheme,
             )
 
-            NomiSectionHeader(stringResource(Res.string.settings_home_layout))
-            HomeLayoutPicker(
-                current = homeLayout,
-                onSelectLayout = onSelectHomeLayout,
-            )
-
-            NomiSectionHeader(stringResource(Res.string.settings_drawer))
-            DrawerCustomizer(
-                pins = drawerPins,
-                onMovePin = onMovePin,
-                onUnpin = onUnpin,
-                onPin = onPin,
-                recentsEnabled = drawerRecents,
-                onToggleRecents = onToggleDrawerRecents,
-                recentsLimit = drawerRecentsLimit,
-                onSelectRecentsLimit = onSelectDrawerRecentsLimit,
-                currentTimezone = timezone,
-                onSelectTimezone = onSelectTimezone,
-            )
+            TimezonePicker(currentTimezone = timezone, onSelectTimezone = onSelectTimezone)
 
             NomiSectionHeader(stringResource(Res.string.settings_companion))
             NomiListPanel {
@@ -210,6 +172,13 @@ fun SettingsContent(
                     subtitle = stringResource(Res.string.settings_bubble_about),
                     checked = bubbleEnabled,
                     onCheckedChange = onBubbleEnabledChange,
+                )
+                // Native copy: the web's companion has no sounds.
+                CompanionToggleRow(
+                    title = "Sounds",
+                    subtitle = "A short sound as the companion opens, closes and moves",
+                    checked = soundsEnabled,
+                    onCheckedChange = onSoundsEnabledChange,
                 )
             }
 
@@ -256,6 +225,7 @@ private fun CompanionToggleRow(
     Row(
         Modifier
             .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = ToggleRowHorizontalPadding, vertical = ToggleRowVerticalPadding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ToggleRowGap),

@@ -96,11 +96,12 @@ describe('ProjectComposer without a domain', () => {
 });
 
 describe('ProjectComposer (MDdO8, PV1lT)', () => {
-	it('is 98 tall: a 48 input row and a 50 row of what the project gets', async () => {
+	it('is 108 tall: a 58 input row (the kind switch, 30) and a 50 row of what the project gets', async () => {
 		await render(ProjectComposer, { domain: 'trian.space', onbuild: () => {} });
 		const form = page.getByRole('form', { name: 'Describe an app to build' }).element();
-		expect(box(form).height).toBe(98);
+		expect(box(form).height).toBe(108);
 		expect(box(form).width).toBe(784);
+		expect(box(page.getByRole('radiogroup', { name: 'Kind of project' }).element()).height).toBe(30);
 		expect(style(form).outlineColor).toBe(tokenColor('nm-border-strong'));
 		const provisions = page.getByRole('list', { name: 'What the project gets' }).element();
 		expect([...provisions.children].map((chip) => chip.textContent?.trim())).toEqual(['git repo', '*.trian.space', 'database · optional']);

@@ -30,9 +30,8 @@ test('general settings save as they’re changed', async ({ page, context }) => 
 	await expect.poll(async () => (await preferences(account)).timezone).toBe('Asia/Makassar');
 	await expect(page.getByText('Used for reminders and your activity.')).toBeVisible();
 
-	// Emails.
-	await page.getByRole('switch', { name: 'Product news' }).click();
-	await expect.poll(async () => ((await (await api(account, '/api/notifications/preferences')).json()) as { email_promos: boolean }).email_promos).toBe(false);
+	// Notifications live on their own page now.
+	await expect(page.getByRole('link', { name: 'Manage' })).toHaveAttribute('href', '/settings/notifications');
 
 	// Language: the page comes back in it.
 	await page.getByRole('radio', { name: 'Bahasa Indonesia' }).click();
@@ -91,7 +90,7 @@ test('the password changes in place: the current one first, then the new one twi
 });
 
 
-test('who new chats start with and Enter sends reach Home; reminder pushes and quiet hours are kept', async ({ page, context }) => {
+test('who new chats start with and Enter sends reach Home', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/settings/general', { waitUntil: 'networkidle' });
@@ -102,23 +101,6 @@ test('who new chats start with and Enter sends reach Home; reminder pushes and q
 	await page.getByRole('switch', { name: 'Enter sends' }).click();
 	await expect(page.getByText('Enter adds a new line; ⌘ or Ctrl+Enter sends')).toBeVisible();
 	await expect.poll(async () => (await preferences(account)).enter_sends).toBe(false);
-
-	// Notifications: pushes off, then quiet hours on, a later night, and off again.
-	const reminders = async () =>
-		(await (await api(account, '/api/notifications/reminder-preferences')).json()) as { push_reminders: boolean; quiet_hours: { start: string; end: string } | null };
-	await page.getByRole('switch', { name: 'Reminders' }).click();
-	await expect.poll(async () => (await reminders()).push_reminders).toBe(false);
-	const quiet = page.getByRole('combobox', { name: 'Quiet hours' });
-	await expect(quiet).toBeDisabled();
-	await page.getByRole('switch', { name: 'Quiet hours' }).click();
-	await expect.poll(async () => (await reminders()).quiet_hours).toEqual({ start: '22:00', end: '06:00' });
-	await expect(page.getByText('22:00–06:00 · reminders wait until they end.')).toBeVisible();
-	await quiet.selectOption('23:00-07:00');
-	await expect.poll(async () => (await reminders()).quiet_hours).toEqual({ start: '23:00', end: '07:00' });
-	await page.reload({ waitUntil: 'networkidle' });
-	await expect(quiet).toHaveValue('23:00-07:00');
-	await page.getByRole('switch', { name: 'Quiet hours' }).click();
-	await expect.poll(async () => (await reminders()).quiet_hours).toBeNull();
 
 	// Home: the message goes to Dana unless picked otherwise, and Enter makes a new line.
 	await page.goto('/', { waitUntil: 'networkidle' });
@@ -182,6 +164,7 @@ test('deleting the account: a workspace with others in it first, then the passwo
 	await dialog.getByRole('button', { name: 'Delete account' }).click();
 	await expect(page).toHaveURL(/\/sign-in\?closed=1$/);
 	await expect(page.getByText('Your account is closed, and every device was signed out.')).toBeVisible();
-	expect((await login(account.email, account.password)).status).toBe(401);
+	// Closed, not gone: for 30 days, signing in again restores the account.
+	expect((await login(account.email, account.password)).status).toBe(200);
 });
 

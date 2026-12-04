@@ -1,14 +1,17 @@
 pub mod configuration;
+pub mod data_export;
 pub mod app;
 pub mod ask_built;
 pub mod billing;
 pub mod bootstrap;
 pub mod chat_events;
 pub mod design_project_source;
+pub mod disposable_email;
 pub mod dns;
 pub mod github;
 pub mod import_review;
 pub mod routes;
+pub mod notification_settings;
 pub mod notifications;
 pub mod presence;
 pub mod project_events;
@@ -33,6 +36,7 @@ pub mod sandbox_usage;
 pub mod shipyard;
 pub mod static_publisher;
 pub mod sign_in_codes;
+pub mod unsubscribe;
 pub mod user_events;
 
 /// The one place a new agent gets wired in. Adding an agent: implement `SubAgent` in its

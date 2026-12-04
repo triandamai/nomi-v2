@@ -1,5 +1,7 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+
 import ai.nomi.data.ChatState
 import ai.nomi.designsystem.ds.ComposerAgent
 import ai.nomi.designsystem.ds.Crew
@@ -20,6 +22,12 @@ import ai.nomi.designsystem.ds.thread.Starter
 import ai.nomi.designsystem.ds.thread.Starters
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.feature.files.Blocked
+import ai.nomi.feature.files.ComposerFiles
+import ai.nomi.feature.files.UploadStatus
+import ai.nomi.feature.files.blockedLine
+import ai.nomi.feature.files.blockedReason
+import ai.nomi.feature.files.rememberFilePicker
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -98,8 +106,6 @@ private const val LAST_OFFSET = 1
 /** `mobile_message`: what the composer asks on a phone. */
 /** `chat_placeholder`: what it asks on a desktop. */
 
-/** Below this width (or on a finger) the chat is the phone's (`phone` in `ChatView.svelte`). */
-internal val PhoneBreakpoint = 768.dp
 /** `lg:` — the desktop's roomier padding. */
 internal val WideBreakpoint = 1024.dp
 /** `max-w-180`: the conversation reads in a 720 column. */
@@ -144,17 +150,6 @@ internal val PhoneStarterList = listOf(
  */
 val LocalShareText = staticCompositionLocalOf<((String) -> Unit)?> { null }
 
-/** The app window's width, which decides the phone's layout; null reads the platform's window (screenshots give theirs). */
-val LocalChatWindowWidth = staticCompositionLocalOf<Dp?> { null }
-
-/** Whether the chat draws as a phone's: on a finger, or in a window narrower than 768. */
-@Composable
-internal fun chatIsPhone(): Boolean = NomiTheme.coarsePointer || chatWindowWidth() < PhoneBreakpoint
-
-@Composable
-internal fun chatWindowWidth(): Dp =
-    LocalChatWindowWidth.current ?: with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
-
 /** [onBack] adds a back action for shells without a system back gesture (desktop); null hides it. */
 @Composable
 fun ChatScreen(
@@ -190,6 +185,8 @@ fun ChatScreen(
             },
         )
     }
+    val picker = rememberFilePicker(viewModel::attach)
+    val attach = picker.takeIf { viewModel.canAttach }
     LifecycleResumeEffect(viewModel) {
         viewModel.onVisible()
         onPauseOrDispose { viewModel.onHidden() }
@@ -200,6 +197,9 @@ fun ChatScreen(
         composer = composer,
         onDraftChange = viewModel::onDraftChange,
         onSend = viewModel::send,
+        onAttach = attach,
+        onRetryFile = viewModel::retryFile,
+        onRemoveFile = viewModel::removeFile,
         onSuggestion = viewModel::useSuggestion,
         onBack = onBack,
         modifier = modifier,
@@ -244,12 +244,18 @@ fun ChatContent(
     /** Each reply's feedback beyond its stored rating, by message id. */
     feedback: Map<String, ReplyFeedbackState> = emptyMap(),
     replies: ReplyHandlers = ReplyHandlers(),
+    /** Opens the system's file picker; null leaves Attach out. */
+    onAttach: (() -> Unit)? = null,
+    /** Uploads a failed file again, by its key. */
+    onRetryFile: (String) -> Unit = {},
+    /** Takes a file out of the composer, by its key. */
+    onRemoveFile: (String) -> Unit = {},
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
         // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
         // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
-        val phone = chatIsPhone()
+        val phone = isPhoneLayout()
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { untitledChat() }
@@ -280,6 +286,13 @@ fun ChatContent(
                 if (chat?.accessLost == true) stringResource(Res.string.chat_gone) else null,
                 composer.error?.resolve(),
             )
+            // Send waits while a file uploads; a failed or refused one keeps it off and the line says why.
+            val blocked = blockedReason(composer.files)
+            val waiting = composer.sending || blocked == Blocked.Uploading
+            val attached = composer.files.any { it.status == UploadStatus.Ready }
+            val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
+                { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
+            }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
                 PhoneComposer(
@@ -287,7 +300,11 @@ fun ChatContent(
                     onValueChange = onDraftChange,
                     onSend = onSend,
                     placeholder = placeholder ?: stringResource(Res.string.chat_placeholder),
-                    waiting = composer.sending,
+                    waiting = waiting,
+                    onAttach = onAttach,
+                    files = files,
+                    attached = attached,
+                    blocked = blockedLine(blocked),
                 )
             } else {
                 Column(
@@ -305,8 +322,12 @@ fun ChatContent(
                         onValueChange = onDraftChange,
                         onSend = onSend,
                         placeholder = placeholder ?: stringResource(Res.string.chat_desk_placeholder),
-                        waiting = composer.sending,
+                        waiting = waiting,
                         pickerAbove = true,
+                        onAttach = onAttach,
+                        files = files,
+                        attached = attached,
+                        blocked = blockedLine(blocked),
                     )
                 }
             }

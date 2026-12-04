@@ -32,7 +32,7 @@ async fn asking_to_build_an_app_in_a_web_chat_starts_a_project_chat(pool: PgPool
     )
     .await
     .unwrap();
-    assert!(outcome.reply.contains("Create a web app to track my habits"), "{}", outcome.reply);
+    assert_eq!(outcome.reply, "I started a project for this. Rena is planning it now.");
 
     // A new project chat, holding the request and a queued turn for Rena.
     let (project_id, project_session, name): (Uuid, Uuid, String) =
@@ -49,6 +49,8 @@ async fn asking_to_build_an_app_in_a_web_chat_starts_a_project_chat(pool: PgPool
     assert_eq!(blocks[0]["kind"], "project_link");
     assert_eq!(blocks[0]["project_id"], project_id.to_string());
     assert_eq!(blocks[0]["session_id"], project_session.to_string());
+    assert_eq!(blocks[0]["name"], "Create a web app to track my habits");
+    assert_eq!(blocks[0]["project_type"], "web", "the card says what kind of project it is");
     let agents: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM agent_sessions WHERE session_id = $1").bind(outcome.session_id).fetch_one(&pool).await.unwrap();
     assert_eq!(agents, 0);
 }
@@ -94,4 +96,22 @@ async fn asking_to_build_over_project_limit_explains_and_starts_no_project(pool:
     assert!(outcome.message_id.is_some());
     let projects: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM projects").fetch_one(&pool).await.unwrap();
     assert_eq!(projects, 0);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn in_a_presentation_or_video_project_sora_answers(pool: PgPool) {
+    let provider = FakeLlmProvider::success(reply("Sure, which slide?"));
+    let embedder = FakeEmbeddingProvider::success(dummy_embedding());
+    let catalog: Arc<ToolCatalog> = Arc::new(ToolCatalog::empty());
+    let registry = AgentRegistry::new(vec![Box::new(MoneyAgent), Box::new(PlanningAgent::new()), Box::new(nomi_agent_design::DesignAgent::new()), Box::new(ChitchatAgent)]);
+
+    let first = handle_inbound_message(&pool, None, &provider, &embedder, &registry, &catalog, "web", "dm", "chat-deck", "web-user-9", "hello", None).await.unwrap();
+    sqlx::query("INSERT INTO projects (user_id, session_id, name, kind) SELECT user_id, id, 'Pitch deck', 'presentation' FROM sessions WHERE id = $1")
+        .bind(first.session_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    handle_inbound_message(&pool, None, &provider, &embedder, &registry, &catalog, "web", "dm", "chat-deck", "web-user-9", "Make slide 3 shorter", None).await.unwrap();
+    let agent: String = sqlx::query_scalar("SELECT agent_type FROM agent_sessions WHERE session_id = $1 AND status = 'active'").bind(first.session_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(agent, nomi_agent_core::crew::DESIGN_AGENT_TYPE, "Sora takes a presentation's chat");
 }

@@ -9,8 +9,12 @@ import type { Actions, PageServerLoad } from './$types';
  * here with its query).
  */
 export const load: PageServerLoad = async (event) => {
+	event.depends('app:plan');
 	const paymentId = event.url.searchParams.get('payment');
-	const [data, payment] = await Promise.all([loadPlan(event, event.url.searchParams.get('month')), paymentId ? loadPayment(event, paymentId) : null]);
+	// Ask the backend about the payment first: while pending it checks the gateway and activates
+	// the plan, so loadPlan below already reads the updated subscription and allowance.
+	const payment = paymentId ? await loadPayment(event, paymentId) : null;
+	const data = await loadPlan(event, event.url.searchParams.get('month'));
 	if (!data) error(503, { message: m.usage_load_failed() });
 	// The top bar's Export usage CSV, for the month shown.
 	return { title: m.settings_plan(), csv: `/settings/plan/usage.csv?month=${data.usage.month}`, payment, ...data };

@@ -16,6 +16,8 @@ pub struct ProjectSummary {
     pub id: Uuid,
     pub session_id: Uuid,
     pub name: String,
+    /// `web`, `presentation` or `video`.
+    pub kind: String,
     pub description: Option<String>,
     pub status: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -62,7 +64,7 @@ pub const NAME_MAX_CHARS: usize = 80;
 pub const DESCRIPTION_MAX_CHARS: usize = 500;
 
 /// The summary columns every project list shares; `p` is the project. `$2` is the crash window.
-const SUMMARY_COLUMNS: &str = "p.id, p.session_id, p.name, p.description, p.status, p.created_at, p.updated_at, \
+const SUMMARY_COLUMNS: &str = "p.id, p.session_id, p.name, p.kind, p.description, p.status, p.created_at, p.updated_at, \
     COALESCE(NULLIF(up.display_name, ''), split_part(COALESCE(w.email, g.email, ''), '@', 1)) AS created_by, \
     (SELECT count(*) FROM project_issues i WHERE i.project_id = p.id AND i.status = 'open') AS open_issues, \
     p.stack, p.backend, p.shipyard_app, \
@@ -183,7 +185,12 @@ pub struct CreateProjectSessionResponse {
 pub struct CreateProjectRequest {
     /// The organization the project belongs to; the one picked for projects when left out.
     pub org_id: Option<Uuid>,
+    /// `web` (the default), `presentation` or `video`.
+    pub kind: Option<String>,
 }
+
+/// The kinds of project there are.
+pub const KINDS: [&str; 3] = ["web", "presentation", "video"];
 
 /// The "+ Add new project" entry point: creates the project row *before* any conversation
 /// happens, in the same request that creates the chat session, rather than waiting on the
@@ -203,6 +210,10 @@ pub async fn create_project_session(
     req: Option<Json<CreateProjectRequest>>,
 ) -> Result<(StatusCode, Json<CreateProjectSessionResponse>), (StatusCode, &'static str)> {
     let req = req.map(|Json(req)| req).unwrap_or_default();
+    let kind = req.kind.as_deref().map(str::trim).filter(|k| !k.is_empty()).unwrap_or("web");
+    if !KINDS.contains(&kind) {
+        return Err((StatusCode::BAD_REQUEST, "kind is web, presentation or video"));
+    }
     let org_id = match req.org_id {
         Some(org_id) => {
             if !is_active_member(&state.pool, claims.sub, org_id).await.map_err(internal("failed to create project"))? {
@@ -217,6 +228,9 @@ pub async fn create_project_session(
     };
 
     let created = start_project(&state, claims.sub, claims.active_org_id, org_id, "New project").await?;
+    if kind != "web" {
+        sqlx::query("UPDATE projects SET kind = $2 WHERE id = $1").bind(created.project_id).bind(kind).execute(&state.pool).await.map_err(internal("failed to create project"))?;
+    }
     Ok((StatusCode::CREATED, Json(created)))
 }
 
@@ -282,6 +296,8 @@ pub struct ProjectFileSummary {
 pub struct ProjectDetailResponse {
     pub id: Uuid,
     pub name: String,
+    /// `web`, `presentation` or `video`: which screen opens it.
+    pub kind: String,
     pub description: Option<String>,
     pub plan: Option<String>,
     pub status: String,
@@ -318,10 +334,10 @@ pub struct IssueChatRef {
 }
 
 /// The chat, organization, open issue count and backend of a project.
-async fn project_context(pool: &sqlx::PgPool, project_id: Uuid) -> Result<(Uuid, Uuid, String, i64, String), sqlx::Error> {
+async fn project_context(pool: &sqlx::PgPool, project_id: Uuid) -> Result<(Uuid, Uuid, String, i64, String, String), sqlx::Error> {
     sqlx::query_as(
         "SELECT p.session_id, p.org_id, o.name, \
-                (SELECT count(*) FROM project_issues i WHERE i.project_id = p.id AND i.status = 'open'), p.backend \
+                (SELECT count(*) FROM project_issues i WHERE i.project_id = p.id AND i.status = 'open'), p.backend, p.kind \
          FROM projects p JOIN organizations o ON o.id = p.org_id WHERE p.id = $1",
     )
     .bind(project_id)
@@ -366,7 +382,7 @@ pub async fn get_project(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
 
-    let (session_id, org_id, org_name, open_issues, backend) = project_context(&state.pool, project_id).await.map_err(|e| {
+    let (session_id, org_id, org_name, open_issues, backend, kind) = project_context(&state.pool, project_id).await.map_err(|e| {
         tracing::error!(error = %e, "failed to load project context");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
@@ -374,6 +390,7 @@ pub async fn get_project(
     Ok(Json(ProjectDetailResponse {
         id: project_id,
         name,
+        kind,
         description,
         plan,
         status,
@@ -434,7 +451,7 @@ pub async fn get_project_by_session(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
 
-    let (session_id, org_id, org_name, open_issues, backend) = project_context(&state.pool, project_id).await.map_err(|e| {
+    let (session_id, org_id, org_name, open_issues, backend, kind) = project_context(&state.pool, project_id).await.map_err(|e| {
         tracing::error!(error = %e, "failed to load project context");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
@@ -456,6 +473,7 @@ pub async fn get_project_by_session(
     Ok(Json(ProjectDetailResponse {
         id: project_id,
         name,
+        kind,
         description,
         plan,
         status,

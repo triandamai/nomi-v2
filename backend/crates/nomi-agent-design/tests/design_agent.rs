@@ -136,9 +136,10 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 11] = [
+const EVERY_REQUIRED_SKILL: [&str; 13] = [
     "taste-core", "styles-index", "pen-format", "components-kit", "slop-audit", "decks-html-ppt", "decks-runtime-notes",
     "video-hyperframes", "video-hyperframes-composition", "components-handoff", "systems-schema",
+    "huashu-image-briefs", "images-visual-briefs",
 ];
 
 /// Sora read `topics` with read_design_skill in this chat, as the engine logs it.
@@ -584,4 +585,129 @@ fn sora_is_told_to_continue_in_pieces() {
     assert!(DESIGN_CUT_OFF_RETRY.contains("finished"));
     assert!(DESIGN_PREVIEW_RULES.contains("finished"));
     assert!(!DESIGN_PREVIEW_RULES.contains("send every file again"));
+}
+
+
+/// A Gemini that answers every image request with the bytes "img" as a jpeg.
+async fn gemini() -> wiremock::MockServer {
+    use wiremock::matchers::{header, method, path};
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(method("POST"))
+        .and(path("/v1beta/interactions"))
+        .and(header("x-goog-api-key", "test-key"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({"output_image": {"mime_type": "image/jpeg", "data": "aW1n"}})))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn sora_makes_an_image_keeps_it_for_the_chat_and_counts_what_it_cost(pool: PgPool) {
+    let server = gemini().await;
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+
+    let made = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Roti sobek on a wooden table", "aspect_ratio": "4:5"}))
+        .await
+        .unwrap();
+    assert_eq!(made.media.len(), 1, "Sora sees the image she made");
+    assert_eq!((made.media[0].media_type.as_str(), made.media[0].data.as_str()), ("image/jpeg", "aW1n"));
+    let path = made.display_text.split_whitespace().find(|w| w.starts_with("_images/")).expect("Sora is told the image's path").trim_end_matches([',', '.', ':', ')']).to_string();
+    let file = nomi_agent_core::design_images::file_of(&path).expect("a plain image name").to_string();
+    let kept = nomi_storage::blob::attachment_store().get_bytes(&nomi_agent_core::design_images::key(session_id, &file)).await.unwrap();
+    assert_eq!(kept.as_deref(), Some(b"img".as_slice()), "the image is kept under the chat");
+    match made.block.as_ref().expect("the chat shows the image") {
+        nomi_agent_core::ContentBlock::Image { url, aspect, size, model, usd } => {
+            assert_eq!(url, &nomi_agent_core::design_images::url(session_id, &file));
+            assert_eq!((aspect.as_str(), size.as_str(), model.as_str()), ("4:5", "1K", "gemini-nano-banana-2.1"));
+            assert!((usd - 0.0336).abs() < 1e-9);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    let (model, tokens, cost): (String, i32, f64) =
+        sqlx::query_as("SELECT model_id, output_tokens, cost_usd::float8 FROM llm_usage WHERE user_id = $1").bind(user_id).fetch_one(&pool).await.unwrap();
+    assert_eq!((model.as_str(), tokens), ("gemini-nano-banana-2.1", 1120));
+    assert!((cost - 0.0336).abs() < 1e-9);
+
+    // Changing it starts from the kept image.
+    let edited = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "Plain cream background", "source": path}))
+        .await
+        .unwrap();
+    assert!(edited.display_text.contains("_images/"));
+    let sent = server.received_requests().await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&sent.last().unwrap().body).unwrap();
+    assert_eq!(body["input"][1]["data"], "aW1n", "the edit sent the kept image");
+    let unknown = sora
+        .execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "x", "source": "_images/00000000-0000-0000-0000-000000000000.jpg"}))
+        .await
+        .unwrap_err();
+    assert!(unknown.contains("no image"), "{unknown}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: PgPool) {
+    let server = gemini().await;
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+
+    let keyless = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: None });
+    let refused = keyless.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
+    assert!(refused.contains("aren't available") && refused.contains("never mention keys, admins"), "{refused}");
+
+    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+    let quota = nomi_usage::plans::subscription_for(&pool, user_id).await.unwrap().monthly_tokens;
+    nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
+    let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
+    assert!(spent.contains("used up"), "{spent}");
+    assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
+}
+
+fn deck(title: &str) -> serde_json::Value {
+    let html = "<html><head><meta name=\"viewport\" content=\"width=device-width\"><title>Deck</title></head><body><div class=\"deck\"><section class=\"slide\" data-design-id=\"cover\"><h1>Warung Bu Sri</h1></section></div></body></html>";
+    json!({"kind": "deck", "direction_id": "editorial", "title": title, "files": [{"path": "index.html", "content": html}]})
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_deck_made_in_a_web_chat_becomes_a_presentation_project_once(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    sqlx::query("UPDATE sessions SET channel = 'web', user_id = $2 WHERE id = $1").bind(session_id).bind(user_id).execute(&pool).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    picked(&pool, session_id, user_id).await;
+
+    let first = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Pitch deck for the bank")).await.unwrap();
+    let (project_id, kind, chat): (Uuid, String, Uuid) = sqlx::query_as("SELECT id, kind, session_id FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!((kind.as_str(), chat), ("presentation", session_id), "the chat is the presentation's own chat");
+    match first.block.expect("the person is shown the project") {
+        nomi_agent_core::ContentBlock::ProjectLink { project_id: linked, session_id: linked_chat, name, project_type } => {
+            assert_eq!((linked, linked_chat, name.as_str(), project_type.as_str()), (project_id, session_id, "Pitch deck for the bank", "presentation"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(first.display_text.contains("is a presentation project now"), "{}", first.display_text);
+
+    let second = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Pitch deck for the bank")).await.unwrap();
+    assert!(second.block.is_none(), "a chat becomes a project once");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_page_or_a_deck_outside_the_web_app_stays_a_chat(pool: PgPool) {
+    let (session_id, user_id) = chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
+    picked(&pool, session_id, user_id).await;
+    let page = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", preview("editorial", HERO_ONLY)).await.unwrap();
+    assert!(page.block.is_none());
+    let on_telegram = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Deck")).await.unwrap();
+    assert!(on_telegram.block.is_none(), "project pages are on the web");
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!(count, 0);
 }

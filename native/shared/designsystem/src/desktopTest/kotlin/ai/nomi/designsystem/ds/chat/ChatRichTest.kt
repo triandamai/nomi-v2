@@ -193,6 +193,35 @@ class ChatRichTest {
         text("Copied", false).assertExists()
     }
 
+    private val longCode = (1..12).joinToString("\n") { "line$it" }
+
+    @Test
+    fun `starts folded on the first 8 lines and the toggle opens and closes it`() {
+        bed.show { CodeBlock(longCode) }
+        text("line8").assertExists()
+        text("line9").assertDoesNotExist()
+        text("Show all 12 lines", false).performClick()
+        text("line12").assertExists()
+        text("Show less", false).performClick()
+        text("line9").assertDoesNotExist()
+    }
+
+    @Test
+    fun `exactly 8 lines shows no toggle`() {
+        bed.show { CodeBlock((1..8).joinToString("\n") { "row$it" }) }
+        text("row8").assertExists()
+        rule.onAllNodesWithText("Show all 8 lines", useUnmergedTree = true).assertCountEquals(0)
+        rule.onAllNodesWithText("Show less", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun `copies the whole code while folded`() {
+        bed.show { CodeBlock(longCode) }
+        text("Copy", false).performClick()
+        rule.waitForIdle()
+        assertEquals(longCode, bed.clipboard.getText()?.text)
+    }
+
     private val hunks = listOf(
         DiffHunk(
             "@@ -2,4 +2,6 @@ export function weeklyBudget",

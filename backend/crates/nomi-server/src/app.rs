@@ -134,6 +134,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/:id/design/feedback", post(crate::routes::design_studio::add_feedback))
         .route("/api/sessions/:id/design/approval", post(crate::routes::design_studio::approve))
         .route("/api/sessions/:id/design/publish", post(crate::routes::design_studio::publish))
+        .route("/api/sessions/:id/design/images/:file", get(crate::routes::design_studio::image))
         .route("/api/design/preview/:token", get(crate::routes::design_studio::preview_index))
         .route("/api/design/preview/:token/", get(crate::routes::design_studio::preview_index))
         .route("/api/design/preview/:token/*path", get(crate::routes::design_studio::preview_file))
@@ -294,6 +295,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/shares", get(crate::routes::shares::list))
         .route("/api/admin/maintenance", get(crate::routes::maintenance::admin_get).put(crate::routes::maintenance::put))
         .route("/api/support/v1/ask", post(crate::routes::support::ask))
+        .route("/api/support/v1/llm/turn", post(crate::routes::llm_gateway::turn))
         .route("/api/admin/support/articles", get(crate::routes::support::list_articles).post(crate::routes::support::create_article))
         .route(
             "/api/admin/support/articles/:id",
@@ -397,6 +399,17 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/tools/speak/voices", get(tools_routes::voice_options))
         .route("/api/admin/tools/speak/test", post(tools_routes::test_voice))
         .route("/api/voice/:user_id/:file", get(crate::routes::voice::get_recording))
+        .route("/api/legal/versions", get(crate::routes::legal::versions))
+        .route("/api/legal/status", get(crate::routes::legal::status))
+        .route("/api/legal/accept", post(crate::routes::legal::accept))
+        .route("/api/legal/documents", get(crate::routes::legal::list_documents))
+        .route("/api/legal/documents/:slug", get(crate::routes::legal::get_document))
+        .route("/api/legal/documents/:slug/versions/:version", get(crate::routes::legal::get_document_version))
+        .route("/api/admin/legal/documents", get(crate::routes::admin_legal::list).post(crate::routes::admin_legal::create))
+        .route("/api/admin/legal/documents/:slug", get(crate::routes::admin_legal::get).patch(crate::routes::admin_legal::update).delete(crate::routes::admin_legal::delete))
+        .route("/api/admin/legal/documents/:slug/versions", post(crate::routes::admin_legal::create_version))
+        .route("/api/admin/legal/documents/:slug/versions/:version", put(crate::routes::admin_legal::update_version).delete(crate::routes::admin_legal::delete_version))
+        .route("/api/admin/legal/documents/:slug/versions/:version/publish", post(crate::routes::admin_legal::publish_version))
         .route("/api/admin/tools/:name", put(tools_routes::set_tool_enabled))
         .route("/api/admin/tools/:name/settings", put(tools_routes::save_tool_settings))
         .route("/api/admin/orgs", get(admin_users_routes::list_orgs))
@@ -467,7 +480,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/notifications", get(notifications_routes::list))
         .route("/api/notifications/unread", get(notifications_routes::unread))
         .route("/api/notifications/read-all", post(notifications_routes::mark_all_read))
+        .route("/api/email/unsubscribe", post(crate::unsubscribe::unsubscribe_route))
+        .route("/api/account/export", get(crate::data_export::status_route).post(crate::data_export::request_route))
+        .route("/api/account/export/download", get(crate::data_export::download_route))
         .route("/api/notifications/preferences", get(notifications_routes::get_preferences).put(notifications_routes::put_preferences))
+        .route("/api/notifications/settings", get(notifications_routes::get_settings).put(notifications_routes::put_settings))
         .route(
             "/api/notifications/reminder-preferences",
             get(notifications_routes::get_reminder_preferences).put(notifications_routes::put_reminder_preferences),

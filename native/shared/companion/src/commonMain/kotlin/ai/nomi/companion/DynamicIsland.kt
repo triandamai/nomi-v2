@@ -4,6 +4,7 @@ import ai.nomi.designsystem.component.NomiButton
 import ai.nomi.designsystem.component.NomiButtonSize
 import ai.nomi.designsystem.component.NomiButtonVariant
 import ai.nomi.designsystem.shape.AgentShape
+import ai.nomi.designsystem.shape.FaceMood
 import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.shape.agentIdentity
 import ai.nomi.designsystem.theme.NomiTheme
@@ -365,6 +366,7 @@ private fun CollapsedIdleRow(
             working = false,
             face = true,
             lookAt = lookAt,
+            live = true,
         )
         Text(
             "nomi",
@@ -406,6 +408,7 @@ private fun CollapsedWorkingRow(
             working = true,
             face = true,
             lookAt = lookAt,
+            live = true,
         )
         Text(
             formatAgentPhase(phase),
@@ -437,7 +440,7 @@ private fun PeekIslandCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(ItemGap),
     ) {
-        AgentShape(identity = identity, size = ExpandedAvatarSize, working = true, face = true, lookAt = lookAt)
+        AgentShape(identity = identity, size = ExpandedAvatarSize, face = true, lookAt = lookAt, live = true, mood = FaceMood.Happy)
         Column(Modifier.weight(FILL)) {
             Text(
                 card.title.resolve(),

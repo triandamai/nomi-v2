@@ -274,8 +274,10 @@
       },
       "own": [
         "read_design_skill",
+        "generate_image",
         "propose_directions",
         "save_preview",
+        "patch_preview",
         "read_preview",
         "screenshot_preview",
         "approve_version",
@@ -287,7 +289,9 @@
       "own_needs_approval": {
         "approve_version": false,
         "create_handoff": false,
+        "generate_image": true,
         "list_connected_tools": false,
+        "patch_preview": false,
         "propose_directions": false,
         "read_design_skill": false,
         "read_preview": false,
@@ -2078,6 +2082,41 @@
         "type": "object"
       }
     },
+    "generate_image": {
+      "description": "Make one image with Gemini, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). It costs money, so the person approves each one: make the image the work needs, not variations to choose from. Write the prompt the way huashu-image-briefs says (subject, setting, light, framing, style, what to leave out). The tool names the image _images/<file>: use exactly that path in a deck, video or asset of this chat.",
+      "input_schema": {
+        "properties": {
+          "aspect_ratio": {
+            "description": "Its shape; 1:1 when left out",
+            "enum": [
+              "1:1",
+              "4:5",
+              "5:4",
+              "3:4",
+              "4:3",
+              "2:3",
+              "3:2",
+              "9:16",
+              "16:9",
+              "21:9"
+            ],
+            "type": "string"
+          },
+          "prompt": {
+            "description": "What the image shows, or what to change in the source",
+            "type": "string"
+          },
+          "source": {
+            "description": "The image to change: _images/<file> from this chat, or an attachment id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "prompt"
+        ],
+        "type": "object"
+      }
+    },
     "gmail_draft": {
       "description": "Save an email as a Gmail draft (not sent). The default for writing email.",
       "input_schema": {
@@ -3099,6 +3138,96 @@
           "name",
           "format",
           "summary"
+        ],
+        "type": "object"
+      }
+    },
+    "patch_preview": {
+      "description": "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback.",
+      "input_schema": {
+        "properties": {
+          "ops": {
+            "description": "Ordered list of surgical edits to apply to the .pen document",
+            "items": {
+              "properties": {
+                "id": {
+                  "description": "Target node id (for update or remove)",
+                  "type": "string"
+                },
+                "index": {
+                  "description": "Optional child index (for insert; appends if omitted)",
+                  "type": "integer"
+                },
+                "name": {
+                  "description": "Variable name without $ (for set_variable)",
+                  "type": "string"
+                },
+                "node": {
+                  "description": "New .pen node to insert (for insert)",
+                  "type": "object"
+                },
+                "op": {
+                  "enum": [
+                    "update",
+                    "remove",
+                    "insert",
+                    "set_variable"
+                  ],
+                  "type": "string"
+                },
+                "parent_id": {
+                  "description": "Parent frame id (for insert)",
+                  "type": "string"
+                },
+                "props": {
+                  "description": "Properties to merge into the node (for update; null removes a key)",
+                  "type": "object"
+                },
+                "screen_id": {
+                  "description": "Optional top-level frame id to scope the edit",
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Variable definition, e.g. {\"type\":\"color\",\"value\":\"#1F6F5C\"} (for set_variable)"
+                }
+              },
+              "required": [
+                "op"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "resolves": {
+            "description": "Open feedback numbers this patched version resolves",
+            "items": {
+              "properties": {
+                "feedback": {
+                  "type": "integer"
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "feedback",
+                "note"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "Optional updated version title; keeps the previous title when omitted",
+            "type": "string"
+          },
+          "version": {
+            "description": "Preview version to patch; defaults to the newest",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ops"
         ],
         "type": "object"
       }
@@ -4298,6 +4427,10 @@
       "gateable": false,
       "quiet": true
     },
+    "generate_image": {
+      "gateable": true,
+      "quiet": false
+    },
     "gmail_draft": {
       "gateable": true,
       "quiet": false
@@ -4428,6 +4561,10 @@
     },
     "make_file": {
       "gateable": false,
+      "quiet": false
+    },
+    "patch_preview": {
+      "gateable": true,
       "quiet": false
     },
     "post_crew_note": {

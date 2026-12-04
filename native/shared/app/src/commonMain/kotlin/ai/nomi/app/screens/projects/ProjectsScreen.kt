@@ -27,7 +27,11 @@ import ai.nomi.designsystem.ds.SegmentOption
 import ai.nomi.designsystem.ds.SkeletonRow
 import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.layout.LocalNomiPageTopPadding
+import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.THEME_SYSTEM
+import org.koin.compose.koinInject
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.network.ProjectDto
 import androidx.compose.animation.AnimatedVisibility
@@ -176,7 +180,7 @@ private const val HASH_SHIFT = 5
 /** `toneFor`: the crew colours a project's letter can take, picked by a hash of its name. */
 private val Tones = listOf(Crew.Nomi, Crew.Dana, Crew.Kala, Crew.Koda, Crew.Rena, Crew.Supervisor)
 
-private fun toneFor(name: String): Crew {
+internal fun toneFor(name: String): Crew {
     var hash = 0
     for (c in name) hash = (hash shl HASH_SHIFT) - hash + c.code
     return Tones[kotlin.math.abs(hash % Tones.size)]
@@ -204,7 +208,7 @@ private fun ProjectDto.metaParts(nowMs: Long): List<String> {
 }
 
 @Composable
-private fun ProjectDto.meta(nowMs: Long): String = metaParts(nowMs).joinToString(META_SEPARATOR)
+internal fun ProjectDto.meta(nowMs: Long): String = metaParts(nowMs).joinToString(META_SEPARATOR)
 
 private const val META_SEPARATOR = " · "
 
@@ -213,9 +217,14 @@ fun ProjectsScreen(
     viewModel: ProjectsViewModel,
     onOpenChat: (String) -> Unit = {},
     modifier: Modifier = Modifier,
+    /** A phone opens a project as its own screen (a route); without it, or on a wide window, the details are a sheet. */
+    onOpenProject: ((String) -> Unit)? = null,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val newProject by viewModel.newProject.collectAsStateWithLifecycle()
+    val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
+    val appearance = koinInject<AppearanceRepository>()
+    val themeMode by appearance.theme.collectAsStateWithLifecycle()
     ProjectsContent(
         state = state,
         newProject = newProject,
@@ -226,6 +235,13 @@ fun ProjectsScreen(
         onToggleSort = viewModel::toggleSort,
         onOpenChat = onOpenChat,
         modifier = modifier,
+        onSort = viewModel::setSort,
+        onRetry = viewModel::refresh,
+        themeMode = themeMode,
+        onThemeMode = appearance::selectTheme,
+        onOpenProjectScreen = onOpenProject,
+        workspaces = workspaces,
+        onChooseWorkspace = viewModel::chooseWorkspace,
     )
 }
 
@@ -241,9 +257,30 @@ fun ProjectsContent(
     onOpenChat: (String) -> Unit,
     modifier: Modifier = Modifier,
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    /** The phone's sort sheet; without it the phone has no Sort. */
+    onSort: ((ProjectSort) -> Unit)? = null,
+    /** The phone's Retry on a failed load; without it there is none. */
+    onRetry: (() -> Unit)? = null,
+    themeMode: String = THEME_SYSTEM,
+    /** The phone header's theme picker; without it there is none. */
+    onThemeMode: ((String) -> Unit)? = null,
+    /** A phone's project screen: a tap on a project goes here on a phone; without it the phone shows the details sheet too. */
+    onOpenProjectScreen: ((String) -> Unit)? = null,
+    /** The phone's workspace chip and sheet; with none, or no [onChooseWorkspace], there is no chip. */
+    workspaces: WorkspacesState = WorkspacesState(),
+    onChooseWorkspace: ((id: String, onChosen: (String) -> Unit, onFailed: () -> Unit) -> Unit)? = null,
 ) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
-    BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).safeDrawingPadding().testTag(PROJECTS_SCREEN_TAG), contentAlignment = Alignment.TopCenter) {
+    val phone = isPhoneLayout()
+    // A project's tap goes through here: the phone's own screen where there is one, else the details sheet.
+    val onOpenProject: (String) -> Unit = if (phone && onOpenProjectScreen != null) onOpenProjectScreen else { id -> selectedId = id }
+    if (phone) {
+        PhoneProjectsContent(
+            state, newProject, onPrompt, onStartBuilding, onQuery, onFilter, onSort, onOpenChat, onOpenProject, onRetry, themeMode, onThemeMode, nowMs, modifier,
+            workspaces = workspaces,
+            onChooseWorkspace = onChooseWorkspace,
+        )
+    } else BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).safeDrawingPadding().testTag(PROJECTS_SCREEN_TAG), contentAlignment = Alignment.TopCenter) {
         val columns = if (maxWidth >= TwoColumnWidth) 2 else 1
         LazyColumn(
             Modifier.widthIn(max = PageMaxWidth).fillMaxSize(),
@@ -280,7 +317,7 @@ fun ProjectsContent(
                                         project,
                                         nowMs,
                                         selected = project.id == selectedId,
-                                        onSelect = { selectedId = project.id },
+                                        onSelect = { onOpenProject(project.id) },
                                         onOpen = { if (project.sessionId.isNotBlank()) onOpenChat(project.sessionId) },
                                         modifier = Modifier.weight(1f).fillMaxHeight(),
                                     )

@@ -41,6 +41,7 @@ include(
     ":shared:feature:home",
     ":shared:feature:chats",
     ":shared:feature:chat",
+    ":shared:feature:files",
     ":shared:feature:notifications",
     ":shared:feature:settings",
     ":shared:companion",

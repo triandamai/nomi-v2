@@ -25,7 +25,7 @@ pub const MAX_TOTAL_BYTES: usize = 600_000;
 pub const MAX_PATH_CHARS: usize = 120;
 pub const MAX_LABEL_CHARS: usize = 120;
 /// The most elements one preview's manifest lists.
-pub const MAX_ELEMENTS: usize = 300;
+pub const MAX_ELEMENTS: usize = 1500;
 /// The characters in a version's preview token.
 pub const PREVIEW_TOKEN_CHARS: usize = 64;
 /// The file kinds a preview holds, each with what it is served as.
@@ -641,6 +641,11 @@ pub async fn file_by_token(conn: &mut PgConnection, token: &str, path: &str) -> 
     .bind(path)
     .fetch_optional(conn)
     .await
+}
+
+/// The chat of the version served under `token`.
+pub async fn session_of_token(conn: &mut PgConnection, token: &str) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT session_id FROM design_artifacts WHERE preview_token = $1").bind(token).fetch_optional(conn).await
 }
 
 /// Whether a version is served under `token`.

@@ -46,6 +46,9 @@ pub struct RegisterRequest {
 pub struct TokenPairResponse {
     pub access_token: String,
     pub refresh_token: String,
+    /// This sign-in restored an account closed less than 30 days ago (only said when it did).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub restored: bool,
 }
 
 /// A code is on its way: sign-in finishes at `POST /api/auth/verify`.
@@ -112,14 +115,16 @@ pub(crate) fn code_error(e: CodeError) -> JsonError {
 }
 
 async fn tokens_for(state: &AppState, headers: &HeaderMap, user_id: Uuid) -> Result<TokenPairResponse, JsonError> {
-    let access_token = issue_sign_in_token(&state.pool, user_id, &state.jwt_secret)
-        .await
-        .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue tokens"))?;
+    let signed_in = issue_sign_in_token(&state.pool, user_id, &state.jwt_secret).await.map_err(|e| match e {
+        // Closed longer ago than its grace: the account is gone.
+        nomi_auth::login::LoginError::InvalidCredentials => json_error(StatusCode::UNAUTHORIZED, "invalid credentials"),
+        _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue tokens"),
+    })?;
     let refresh_token = issue_refresh_token(&state.pool, user_id)
         .await
         .map_err(|_| json_error(StatusCode::INTERNAL_SERVER_ERROR, "failed to issue refresh token"))?;
     note_device(state, headers, &refresh_token).await;
-    Ok(TokenPairResponse { access_token, refresh_token })
+    Ok(TokenPairResponse { access_token: signed_in.access_token, refresh_token, restored: signed_in.restored })
 }
 
 /// Ties a sign-in to the device that made it (`X-Device-Id`), when it said. Best effort: without
@@ -177,17 +182,17 @@ pub async fn register(
     headers: HeaderMap,
     Json(req): Json<RegisterRequest>,
 ) -> Result<Json<SignInResponse>, (StatusCode, &'static str)> {
-    let user_id = register_user(&state.pool, &req.email, &req.password, req.org.into())
-        .await
-        .map_err(|e| match e {
-            nomi_auth::registration::RegistrationError::EmailTaken => {
-                (StatusCode::CONFLICT, "email already registered")
-            }
-            nomi_auth::registration::RegistrationError::InvalidInvite => {
-                (StatusCode::BAD_REQUEST, "invite code not found, expired, or already used")
-            }
-            _ => (StatusCode::INTERNAL_SERVER_ERROR, "registration failed"),
-        })?;
+    if crate::disposable_email::is_blocked(&req.email) {
+        return Err((StatusCode::BAD_REQUEST, "disposable_email"));
+    }
+    let user_id = match register_user(&state.pool, &req.email, &req.password, req.org.into()).await {
+        Ok(user_id) => user_id,
+        Err(nomi_auth::registration::RegistrationError::EmailTaken) => return register_closed(&state, &headers, &req.email, &req.password).await.map(Json),
+        Err(nomi_auth::registration::RegistrationError::InvalidInvite) => {
+            return Err((StatusCode::BAD_REQUEST, "invite code not found, expired, or already used"))
+        }
+        Err(_) => return Err((StatusCode::INTERNAL_SERVER_ERROR, "registration failed")),
+    };
     super::orgs::announce_signup_joins(&state.pool, user_id).await;
     crate::shipyard::spawn_sync_user_orgs_quota(state.pool.clone(), state.http_client.clone(), state.shipyard.clone(), user_id);
 
@@ -214,7 +219,31 @@ pub async fn register(
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to issue refresh token"))?;
     note_device(&state, &headers, &refresh_token).await;
 
-    Ok(Json(SignInResponse::Tokens(TokenPairResponse { access_token, refresh_token })))
+    Ok(Json(SignInResponse::Tokens(TokenPairResponse { access_token, refresh_token, restored: false })))
+}
+
+/// Registering with the address of an account closed less than 30 days ago signs in to it, which
+/// restores it: with emailed codes on, a sign-in code goes to the address; without them, the
+/// account's own password does it. Anything else is the address being taken, as for an open account.
+async fn register_closed(state: &AppState, headers: &HeaderMap, email: &str, password: &str) -> Result<SignInResponse, (StatusCode, &'static str)> {
+    const TAKEN: (StatusCode, &str) = (StatusCode::CONFLICT, "email already registered");
+    let closed = nomi_auth::closed_account::restorable_by_email(&state.pool, email)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "registration failed"))?;
+    let Some(user_id) = closed else { return Err(TAKEN) };
+    match &state.email_codes {
+        EmailCodes::Required(mailer) => send_code(state, mailer.as_ref(), user_id, Purpose::Login, None).await.map_err(|(status, _)| {
+            if status == StatusCode::BAD_GATEWAY {
+                (StatusCode::BAD_GATEWAY, "couldn't send the confirmation code")
+            } else {
+                (status, "couldn't start email confirmation")
+            }
+        }),
+        EmailCodes::Off => match check_password(&state.pool, email, password).await {
+            Ok(id) if id == user_id => tokens_for(state, headers, user_id).await.map(SignInResponse::Tokens).map_err(|(status, _)| (status, "failed to issue tokens")),
+            _ => Err(TAKEN),
+        },
+    }
 }
 
 #[derive(Deserialize)]
@@ -257,6 +286,10 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
         return Err(json_error(StatusCode::BAD_REQUEST, "invalid_email"));
     }
     let mailer = code_mailer(&state);
+    // An address held by an account closed past its grace is free again: this makes a new account.
+    let mut conn = state.pool.acquire().await.map_err(|e| code_error(CodeError::Db(e)))?;
+    nomi_auth::closed_account::release_expired(&mut conn, &email, None).await.map_err(|e| code_error(CodeError::Db(e)))?;
+    drop(conn);
     let existing: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE lower(email) = $1")
         .bind(&email)
         .fetch_optional(&state.pool)
@@ -265,6 +298,10 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     if let Some(user_id) = existing {
         let locale = req.language.as_deref().and_then(nomi_i18n::Locale::from_code);
         return Ok(Json(send_code(&state, mailer.as_ref(), user_id, Purpose::Login, locale).await?));
+    }
+
+    if crate::disposable_email::is_blocked(&email) {
+        return Err(json_error(StatusCode::BAD_REQUEST, "disposable_email"));
     }
 
     let invite_code = req.invite_code.as_deref().map(str::trim).filter(|c| !c.is_empty());

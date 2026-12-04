@@ -235,6 +235,34 @@ pub async fn publish(
     Ok(Json(publish_outcome(version, published)))
 }
 
+/// An image Sora made for the chat, to the people who can open it (the chat's image block).
+pub async fn image(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Path((session_id, file)): Path<(Uuid, String)>) -> Response {
+    use nomi_agent_core::design_images;
+    if let Err(refused) = authorize_session_access(&state.pool, claims.sub, session_id).await {
+        return refused.into_response();
+    }
+    let path = design_images::path_in_version(&file);
+    let Some(file) = design_images::file_of(&path) else {
+        return (StatusCode::NOT_FOUND, "not found").into_response();
+    };
+    match nomi_storage::blob::attachment_store().get_bytes(&design_images::key(session_id, file)).await {
+        Ok(Some(bytes)) => (
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static(design_images::content_type(file))),
+                (header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600")),
+                (header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff")),
+            ],
+            bytes,
+        )
+            .into_response(),
+        Ok(None) => (StatusCode::NOT_FOUND, "not found").into_response(),
+        Err(e) => {
+            tracing::error!(error = %e, "design studio: couldn't read a chat's image");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the image").into_response()
+        }
+    }
+}
+
 /// A version is published again only when it isn't published now: never tried, or its newest
 /// publish failed. Each publish uploads every file to Shipyard again.
 pub fn retry_allowed(published_url: Option<&str>, publish_error: Option<&str>) -> Result<(), Refused> {
@@ -275,26 +303,47 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         return not_found();
     }
     let path = file_path(requested);
-    let file = match state.pool.acquire().await {
+    let failed = |e: String| {
+        tracing::error!(error = %e, "design studio: couldn't read a preview file");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the preview").into_response()
+    };
+    let mut conn = match state.pool.acquire().await {
+        Ok(conn) => conn,
+        Err(e) => return failed(e.to_string()),
+    };
+    // An image Sora made for the version's chat (`design_images::PREFIX`): only that chat's.
+    if let Some(file) = nomi_agent_core::design_images::file_of(&path) {
+        let session_id = match design_artifact::session_of_token(&mut conn, token).await {
+            Ok(Some(session_id)) => session_id,
+            Ok(None) => return not_found(),
+            Err(e) => return failed(e.to_string()),
+        };
+        let bytes = match nomi_storage::blob::attachment_store().get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return not_found(),
+            Err(e) => return failed(e.to_string()),
+        };
+        return fenced(nomi_agent_core::design_images::content_type(file), bytes);
+    }
+    let file = match nomi_agent_core::deck_runtime::file(&path) {
         // The deck runtime is served beside every version's own files (`deck_runtime::PREFIX`).
-        Ok(mut conn) => match nomi_agent_core::deck_runtime::file(&path) {
-            Some(text) => design_artifact::token_exists(&mut conn, token).await.map(|exists| {
-                exists.then(|| (design_artifact::content_type_of(&path).unwrap_or("text/plain; charset=utf-8").to_string(), text.to_string()))
-            }),
-            None => design_artifact::file_by_token(&mut conn, token, &path).await,
-        },
-        Err(e) => Err(e),
+        Some(text) => design_artifact::token_exists(&mut conn, token).await.map(|exists| {
+            exists.then(|| (design_artifact::content_type_of(&path).unwrap_or("text/plain; charset=utf-8").to_string(), text.to_string()))
+        }),
+        None => design_artifact::file_by_token(&mut conn, token, &path).await,
     };
     let (content_type, content) = match file {
         Ok(Some(file)) => file,
         Ok(None) => return not_found(),
-        Err(e) => {
-            tracing::error!(error = %e, "design studio: couldn't read a preview file");
-            return (StatusCode::INTERNAL_SERVER_ERROR, "failed to load the preview").into_response();
-        }
+        Err(e) => return failed(e.to_string()),
     };
     let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &content) } else { content };
-    let content_type = HeaderValue::from_str(&content_type).unwrap_or(HeaderValue::from_static("application/octet-stream"));
+    fenced(&content_type, body.into_bytes())
+}
+
+/// A preview file's answer, fenced in like every file of a preview.
+fn fenced(content_type: &str, body: Vec<u8>) -> Response {
+    let content_type = HeaderValue::from_str(content_type).unwrap_or(HeaderValue::from_static("application/octet-stream"));
     let cache = HeaderValue::from_str(&format!("private, max-age={PREVIEW_MAX_AGE_SECS}")).unwrap_or(HeaderValue::from_static("no-store"));
     (
         [

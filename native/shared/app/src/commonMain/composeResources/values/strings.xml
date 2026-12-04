@@ -5,7 +5,6 @@
     <string name="action_save">Save</string>
     <string name="action_saving">Saving…</string>
     <string name="app_loading">Loading</string>
-    <string name="app_open_menu">Open navigation menu</string>
     <string name="connections_apple">Activity rings, workouts, sleep stages and vitals</string>
     <string name="connections_connected">Connected</string>
     <string name="connections_google">Calendar, Gmail and Drive access for planning and scheduling</string>
@@ -337,4 +336,28 @@
     <string name="ws_tab_terminal">Terminal</string>
     <string name="ws_tabs">Project</string>
     <string name="ws_went_wrong">Something went wrong</string>
+    <string name="tab_main">Main</string>
+    <string name="tab_home">Home</string>
+    <string name="tab_chats">Chats</string>
+    <string name="tab_projects">Projects</string>
+    <string name="tab_inbox">Inbox</string>
+    <string name="tab_you">You</string>
+    <string name="ws_read_only_cap">Read only</string>
+    <string name="ws_what_koda_ran">What Koda ran</string>
+    <string name="ws_design">Design</string>
+    <string name="ws_live_deploy">Live · deploy #%1$d</string>
+    <string name="ws_web_app">Web app</string>
+    <string name="ws_deployments">Deployments</string>
+    <string name="ws_free_address">Free address</string>
+    <string name="ws_monitor_cost">Monitor &amp; cost</string>
+    <string name="ws_traffic_logs">Traffic &amp; logs</string>
+    <string name="ws_relay_database">Relay database</string>
+    <string name="ws_open_n">%1$d open</string>
+    <string name="ws_under_hood">UNDER THE HOOD</string>
+    <plurals name="ws_files_n">
+        <item quantity="one">%1$d file</item>
+        <item quantity="other">%1$d files</item>
+    </plurals>
+    <string name="ws_design_for">Design for %1$s</string>
+    <string name="ws_design_body">Ask Sora in chat to prepare visual directions and artboards for this project.</string>
 </resources>

@@ -18,7 +18,16 @@ import ai.nomi.app.nav.SidebarRoutes
 import ai.nomi.app.nav.SignIn
 import ai.nomi.app.nav.TopLevelRoutes
 import ai.nomi.app.nav.currentTopLevel
-import ai.nomi.app.nav.isWideWindow
+import ai.nomi.app.nav.PhoneTabs
+import ai.nomi.app.nav.currentPhoneTab
+import ai.nomi.app.nav.hidesBubble
+import ai.nomi.app.nav.hidesTabBar
+import ai.nomi.app.nav.LocalPhoneInside
+import ai.nomi.designsystem.ds.mobile.Tab
+import ai.nomi.designsystem.ds.mobile.TabBar
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.app.nav.open
 import ai.nomi.app.nav.openChat
 import ai.nomi.app.nav.resetTo
@@ -34,6 +43,12 @@ import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
 import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
+import ai.nomi.companion.BubblePanelGap
+import ai.nomi.companion.CompanionSound
+import ai.nomi.companion.PlayCompanionSounds
+import ai.nomi.companion.QuickChatMaxHeight
+import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.panelPlacement
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionSignal
 import ai.nomi.data.NotificationRepository
@@ -56,13 +71,10 @@ import ai.nomi.designsystem.component.NomiSnackbarHost
 import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.navigation.NomiAccount
-import ai.nomi.designsystem.navigation.NomiNavDrawerContent
 import ai.nomi.designsystem.navigation.NomiNavItem
 import ai.nomi.designsystem.navigation.NomiRecentChat
 import ai.nomi.designsystem.navigation.NomiSidebar
 import ai.nomi.designsystem.navigation.NomiUsageBrief
-import ai.nomi.designsystem.shape.AgentShape
-import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -74,41 +86,25 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.em
-import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -132,10 +128,17 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ai.nomi.data.NomiEngine
 import org.koin.compose.koinInject
 import kotlin.math.abs
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import ai.nomi.app.resources.Res
 import ai.nomi.app.resources.app_loading
-import ai.nomi.app.resources.app_open_menu
+import ai.nomi.app.resources.tab_main
+import ai.nomi.app.resources.tab_home
+import ai.nomi.app.resources.tab_chats
+import ai.nomi.app.resources.tab_projects
+import ai.nomi.app.resources.tab_inbox
+import ai.nomi.app.resources.tab_you
 import ai.nomi.app.resources.nav_settings
 import ai.nomi.app.resources.snack_chat_done
 import ai.nomi.app.resources.snack_chat_failed
@@ -158,6 +161,8 @@ import org.jetbrains.compose.resources.stringResource
 private const val FILL = 1f
 private const val HALF = 2
 private const val INITIAL_BUBBLE_TOP_FRACTION = 0.28f
+/** The smallest drag step, in px, that turns the face toward where it is moving. */
+private const val DRAG_LOOK_MIN_PX = 0.5f
 private const val LIQUID_SNAP_DAMPING = 0.72f
 private const val LIQUID_SNAP_STIFFNESS = 380f
 private const val LIQUID_STRETCH_DIVISOR = 2.2f
@@ -224,14 +229,15 @@ fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
 }
 
 @Composable
-private fun NomiShell(signedIn: Boolean) {
-    val backStack = remember { mutableStateListOf<NomiRoute>(if (signedIn) Home else SignIn) }
+internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = listOf(Home)) {
+    val backStack = remember { mutableStateListOf<NomiRoute>().apply { addAll(if (signedIn) initialBackStack else listOf(SignIn)) } }
     LaunchedEffect(signedIn) {
         val onSignIn = backStack.lastOrNull() == SignIn
         if (signedIn && onSignIn) backStack.resetTo(Home)
         if (!signedIn && !onSignIn) backStack.resetTo(SignIn)
     }
-    val wide = isWideWindow()
+    val phone = isPhoneLayout()
+    val wide = !phone
     val inApp = signedIn && backStack.lastOrNull() != SignIn
     val unread by koinInject<NotificationRepository>().observeUnreadCount().collectAsStateWithLifecycle(0)
     val sync = koinInject<RealtimeSync>()
@@ -350,164 +356,89 @@ private fun NomiShell(signedIn: Boolean) {
     // The blank chat: its first message makes the chat and opens it in place.
     val newChat = { backStack.open(NewChat) }
 
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val coroutineScope = rememberCoroutineScope()
-
     val showInAppBubble = platform == ComposerPlatform.Mobile &&
         bubbleEnabled &&
         !dismissedInApp &&
         companionState !is CompanionUiState.Snoozed &&
-        backStack.lastOrNull().let { it !is Chat && it !is NewChat }
+        !backStack.hidesBubble
 
-    val mainAppContent: @Composable () -> Unit = {
-        Row(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground)) {
-            if (inApp && wide) {
-                NomiSidebar(
-                    items = sidebarNavItems,
-                    selected = backStack.currentTopLevel,
-                    onSelect = backStack::selectTopLevel,
-                    onNewChat = newChat,
-                    collapsed = collapsed,
-                    onToggleCollapsed = { collapsed = !collapsed },
-                    recents = recentChatItems,
-                    currentChatId = currentChatId,
-                    onOpenRecentChat = backStack::openChat,
-                    onSeeAllChats = { backStack.selectTopLevel(Chats) },
-                    usage = usageBrief,
-                    account = accountData,
-                    onOpenAccount = { backStack.selectTopLevel(Settings) },
-                    onOpenSettings = { backStack.selectTopLevel(Settings) },
-                    onLogOut = gate::signOut,
-                )
-            }
-            Column(Modifier.weight(FILL).fillMaxHeight()) {
-                val phoneTopBar = inApp && !wide && backStack.lastOrNull().let { it !is Chat && it !is NewChat }
-                if (phoneTopBar) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            IconButton(onClick = { coroutineScope.launch { drawerState.open() } }) {
-                                NomiIcon(NomiIcons.Menu, contentDescription = stringResource(Res.string.app_open_menu))
-                            }
-                            Row(
-                                modifier = Modifier.clickable { backStack.selectTopLevel(Home) },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                AgentShape(NomiIdentity, 28.dp, face = true)
-                                Text(
-                                    text = "nomi",
-                                    style = MaterialTheme.typography.titleLarge.copy(
-                                        fontWeight = FontWeight.ExtraBold,
-                                        letterSpacing = (-0.045).em,
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                        }
-                        IconButton(onClick = { backStack.selectTopLevel(Notifications) }) {
-                            BadgedBox(
-                                badge = {
-                                    if (unread > 0) {
-                                        Badge { Text(if (unread > 99) "99+" else unread.toString()) }
-                                    }
-                                }
-                            ) {
-                                NomiIcon(NomiIcons.Bell, contentDescription = stringResource(DsRes.string.feature_notifications))
-                            }
-                        }
-                    }
-                }
-                // The top bar already sits below the status bar: pages under it mustn't pad for it again.
-                val underTopBar = if (phoneTopBar) Modifier.consumeWindowInsets(WindowInsets.statusBars) else Modifier
-                Box(Modifier.weight(FILL).then(underTopBar)) {
-                    CompositionLocalProvider(
-                        LocalNomiPageTopPadding provides if (phoneTopBar) PageTopUnderBar else PageTopPadding,
-                        LocalAttachmentPreviews provides attachmentPreviews::preview,
-                        LocalShareText provides rememberShareText(),
-                    ) {
-                        NomiNavDisplay(backStack, Modifier.fillMaxSize(), wide = wide)
-                    }
-                    if (showInAppBubble) {
-                        InAppFloatingBubbleOverlay(
-                            state = companionState,
-                            companion = companion,
-                            onDismissBubble = {
-                                dismissedInApp = true
-                                companion.stateMachine.clearUnread()
-                                companion.stateMachine.collapse()
-                            },
-                        )
-                    }
-                    NomiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(SnackbarPadding))
-                }
-            }
+    // The keyboard covers the tab bar, as on iOS and the web: hide it so Home's ask card sits right above the keys.
+    val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    var insideScreen by remember { mutableStateOf(false) }
+    val tabBarShown = inApp && phone && !backStack.hidesTabBar && !insideScreen && !keyboardUp
+    val tabs = PhoneTabs.map { route -> Tab(route, route.tabLabel(), route.tabIcon(), current = route == backStack.currentPhoneTab) }
+
+    Row(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground)) {
+        if (inApp && wide) {
+            NomiSidebar(
+                items = sidebarNavItems,
+                selected = backStack.currentTopLevel,
+                onSelect = backStack::selectTopLevel,
+                onNewChat = newChat,
+                collapsed = collapsed,
+                onToggleCollapsed = { collapsed = !collapsed },
+                recents = recentChatItems,
+                currentChatId = currentChatId,
+                onOpenRecentChat = backStack::openChat,
+                onSeeAllChats = { backStack.selectTopLevel(Chats) },
+                usage = usageBrief,
+                account = accountData,
+                onOpenAccount = { backStack.selectTopLevel(Settings) },
+                onOpenSettings = { backStack.selectTopLevel(Settings) },
+                onLogOut = gate::signOut,
+            )
         }
-    }
-
-    if (inApp && !wide) {
-        ModalNavigationDrawer(
-            drawerState = drawerState,
-            gesturesEnabled = backStack.lastOrNull().let { it !is Chat && it !is NewChat },
-            drawerContent = {
-                ModalDrawerSheet(
-                    drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    modifier = Modifier.width(300.dp),
+        Column(Modifier.weight(FILL).fillMaxHeight()) {
+            // The tab bar already sits above the navigation bar: pages over it mustn't pad for it again.
+            val overTabBar = if (tabBarShown) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
+            // The snackbar and the bubble live in this box, so they stay above the tab bar.
+            Box(Modifier.weight(FILL).then(overTabBar)) {
+                CompositionLocalProvider(
+                    LocalNomiPageTopPadding provides if (phone) PageTopUnderBar else PageTopPadding,
+                    LocalAttachmentPreviews provides attachmentPreviews::preview,
+                    LocalShareText provides rememberShareText(),
+                    LocalPhoneInside provides { insideScreen = it },
                 ) {
-                    NomiNavDrawerContent(
-                        items = sidebarNavItems,
-                        selected = backStack.currentTopLevel,
-                        onSelect = { route ->
-                            coroutineScope.launch { drawerState.close() }
-                            backStack.selectTopLevel(route)
-                        },
-                        onNewChat = {
-                            coroutineScope.launch { drawerState.close() }
-                            newChat()
-                        },
-                        collapsed = false,
-                        onClose = { coroutineScope.launch { drawerState.close() } },
-                        recents = recentChatItems,
-                        currentChatId = currentChatId,
-                        onOpenRecentChat = { id ->
-                            coroutineScope.launch { drawerState.close() }
-                            backStack.openChat(id)
-                        },
-                        onSeeAllChats = {
-                            coroutineScope.launch { drawerState.close() }
-                            backStack.selectTopLevel(Chats)
-                        },
-                        usage = usageBrief,
-                        account = accountData,
-                        onOpenAccount = {
-                            coroutineScope.launch { drawerState.close() }
-                            backStack.selectTopLevel(Settings)
-                        },
-                        onOpenSettings = {
-                            coroutineScope.launch { drawerState.close() }
-                            backStack.selectTopLevel(Settings)
-                        },
-                        onLogOut = {
-                            coroutineScope.launch { drawerState.close() }
-                            gate.signOut()
+                    NomiNavDisplay(backStack, Modifier.fillMaxSize(), wide = wide)
+                }
+                if (showInAppBubble) {
+                    InAppFloatingBubbleOverlay(
+                        state = companionState,
+                        companion = companion,
+                        onDismissBubble = {
+                            dismissedInApp = true
+                            companion.stateMachine.clearUnread()
+                            companion.stateMachine.collapse()
                         },
                     )
                 }
-            },
-            content = mainAppContent,
-        )
-    } else {
-        mainAppContent()
+                NomiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(SnackbarPadding))
+            }
+            if (tabBarShown) {
+                TabBar(stringResource(Res.string.tab_main), tabs, onSelect = { backStack.selectTopLevel(it.key as NomiRoute) })
+            }
+        }
     }
+}
+
+// Copy from frontend-new/messages/{en,id}.json: nav_main, nav_home, nav_chats, nav_projects, nav_inbox, nav_you.
+@Composable
+private fun NomiRoute.tabLabel(): String = stringResource(
+    when (this) {
+        Home -> Res.string.tab_home
+        Chats -> Res.string.tab_chats
+        ai.nomi.app.nav.Projects -> Res.string.tab_projects
+        Notifications -> Res.string.tab_inbox
+        else -> Res.string.tab_you
+    },
+)
+
+private fun NomiRoute.tabIcon(): NomiGlyph = when (this) {
+    Home -> Lucide.House
+    Chats -> Lucide.MessageCircle
+    ai.nomi.app.nav.Projects -> Lucide.Folder
+    Notifications -> Lucide.Inbox
+    else -> Lucide.User
 }
 
 @Composable
@@ -522,6 +453,7 @@ private fun InAppFloatingBubbleOverlay(
     LaunchedEffect(open) {
         if (open) companion.refreshOverview()
     }
+    PlayCompanionSounds(state, companion.sounds)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth
         val heightPx = constraints.maxHeight
@@ -548,6 +480,8 @@ private fun InAppFloatingBubbleOverlay(
         var dockedRight by remember { mutableStateOf(true) }
         var dragging by remember { mutableStateOf(false) }
         var capturedInDismiss by remember { mutableStateOf(false) }
+        // Where the face looks while it's dragged: the way it's moving.
+        var dragLook by remember { mutableStateOf<Offset?>(null) }
 
         LaunchedEffect(widthPx, heightPx) {
             if (widthPx > 0 && heightPx > 0) {
@@ -594,6 +528,19 @@ private fun InAppFloatingBubbleOverlay(
         val liquidStretchX = FILL + pullStretch
         val liquidStretchY = FILL - pullStretch * LIQUID_SQUISH_FACTOR
 
+        // The panel opens below the head, or above it when there isn't room, and the head stays on its edge.
+        val panelHeightPx = with(density) { QuickChatMaxHeight.roundToPx() }
+        val gapPx = with(density) { BubblePanelGap.roundToPx() }
+        val placement = panelPlacement(
+            bubbleAnchor = BubblePointPx(posX.roundToInt(), posY.roundToInt()),
+            bubbleSizePx = bubbleSizePx,
+            panelHeightPx = panelHeightPx,
+            gapPx = gapPx,
+            area = area,
+        )
+        val panelMaxHeight = with(density) { placement.maxHeightPx.toDp() }
+        val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
+
         Box(
             modifier = Modifier
                 .onSizeChanged { size ->
@@ -609,6 +556,7 @@ private fun InAppFloatingBubbleOverlay(
                         viewHeightPx = measuredSize.height,
                         dockedRight = dockedRight,
                         area = area,
+                        opensUp = placement.opensUp,
                     )
                     IntOffset(resolved.x, resolved.y)
                 },
@@ -621,11 +569,19 @@ private fun InAppFloatingBubbleOverlay(
                 dockedRight = dockedRight,
                 liquidStretchX = liquidStretchX,
                 liquidStretchY = liquidStretchY,
+                opensUp = placement.opensUp,
+                panelMaxHeight = panelMaxHeight,
+                panelMaxWidth = panelMaxWidth,
+                dragging = dragging,
+                lookAt = if (dragging) dragLook else null,
                 onDragStart = {
                     dragging = true
                     capturedInDismiss = false
+                    companion.sounds.play(CompanionSound.Lift)
                 },
                 onDragBy = { delta ->
+                    val length = hypot(delta.x, delta.y)
+                    if (length > DRAG_LOOK_MIN_PX) dragLook = Offset(delta.x / length, delta.y / length)
                     val next = clampBubblePosition(
                         point = BubblePointPx((posX + delta.x).roundToInt(), (posY + delta.y).roundToInt()),
                         bubbleSizePx = bubbleSizePx,
@@ -643,10 +599,13 @@ private fun InAppFloatingBubbleOverlay(
                 },
                 onDragEnd = {
                     dragging = false
+                    dragLook = null
                     if (capturedInDismiss) {
                         capturedInDismiss = false
+                        companion.sounds.play(CompanionSound.Dismiss)
                         onDismissBubble()
                     } else {
+                        companion.sounds.play(CompanionSound.Snap)
                         val snapped = snapToEdge(
                             point = BubblePointPx(posX.roundToInt(), posY.roundToInt()),
                             bubbleSizePx = bubbleSizePx,

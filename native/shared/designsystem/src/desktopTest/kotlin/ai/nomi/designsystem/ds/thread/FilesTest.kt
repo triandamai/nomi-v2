@@ -138,6 +138,15 @@ class FilesTest {
     }
 
     @Test
+    fun `an upload with no byte count turns a spinner and draws no bar it can't fill`() {
+        bed.show { ComposerFile("mutasi-bca-okt-2026.pdf", FileStatus.Uploading, "Uploading · 4,2 MB", onRemove = {}) }
+        rule.onNode(SemanticsMatcher("a progress bar") { it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo) != null }).assertDoesNotExist()
+        rule.onNodeWithTag(FILE_SPINNER_TAG, useUnmergedTree = true).assertExists()
+        text("Uploading · 4,2 MB").assertExists()
+        named("Cancel upload of mutasi-bca-okt-2026.pdf").assertExists()
+    }
+
+    @Test
     fun `clicking a previewable image or file chip opens its preview without removing it`() {
         var previewed = 0
         var removed = 0

@@ -12,10 +12,12 @@ const form = {
 	description: 'For a busy warung',
 	monthly_tokens: '5 000 000',
 	price_label: 'Rp 99.000 / month',
+	price_idr: '',
 	features: 'Everything in Free\n\nPriority answers\n',
 	card_tone: 'ember',
 	promo_label: '',
 	promo_price_label: '',
+	promo_price_idr: '',
 	promo_ends_at: '',
 	is_active: 'on',
 	sort_order: '2',
@@ -36,7 +38,7 @@ describe('a plan', () => {
 	});
 
 	it('creates a plan from the form, features one per line', async () => {
-		const { api, event: saving } = event('new', { form, answer: () => json({ id: 'p9' }, 201) });
+		const { api, event: saving } = event('new', { form: { ...form, price_idr: '99.000' }, answer: () => json({ id: 'p9' }, 201) });
 		expect(await thrown(() => actions.save(saving))).toMatchObject({ status: 303, location: '/admin/plans/p9' });
 		expect(api.calls[0]).toMatchObject({
 			method: 'POST',
@@ -47,10 +49,12 @@ describe('a plan', () => {
 				description: 'For a busy warung',
 				monthly_tokens: 5_000_000,
 				price_label: 'Rp 99.000 / month',
+				price_idr: 99_000,
 				features: ['Everything in Free', 'Priority answers'],
 				card_tone: 'ember',
 				promo_label: null,
 				promo_price_label: null,
+				promo_price_idr: null,
 				promo_ends_at: null,
 				is_active: true,
 				sort_order: 2,
@@ -59,14 +63,35 @@ describe('a plan', () => {
 	});
 
 	it('saves an existing plan, hidden and with a promotion until a day', async () => {
-		const { api, event: saving } = event('p1', { form: { ...form, is_active: '', promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_ends_at: '2026-12-31' }, answer: () => json(plan) });
+		const { api, event: saving } = event('p1', {
+			form: { ...form, is_active: '', price_idr: '', promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_price_idr: '49 000', promo_ends_at: '2026-12-31' },
+			answer: () => json(plan),
+		});
 		expect(await actions.save(saving)).toMatchObject({ action: 'save', ok: true });
 		expect(api.calls[0]).toMatchObject({ method: 'PUT', url: 'http://api.test/api/admin/plans/p1' });
-		expect(api.calls[0].body).toMatchObject({ is_active: false, promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_ends_at: '2026-12-31T23:59:59.000Z' });
+		expect(api.calls[0].body).toMatchObject({
+			is_active: false,
+			price_idr: null,
+			promo_label: 'Ramadan',
+			promo_price_label: 'Rp 49.000',
+			promo_price_idr: 49_000,
+			promo_ends_at: '2026-12-31T23:59:59.000Z',
+		});
 	});
 
 	it('refuses what the backend would, before sending', async () => {
-		for (const wrong of [{ name: '' }, { slug: 'Pro Plan' }, { monthly_tokens: '0' }, { monthly_tokens: 'many' }, { card_tone: 'neon' }, { promo_ends_at: 'soon' }, { sort_order: 'first' }]) {
+		for (const wrong of [
+			{ name: '' },
+			{ slug: 'Pro Plan' },
+			{ monthly_tokens: '0' },
+			{ monthly_tokens: 'many' },
+			{ price_idr: '0' },
+			{ price_idr: '-1000' },
+			{ promo_price_idr: '-1' },
+			{ card_tone: 'neon' },
+			{ promo_ends_at: 'soon' },
+			{ sort_order: 'first' },
+		]) {
 			const { api, event: saving } = event('p1', { form: { ...form, ...wrong } });
 			expect(await actions.save(saving)).toMatchObject({ status: 400, data: { action: 'save', ok: false } });
 			expect(api.calls).toEqual([]);

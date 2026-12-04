@@ -207,7 +207,7 @@ type PreferencesRow = (bool, bool, bool, Option<NaiveTime>, Option<NaiveTime>);
 const TIME_FORMAT: &str = "%H:%M";
 
 fn preferences_from(row: Option<PreferencesRow>) -> NotificationPreferences {
-    let (email_account, email_promos, push_reminders, start, end) = row.unwrap_or((true, true, true, None, None));
+    let (email_account, email_promos, push_reminders, start, end) = row.unwrap_or((true, false, true, None, None));
     let quiet_hours = match (start, end) {
         (Some(start), Some(end)) => Some(QuietHours { start: start.format(TIME_FORMAT).to_string(), end: end.format(TIME_FORMAT).to_string() }),
         _ => None,
@@ -293,7 +293,7 @@ async fn save_preferences(state: &AppState, user_id: Uuid, req: UpdateNotificati
     let mut tx = state.pool.begin().await.map_err(failed)?;
     sqlx::query(
         "INSERT INTO user_preferences (user_id, email_account, email_promos, push_reminders, quiet_hours_start, quiet_hours_end) \
-         VALUES ($1, COALESCE($2, true), COALESCE($3, true), COALESCE($4, true), $6, $7) \
+         VALUES ($1, COALESCE($2, true), COALESCE($3, false), COALESCE($4, true), $6, $7) \
          ON CONFLICT (user_id) DO UPDATE SET \
            email_account = COALESCE($2, user_preferences.email_account), \
            email_promos = COALESCE($3, user_preferences.email_promos), \
@@ -312,6 +312,10 @@ async fn save_preferences(state: &AppState, user_id: Uuid, req: UpdateNotificati
     .execute(&mut *tx)
     .await
     .map_err(failed)?;
+    if req.email_account.is_some() {
+        // The old all-emails switch decides every type's email again.
+        sqlx::query("UPDATE notification_settings SET email = NULL, updated_at = now() WHERE user_id = $1").bind(user_id).execute(&mut *tx).await.map_err(failed)?;
+    }
     if quiet_set {
         sqlx::query("UPDATE reminders SET held_until = NULL WHERE user_id = $1 AND held_until IS NOT NULL")
             .bind(user_id)
@@ -321,6 +325,56 @@ async fn save_preferences(state: &AppState, user_id: Uuid, req: UpdateNotificati
     }
     tx.commit().await.map_err(failed)?;
     load_preferences(state, user_id).await
+}
+
+/// Settings › Notifications: every type with its channels, and quiet hours.
+#[derive(Serialize)]
+pub struct NotificationSettingsPage {
+    pub groups: Vec<crate::notification_settings::GroupView>,
+    pub quiet_hours: Option<QuietHours>,
+}
+
+/// `GET /api/notifications/settings`.
+pub async fn get_settings(State(state): State<AppState>, AuthClaims(claims): AuthClaims) -> Result<Json<NotificationSettingsPage>, ApiError> {
+    let groups = crate::notification_settings::page(&state.pool, claims.sub).await.map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load notification settings"))?;
+    let quiet_hours = load_preferences(&state, claims.sub).await?.quiet_hours;
+    Ok(Json(NotificationSettingsPage { groups, quiet_hours }))
+}
+
+/// One change on Settings › Notifications: a type's channel (`category`, `channel`, `enabled`),
+/// or quiet hours (null to turn them off).
+#[derive(Deserialize)]
+pub struct UpdateNotificationSettings {
+    pub category: Option<String>,
+    pub channel: Option<String>,
+    pub enabled: Option<bool>,
+    #[serde(default, deserialize_with = "present")]
+    pub quiet_hours: Option<Option<QuietHours>>,
+}
+
+/// `PUT /api/notifications/settings`: 204; 409 for a channel that can't be switched off; 400 for a
+/// type or channel that isn't one.
+pub async fn put_settings(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(req): Json<UpdateNotificationSettings>) -> Result<StatusCode, ApiError> {
+    use crate::notification_settings::{self as settings, Category, Channel, SetError};
+    if let Some(quiet_hours) = req.quiet_hours {
+        let update = UpdateNotificationPreferences { email_account: None, email_promos: None, push_reminders: None, quiet_hours: Some(quiet_hours) };
+        save_preferences(&state, claims.sub, update).await?;
+        return Ok(StatusCode::NO_CONTENT);
+    }
+    let category = req.category.as_deref().and_then(Category::parse).ok_or((StatusCode::BAD_REQUEST, "unknown notification type"))?;
+    let channel = match req.channel.as_deref() {
+        Some("push") => Channel::Push,
+        Some("email") => Channel::Email,
+        Some("web") => Channel::Web,
+        _ => return Err((StatusCode::BAD_REQUEST, "channel is push, email or web")),
+    };
+    let enabled = req.enabled.ok_or((StatusCode::BAD_REQUEST, "say whether it's on"))?;
+    match settings::set(&state.pool, claims.sub, category, channel, enabled).await {
+        Ok(()) => Ok(StatusCode::NO_CONTENT),
+        Err(SetError::Locked) => Err((StatusCode::CONFLICT, "this one always reaches you")),
+        Err(SetError::Unavailable) => Err((StatusCode::BAD_REQUEST, "this type has no such channel")),
+        Err(SetError::Db(_)) => Err((StatusCode::INTERNAL_SERVER_ERROR, "failed to save notification settings")),
+    }
 }
 
 fn require_broadcast_permission(claims: &nomi_auth::claims::Claims, level: &str) -> Result<(), ApiError> {

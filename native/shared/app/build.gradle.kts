@@ -25,12 +25,14 @@ kotlin {
             implementation(projects.shared.feature.home)
             implementation(projects.shared.feature.chats)
             implementation(projects.shared.feature.chat)
+            implementation(projects.shared.feature.files)
             implementation(projects.shared.feature.notifications)
             implementation(projects.shared.feature.settings)
             api(projects.shared.companion)
             implementation(libs.compose.material3)
             implementation(libs.compose.adaptive)
             implementation(libs.navigation3.ui)
+            implementation(libs.compose.ui.backhandler)
             implementation(libs.lifecycle.viewmodel.navigation3)
             implementation(libs.lifecycle.viewmodel.compose)
             implementation(libs.lifecycle.runtime.compose)
@@ -39,6 +41,7 @@ kotlin {
             api(libs.koin.core)
             implementation(libs.koin.compose)
             implementation(libs.koin.compose.viewmodel)
+            implementation(libs.datetime)
         }
         commonTest.dependencies {
             implementation(libs.coroutines.test)
@@ -53,7 +56,6 @@ kotlin {
                 implementation(libs.junit4)
                 implementation(libs.koin.test)
                 implementation(libs.roborazzi.compose.desktop)
-                implementation(libs.datetime)
                 // The desktop app's Main dispatcher (desktopApp ships the same).
                 implementation(libs.coroutines.swing)
             }

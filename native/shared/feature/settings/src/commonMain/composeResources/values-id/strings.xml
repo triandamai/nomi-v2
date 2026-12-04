@@ -1,25 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="drawer_add">Tambahkan %1$s ke laci</string>
-    <string name="drawer_always">Selalu di laci</string>
-    <string name="drawer_available">Fitur yang tersedia</string>
-    <string name="drawer_available_empty">Semua fitur sudah disematkan.</string>
-    <string name="drawer_locked">Terkunci</string>
-    <string name="drawer_move_down">Pindahkan %1$s ke bawah</string>
-    <string name="drawer_move_up">Pindahkan %1$s ke atas</string>
-    <string name="drawer_pinned">Fitur yang disematkan</string>
-    <string name="drawer_pinned_empty">Belum ada fitur yang disematkan. Tambahkan fitur di bawah.</string>
-    <string name="drawer_recents">Chat terbaru</string>
-    <string name="drawer_recents_count">Jumlah chat terbaru yang ditampilkan</string>
-    <string name="drawer_recents_hint">Simpan percakapan terbarumu di bilah samping</string>
-    <string name="drawer_recents_show">Tampilkan chat terbaru</string>
-    <string name="drawer_remove">Hapus %1$s dari laci</string>
-    <string name="layout_classic">Klasik</string>
-    <string name="layout_classic_about">Kolom pesan dan daftar kru berdampingan</string>
-    <string name="layout_stage">Panggung</string>
-    <string name="layout_stage_about">Panggung di tengah dengan kolom pesan besar dan kru</string>
-    <string name="layout_today">Hari ini</string>
-    <string name="layout_today_about">Agenda harian dengan alat ringkas dan aktivitas</string>
     <string name="settings_about">Tentang</string>
     <string name="settings_appearance">Tampilan</string>
     <string name="settings_bubble">Gelembung chat</string>
@@ -45,5 +25,8 @@
     <string name="theme_light">Terang</string>
     <string name="theme_system">Sistem</string>
     <string name="timezone">Zona waktu</string>
-    <string name="timezone_choose">Pilih zona waktu</string>
+    <string name="general_zone">Zona waktu</string>
+    <string name="general_zone_body">Dipakai untuk pengingat dan aktivitasmu.</string>
+    <string name="general_zone_unset">Belum dipilih: pengingat memakai UTC sampai kamu memilih.</string>
+    <string name="general_zone_choose">Pilih zona waktumu</string>
 </resources>

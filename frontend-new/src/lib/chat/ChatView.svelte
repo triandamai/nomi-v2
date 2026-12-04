@@ -53,6 +53,8 @@
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import { longPress } from '$lib/longPress';
 	import NavBar from '$lib/ds/thread/PhoneChatNavBar.svelte';
+	import ProjectChip from '$lib/ds/thread/ProjectChip.svelte';
+	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import PhoneUserMessage from '$lib/ds/thread/PhoneMessageBubble.svelte';
 	import ActionBar from '$lib/ds/mobile/ActionBar.svelte';
@@ -60,7 +62,7 @@
 	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import { replyBlocks } from '$lib/adapters/blocks';
+	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
 	import CodeQuote from '$lib/ds/build/CodeQuote.svelte';
 	import PhoneErrorCard from '$lib/ds/thread/PhoneErrorCard.svelte';
@@ -87,6 +89,7 @@
 	import FileNote from '$lib/ds/thread/FileNote.svelte';
 	import FileViewer from '$lib/ds/thread/FileViewer.svelte';
 	import PhotoViewer from '$lib/ds/thread/PhotoViewer.svelte';
+	import ChatImages from '$lib/ds/thread/ChatImages.svelte';
 	import FileSheetHeader from '$lib/ds/thread/FileSheetHeader.svelte';
 	import type { Shell } from '$lib/server/shell';
 
@@ -158,6 +161,7 @@
 	let newName = $state('');
 
 	const header = chatHeader();
+
 	const time = appClock();
 	const language = getLocale();
 	const NIL = '00000000-0000-0000-0000-000000000000';
@@ -188,6 +192,39 @@
 	const outboxKey = $derived(`/chat/${data.chat.id}`);
 
 	let messages = $state<RenderedMessage[]>(untrack(() => data.messages));
+	// A project the crew starts here (Flow / Chat — Open the project you asked for): its card opens
+	// it by itself three seconds after it arrives, unless the person stays; only a card that arrived
+	// on this visit, once, and while the page is in view. The chat keeps a shortcut to it.
+	const loadedAtStart = new Set(untrack(() => data.messages.map((one) => one.id)));
+	const handledProjects = new Set<string>();
+	let opening = $state<{ messageId: string; projectId: string; seconds: number } | null>(null);
+	let openTimer: ReturnType<typeof setInterval> | null = null;
+	function stayHere() {
+		if (openTimer) clearInterval(openTimer);
+		openTimer = null;
+		opening = null;
+	}
+	$effect(() => {
+		const last = messages.at(-1);
+		if (!last || opening) return;
+		const projectId = opensByItself(last, loadedAtStart, handledProjects);
+		if (!projectId || document.visibilityState !== 'visible') return;
+		handledProjects.add(last.id);
+		opening = { messageId: last.id, projectId, seconds: 3 };
+		openTimer = setInterval(() => {
+			if (!opening) return;
+			if (opening.seconds > 1) return void (opening = { ...opening, seconds: opening.seconds - 1 });
+			const id = opening.projectId;
+			stayHere();
+			void goto(`${projectHref(id)}?from=${encodeURIComponent(chatId)}`);
+		}, 1000);
+	});
+	$effect(() => () => stayHere());
+	const madeProject = $derived(latestProject(messages));
+	$effect(() => {
+		header.project = madeProject ? { name: madeProject.name, type: madeProject.type, href: madeProject.href } : null;
+	});
+
 	let hasOlder = $state(untrack(() => data.hasOlder));
 	let turn = $state<LiveTurn>(untrack(() => initialTurn(data.agentStatus)));
 	let tickNow = $state(Date.now());
@@ -326,15 +363,18 @@
 				break;
 			case 'AgentPhaseChanged':
 				if (event.phase === 'retrying') retryWait ??= retryInfo(event.detail, Date.now()).seconds;
+				imageSince = event.detail === 'generate_image' ? (imageSince ?? Date.now()) : null;
 				break;
 			case 'TurnFailed':
 				retryWait = null;
+				imageSince = null;
 				toasts.show({
 					kind: 'error',
 					title: event.error || m.action_failed(),
 				});
 				break;
 			case 'TurnCompleted':
+				imageSince = null;
 				if (retryWait !== null) retried = { after: new Date(before.startedAt ?? Date.now()).toISOString(), seconds: retryWait };
 				retryWait = null;
 				if (event.message_id !== NIL) {
@@ -1206,10 +1246,20 @@
 		liveText = viewer.pages ? m.files_live_page({ page: '1', pages: String(viewer.pages) }) : '';
 	}
 
+	// While Sora is making an image (her phase is generate_image), the latest set shows it coming.
+	let imageSince = $state<number | null>(null);
+	const makingImage = (count: number) => (imageSince === null ? undefined : { label: m.chat_image_making({ index: String(count + 1) }), elapsed: elapsedLabel(tickNow - imageSince) });
+
+	// Images Sora made, open large: which reply's, which one, and what opened it.
+	let made = $state<{ images: MadeImage[]; index: number; trigger: HTMLElement | null; by: string } | null>(null);
+	const madeTiles = (images: MadeImage[]) =>
+		images.map((image, index) => ({ src: image.url, alt: m.chat_image_alt({ index: String(index + 1), count: String(images.length) }), downloadHref: `${image.url}?download` }));
+
 	async function closeViewer() {
-		const trigger = viewer?.trigger ?? photo?.trigger;
+		const trigger = viewer?.trigger ?? photo?.trigger ?? made?.trigger;
 		viewer = null;
 		photo = null;
+		made = null;
 		await tick();
 		trigger?.focus();
 	}
@@ -1337,6 +1387,10 @@
 <div class="flex h-full w-full min-h-0 flex-1">
 <div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
 	{#if phone && !pane}<NavBar title={shownTitle ?? m.nav_new_chat()} who={answering} onback={() => void goto('/chats')} onmenu={() => (sheet = { kind: 'chat' })} />{/if}
+	{#if phone && !pane && madeProject}
+		<!-- The project this chat started, pinned under the nav bar (Mobile Chat — Open the project you asked for). -->
+		<div class="flex justify-center px-4 pb-2"><ProjectChip name={madeProject.name} type={madeProject.type} href={madeProject.href} /></div>
+	{/if}
 	{#if phone && (!online || backOnline || quota !== null || flows.working.length > 0)}
 		<!-- On a phone the banners stay under the nav bar, wherever the person is in the thread (UX
 		     contract S3.4, S4 5.1, 6.2): the connection or the month's credits, then who's at work
@@ -1471,7 +1525,11 @@
 									{@const view = failureActions(message, entry.failure)}
 									<FailedReply text={entry.failure.text} title={view.title} actions={view.actions} />
 								{:else}
+									{@const images = imagesOf([...entry.cards, message])}
 									{#if !entry.quiet}<Prose {phone} html={message.content_html} />{/if}
+									{#if images.length}
+										<ChatImages images={madeTiles(images)} meta={imagesLine(images)} {phone} making={entry.latest && working ? makingImage(images.length) : undefined} onopen={(index, trigger) => (made = { images, index, trigger, by: nameOf(message) })} />
+									{/if}
 									{#each entry.cards as card (card.id)}
 										<div data-message-id={card.id} class="contents">
 											<ReplyBlocks
@@ -1509,6 +1567,9 @@
 										onreload={() => void fetchMessage(message.id)}
 										chatId={chatId}
 										onanswer={() => field?.focus()}
+										sentAt={message.created_at}
+										fresh={!loadedAtStart.has(message.id)}
+										opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
 									/>
 									{#if continued && message.created_at > continued.after}<TurnNote icon={Unplug} text={phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed })} />{/if}
 									{#if phone}
@@ -1916,6 +1977,19 @@
 {/if}
 
 {#if viewer && phone}{@render fileViewer(viewer)}{/if}
+
+{#if made}
+	{@const shown = made.images[made.index]}
+	<PhotoViewer
+		name={m.chat_image_name({ index: String(made.index + 1) })}
+		meta={m.chat_image_made_by({ name: made.by })}
+		src={shown.url}
+		where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
+		{phone}
+		downloadHref={`${shown.url}?download`}
+		onclose={() => void closeViewer()}
+	/>
+{/if}
 
 {#if photo}
 	{@const shown = photo}

@@ -3,7 +3,7 @@ package ai.nomi.app.screens
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import ai.nomi.feature.chat.LocalChatWindowWidth
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
@@ -28,7 +28,7 @@ fun ComposeContentTestRule.captureScreen(name: String, device: Device, dark: Boo
     setContent {
         NomiTheme(accent = "green", dark = dark, reducedMotion = false) {
             // The chat picks its phone layout by the window: the device's, not the test's.
-            CompositionLocalProvider(LocalChatWindowWidth provides device.width) {
+            CompositionLocalProvider(LocalWindowWidth provides device.width) {
                 Box(Modifier.size(device.width, device.height)) { screen() }
             }
         }

@@ -159,7 +159,7 @@ fn system_prompt(product: &str, articles: &[FoundArticle]) -> String {
     )
 }
 
-async fn key_from_headers(pool: &sqlx::PgPool, headers: &HeaderMap) -> Result<(Uuid, String, Uuid), ApiError> {
+pub(crate) async fn key_from_headers(pool: &sqlx::PgPool, headers: &HeaderMap) -> Result<(Uuid, String, Uuid), ApiError> {
     let key = headers
         .get("authorization")
         .and_then(|v| v.to_str().ok())

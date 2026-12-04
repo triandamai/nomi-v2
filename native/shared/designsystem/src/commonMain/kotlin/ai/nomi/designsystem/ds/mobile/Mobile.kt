@@ -127,6 +127,7 @@ import ai.nomi.designsystem.resources.ds_view_chat
 import ai.nomi.designsystem.resources.ds_view_preview
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import ai.nomi.designsystem.resources.ds_publishing_ellipsis
 
 private const val PRESSED_POP = 1.12f
 
@@ -675,7 +676,7 @@ fun MobileProgress(current: Int, total: Int, modifier: Modifier = Modifier) {
     Box(modifier.describedAs(Res.string.ds_question_of, current, total)) { StepSegments(current + 1, total, doneColor = Ds.text, nowColor = Ds.borderStrong) }
 }
 
-enum class PublishReady { Idle, Ready }
+enum class PublishReady { Idle, Ready, Publishing, Failed }
 
 /** A project's top bar on the phone: back, its name and live status, publish (or up to date), options. */
 @Composable
@@ -689,23 +690,39 @@ fun ProjectNav(project: String, status: String, publish: PublishReady, onBack: (
                 DsText(status, Ds.caption, Ds.text3, singleLine = true)
             }
         }
-        val ready = publish == PublishReady.Ready
-        val bg by animateColorAsState(if (ready) Ds.accent else Color.Transparent, DsMotion.effects(), label = "publish-bg")
+        val clickable = (publish == PublishReady.Ready || publish == PublishReady.Failed) && onPublish != null
+        val bg by animateColorAsState(if (publish == PublishReady.Ready) Ds.accent else Color.Transparent, DsMotion.effects(), label = "publish-bg")
+        val borderColor = when (publish) {
+            PublishReady.Ready -> Ds.accent
+            PublishReady.Failed -> Ds.danger
+            else -> Ds.borderStrong
+        }
         Row(
             Modifier.height(36.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp)).background(bg)
-                .border(Hairline, if (ready) Ds.accent else Ds.borderStrong, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-                .clickable(enabled = ready, role = Role.Button) { onPublish?.invoke() }.padding(horizontal = 13.dp),
+                .border(Hairline, borderColor, androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+                .clickable(enabled = clickable, role = Role.Button) { onPublish?.invoke() }.padding(horizontal = 13.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AnimatedContent(ready, label = "project-publish") { r ->
+            AnimatedContent(publish, label = "project-publish") { state ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (r) {
-                        DsIcon(Lucide.Rocket, 14.dp, Ds.accentInk)
-                        Text(if (count > 0) pluralStringResource(Res.plurals.ds_publish_changes, count, count) else stringResource(Res.string.ds_publish), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.accentInk)
-                    } else {
-                        DsIcon(Lucide.Check, 14.dp, Ds.text3)
-                        Text(stringResource(Res.string.ds_up_to_date), style = Ds.ui, color = Ds.text2)
+                    when (state) {
+                        PublishReady.Ready -> {
+                            DsIcon(Lucide.Rocket, 14.dp, Ds.accentInk)
+                            Text(if (count > 0) pluralStringResource(Res.plurals.ds_publish_changes, count, count) else stringResource(Res.string.ds_publish), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.accentInk)
+                        }
+                        PublishReady.Publishing -> {
+                            DsIcon(Lucide.Loader, 14.dp, Ds.text3)
+                            Text(stringResource(Res.string.ds_publishing_ellipsis), style = Ds.ui, color = Ds.text2)
+                        }
+                        PublishReady.Failed -> {
+                            DsIcon(Lucide.CircleAlert, 14.dp, Ds.danger)
+                            Text(stringResource(Res.string.ds_retry), style = Ds.ui.copy(fontWeight = FontWeight.Medium), color = Ds.danger)
+                        }
+                        PublishReady.Idle -> {
+                            DsIcon(Lucide.Check, 14.dp, Ds.text3)
+                            Text(stringResource(Res.string.ds_up_to_date), style = Ds.ui, color = Ds.text2)
+                        }
                     }
                 }
             }

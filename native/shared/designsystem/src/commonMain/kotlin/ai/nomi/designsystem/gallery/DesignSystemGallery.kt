@@ -267,7 +267,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -286,7 +288,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 /** The three sheets, as on the web's /design-system. */
-enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build"), Thread("Thread") }
+enum class GallerySheet(val label: String) { Primitives("Primitives"), Chat("Chat responses"), Build("Build"), Thread("Thread"), Phone("Phone") }
 
 private val SheetMaxWidth = 760.dp
 
@@ -299,7 +301,8 @@ fun DesignSystemGallery(modifier: Modifier = Modifier, initial: GallerySheet = G
     var sheet by rememberSaveable { mutableStateOf(initial) }
     val toasts = remember { DsToasts() }
     Box(modifier.fillMaxSize().background(Ds.bg)) {
-        Column(Modifier.fillMaxSize()) {
+        // Under the status bar and above the navigation bar on a phone, so Back isn't under the notch.
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onBack != null) DsIconButton(Lucide.ArrowLeft, "Back", onBack, variant = DsIconButtonVariant.Ghost)
                 Text("Design system", style = MaterialTheme.typography.titleLarge, color = Ds.text, modifier = Modifier.padding(start = if (onBack == null) 12.dp else 0.dp))
@@ -339,6 +342,7 @@ fun gallerySections(sheet: GallerySheet, toasts: DsToasts): List<GallerySection>
         GallerySheet.Chat -> chatResponses()
         GallerySheet.Build -> buildSheet()
         GallerySheet.Thread -> thread()
+        GallerySheet.Phone -> phone()
     }
 }.sections
 

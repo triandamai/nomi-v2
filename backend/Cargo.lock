@@ -3401,12 +3401,16 @@ dependencies = [
  "nomi-llm",
  "nomi-storage",
  "nomi-test-support",
+ "nomi-tools-attachments",
+ "nomi-tools-images",
+ "nomi-usage",
  "resvg",
  "serde_json",
  "sqlx",
  "tokio",
  "tracing",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -3575,6 +3579,7 @@ dependencies = [
  "axum",
  "nomi-agent-core",
  "nomi-agent-workspace",
+ "nomi-legal",
  "nomi-mail",
  "nomi-realtime",
  "nomi-server",
@@ -3650,6 +3655,19 @@ version = "0.1.0"
 dependencies = [
  "rust-i18n",
  "serde",
+]
+
+[[package]]
+name = "nomi-legal"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "hex",
+ "serde",
+ "sha2 0.10.9",
+ "sqlx",
+ "tokio",
+ "uuid",
 ]
 
 [[package]]
@@ -3791,6 +3809,7 @@ dependencies = [
  "nomi-auth",
  "nomi-embedding",
  "nomi-i18n",
+ "nomi-legal",
  "nomi-llm",
  "nomi-mail",
  "nomi-mcp",
@@ -3961,6 +3980,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomi-tools-images"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nomi-tool",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tokio",
+ "tracing",
+ "wiremock",
+]
+
+[[package]]
 name = "nomi-tools-money"
 version = "0.1.0"
 dependencies = [
@@ -4108,6 +4142,7 @@ dependencies = [
  "chrono",
  "nomi-agent-chitchat",
  "nomi-agent-core",
+ "nomi-agent-design",
  "nomi-agent-files",
  "nomi-agent-money",
  "nomi-agent-personality",
@@ -4168,6 +4203,7 @@ dependencies = [
  "nomi-agent-reminders",
  "nomi-agent-supervisor",
  "nomi-attachments",
+ "nomi-auth",
  "nomi-embedding",
  "nomi-i18n",
  "nomi-llm",

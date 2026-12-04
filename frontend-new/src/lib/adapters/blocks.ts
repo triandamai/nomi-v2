@@ -47,6 +47,8 @@ export type ReplyBlock =
 	| { kind: 'voice'; key: string; url: string; text: string }
 	| { kind: 'memory_used'; key: string; facts: string[] }
 	| { kind: 'memory_saved'; key: string; facts: string[]; /** Each fact's memory, for Undo to forget it. */ ids: string[] }
+	| { kind: 'project'; key: string; projectId: string; sessionId: string; name: string; type: 'web' | 'presentation' | 'video' }
+	| { kind: 'image'; key: string; url: string; aspect: string; size: string; model: string; usd: number }
 	| { kind: 'unsupported'; key: string; view: string };
 
 export type FormField = { key: string; label: string; type: 'text' | 'textarea' | 'number' | 'date' | 'time' | 'select' | 'multiselect' | 'checkbox'; required: boolean; options: string[]; placeholder?: string; initial?: Scalar };
@@ -308,8 +310,14 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 					})),
 				});
 				break;
+			case 'project_link':
+				items.push({ kind: 'project', key, projectId: String(block.project_id ?? ''), sessionId: String(block.session_id ?? ''), name: String(block.name ?? ''), type: block.project_type === 'presentation' || block.project_type === 'video' ? block.project_type : 'web' });
+				break;
 			case 'voice':
 				items.push({ kind: 'voice', key, url: String(block.url ?? ''), text: String(block.text ?? '') });
+				break;
+			case 'image':
+				items.push({ kind: 'image', key, url: String(block.url ?? ''), aspect: String(block.aspect ?? ''), size: String(block.size ?? ''), model: String(block.model ?? ''), usd: Number(block.usd ?? 0) });
 				break;
 		}
 	});
@@ -318,4 +326,17 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 	if (message.used_memories?.length) items.push({ kind: 'memory_used', key: `${message.id}-used`, facts: message.used_memories.map((memory) => memory.content) });
 	if (message.saved_memories?.length && message.sender === 'assistant') items.push({ kind: 'memory_saved', key: `${message.id}-saved`, facts: message.saved_memories.map((memory) => memory.content), ids: message.saved_memories.map((memory) => memory.id) });
 	return items;
+}
+
+export type MadeImage = Extract<ReplyBlock, { kind: 'image' }>;
+
+/** The images Sora made across a reply's messages (its cards, then the reply), in order. */
+export function imagesOf(messages: RenderedMessage[]): MadeImage[] {
+	return messages.flatMap((message) => replyBlocks(message, { language: 'en' }).filter((block): block is MadeImage => block.kind === 'image' && block.url !== ''));
+}
+
+/** How many images a reply has and what they cost, in one line: "3 images · $0.12". */
+export function imagesLine(images: MadeImage[]): string {
+	const cost = `$${images.reduce((sum, image) => sum + image.usd, 0).toFixed(2)}`;
+	return images.length === 1 ? m.chat_images_meta_one({ cost }) : m.chat_images_meta({ count: String(images.length), cost });
 }

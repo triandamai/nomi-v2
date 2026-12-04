@@ -1,0 +1,22 @@
+/* Nomi's own theme, tokens and fonts: the desk looks exactly like the product. */
+@import '../../frontend-new/src/app.css';
+@source '../../frontend-new/src/lib/ds';
+@source './';
+
+@layer base {
+	html,
+	body {
+		height: 100%;
+	}
+	input[type='date'],
+	input[type='time'],
+	input[type='number'],
+	select,
+	textarea {
+		font: inherit;
+		color: inherit;
+	}
+	::selection {
+		background: var(--nm-accent-bg);
+	}
+}

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
  * The app's handle on the Rust engine: one per process, owned by the app, never by a screen.
  *
  * The models ([SdkConfig], [SdkEvent], [SdkState], [Diagnostics], [NomiException], [AccountStore]
- * and the stored models) are the SDK's public types, generated from `rust/crates/nomi-sdk`.
+ * and the stored models) are the SDK's public types, generated from `native/rust/crates/nomi-sdk`.
  */
 interface NomiClient {
     /**
@@ -182,6 +182,9 @@ interface NomiClient {
     /** Changes the preferences set in [update]; returns them all. */
     suspend fun updatePreferences(update: PreferencesUpdate): Preferences
 
+    /** Saves the profile fields set in [update]; returns the profile as saved. A taken username is an Http error, status 409. */
+    suspend fun updateProfile(update: ProfileUpdate): Profile
+
     /** The home page's status: what happened while away, today, plans. */
     suspend fun homeSummary(): HomeSummary
 
@@ -229,6 +232,12 @@ interface NomiClient {
 
     /** Starts an empty project; send its chat the first message to have Koda start building. */
     suspend fun createProject(orgId: String?): CreatedProject
+
+    /** The person's workspaces and the one projects come from; the first is picked for projects while none is. */
+    suspend fun workspaces(): WorkspaceList
+
+    /** Lists and starts projects from [orgId], switching the active workspace to it. */
+    suspend fun chooseProjectWorkspace(orgId: String)
 
     /** The project whose chat is [sessionId]; [NomiException.Http] 404 for an ordinary chat. */
     suspend fun projectForChat(sessionId: String): ProjectDetail
@@ -301,6 +310,12 @@ interface NomiClient {
 
     /** Deletes the project for good. */
     suspend fun deleteProject(projectId: String)
+
+    /** Uploads a file picked in the composer (`POST /api/attachments`); [kind] only for a voice note (`voice`). */
+    suspend fun uploadAttachment(name: String, mime: String, bytes: ByteArray, kind: String?): AttachmentRef
+
+    /** Deletes a file taken out of the composer before its message was sent. */
+    suspend fun discardAttachment(id: String)
 
     /** A small preview of an attached image, as the encoded image. */
     suspend fun attachmentPreview(id: String): ByteArray

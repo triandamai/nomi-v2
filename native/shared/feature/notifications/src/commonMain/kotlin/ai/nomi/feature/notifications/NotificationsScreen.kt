@@ -19,7 +19,7 @@ import ai.nomi.designsystem.component.NomiFilterChip
 import ai.nomi.designsystem.component.NomiListPanel
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.component.NomiRow
-import ai.nomi.designsystem.layout.NomiPage
+import ai.nomi.designsystem.layout.NomiTabPage
 import ai.nomi.designsystem.shape.AgentIdentity
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.NomiIdentity
@@ -123,7 +123,7 @@ fun NotificationsContent(
         }
     }
 
-    NomiPage(
+    NomiTabPage(
         title = stringResource(Res.string.inbox_title),
         modifier = modifier.testTag(NOTIFICATIONS_SCREEN_TAG),
         actions = {

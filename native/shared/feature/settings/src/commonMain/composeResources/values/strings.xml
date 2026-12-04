@@ -1,25 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="drawer_add">Add %1$s to drawer</string>
-    <string name="drawer_always">Always in drawer</string>
-    <string name="drawer_available">Available features</string>
-    <string name="drawer_available_empty">All available features are pinned.</string>
-    <string name="drawer_locked">Locked</string>
-    <string name="drawer_move_down">Move %1$s down</string>
-    <string name="drawer_move_up">Move %1$s up</string>
-    <string name="drawer_pinned">Pinned features</string>
-    <string name="drawer_pinned_empty">No features pinned. Add features below.</string>
-    <string name="drawer_recents">Recent chats</string>
-    <string name="drawer_recents_count">Number of recents to show</string>
-    <string name="drawer_recents_hint">Keep your recent conversations handy in the sidebar</string>
-    <string name="drawer_recents_show">Show recent chats</string>
-    <string name="drawer_remove">Remove %1$s from drawer</string>
-    <string name="layout_classic">Classic</string>
-    <string name="layout_classic_about">Side-by-side composer and crew roster</string>
-    <string name="layout_stage">Stage</string>
-    <string name="layout_stage_about">Centered stage with hero composer and crew</string>
-    <string name="layout_today">Today</string>
-    <string name="layout_today_about">Daily agenda with compact tools and activity</string>
     <string name="settings_about">About</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_bubble">Chat head bubble</string>
@@ -45,5 +25,8 @@
     <string name="theme_light">Light</string>
     <string name="theme_system">System</string>
     <string name="timezone">Timezone</string>
-    <string name="timezone_choose">Choose timezone</string>
+    <string name="general_zone">Time zone</string>
+    <string name="general_zone_body">Used for reminders and your activity.</string>
+    <string name="general_zone_unset">Not chosen yet: reminders use UTC until you choose one.</string>
+    <string name="general_zone_choose">Choose your time zone</string>
 </resources>

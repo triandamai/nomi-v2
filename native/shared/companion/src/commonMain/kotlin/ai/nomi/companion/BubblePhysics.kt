@@ -82,10 +82,36 @@ fun isInsideDismissTarget(
     return distance <= captureRadiusPx
 }
 
+/** Which side of the head the companion panel opens on, and how tall it may be there. */
+data class PanelPlacement(val opensUp: Boolean, val maxHeightPx: Int)
+
+/**
+ * Where the panel opens for a head at [bubbleAnchor]: below it when [panelHeightPx] fits there, above it when it
+ * fits there instead, and otherwise on the roomier side, shrunk to that room. [gapPx] is the space between the head
+ * and the panel. The head itself never moves.
+ */
+fun panelPlacement(
+    bubbleAnchor: BubblePointPx,
+    bubbleSizePx: Int,
+    panelHeightPx: Int,
+    gapPx: Int,
+    area: ScreenAreaPx,
+): PanelPlacement {
+    val roomBelow = area.heightPx - area.bottomInsetPx - area.marginPx - (bubbleAnchor.y + bubbleSizePx) - gapPx
+    val roomAbove = bubbleAnchor.y - (area.topInsetPx + area.marginPx) - gapPx
+    return when {
+        roomBelow >= panelHeightPx -> PanelPlacement(opensUp = false, maxHeightPx = panelHeightPx)
+        roomAbove >= panelHeightPx -> PanelPlacement(opensUp = true, maxHeightPx = panelHeightPx)
+        roomAbove > roomBelow -> PanelPlacement(opensUp = true, maxHeightPx = roomAbove.coerceAtLeast(0))
+        else -> PanelPlacement(opensUp = false, maxHeightPx = roomBelow.coerceAtLeast(0))
+    }
+}
+
 /**
  * Computes the top-left window `(x, y)` for an overlay view of measured size `([viewWidthPx], [viewHeightPx])`
- * given the collapsed bubble's anchor position [bubbleAnchor] (size [bubbleSizePx]) and [dockedRight],
- * ensuring that when the bubble expands or peeks, its wider/taller card shifts inward to stay completely inside [area].
+ * holding the head at [bubbleAnchor] (size [bubbleSizePx]) and whatever opens beside it. The head stays where it is:
+ * the window grows away from the edge it's docked to ([dockedRight]) and downward, or upward when [opensUp] (the
+ * head is then at the window's bottom). The result is clamped to [area] only as a last resort.
  */
 fun resolveOverlayWindowPosition(
     bubbleAnchor: BubblePointPx,
@@ -94,20 +120,18 @@ fun resolveOverlayWindowPosition(
     viewHeightPx: Int,
     dockedRight: Boolean,
     area: ScreenAreaPx,
+    opensUp: Boolean = false,
 ): BubblePointPx {
     val effectiveW = viewWidthPx.coerceAtLeast(bubbleSizePx)
     val effectiveH = viewHeightPx.coerceAtLeast(bubbleSizePx)
     val minX = area.marginPx
     val maxX = (area.widthPx - effectiveW - area.marginPx).coerceAtLeast(minX)
-    val rawX = if (dockedRight) {
-        bubbleAnchor.x + bubbleSizePx - effectiveW
-    } else {
-        bubbleAnchor.x
-    }
+    val rawX = if (dockedRight) bubbleAnchor.x + bubbleSizePx - effectiveW else bubbleAnchor.x
+    val rawY = if (opensUp) bubbleAnchor.y + bubbleSizePx - effectiveH else bubbleAnchor.y
     val minY = area.topInsetPx + area.marginPx
     val maxY = (area.heightPx - area.bottomInsetPx - effectiveH - area.marginPx).coerceAtLeast(minY)
     return BubblePointPx(
         x = rawX.coerceIn(minX, maxX),
-        y = bubbleAnchor.y.coerceIn(minY, maxY),
+        y = rawY.coerceIn(minY, maxY),
     )
 }

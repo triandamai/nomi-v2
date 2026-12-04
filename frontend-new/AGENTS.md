@@ -582,6 +582,23 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   Nomi Labs column) and its languages switch the page. The waitlist is left out (BACKEND_TODO.md). The
   dark (170:3097) and 390 (170:3425) frames wait for their design to be read; until then the page is
   light, and narrower screens reflow the desktop layout.
+- The legal pages (`/legal`, `/legal/<doc>`; docs/ux/work/legal/20-pen-changes.md, built without a UX gate
+  by the owner's call, docs/ux/bypass-log.md) wear the landing page's own nav and footer
+  (`LandingNav`, `LandingFooter`), as the owner asked ("follow the current style landing page"), not
+  the pen's drawing of a landing nav and footer (its links to Templates, Showcase, Pricing, Docs,
+  Changelog, Status, the social icons and "All systems normal" have no pages). Their colours point at
+  the app's tokens there, so the pages follow the person's theme; the lockup is drawn in place so its
+  wordmark takes the text colour. The documents, their versions and dates are the backend's (edited
+  in Admin, `/api/legal/documents`); "Riwayat versi" leads to the version history at the foot of the
+  page (the pen draws only the link), and each older version has its page (`/legal/<doc>/v/<version>`).
+  Unduh PDF is made on request (`/legal/<doc>/pdf`, pdfkit's Helvetica: no browser in the image), so a
+  document edited in Admin downloads as it now reads. Its marketing type (52, 17, 24, 36, 18 and the 16 / 1.6 prose) lives in the
+  pages' scoped styles, as the landing's does. The AI statement wears `bot`, not the pen's sparkles.
+  A table's header row shows on a desktop (the pen draws a two-column table without one); a phone
+  stacks each row. Settings › Terms & privacy leaves out "Download my data" and "Export all data"
+  (no account export: BACKEND_TODO.md) and the tip "Changes save as you go" (nothing on it saves); its
+  group names are sentence case, as on General. The consent gate's phone boxes are the design system's
+  16 (the pen's 20 has no checkbox of its own).
 - The crew column lists every agent the backend has, so eleven: Iris (the inspector), whom the pen
   doesn't draw, shows her initial in place of a mascot.
 
@@ -593,9 +610,9 @@ reminders, with the work agents will do later beside them.
   (Accept/Decline an invite, "Ask Koda to fix", "Open log") have nothing to call.
 - No snooze on a reminder that's still ahead (the pen's alarm-clock tool): the backend's snooze
   moves a reminder to N minutes from now, which would bring an upcoming one forward.
-- How it reaches you: "Push for reminders" and "Quiet hours" live in Settings › General, so they're
-  kept in one place; "All notification settings" is left out (there's no such page). The two email
-  settings the backend has are shown instead: account changes, and news and offers.
+- How it reaches you: a link to Settings › Notifications (`/settings/notifications`), where each kind of
+  notice has its push, email and Inbox switches and quiet hours live; the pen's per-row switches here
+  are left out so the settings are in one place.
 - "Earlier this week · 5 read" is "Earlier" with its count: it holds everything before today the
   pages loaded so far reach, with "Show older" for the next page of notifications.
 - The quick reminder's hint ("↵ add") runs 9px into the field's right padding, as the pen's does.
@@ -634,10 +651,12 @@ drawn dead:
   member; the backend keeps it as `default_agent`), with that member's mascot in the select as
   drawn. "Enter sends" off makes Enter a new line and ⌘ or Ctrl+Enter send, in every composer, and
   the keys under Home's say so.
-- Notifications: Reminders switches the reminder pushes. Quiet hours is the pen's select and switch:
-  the select offers the usual nights (21:00–06:00 to 00:00–08:00, a saved other one kept first)
-  and waits while they're off. Its line says what they do ("reminders wait until they end"), not
-  the pen's "learned from your routines", which nothing works out.
+- Notifications is one row, Manage, that opens Settings › Notifications (designed in Nomi.pen and built
+  without a UX gate by the owner's call): a table per group of each kind of notice by Push, Email and
+  Web (Inbox), the backend's `/api/notifications/settings`. Channels that can't be switched off
+  (receipts and plan changes by email and in Inbox; account notices in Inbox) are checked and dimmed,
+  with the reason on the info mark; chat replies and reminders are pushes only. Quiet hours moved there
+  too. On a phone each type is a row naming its channels, opening a sheet of switches.
 - The password row's "Change" (or "Set password", for an account made with a code or Google) opens
   a dialog the pen doesn't draw, built from the design system's Dialog and fields: the current
   password when there is one, the new one twice, and "Forgot it? Reset it by email" for the emailed
@@ -936,6 +955,14 @@ steps; what isn't there yet is left out, not drawn dead:
   on the ask that's next, so the phone offers Let … go first only when that one is the teammate's ask
   behind yours. The Usage sheet (tokens & cost) isn't on the phone's ··· yet: the pen draws no row. Nor is Sora's Design pane (the desktop's Design tab, once a project has previews or
   directions): the pen draws no phone frame for it.
+- Presentations and videos are projects too (Flow / Presentation Studio `eUQ70`, Video Maker Studio
+  `dVvzU`): Projects shows them with their kind's card and panel, and the composer's kind switch starts
+  one. A presentation opens in Presentation Studio inside the app's frame: its slides (each the deck's
+  own page in its preview mode, sandboxed), the slide with where the deck is and its notes, Present and
+  Approve, and Sora's chat beside it. Left out until the render service is there: Export (PDF and
+  PowerPoint), and the panel's Files row reads a dash. Until Video Maker Studio is built, a video opens
+  in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
+  Studio".
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

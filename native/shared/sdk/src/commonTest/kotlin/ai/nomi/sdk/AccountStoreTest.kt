@@ -39,7 +39,7 @@ class AccountStoreTest {
     }
 
     private fun session(id: String, updatedAt: Long, unread: Boolean = false) =
-        Session(id = id, title = "Chat $id", lastMessagePreview = "", updatedAt = updatedAt, unread = unread)
+        Session(id = id, title = "Chat $id", lastMessagePreview = "", updatedAt = updatedAt, unread = unread, projectId = null)
 
     private fun message(id: String, sessionId: String, createdAt: Long) = Message(
         id = id, sessionId = sessionId, role = "user", agentType = null, agentDisplayName = null,

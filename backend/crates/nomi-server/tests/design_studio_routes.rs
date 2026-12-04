@@ -194,6 +194,59 @@ async fn every_preview_serves_the_deck_runtime_beside_its_own_files(pool: PgPool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_version_serves_the_images_sora_made_for_its_chat_and_no_others(pool: PgPool) {
+    use nomi_agent_core::design_images;
+    let app = App::new(pool.clone());
+    let ada = app.person("ada@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    save(&pool, session_id, &ada, &preview("editorial", "Fresh at six")).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let token = design_artifact::list(&mut conn, session_id).await.unwrap()[0].preview_token.clone();
+    drop(conn);
+    let file = design_images::new_file_name("image/jpeg");
+    nomi_storage::blob::attachment_store().put_bytes(&design_images::key(session_id, &file), b"jpeg-bytes".to_vec(), "image/jpeg").await.unwrap();
+
+    let (status, headers, body) = fetch(&app, &format!("/api/design/preview/{token}/_images/{file}")).await;
+    assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "image/jpeg"));
+    assert_eq!(body, "jpeg-bytes");
+    assert!(headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+
+    let bob = app.person("bob@acme.test").await;
+    let other_chat = chat_of(&pool, &bob).await;
+    let theirs = design_images::new_file_name("image/png");
+    nomi_storage::blob::attachment_store().put_bytes(&design_images::key(other_chat, &theirs), b"not yours".to_vec(), "image/png").await.unwrap();
+    for missing in [format!("/api/design/preview/{token}/_images/{theirs}"), format!("/api/design/preview/{token}/_images/../{file}"), format!("/api/design/preview/{token}/_images/nope.svg")] {
+        assert_eq!(fetch(&app, &missing).await.0, StatusCode::NOT_FOUND, "{missing}: only this version's chat's images");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_chat_shows_its_images_to_the_people_who_can_open_it(pool: PgPool) {
+    use nomi_agent_core::design_images;
+    let app = App::new(pool.clone());
+    let ada = app.person("ada@acme.test").await;
+    let bob = app.person("bob@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    let file = design_images::new_file_name("image/png");
+    nomi_storage::blob::attachment_store().put_bytes(&design_images::key(session_id, &file), b"png-bytes".to_vec(), "image/png").await.unwrap();
+    let uri = format!("/api/sessions/{session_id}/design/images/{file}");
+    let get = |who: &Person| Request::builder().uri(uri.clone()).header("authorization", format!("Bearer {}", who.token)).body(Body::empty()).unwrap();
+
+    let (status, headers, body) = app.raw(get(&ada)).await;
+    assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "image/png"));
+    assert_eq!(body, b"png-bytes");
+    assert_eq!(headers["x-content-type-options"], "nosniff");
+    assert!(headers["cache-control"].to_str().unwrap().starts_with("private"));
+
+    assert_eq!(app.raw(get(&bob)).await.0, StatusCode::NOT_FOUND, "only people who can open the chat");
+    assert_eq!(app.raw(Request::builder().uri(uri.clone()).body(Body::empty()).unwrap()).await.0, StatusCode::UNAUTHORIZED);
+    for missing in [format!("/api/sessions/{session_id}/design/images/nope.svg"), format!("/api/sessions/{session_id}/design/images/{}", design_images::new_file_name("image/jpeg"))] {
+        let request = Request::builder().uri(missing.clone()).header("authorization", format!("Bearer {}", ada.token)).body(Body::empty()).unwrap();
+        assert_eq!(app.raw(request).await.0, StatusCode::NOT_FOUND, "{missing}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn feedback_from_the_studio_is_kept_for_the_chat_and_listed_with_its_previews(pool: PgPool) {
     let _g = GLOBALS.lock().await;
     let app = App::new(pool.clone());

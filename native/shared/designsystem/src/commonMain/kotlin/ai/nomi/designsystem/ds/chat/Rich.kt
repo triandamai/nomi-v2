@@ -1,5 +1,6 @@
 package ai.nomi.designsystem.ds.chat
 
+import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.CopyGlyph
 import ai.nomi.designsystem.ds.Ds
@@ -9,6 +10,7 @@ import ai.nomi.designsystem.ds.DsButton
 import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsCard
 import ai.nomi.designsystem.ds.DsCardTitle
+import ai.nomi.designsystem.ds.DsHitArea
 import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsIconButton
 import ai.nomi.designsystem.ds.DsIconButtonVariant
@@ -54,6 +56,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +113,9 @@ import org.jetbrains.compose.resources.stringResource
 
 private val MENTION_PAD = 6.dp
 private const val CODE_LINE_HEIGHT = 1.7f
+
+/** A code block longer than this starts folded to its first lines. */
+private const val CODE_FOLDED_LINES = 8
 private const val OUT_OF_STOCK_ALPHA = 0.4f
 
 /** A source's number inside a sentence: a small mono chip ("1"). */
@@ -167,15 +175,32 @@ private fun CodeTokenKind.color(): Color = when (this) {
 
 /**
  * Code in a reply: its language and file, Copy (turning to "Copied"), and numbered lines that scroll sideways.
- * [tokens] highlights it line by line; without them it shows plain.
+ * [tokens] highlights it line by line; without them it shows plain. Longer than [CODE_FOLDED_LINES] lines it starts folded,
+ * with a footer toggle (native copy: frontend-new has no key for it).
  */
 @Composable
 fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, file: String? = null, tokens: List<List<CodeToken>>? = null) {
     val copier = rememberCopier()
-    val lines = tokens ?: plainLines(code)
+    val allLines = tokens ?: plainLines(code)
+    val foldable = allLines.size > CODE_FOLDED_LINES
+    var open by rememberSaveable(code) { mutableStateOf(false) }
+    val lines = if (foldable && !open) allLines.take(CODE_FOLDED_LINES) else allLines
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
+        footer = if (foldable) {
+            {
+                DsHitArea {
+                    DsText(
+                        if (open) "Show less" else "Show all %d lines".fill(allLines.size),
+                        Ds.caption, Ds.text2,
+                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
+                    )
+                }
+            }
+        } else {
+            null
+        },
         header = {
             if (language != null) Text(language, style = Ds.label, color = Ds.text3)
             DsText(file ?: "", Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)

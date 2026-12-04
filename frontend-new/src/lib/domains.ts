@@ -11,8 +11,14 @@ export interface Domains {
 /** The route the landing page lives at in this app. */
 export const LANDING_ROUTE = '/welcome';
 
-/** Built app files and the health check, which the landing page's own host must keep serving. */
-const SHARED_PREFIXES = ['/_app/', '/health'];
+/**
+ * Built app files, the health check and the public legal pages (with their PDFs), which the landing
+ * page's own host must keep serving. A prefix ending in `/` covers everything under it; any other
+ * is a path and what's under it (`/legal`, `/legal/privasi`, not `/legalese`).
+ */
+const SHARED_PREFIXES = ['/_app/', '/health', '/legal'];
+
+const shared = (pathname: string) => SHARED_PREFIXES.some((prefix) => (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname === prefix || pathname.startsWith(`${prefix}/`)));
 
 /** A file from static/ (favicon, fonts, images) or a page's data (__data.json): it has an extension. */
 const FILE = /\.[a-z0-9]+$/i;
@@ -50,7 +56,7 @@ export function crossDomainRedirect(url: { hostname: string; pathname: string; s
 	if (!split(domains)) return null;
 	const { hostname, pathname, protocol } = url;
 	if (hostname === domains.landing) {
-		if (pathname === '/' || SHARED_PREFIXES.some((prefix) => pathname.startsWith(prefix)) || FILE.test(pathname)) return null;
+		if (pathname === '/' || shared(pathname) || FILE.test(pathname)) return null;
 		if (pathname === LANDING_ROUTE) return '/';
 		return `${protocol}//${domains.app}${pathname}${url.search}`;
 	}

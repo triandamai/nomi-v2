@@ -632,9 +632,21 @@ pub(crate) async fn notify_admins(pool: &PgPool, project_id: Uuid, what: &str, d
         let title = locale.tf(title_key, &[("name", &name)]);
         let body = locale.tf(body_key, &[("detail", detail)]);
         let notice = Notice { kind: Kind::Deploy, title, body, link: Some(format!("/projects/{project_id}/app?sheet=deploy")) };
-        if let Err(e) = notifications::send(pool, user_id, notice).await {
+        if let Err(e) = notifications::send_as(pool, user_id, notice, deploy_category(what)).await {
             tracing::warn!(error = %e, "couldn't send a deploy notification");
         }
+    }
+}
+
+/// The notification type (Settings › Notifications) of a deploy event: a deploy that went live
+/// and health alerts are quieter (no email by default) than failures and publish requests.
+pub(crate) fn deploy_category(what: &str) -> crate::notification_settings::Category {
+    use crate::notification_settings::Category;
+    match what {
+        "published" => Category::DeployReady,
+        "publish_requested" => Category::PublishRequests,
+        "publish_failed" | "backend_failed" | "backend_setup_failed" | "crashed" => Category::DeployFailures,
+        _ => Category::AppHealth,
     }
 }
 
@@ -921,6 +933,17 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn deploy_events_fall_into_their_notification_types() {
+        use crate::notification_settings::Category;
+        assert_eq!(deploy_category("published"), Category::DeployReady);
+        assert_eq!(deploy_category("crashed"), Category::DeployFailures);
+        assert_eq!(deploy_category("backend_setup_failed"), Category::DeployFailures);
+        assert_eq!(deploy_category("publish_requested"), Category::PublishRequests);
+        assert_eq!(deploy_category("error_rate_alert"), Category::AppHealth);
+        assert_eq!(deploy_category("resource_alert"), Category::AppHealth);
+    }
     use serde_json::json;
 
     #[test]

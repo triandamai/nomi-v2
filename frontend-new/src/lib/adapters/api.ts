@@ -170,10 +170,14 @@ export type ModelOptions = { groups: ModelGroup[]; current: ModelChoice | null }
 
 /** `GET /api/projects`: the chosen workspace's projects, which a chat can be filed under. */
 /** One project in `GET /api/projects` (the chosen workspace's), newest change first. */
+export type ProjectKind = 'web' | 'presentation' | 'video';
+
 export type ProjectSummary = {
 	id: string;
 	session_id: string;
 	name: string;
+	/** `web` (when left out), `presentation` or `video`. */
+	kind?: ProjectKind;
 	description: string | null;
 	status: 'planning' | 'building' | 'ready' | string;
 	created_at: string;
@@ -443,6 +447,8 @@ export type OrgDetail = { id: string; name: string; my_role: OrgRole; me: string
 export type ProjectDetail = {
 	id: string;
 	name: string;
+	/** `web` (when left out), `presentation` or `video`: which screen opens it. */
+	kind?: ProjectKind;
 	description: string | null;
 	plan: string | null;
 	status: 'planning' | 'building' | 'ready' | string;

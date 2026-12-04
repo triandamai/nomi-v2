@@ -51,6 +51,10 @@ describe('create an account: the form', () => {
 		expect(
 			await register({ email: 'new@nomi.test', password: 'correct-horse' }, () => new Response('invite code not found, expired, or already used', { status: 400 }), 'http://localhost/register?redirect_to=%2Finvite%2FXk29').run(),
 		).toMatchObject({ status: 400, data: { fields: { invite: 'invite_invalid' } } });
+		expect(await register({ ...filled, email: 'temp@yopmail.com' }, () => new Response('disposable_email', { status: 400 })).run()).toMatchObject({
+			status: 400,
+			data: { fields: { email: 'email_disposable' } },
+		});
 	});
 
 	it('says the account exists when only the code email failed, and anything else plainly', async () => {

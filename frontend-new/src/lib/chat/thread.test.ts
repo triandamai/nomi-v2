@@ -125,6 +125,34 @@ describe('action cards', () => {
 	});
 });
 
+describe('images Sora made', () => {
+	const image = (file: string) => msg({ agent_display_name: 'Sora', content: 'An image (4:5)', content_blocks: [{ kind: 'image', url: `/design-images/c1/${file}`, aspect: '4:5', size: '1K', model: 'gemini', usd: 0.03 }] });
+
+	it('sit under what Sora says after them, as one turn of pictures', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const [a, b] = [image('a.jpg'), image('b.jpg')];
+		const reply = msg({ agent_display_name: 'Sora', content: 'Here are two for the menu.' });
+		const entries = threadEntries([user, a, b, reply], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply']);
+		expect(entries[2]).toMatchObject({ message: reply, cards: [a, b], quiet: false });
+	});
+
+	it('show alone, without their plain line, when nothing follows them', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const a = image('a.jpg');
+		const entries = threadEntries([user, a], options);
+		expect(entries[2]).toMatchObject({ message: a, cards: [], quiet: true });
+	});
+
+	it('made one after another, stay one set while Sora is still working', () => {
+		const user = msg({ sender: 'user', agent_display_name: null });
+		const [a, b] = [image('a.jpg'), image('b.jpg')];
+		const entries = threadEntries([user, a, b], options);
+		expect(entries.map((entry) => entry.type)).toEqual(['day', 'user', 'reply']);
+		expect(entries[2]).toMatchObject({ message: b, cards: [a], quiet: true });
+	});
+});
+
 describe('a to-do list reply', () => {
 	it('draws only the card, not its fallback text (issue #335)', () => {
 		const todo = msg({ agent_display_name: 'Koda', content: '📋 To-do list:\n[~] Configure package.json\n[ ] Set up Relay schema\n', content_blocks: [{ kind: 'todo_list', items: [{ id: '1', text: 'Configure package.json', status: 'in_progress' }] }] as never });

@@ -487,4 +487,5 @@
     <string name="state_refreshing">Memuat ulang</string>
     <string name="unread_meta">Baru</string>
     <string name="untitled_chat">Chat baru</string>
+    <string name="ds_publishing_ellipsis">Merilis…</string>
 </resources>

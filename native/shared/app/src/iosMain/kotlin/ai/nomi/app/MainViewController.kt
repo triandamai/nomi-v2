@@ -50,6 +50,7 @@ fun iosPlatformModule(): Module = module {
     val apiUrl = (NSBundle.mainBundle.objectForInfoDictionaryKey(API_URL_PLIST_KEY) as? String)?.takeIf { it.isNotBlank() } ?: HOSTED_API_URL
     single { ApiConfig(apiUrl) }
     single<TokenStore> { IosTokenStore() }
+    single<ai.nomi.data.DeviceSettings> { IosDeviceSettings() }
     single { SdkSetup(get<ApiConfig>().baseUrl, applicationSupportPath() + "/" + SDK_DIR, iosDevice()) }
 }
 

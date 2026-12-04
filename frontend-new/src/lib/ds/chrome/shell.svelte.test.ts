@@ -127,6 +127,16 @@ describe('AccountMenu', () => {
 		await expect.element(page.getByText('⌘ ,')).toBeVisible();
 	});
 
+	it('links Terms & privacy after Keyboard shortcuts, when the app has the page (LkJLt)', async () => {
+		await render(AccountMenu, { ...account, legalHref: '/settings/legal', ontheme: vi.fn(), onlanguage: vi.fn(), onshortcuts: vi.fn(), onlogout: vi.fn() });
+		await page.getByRole('button', { name: 'Mario Prasetyo' }).click();
+		const legal = page.getByRole('menuitem', { name: 'Terms & privacy' });
+		await expect.element(legal).toHaveAttribute('href', '/settings/legal');
+		const items = page.getByRole('menuitem').elements().map((item) => item.textContent?.trim() ?? '');
+		expect(items.findIndex((text) => text.startsWith('Terms & privacy'))).toBe(items.findIndex((text) => text.startsWith('Keyboard shortcuts')) + 1);
+		expect(box(legal.element()).height).toBe(30);
+	});
+
 	it('switches the theme in place: three choices, the one in use outlined on bg', async () => {
 		const ontheme = vi.fn();
 		await render(AccountMenu, { ...account, ontheme, onlanguage: vi.fn(), onlogout: vi.fn() });

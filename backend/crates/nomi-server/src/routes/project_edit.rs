@@ -213,7 +213,7 @@ async fn copy_project(
         .await
         .map_err(|(code, why)| (code, why.to_string()))?;
     sqlx::query(
-        "UPDATE projects p SET description = s.description, plan = s.plan, stack = s.stack, status = s.status \
+        "UPDATE projects p SET description = s.description, plan = s.plan, stack = s.stack, status = s.status, kind = s.kind \
          FROM projects s WHERE p.id = $1 AND s.id = $2",
     )
     .bind(created.project_id)

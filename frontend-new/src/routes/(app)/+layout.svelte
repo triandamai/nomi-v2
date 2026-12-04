@@ -47,6 +47,8 @@
 	import CrewPanel from '$lib/ds/chrome/CrewPanel.svelte';
 	import ShortcutsDialog from '$lib/ds/chrome/ShortcutsDialog.svelte';
 	import ReleaseNotesDialog from '$lib/ds/chrome/ReleaseNotesDialog.svelte';
+	import LegalGate from '$lib/legal/LegalGate.svelte';
+	import { ACCEPTED_DOCUMENTS, legalHref } from '$lib/legal/links';
 	import SessionExpired from '$lib/ds/chat/SessionExpired.svelte';
 	import PhoneSignedOutSheet from '$lib/ds/thread/PhoneSignedOutSheet.svelte';
 	import NeedsYouToast from '$lib/chat/NeedsYouToast.svelte';
@@ -73,6 +75,13 @@
 	// top bar's search (the backend has no search to call: BACKEND_TODO.md), and the sidebar's
 	// collapse button (the shell has no collapsed layout yet).
 	let { data, children } = $props();
+	// A sign-in that brought back an account closed less than 30 days before says so, once.
+	let restoredShown = false;
+	$effect(() => {
+		if (!data.restored || restoredShown) return;
+		restoredShown = true;
+		toasts.show({ kind: 'success', title: m.account_restored_title(), detail: m.account_restored_detail(), duration: 10_000 });
+	});
 
 	const HOME = '/(app)';
 	const CHAT = '/(app)/chat/[id]';
@@ -87,13 +96,15 @@
 	const isInbox = $derived(page.route.id === INBOX && !page.error);
 	const isProjects = $derived(page.route.id === PROJECTS && !page.error);
 	// A project's workspace has its own bar and no sidebar (Flow / Build draws it edge to edge).
-	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error);
+	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind !== 'presentation');
+	// A presentation opens in Presentation Studio, inside the app's frame (Flow / Presentation Studio).
+	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind === 'presentation');
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
 	// Settings' own index is the You tab on a phone, with its large title.
 	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
 	// Settings pages that are their own phone screens (Flow / Mobile — You & Settings): they draw the
 	// back bar to You and their title; the rest keep the settings top bar with its back link.
-	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
+	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
 	// A settings page that couldn't load draws its own way back too (+error.svelte); a 404 keeps the shell's.
 	const ownSettingsTop = $derived(PHONE_SETTINGS.has(page.route.id ?? '') && !(page.error && page.status === 404));
 	const path = $derived(page.url.pathname);
@@ -154,7 +165,7 @@
 	const tabs = $derived([
 		{ href: '/', label: m.nav_home(), icon: House, current: isHome },
 		{ href: '/chats', label: m.nav_chats(), icon: MessageCircle, current: isChats },
-		{ href: '/projects', label: m.nav_projects(), icon: Folder, current: isProjects },
+		{ href: '/projects', label: m.nav_projects(), icon: Folder, current: isProjects || isStudio },
 		{ href: '/inbox', label: m.nav_inbox(), icon: Inbox, current: isInbox },
 		{ href: '/settings', label: m.nav_you(), icon: User, current: isSettings },
 	]);
@@ -220,6 +231,29 @@
 	});
 	let sessionOver = $state(false);
 	let logout: HTMLFormElement | undefined = $state();
+
+	// The consent gate (Legal / Acceptance gate, Welcome consent): over every app page while the person
+	// owes an agreement to the Terms and Privacy Policy, until they agree or sign out. Agreeing is kept
+	// here at once; the next shell load reads it from the backend.
+	let legalAgreed = $state(false);
+	let legalSaving = $state(false);
+	let legalError = $state<string | undefined>();
+	const legalLanguage = getLocale() === 'en' ? 'en' : 'id';
+	const legalDocuments = $derived(
+		(['terms', 'privacy'] as const).map((key) => ({
+			key,
+			version: data.legal?.documents.find((doc) => doc.document === key)?.current ?? '',
+			href: legalHref(ACCEPTED_DOCUMENTS[key], legalLanguage),
+		})),
+	);
+	async function agreeToLegal(marketing: boolean) {
+		legalSaving = true;
+		legalError = undefined;
+		const response = await fetch('/legal-consent', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ marketing }) }).catch(() => null);
+		legalSaving = false;
+		if (response?.ok) legalAgreed = true;
+		else legalError = m.legal_gate_failed();
+	}
 
 	const language = getLocale();
 	const languages = [
@@ -343,6 +377,7 @@
 				items: [
 					{ href: '/settings/profile', icon: 'user' as const, label: m.settings_profile() },
 					{ href: '/settings/general', icon: 'settings-2' as const, label: m.settings_general() },
+					{ href: '/settings/notifications', icon: 'bell' as const, label: m.settings_notifications() },
 					{ href: '/settings/plan', icon: 'credit-card' as const, label: m.settings_plan(), count: data.usage?.card.plan },
 				],
 			},
@@ -360,6 +395,10 @@
 					{ href: '/settings/workspaces', icon: 'building-2' as const, label: m.settings_workspaces() },
 					{ href: '/settings/connections', icon: 'plug' as const, label: m.settings_connections() },
 				],
+			},
+			{
+				label: m.settings_legal_group(),
+				items: [{ href: '/settings/legal', icon: 'scale' as const, label: m.settings_legal() }],
 			},
 		]
 			.map((group) => ({ ...group, items: group.items.filter((item) => item.label.toLowerCase().includes(settingsQuery.trim().toLowerCase())) }))
@@ -545,6 +584,7 @@
 					onlanguage={changeLanguage}
 					version={VERSION_LABEL}
 					onshortcuts={() => (shortcutsOpen = true)}
+					legalHref="/settings/legal"
 					onwhatsnew={releaseNotes.length > 0 ? () => (releaseNotesOpen = true) : undefined}
 					onlogout={() => logout?.requestSubmit()}
 				/>
@@ -595,6 +635,7 @@
 			oncancelrename={() => (header.renaming = false)}
 			onpick={(action) => header.handlers?.pick(action)}
 			onshare={() => header.handlers?.share()}
+			project={header.sessionId === id ? header.project : null}
 		/>
 	{:else if isSettings}
 		<!-- On a phone a settings page is a screen inside You: back to it, then where the person is. -->
@@ -612,6 +653,8 @@
 			{/snippet}
 		</SettingsTopBar></div>
 		</div>
+	{:else if isStudio}
+		<TopBar title={m.nav_projects()} meta={(page.data.title as string | undefined) ?? ''} />
 	{:else if isProjects}
 		<ProjectTopBar
 			workspaces={data.workspaces}
@@ -666,6 +709,9 @@
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
 <ShortcutsDialog bind:open={shortcutsOpen} {shortcuts} />
+{#if data.legal?.outdated && !legalAgreed}
+	<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+{/if}
 <ReleaseNotesDialog bind:open={releaseNotesOpen} releases={releaseNotes} />
 
 <Dialog bind:open={creating} title={m.workspace_create_title()} description={m.workspace_create_body()}>

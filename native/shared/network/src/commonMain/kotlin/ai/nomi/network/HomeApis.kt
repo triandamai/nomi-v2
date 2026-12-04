@@ -10,7 +10,31 @@ data class ProfileDto(
     val username: String? = null,
     val email: String,
     @SerialName("avatar_url") val avatarUrl: String? = null,
+    /** When the account was made (RFC 3339). */
+    @SerialName("joined_at") val joinedAt: String? = null,
+    /** The person's numbers; all zero when there are none. */
+    val stats: ProfileStatsDto = ProfileStatsDto(),
+    /** Tokens per day (`YYYY-MM-DD`, in the person's zone), only the days with any. */
+    val activity: List<ProfileDayDto> = emptyList(),
 )
+
+/** `ProfileStats` in routes/profile.rs. */
+@Serializable
+data class ProfileStatsDto(
+    @SerialName("lifetime_tokens") val lifetimeTokens: Long = 0,
+    @SerialName("peak_day_tokens") val peakDayTokens: Long = 0,
+    @SerialName("peak_day_date") val peakDayDate: String? = null,
+    @SerialName("longest_task_secs") val longestTaskSecs: Long? = null,
+    @SerialName("longest_task_name") val longestTaskName: String? = null,
+    @SerialName("longest_streak_days") val longestStreakDays: Int = 0,
+    @SerialName("longest_streak_range") val longestStreakRange: String? = null,
+    @SerialName("current_streak_days") val currentStreakDays: Int = 0,
+    @SerialName("best_streak_target") val bestStreakTarget: Int = 0,
+)
+
+/** `ProfileDayActivity` in routes/profile.rs: one day's tokens. */
+@Serializable
+data class ProfileDayDto(val date: String, val tokens: Long)
 
 /** Subset of `PreferencesResponse` in routes/profile.rs used by the native shell. */
 @Serializable
@@ -98,6 +122,9 @@ data class HomeSummaryDto(
 /** `/api/profile`, `/api/agents`, `/api/preferences` and `/api/home`: who the person is, their crew, appearance, and status. */
 interface HomeApi {
     suspend fun profile(): ProfileDto
+    /** `PUT /api/profile` with only the fields given; a taken username is an HTTP 409. Returns the profile as saved. */
+    suspend fun updateProfile(displayName: String? = null, username: String? = null): ProfileDto =
+        throw UnsupportedOperationException("updateProfile")
     suspend fun crew(): List<CrewMemberDto>
     suspend fun preferences(): PreferencesDto = PreferencesDto()
     suspend fun updatePreferences(request: UpdatePreferencesDto): PreferencesDto = PreferencesDto(

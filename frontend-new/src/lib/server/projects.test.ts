@@ -128,6 +128,12 @@ describe('projects on the server', () => {
 		]);
 	});
 
+	it('starts a presentation or a video as that kind of project', async () => {
+		const { backend, event } = eventWith((call) => (call.url.endsWith('/api/projects') ? json({ session_id: 's2', project_id: 'p2' }) : json({ user_message: {} })));
+		await projects.startProject(event, 'w1', 'A pitch for the bank', 'presentation');
+		expect(backend.calls[0].body).toEqual({ org_id: 'w1', kind: 'presentation' });
+	});
+
 	it('says when a workspace has to be chosen first', async () => {
 		const { event } = eventWith(() => new Response('pick an organization', { status: 409 }));
 		expect(await projects.startProject(event, null, 'x')).toEqual({ ok: false, status: 409, needsWorkspace: true, message: 'pick an organization' });

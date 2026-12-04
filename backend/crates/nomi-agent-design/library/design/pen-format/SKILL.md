@@ -104,7 +104,7 @@ The canvas can't hold an image. Draw the picture's frame at its real size and ra
 
 - Every node has an `id` of lowercase letters, digits and dashes (`order-summary`, `btn-pay-2`), unique within its top-level frame. The same element on several screens keeps the same id: that is how the person's feedback finds it. Keep an element's id for as long as it exists.
 - `children` of the document can't be empty, and the JSON must parse.
-- At most 300 elements across the preview, 200,000 bytes a file, 600,000 bytes together, 20 files. The entry is `canvas.pen`.
+- At most 1500 elements across the preview, 200,000 bytes a file, 600,000 bytes together, 20 files. The entry is `canvas.pen`.
 - The top-level frames are the pages the Studio lists: a frame's `name` is its title, and an optional `"path"` names the page.
 
 ## A small screen

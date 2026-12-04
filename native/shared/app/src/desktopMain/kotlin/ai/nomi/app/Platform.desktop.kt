@@ -40,6 +40,7 @@ fun desktopPlatformModule(apiUrl: String = desktopApiUrl()): Module = module {
     val dataDir = desktopDataDir()
     single { ApiConfig(apiUrl) }
     single<TokenStore> { DesktopTokenStore(dataDir) }
+    single<ai.nomi.data.DeviceSettings> { FileDeviceSettings(dataDir) }
     single { SdkSetup(get<ApiConfig>().baseUrl, dataDir.resolve(SDK_DIR).path, desktopDevice()) }
 }
 

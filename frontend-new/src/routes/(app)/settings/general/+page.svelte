@@ -441,22 +441,7 @@
 						{ key: 'enter', icon: CornerDownLeft, label: m.general_enter_sends(), sub: enterSends ? m.general_enter_sends_on() : m.general_enter_sends_off(), toggle: { checked: enterSends, onchange: changeEnterSends } },
 					]}
 				/>
-				<PhoneSettingsGroup
-					label={m.general_notifications()}
-					rows={[
-						...(reminders ? [{ key: 'push', icon: Bell, label: m.general_reminders(), sub: m.general_reminders_body(), toggle: { checked: reminders.push_reminders, onchange: setPush } }] : []),
-						...(emails
-							? [
-									{ key: 'mail', icon: Mail, label: m.general_email(), sub: m.general_email_account(), toggle: { checked: emails.email_account, onchange: (on: boolean) => saveEmails({ email_account: on }) } },
-									{ key: 'news', icon: Newspaper, label: m.general_product_news(), sub: m.general_product_news_body(), toggle: { checked: emails.email_promos, onchange: (on: boolean) => saveEmails({ email_promos: on }) } },
-								]
-							: []),
-						...(reminders
-							? [{ key: 'quiet', icon: Moon, label: m.general_quiet(), meta: reminders.quiet_hours ? `${reminders.quiet_hours.start}–${reminders.quiet_hours.end}` : m.phone_general_off(), mono: !!reminders.quiet_hours, onclick: () => (sheet = 'quiet') }]
-							: []),
-					]}
-				/>
-				{#if !reminders || !emails}<p class="-mt-3 px-1 text-phone-sm text-text-3">{!reminders ? m.general_reminders_unloaded() : m.general_emails_unloaded()}</p>{/if}
+				<PhoneSettingsGroup label={m.general_notifications()} rows={[{ key: 'notifications', icon: Bell, label: m.settings_notifications(), sub: m.general_notifications_manage(), href: '/settings/notifications' }]} />
 				{#if data.devices}
 					<PhoneSettingsGroup
 						label={m.general_sessions()}
@@ -634,36 +619,9 @@
 			</SettingsGroup>
 
 			<SettingsGroup id="notifications" title={m.general_notifications()} description={m.general_notifications_body()}>
-				{#if reminders}
-					<SettingRow title={m.general_reminders()} description={m.general_reminders_body()}>
-						{#snippet control()}<Toggle label={m.general_reminders()} checked={reminders!.push_reminders} onchange={setPush} />{/snippet}
-					</SettingRow>
-				{/if}
-				{#if emails}
-					<SettingRow title={m.general_email()} description={m.general_email_account()}>
-						{#snippet control()}<Toggle label={m.general_email()} checked={emails!.email_account} onchange={(on) => saveEmails({ email_account: on })} />{/snippet}
-					</SettingRow>
-					<SettingRow title={m.general_product_news()} description={m.general_product_news_body()}>
-						{#snippet control()}<Toggle label={m.general_product_news()} checked={emails!.email_promos} onchange={(on) => saveEmails({ email_promos: on })} />{/snippet}
-					</SettingRow>
-				{:else}
-					<SettingNote text={m.general_emails_unloaded()} />
-				{/if}
-				{#if reminders}
-					<SettingRow
-						title={m.general_quiet()}
-						description={reminders.quiet_hours ? m.general_quiet_on({ range: `${reminders.quiet_hours.start}–${reminders.quiet_hours.end}` }) : m.general_quiet_off()}
-					>
-						{#snippet control()}
-							<span class="flex w-30 max-w-full">
-								<Select label={m.general_quiet()} options={nights} bind:value={night} mono disabled={!reminders!.quiet_hours} onchange={(value) => setQuiet(true, value)} />
-							</span>
-							<Toggle label={m.general_quiet()} checked={!!reminders!.quiet_hours} onchange={(on) => setQuiet(on)} />
-						{/snippet}
-					</SettingRow>
-				{:else}
-					<SettingNote text={m.general_reminders_unloaded()} />
-				{/if}
+				<SettingRow title={m.settings_notifications()} description={m.general_notifications_manage()}>
+					{#snippet control()}<Button label={m.general_manage()} variant="ghost" iconStart={Bell} href="/settings/notifications" />{/snippet}
+				</SettingRow>
 			</SettingsGroup>
 
 			<SettingsGroup id="sessions" title={m.general_sessions()} description={m.general_sessions_body()}>

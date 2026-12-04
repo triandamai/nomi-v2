@@ -4,7 +4,7 @@
 //! the gateways' callbacks are `routes::billing::xendit_webhook` and `routes::billing::doku_webhook`.
 
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde_json::{json, Value};
 use uuid::Uuid;
@@ -58,6 +58,7 @@ fn checkout_error(e: CheckoutError) -> RouteError {
 pub async fn checkout(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, RouteError> {
     let plan = offered_plan(&state, id).await?;
@@ -77,30 +78,32 @@ pub async fn checkout(
         ));
     };
 
-    let open = billing::reusable_payment(&state.pool, claims.sub, plan.id, CHECKOUT_MONTHS, None)
-        .await
-        .map_err(internal)?;
-    let payment = match open {
-        Some(open) => open,
-        None => {
-            let cfg = billing::config().await;
-            let quote = billing::quote(&state.pool, claims.sub, plan.id, CHECKOUT_MONTHS, None, &cfg)
-                .await
-                .map_err(|e| checkout_error(CheckoutError::Quote(e)))?;
-            server_billing::start_payment(&state.pool, claims.sub, &quote, billing::KIND_NEW, &cfg, Some(&gateway))
-                .await
-                .map_err(|e| {
-                    if let CheckoutError::Gateway(reason) = &e {
-                        tracing::warn!(error = %reason, user = %claims.sub, "the payment gateway refused a checkout");
-                    }
-                    checkout_error(e)
-                })?
+    let origin = crate::routes::orgs::request_origin(&headers, None);
+    let cfg = billing::config().await;
+    let payment = server_billing::checkout_or_reuse(
+        &state.pool,
+        claims.sub,
+        plan.id,
+        CHECKOUT_MONTHS,
+        None,
+        &cfg,
+        Some(&gateway),
+        origin.as_deref(),
+    )
+    .await
+    .map_err(|e| {
+        if let CheckoutError::Gateway(reason) = &e {
+            tracing::warn!(error = %reason, user = %claims.sub, "the payment gateway refused a checkout");
         }
-    };
+        checkout_error(e)
+    })?;
+    if payment.status == billing::STATUS_PAID {
+        crate::shipyard::spawn_sync_user_orgs_quota(state.pool.clone(), state.http_client.clone(), state.shipyard.clone(), claims.sub);
+    }
     // Nothing to pay (a free promo): the plan is theirs already, so back to Billing.
     let url = payment
         .invoice_url
-        .or_else(|| crate::public_url::link(&format!("{BILLING_PAGE}?payment={}", payment.id)));
+        .or_else(|| crate::public_url::link_for(&format!("{BILLING_PAGE}?payment={}", payment.id), origin.as_deref()));
     Ok(Json(json!({ "url": url })))
 }
 

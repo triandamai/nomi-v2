@@ -12,7 +12,18 @@ import ai.nomi.designsystem.component.NomiListPanel
 import ai.nomi.designsystem.component.NomiRow
 import ai.nomi.designsystem.component.NomiSectionHeader
 import ai.nomi.designsystem.ds.Crew
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.DsBottomSheet
+import ai.nomi.designsystem.ds.DsSheetOption
+import ai.nomi.designsystem.ds.DsText
+import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.ds.SuggestionRow
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.ds.thread.PhoneAskCard
+import ai.nomi.designsystem.ds.thread.PhoneAskTarget
+import ai.nomi.designsystem.ds.thread.PhoneHomeHero
+import ai.nomi.designsystem.ds.thread.Starter
+import ai.nomi.designsystem.ds.thread.Starters
 import ai.nomi.designsystem.shape.AgentIdentity
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.MorphingMark
@@ -21,6 +32,12 @@ import ai.nomi.designsystem.shape.ShapeMotion
 import ai.nomi.designsystem.shape.agentIdentity
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.designsystem.theme.toFittedBrush
+import ai.nomi.feature.files.ComposerFiles
+import ai.nomi.feature.files.ComposerUpload
+import ai.nomi.feature.files.UploadStatus
+import ai.nomi.feature.files.blockedLine
+import ai.nomi.feature.files.blockedReason
+import ai.nomi.feature.files.rememberFilePicker
 import ai.nomi.network.CrewMemberDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +55,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +64,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,10 +144,19 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val files by viewModel.files.collectAsStateWithLifecycle()
+    val removedLine by viewModel.removedLine.collectAsStateWithLifecycle()
+    val picker = rememberFilePicker(viewModel::attach)
     HomeContent(
         state = state,
+        files = files,
+        filesNote = removedLine,
+        onAttach = picker.takeIf { viewModel.canAttach },
+        onRetryFile = viewModel::retryFile,
+        onRemoveFile = viewModel::removeFile,
         onDraftChange = viewModel::onDraftChange,
-        onSend = { viewModel.startChat(onOpenChat) },
+        onSend = { viewModel.startChat(onStarted = onOpenChat) },
+        onStartWith = { text -> viewModel.startChat(text, onOpenChat) },
         onSuggestion = viewModel::useSuggestion,
         onOpenChat = onOpenChat,
         onOpenChats = onOpenChats,
@@ -149,7 +179,20 @@ fun HomeContent(
     onOpenReminders: () -> Unit = {},
     onOpenPlans: () -> Unit = {},
     nowMs: Long = Clock.System.now().toEpochMilliseconds(),
+    onStartWith: (String) -> Unit = { text -> onDraftChange(text); onSend() },
+    /** The files picked for the chat's first message (the phone's ask card). */
+    files: List<ComposerUpload> = emptyList(),
+    /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
+    filesNote: String? = null,
+    /** Opens the system's file picker from the phone's ask card; null leaves Attach out. */
+    onAttach: (() -> Unit)? = null,
+    onRetryFile: (String) -> Unit = {},
+    onRemoveFile: (String) -> Unit = {},
 ) {
+    if (isPhoneLayout()) {
+        PhoneHome(state, onDraftChange, onSend, onStartWith, modifier, PhoneFiles(files, filesNote, onAttach, onRetryFile, onRemoveFile))
+        return
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground).testTag(HOME_SCREEN_TAG)) {
         val heroSp = (maxWidth.value * HERO_WIDTH_SHARE).coerceIn(HERO_MIN_SP, HERO_MAX_SP)
         val isWide = maxWidth >= 840.dp
@@ -194,6 +237,95 @@ fun HomeContent(
                     onOpenPlans = onOpenPlans,
                 )
             }
+        }
+    }
+}
+
+// Copy from frontend-new/messages/en.json: phone_home_to_title, home_placeholder.
+private const val PHONE_TO_TITLE = "Send to"
+private const val NOMI_NAME = "Nomi"
+/** A second tap on a starter this soon after the first sends nothing (the ask card has the same 500ms settle). */
+private const val START_SETTLE_MS = 500L
+private val PhoneStartersSide = 16.dp
+private val PhoneStartersBottom = 24.dp
+private val PhoneAskSide = 16.dp
+private val PhoneAskTop = 8.dp
+private val PhoneAskBottom = 16.dp
+private val PhoneSheetMascot = 20.dp
+
+/** The mention the web adds to a message that goes to a crew member (`withMention`). */
+private fun withMention(text: String, name: String): String =
+    if (name == NOMI_NAME || text.trimStart().startsWith("@$name", ignoreCase = true)) text else "@$name $text"
+
+/** The ask card's files and what its + , Retry and Remove do. */
+private class PhoneFiles(val list: List<ComposerUpload>, val note: String?, val onAttach: (() -> Unit)?, val onRetry: (String) -> Unit, val onRemove: (String) -> Unit)
+
+/**
+ * Home on a phone, as the web's: Nomi and the greeting over a fading grid with the starters, centred, and the ask card held at the foot
+ * above the keyboard. No status cards. The To chip shows once the crew has loaded; native has no model list here, so that control isn't
+ * drawn. The card's + attaches files, each uploading at once; the chat waits for them.
+ */
+@Composable
+private fun PhoneHome(
+    state: HomeUiState,
+    onDraftChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onStartWith: (String) -> Unit,
+    modifier: Modifier,
+    files: PhoneFiles,
+) {
+    var to by remember { mutableStateOf<String?>(null) }
+    var sheet by remember { mutableStateOf(false) }
+    val members = state.crew.filter { it.name != NOMI_NAME }
+    val target = to?.takeIf { name -> members.any { it.name == name } } ?: NOMI_NAME
+    var lastStartMs by remember { mutableStateOf(0L) }
+    fun start(text: String) {
+        onDraftChange(withMention(text, target))
+        onSend()
+    }
+    // A starter goes to its own crew member, whoever the To chip names, and leaves the typed draft alone (`start(picks[i].text)`).
+    fun startStarter(index: Int) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (now - lastStartMs < START_SETTLE_MS) return
+        lastStartMs = now
+        val (text, owner) = Suggestions[index]
+        onStartWith(withMention(text, owner.name))
+    }
+    val starters = remember { Suggestions.map { (text, crew) -> Starter(crew, text, "→ ${crew.name.lowercase()}") } }
+    Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().imePadding().testTag(HOME_SCREEN_TAG)) {
+        Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
+            PhoneHomeHero(state.greeting, state.subtitle)
+            Starters(starters, onPick = ::startStarter, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
+        }
+        Column(Modifier.fillMaxWidth().background(Ds.bg).padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom)) {
+            state.error?.let { DsText(it, Ds.caption, Ds.danger, Modifier.padding(bottom = PhoneAskTop)) }
+            PhoneAskCard(
+                value = state.draft,
+                onValueChange = onDraftChange,
+                placeholder = PLACEHOLDER,
+                onSend = { start(it) },
+                to = PhoneAskTarget(members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi, target),
+                onTo = { sheet = true },
+                busy = state.sending,
+                roomy = true,
+                onAttach = files.onAttach,
+                attached = files.list.any { it.status == UploadStatus.Ready },
+                blocked = blockedReason(files.list) != null,
+                files = if (files.list.isEmpty() && files.note == null) null else {
+                    {
+                        ComposerFiles(
+                            files.list, files.note, phone = true, onRetry = files.onRetry, onRemove = files.onRemove,
+                            blocked = blockedLine(blockedReason(files.list)),
+                        )
+                    }
+                },
+            )
+        }
+    }
+    DsBottomSheet(open = sheet, onDismiss = { sheet = false }, title = PHONE_TO_TITLE) {
+        DsSheetOption(NOMI_NAME, { to = null; sheet = false }, chosen = target == NOMI_NAME, lead = { Mascot(Crew.Nomi, PhoneSheetMascot) })
+        members.forEach { member ->
+            DsSheetOption(member.name, { to = member.name; sheet = false }, chosen = target == member.name, lead = { Mascot(Crew.forAgentType(member.agentType), PhoneSheetMascot) })
         }
     }
 }

@@ -5,7 +5,7 @@ import { callAuth, GOOGLE_RETURN_COOKIE, googleErrorFor, rememberMethod } from '
 import { completeSignIn, safeRedirect } from '$lib/server/signIn';
 import type { RequestHandler } from './$types';
 
-type Finished = { email: string; is_new: boolean; linked: boolean; access_token: string | null; refresh_token: string | null };
+type Finished = { email: string; is_new: boolean; linked: boolean; access_token: string | null; refresh_token: string | null; restored?: boolean };
 
 /**
  * Google sends people back here (the backend's `sign_in_redirect_uri`). Signed out, it signs them
@@ -29,7 +29,7 @@ export const GET: RequestHandler = async (event) => {
 
 	const result = (await response.json()) as Finished;
 	if (result.linked || !result.access_token || !result.refresh_token) redirect(303, '/settings/general?google=linked');
-	await completeSignIn(event, { access_token: result.access_token, refresh_token: result.refresh_token }, result.is_new);
+	await completeSignIn(event, { access_token: result.access_token, refresh_token: result.refresh_token, restored: result.restored === true }, result.is_new);
 	rememberMethod(cookies, 'google');
 	redirect(303, result.is_new ? withRedirect('/first-run', returnTo) : returnTo);
 };

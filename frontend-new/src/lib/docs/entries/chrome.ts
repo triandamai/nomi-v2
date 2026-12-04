@@ -4,13 +4,13 @@ export default [
 	{
 		file: 'chrome/AccountMenu.svelte',
 		summary:
-			'The person\'s menu, opened from the user row at the foot of the sidebar: their plan and Upgrade, Settings, Profile, Plan & usage, the theme\'s three-way switch, the language, keyboard shortcuts, the version and Log out.',
+			'The person\'s menu, opened from the user row at the foot of the sidebar: their plan and Upgrade, Settings, Profile, Plan & usage, the theme\'s three-way switch, the language, keyboard shortcuts, Terms & privacy, the version and Log out.',
 		use: ['The Sidebar\'s footer on every app-shell screen: it draws the UserRow as its own button.'],
 		avoid: ['Actions on one thing (a chat, a project): use Menu.', 'Settings pages: SettingsNav has Log out at its foot.'],
 		dos: [
 			'Show Upgrade only when a bigger plan is offered (upgradeHref).',
 			'Apply a theme the moment it is picked; the menu stays open so the change can be seen.',
-			'Pass onshortcuts only when there is a shortcuts dialog to open.',
+			'Pass onshortcuts only when there is a shortcuts dialog to open, and legalHref only where Settings › Terms & privacy exists.',
 		],
 		donts: ['Add a row for something that has nowhere to go (the pen\'s "Help & docs" waits for a help site).'],
 		content: ['The plan line in mono: "Free · 21.8K / 1M tokens".', 'Languages in their own names: "English", "Bahasa Indonesia".'],

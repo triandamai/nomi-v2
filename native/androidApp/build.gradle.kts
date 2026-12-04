@@ -54,7 +54,7 @@ android {
         buildConfig = true
     }
 
-    // The Rust engine (rust/crates/nomi-sdk), built for each ABI by :shared:sdk:cargoBuildAndroid.
+    // The Rust engine (native/rust/crates/nomi-sdk), built for each ABI by :shared:sdk:cargoBuildAndroid.
     sourceSets.getByName("main").jniLibs.directories.add(rustJniLibs.path)
 
     compileOptions {

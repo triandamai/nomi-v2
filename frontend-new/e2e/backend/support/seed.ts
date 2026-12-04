@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import postgres from 'postgres';
 
 // Replies the fake model can't write: a reply from the crew with content blocks (clarifying
@@ -200,4 +203,18 @@ export async function seedHevy(email: string, accountName = 'e2e-lifts'): Promis
 	} finally {
 		await sql.end();
 	}
+}
+
+/** Where the e2e backend keeps files on disk (it runs in ../backend without a bucket). */
+const ATTACHMENTS_DIR = process.env.E2E_ATTACHMENTS_DIR ?? resolve('../backend/data/attachments');
+/** A 2 × 2 PNG. */
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGP4z8DAwMDAwMDAAAAfAgP9h0y0pgAAAABJRU5ErkJggg==', 'base64');
+
+/** An image Sora made for a chat, kept where `generate_image` keeps it; returns its file name. */
+export async function seedDesignImage(sessionId: string): Promise<string> {
+	const file = `${randomUUID()}.png`;
+	const dir = join(ATTACHMENTS_DIR, 'design-images', sessionId);
+	await mkdir(dir, { recursive: true });
+	await writeFile(join(dir, file), PNG);
+	return file;
 }

@@ -6,6 +6,7 @@ import type { Alert, AlertKind, FieldProblem, GoogleError } from './problems';
 const FIELDS: Record<FieldProblem, () => string> = {
 	email_required: m.err_email_required,
 	email_invalid: m.err_email_invalid,
+	email_disposable: m.err_email_disposable,
 	password_required: m.err_password_required,
 	password_short: m.err_password_short,
 	password_mismatch: m.err_password_mismatch,

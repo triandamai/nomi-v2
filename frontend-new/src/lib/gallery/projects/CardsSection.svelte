@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ProjectComposer from '$lib/ds/projects/ProjectComposer.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import { Clapperboard, Presentation } from '@lucide/svelte';
 	import { CalendarCheck, CircleCheck, Database, FileText, GitBranch, Globe, SearchX, Store, X } from '@lucide/svelte';
 	import ProjectCard from '$lib/ds/projects/ProjectCard.svelte';
 	import ProjectCardLoading from '$lib/ds/projects/ProjectCardLoading.svelte';
@@ -88,6 +91,13 @@
 				<ProjectCard {...salah} name="salah-tracker" status="live" url="salah-daily-tracker-0ab8f8.trian.space" footer="2 chats · deploy #15 · 2d ago" href="#salah" renaming onrename={noop} oncancelrename={noop} {actions} />
 			</div>
 			<div class="flex gap-4"><ProjectCardLoading /></div>
+			<div class="flex gap-4">
+				<ProjectCard name="Pitch deck for the bank" description="Short pitch for Bu Sri’s stall" tone="nomi" kind="presentation" status="live" statusLabel="approved · version 4" detail="12 slides · PDF ready" footer="presentation · 1 chat · 2h ago" href="#deck" {actions} />
+				<ProjectCard name="Weekly specials" description="This week’s menu for the board" tone="nomi" kind="presentation" status="building" statusLabel="Sora is making it" detail="Writing slide 7 of 12 · 01:12" footer="presentation · 1 chat · started 10:21" href="#specials" {actions} />
+				<ProjectCard name="12-second promo" description="Pre-orders at Bu Sri’s stall" tone="nomi" kind="video" status="live" statusLabel="approved · version 3" detail="3 scenes · 0:14 · MP4 ready" footer="video · 1 chat · 3h ago" href="#promo" {actions} />
+			</div>
+			<ProjectComposer domain="trian.space" kind="presentation" onbuild={noop} />
+			<ProjectComposer domain="trian.space" kind="video" onbuild={noop} />
 		</div>
 	</GalleryBoard>
 
@@ -232,6 +242,15 @@
 				</ProjectDetailPanel>
 			</div>
 			<div class="w-85"><AskField project="salah-daily-tracker" value="Add a Maghrib reminder 10 minutes before" onask={noop} /></div>
+		</div>
+		<div class="flex items-start gap-8">
+			{#each [{ name: 'Pitch deck for the bank', kind: 'presentation' as const, live: 'approved · version 4 · 2h ago', made: { size: '12 · 16:9 · speaker notes', versions: '4 · version 4 approved', files: 'PDF · 2.4 MB · today' }, chats: [{ title: 'Pitch deck for the bank', age: '2h', href: '#d1' }, { title: 'Shorter slide 3', age: '1h', href: '#d2' }] }, { name: '12-second promo', kind: 'video' as const, live: 'approved · version 3 · 3h ago', made: { size: '3 · 0:14 · 1080p', versions: '3 · version 3 approved', files: 'MP4 · 6.2 MB · today' }, chats: [{ title: '12-second promo', age: '3h', href: '#v1' }] }] as panel (panel.name)}
+				<div class="w-95">
+					<ProjectDetailPanel name={panel.name} tone="nomi" kind={panel.kind} live={panel.live} made={panel.made} workspaceHref="#studio" parts={{ code: '', url: '', data: '', deploys: '', members: 'Trian (owner), you' }} chats={panel.chats} onask={noop} onclose={noop}>
+						{#snippet preview()}<div class="flex h-full items-center justify-center bg-crew-sora-bg text-crew-sora-ink"><Icon icon={panel.kind === 'video' ? Clapperboard : Presentation} size={26} /></div>{/snippet}
+					</ProjectDetailPanel>
+				</div>
+			{/each}
 		</div>
 	</GalleryBoard>
 </GallerySection>

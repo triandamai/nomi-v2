@@ -20,7 +20,7 @@ import ai.nomi.designsystem.component.NomiRow
 import ai.nomi.designsystem.component.NomiTextField
 import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.layout.NomiPage
+import ai.nomi.designsystem.layout.NomiTabPage
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.NomiIdentity
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,7 +94,7 @@ fun ChatsContent(
         }
     }
 
-    NomiPage(
+    NomiTabPage(
         title = stringResource(Res.string.chats_title),
         modifier = modifier.testTag(CHATS_SCREEN_TAG),
         actions = {

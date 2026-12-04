@@ -12,7 +12,7 @@ use nomi_i18n::Locale;
 use nomi_payment::doku::DokuClient;
 use nomi_payment::xendit::XenditClient;
 use nomi_payment::{CreateInvoiceRequest, PaymentGateway, PaymentProviderKind, PaymentStatus};
-use nomi_usage::billing::{self, Activation, BillingConfig, Payment, Quote, QuoteError, STATUS_EXPIRED, STATUS_FAILED, STATUS_PAID};
+use nomi_usage::billing::{self, Activation, BillingConfig, Payment, Quote, QuoteError, STATUS_CANCELLED, STATUS_EXPIRED, STATUS_FAILED, STATUS_PAID};
 use nomi_usage::plans;
 
 use crate::notifications::{self, Kind, Notice};
@@ -141,7 +141,15 @@ pub async fn user_locale(pool: &PgPool, user_id: Uuid) -> Locale {
 
 /// Makes the payment for `quote` and, when something has to be paid, its invoice. A quote worth
 /// nothing activates the plan straight away.
-pub async fn start_payment(pool: &PgPool, user_id: Uuid, quote: &Quote, kind: &str, cfg: &BillingConfig, gateway: Option<&Gateway>) -> Result<Payment, CheckoutError> {
+pub async fn start_payment(
+    pool: &PgPool,
+    user_id: Uuid,
+    quote: &Quote,
+    kind: &str,
+    cfg: &BillingConfig,
+    gateway: Option<&Gateway>,
+    origin: Option<&str>,
+) -> Result<Payment, CheckoutError> {
     if quote.amount > 0 && gateway.is_none() {
         return Err(CheckoutError::NotConfigured);
     }
@@ -157,7 +165,7 @@ pub async fn start_payment(pool: &PgPool, user_id: Uuid, quote: &Quote, kind: &s
     };
 
     let plan_name = plans::get_plan(pool, quote.plan_id).await?.map(|p| p.name).unwrap_or_default();
-    let return_url = crate::public_url::link(&format!("{BILLING_PAGE}?payment={}", payment.id));
+    let return_url = crate::public_url::link_for(&format!("{BILLING_PAGE}?payment={}", payment.id), origin);
     let request = CreateInvoiceRequest {
         external_id: payment.id.to_string(),
         // The one place money becomes a float.
@@ -181,6 +189,56 @@ pub async fn start_payment(pool: &PgPool, user_id: Uuid, quote: &Quote, kind: &s
             Err(CheckoutError::Gateway(e.to_string()))
         }
     }
+}
+
+async fn cancel_stale_payment(pool: &PgPool, payment: &Payment) -> Result<(), sqlx::Error> {
+    if let Some(invoice_id) = payment.provider_invoice_id.as_deref() {
+        if let Some(gateway) = gateway_of(payment).await {
+            if let Err(e) = gateway.client.expire_invoice(invoice_id).await {
+                tracing::warn!(error = %e, payment_id = %payment.id, "couldn't expire stale invoice before re-quoting");
+            }
+        }
+    }
+    billing::release(pool, payment.id, STATUS_CANCELLED).await?;
+    Ok(())
+}
+
+/// Reuses an open pending payment for `(plan_id, months, code)` when it still matches the current
+/// quote. If pricing or discounts changed (or the quote is no longer valid), cancels the stale
+/// pending payment and creates a fresh invoice at the current price.
+#[allow(clippy::too_many_arguments)]
+pub async fn checkout_or_reuse(
+    pool: &PgPool,
+    user_id: Uuid,
+    plan_id: Uuid,
+    months: i32,
+    code: Option<&str>,
+    cfg: &BillingConfig,
+    gateway: Option<&Gateway>,
+    origin: Option<&str>,
+) -> Result<Payment, CheckoutError> {
+    let code = billing::normalize_code(code);
+    let open = billing::reusable_payment(pool, user_id, plan_id, months, code.as_deref()).await?;
+    let quote_res = match &open {
+        Some(existing) => billing::quote_replacing(pool, user_id, plan_id, months, code.as_deref(), cfg, existing.id).await,
+        None => billing::quote(pool, user_id, plan_id, months, code.as_deref(), cfg).await,
+    };
+    let quote = match quote_res {
+        Ok(q) => q,
+        Err(e) => {
+            if let Some(stale) = open {
+                cancel_stale_payment(pool, &stale).await?;
+            }
+            return Err(CheckoutError::Quote(e));
+        }
+    };
+    if let Some(existing) = open {
+        if existing.matches_quote(&quote) {
+            return Ok(existing);
+        }
+        cancel_stale_payment(pool, &existing).await?;
+    }
+    start_payment(pool, user_id, &quote, billing::KIND_NEW, cfg, gateway, origin).await
 }
 
 /// What applying a gateway's word about a payment did.

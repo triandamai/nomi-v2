@@ -1,5 +1,11 @@
 package ai.nomi.app.nav
 
+import ai.nomi.app.screens.you.YouScreen
+import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.mobile.PhoneBackBar
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Box
 import ai.nomi.designsystem.gallery.DesignSystemGallery
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Alignment
@@ -15,6 +21,8 @@ import ai.nomi.feature.auth.SignInScreen
 import ai.nomi.app.rememberGoogleSignIn
 import ai.nomi.app.screens.projects.ChatDestination
 import ai.nomi.data.ProjectWorkspaceRepository
+import ai.nomi.network.ApiConfig
+import androidx.compose.runtime.LaunchedEffect
 import org.koin.compose.koinInject
 import ai.nomi.feature.chats.ChatsScreen
 import ai.nomi.feature.chat.NewChatScreen
@@ -27,7 +35,6 @@ import ai.nomi.feature.notifications.NotificationsScreen
 import ai.nomi.feature.settings.SettingsScreen
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshots.SnapshotStateList
@@ -37,7 +44,6 @@ import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDe
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
-import androidx.window.core.layout.WindowSizeClass
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import ai.nomi.app.resources.Res
@@ -57,6 +63,8 @@ fun NomiNavDisplay(
 ) {
     val listDetail = remember(wide) { ListDetailSceneStrategy<NomiRoute>(enabled = wide, placeholder = { NoChatSelected() }) }
     val openLink: (String) -> Unit = { link -> NomiRoute.fromLink(link)?.let(backStack::open) }
+    // One Projects list for the list and a project's screen: opening a project shows it at once, with no second fetch or spinner.
+    val projects: ai.nomi.app.screens.projects.ProjectsViewModel = koinViewModel()
     val density = LocalDensity.current
     val reducedMotion = NomiTheme.reducedMotion
     val pages = remember(density, reducedMotion) { PageTransitions(density, reducedMotion) }
@@ -107,14 +115,66 @@ fun NomiNavDisplay(
                     onBack = { backStack.back() },
                 )
             }
-            entry<Projects> { ai.nomi.app.screens.projects.ProjectsScreen(koinViewModel(), onOpenChat = backStack::openChat) }
-            entry<Money> { MoneyScreen(koinViewModel()) }
-            entry<Reminders> { RemindersScreen(koinViewModel()) }
-            entry<Memory> { MemoryScreen(koinViewModel()) }
+            entry<Projects> {
+                LaunchedEffect(Unit) { projects.refresh() }
+                ai.nomi.app.screens.projects.ProjectsScreen(projects, onOpenChat = backStack::openChat, onOpenProject = backStack::openProject)
+            }
+            entry<ProjectDetail> { key ->
+                // Pops only while this is the top screen: a chat opened over it, or a pop already made, is left alone.
+                val leave = { if (backStack.lastOrNull() == key) backStack.back() }
+                // The detail is a phone's screen: a window that has grown past it goes back to the project list.
+                if (isPhoneLayout()) {
+                    ai.nomi.app.screens.projects.PhoneProjectDetailScreen(
+                        projects, key.projectId, onBack = { leave() }, onOpenChat = backStack::openChat, webUrl = koinInject<ApiConfig>().webUrl,
+                    )
+                } else {
+                    LaunchedEffect(Unit) { leave() }
+                }
+            }
+            entry<Money> { InYou(backStack) { MoneyScreen(koinViewModel()) } }
+            entry<Reminders> { InYou(backStack) { RemindersScreen(koinViewModel()) } }
+            entry<Memory> { InYou(backStack) { MemoryScreen(koinViewModel()) } }
             entry<Notifications> { NotificationsScreen(koinViewModel(), onOpenLink = openLink) }
-            entry<Connections> { ConnectionsScreen(koinViewModel()) }
+            entry<Connections> { InYou(backStack) { ConnectionsScreen(koinViewModel()) } }
             entry<Settings> {
-                SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
+                if (isPhoneLayout()) {
+                    YouScreen(
+                        onOpenGeneral = { backStack.openFromYou(GeneralSettings) },
+                        onOpenMemory = { backStack.openFromYou(Memory) },
+                        onOpenConnections = { backStack.openFromYou(Connections) },
+                        onOpenMoney = { backStack.openFromYou(Money) },
+                        onOpenReminders = { backStack.openFromYou(Reminders) },
+                        onOpenProfile = { backStack.openFromYou(Profile) },
+                    )
+                } else {
+                    SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
+                }
+            }
+            entry<Profile> {
+                // A phone's screen over You, with its own back bar; a window that has grown past a phone goes back to the settings screen.
+                if (isPhoneLayout()) {
+                    ai.nomi.app.screens.profile.ProfileScreen(
+                        koinViewModel(),
+                        onBack = { backStack.back() },
+                        webHost = koinInject<ApiConfig>().webUrl.substringAfter("://").substringBefore('/'),
+                    )
+                } else {
+                    LaunchedEffect(Unit) { if (backStack.lastOrNull() == Profile) backStack.back() }
+                }
+            }
+            entry<GeneralSettings> {
+                // A phone's page over You; a window that has grown past a phone goes back to the settings screen.
+                if (isPhoneLayout()) {
+                    InYou(backStack) {
+                        SettingsScreen(
+                            koinViewModel(),
+                            onOpenConnections = { backStack.openFromYou(Connections) },
+                            onOpenDesignSystem = { backStack.openFromYou(DesignSystem) },
+                        )
+                    }
+                } else {
+                    LaunchedEffect(Unit) { if (backStack.lastOrNull() == GeneralSettings) backStack.back() }
+                }
             }
             entry<DesignSystem> { DesignSystemGallery(onBack = { backStack.back() }) }
         },
@@ -122,12 +182,40 @@ fun NomiNavDisplay(
 }
 
 
+private const val FILL = 1f
+private const val YOU_LABEL = "You" // nav_you
+private const val HOME_LABEL = "Home" // nav_home
+private const val GENERAL_LABEL = "General" // settings_general
+
+/** What the back bar calls the screen it returns to: Home (a link), General (a page opened from it), else You. */
+private fun backLabel(below: NomiRoute?): String = when (below) {
+    Home -> HOME_LABEL
+    GeneralSettings -> GENERAL_LABEL
+    else -> YOU_LABEL
+}
+
+/**
+ * A page opened from You: on a phone it sits under the status bar with the back bar ("‹ You") over it, since the tab bar is hidden; on a
+ * wide window it's the page as it was. Reached by a link (stack [Home, Money]) it goes back to Home, and says so.
+ */
+@Composable
+private fun InYou(backStack: SnapshotStateList<NomiRoute>, content: @Composable () -> Unit) {
+    if (!isPhoneLayout()) {
+        content()
+        return
+    }
+    val below = backStack.getOrNull(backStack.lastIndex - 1)
+    Column(Modifier.fillMaxSize().background(Ds.bg).statusBarsPadding()) {
+        PhoneBackBar(backLabel(below), onBack = { backStack.back() })
+        Box(Modifier.weight(FILL)) { content() }
+    }
+}
+
 /** Keeps a chat's workspace view model apart from its chat view model on the same entry. */
 private const val PROJECT_KEY_PREFIX = "project:"
-/** Medium width and up: room for two panes. */
+/** Room for two panes: the window is not a phone's (the one [isPhoneLayout] rule the screens share). */
 @Composable
-fun isWideWindow(): Boolean =
-    currentWindowAdaptiveInfoV2().windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
+fun isWideWindow(): Boolean = !isPhoneLayout()
 
 private val NoChatAvatar = 56.dp
 private val NoChatGap = 12.dp

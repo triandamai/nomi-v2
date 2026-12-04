@@ -71,7 +71,7 @@ async fn pass(pool: &PgPool, now: DateTime<Utc>) -> Result<Summary, sqlx::Error>
                     continue;
                 }
             };
-            match server_billing::start_payment(pool, candidate.user_id, &quote, billing::KIND_RENEWAL, &cfg, Some(gateway)).await {
+            match server_billing::start_payment(pool, candidate.user_id, &quote, billing::KIND_RENEWAL, &cfg, Some(gateway), None).await {
                 Ok(payment) => {
                     summary.invoiced += 1;
                     // Free renewals are activated on the spot and announced as paid.

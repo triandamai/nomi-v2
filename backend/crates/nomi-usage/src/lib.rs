@@ -269,13 +269,17 @@ pub struct ModelUsage {
 }
 
 pub(crate) async fn timezone_and_current_month(pool: &PgPool, user_id: Uuid) -> Result<(String, String), sqlx::Error> {
+    timezone_and_current_month_in(&mut *pool.acquire().await?, user_id).await
+}
+
+async fn timezone_and_current_month_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> Result<(String, String), sqlx::Error> {
     sqlx::query_as(
         "SELECT tz, to_char(now() AT TIME ZONE tz, 'YYYY-MM') FROM \
          (SELECT COALESCE((SELECT timezone FROM user_preferences WHERE user_id = $1 \
                            AND timezone IN (SELECT name FROM pg_timezone_names)), 'UTC') AS tz) t",
     )
     .bind(user_id)
-    .fetch_one(pool)
+    .fetch_one(conn)
     .await
 }
 
@@ -305,7 +309,11 @@ pub async fn brief(pool: &PgPool, user_id: Uuid) -> Result<Brief, sqlx::Error> {
 
 /// This month (`YYYY-MM`, in their timezone) and the tokens of Nomi's own models used in it.
 async fn tokens_this_month(pool: &PgPool, user_id: Uuid) -> Result<(String, i64), sqlx::Error> {
-    let (tz, month) = timezone_and_current_month(pool, user_id).await?;
+    tokens_this_month_in(&mut *pool.acquire().await?, user_id).await
+}
+
+async fn tokens_this_month_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> Result<(String, i64), sqlx::Error> {
+    let (tz, month) = timezone_and_current_month_in(conn, user_id).await?;
     let tokens_used: i64 = sqlx::query_scalar(&format!(
         "SELECT COALESCE(ROUND(SUM({})), 0)::bigint FROM llm_usage WHERE {IN_MONTH} AND source = 'nomi'",
         counted_tokens_sql("")
@@ -313,16 +321,47 @@ async fn tokens_this_month(pool: &PgPool, user_id: Uuid) -> Result<(String, i64)
     .bind(user_id)
     .bind(&tz)
     .bind(&month)
-    .fetch_one(pool)
+    .fetch_one(conn)
     .await?;
     Ok((month, tokens_used))
 }
 
 /// Whether `user_id` has used up this month's allowance on Nomi's own models.
 pub async fn allowance_used_up(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
-    let (_, used) = tokens_this_month(pool, user_id).await?;
-    let quota = plans::subscription_for(pool, user_id).await?.monthly_tokens;
+    allowance_used_up_in(&mut *pool.acquire().await?, user_id).await
+}
+
+/// `allowance_used_up` on a connection a tool already holds.
+pub async fn allowance_used_up_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    let (_, used) = tokens_this_month_in(conn, user_id).await?;
+    let quota = plans::subscription_in(conn, user_id).await?.monthly_tokens;
     Ok(used >= quota)
+}
+
+/// Records one image a model made for `user_id` on Nomi's key: its output tokens count toward the
+/// month's allowance and `usd` (the provider's price for it) toward spend.
+pub async fn record_image(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    session_id: Option<Uuid>,
+    provider: &str,
+    model_id: &str,
+    output_tokens: i64,
+    usd: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO llm_usage (user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
+         VALUES ($1, NULL, 'nomi', $2, $3, $2, 0, $4, 0, $5, (SELECT id FROM sessions WHERE id = $6))",
+    )
+    .bind(user_id)
+    .bind(model_id)
+    .bind(provider)
+    .bind(output_tokens.clamp(0, i32::MAX as i64) as i32)
+    .bind(usd)
+    .bind(session_id)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// `month` is `YYYY-MM`; anything else (or nothing) means this month.

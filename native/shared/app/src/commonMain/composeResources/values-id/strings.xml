@@ -5,7 +5,6 @@
     <string name="action_save">Simpan</string>
     <string name="action_saving">Menyimpan…</string>
     <string name="app_loading">Memuat</string>
-    <string name="app_open_menu">Buka menu navigasi</string>
     <string name="connections_apple">Activity rings, latihan, tahapan tidur, dan tanda vital</string>
     <string name="connections_connected">Terhubung</string>
     <string name="connections_google">Akses Kalender, Gmail, dan Drive untuk perencanaan dan penjadwalan</string>
@@ -329,4 +328,27 @@
     <string name="ws_tab_terminal">Terminal</string>
     <string name="ws_tabs">Proyek</string>
     <string name="ws_went_wrong">Ada yang tidak beres</string>
+    <string name="tab_main">Utama</string>
+    <string name="tab_home">Beranda</string>
+    <string name="tab_chats">Obrolan</string>
+    <string name="tab_projects">Proyek</string>
+    <string name="tab_inbox">Kotak masuk</string>
+    <string name="tab_you">Kamu</string>
+    <string name="ws_read_only_cap">Hanya baca</string>
+    <string name="ws_what_koda_ran">Yang dijalankan Koda</string>
+    <string name="ws_design">Desain</string>
+    <string name="ws_live_deploy">Live · deploy #%1$d</string>
+    <string name="ws_web_app">Aplikasi web</string>
+    <string name="ws_deployments">Deployment</string>
+    <string name="ws_free_address">Alamat gratis</string>
+    <string name="ws_monitor_cost">Pantau &amp; biaya</string>
+    <string name="ws_traffic_logs">Trafik &amp; log</string>
+    <string name="ws_relay_database">Database Relay</string>
+    <string name="ws_open_n">%1$d terbuka</string>
+    <string name="ws_under_hood">DI BALIK LAYAR</string>
+    <plurals name="ws_files_n">
+        <item quantity="other">%1$d file</item>
+    </plurals>
+    <string name="ws_design_for">Desain untuk %1$s</string>
+    <string name="ws_design_body">Minta Sora di chat untuk menyiapkan arah visual dan artboard untuk proyek ini.</string>
 </resources>

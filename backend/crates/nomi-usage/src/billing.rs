@@ -543,7 +543,15 @@ pub fn normalize_code(code: Option<&str>) -> Option<String> {
     code.map(|c| c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty())
 }
 
-async fn check_coupon(pool: &PgPool, coupon: &Coupon, user_id: Uuid, plan_id: Uuid, months: i32, now: DateTime<Utc>) -> Result<(), QuoteError> {
+async fn check_coupon(
+    pool: &PgPool,
+    coupon: &Coupon,
+    user_id: Uuid,
+    plan_id: Uuid,
+    months: i32,
+    now: DateTime<Utc>,
+    ignore_payment_id: Option<Uuid>,
+) -> Result<(), QuoteError> {
     if !coupon.is_active {
         return Err(QuoteError::CouponInactive);
     }
@@ -562,14 +570,27 @@ async fn check_coupon(pool: &PgPool, coupon: &Coupon, user_id: Uuid, plan_id: Uu
     if coupon.first_payment_only && has_paid(pool, user_id).await? {
         return Err(QuoteError::CouponFirstPaymentOnly);
     }
-    if coupon.max_redemptions.is_some_and(|max| coupon.redemptions >= i64::from(max)) {
+    let total: i64 = match ignore_payment_id {
+        Some(pid) => {
+            sqlx::query_scalar("SELECT count(*) FROM coupon_redemptions WHERE coupon_id = $1 AND payment_id <> $2")
+                .bind(coupon.id)
+                .bind(pid)
+                .fetch_one(pool)
+                .await?
+        }
+        None => coupon.redemptions,
+    };
+    if coupon.max_redemptions.is_some_and(|max| total >= i64::from(max)) {
         return Err(QuoteError::CouponUsedUp);
     }
-    let by_user: i64 = sqlx::query_scalar("SELECT count(*) FROM coupon_redemptions WHERE coupon_id = $1 AND user_id = $2")
-        .bind(coupon.id)
-        .bind(user_id)
-        .fetch_one(pool)
-        .await?;
+    let by_user: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM coupon_redemptions WHERE coupon_id = $1 AND user_id = $2 AND ($3::uuid IS NULL OR payment_id <> $3)",
+    )
+    .bind(coupon.id)
+    .bind(user_id)
+    .bind(ignore_payment_id)
+    .fetch_one(pool)
+    .await?;
     if by_user >= i64::from(coupon.per_user_limit) {
         return Err(QuoteError::CouponAlreadyUsed);
     }
@@ -579,6 +600,33 @@ async fn check_coupon(pool: &PgPool, coupon: &Coupon, user_id: Uuid, plan_id: Uu
 /// What `months` months of `plan_id` cost `user_id`, with `code` (a coupon or someone's referral
 /// code, matched case-insensitively) if there is one.
 pub async fn quote(pool: &PgPool, user_id: Uuid, plan_id: Uuid, months: i32, code: Option<&str>, cfg: &BillingConfig) -> Result<Quote, QuoteError> {
+    quote_inner(pool, user_id, plan_id, months, code, cfg, None).await
+}
+
+/// Like [`quote`], but ignores any coupon redemption held by `replacing_payment_id` so an open
+/// pending payment can be checked against current pricing before deciding whether to reuse or
+/// replace it.
+pub async fn quote_replacing(
+    pool: &PgPool,
+    user_id: Uuid,
+    plan_id: Uuid,
+    months: i32,
+    code: Option<&str>,
+    cfg: &BillingConfig,
+    replacing_payment_id: Uuid,
+) -> Result<Quote, QuoteError> {
+    quote_inner(pool, user_id, plan_id, months, code, cfg, Some(replacing_payment_id)).await
+}
+
+async fn quote_inner(
+    pool: &PgPool,
+    user_id: Uuid,
+    plan_id: Uuid,
+    months: i32,
+    code: Option<&str>,
+    cfg: &BillingConfig,
+    ignore_payment_id: Option<Uuid>,
+) -> Result<Quote, QuoteError> {
     let now = Utc::now();
     let plan: PlanRow = plans::get_plan(pool, plan_id).await?.filter(PlanRow::for_sale).ok_or(QuoteError::PlanUnavailable)?;
     let term: Term = sqlx::query_as(&format!("SELECT {TERM_COLUMNS} FROM billing_terms WHERE months = $1 AND is_active"))
@@ -595,7 +643,7 @@ pub async fn quote(pool: &PgPool, user_id: Uuid, plan_id: Uuid, months: i32, cod
     if let Some(code) = normalize_code(code) {
         let coupon: Option<Coupon> = sqlx::query_as(&format!("SELECT {COUPON_COLUMNS} FROM coupons WHERE code = $1")).bind(&code).fetch_optional(pool).await?;
         if let Some(coupon) = coupon {
-            check_coupon(pool, &coupon, user_id, plan_id, months, now).await?;
+            check_coupon(pool, &coupon, user_id, plan_id, months, now, ignore_payment_id).await?;
             coupon_discount = Some(coupon.discount());
             coupon_code = Some(coupon.code.clone());
             coupon_id = Some(coupon.id);
@@ -664,6 +712,13 @@ pub struct Payment {
     pub payment_method: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl Payment {
+    /// Whether this payment still matches the current quote's total and currency.
+    pub fn matches_quote(&self, quote: &Quote) -> bool {
+        self.amount == quote.amount && self.currency == quote.currency
+    }
 }
 
 /// Always selected `FROM payments p`.
@@ -1030,11 +1085,11 @@ pub struct RenewalCandidate {
 }
 
 /// Paid periods that end within `cfg.renewal_days_before` days (or ended less than the grace ago)
-/// on a plan that is still for sale.
+/// on a plan that is still for sale, of accounts that aren't closed.
 pub async fn renewal_candidates(pool: &PgPool, now: DateTime<Utc>, cfg: &BillingConfig) -> Result<Vec<RenewalCandidate>, sqlx::Error> {
     sqlx::query_as(
         "SELECT s.user_id, s.plan_id, p.name AS plan_name, s.term_months, s.paid_until, s.auto_renew \
-         FROM user_subscriptions s JOIN plans p ON p.id = s.plan_id \
+         FROM user_subscriptions s JOIN plans p ON p.id = s.plan_id JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL \
          WHERE s.paid_until IS NOT NULL AND s.term_months IS NOT NULL AND NOT p.is_default AND p.is_active AND p.price_idr > 0 \
            AND s.paid_until <= $1 + make_interval(days => $2) AND s.paid_until + make_interval(days => $3) > $1 \
          ORDER BY s.paid_until",

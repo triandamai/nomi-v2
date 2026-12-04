@@ -1,5 +1,6 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsFocused
@@ -19,7 +20,7 @@ class NewChatFocusTest {
 
     private fun show(coarse: Boolean, width: androidx.compose.ui.unit.Dp) = rule.setContent {
         NomiTheme(dark = false, coarsePointer = coarse) {
-            CompositionLocalProvider(LocalChatWindowWidth provides width) {
+            CompositionLocalProvider(LocalWindowWidth provides width) {
                 NewChatContent(draft = "", busy = false, error = null, onDraftChange = {}, onSend = {}, onStarter = {}, onBack = {})
             }
         }

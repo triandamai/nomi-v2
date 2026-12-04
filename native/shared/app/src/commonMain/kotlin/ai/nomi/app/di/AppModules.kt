@@ -106,7 +106,8 @@ val coreModule: Module = module {
     // The signed-in account's work (a child of AppScope); SessionGate opens it at sign-in and closes it before the wipe.
     single { SessionScope(get(AppScope)) }
     single { AppearanceRepository(get(), get(), log = ::appLog) }
-    single { CompanionPreferences() }
+    // The platform keeps the switches on the device; without one (tests) they last only while the app runs.
+    single { CompanionPreferences(getOrNull<ai.nomi.data.DeviceSettings>() ?: ai.nomi.data.InMemoryDeviceSettings()) }
     single { SessionRepository(get()) }
     single { NotificationRepository(get()) }
     single { ActivityRepository(get()) }
@@ -136,6 +137,7 @@ val coreModule: Module = module {
                     .map { ai.nomi.companion.CompanionProject(it.id, it.sessionId, it.name, it.status) }
             },
             log = ::appLog,
+            soundPlayer = ai.nomi.companion.platformSoundPlayer(),
         )
     }
     single { SessionGate(auth = get(), engine = get(), sync = get(), session = get(), scope = get(AppScope), log = ::appLog) }
@@ -144,23 +146,26 @@ val coreModule: Module = module {
 /** One ViewModel per screen; the chat's takes its session id as a parameter. */
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
-    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), log = ::appLog) }
+    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog) }
     viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), log = ::appLog) }
     viewModel { ChatsViewModel(get(), log = ::appLog) }
-    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), log = ::appLog) }
+    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), log = ::appLog) }
     viewModel { NotificationsViewModel(get(), log = ::appLog) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), log = ::appLog) }
     viewModel { MoneyViewModel(get()) }
     viewModel { RemindersViewModel(get()) }
     viewModel { MemoryViewModel(get()) }
+    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get(), clock = getOrNull<kotlin.time.Clock>() ?: kotlin.time.Clock.System) }
     viewModel { ConnectionsViewModel(get()) }
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()
         val chats = get<ChatRepository>()
+        val sessions = get<SessionRepository>()
         ai.nomi.app.screens.projects.ProjectsViewModel(
             get(),
             onProjectChats = workspaces::rememberProjectChats,
             sendFirstMessage = { sessionId, text -> chats.send(sessionId, text) },
+            refreshChats = { sessions.refresh() },
         )
     }
     viewModel { (sessionId: String) -> ai.nomi.app.screens.projects.ProjectWorkspaceViewModel(sessionId, get(), log = ::appLog) }
