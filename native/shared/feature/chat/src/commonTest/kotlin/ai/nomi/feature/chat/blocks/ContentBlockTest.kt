@@ -138,6 +138,26 @@ class ContentBlockTest {
         assertEquals(ai.nomi.feature.chat.views.Question("Which day?", listOf("Sat" to null, "Sun" to "rain"), multiple = true), block.block.questions.single())
     }
 
+    @Test fun suggestionsAndPlainBlocksDoNotFallBackToWebOnly() {
+        val blocks = parseContentBlocks(
+            """[
+              {"kind":"suggestions","items":["Publish it","Add checkout"]},
+              {"kind":"run_failed","failure_kind":"tool_loop"},
+              {"kind":"summary","replaced":12},
+              {"kind":"project_event","event":"deploy","ok":true,"text":"Deployed to preview"}
+            ]""",
+        )
+        assertEquals(
+            listOf(
+                ContentBlock.View(ai.nomi.feature.chat.views.ChatView.Suggestions(null, listOf("Publish it", "Add checkout"))),
+                ContentBlock.RunFailed,
+                ContentBlock.Notice(null),
+                ContentBlock.Notice("Deployed to preview"),
+            ),
+            blocks,
+        )
+    }
+
     @Test fun diffStatsCountsChangedLines() {
         assertEquals(DiffStats(added = 3, removed = 0), diffStats(null, "a\nb\nc\n"))
         assertEquals(DiffStats(added = 0, removed = 2), diffStats("a\nb", null))

@@ -214,6 +214,7 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     val inApp = signedIn && backStack.lastOrNull() != SignIn
     val unread by koinInject<NotificationRepository>().observeUnreadCount().collectAsStateWithLifecycle(0)
     val sync = koinInject<RealtimeSync>()
+    val foreground = koinInject<ai.nomi.data.ForegroundChat>()
     val companion = koinInject<CompanionController>()
     val companionState by companion.uiState.collectAsStateWithLifecycle()
     val bubbleEnabled by companion.bubbleEnabled.collectAsStateWithLifecycle()
@@ -241,6 +242,7 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     LaunchedEffect(inApp, sync) {
         if (!inApp) return@LaunchedEffect
         sync.companionSignals.collect { signal ->
+            if (!shouldShowSignalSnackbar(signal, backStack, foreground.sessionId.value)) return@collect
             when (signal) {
                 is CompanionSignal.NewReply -> {
                     val result = snackbarHostState.showSnackbar(
@@ -251,16 +253,14 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
                 }
                 is CompanionSignal.Notification -> {
-                    if (backStack.currentTopLevel != Notifications) {
-                        val result = snackbarHostState.showSnackbar(
-                            message = signal.title,
-                            actionLabel = "View",
-                            duration = SnackbarDuration.Short,
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            val target = signal.link?.let(NomiRoute::fromLink)
-                            if (target != null) backStack.open(target) else backStack.selectTopLevel(Notifications)
-                        }
+                    val result = snackbarHostState.showSnackbar(
+                        message = signal.title,
+                        actionLabel = "View",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        val target = signal.link?.let(NomiRoute::fromLink)
+                        if (target != null) backStack.open(target) else backStack.selectTopLevel(Notifications)
                     }
                 }
                 is CompanionSignal.NeedsYou -> {
@@ -400,6 +400,35 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
 
 // Copy from frontend-new/messages/en.json: nav_main, nav_home, nav_chats, nav_projects, nav_inbox, nav_you.
 private const val TAB_BAR_LABEL = "Main"
+
+/**
+ * Suppresses transient snackbars when the person is already viewing (or opening) the destination:
+ * - chat signals for the currently open chat (including embedded/project chats and loading transitions),
+ * - notifications when on the Inbox tab or when the notification points to the currently open chat.
+ */
+internal fun shouldShowSignalSnackbar(
+    signal: CompanionSignal,
+    backStack: List<NomiRoute>,
+    foregroundSessionId: String?,
+): Boolean {
+    val activeChatId = (backStack.lastOrNull() as? Chat)?.sessionId
+    fun isViewingChat(sessionId: String): Boolean =
+        activeChatId?.equals(sessionId, ignoreCase = true) == true ||
+            foregroundSessionId?.equals(sessionId, ignoreCase = true) == true
+
+    return when (signal) {
+        is CompanionSignal.NewReply -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.NeedsYou -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.ChatDone -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.ChatFailed -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.Notification -> {
+            if (backStack.currentTopLevel == Notifications) return false
+            val target = signal.link?.let(NomiRoute::fromLink)
+            !(target is Chat && isViewingChat(target.sessionId))
+        }
+        is CompanionSignal.Working, CompanionSignal.Idle -> false
+    }
+}
 
 private fun NomiRoute.tabLabel(): String = when (this) {
     Home -> "Home"
