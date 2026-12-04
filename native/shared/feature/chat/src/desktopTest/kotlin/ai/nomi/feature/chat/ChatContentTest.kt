@@ -215,7 +215,7 @@ class ChatContentTest {
         state = state.copy(draft = Draft("t1", "Looking at the stalls", phase = null, updatedAt = 5))
         rule.waitForIdle()
 
-        assertTrue(scrolled() >= before, "scrolled back from $before to ${scrolled()}")
+        assertTrue(scrolled() <= before, "scrolled up from $before to ${scrolled()}")
         rule.onNodeWithText("Second question").assertIsDisplayed()
     }
 
@@ -276,6 +276,17 @@ class ChatContentTest {
         rule.waitForIdle()
         rule.onAllNodesWithText("Add checkout").assertCountEquals(0)
         rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
+    }
+
+    @Test
+    fun streamingDraftMatchingPersistedReplyIsNotDuplicated() {
+        val state = chat(
+            message("u1", "user", "hi", 1),
+            message("r1", "assistant", "Hi! What can I do for you today?", 2),
+        ).copy(draft = Draft("t1", "Hi! What can I do for you today?", phase = null, updatedAt = 3))
+        show(state)
+
+        rule.onAllNodesWithText("Hi! What can I do for you today?").assertCountEquals(1)
     }
 
     private fun scrolled(): Float =

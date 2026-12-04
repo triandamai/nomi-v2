@@ -18,60 +18,74 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 private const val ROWS = 10
-private const val LAST = ROWS - 1
-private const val PARKED = 5
-/** Half a row in: the last row peeks in at the bottom. */
+private const val LATEST = 0
+private const val SCROLLED_UP = 5
+/** Half a row up from the latest message. */
 private const val PEEK_PX = 50
 private val Viewport = 400.dp
 private val RowHeight = 100.dp
 private val TallRow = 900.dp
 
-/** Following the thread down to its last row's end, whether that row is on screen, off it, or taller than the screen. */
+/** A reverseLayout thread starts at the bottom (index 0) and scrollToLatest returns there from any scroll position. */
 class FollowTest {
     @get:Rule val rule = createComposeRule()
 
     private lateinit var list: LazyListState
     private lateinit var scope: CoroutineScope
 
-    private fun show(last: androidx.compose.ui.unit.Dp = RowHeight) {
+    private fun show(latest: androidx.compose.ui.unit.Dp = RowHeight) {
         rule.setContent {
             list = rememberLazyListState()
             scope = rememberCoroutineScope()
-            LazyColumn(Modifier.height(Viewport), state = list) {
-                items(ROWS) { i -> Box(Modifier.fillMaxWidth().height(if (i == LAST) last else RowHeight)) }
+            LazyColumn(Modifier.height(Viewport), state = list, reverseLayout = true) {
+                items(ROWS) { i -> Box(Modifier.fillMaxWidth().height(if (i == LATEST) latest else RowHeight)) }
             }
         }
     }
 
-    private fun follow() {
-        rule.runOnIdle { scope.launch { list.followToEnd(LAST) } }
+    private fun scrollToLatest() {
+        rule.runOnIdle { scope.launch { list.scrollToLatest() } }
         rule.waitForIdle()
     }
 
     @Test
-    fun aLastRowOnScreenIsFollowedNotScrolledBack() {
-        show()
-        rule.runOnIdle { scope.launch { list.scrollToItem(PARKED, PEEK_PX) } }
-        rule.waitForIdle()
-        val before = rule.runOnIdle { list.firstVisibleItemIndex }
-
-        follow()
+    fun threadStartsAtTheBottomWithoutScrolling() {
+        show(latest = TallRow)
 
         rule.runOnIdle {
-            assertTrue(list.firstVisibleItemIndex >= before, "scrolled back from row $before to ${list.firstVisibleItemIndex}")
-            assertTrue(!list.canScrollForward, "stopped short of the end")
+            assertEquals(LATEST, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+            assertTrue(!list.canScrollBackward, "should already be at the bottom")
         }
     }
 
     @Test
-    fun aLastRowOffScreenIsFollowedToItsEnd() {
-        show(last = TallRow)
+    fun aLatestRowPartiallyScrolledUpReturnsToItsEnd() {
+        show()
+        rule.runOnIdle { scope.launch { list.scrollToItem(LATEST, PEEK_PX) } }
+        rule.waitForIdle()
 
-        follow()
+        scrollToLatest()
 
         rule.runOnIdle {
-            assertEquals(LAST, list.firstVisibleItemIndex)
-            assertTrue(!list.canScrollForward, "a tall last row ends on its end")
+            assertEquals(LATEST, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+            assertTrue(!list.canScrollBackward, "stopped short of the end")
+        }
+    }
+
+    @Test
+    fun aLatestRowOffScreenReturnsToItsEnd() {
+        show(latest = TallRow)
+        rule.runOnIdle { scope.launch { list.scrollToItem(SCROLLED_UP) } }
+        rule.waitForIdle()
+
+        scrollToLatest()
+
+        rule.runOnIdle {
+            assertEquals(LATEST, list.firstVisibleItemIndex)
+            assertEquals(0, list.firstVisibleItemScrollOffset)
+            assertTrue(!list.canScrollBackward, "a tall latest row ends on its end")
         }
     }
 }

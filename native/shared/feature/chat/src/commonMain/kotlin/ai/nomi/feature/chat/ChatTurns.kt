@@ -174,7 +174,13 @@ internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): Li
             ThreadRow.Reply(entry, latest = i > lastUserIndex && !working, answered = i < lastUserIndex)
         }
     }
-    chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType) }
+    val lastReplyText = (rows.lastOrNull() as? ThreadRow.Reply)?.entry?.takeUnless { it.thinkingOnly }?.message?.content?.trim()
+    val draftText = chat.draft?.text?.trim()
+    val duplicateDraft = !draftText.isNullOrEmpty() && lastReplyText != null &&
+        (lastReplyText == draftText || draftText.startsWith(lastReplyText))
+    if (!duplicateDraft) {
+        chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType) }
+    }
     if (working && chat.draft == null) rows += ThreadRow.Working(chat.activeAgent)
     return rows
 }
