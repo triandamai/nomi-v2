@@ -100,3 +100,33 @@ export function parseBudget(b: Body): Result<BudgetInput> {
 		errors,
 	);
 }
+
+const NOTES_MAX = 20000;
+
+export type BranchInput = { kind: 'staging' | 'release'; version: string; source: string };
+export function parseBranchInput(b: Body): Result<BranchInput> {
+	const errors: Record<string, string> = {};
+	const kind = oneOf(b.kind, ['staging', 'release'] as const);
+	if (!kind) errors.kind = 'Pick staging or release.';
+	const version = text(b.version, 100);
+	if (!version) errors.version = 'Enter a version like 0.2.0.';
+	const source = text(b.source, 200);
+	if (!source) errors.source = 'Pick the branch to cut from.';
+	return done({ kind: kind ?? 'staging', version, source }, errors);
+}
+
+export type DraftInput = { branch: string };
+export function parseDraftInput(b: Body): Result<DraftInput> {
+	const errors: Record<string, string> = {};
+	const branch = text(b.branch, 200);
+	if (!branch) errors.branch = 'Pick a branch.';
+	return done({ branch }, errors);
+}
+
+export type NotesInput = { notes: string };
+export function parseNotesInput(b: Body): Result<NotesInput> {
+	const errors: Record<string, string> = {};
+	if (typeof b.notes !== 'string') errors.notes = 'Write the release notes.';
+	else if (b.notes.length > NOTES_MAX) errors.notes = `Keep the notes under ${NOTES_MAX.toLocaleString('en-US')} characters.`;
+	return done({ notes: typeof b.notes === 'string' ? b.notes : '' }, errors);
+}
