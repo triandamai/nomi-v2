@@ -2,24 +2,26 @@
 	import { invalidateAll } from '$app/navigation';
 	import Button from '$ds/actions/Button.svelte';
 	import TextField from '$ds/inputs/TextField.svelte';
-	import type { BranchInfo } from '$lib/domain/types';
+	import { parseVersion } from '$lib/domain/semver';
+	import type { BranchInfo, BranchOptions } from '$lib/domain/types';
 	import Peek from './Peek.svelte';
 	import Select from './Select.svelte';
 	import { toast } from './client.svelte';
 
 	type Kind = BranchInfo['kind'];
-	type Options = { suggestions: string[]; sources: string[]; defaultSource: string };
 	type Props = { open: boolean; onclose: () => void };
 	let { open, onclose }: Props = $props();
 
+	const MAIN = 'main';
+	const SHA_LENGTH = 7;
 	const KINDS: { kind: Kind; label: string }[] = [
 		{ kind: 'staging', label: 'Staging' },
 		{ kind: 'release', label: 'Release' },
 	];
 	let kind = $state<Kind>('staging');
 	let version = $state('');
-	let source = $state('main');
-	let options = $state<Options | null>(null);
+	let source = $state(MAIN);
+	let options = $state<BranchOptions | null>(null);
 	let loadingOptions = $state(false);
 	let versionError = $state('');
 	let message = $state('');
@@ -28,6 +30,17 @@
 
 	const branch = $derived(`${kind}/${version.trim() || '…'}`);
 	const sourceOptions = $derived((options?.sources ?? [source]).map((name) => ({ value: name, label: name })));
+	const sourceHead = $derived(options?.heads[source] ?? null);
+
+	function sourceFor(wanted: Kind, v: string, loaded: BranchOptions): string {
+		const staging = `staging/${v.trim()}`;
+		return wanted === 'release' && loaded.sources.includes(staging) ? staging : MAIN;
+	}
+
+	function pickVersion(v: string) {
+		version = v;
+		if (options) source = sourceFor(kind, v, options);
+	}
 
 	$effect(() => {
 		if (!open) return;
@@ -44,9 +57,13 @@
 					message = json.message ?? 'Couldn’t load version suggestions.';
 					return;
 				}
-				options = json as Options;
-				version = options.suggestions[0] ?? '';
-				source = options.defaultSource;
+				const previousFirst = options?.suggestions[0] ?? '';
+				const loaded = json as BranchOptions;
+				options = loaded;
+				const typed = version.trim();
+				const invalidForKind = parseVersion(typed) === null || loaded.sources.includes(`${wanted}/${typed}`);
+				if (typed === previousFirst || invalidForKind) version = loaded.suggestions[0] ?? '';
+				source = sourceFor(wanted, version, loaded);
 			})
 			.catch(() => {
 				if (current === requestId) message = 'Couldn’t reach desk. Check the network and try again.';
@@ -93,18 +110,28 @@
 			{/each}
 		</div>
 		<div class="flex flex-col gap-2">
-			<TextField label="Version" bind:value={version} mono placeholder="0.2.0" error={versionError || undefined} disabled={loadingOptions} />
+			<TextField label="Version" bind:value={() => version, pickVersion} mono placeholder="0.2.0" error={versionError || undefined} disabled={loadingOptions} />
 			{#if loadingOptions}
 				<div class="h-6 w-40 animate-pulse rounded-xs bg-surface-2 motion-reduce:animate-none"></div>
 			{:else if options?.suggestions.length}
 				<div class="flex flex-wrap gap-1.5" aria-label="Suggested versions">
 					{#each options.suggestions as s (s)}
-						<button type="button" aria-pressed={version === s} onclick={() => (version = s)} class={['h-6.5 rounded-xs border px-2 font-mono text-caption', version === s ? 'border-accent bg-accent-bg text-accent' : 'border-border-strong text-text-2 hover:text-text']}>{s}</button>
+						<button type="button" aria-pressed={version === s} onclick={() => pickVersion(s)} class={['h-6.5 rounded-xs border px-2 font-mono text-caption', version === s ? 'border-accent bg-accent-bg text-accent' : 'border-border-strong text-text-2 hover:text-text']}>{s}</button>
 					{/each}
 				</div>
 			{/if}
 		</div>
-		<Select label="Source" bind:value={source} options={sourceOptions} disabled={loadingOptions} />
+		<div class="flex flex-col gap-1.5">
+			<Select label="Source" bind:value={source} options={sourceOptions} disabled={loadingOptions} />
+			{#if loadingOptions}
+				<div class="h-4 w-56 animate-pulse rounded-xs bg-surface-2 motion-reduce:animate-none"></div>
+			{:else if sourceHead}
+				<p class="flex min-w-0 gap-2 text-caption text-text-2">
+					<span class="font-mono text-text-3">{sourceHead.sha.slice(0, SHA_LENGTH)}</span>
+					<span class="min-w-0 truncate">{sourceHead.message}</span>
+				</p>
+			{/if}
+		</div>
 		{#if message}<p role="alert" class="rounded-sm bg-danger-bg px-3 py-2 text-caption text-danger">{message}</p>{/if}
 	</div>
 	{#snippet footer()}
