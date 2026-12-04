@@ -3,10 +3,8 @@ name: Frontend (new)
 # The new SvelteKit frontend under frontend-new/ (rebuilt from the pen.dev design system): type
 # check, unit tests and component tests in a real Chromium (with a coverage summary on the run
 # page), a production build, end-to-end smoke tests, the flows end to end against the real backend,
-# and the Docker image build. Runs on pull requests and on pushes to main, staging/ and release/ when frontend-new/, the
-# backend it talks to or this file changed. Also called by release.yml, so a tagged build never
-# publishes without a green run; release.yml also publishes the design-system docs to Shipyard as a
-# static site.
+# and the Docker image build. Also called by release.yml, so a tagged build never publishes without
+# a green run; release.yml also publishes the design-system docs to Shipyard as a static site.
 on:
   pull_request:
     paths:

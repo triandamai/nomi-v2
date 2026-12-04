@@ -1,10 +1,8 @@
 name: Backend
 
 # The Rust backend under backend/: cargo test (with coverage) against Postgres and EMQX, with test and
-# coverage reports in the job summary.
-# Runs on pull requests and on pushes to main, staging/ and release/ only when one of the paths below changed, so a change
-# elsewhere in the repo doesn't run it. Also called
-# by release.yml, which always runs it, so a tagged build never publishes without a green run.
+# coverage reports in the job summary. Also called by release.yml, which always runs it, so a tagged
+# build never publishes without a green run.
 on:
   pull_request:
     paths:
