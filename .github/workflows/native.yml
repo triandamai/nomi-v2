@@ -15,7 +15,7 @@ on:
       - ".github/workflows/native.yml"
       - ".github/scripts/junit-summary.py"
   push:
-    branches: [main]
+    branches: [main, "staging/**", "release/**"]
     paths:
       - "native/**"
       - "frontend/src/lib/styles/material3.css"

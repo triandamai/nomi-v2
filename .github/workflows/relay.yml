@@ -22,7 +22,7 @@ on:
       - 'relay/tsconfig.base.json'
       - '.github/workflows/relay.yml'
   push:
-    branches: [main]
+    branches: [main, 'staging/**', 'release/**']
     paths:
       - 'relay/sdk/**'
       - 'relay/cli/**'

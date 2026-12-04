@@ -15,7 +15,7 @@ on:
       - 'relay/functions-runtime/**'
       - '.github/workflows/relay-service.yml'
   push:
-    branches: [main]
+    branches: [main, 'staging/**', 'release/**']
     paths:
       - 'relay/crates/**'
       - 'relay/migrations/**'
