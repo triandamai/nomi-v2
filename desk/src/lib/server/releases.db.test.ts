@@ -198,6 +198,39 @@ suite('releases', () => {
 		await expect(releases.deleteDraft(draft.id, trian)).rejects.toThrow('This release is already published.');
 	});
 
+	it('counts only approvals from active users', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		await releases.approve(draft.id, brama);
+		await releases.approve(draft.id, herry);
+		await db.sql()`UPDATE users SET disabled = true WHERE id = ${herry.id}`;
+		try {
+			expect((await releases.getRelease(draft.id))!.approvals.map((a) => a.name)).toEqual(['Brama']);
+			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+		} finally {
+			await db.sql()`UPDATE users SET disabled = false WHERE id = ${herry.id}`;
+		}
+	});
+
+	it('resumes a release that failed after its tag was created', async () => {
+		for (const [branch, tag] of [['release/0.2.0', 'v0.2.0'], ['staging/0.2.0', 'v0.2.0-staging1']]) {
+			const { gh, state, calls } = fakeGitHub();
+			state.branches.set(branch, STAGING_SHA);
+			const draft = await releases.createDraft(gh, branch, trian);
+			if (branch.startsWith('release/')) {
+				await releases.approve(draft.id, brama);
+				await releases.approve(draft.id, herry);
+			}
+			state.failUpsert = true;
+			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+			expect(state.tags).toContain(tag);
+			const resumed = await releases.createDraft(gh, branch, trian);
+			expect(resumed).toMatchObject({ id: draft.id, tag, status: 'failed', failure: 'Server Error' });
+			expect(calls.generateNotes).toBe(1);
+		}
+	});
+
 	it('stores the pipeline run once found', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);

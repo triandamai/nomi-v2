@@ -52,7 +52,7 @@ async function readReleases(db: Db, ids: number[] | null): Promise<Release[]> {
 	const approvals = await db`
 		SELECT a.release_id, a.user_id, a.commit_sha, a.created_at, u.name
 		FROM release_approvals a JOIN users u ON u.id = a.user_id
-		WHERE a.release_id = ANY(${rows.map((r) => r.id)})
+		WHERE a.release_id = ANY(${rows.map((r) => r.id)}) AND NOT u.disabled
 		ORDER BY a.created_at, a.user_id`;
 	return rows.map((r) =>
 		toRelease(
@@ -141,6 +141,8 @@ export async function createBranch(gh: GitHub, kind: BranchKind, version: string
 export async function createDraft(gh: GitHub, branch: string, user: User): Promise<Release> {
 	const parsed = parseBranch(branch);
 	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
+	const [unfinished] = await sql()`SELECT id FROM releases WHERE branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
+	if (unfinished) return (await getRelease(unfinished.id))!;
 	const tags = await gh.listTags();
 	const { tag, available } = tagFor(parsed.kind, parsed.version, tags);
 	const alreadyReleased = new ReleaseRefused(`v${formatVersion(parsed.version)} is already released.`);
