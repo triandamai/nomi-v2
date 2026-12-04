@@ -11,7 +11,7 @@ pub mod video;
 
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -36,19 +36,27 @@ impl RenderKind {
     }
 }
 
-/// One file staged into the temporary render workspace.
+/// One UTF-8 text file staged into the temporary render workspace.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RenderFile {
     pub path: String,
     pub content: String,
 }
 
+/// One binary asset (such as Sora's `_images/<file>` pictures) staged into the render workspace.
+#[derive(Debug, Clone)]
+pub struct RenderBinaryFile {
+    pub path: String,
+    pub bytes: Vec<u8>,
+}
+
 /// A render job request.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone)]
 pub struct RenderRequest {
     pub kind: RenderKind,
     pub title: Option<String>,
     pub files: Vec<RenderFile>,
+    pub binary_files: Vec<RenderBinaryFile>,
 }
 
 /// The rendered export artifact.
@@ -118,6 +126,12 @@ impl Renderer {
         Self { config, gate: Arc::new(Semaphore::new(permits)) }
     }
 
+    /// Process-wide shared renderer with default config (1 concurrent job, 0 MB idle memory).
+    pub fn shared() -> &'static Self {
+        static INSTANCE: OnceLock<Renderer> = OnceLock::new();
+        INSTANCE.get_or_init(|| Self::new(RenderConfig::default()))
+    }
+
     /// Whether Chromium is available on this host (required for all exports).
     pub fn is_available(&self) -> bool {
         cdp::find_chromium(self.config.chromium_path.as_deref()).is_some()
@@ -155,6 +169,7 @@ impl Renderer {
             .map_err(|e| RenderError::Internal(format!("failed to create render tempdir: {e}")))?;
 
         stage_files(tmp.path(), &req.files).await?;
+        stage_binary_files(tmp.path(), &req.binary_files).await?;
 
         let timeout = match req.kind {
             RenderKind::DeckPdf | RenderKind::DeckPptx => self.config.deck_timeout,
@@ -175,7 +190,7 @@ impl Renderer {
     }
 }
 
-/// Validates and writes `files` into `root`, rejecting absolute paths or `..` traversal.
+/// Validates and writes text `files` into `root`, rejecting absolute paths or `..` traversal.
 pub async fn stage_files(root: &Path, files: &[RenderFile]) -> Result<(), RenderError> {
     for file in files {
         let rel = validate_relative_path(&file.path)?;
@@ -186,6 +201,23 @@ pub async fn stage_files(root: &Path, files: &[RenderFile]) -> Result<(), Render
                 .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
         }
         tokio::fs::write(&dest, file.content.as_bytes())
+            .await
+            .map_err(|e| RenderError::Internal(format!("write {} failed: {e}", file.path)))?;
+    }
+    Ok(())
+}
+
+/// Validates and writes binary `files` (such as `_images/*`) into `root`.
+pub async fn stage_binary_files(root: &Path, files: &[RenderBinaryFile]) -> Result<(), RenderError> {
+    for file in files {
+        let rel = validate_relative_path(&file.path)?;
+        let dest = root.join(rel);
+        if let Some(parent) = dest.parent() {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
+        }
+        tokio::fs::write(&dest, &file.bytes)
             .await
             .map_err(|e| RenderError::Internal(format!("write {} failed: {e}", file.path)))?;
     }
@@ -257,6 +289,7 @@ mod tests {
                 kind: RenderKind::DeckPdf,
                 title: Some("Roti Pagi Deck".into()),
                 files: vec![RenderFile { path: "index.html".into(), content: html.into() }],
+                binary_files: vec![],
             })
             .await
             .unwrap();
@@ -268,6 +301,7 @@ mod tests {
                 kind: RenderKind::DeckPptx,
                 title: Some("Roti Pagi Deck".into()),
                 files: vec![RenderFile { path: "index.html".into(), content: html.into() }],
+                binary_files: vec![],
             })
             .await
             .unwrap();
@@ -278,5 +312,74 @@ mod tests {
         assert!(zip.by_name("ppt/slides/slide2.xml").is_ok());
         assert!(zip.by_name("ppt/notesSlides/notesSlide1.xml").is_ok());
         assert!(zip.by_name("ppt/notesSlides/notesSlide2.xml").is_ok());
+    }
+
+    #[tokio::test]
+    async fn renders_sora_deck_with_real_html_ppt_runtime() {
+        let renderer = Renderer::new(RenderConfig::default());
+        if !renderer.is_available() {
+            return;
+        }
+        let html = r#"<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Roti Pagi Pitch</title>
+  <link rel="stylesheet" href="_runtime/html-ppt/base.css">
+  <link rel="stylesheet" href="_runtime/html-ppt/themes/editorial-serif.css">
+</head>
+<body>
+  <div class="deck">
+    <section class="slide" data-design-id="slide-cover">
+      <h1>Roti Pagi</h1>
+      <p>Fresh sourdough every morning</p>
+      <aside class="notes">Introduce the bakery story</aside>
+    </section>
+    <section class="slide" data-design-id="slide-pricing">
+      <h2>Pricing</h2>
+      <p>Rp 18.000 per loaf</p>
+      <aside class="notes">Mention wholesale discounts</aside>
+    </section>
+  </div>
+  <script src="_runtime/html-ppt/runtime.js"></script>
+</body>
+</html>"#;
+
+        // Validate through Sora's exact DesignArtifact parser and bundle Sora's deck runtime.
+        let artifact = nomi_agent_core::design_artifact::DesignArtifact::parse(&serde_json::json!({
+            "direction_id": "editorial",
+            "kind": "deck",
+            "title": "Roti Pagi Pitch",
+            "files": [{ "path": "index.html", "content": html }]
+        }))
+        .unwrap();
+        let bundled = nomi_agent_core::deck_runtime::publishable_files(artifact.manifest.kind, &artifact.files);
+        let files: Vec<RenderFile> = bundled
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+
+        let pdf = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: Some(artifact.manifest.title.clone()),
+                files: files.clone(),
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert!(pdf.bytes.starts_with(b"%PDF-"));
+
+        let pptx = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPptx,
+                title: Some(artifact.manifest.title.clone()),
+                files,
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        assert!(pptx.bytes.starts_with(b"PK\x03\x04"));
     }
 }
