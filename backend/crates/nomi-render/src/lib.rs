@@ -382,4 +382,151 @@ mod tests {
             .unwrap();
         assert!(pptx.bytes.starts_with(b"PK\x03\x04"));
     }
+
+    #[test]
+    fn render_kind_strings_and_error_display_are_well_formed() {
+        assert_eq!(RenderKind::DeckPdf.as_str(), "deck-pdf");
+        assert_eq!(RenderKind::DeckPptx.as_str(), "deck-pptx");
+        assert_eq!(RenderKind::VideoMp4.as_str(), "video-mp4");
+        assert!(RenderError::InvalidInput("a".into()).to_string().contains("invalid render input: a"));
+        assert!(RenderError::Unavailable("b".into()).to_string().contains("renderer unavailable: b"));
+        assert!(RenderError::Timeout("c".into()).to_string().contains("render timed out: c"));
+        assert!(RenderError::Failed("d".into()).to_string().contains("render failed: d"));
+        assert!(RenderError::Internal("e".into()).to_string().contains("render internal error: e"));
+        let _ = Renderer::shared().is_available();
+        let _ = Renderer::shared().supports_video();
+    }
+
+    #[tokio::test]
+    async fn validates_inputs_and_stages_binary_files() {
+        let renderer = Renderer::new(RenderConfig::default());
+        let empty_err = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: None,
+                files: vec![],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(empty_err, RenderError::InvalidInput(_)));
+
+        let tmp = tempfile::tempdir().unwrap();
+        stage_binary_files(
+            tmp.path(),
+            &[RenderBinaryFile { path: "_images/a1b2.png".into(), bytes: vec![1, 2, 3] }],
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(tmp.path().join("_images/a1b2.png")).unwrap(), vec![1, 2, 3]);
+        assert!(stage_binary_files(tmp.path(), &[RenderBinaryFile { path: "../evil.png".into(), bytes: vec![1] }])
+            .await
+            .is_err());
+
+        // Missing chromium override falls back or errors cleanly when missing index.html.
+        if renderer.is_available() {
+            let no_index = renderer
+                .render(&RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: None,
+                    files: vec![RenderFile { path: "other.html".into(), content: "<p>hi</p>".into() }],
+                    binary_files: vec![],
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(no_index, RenderError::InvalidInput(_)));
+
+            let no_slides = renderer
+                .render(&RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: None,
+                    files: vec![RenderFile { path: "index.html".into(), content: "<html><body><p>no deck</p></body></html>".into() }],
+                    binary_files: vec![],
+                })
+                .await
+                .unwrap_err();
+            assert!(matches!(no_slides, RenderError::Failed(_)));
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn renders_html_video_frames_into_ffmpeg_and_handles_ffmpeg_failure() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = Renderer::new(RenderConfig::default());
+        if !base.is_available() {
+            return;
+        }
+        let bin_dir = tempfile::tempdir().unwrap();
+
+        // 1. Fake ffmpeg that drains stdin PNG frames and writes a mock MP4 to the last arg.
+        let ok_ffmpeg = bin_dir.path().join("fake-ffmpeg-ok");
+        std::fs::write(
+            &ok_ffmpeg,
+            "#!/bin/sh\ncat > /dev/null\nfor last; do :; done\nprintf '\\000\\000\\000\\030ftypmp42' > \"$last\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&ok_ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            ffmpeg_path: Some(ok_ffmpeg),
+            ..RenderConfig::default()
+        });
+        assert!(renderer.supports_video());
+
+        let video_html = r#"<!doctype html>
+<html>
+<head><style>@keyframes fade { from { opacity: 0; } to { opacity: 1; } } .box { animation: fade 0.5s linear; }</style></head>
+<body>
+  <div data-composition-id="promo" data-width="640" data-height="360" data-duration="0.5" data-fps="10">
+    <div class="box">Hello Nomi</div>
+  </div>
+</body>
+</html>"#;
+
+        let out = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: Some("Promo".into()),
+                files: vec![RenderFile { path: "index.html".into(), content: video_html.into() }],
+                binary_files: vec![RenderBinaryFile { path: "_images/a1b2.png".into(), bytes: vec![0x89, b'P', b'N', b'G'] }],
+            })
+            .await
+            .unwrap();
+        assert_eq!(out.content_type, "video/mp4");
+        assert_eq!(out.extension, "mp4");
+        assert!(out.bytes.len() >= 8);
+
+        // 2. Fake ffmpeg that fails with non-zero exit code.
+        let fail_ffmpeg = bin_dir.path().join("fake-ffmpeg-fail");
+        std::fs::write(&fail_ffmpeg, "#!/bin/sh\necho 'encode error' >&2\nexit 1\n").unwrap();
+        std::fs::set_permissions(&fail_ffmpeg, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let fail_renderer = Renderer::new(RenderConfig {
+            ffmpeg_path: Some(fail_ffmpeg),
+            ..RenderConfig::default()
+        });
+        let err = fail_renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: None,
+                files: vec![RenderFile { path: "index.html".into(), content: video_html.into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RenderError::Failed(_)));
+
+        // 3. Missing index.html for video returns InvalidInput.
+        let no_index = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::VideoMp4,
+                title: None,
+                files: vec![RenderFile { path: "scene.html".into(), content: "<p>hi</p>".into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(no_index, RenderError::InvalidInput(_)));
+    }
 }
