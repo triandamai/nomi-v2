@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.LaunchedEffect
 
 const val MESSENGER_BUBBLE_TAG = "messenger-bubble"
 const val BUBBLE_SPEECH_CARD_TAG = "bubble-speech-card"
