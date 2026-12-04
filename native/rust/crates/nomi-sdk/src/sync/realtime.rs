@@ -22,7 +22,6 @@ const FINISHED_TURNS_KEPT: usize = 8;
 const STARTED_PHASE: &str = "thinking";
 /// The agent type of an agent first seen through a phase change.
 const UNKNOWN_AGENT_TYPE: &str = "unknown";
-const ROLE_ASSISTANT: &str = "assistant";
 
 #[derive(Debug)]
 pub(crate) enum Work {
@@ -136,13 +135,20 @@ impl Shared {
                     ..
                 } => {
                     finish(finished, &turn_job_id);
-                    let fetched = self.fetch_message(session_id, &message_id).await;
-                    // Cleared even if the fetch failed (the next refresh brings the message), but
-                    // only this turn's draft: a newer turn may already be streaming.
-                    self.store
-                        .write(move |tx| drafts::clear(tx, &session, Some(&turn_job_id)))
-                        .await?;
-                    fetched.map(drop)
+                    match self
+                        .fetch_message_clearing_draft(session_id, &message_id, Some(&turn_job_id))
+                        .await
+                    {
+                        Ok(_) => Ok(()),
+                        Err(err) => {
+                            // Cleared even if the fetch failed (the next refresh brings the message),
+                            // but only this turn's draft: a newer turn may already be streaming.
+                            self.store
+                                .write(move |tx| drafts::clear(tx, &session, Some(&turn_job_id)))
+                                .await?;
+                            Err(err)
+                        }
+                    }
                 }
                 RealtimeEvent::TurnFailed {
                     turn_job_id, error, ..
@@ -161,14 +167,10 @@ impl Shared {
                 }
                 RealtimeEvent::MessageCreated { message_id, .. } => {
                     // The person's own message (say, from another device) must not wipe a reply
-                    // that is still streaming.
-                    let created = self.fetch_message(session_id, &message_id).await?;
-                    if created.is_some_and(|message| message.role == ROLE_ASSISTANT) {
-                        self.store
-                            .write(move |tx| drafts::clear(tx, &session, None))
-                            .await?;
-                    }
-                    Ok(())
+                    // that is still streaming; for assistant replies, upsert + draft clear happen atomically.
+                    self.fetch_message_clearing_draft(session_id, &message_id, None)
+                        .await
+                        .map(drop)
                 }
                 RealtimeEvent::MessageUpdated { message_id, .. } => {
                     self.fetch_message(session_id, &message_id).await.map(drop)

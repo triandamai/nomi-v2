@@ -33,7 +33,7 @@ use crate::network::events::chat_of;
 use crate::network::realtime::{normalize_topic, Realtime, TopicWatch};
 use crate::storage::models::{Message, OutboxOperation, STATUS_SENDING};
 use crate::storage::repositories::{
-    messages, notifications, outbox as queue, sessions, sync_state,
+    drafts, messages, notifications, outbox as queue, sessions, sync_state,
 };
 use crate::storage::AccountStore;
 use api::Api;
@@ -43,6 +43,7 @@ use realtime::Work;
 pub(crate) const MESSAGE_PAGE_SIZE: u32 = 50;
 /// The longest message the backend takes, in characters (`MAX_MESSAGE_CHARS`).
 const MAX_MESSAGE_CHARS: usize = 10_000;
+const ROLE_ASSISTANT: &str = "assistant";
 const FIRST_NOTIFICATION_PAGE: u32 = 1;
 const USER_TOPIC: &str = "user";
 const NOTIFICATIONS_LANE: &str = "notifications";
@@ -383,6 +384,51 @@ impl Shared {
                 let id = message_id.to_lowercase();
                 self.store
                     .write(move |tx| messages::delete(tx, &id))
+                    .await?;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Fetches one message into storage and clears the session's streaming draft in the same
+    /// transaction so observers never see both the persisted reply and the streaming draft at once.
+    /// When `turn_job_id` is `Some`, only that turn's draft is cleared (even if the message is not
+    /// found). When `None`, any draft is cleared only when the fetched message is an assistant reply.
+    async fn fetch_message_clearing_draft(
+        &self,
+        session_id: &str,
+        message_id: &str,
+        turn_job_id: Option<&str>,
+    ) -> Result<Option<Message>, NomiError> {
+        let session = session_id.to_owned();
+        let turn = turn_job_id.map(str::to_owned);
+        match self.api.message(session_id, message_id).await {
+            Ok(dto) => {
+                let message = dto.into_message(session_id)?;
+                let stored = message.clone();
+                let should_clear = turn.is_some() || stored.role == ROLE_ASSISTANT;
+                self.store
+                    .write(move |tx| {
+                        messages::upsert(tx, std::slice::from_ref(&stored))?;
+                        if should_clear {
+                            drafts::clear(tx, &session, turn.as_deref())?;
+                        }
+                        Ok(())
+                    })
+                    .await?;
+                Ok(Some(message))
+            }
+            Err(NomiError::Http { status, .. }) if status == HTTP_NOT_FOUND => {
+                let id = message_id.to_lowercase();
+                self.store
+                    .write(move |tx| {
+                        messages::delete(tx, &id)?;
+                        if let Some(turn_id) = turn.as_deref() {
+                            drafts::clear(tx, &session, Some(turn_id))?;
+                        }
+                        Ok(())
+                    })
                     .await?;
                 Ok(None)
             }

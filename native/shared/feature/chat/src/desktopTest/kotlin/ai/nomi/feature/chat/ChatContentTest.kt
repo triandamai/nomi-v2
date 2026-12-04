@@ -278,6 +278,17 @@ class ChatContentTest {
         rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
     }
 
+    @Test
+    fun streamingDraftMatchingPersistedReplyIsNotDuplicated() {
+        val state = chat(
+            message("u1", "user", "hi", 1),
+            message("r1", "assistant", "Hi! What can I do for you today?", 2),
+        ).copy(draft = Draft("t1", "Hi! What can I do for you today?", phase = null, updatedAt = 3))
+        show(state)
+
+        rule.onAllNodesWithText("Hi! What can I do for you today?").assertCountEquals(1)
+    }
+
     private fun scrolled(): Float =
         rule.onNode(hasScrollToNodeAction()).fetchSemanticsNode().config[SemanticsProperties.VerticalScrollAxisRange].value()
 
