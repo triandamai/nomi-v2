@@ -84,7 +84,6 @@ private const val NO_ITEMS = 0
 private const val USER_ROLE = "user"
 /** `chat_nav_working`: "{name} · thinking". */
 private const val WORKING_SUFFIX = " · thinking"
-private const val LAST_OFFSET = 1
 private const val UNTITLED = "New chat"
 /** `mobile_message`: what the composer asks on a phone. */
 internal const val PLACEHOLDER = "Message Nomi"
@@ -388,26 +387,31 @@ private fun Thread(
 ) {
     val working = chat.activeAgent != null || chat.draft != null
     val rows = remember(chat.messages, chat.draft, chat.activeAgent, timeZone, phone) { threadRows(chat, timeZone, phone) }
+    val reversedRows = remember(rows) { rows.asReversed() }
     val list = rememberLazyListState()
     val count = rows.size
     val state = rememberThreadState()
-    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
+    // With reverseLayout = true, index 0 is the latest message at the bottom, so canScrollBackward means scrolled up.
+    val atEnd by remember { derivedStateOf { !list.canScrollBackward } }
     val scope = rememberCoroutineScope()
     val lastRowKey = rows.lastOrNull()?.key
     val lastMessage = chat.messages.lastOrNull()
-    // Follow every new activity (new message, bubble, streaming chunk, or agent status) down to the latest message.
+    // Initial open already starts at index 0 (the bottom); follow new activity back to index 0 when scrolled up
+    // or when a new row shifts the anchor upward.
     LaunchedEffect(count, lastRowKey, chat.messages.size, lastMessage?.id, lastMessage?.content?.length, chat.draft?.text?.length, chat.activeAgent) {
-        if (count > NO_ITEMS) list.followToEnd(count - LAST_OFFSET)
+        if (count > NO_ITEMS && list.canScrollBackward) list.scrollToLatest()
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
             contentPadding = pad,
-            verticalArrangement = Arrangement.spacedBy(if (phone) PhoneTurnGap else DeskTurnGap, if (phone) Alignment.Bottom else Alignment.Top),
+            reverseLayout = true,
+            // In reverseLayout, Alignment.Top anchors short threads to the bottom (phone) and Alignment.Bottom to the top (desktop).
+            verticalArrangement = Arrangement.spacedBy(if (phone) PhoneTurnGap else DeskTurnGap, if (phone) Alignment.Top else Alignment.Bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+            itemsIndexed(reversedRows, key = { _, row -> row.key }) { _, row ->
                 val ephemeral = row is ThreadRow.Streaming || row is ThreadRow.Working
                 Box(
                     Modifier
@@ -433,23 +437,19 @@ private fun Thread(
             enter = slideInVertically(DsMotion.spatial()) { it } + fadeIn(DsMotion.effects()),
             exit = slideOutVertically(DsMotion.fast()) { it } + fadeOut(DsMotion.fast()),
         ) {
-            JumpToLatest(NO_ITEMS, onClick = { scope.launch { list.followToEnd(count - LAST_OFFSET) } })
+            JumpToLatest(NO_ITEMS, onClick = { scope.launch { list.scrollToLatest() } })
         }
     }
     ThreadOverlays(phone, state, replies, onDiscardSend, dislikeSettled)
 }
 
-/** Past any row's height: snapping to it lands on the row's end, which the list then clamps to the content's end. */
-private const val ROW_END = Int.MAX_VALUE
-
 /**
- * Follows the thread down to [last]'s end, not its top, so a long reply ends on its reply bar. Off screen, the row is
- * scrolled to first; then the list snaps to its end. Nothing is added to an offset, so a row already on screen is never
- * scrolled back.
+ * Returns a `reverseLayout = true` thread to index 0 (the bottom of the latest row). Off screen, the row is scrolled
+ * to first; then the list snaps to offset 0 so the row's end sits at the bottom of the viewport.
  */
-internal suspend fun LazyListState.followToEnd(last: Int) {
-    if (layoutInfo.visibleItemsInfo.none { it.index == last }) animateScrollToItem(last)
-    scrollToItem(last, ROW_END)
+internal suspend fun LazyListState.scrollToLatest() {
+    if (layoutInfo.visibleItemsInfo.none { it.index == NO_ITEMS }) animateScrollToItem(NO_ITEMS)
+    scrollToItem(NO_ITEMS, NO_ITEMS)
 }
 
 /**

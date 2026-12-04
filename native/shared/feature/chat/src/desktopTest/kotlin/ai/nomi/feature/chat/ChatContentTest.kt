@@ -215,7 +215,7 @@ class ChatContentTest {
         state = state.copy(draft = Draft("t1", "Looking at the stalls", phase = null, updatedAt = 5))
         rule.waitForIdle()
 
-        assertTrue(scrolled() >= before, "scrolled back from $before to ${scrolled()}")
+        assertTrue(scrolled() <= before, "scrolled up from $before to ${scrolled()}")
         rule.onNodeWithText("Second question").assertIsDisplayed()
     }
 
