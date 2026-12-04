@@ -97,6 +97,13 @@ pub trait SubAgent: Send + Sync {
         10
     }
 
+    /// Optional override for the per-response output token budget. Agents that emit large
+    /// structured artifacts (like Sora's `.pen` scene graphs) can request more headroom so
+    /// responses don't hit `MaxTokens`, get discarded, and retry. `None` uses the turn default.
+    fn max_output_tokens(&self) -> Option<u32> {
+        None
+    }
+
     /// When true, a reply that reads as a plan is always saved as a plan draft (`write_plan`)
     /// rather than posted as plain markdown, even if the model forgot to call the tool.
     fn keeps_plans_in_drafts(&self) -> bool {

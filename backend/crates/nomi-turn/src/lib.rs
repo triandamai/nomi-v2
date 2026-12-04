@@ -492,8 +492,9 @@ async fn run_subagent_turn(
     let mut messages = fetch_recent_messages(conn, session_id).await?;
     nomi_agent_core::attachments::expand_messages(conn, user_id, &mut messages).await;
 
+    let max_tokens = agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS);
     let outcome = nomi_agent_core::run_agent_turn(
-        conn, mqtt, s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id, messages, SUBAGENT_MAX_TOKENS,
+        conn, mqtt, s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id, messages, max_tokens,
     )
     .await?;
 
@@ -532,7 +533,7 @@ async fn run_background_wakeup_turn(
         session_id,
         user_id,
         messages,
-        SUBAGENT_MAX_TOKENS,
+        agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
     )
     .await?;
 
@@ -620,7 +621,7 @@ async fn follow_hand_offs(
             agent_session_id,
             ctx.user_id,
             messages,
-            SUBAGENT_MAX_TOKENS,
+            target.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
         )
         .await?;
         agent = target;
@@ -969,7 +970,7 @@ async fn resume_locked(
 
             nomi_agent_core::run_agent_turn(
                 conn, Some((mqtt, Uuid::nil())), s3, provider, embedding_provider, registry, agent.as_ref(), session_id, agent_session_id, user_id,
-                full_messages, SUBAGENT_MAX_TOKENS,
+                full_messages, agent.max_output_tokens().unwrap_or(SUBAGENT_MAX_TOKENS),
             )
             .await?
         }

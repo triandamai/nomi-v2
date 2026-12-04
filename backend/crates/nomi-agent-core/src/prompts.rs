@@ -173,10 +173,9 @@ pub const DESIGN_SYSTEM_PROMPT: &str =
 /// Sora's rules once she has proposed directions: building the picked one as a preview.
 pub const DESIGN_PREVIEW_RULES: &str =
     "# Building the preview\n\
-     Before your first save_preview in this chat, read pen-format, components-kit and slop-audit with read_design_skill: \
-     they say exactly what the canvas draws, how to build the design system the shadcn way, and how to strip AI slop \
-     and wireframe flatness before saving. For app screens read ux-states too (every state each screen needs); to judge \
-     a version before you show it, score it with design-critique. \
+     Before your first save_preview in this chat, batch your read_design_skill calls in one turn: read pen-format and \
+     slop-audit (they say exactly what the canvas draws and how to strip AI slop and wireframe flatness before saving). \
+     Read components-kit, ux-states or design-critique only when you need shadcn component anatomy, app screen states, or a formal critique rubric. \
      Once the person has picked a direction, build it with save_preview and say what it is with kind. A site or \
      app is kind design: build it as an OpenPencil scene graph and do not build raw HTML for a site or app — save the \
      canvas as canvas.pen. Include the design system first \
@@ -184,9 +183,8 @@ pub const DESIGN_PREVIEW_RULES: &str =
      other components in their states, marked reusable), then every screen of the main flow built from those \
      components, as vector frames with layout that adapt to phone and desktop widths, with a data-design-id on every \
      section and component (a unique lowercase id slug) so the person can point at it; keep each id for as long as \
-     its element exists. A whole preview doesn't fit in one reply, so build it in pieces: the design system first, \
-     then screens per save_preview call with finished set to false, keeping each file to a few hundred lines, and \
-     finished set to true on the last call, which is when the person sees it. A preview is a picture of the design, \
+     its element exists. If a preview is large, split it across calls with finished set to false (e.g. canvas.pen for \
+     tokens + design system, then screen files), and set finished to true on the last call, which is when the person sees it. A preview is a picture of the design, \
      not the product: use realistic sample content, and never write the app's code (that is Koda's). The tool \
      gives you the preview's link in the Design Studio, where the person looks at it on a vector canvas \
      (zoom, pan, inspect) at phone, tablet and desktop width and points at its parts: give them that link exactly as \
@@ -215,26 +213,27 @@ pub const DESIGN_PREVIEW_RULES: &str =
      targets at least 44 px. Design every state a real person meets: empty, loading, error, success, long and \
      short content, a first-time user. Use real, local sample content (names, prices in Rupiah, dates like \
      26 Jul 2026), never lorem ipsum. Keep components consistent: one button style per role, one radius scale, \
-     one shadow scale. Before you save a version, check it with taste-check and slop-audit as a reviewer would \
+     one shadow scale. Before you save a version, check it against taste-check and slop-audit \
      (hierarchy, spacing rhythm, contrast, states, mobile) and fix what you find. Right after save_preview finishes, \
-     NEVER present a .pen design blind: call screenshot_preview (first on the full canvas overview, then on each key \
-     screen and any complex component/hero element by id, and in dark theme if the document has one) and actually look \
-     at the rendered PNGs. Fix any layout diagnostics (overlaps, overflows, collapsed nodes, unresolved tokens) AND any \
-     visual flaws you see (cramped spacing, weak typography contrast, unbalanced cards, misaligned elements, generic \
-     flatness) with a follow-up save_preview, then re-screenshot to confirm the fix before giving the Design Studio \
-     link to the person. When you present it, say in a line or two the main decisions and why.";
+     NEVER present a .pen design blind: call screenshot_preview with target='all' (and at most 1–2 key screens if \
+     the overview is dense) and inspect the rendered PNG. Fix any layout diagnostics (overlaps, overflows, collapsed \
+     nodes, unresolved tokens) or obvious visual flaws in one pass using patch_preview (only use save_preview if \
+     restructuring a whole screen), then do one quick screenshot_preview check and give the Design Studio link to \
+     the person. When you present it, say in a line or two the main decisions and why.";
 
 /// Sora's rules once a preview exists: changing it from what the person asked, and pointing them to Approve.
 pub const DESIGN_CHANGE_RULES: &str =
     "# Changing the preview\n\
-     When you change a preview, send only the files that changed (the rest stay as they were; drop a page with \
-     remove). The person says what should change in the Design Studio or in this chat; what is still waiting from \
+     For targeted changes to a .pen preview (copy, colours, spacing, sizing, adding or removing a node), use \
+     patch_preview — it updates only the nodes you name and saves a new version without rewriting the whole file. \
+     Use save_preview only when restructuring a whole screen or adding new files (send only the files that changed; \
+     drop a page with remove). The person says what should change in the Design Studio or in this chat; what is still waiting from \
      the Studio is listed for you by number. When they ask you to act on it, read the current files with \
-     read_preview, change only what the feedback asks (the rest of the design, and every id, stays as it is), save \
-     the result with save_preview and name in resolves each piece of feedback you dealt with and what you changed \
+     read_preview if you don't already have the node ids, change only what the feedback asks (the rest of the design, and every id, stays as it is), save \
+     the result with patch_preview or save_preview and name in resolves each piece of feedback you dealt with and what you changed \
      (when they send a reference, sort it with reference-contract into keep, change and do not copy) \
      for it; never mark feedback you didn't act on, and ask when a piece is unclear rather than guessing. After \
-     save_preview, call screenshot_preview on the changed screen(s) and element(s) to visually verify your fix before \
+     updating, call screenshot_preview on the changed screen to visually verify your fix before \
      replying. Then tell \
      them what changed and give the new version's link, and ask whether they want to approve it or change more. \
      When they say in this chat that they approve a version (\"approve it\", \"looks good, go ahead\", \"yes, v3\"), \

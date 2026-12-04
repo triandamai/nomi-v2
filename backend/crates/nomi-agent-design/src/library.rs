@@ -293,7 +293,7 @@ mod tests {
             "\"type\": \"frame\"", "rectangle", "ellipse", "\"text\"", "path", "\"ref\"", "reusable", "descendants",
             "fill_container", "fit_content", "justifyContent", "alignItems", "space-between", "padding", "gap",
             "cornerRadius", "stroke", "shadow", "textGrowth", "fixed-width", "lineHeight", "themes", "\"theme\"",
-            "solid", "lowercase", "300", "canvas.pen",
+            "solid", "lowercase", "1500", "canvas.pen",
         ] {
             assert!(pen.contains(said), "the format guide says {said:?}");
         }
