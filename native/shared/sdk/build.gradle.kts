@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.nomi.kmp.library)
 }
 
-// The Rust engine (rust/crates/nomi-sdk), built with cargo and bound with gobley-uniffi-bindgen.
+// The Rust engine (native/rust/crates/nomi-sdk), built with cargo and bound with gobley-uniffi-bindgen.
 // `-Pnomi.rust.release=true` builds it optimized; the default is a debug build.
 
 /** gobley-uniffi-bindgen 0.3.7 generates bindings for UniFFI 0.29.4, the version nomi-sdk pins. */
@@ -17,7 +17,7 @@ val cinteropPackage = "$rustLibrary.cinterop"
 /** Executables carry `.exe` on Windows. */
 val exe = if (System.getProperty("os.name").startsWith("Windows")) ".exe" else ""
 
-val rustWorkspace: File = layout.settingsDirectory.dir("../rust").asFile.canonicalFile
+val rustWorkspace: File = layout.settingsDirectory.dir("rust").asFile.canonicalFile
 val rustRelease = providers.gradleProperty("nomi.rust.release").map(String::toBoolean).getOrElse(false)
 val rustProfile = if (rustRelease) "release" else "debug"
 val rustTarget = rustWorkspace.resolve("target")
@@ -112,7 +112,7 @@ fun Exec.cargoBuild(triple: String?) {
 
 val installBindgen = tasks.register<Exec>("installBindgen") {
     group = "rust"
-    description = "Installs the pinned gobley-uniffi-bindgen into rust/target/tools."
+    description = "Installs the pinned gobley-uniffi-bindgen into native/rust/target/tools."
     commandLine(
         cargo, "install", "gobley-uniffi-bindgen",
         "--version", bindgenVersion, "--locked", "--root", rustTarget.resolve("tools").path,
@@ -151,7 +151,7 @@ val stageDesktopLibrary = tasks.register<Copy>("stageDesktopLibrary") {
 
 val installCargoNdk = tasks.register<Exec>("installCargoNdk") {
     group = "rust"
-    description = "Installs the pinned cargo-ndk into rust/target/tools."
+    description = "Installs the pinned cargo-ndk into native/rust/target/tools."
     commandLine(
         cargo, "install", "cargo-ndk",
         "--version", cargoNdkVersion, "--locked", "--root", rustTarget.resolve("tools").path,

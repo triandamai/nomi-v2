@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
  * The app's handle on the Rust engine: one per process, owned by the app, never by a screen.
  *
  * The models ([SdkConfig], [SdkEvent], [SdkState], [Diagnostics], [NomiException], [AccountStore]
- * and the stored models) are the SDK's public types, generated from `rust/crates/nomi-sdk`.
+ * and the stored models) are the SDK's public types, generated from `native/rust/crates/nomi-sdk`.
  */
 interface NomiClient {
     /**
