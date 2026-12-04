@@ -32,6 +32,7 @@
 	let notesError = $state('');
 	let busy = $state<'approve' | 'latest' | 'publish' | 'delete' | null>(null);
 	let confirmDelete = $state(false);
+	let pendingSave: Promise<void> | null = null;
 
 	const savedNotes = $derived(release.notes);
 	$effect(() => {
@@ -68,7 +69,7 @@
 	const approveRefusal = $derived(canApprove(editable, data.user.id));
 	const publishRefusal = $derived.by(() => {
 		if (!data.connected) return NOT_CONNECTED;
-		if (headSha) return canPublish(editable, headSha);
+		if (headSha && release.status !== 'failed') return canPublish(editable, headSha);
 		return canPublish(editable, release.commitSha);
 	});
 	const canDelete = $derived(!published && (data.user.role === 'admin' || data.user.id === release.createdBy));
@@ -86,8 +87,7 @@
 		}
 	}
 
-	async function saveNotes() {
-		if (published || notes === savedNotes) return;
+	async function writeNotes() {
 		notesError = '';
 		try {
 			await api('PATCH', `/api/releases/${release.id}`, { notes }, 'Notes saved.');
@@ -96,9 +96,21 @@
 		}
 	}
 
+	function saveNotes() {
+		if (published || notes === savedNotes) return;
+		const saving = writeNotes().finally(() => {
+			if (pendingSave === saving) pendingSave = null;
+		});
+		pendingSave = saving;
+	}
+
 	const approve = () => run('approve', () => api('POST', `/api/releases/${release.id}/approve`));
 	const useLatest = () => run('latest', () => api('POST', `/api/releases/${release.id}/latest`));
-	const publish = () => run('publish', () => api('POST', `/api/releases/${release.id}/publish`));
+	const publish = () =>
+		run('publish', async () => {
+			await pendingSave;
+			await api('POST', `/api/releases/${release.id}/publish`);
+		});
 	const remove = () =>
 		run('delete', async () => {
 			await api('DELETE', `/api/releases/${release.id}`, undefined, `Deleted the ${release.tag} draft.`);
@@ -151,10 +163,10 @@
 
 	{#if release.status === 'failed'}
 		<div role="alert" class="flex flex-col gap-3 rounded-md border border-danger bg-danger-bg px-4 py-3">
-			<p class="text-ui text-danger">{release.failure ?? 'Publishing failed.'}</p>
+			<p class="text-ui text-danger">{release.failure ? `GitHub said: ${release.failure}` : 'Publishing failed.'}</p>
 			<div class="flex flex-col items-start gap-1.5">
 				<Button variant="secondary" label="Try again" loading={busy === 'publish'} disabled={busy !== null || publishRefusal !== null} onclick={publish} />
-				{#if publishRefusal}<p class="text-caption text-text-2">{publishRefusal}</p>{/if}
+				{#if publishRefusal && !moved}<p class="text-caption text-text-2">{publishRefusal}</p>{/if}
 			</div>
 		</div>
 	{/if}
@@ -194,7 +206,7 @@
 			{:else if release.status === 'draft'}
 				<div class="flex flex-col gap-1.5">
 					<Button label={`Publish ${release.tag}`} loading={busy === 'publish'} disabled={busy !== null || headLoading || publishRefusal !== null} onclick={publish} />
-					{#if publishRefusal}<p class="text-caption text-text-2">{publishRefusal}</p>{/if}
+					{#if publishRefusal && !moved}<p class="text-caption text-text-2">{publishRefusal}</p>{/if}
 				</div>
 			{/if}
 		</aside>

@@ -1,7 +1,7 @@
 import type { TransactionSql } from 'postgres';
 import { canApprove, canPublish } from '$lib/domain/release-rules';
 import { branchName, branchSuggestions, compareVersions, formatVersion, parseBranch, parseTag, parseVersion, previousTag, tagFor, type BranchKind, type Version } from '$lib/domain/semver';
-import type { Approval, BranchInfo, Pipeline, Release, ReleaseStatus, User } from '$lib/domain/types';
+import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseStatus, User } from '$lib/domain/types';
 import { sql } from './db';
 import { GitHubError, type GitHub } from './github';
 import { log } from './repo';
@@ -95,9 +95,18 @@ function latestTag(kind: BranchKind, version: Version, tags: string[]): string |
 	return staged[0]?.name ?? null;
 }
 
+async function ciOrNone(gh: GitHub, sha: string): Promise<BranchInfo['ci']> {
+	try {
+		return await gh.ciState(sha);
+	} catch (error) {
+		if (error instanceof GitHubError) return 'none';
+		throw error;
+	}
+}
+
 async function branchInfo(gh: GitHub, name: string, sha: string, tags: string[]): Promise<BranchInfo> {
 	const { kind, version } = parseBranch(name)!;
-	const [head, ci] = await Promise.all([gh.branchHead(name), gh.ciState(sha)]);
+	const [head, ci] = await Promise.all([gh.commitSummary(sha), ciOrNone(gh, sha)]);
 	return { name, kind, version: formatVersion(version), sha: head?.sha ?? sha, message: head?.message ?? '', ci, latestTag: latestTag(kind, version, tags), nextTag: tagFor(kind, version, tags) };
 }
 
@@ -117,14 +126,21 @@ export async function listBranchInfo(gh: GitHub): Promise<BranchInfo[]> {
 	return Promise.all(newestFirst([...shas.keys()]).map((name) => branchInfo(gh, name, shas.get(name)!, tags)));
 }
 
-export async function branchOptions(gh: GitHub, kind: BranchKind): Promise<{ suggestions: string[]; sources: string[]; defaultSource: string }> {
+export async function branchOptions(gh: GitHub, kind: BranchKind): Promise<BranchOptions> {
 	const [branches, tags] = await Promise.all([gh.listBranches(), gh.listTags()]);
 	const names = branches.map((b) => b.name);
 	const suggestions = branchSuggestions(kind, tags, names);
 	const sources = [MAIN, ...newestFirst(names)];
 	const staging = suggestions[0] && `staging/${suggestions[0]}`;
 	const defaultSource = kind === 'release' && staging && names.includes(staging) ? staging : MAIN;
-	return { suggestions, sources, defaultSource };
+	const shas = new Map(branches.map((b) => [b.name, b.sha]));
+	const summaries = await Promise.all(sources.map((name) => (name === MAIN ? gh.branchHead(MAIN) : gh.commitSummary(shas.get(name)!))));
+	const heads: BranchOptions['heads'] = {};
+	sources.forEach((name, i) => {
+		const summary = summaries[i];
+		if (summary) heads[name] = summary;
+	});
+	return { suggestions, sources, defaultSource, heads };
 }
 
 export async function createBranch(gh: GitHub, kind: BranchKind, version: string, source: string, user: User): Promise<BranchInfo> {
@@ -132,6 +148,8 @@ export async function createBranch(gh: GitHub, kind: BranchKind, version: string
 	if (!parsed) throw new ReleaseRefused('Use a version like 0.2.0.');
 	const branch = branchName(kind, parsed);
 	if (await gh.branchHead(branch)) throw new ReleaseRefused(`${branch} already exists.`);
+	const listed = (await gh.listBranches()).map((b) => b.name);
+	if (source !== MAIN && !listed.includes(source)) throw missingBranch(source);
 	const sourceHead = await gh.branchHead(source);
 	if (!sourceHead) throw missingBranch(source);
 	await gh.createRef(`refs/heads/${branch}`, sourceHead.sha);
@@ -195,6 +213,7 @@ export async function useLatest(gh: GitHub, id: number): Promise<Release> {
 		const head = await gh.branchHead(release.branch);
 		if (!head) throw missingBranch(release.branch);
 		if (head.sha === release.commitSha) return;
+		if (await gh.refSha(`refs/tags/${release.tag}`)) throw new ReleaseRefused(`${release.tag} is already tagged on GitHub. Try again to finish publishing.`);
 		const notes = await gh.generateNotes(release.tag, head.sha, release.previousTag);
 		await tx`UPDATE releases SET commit_sha = ${head.sha}, notes = ${notes} WHERE id = ${id}`;
 		await tx`DELETE FROM release_approvals WHERE release_id = ${id}`;
@@ -203,23 +222,26 @@ export async function useLatest(gh: GitHub, id: number): Promise<Release> {
 
 export async function publish(gh: GitHub, id: number, user: User): Promise<Release> {
 	let tag: string;
+	let changingGitHub = false;
 	try {
 		tag = await withLockedRelease(id, async (tx, release) => {
 			if (release.status === 'published') throw new ReleaseRefused(`${release.tag} was just released by ${release.publishedByName}.`);
-			const head = await gh.branchHead(release.branch);
-			if (!head) throw missingBranch(release.branch);
-			const refusal = canPublish({ ...release, status: editableStatus(release.status) }, head.sha);
-			if (refusal) throw new ReleaseRefused(refusal);
+			const editable = { ...release, status: editableStatus(release.status) };
 			const tagRef = `refs/tags/${release.tag}`;
 			const taggedSha = await gh.refSha(tagRef);
 			if (taggedSha && taggedSha !== release.commitSha) throw new ReleaseRefused(`${release.tag} already points at another commit on GitHub.`);
+			const head = taggedSha ? { sha: release.commitSha } : await gh.branchHead(release.branch);
+			if (!head) throw missingBranch(release.branch);
+			const refusal = canPublish(editable, head.sha);
+			if (refusal) throw new ReleaseRefused(refusal);
+			changingGitHub = true;
 			if (!taggedSha) await gh.createRef(tagRef, release.commitSha);
 			await gh.upsertRelease(release.tag, release.notes, release.environment);
 			await tx`UPDATE releases SET status = 'published', failure = NULL, published_by = ${user.id}, published_at = now() WHERE id = ${id}`;
 			return release.tag;
 		});
 	} catch (error) {
-		if (error instanceof GitHubError) {
+		if (error instanceof GitHubError && changingGitHub) {
 			await sql()`UPDATE releases SET status = 'failed', failure = ${error.message} WHERE id = ${id} AND status <> 'published'`;
 		}
 		throw error;

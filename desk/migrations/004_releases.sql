@@ -22,7 +22,9 @@ CREATE TABLE releases (
     created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
     published_by  INTEGER REFERENCES users(id),
     published_at  TIMESTAMPTZ,
-    run_id        BIGINT
+    run_id        BIGINT,
+    run_status    TEXT,
+    run_conclusion TEXT
 );
 CREATE INDEX releases_branch_idx ON releases (branch);
 

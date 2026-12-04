@@ -56,7 +56,6 @@
 {#if !data.connected}
 	<div class="rounded-md border border-dashed border-border-strong px-6 py-12 text-center">
 		<p class="text-ui font-medium">GitHub isn’t connected. Set DESK_GITHUB_TOKEN.</p>
-		
 	</div>
 {:else}
 	{#await data.branches}

@@ -53,7 +53,7 @@
 					<span class="min-w-0 flex-1 basis-48 text-ui break-words">{job.name}</span>
 					<Pill tone={TONE[state]} label={state} />
 					<span class="w-16 font-mono text-caption text-text-3 tabular-nums">{formatDuration(job.startedAt, job.completedAt)}</span>
-					<a href={job.url} target="_blank" rel="noopener noreferrer" class="text-caption text-text-2 underline-offset-2 hover:text-text hover:underline">Open run on GitHub</a>
+					<a href={job.url} target="_blank" rel="noopener noreferrer" class="text-caption text-text-2 underline-offset-2 hover:text-text hover:underline">Open job on GitHub</a>
 				</li>
 			{/each}
 		</ul>

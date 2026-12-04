@@ -95,3 +95,5 @@ export type Release = {
 export type PipelineJob = { name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; url: string };
 export type Pipeline = { found: false } | { found: true; runId: number; status: string; conclusion: string | null; url: string; jobs: PipelineJob[] };
 export type BranchInfo = { name: string; kind: 'staging' | 'release'; version: string; sha: string; message: string; ci: 'success' | 'failure' | 'pending' | 'none'; latestTag: string | null; nextTag: { tag: string; available: boolean } };
+export type CommitSummary = { sha: string; message: string };
+export type BranchOptions = { suggestions: string[]; sources: string[]; defaultSource: string; heads: Record<string, CommitSummary> };

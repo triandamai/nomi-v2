@@ -80,9 +80,17 @@ describe('github client', () => {
 	});
 
 	it('refSha returns null on 404 and branchHead takes the first message line', async () => {
-		const { gh } = fake(json(404, { message: 'Not Found' }), json(200, { sha: 'z', commit: { message: 'fix: a\n\nbody' } }));
+		const { gh, calls } = fake(json(404, { message: 'Not Found' }), json(200, { ref: 'refs/heads/staging/0.2.0', object: { sha: 'z' } }), json(200, { sha: 'z', commit: { message: 'fix: a\n\nbody' } }));
 		expect(await gh.refSha('refs/tags/v9')).toBeNull();
 		expect(await gh.branchHead('staging/0.2.0')).toEqual({ sha: 'z', message: 'fix: a' });
+		expect(calls[1].url).toBe('https://api.github.com/repos/o/r/git/ref/heads/staging/0.2.0');
+		expect(calls[2].url).toBe('https://api.github.com/repos/o/r/commits/z');
+	});
+
+	it('branchHead returns null when the branch ref is missing', async () => {
+		const { gh, calls } = fake(json(404, { message: 'Not Found' }));
+		expect(await gh.branchHead('release/9.9.9')).toBeNull();
+		expect(calls).toHaveLength(1);
 	});
 
 	it('reports a network failure as status 0', async () => {

@@ -18,6 +18,8 @@ function fakeGitHub() {
 		branches: new Map<string, string>([['main', MAIN_SHA]]),
 		tagRefs: new Map<string, string>(),
 		failUpsert: false,
+		failCi: false,
+		failHead: false,
 		run: { found: false } as Pipeline,
 	};
 	const gh: GitHub = {
@@ -30,10 +32,15 @@ function fakeGitHub() {
 				.map(([name, sha]) => ({ name, sha }));
 		},
 		async branchHead(name) {
+			if (state.failHead) throw new GitHubError(502, 'Server Error');
 			const sha = state.branches.get(name);
 			return sha ? { sha, message: `Merge work into ${name}` } : null;
 		},
+		async commitSummary(sha) {
+			return { sha, message: `Commit ${sha.slice(0, 7)}` };
+		},
 		async ciState() {
+			if (state.failCi) throw new GitHubError(403, 'Resource not accessible by personal access token');
 			return 'success';
 		},
 		async createRef(ref, sha) {
@@ -276,7 +283,68 @@ suite('releases', () => {
 			['release/0.1.9', 'v0.1.9', 'v0.1.9'],
 			['staging/0.1.9', 'v0.1.9-staging1', 'v0.1.9-staging2'],
 		]);
-		expect(await releases.branchOptions(gh, 'release')).toEqual({ suggestions: ['0.2.0'], sources: ['main', 'staging/0.2.0', 'release/0.1.9', 'staging/0.1.9'], defaultSource: 'staging/0.2.0' });
+		expect(await releases.branchOptions(gh, 'release')).toEqual({
+			suggestions: ['0.2.0'],
+			sources: ['main', 'staging/0.2.0', 'release/0.1.9', 'staging/0.1.9'],
+			defaultSource: 'staging/0.2.0',
+			heads: {
+				main: { sha: MAIN_SHA, message: 'Merge work into main' },
+				'staging/0.2.0': { sha: STAGING_SHA, message: 'Commit f0e1d2c' },
+				'release/0.1.9': { sha: MAIN_SHA, message: 'Commit a1b2c3d' },
+				'staging/0.1.9': { sha: MAIN_SHA, message: 'Commit a1b2c3d' },
+			},
+		});
 		expect((await releases.branchOptions(gh, 'staging')).defaultSource).toBe('main');
+	});
+
+	it('lists branches with ci none when check runs can’t be read', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		state.failCi = true;
+		const list = await releases.listBranchInfo(gh);
+		expect(list.map((b) => [b.name, b.ci])).toEqual([['staging/0.2.0', 'none']]);
+	});
+
+	it('cuts a release branch from a listed staging branch only', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		state.branches.set('feature/x', MOVED_SHA);
+		await expect(releases.createBranch(gh, 'release', '0.2.0', 'feature/x', trian)).rejects.toThrow('Couldn’t find the branch feature/x.');
+		const info = await releases.createBranch(gh, 'release', '0.2.0', 'staging/0.2.0', trian);
+		expect(info).toMatchObject({ name: 'release/0.2.0', sha: STAGING_SHA });
+	});
+
+	it('finishes publishing after the tag was cut even if the branch moved', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.failUpsert = true;
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+		expect(state.tagRefs.get('v0.2.0-staging1')).toBe(STAGING_SHA);
+		state.branches.set('staging/0.2.0', MOVED_SHA);
+		await expect(releases.useLatest(gh, draft.id)).rejects.toThrow('v0.2.0-staging1 is already tagged on GitHub. Try again to finish publishing.');
+		state.failUpsert = false;
+		const published = await releases.publish(gh, draft.id, trian);
+		expect(published).toMatchObject({ status: 'published', commitSha: STAGING_SHA, failure: null });
+		expect(calls.createRef).toBe(1);
+	});
+
+	it('still needs approvals on the tagged commit when finishing a production release', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		state.tagRefs.set('v0.2.0', STAGING_SHA);
+		state.branches.set('release/0.2.0', MOVED_SHA);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 0 so far.');
+	});
+
+	it('keeps the draft when GitHub fails before anything was created', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.failHead = true;
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+		expect(calls.createRef).toBe(0);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ status: 'draft', failure: null });
 	});
 });

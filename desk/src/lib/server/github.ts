@@ -1,4 +1,4 @@
-import type { BranchInfo, Pipeline, PipelineJob } from '$lib/domain/types';
+import type { BranchInfo, CommitSummary, Pipeline, PipelineJob } from '$lib/domain/types';
 
 const DEFAULT_API = 'https://api.github.com';
 const DEFAULT_REPO = 'triandamai/nomi-v2';
@@ -75,7 +75,14 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 		return all;
 	}
 
+	async function commitSummary(sha: string): Promise<CommitSummary | null> {
+		const commit = await callOrNull<{ sha: string; commit: { message: string } }>(`commits/${sha}`, [404, 422]);
+		return commit ? { sha: commit.sha, message: commit.commit.message.split('\n')[0] } : null;
+	}
+
 	return {
+		commitSummary,
+
 		async listTags(): Promise<string[]> {
 			return (await matchingRefs('tags/v')).map((r) => r.ref.replace(/^refs\/tags\//, ''));
 		},
@@ -85,9 +92,9 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 			return groups.flat().map((r) => ({ name: r.ref.replace(/^refs\/heads\//, ''), sha: r.object.sha }));
 		},
 
-		async branchHead(name: string): Promise<{ sha: string; message: string } | null> {
-			const commit = await callOrNull<{ sha: string; commit: { message: string } }>(`commits/${encodeURIComponent(name)}`, [404, 422]);
-			return commit ? { sha: commit.sha, message: commit.commit.message.split('\n')[0] } : null;
+		async branchHead(name: string): Promise<CommitSummary | null> {
+			const ref = await callOrNull<{ object: { sha: string } }>(`git/ref/heads/${name}`, [404, 422]);
+			return ref ? commitSummary(ref.object.sha) : null;
 		},
 
 		async ciState(sha: string): Promise<BranchInfo['ci']> {
