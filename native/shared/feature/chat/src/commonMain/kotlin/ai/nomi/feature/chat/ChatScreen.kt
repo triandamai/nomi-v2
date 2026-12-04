@@ -408,9 +408,14 @@ private fun Thread(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+                val ephemeral = row is ThreadRow.Streaming || row is ThreadRow.Working
                 Box(
                     Modifier
-                        .animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast())
+                        .animateItem(
+                            fadeInSpec = if (ephemeral) null else DsMotion.effects(),
+                            placementSpec = DsMotion.spatial(),
+                            fadeOutSpec = if (ephemeral) null else DsMotion.fast(),
+                        )
                         .widthIn(max = ColumnMaxWidth)
                         .fillMaxWidth(),
                 ) {
