@@ -145,6 +145,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("design_approvals", "user_id", PERSONAL),
     erase("design_handoffs", "user_id", PERSONAL),
     erase("design_reviews", "user_id", PERSONAL),
+    keep("design_exports", "requested_by", "an export in a chat a living workspace keeps (the erased chats' go with them)"),
     keep("sessions", "model_set_by", WHO_DID_IT),
     keep("session_personality", "set_by", WHO_DID_IT),
     // Connected apps.
@@ -280,7 +281,14 @@ pub const ERASE_STEPS: &[Step] = &[
         "erasure_cleanups",
         "INSERT INTO erasure_cleanups (kind, target, org_key) SELECT 'shipyard_app', shipyard_app, org_id::text FROM erase_projects WHERE shipyard_app IS NOT NULL",
     ),
+    // Files exported from what Sora made in those chats (`design-exports/<chat>/`).
+    step(
+        "erasure_cleanups",
+        "INSERT INTO erasure_cleanups (kind, target) SELECT 'blob_prefix', 'design-exports/' || e.session_id::text || '/' \
+         FROM (SELECT DISTINCT session_id FROM design_exports WHERE session_id IN (SELECT id FROM erase_sessions)) e",
+    ),
     // The chats' contents, then the chats.
+    step("design_exports", "DELETE FROM design_exports WHERE session_id IN (SELECT id FROM erase_sessions)"),
     step("approval_resumes", "DELETE FROM approval_resumes WHERE message_id IN (SELECT id FROM messages WHERE session_id IN (SELECT id FROM erase_sessions))"),
     step(
         "agent_events",

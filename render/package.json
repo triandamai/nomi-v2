@@ -1,0 +1,21 @@
+{
+	"name": "nomi-render",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"engines": {
+		"node": ">=22.12"
+	},
+	"scripts": {
+		"start": "node src/server.js",
+		"test": "node --test --test-concurrency=1 \"test/**/*.test.js\""
+	},
+	"dependencies": {
+		"playwright-core": "1.62.1",
+		"pptxgenjs": "4.0.1"
+	},
+	"devDependencies": {
+		"jszip": "^3.10.1",
+		"pngjs": "^7.0.0"
+	}
+}

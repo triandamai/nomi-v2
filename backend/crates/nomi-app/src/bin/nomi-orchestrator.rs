@@ -56,6 +56,9 @@ async fn main() {
 
     // Chat attachments go to the same bucket as avatars, or to disk without one.
     nomi_storage::blob::init_attachment_store(s3.clone());
+    // Exports of what Sora made (deck PDF / PowerPoint, video MP4), made by the render service into
+    // that store. It waits while no render service is set up.
+    tokio::spawn(nomi_server::design_exports::run(pool.clone(), http_client.clone()));
 
     let project_storage = nomi_storage::build_project_store(s3.clone());
 

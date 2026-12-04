@@ -233,6 +233,16 @@ pub const SANDBOX: SectionDef = SectionDef {
     ],
 };
 
+/// Nomi's render service, which makes the files people export from what Sora made (a deck's PDF
+/// and PowerPoint, a video's MP4). Without it, exporting says it isn't available.
+pub const RENDER: SectionDef = SectionDef {
+    name: "render",
+    fields: &[
+        field("url", "RENDER_URL", Kind::Text),
+        field("token", "RENDER_TOKEN", Kind::Secret),
+    ],
+};
+
 /// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
 /// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
 /// has its own page, not a form in Admin → Configuration.
@@ -241,7 +251,7 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 13] = [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &PAYMENT, &XENDIT, &DOKU, &BILLING, &SANDBOX];
+pub const SECTIONS: [&SectionDef; 14] = [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &PAYMENT, &XENDIT, &DOKU, &BILLING, &SANDBOX, &RENDER];
 
 pub fn section_named(name: &str) -> Option<&'static SectionDef> {
     SECTIONS.into_iter().find(|s| s.name == name)

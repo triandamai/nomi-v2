@@ -135,6 +135,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/:id/design/approval", post(crate::routes::design_studio::approve))
         .route("/api/sessions/:id/design/publish", post(crate::routes::design_studio::publish))
         .route("/api/sessions/:id/design/images/:file", get(crate::routes::design_studio::image))
+        .route("/api/sessions/:id/design/exports", get(crate::design_exports::list).post(crate::design_exports::request))
+        .route("/api/sessions/:id/design/exports/:export_id/file", get(crate::design_exports::download))
         .route("/api/design/preview/:token", get(crate::routes::design_studio::preview_index))
         .route("/api/design/preview/:token/", get(crate::routes::design_studio::preview_index))
         .route("/api/design/preview/:token/*path", get(crate::routes::design_studio::preview_file))

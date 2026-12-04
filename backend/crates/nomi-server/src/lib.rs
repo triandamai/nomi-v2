@@ -1,5 +1,6 @@
 pub mod configuration;
 pub mod data_export;
+pub mod design_exports;
 pub mod app;
 pub mod ask_built;
 pub mod billing;

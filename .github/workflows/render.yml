@@ -1,0 +1,48 @@
+name: Render service
+
+# The render service (render/): makes the files people export from what Sora made — a deck's PDF or
+# PowerPoint, a video's MP4 from its fframes code. Its tests run inside its own image (the `test`
+# stage), with the Chromium, Rust and warm fframes project a job really uses. Runs when the service,
+# or the deck runtime its tests render with, changed. Release and Staging call it before they ship
+# the image.
+on:
+  pull_request:
+    paths:
+      - 'render/**'
+      - 'backend/crates/nomi-agent-core/assets/deck-runtime/**'
+      - '.github/workflows/render.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'render/**'
+      - 'backend/crates/nomi-agent-core/assets/deck-runtime/**'
+      - '.github/workflows/render.yml'
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: render-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('{0}@{1}', github.ref, github.sha) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Render service (tests in its image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the test image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: render/Dockerfile
+          target: test
+          load: true
+          tags: nomi-render:test
+          cache-from: type=gha,scope=render
+          cache-to: type=gha,mode=max,scope=render
+
+      - name: npm test (in the image)
+        run: docker run --rm nomi-render:test

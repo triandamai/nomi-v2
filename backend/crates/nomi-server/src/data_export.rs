@@ -80,6 +80,7 @@ pub const SECTIONS: &[Section] = &[
     section("feedback.json", "message_feedback", "user_id", &[]),
     section("shared-links.json", "chat_shares", "created_by", &[]),
     section("files/index.json", "attachments", "user_id", &["storage_key", "preview_key", "attempts"]),
+    section("design/exports.json", "design_exports", "requested_by", &["blob_key", "attempts"]),
     section("billing/payments.json", "payments", "user_id", &[]),
     section("billing/subscription.json", "user_subscriptions", "user_id", &["note", "updated_by"]),
 ];
@@ -88,7 +89,7 @@ const README: &str = "Your data from Nomi\n\n\
 This archive holds what Nomi keeps about you: your account and settings (account/), memory (memory/),\n\
 chats with every message (chats/), the files you attached (files/), the projects you own with their\n\
 files (projects/), reminders and automations, money records, your crew's settings, the apps you\n\
-connected (without their keys or tokens), notifications, billing records and what you agreed to.\n\n\
+connected (without their keys or tokens), notifications, the exports you asked for (design/), billing\nrecords and what you agreed to.\n\n\
 Each .json file is a list of records with their fields as Nomi stores them. Passwords, keys and\n\
 tokens are never included. Questions: legal@nomi.build.\n";
 
@@ -384,6 +385,7 @@ mod tests {
         assert!(hidden("llm_provider_connections").contains(&"api_key_encrypted"));
         assert_eq!(hidden("memory_items"), ["embedding"]);
         assert_eq!(hidden("legal_acceptances"), ["ip_hash"]);
+        assert_eq!(hidden("design_exports"), ["blob_key", "attempts"]);
         let files: std::collections::HashSet<&str> = SECTIONS.iter().map(|s| s.file).collect();
         assert_eq!(files.len(), SECTIONS.len(), "each section has its own file");
     }

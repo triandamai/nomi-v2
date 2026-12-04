@@ -26,6 +26,10 @@ jobs:
     name: Desk
     uses: ./.github/workflows/desk.yml
 
+  render:
+    name: Render
+    uses: ./.github/workflows/render.yml
+
   # The tag's GitHub release (made with generated notes when it has none: release-notes.sh), and
   # the staging release notes frontend-new's image carries, so its What's new needs no call to
   # GitHub. It never fails the deploy: without notes the app shows none.
@@ -338,4 +342,68 @@ jobs:
           case "$status" in
             2??) ;;
             *) echo "::error::desk deploy webhook failed (HTTP $status)"; exit 1 ;;
+          esac
+
+  # The render service (exports: deck PDF / PowerPoint, video MP4) ships on its own track: the
+  # backend waits for it (Admin -> Configuration -> Render, or RENDER_URL / RENDER_TOKEN), so neither
+  # holds up the other. It runs with no outbound network.
+  build-and-push-render:
+    name: Build and push render image
+    needs: render
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Log in to Shipyard registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}
+          username: ci
+          password: ${{ secrets.STAGING_SHIPYARD_REGISTRY_KEY }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push render image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: render/Dockerfile
+          target: service
+          push: true
+          tags: |
+            ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}/${{ secrets.STAGING_SHIPYARD_IMAGE_PREFIX }}/render:${{ github.ref_name }}
+            ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}/${{ secrets.STAGING_SHIPYARD_IMAGE_PREFIX }}/render:staging
+          cache-from: type=gha,scope=render
+          cache-to: type=gha,mode=max,scope=render
+
+  # Until the render service exists on Shipyard (STAGING_SHIPYARD_RENDER_DEPLOY_HOOK unset), the image is
+  # pushed and the rollout is skipped with a notice, so the release stays green.
+  deploy-render:
+    name: Deploy Render
+    runs-on: ubuntu-latest
+    needs: build-and-push-render
+    concurrency:
+      group: deploy-render-staging
+      cancel-in-progress: false
+    steps:
+      - name: Trigger deployment via webhook
+        env:
+          # A repository secret, or a repository variable with the same name.
+          WEBHOOK_URL: ${{ secrets.STAGING_SHIPYARD_RENDER_DEPLOY_HOOK || vars.STAGING_SHIPYARD_RENDER_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::notice::Staging render deploy skipped: set STAGING_SHIPYARD_RENDER_DEPLOY_HOOK once the render service exists on Shipyard."
+            exit 0
+          fi
+          url="$WEBHOOK_URL$([ "${WEBHOOK_URL#*\?}" != "$WEBHOOK_URL" ] && echo '&' || echo '?')tag=${{ github.ref_name }}"
+          status=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 60 \
+            -X POST "$url" \
+            -H "Content-Type: application/json" \
+            -d '{"ref":"${{ github.ref_name }}","sha":"${{ github.sha }}","tag":"${{ github.ref_name }}"}') || true
+          echo "render webhook answered HTTP $status"
+          case "$status" in
+            2??) ;;
+            *) echo "::error::render deploy webhook failed (HTTP $status)"; exit 1 ;;
           esac

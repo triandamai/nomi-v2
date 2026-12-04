@@ -156,7 +156,18 @@ async fn fill(pool: &PgPool, stores: &Stores, person: Uuid, org: Uuid) -> Filled
         .unwrap();
     let avatar = format!("avatars/{person}/{}.png", Uuid::new_v4());
     let orphan = format!("attachments/{person}/{}", Uuid::new_v4());
-    let blob_keys = vec![attachment_key, preview_key, voice, plan_key, avatar, orphan];
+    // A deck exported from the chat: its row, and its file in the attachment store.
+    let export = Uuid::new_v4();
+    let export_key = format!("design-exports/{session}/{export}.pdf");
+    sqlx::query("INSERT INTO design_exports (id, session_id, version, format, requested_by, status, blob_key) VALUES ($1, $2, 1, 'pdf', $3, 'ready', $4)")
+        .bind(export)
+        .bind(session)
+        .bind(person)
+        .bind(&export_key)
+        .execute(pool)
+        .await
+        .unwrap();
+    let blob_keys = vec![attachment_key, preview_key, voice, plan_key, avatar, orphan, export_key];
     for key in &blob_keys {
         put_blob(&stores.blobs, key).await;
     }
@@ -291,7 +302,7 @@ async fn an_account_closed_31_days_ago_is_erased_and_billing_is_kept(pool: PgPoo
 
     assert_eq!(erase_rows_left(&pool, budi.id).await, Vec::<String>::new(), "rows left in ERASE tables");
     assert!(erased_at(&pool, budi.id).await.is_some());
-    for table in ["messages", "agent_sessions", "agent_events", "turn_jobs", "chat_episodes", "chat_file_notes"] {
+    for table in ["messages", "agent_sessions", "agent_events", "turn_jobs", "chat_episodes", "chat_file_notes", "design_exports"] {
         assert_eq!(count(&pool, &format!("SELECT count(*) FROM {table} WHERE session_id = $1"), budi_data.session).await, 0, "{table}");
     }
     assert_eq!(count(&pool, "SELECT count(*) FROM approval_resumes WHERE $1::uuid IS NOT NULL", budi.id).await, 1, "only Siti's approval is left");

@@ -1,0 +1,7 @@
+# The render image needs only the service and, for its tests, the deck runtime.
+*
+!render/package.json
+!render/package-lock.json
+!render/src
+!render/test
+!backend/crates/nomi-agent-core/assets/deck-runtime/html-ppt
