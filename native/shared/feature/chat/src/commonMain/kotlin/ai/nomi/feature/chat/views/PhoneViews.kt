@@ -36,7 +36,7 @@ internal fun PhoneDecisionView(view: ChatView.Decision, agent: String?, answered
     var picked by rememberSaveable(view) { mutableStateOf<String?>(null) }
     val send = onSend
     when {
-        picked != null -> TurnNote(Lucide.Info, stringResource(Res.string.view_you_answered, picked))
+        picked != null -> TurnNote(Lucide.Info, stringResource(Res.string.view_you_answered, picked.orEmpty()))
         answered || send == null -> DecisionViewBlock(view, agent, answered, onSend)
         else -> PhoneDecision(
             view.question,
@@ -51,7 +51,7 @@ internal fun PhoneQuickRepliesView(view: ChatView.QuickReplies, answered: Boolea
     var sent by rememberSaveable(view) { mutableStateOf<String?>(null) }
     val send = onSend
     when {
-        sent != null -> TurnNote(Lucide.Info, stringResource(Res.string.view_you_answered, sent))
+        sent != null -> TurnNote(Lucide.Info, stringResource(Res.string.view_you_answered, sent.orEmpty()))
         answered || send == null -> QuickRepliesViewBlock(view, answered, onSend)
         else -> PhoneQuickReplies(view.replies, onPick = { reply -> sent = reply; send(reply) })
     }

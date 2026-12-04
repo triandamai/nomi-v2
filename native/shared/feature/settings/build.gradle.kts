@@ -22,4 +22,6 @@ kotlin {
 
 compose.resources {
     packageOfResClass = "ai.nomi.feature.settings.resources"
+    // The Res class comes from the design system's resources library, which these modules only get through it.
+    generateResClass = always
 }

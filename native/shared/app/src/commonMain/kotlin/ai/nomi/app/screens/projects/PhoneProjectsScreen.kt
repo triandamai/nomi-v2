@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.designsystem.i18n.textTemplate
+import ai.nomi.designsystem.i18n.resolve
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.DsBottomSheet
 import ai.nomi.designsystem.ds.DsPhoneToastRegion
@@ -203,6 +205,7 @@ private const val META_SEPARATOR = " · "
 private enum class PhoneSheet { None, New, Sort, Card, Workspace }
 
 /** A workspace row's line, as the web's `workspaceRows` says it: the role, who's in it and how many projects. */
+@Composable
 internal fun workspaceMeta(workspace: WorkspaceDto): String = listOf(
     when (workspace.role) {
         "owner" -> ROLE_OWNER
@@ -214,6 +217,7 @@ internal fun workspaceMeta(workspace: WorkspaceDto): String = listOf(
     if (workspace.projects == 1L) PROJECTS_ONE else stringResource(Res.string.proj_phonepro_projects_many, workspace.projects),
 ).joinToString(META_SEPARATOR)
 
+@Composable
 private fun ProjectFilter.phoneLabel() = when (this) {
     ProjectFilter.All -> FILTER_ALL
     ProjectFilter.Live -> FILTER_LIVE
@@ -221,6 +225,7 @@ private fun ProjectFilter.phoneLabel() = when (this) {
     ProjectFilter.Attention -> FILTER_ATTENTION
 }
 
+@Composable
 private fun ProjectFilter.emptyTitle() = when (this) {
     ProjectFilter.All -> TAB_EMPTY_TITLE
     ProjectFilter.Live -> LIVE_EMPTY_TITLE
@@ -228,6 +233,7 @@ private fun ProjectFilter.emptyTitle() = when (this) {
     ProjectFilter.Attention -> ATTENTION_EMPTY_TITLE
 }
 
+@Composable
 private fun ProjectFilter.emptyBody() = when (this) {
     ProjectFilter.All -> TAB_EMPTY_BODY
     ProjectFilter.Live -> LIVE_EMPTY_BODY
@@ -236,10 +242,12 @@ private fun ProjectFilter.emptyBody() = when (this) {
 }
 
 /** The web's chips: Needs you leads while anything needs you, and counts what the search finds. */
+@Composable
 private fun filterOptions(state: ProjectsUiState.Ready): List<PhoneFilterOption> {
+    @Composable
     fun option(filter: ProjectFilter) = PhoneFilterOption(filter.name, filter.phoneLabel(), state.searchCount(filter))
     val attention = option(ProjectFilter.Attention)
-    val rest = listOf(ProjectFilter.All, ProjectFilter.Live, ProjectFilter.Building).map(::option)
+    val rest = listOf(ProjectFilter.All, ProjectFilter.Live, ProjectFilter.Building).map { option(it) }
     return if ((attention.count ?: 0) > 0) listOf(attention) + rest else rest + attention
 }
 
@@ -251,6 +259,7 @@ internal fun ProjectDto.phoneStatus() = when (state()) {
 }
 
 /** The status box's second line, as the web's `stateOf` says it; null where it says none (live shows its address instead). */
+@Composable
 internal fun ProjectDto.phoneDetail(): String? {
     val deploys = deploysCount ?: 0
     return when (state()) {
@@ -262,6 +271,7 @@ internal fun ProjectDto.phoneDetail(): String? {
 }
 
 /** The card's line: the description, or who started it. */
+@Composable
 private fun ProjectDto.phoneDescription(): String? =
     description?.trim()?.ifEmpty { null } ?: createdBy.takeIf { it.isNotBlank() }?.let { stringResource(Res.string.proj_phonepro_started_by, it) }
 
@@ -349,7 +359,7 @@ internal fun PhoneProjectsContent(
                 }
             } else when (state) {
                 ProjectsUiState.Loading -> items(SKELETON_CARDS) { PhoneProjectCardLoading() }
-                is ProjectsUiState.Error -> item(key = "error") { PhoneLoadError(state.message, onRetry = onRetry) }
+                is ProjectsUiState.Error -> item(key = "error") { PhoneLoadError(state.message.resolve(), onRetry = onRetry) }
                 is ProjectsUiState.Ready -> {
                     val shown = state.filteredProjects
                     when {
@@ -398,9 +408,12 @@ internal fun PhoneProjectsContent(
     }
 
     val close = { sheet = PhoneSheet.None }
+    // Read here: the workspace toasts are shown from callbacks, outside composition.
+    val chosenText = textTemplate(Res.string.proj_phonepro_workspace_chosen)
+    val chooseFailed = WORKSPACE_CHOOSE_FAILED
     DsBottomSheet(sheet == PhoneSheet.New, { close() }, NEW_TITLE, subtitle = NEW_BODY) {
         Box(Modifier.padding(start = NewSheetSide, end = NewSheetSide, top = NewSheetTop, bottom = NewSheetBottom)) {
-            PhoneProjectComposer(newProject.prompt, onPrompt, { onStartBuilding() }, starting = newProject.starting, error = newProject.error)
+            PhoneProjectComposer(newProject.prompt, onPrompt, { onStartBuilding() }, starting = newProject.starting, error = newProject.error?.resolve())
         }
     }
     DsBottomSheet(sheet == PhoneSheet.Sort, { close() }, SORT_TITLE) {
@@ -414,8 +427,8 @@ internal fun PhoneProjectsContent(
                 close()
                 onChooseWorkspace?.invoke(
                     id,
-                    { name -> toasts.show(ToastKind.Success, stringResource(Res.string.proj_phonepro_workspace_chosen, name)) },
-                    { toasts.show(ToastKind.Error, WORKSPACE_CHOOSE_FAILED) },
+                    { name -> toasts.show(ToastKind.Success, chosenText(name)) },
+                    { toasts.show(ToastKind.Error, chooseFailed) },
                 )
             },
             chosen = workspaces.chosenId,

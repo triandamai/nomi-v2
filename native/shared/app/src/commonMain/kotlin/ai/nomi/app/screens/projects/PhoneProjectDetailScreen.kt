@@ -1,5 +1,6 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.designsystem.i18n.resolve
 import ai.nomi.designsystem.i18n.shortMonth
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.ds.Ds
@@ -133,10 +134,12 @@ internal fun shortAgo(iso: String, nowMs: Long): String {
 private fun ProjectDto.liveNumber(): Long? = deploysCount?.takeIf { it > 0 && deployUrl != null }
 
 /** "live · deploy #14" beside the live dot, for a project with an address (the web's `liveLine`; native doesn't read when it went live). */
+@Composable
 private fun ProjectDto.liveLine(): String? =
     if (deployUrl == null) null else listOfNotNull(LIVE_WORD, liveNumber()?.let { stringResource(Res.string.proj_phonepro_deploy_number, it) }).joinToString(STACK_SEPARATOR)
 
 /** The state under the name (the web's `detailLine`): the failed deploy, Koda changing a live app, the live line, else the card's footer. */
+@Composable
 internal fun ProjectDto.detailLine(nowMs: Long): String = when (state()) {
     ProjectState.Failed -> phoneDetail() ?: STATUS_FAILED
     ProjectState.Working -> if (deployUrl != null) liveNumber()?.let { stringResource(Res.string.proj_phonepro_changing, it) } ?: meta(nowMs) else liveLine() ?: meta(nowMs)
@@ -151,6 +154,7 @@ private fun ProjectDto.dot() = when (state()) {
 }
 
 /** "What's in this project" from what the list gives (the web's `panelParts`); the people who can open it aren't known, so no Members row. */
+@Composable
 internal fun ProjectDto.parts(): ProjectParts = ProjectParts(
     code = filesCount?.let { files ->
         listOfNotNull(if (files == 1L) FILES_ONE else stringResource(Res.string.proj_phonepro_files_many, files), stack?.let { if (it == STACK_STATIC_KEY) STACK_STATIC else STACKS[it] ?: it }).joinToString(STACK_SEPARATOR)
@@ -203,7 +207,7 @@ fun PhoneProjectDetailContent(
             project != null -> Detail(project, onBack, onOpenChat, onAsk, toasts, webUrl, nowMs)
             state is ProjectsUiState.Error -> {
                 PhoneBackBar(BACK, onBack)
-                Box(Modifier.padding(horizontal = ErrorSide)) { PhoneLoadError(state.message, onRetry = onRetry) }
+                Box(Modifier.padding(horizontal = ErrorSide)) { PhoneLoadError(state.message.resolve(), onRetry = onRetry) }
             }
             else -> {
                 PhoneBackBar(BACK, onBack)
@@ -221,6 +225,7 @@ private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String)
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var exporting by rememberSaveable { mutableStateOf(false) }
     var question by rememberSaveable { mutableStateOf("") }
+    val askFailed = ASK_FAILED
     val chat = project.sessionId.takeIf { it.isNotBlank() }?.let { id -> { onOpenChat(id) } }
     val visit = project.deployUrl?.let { url -> { _: String -> runCatching { uri.openUri(url) }; Unit } }
     val export = webUrl?.let { { exporting = true } }
@@ -244,7 +249,7 @@ private fun Detail(project: ProjectDto, onBack: () -> Unit, onOpenChat: (String)
         onVisit = visit,
         onExport = export,
         onMore = { menuOpen = true },
-        ask = if (chat != null) ({ PhoneAskBar(placeholder = ASK, value = question, onValueChange = { question = it }, onSend = { text -> onAsk(project.sessionId, text) { if (question.isBlank()) question = text; toasts.show(ToastKind.Error, ASK_FAILED) } }) }) else null,
+        ask = if (chat != null) ({ PhoneAskBar(placeholder = ASK, value = question, onValueChange = { question = it }, onSend = { text -> onAsk(project.sessionId, text) { if (question.isBlank()) question = text; toasts.show(ToastKind.Error, askFailed) } }) }) else null,
     )
     DsBottomSheet(menuOpen, { menuOpen = false }, project.name, subtitle = project.detailLine(nowMs)) {
         PhoneProjectMenu(

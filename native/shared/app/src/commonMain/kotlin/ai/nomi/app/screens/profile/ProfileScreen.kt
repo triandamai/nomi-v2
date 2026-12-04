@@ -121,6 +121,7 @@ private val SectionLabelPad = 4.dp
 private enum class Field { Name, Username }
 
 /** What's wrong with a username before asking the backend, as it would say it; null when nothing is (the web's `usernameProblem`). */
+@Composable
 internal fun usernameProblem(username: String): String? {
     val name = username.trim().removePrefix("@")
     return when {
@@ -177,6 +178,9 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
     val formOpen = current != null && field != null
     PhoneInsideEffect(formOpen)
     BackHandler(enabled = formOpen) { viewModel.clearFailure(); field = null }
+    // Read here: the toasts are shown from callbacks and effects, outside composition.
+    val saved = SAVED
+    val actionFailed = ACTION_FAILED
     Box(modifier.fillMaxSize().background(Ds.bg).testTag(PROFILE_SCREEN_TAG)) {
         if (current != null) {
             val open = field
@@ -189,7 +193,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
                     onEdit = viewModel::clearFailure,
                     onSave = { name, username ->
                         viewModel.save(displayName = name, username = username) {
-                            toasts.show(ToastKind.Success, SAVED)
+                            toasts.show(ToastKind.Success, saved)
                             field = null
                         }
                     },
@@ -215,7 +219,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
         val other = failure as? ProfileFailure.Other
         if (other != null) {
             LaunchedEffect(other) {
-                toasts.show(ToastKind.Error, ACTION_FAILED, detail = other.message)
+                toasts.show(ToastKind.Error, actionFailed, detail = other.message)
                 viewModel.clearFailure()
             }
         }
@@ -225,7 +229,7 @@ fun ProfileScreen(viewModel: ProfileViewModel, onBack: () -> Unit, modifier: Mod
 
 @Composable
 private fun Details(profile: ProfileDto, today: String, onBack: () -> Unit, onOpen: (Field) -> Unit) {
-    val overview = remember(profile, today) { profileOverview(profile, today) }
+    val overview = profileOverview(profile, today)
     Column(Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState())) {
         PhoneBackBar(BACK_TO_YOU, onBack)
         PhoneProfileHeader(profile.shownName(), profile.handle())
@@ -289,5 +293,6 @@ private fun FieldForm(
 }
 
 /** What sits under the username while it's fine: how it becomes a link, or that it's yours already. */
+@Composable
 private fun usernameHelper(wanted: String, current: String?, webHost: String?): String =
     if (wanted.isNotEmpty() && wanted == current && webHost != null) stringResource(Res.string.proj_profiles_username_yours, "$webHost/@$wanted") else USERNAME_HELP

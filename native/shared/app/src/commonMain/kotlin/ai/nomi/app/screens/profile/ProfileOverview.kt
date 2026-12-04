@@ -60,10 +60,12 @@ internal data class Heatmap(val weeks: List<List<HeatDay?>>, val total: Long)
 private fun days(count: Int): String = stringResource(if (count == 1) Res.string.proj_profileo_day else Res.string.proj_profileo_days, count)
 
 /** "Lifetime tokens", the compact figure, and since when (the day they joined, without the year). */
+@Composable
 internal fun lifetimeTile(stats: ProfileStatsDto, joinedAt: String?): PhoneStatTile =
     PhoneStatTile(LIFETIME, formatTokens(stats.lifetimeTokens), joinedDate(joinedAt)?.substringBeforeLast(' ')?.let { stringResource(Res.string.proj_profileo_since, it) }.orEmpty())
 
 /** "Current streak" in days, and how far it is to the best (the longer of the target and the longest streak). */
+@Composable
 internal fun currentStreakTile(stats: ProfileStatsDto): PhoneStatTile {
     val best = maxOf(stats.bestStreakTarget, stats.longestStreakDays)
     val left = best - stats.currentStreakDays
@@ -107,6 +109,7 @@ internal fun mostActiveDay(days: List<HeatDay>): String? {
 }
 
 /** The phone Profile's overview for [profile] on [today] (`YYYY-MM-DD` in the person's zone). */
+@Composable
 internal fun profileOverview(profile: ProfileDto, today: String): ProfileOverview {
     val quarter = heatmap(profile.activity, today)
     return ProfileOverview(

@@ -194,6 +194,7 @@ private val GENERAL_LABEL: String
     @Composable get() = stringResource(Res.string.nav_general_label)
 
 /** What the back bar calls the screen it returns to: Home (a link), General (a page opened from it), else You. */
+@Composable
 private fun backLabel(below: NomiRoute?): String = when (below) {
     Home -> HOME_LABEL
     GeneralSettings -> GENERAL_LABEL

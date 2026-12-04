@@ -284,25 +284,25 @@ private fun PhoneHome(
         onSend()
     }
     // A starter goes to its own crew member, whoever the To chip names, and leaves the typed draft alone (`start(picks[i].text)`).
+    val suggestionTexts = Suggestions.map { (prompt, _) -> stringResource(prompt) }
     fun startStarter(index: Int) {
         val now = Clock.System.now().toEpochMilliseconds()
         if (now - lastStartMs < START_SETTLE_MS) return
         lastStartMs = now
-        val (text, owner) = Suggestions[index]
-        onStartWith(withMention(text, owner.name))
+        onStartWith(withMention(suggestionTexts[index], Suggestions[index].second.name))
     }
-    val starters = remember { Suggestions.map { (text, crew) -> Starter(crew, text, "→ ${crew.name.lowercase()}") } }
+    val starters = remember(suggestionTexts) { Suggestions.mapIndexed { i, (_, crew) -> Starter(crew, suggestionTexts[i], "→ ${crew.name.lowercase()}") } }
     Column(modifier.fillMaxSize().background(Ds.bg).statusBarsPadding().imePadding().testTag(HOME_SCREEN_TAG)) {
         Column(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-            PhoneHomeHero(state.greeting, state.subtitle)
+            PhoneHomeHero(state.greeting.resolve(), state.subtitle.resolve())
             Starters(starters, onPick = ::startStarter, modifier = Modifier.padding(start = PhoneStartersSide, end = PhoneStartersSide, bottom = PhoneStartersBottom))
         }
         Column(Modifier.fillMaxWidth().background(Ds.bg).padding(start = PhoneAskSide, end = PhoneAskSide, top = PhoneAskTop, bottom = PhoneAskBottom)) {
-            state.error?.let { DsText(it, Ds.caption, Ds.danger, Modifier.padding(bottom = PhoneAskTop)) }
+            state.error?.let { DsText(it.resolve(), Ds.caption, Ds.danger, Modifier.padding(bottom = PhoneAskTop)) }
             PhoneAskCard(
                 value = state.draft,
                 onValueChange = onDraftChange,
-                placeholder = PLACEHOLDER,
+                placeholder = stringResource(Res.string.home_placeholder),
                 onSend = { start(it) },
                 to = PhoneAskTarget(members.firstOrNull { it.name == target }?.let { Crew.forAgentType(it.agentType) } ?: Crew.Nomi, target),
                 onTo = { sheet = true },

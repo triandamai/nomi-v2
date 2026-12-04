@@ -353,9 +353,9 @@ internal fun StepperViewBlock(view: ChatView.Stepper) {
         Column {
             view.steps.forEachIndexed { i, step ->
                 val last = i == view.steps.lastIndex
+                val spoken = stringResource(Res.string.step_spoken, step.title, stringResource(step.status.spoken))
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(GapL)) {
                     Column(Modifier.width(DotSize).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        val spoken = stringResource(Res.string.step_spoken, step.title, stringResource(step.status.spoken))
                         val (fill, ring, ink) = when (step.status) {
                             ChatView.StepStatus.Done -> Triple(Ds.accent, null, Ds.accentInk)
                             ChatView.StepStatus.Current -> Triple(Ds.accentBg, Ds.accent, Ds.accent)

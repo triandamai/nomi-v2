@@ -461,7 +461,7 @@ private fun MemoryItemRow(
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                pluralStringResource(Res.plurals.memory_used, memory.uses, kindLabel(memory.kind), memory.uses),
+                pluralStringResource(Res.plurals.memory_used, memory.uses.toInt(), kindLabel(memory.kind), memory.uses),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
