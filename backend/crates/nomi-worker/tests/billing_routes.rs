@@ -548,3 +548,47 @@ async fn a_billing_pass_waits_out_another_processs_pass(pool: PgPool) {
     let summary = nomi_worker::billing_worker::run_once(&pool, Utc::now()).await.unwrap();
     assert_eq!(summary.invoiced, 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn checkout_replaces_stale_pending_payment_when_price_changes(pool: PgPool) {
+    let _turn = with_gateway(Some(HOOK_TOKEN)).await;
+    let router = build_router(test_state(pool.clone()));
+    let plan = paid_plan(&pool).await;
+    let ana = register_and_login(&router, "ana@example.com").await;
+
+    // Single-use coupon: reusing the same pending checkout must still work, and repricing must
+    // release the coupon from the stale payment so the new checkout can apply it too.
+    let coupon_input: usage_billing::CouponInput = serde_json::from_value(json!({
+        "code": "ONCE10",
+        "discount_kind": "percent",
+        "discount_value": 10,
+        "max_redemptions": 1,
+        "per_user_limit": 1
+    }))
+    .unwrap();
+    let ana_id = user_id(&pool, "ana@example.com").await;
+    usage_billing::create_coupon(&pool, &coupon_input.validate().unwrap(), ana_id).await.unwrap();
+
+    let (status, first) = checkout(&router, &ana, &plan, 1, Some("ONCE10")).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let first_id = first["payment_id"].as_str().unwrap().to_string();
+    assert_eq!(fake().request(&format!("inv-{first_id}")).amount, 45_000.0);
+
+    // Same price -> same pending payment is reused even though the coupon has per_user_limit = 1.
+    let (status, same) = checkout(&router, &ana, &plan, 1, Some("ONCE10")).await;
+    assert_eq!(status, StatusCode::OK, "{same}");
+    assert_eq!(same["payment_id"], first["payment_id"]);
+
+    // Plan price changes while the first invoice is unpaid -> stale payment is cancelled and a new
+    // invoice is created at the new price with the same coupon re-applied.
+    sqlx::query("UPDATE plans SET price_idr = 80000 WHERE id = $1").bind(plan.id).execute(&pool).await.unwrap();
+    let (status, second) = checkout(&router, &ana, &plan, 1, Some("ONCE10")).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    let second_id = second["payment_id"].as_str().unwrap().to_string();
+    assert_ne!(second_id, first_id);
+    assert_eq!(fake().request(&format!("inv-{second_id}")).amount, 72_000.0);
+
+    let old_status: String = sqlx::query_scalar("SELECT status FROM payments WHERE id = $1::uuid").bind(&first_id).fetch_one(&pool).await.unwrap();
+    assert_eq!(old_status, "cancelled");
+}
+
