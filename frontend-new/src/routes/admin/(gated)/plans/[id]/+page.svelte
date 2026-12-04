@@ -12,13 +12,15 @@
 	import ConfirmDialog from '$lib/ds/admin/ConfirmDialog.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Toggle from '$lib/ds/inputs/Toggle.svelte';
+	import Checkbox from '$lib/ds/inputs/Checkbox.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import Outcome from '$lib/admin/ui/Outcome.svelte';
 
 	// Plans → a plan (plans: write; view shows it without saving): what people see when they choose
-	// it, what it gives a month, whether it's offered, a promotion for a while, and deleting a plan
-	// nobody has been on. A new plan's slug follows its name until the slug is typed in.
+	// it, what it gives a month, whether it's offered, which models it unlocks, a promotion for a
+	// while, and deleting a plan nobody has been on. A new plan's slug follows its name until the
+	// slug is typed in.
 	let { data, form } = $props();
 
 	const language = getLocale();
@@ -30,6 +32,8 @@
 	let slug = $state(initial()?.slug ?? '');
 	let slugTyped = $state(Boolean(initial()));
 	let active = $state(initial()?.is_active ?? true);
+	let allModels = $state(initial()?.all_models ?? true);
+	let modelIds = $state<string[]>([...(initial()?.model_ids ?? [])]);
 	let deleting = $state(false);
 	let deleteForm: HTMLFormElement | undefined = $state();
 
@@ -84,6 +88,37 @@
 					<p class="text-caption text-text-3">{existing?.is_default ? m.admin_plan_default_always_on() : m.admin_plan_active_helper()}</p>
 					<input type="hidden" name="is_active" value={existing?.is_default || active ? 'on' : ''} />
 				</div>
+			</div>
+		</FormSection>
+
+		<FormSection title={m.admin_plan_models_section()} description={m.admin_plan_models_desc()}>
+			<div class="flex flex-col gap-4">
+				<div class="flex flex-col gap-1">
+					<Toggle label={m.admin_plan_all_models()} bind:checked={allModels} disabled={!canWrite} />
+					<p class="text-caption text-text-3">{m.admin_plan_all_models_helper()}</p>
+					<input type="hidden" name="all_models" value={allModels ? 'on' : ''} />
+				</div>
+				{#if !allModels}
+					<fieldset class="flex flex-col gap-2">
+						<legend class="mb-2 text-ui font-medium text-text">{m.admin_plan_models_pick()}</legend>
+						{#if data.models.length === 0}
+							<p class="text-caption text-text-3">{m.admin_plan_models_none()}</p>
+						{:else}
+							<div class="flex flex-wrap gap-x-6 gap-y-2">
+								{#each data.models as model (model.id)}
+									<Checkbox
+										label={model.enabled ? `${model.label} · ${model.provider}` : `${model.label} · ${model.provider} (${m.admin_model_off()})`}
+										checked={modelIds.includes(model.id)}
+										disabled={!canWrite}
+										onchange={(on) => (modelIds = on ? [...modelIds, model.id] : modelIds.filter((id) => id !== model.id))}
+									/>
+								{/each}
+							</div>
+						{/if}
+						{#each modelIds as id (id)}<input type="hidden" name="model_ids" value={id} />{/each}
+					</fieldset>
+				{/if}
+				<p class="text-caption text-text-3">{m.admin_plan_models_own_key()}</p>
 			</div>
 		</FormSection>
 
