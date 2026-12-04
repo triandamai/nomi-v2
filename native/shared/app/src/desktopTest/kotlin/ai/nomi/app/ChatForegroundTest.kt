@@ -65,6 +65,27 @@ class ChatForegroundTest {
         rule.runOnIdle { assertEquals(CHAT_ID, foreground.sessionId.value) }
     }
 
+    @Test
+    fun snackbar_is_suppressed_for_the_currently_open_or_opening_chat() {
+        val chatRoute = listOf(ai.nomi.app.nav.Home, ai.nomi.app.nav.Chat(CHAT_ID))
+        val homeRoute = listOf(ai.nomi.app.nav.Home)
+
+        // While opening or viewing the chat on the back stack (even before foreground is set).
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.NewReply(CHAT_ID, "Hi", null), chatRoute, foregroundSessionId = null))
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.NeedsYou(CHAT_ID, "Need OK", "approval"), chatRoute, foregroundSessionId = null))
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.ChatDone(CHAT_ID, "Done"), chatRoute, foregroundSessionId = null))
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.ChatFailed(CHAT_ID, "Oops"), chatRoute, foregroundSessionId = null))
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.Notification("Reply", "Hi", "/chat/$CHAT_ID"), chatRoute, foregroundSessionId = null))
+
+        // Embedded chat (e.g. desktop/tablet project workspace) where foreground tracks the open chat.
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.NewReply(CHAT_ID, "Hi", null), homeRoute, foregroundSessionId = CHAT_ID))
+        assertEquals(false, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.Notification("Reply", "Hi", "/chat/$CHAT_ID"), homeRoute, foregroundSessionId = CHAT_ID))
+
+        // Signals for a different chat still show.
+        assertEquals(true, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.NewReply("other", "Hi", null), chatRoute, foregroundSessionId = CHAT_ID))
+        assertEquals(true, shouldShowSignalSnackbar(ai.nomi.data.CompanionSignal.Notification("Other", "Hi", "/chat/other"), chatRoute, foregroundSessionId = CHAT_ID))
+    }
+
     private companion object {
         const val CHAT_ID = "s1"
     }

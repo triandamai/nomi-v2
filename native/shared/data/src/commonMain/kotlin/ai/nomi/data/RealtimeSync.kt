@@ -123,5 +123,5 @@ class RealtimeSync(
         signal?.let { signals.emit(it) }
     }
 
-    private fun isOnScreen(sessionId: String) = foreground.sessionId.value?.lowercase() == sessionId
+    private fun isOnScreen(sessionId: String) = foreground.sessionId.value?.equals(sessionId, ignoreCase = true) == true
 }

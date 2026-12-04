@@ -114,7 +114,18 @@ private val UserStackGap = 6.dp
 private val ReplyStackGap = 12.dp
 
 /** Blocks the crew posts on its own (next-step buttons, a failed run): no copy, share or rating for them. */
-private val StatusOnlyKinds = setOf("suggestions", "run_failed")
+private fun isStatusOnly(blocks: List<ContentBlock>): Boolean =
+    blocks.isNotEmpty() && blocks.all {
+        it is ContentBlock.RunFailed || (it is ContentBlock.View && it.view is ai.nomi.feature.chat.views.ChatView.Suggestions)
+    }
+
+/** Follow-up items when [message] is a standalone suggestions notice, else null. */
+private fun standaloneSuggestions(message: Message): List<String>? {
+    if (message.role == ROLE_USER) return null
+    val blocks = parseContentBlocks(message.contentJson)
+    if (blocks.isEmpty() || !blocks.all { it is ContentBlock.View && it.view is ai.nomi.feature.chat.views.ChatView.Suggestions }) return null
+    return blocks.flatMap { ((it as ContentBlock.View).view as ai.nomi.feature.chat.views.ChatView.Suggestions).items }
+}
 
 /** `RegenerateMenu`'s choices on a phone, as the web's regenerate sheet lists them. */
 private val RegenerateRows: List<Triple<RegenerateStyle, NomiGlyph, String>> = listOf(
@@ -133,6 +144,7 @@ internal sealed interface ThreadRow {
 
     /** A reply (or thinking still waiting for one); [latest] once nothing came after it, [answered] once the person replied. */
     data class Reply(val entry: ThreadEntry, val latest: Boolean, val answered: Boolean) : ThreadRow { override val key get() = entry.message.id }
+    data class Suggestions(override val key: String, val items: List<String>) : ThreadRow
     data class Streaming(val turnJobId: String, val text: String, val agentType: String?) : ThreadRow { override val key get() = turnJobId }
     data class Working(val agent: AgentActivity?) : ThreadRow { override val key get() = WORKING_KEY }
 }
@@ -148,6 +160,13 @@ internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): Li
     val dividers = !phone || days.distinct().size > ONE_DAY
     val rows = mutableListOf<ThreadRow>()
     entries.forEachIndexed { i, entry ->
+        val suggestions = standaloneSuggestions(entry.message)
+        if (suggestions != null) {
+            if (i > lastUserIndex && !working && suggestions.isNotEmpty()) {
+                rows += ThreadRow.Suggestions(entry.message.id, suggestions)
+            }
+            return@forEachIndexed
+        }
         if (dividers && days[i] != days.getOrNull(i - 1)) rows += ThreadRow.Day(dayLabel(days[i], timeZone), "day-${days[i]}")
         rows += if (entry.message.role == ROLE_USER) {
             ThreadRow.User(entry.message)
@@ -155,7 +174,13 @@ internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): Li
             ThreadRow.Reply(entry, latest = i > lastUserIndex && !working, answered = i < lastUserIndex)
         }
     }
-    chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType) }
+    val lastReplyText = (rows.lastOrNull() as? ThreadRow.Reply)?.entry?.takeUnless { it.thinkingOnly }?.message?.content?.trim()
+    val draftText = chat.draft?.text?.trim()
+    val duplicateDraft = !draftText.isNullOrEmpty() && lastReplyText != null &&
+        (lastReplyText == draftText || draftText.startsWith(lastReplyText))
+    if (!duplicateDraft) {
+        chat.draft?.let { rows += ThreadRow.Streaming(it.turnJobId, it.text, chat.activeAgent?.agentType) }
+    }
     if (working && chat.draft == null) rows += ThreadRow.Working(chat.activeAgent)
     return rows
 }
@@ -230,6 +255,11 @@ internal fun ThreadRowView(
             row, phone, working, timeZone, approvals[row.entry.message.id],
             { approve, remember -> onResolveApproval(row.entry.message.id, approve, remember) },
             onSendAnswer, feedback[row.entry.message.id] ?: ReplyFeedbackState(), dislikeSettled, replies, state,
+        )
+        is ThreadRow.Suggestions -> ai.nomi.feature.chat.blocks.FollowUpsBlock(
+            ai.nomi.feature.chat.views.ChatView.Suggestions(title = null, items = row.items),
+            answered = false,
+            onSend = onSendAnswer,
         )
         is ThreadRow.Streaming -> {
             val name = row.agentType?.let(::agentName) ?: FALLBACK_AGENT
@@ -352,7 +382,7 @@ private fun ReplyTurn(
     val message = entry.message
     val blocks = remember(message.contentJson) { parseContentBlocks(message.contentJson) }
     val steps = remember(message.stepsJson) { parseReplySteps(message.stepsJson) }
-    val statusOnly = blocks.isNotEmpty() && blocks.all { it is ContentBlock.Unknown && it.kind in StatusOnlyKinds }
+    val statusOnly = isStatusOnly(blocks)
     val author = message.agentDisplayName ?: message.agentType ?: FALLBACK_AGENT
     val name = message.agentDisplayName ?: message.agentType?.let(::agentName) ?: FALLBACK_AGENT
     val time = clock(message.createdAt, timeZone)

@@ -1,11 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fakeBackend, fakeEvent, json, thrown, type BackendCall } from '$lib/server/testing/fakeEvent';
+import { planFromForm } from '$lib/admin/plans';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
 const { load, actions } = await import('./+page.server');
 
-const plan = { id: 'p1', slug: 'pro', name: 'Pro', subscribers: 3 };
+const plan = { id: 'p1', slug: 'pro', name: 'Pro', subscribers: 3, all_models: false, model_ids: ['m1'] };
+const models = [
+	{ id: 'm1', label: 'Gemini Flash', provider: 'gemini', enabled: true },
+	{ id: 'm2', label: 'Claude Sonnet', provider: 'anthropic', enabled: true },
+];
 const form = {
 	name: ' Pro ',
 	slug: 'pro',
@@ -21,20 +26,25 @@ const form = {
 	promo_ends_at: '',
 	is_active: 'on',
 	sort_order: '2',
+	all_models: 'on',
 };
 
 function event(id: string, options: { form?: Record<string, string>; answer?: (call: BackendCall) => Response } = {}) {
-	const api = fakeBackend(options.answer ?? (() => json([plan])));
+	const api = fakeBackend(options.answer ?? ((call) => (call.url.endsWith('/models') ? json(models) : json([plan]))));
 	return { api, event: fakeEvent({ url: `http://localhost/admin/plans/${id}`, params: { id }, form: options.form, fetch: api.fetch, locals: { accessToken: 't' } }) as never };
 }
 
 describe('a plan', () => {
-	it('opens a new plan empty, and an existing one from the list (there is no single-plan endpoint)', async () => {
-		expect(await load(event('new').event)).toMatchObject({ plan: null });
+	it('opens a new plan empty with models, and an existing one from the list (there is no single-plan endpoint)', async () => {
+		expect(await load(event('new').event)).toMatchObject({ plan: null, models });
 		const existing = event('p1');
-		expect(await load(existing.event)).toMatchObject({ title: 'Pro', plan: { ok: true, data: plan } });
-		expect(existing.api.calls[0].url).toBe('http://api.test/api/admin/plans');
+		expect(await load(existing.event)).toMatchObject({ title: 'Pro', plan: { ok: true, data: plan }, models });
+		expect(existing.api.calls.map((c) => c.url)).toEqual(['http://api.test/api/admin/plans', 'http://api.test/api/admin/settings/llm/models']);
 		await expect(load(event('nope').event)).rejects.toMatchObject({ status: 404 });
+
+		// If the caller cannot read models (e.g. plans-only admin), the page still opens with an empty list.
+		const noModels = event('p1', { answer: (call) => (call.url.endsWith('/models') ? json({ error: 'forbidden' }, 403) : json([plan])) });
+		expect(await load(noModels.event)).toMatchObject({ plan: { ok: true, data: plan }, models: [] });
 	});
 
 	it('creates a plan from the form, features one per line', async () => {
@@ -58,13 +68,15 @@ describe('a plan', () => {
 				promo_ends_at: null,
 				is_active: true,
 				sort_order: 2,
+				all_models: true,
+				model_ids: [],
 			},
 		});
 	});
 
-	it('saves an existing plan, hidden and with a promotion until a day', async () => {
+	it('saves an existing plan, hidden and with a promotion until a day, restricted to selected models', async () => {
 		const { api, event: saving } = event('p1', {
-			form: { ...form, is_active: '', price_idr: '', promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_price_idr: '49 000', promo_ends_at: '2026-12-31' },
+			form: { ...form, is_active: '', price_idr: '', promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_price_idr: '49 000', promo_ends_at: '2026-12-31', all_models: '', model_ids: 'm1' },
 			answer: () => json(plan),
 		});
 		expect(await actions.save(saving)).toMatchObject({ action: 'save', ok: true });
@@ -76,7 +88,22 @@ describe('a plan', () => {
 			promo_price_label: 'Rp 49.000',
 			promo_price_idr: 49_000,
 			promo_ends_at: '2026-12-31T23:59:59.000Z',
+			all_models: false,
+			model_ids: ['m1'],
 		});
+
+		// Multiple model_ids values are deduplicated and cleared when all_models is turned back on.
+		const multi = new FormData();
+		for (const [k, v] of Object.entries({ ...form, all_models: '' })) multi.set(k, v);
+		multi.append('model_ids', 'm1');
+		multi.append('model_ids', 'm2');
+		multi.append('model_ids', 'm1');
+		const restricted = planFromForm(multi);
+		expect(restricted).toMatchObject({ ok: true, input: { all_models: false, model_ids: ['m1', 'm2'] } });
+
+		multi.set('all_models', 'on');
+		const all = planFromForm(multi);
+		expect(all).toMatchObject({ ok: true, input: { all_models: true, model_ids: [] } });
 	});
 
 	it('refuses what the backend would, before sending', async () => {

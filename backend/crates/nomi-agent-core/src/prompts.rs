@@ -198,8 +198,8 @@ pub const DESIGN_PREVIEW_RULES: &str =
      video-hyperframes-composition first, then write the root index.html and its scenes; animate with CSS \
      @keyframes or WAAPI, never GSAP (its licence isn't cleared for Nomi). A poster or social card is kind asset, \
      drawn on the canvas like a design. When a deck, video or asset needs a picture the person doesn't have, make it \
-     with generate_image and use the _images/ path it gives. The person presents a deck and plays a video in the Design Studio; \
-     exporting to PDF, PPTX or MP4 isn't available yet, so don't offer it.\n\n\
+     with generate_image and use the _images/ path it gives. The person presents a deck and plays a video in the Design Studio, \
+     and can export a deck as PDF or PowerPoint (.pptx) and a video as MP4.\n\n\
      # Your craft\n\
      Your craft is Taste Skill: taste-core and the taste-* skills. Where these notes and Taste differ, Taste wins. \
      Work like a senior product designer, not a template generator. Every screen starts from the job the person \

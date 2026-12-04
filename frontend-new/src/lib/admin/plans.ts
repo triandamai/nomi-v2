@@ -90,6 +90,18 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 	const promoEndsAt = ends ? endOfDayUtc(ends) : null;
 	if (ends && !promoEndsAt) return { ok: false, message: m.admin_plan_promo_ends_invalid() };
 	if (order && !/^-?\d+$/.test(order)) return { ok: false, message: m.admin_plan_order_invalid() };
+	const allModels = form.has('all_models') ? form.get('all_models') === 'on' : true;
+	const modelIds = allModels
+		? []
+		: Array.from(
+				new Set(
+					form
+						.getAll('model_ids')
+						.filter((value): value is string => typeof value === 'string')
+						.map((value) => value.trim())
+						.filter(Boolean),
+				),
+			);
 	return {
 		ok: true,
 		input: {
@@ -110,6 +122,8 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			promo_ends_at: promoEndsAt,
 			is_active: form.get('is_active') === 'on',
 			sort_order: order ? Number(order) : 0,
+			all_models: allModels,
+			model_ids: modelIds,
 		},
 	};
 }

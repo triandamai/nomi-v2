@@ -180,16 +180,25 @@ fun ChatDestination(
     modifier: Modifier = Modifier,
 ) {
     val lookup by workspace.lookup.collectAsStateWithLifecycle()
-    when (val found = lookup) {
-        is ProjectLookup.Project -> ProjectWorkspace(found.project, workspace, chat, onBack, modifier)
-        ProjectLookup.Unknown -> if (knownProject) {
-            Box(modifier.fillMaxSize().background(NomiTheme.extendedColors.ground), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Opening project")
+    val stage = when (lookup) {
+        is ProjectLookup.Project -> 2
+        ProjectLookup.Unknown -> if (knownProject) 0 else 1
+        ProjectLookup.NotAProject -> 1
+    }
+    val enter = fadeIn(DsMotion.effects())
+    val exit = fadeOut(DsMotion.fast())
+    AnimatedContent(
+        targetState = stage,
+        transitionSpec = { enter togetherWith exit },
+        label = "chat-destination",
+    ) { shown ->
+        when (shown) {
+            2 -> (lookup as? ProjectLookup.Project)?.let { found ->
+                ProjectWorkspace(found.project, workspace, chat, onBack, modifier)
             }
-        } else {
-            ChatScreen(chat, modifier, onBack = onBack)
+            0 -> ai.nomi.designsystem.ds.ProjectWorkspaceShimmer(modifier = modifier)
+            else -> ChatScreen(chat, modifier, onBack = onBack)
         }
-        ProjectLookup.NotAProject -> ChatScreen(chat, modifier, onBack = onBack)
     }
 }
 

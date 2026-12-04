@@ -5,7 +5,7 @@
 //! address is opened outside the Studio.
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderName, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
@@ -17,7 +17,7 @@ use nomi_agent_core::design_artifact::{self, Element, Kind, Page, ENTRY_PAGE, PR
 use nomi_agent_core::design_directions::{self, Direction};
 use nomi_agent_core::design_feedback::{self, Feedback, NewFeedback, MAX_OPEN_PER_CHAT};
 use nomi_auth::extractor::AuthClaims;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -373,6 +373,164 @@ pub async fn preview_file(State(state): State<AppState>, Path((token, path)): Pa
     serve(&state, &token, &path).await
 }
 
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    pub format: String,
+}
+
+fn render_kind_for(kind: Kind, format: &str) -> Result<nomi_render::RenderKind, (StatusCode, String)> {
+    match (kind, format.trim().to_ascii_lowercase().as_str()) {
+        (Kind::Deck, "pdf") => Ok(nomi_render::RenderKind::DeckPdf),
+        (Kind::Deck, "pptx") => Ok(nomi_render::RenderKind::DeckPptx),
+        (Kind::Video, "mp4") => Ok(nomi_render::RenderKind::VideoMp4),
+        (Kind::Deck, other) => Err((StatusCode::BAD_REQUEST, format!("decks export as pdf or pptx, not \"{other}\""))),
+        (Kind::Video, other) => Err((StatusCode::BAD_REQUEST, format!("videos export as mp4, not \"{other}\""))),
+        (_, _) => Err((StatusCode::BAD_REQUEST, "only decks (pdf, pptx) and videos (mp4) can be exported".to_string())),
+    }
+}
+
+/// Finds `_images/<file>` paths referenced anywhere in the preview's text files.
+fn referenced_images(files: &[design_artifact::ArtifactFile]) -> Vec<String> {
+    let mut found = Vec::new();
+    let prefix = nomi_agent_core::design_images::PREFIX;
+    for file in files {
+        let mut rest = file.content.as_str();
+        while let Some(at) = rest.find(prefix) {
+            rest = &rest[at..];
+            let end = rest
+                .find(|c: char| matches!(c, '"' | '\'' | ')' | ' ' | '\t' | '\r' | '\n' | '<' | '>' | '?' | '#'))
+                .unwrap_or(rest.len());
+            let candidate = &rest[..end];
+            if let Some(name) = nomi_agent_core::design_images::file_of(candidate) {
+                let name = name.to_string();
+                if !found.contains(&name) {
+                    found.push(name);
+                }
+            }
+            rest = &rest[end..];
+        }
+    }
+    found
+}
+
+fn export_filename(title: &str, version: i32, ext: &str) -> String {
+    let slug: String = title
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect::<String>()
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    let base = if slug.is_empty() { "design" } else { slug.as_str() };
+    let base: String = base.chars().take(60).collect();
+    format!("{base}-v{version}.{ext}")
+}
+
+fn export_blob_meta(session_id: Uuid, version: i32, kind: nomi_render::RenderKind) -> (String, &'static str, &'static str) {
+    let (ext, content_type) = match kind {
+        nomi_render::RenderKind::DeckPdf => ("pdf", "application/pdf"),
+        nomi_render::RenderKind::DeckPptx => ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        nomi_render::RenderKind::VideoMp4 => ("mp4", "video/mp4"),
+    };
+    (format!("design-exports/{session_id}/v{version}.{ext}"), content_type, ext)
+}
+
+fn export_response(bytes: Vec<u8>, content_type: &'static str, filename: &str, cache_hit: bool) -> Response {
+    let mut response = (StatusCode::OK, bytes).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
+    if let Ok(disp) = HeaderValue::from_str(&format!("attachment; filename=\"{filename}\"")) {
+        headers.insert(header::CONTENT_DISPOSITION, disp);
+    }
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
+    headers.insert(
+        HeaderName::from_static("x-export-cache"),
+        HeaderValue::from_static(if cache_hit { "hit" } else { "miss" }),
+    );
+    response
+}
+
+/// `GET /api/sessions/:id/design/versions/:version/export?format=pdf|pptx|mp4`:
+/// serves the cached export from S3 when already rendered; otherwise renders on demand via
+/// `nomi-render` (0 MB idle RAM) and persists the file to S3 for future downloads.
+pub async fn export(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path((session_id, version)): Path<(Uuid, i32)>,
+    Query(query): Query<ExportQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    if !nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await {
+        return Err((StatusCode::NOT_FOUND, "not found".to_string()));
+    }
+    authorize_session_access(&state.pool, claims.sub, session_id)
+        .await
+        .map_err(|(code, msg)| (code, msg.to_string()))?;
+    let failed = |e: sqlx::Error| {
+        tracing::error!(error = %e, "design studio: couldn't load version for export");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load design version".to_string())
+    };
+    let mut conn = state.pool.acquire().await.map_err(failed)?;
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(failed)?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no design version {version}")))?;
+    let render_kind = render_kind_for(manifest.kind, &query.format)?;
+    let (blob_key, content_type, ext) = export_blob_meta(session_id, version, render_kind);
+    let filename = export_filename(&manifest.title, version, ext);
+    let store = nomi_storage::blob::attachment_store();
+
+    // Serve directly from S3 if this immutable version+format was already exported.
+    match store.get_bytes(&blob_key).await {
+        Ok(Some(cached)) => return Ok(export_response(cached, content_type, &filename, true)),
+        Ok(None) => {}
+        Err(e) => tracing::warn!(error = %e, key = %blob_key, "design export: S3 cache lookup failed, rendering fresh"),
+    }
+
+    let raw_files = design_artifact::files(&mut conn, session_id, version).await.map_err(failed)?;
+    let bundled = nomi_agent_core::deck_runtime::publishable_files(manifest.kind, &raw_files);
+
+    // Stage any `_images/<file>` assets generated by Sora that the deck or video references.
+    let mut binary_files = Vec::new();
+    for img_name in referenced_images(&raw_files) {
+        let key = nomi_agent_core::design_images::key(session_id, &img_name);
+        if let Ok(Some(bytes)) = store.get_bytes(&key).await {
+            binary_files.push(nomi_render::RenderBinaryFile {
+                path: nomi_agent_core::design_images::path_in_version(&img_name),
+                bytes,
+            });
+        }
+    }
+
+    let req = nomi_render::RenderRequest {
+        kind: render_kind,
+        title: Some(manifest.title.clone()),
+        files: bundled
+            .into_iter()
+            .map(|f| nomi_render::RenderFile { path: f.path, content: f.content })
+            .collect(),
+        binary_files,
+    };
+
+    let out = nomi_render::Renderer::shared().render(&req).await.map_err(|e| match e {
+        nomi_render::RenderError::InvalidInput(m) => (StatusCode::BAD_REQUEST, m),
+        nomi_render::RenderError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
+        nomi_render::RenderError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
+        nomi_render::RenderError::Failed(m) => (StatusCode::UNPROCESSABLE_ENTITY, m),
+        nomi_render::RenderError::Internal(m) => {
+            tracing::error!(error = %m, "design export: internal render error");
+            (StatusCode::INTERNAL_SERVER_ERROR, "export failed".to_string())
+        }
+    })?;
+
+    if let Err(e) = store.put_bytes(&blob_key, out.bytes.clone(), out.content_type).await {
+        tracing::warn!(error = %e, key = %blob_key, "design export: failed to cache rendered file in S3");
+    }
+
+    Ok(export_response(out.bytes, out.content_type, &filename, false))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -436,5 +594,40 @@ mod tests {
         assert!(looks_like_a_token(&"a1".repeat(PREVIEW_TOKEN_CHARS / 2)));
         assert!(!looks_like_a_token("short"));
         assert!(!looks_like_a_token(&"g".repeat(PREVIEW_TOKEN_CHARS)));
+    }
+
+    #[test]
+    fn export_format_matches_kind_and_extracts_images() {
+        assert_eq!(render_kind_for(Kind::Deck, "PDF").unwrap(), nomi_render::RenderKind::DeckPdf);
+        assert_eq!(render_kind_for(Kind::Deck, "pptx").unwrap(), nomi_render::RenderKind::DeckPptx);
+        assert_eq!(render_kind_for(Kind::Video, "mp4").unwrap(), nomi_render::RenderKind::VideoMp4);
+        assert!(render_kind_for(Kind::Deck, "mp4").is_err());
+        assert!(render_kind_for(Kind::Design, "pdf").is_err());
+        assert_eq!(export_filename("Roti Pagi Pitch!", 2, "pdf"), "roti-pagi-pitch-v2.pdf");
+
+        let files = vec![design_artifact::ArtifactFile {
+            path: "index.html".into(),
+            content: r#"<img src="_images/a1b2-c3d4.png"><div style="background:url('_images/dead-beef.jpg')"></div>"#.into(),
+        }];
+        assert_eq!(referenced_images(&files), vec!["a1b2-c3d4.png", "dead-beef.jpg"]);
+
+        let sid = Uuid::nil();
+        assert_eq!(
+            export_blob_meta(sid, 3, nomi_render::RenderKind::DeckPdf),
+            (format!("design-exports/{sid}/v3.pdf"), "application/pdf", "pdf")
+        );
+        assert_eq!(
+            export_blob_meta(sid, 3, nomi_render::RenderKind::DeckPptx).2,
+            "pptx"
+        );
+        assert_eq!(
+            export_blob_meta(sid, 3, nomi_render::RenderKind::VideoMp4),
+            (format!("design-exports/{sid}/v3.mp4"), "video/mp4", "mp4")
+        );
+
+        let hit = export_response(vec![1, 2], "application/pdf", "deck-v3.pdf", true);
+        assert_eq!(hit.headers().get("x-export-cache").unwrap(), "hit");
+        let miss = export_response(vec![1, 2], "application/pdf", "deck-v3.pdf", false);
+        assert_eq!(miss.headers().get("x-export-cache").unwrap(), "miss");
     }
 }

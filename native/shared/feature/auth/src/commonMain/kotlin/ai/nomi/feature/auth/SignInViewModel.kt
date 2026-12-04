@@ -150,7 +150,8 @@ class SignInViewModel(
                     mutableState.update { it.copy(googleBusy = false) }
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    println("nomi: sign-in google failed: $e")
                     mutableState.update { it.copy(googleBusy = false, error = MESSAGE_GOOGLE_FAILED, toast = MESSAGE_GOOGLE_FAILED) }
                 } finally {
                     exchanging = false
@@ -183,7 +184,8 @@ class SignInViewModel(
                 mutableState.value.copy(busy = false, resetSentTo = email, toast = MESSAGE_RESET_SENT)
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                println("nomi: sign-in forgot-password failed: $e")
                 mutableState.value.copy(busy = false, error = MESSAGE_FORGOT_FAILED, toast = MESSAGE_FORGOT_FAILED)
             }
             mutableState.value = next
@@ -216,9 +218,11 @@ class SignInViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
+                println("nomi: sign-in api error (${e.status}): $e")
                 val message = if (e.status == HTTP_UNAUTHORIZED) MESSAGE_BAD_CREDENTIALS else MESSAGE_FAILED
                 mutableState.value.copy(busy = false, error = message, toast = message)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                println("nomi: sign-in failed: $e")
                 mutableState.value.copy(busy = false, error = MESSAGE_FAILED, toast = MESSAGE_FAILED)
             }
             mutableState.value = next
