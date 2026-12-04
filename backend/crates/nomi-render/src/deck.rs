@@ -125,3 +125,25 @@ pub async fn render_deck_pptx(
     page.close().await;
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_url_prefixes_path() {
+        assert_eq!(file_url(Path::new("/tmp/index.html")), "file:///tmp/index.html");
+    }
+
+    #[tokio::test]
+    async fn deck_renders_reject_missing_index_html() {
+        let tmp = tempfile::tempdir().unwrap();
+        let pdf_err = render_deck_pdf(Path::new("/bin/false"), tmp.path()).await.unwrap_err();
+        assert!(matches!(pdf_err, RenderError::InvalidInput(_)));
+        let pptx_err = render_deck_pptx(Path::new("/bin/false"), tmp.path(), Some("Deck"))
+            .await
+            .unwrap_err();
+        assert!(matches!(pptx_err, RenderError::InvalidInput(_)));
+    }
+}
+

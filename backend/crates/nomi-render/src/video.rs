@@ -178,3 +178,33 @@ pub async fn render_video_mp4(
     page.close().await;
     result
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn even_rounds_down_odd_dimensions() {
+        assert_eq!(even(1280), 1280);
+        assert_eq!(even(1281), 1280);
+        assert_eq!(even(1), 0);
+    }
+
+    #[test]
+    fn find_ffmpeg_prefers_existing_override() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake = tmp.path().join("ffmpeg");
+        std::fs::write(&fake, b"").unwrap();
+        assert_eq!(find_ffmpeg(Some(&fake)), Some(fake));
+    }
+
+    #[tokio::test]
+    async fn render_video_rejects_missing_index_html() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = render_video_mp4(Path::new("/bin/false"), Path::new("/bin/false"), tmp.path())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RenderError::InvalidInput(_)));
+    }
+}
+

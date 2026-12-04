@@ -190,19 +190,24 @@ impl Renderer {
     }
 }
 
+async fn stage_entry(root: &Path, path: &str, bytes: &[u8]) -> Result<(), RenderError> {
+    let rel = validate_relative_path(path)?;
+    let dest = root.join(rel);
+    if let Some(parent) = dest.parent() {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
+    }
+    tokio::fs::write(&dest, bytes)
+        .await
+        .map_err(|e| RenderError::Internal(format!("write {path} failed: {e}")))?;
+    Ok(())
+}
+
 /// Validates and writes text `files` into `root`, rejecting absolute paths or `..` traversal.
 pub async fn stage_files(root: &Path, files: &[RenderFile]) -> Result<(), RenderError> {
     for file in files {
-        let rel = validate_relative_path(&file.path)?;
-        let dest = root.join(rel);
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
-        }
-        tokio::fs::write(&dest, file.content.as_bytes())
-            .await
-            .map_err(|e| RenderError::Internal(format!("write {} failed: {e}", file.path)))?;
+        stage_entry(root, &file.path, file.content.as_bytes()).await?;
     }
     Ok(())
 }
@@ -210,16 +215,7 @@ pub async fn stage_files(root: &Path, files: &[RenderFile]) -> Result<(), Render
 /// Validates and writes binary `files` (such as `_images/*`) into `root`.
 pub async fn stage_binary_files(root: &Path, files: &[RenderBinaryFile]) -> Result<(), RenderError> {
     for file in files {
-        let rel = validate_relative_path(&file.path)?;
-        let dest = root.join(rel);
-        if let Some(parent) = dest.parent() {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|e| RenderError::Internal(format!("create_dir_all failed: {e}")))?;
-        }
-        tokio::fs::write(&dest, &file.bytes)
-            .await
-            .map_err(|e| RenderError::Internal(format!("write {} failed: {e}", file.path)))?;
+        stage_entry(root, &file.path, &file.bytes).await?;
     }
     Ok(())
 }
@@ -529,4 +525,32 @@ mod tests {
             .unwrap_err();
         assert!(matches!(no_index, RenderError::InvalidInput(_)));
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn render_times_out_when_chromium_stalls() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let bin_dir = tempfile::tempdir().unwrap();
+        let slow = bin_dir.path().join("slow-chromium");
+        std::fs::write(&slow, "#!/bin/sh\nsleep 5\n").unwrap();
+        std::fs::set_permissions(&slow, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            chromium_path: Some(slow),
+            deck_timeout: Duration::from_millis(50),
+            ..RenderConfig::default()
+        });
+        let err = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPdf,
+                title: None,
+                files: vec![RenderFile { path: "index.html".into(), content: "<p>hi</p>".into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(err, RenderError::Timeout(_)));
+    }
 }
+
