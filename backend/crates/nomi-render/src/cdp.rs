@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::RenderError;
 
-const START_TIMEOUT: Duration = Duration::from_secs(20);
+const START_TIMEOUT: Duration = Duration::from_secs(45);
 const CMD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Resolves the Chromium / Chrome executable path from `override_path`, `CHROMIUM_PATH`, or `PATH`.
@@ -81,6 +81,11 @@ impl CdpPage {
             .arg("--no-sandbox")
             .arg("--disable-gpu")
             .arg("--disable-dev-shm-usage")
+            .arg("--disable-extensions")
+            .arg("--disable-breakpad")
+            .arg("--disable-crash-reporter")
+            .arg("--disable-background-timer-throttling")
+            .arg("--disable-renderer-backgrounding")
             .arg("--hide-scrollbars")
             .arg("--font-render-hinting=none")
             .arg("--disable-background-networking")
