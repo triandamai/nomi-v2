@@ -48,10 +48,12 @@ test('remembers the theme across pages', async ({ page }) => {
 	await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 });
 
-test('fits on a share host: under 500 files', () => {
+// The share host the team's docs link is published to holds 511 files a version (each component is a
+// page, so this fills as the design system grows: the next step is fewer, grouped pages).
+test('fits on a share host: at most 511 files', () => {
 	const files = (dir: string): string[] =>
 		readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? files(join(dir, entry.name)) : entry.name === '__data.json' ? [] : [entry.name]));
-	expect(files(root).length).toBeLessThan(500);
+	expect(files(root).length).toBeLessThanOrEqual(511);
 });
 
 // Every page, in four parts that run side by side.

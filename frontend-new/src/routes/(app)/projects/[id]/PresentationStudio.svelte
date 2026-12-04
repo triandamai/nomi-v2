@@ -1,0 +1,106 @@
+<script lang="ts">
+	import { Check, Play } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages';
+	import ChatView from '$lib/chat/ChatView.svelte';
+	import Button from '$lib/ds/actions/Button.svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import StudioHeader from '$lib/ds/studio/StudioHeader.svelte';
+	import SlideThumb from '$lib/ds/studio/SlideThumb.svelte';
+	import SlideNav from '$lib/ds/studio/SlideNav.svelte';
+	import StudioNotes from '$lib/ds/studio/StudioNotes.svelte';
+	import { toasts } from '$lib/ds/overlays/toasts.svelte';
+	import { slideSrc } from '$lib/design/deck';
+	import type { PageData } from './$types';
+
+	// Presentation Studio (Flow / Presentation Studio — A deck from Sora, step 3 "Look through the
+	// deck"): inside the app's frame, the Studio header (the deck's title, how many slides and which
+	// version, Present and Approve), the slides down the side (160), the slide itself with where the
+	// deck is and its speaker notes, and Sora's panel (360) on the right, the project's own chat, to
+	// ask her for changes. Each slide is the deck's own page in the runtime's preview mode, sandboxed;
+	// the big one moves to another slide without reloading (`preview-goto`). Export waits for the
+	// render service (PDF and PowerPoint); the pen's Export menu comes with it.
+	let { data }: { data: Extract<PageData, { kind: 'presentation' }> } = $props();
+
+	const deck = $derived(data.studio.deck);
+	const slides = $derived(data.studio.slides);
+	let current = $state(0);
+	let stage: HTMLIFrameElement | undefined = $state();
+	let width = $state(0);
+	const slideWidth = $derived(Math.min(width - 48, 1040));
+
+	function show(index: number) {
+		current = Math.max(0, Math.min(index, slides.length - 1));
+		stage?.contentWindow?.postMessage({ type: 'preview-goto', idx: current }, '*');
+	}
+
+	let approved = $state<number | null>(null);
+	const approvedVersion = $derived(approved ?? data.studio.approval?.version ?? null);
+	let approving = $state(false);
+	async function approve() {
+		if (!deck || approving) return;
+		approving = true;
+		const response = await fetch(`/chat/${data.project.session_id}/api/design/approval`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: deck.version }) }).catch(() => null);
+		approving = false;
+		if (response?.ok) approved = deck.version;
+		else toasts.show({ kind: 'error', title: m.studio_approve_failed() });
+	}
+	const presentHref = $derived(deck ? `/design-preview/${encodeURIComponent(deck.preview_token)}/index.html#/${current + 1}` : '');
+</script>
+
+<svelte:head><title>{data.project.name} · {m.app_name()}</title></svelte:head>
+
+<div class="flex h-full min-h-0">
+	<section aria-label={m.studio_presentation()} class="flex min-w-0 flex-1 flex-col">
+		{#if deck}
+			<StudioHeader title={data.project.name} sub={m.studio_deck_sub({ count: String(slides.length), version: String(deck.version) })}>
+				{#snippet actions()}
+					<Button variant="secondary" label={m.studio_present()} iconEnd={Play} href={presentHref} external />
+					{#if approvedVersion === deck.version}
+						<span class="inline-flex items-center gap-1.5 text-ui text-text-2"><Check size={14} aria-hidden="true" />{m.studio_approved_version({ version: String(deck.version) })}</span>
+					{:else}
+						<Button label={m.studio_approve_version({ version: String(deck.version) })} iconEnd={Check} loading={approving} onclick={approve} />
+					{/if}
+				{/snippet}
+			</StudioHeader>
+			<div class="flex min-h-0 flex-1">
+				<nav aria-label={m.studio_slides()} class="flex w-40 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border px-2 py-3">
+					{#each slides as item, index (index)}
+						<SlideThumb number={index + 1} title={item.title} current={index === current} onpick={() => show(index)}>
+							{#snippet slide()}<iframe title="" tabindex="-1" loading="lazy" sandbox="allow-scripts" src={slideSrc(deck.preview_token, index)} class="size-full border-0"></iframe>{/snippet}
+						</SlideThumb>
+					{/each}
+				</nav>
+				<div bind:clientWidth={width} class="flex min-w-0 flex-1 flex-col items-center gap-3 overflow-y-auto p-6">
+					{#if width > 0}
+						<iframe
+							bind:this={stage}
+							title={m.studio_slide_label({ number: String(current + 1), title: slides[current]?.title || m.studio_slide_untitled() })}
+							sandbox="allow-scripts"
+							src={slideSrc(deck.preview_token, 0)}
+							onload={() => show(current)}
+							style="width: {slideWidth}px; height: {Math.round((slideWidth * 9) / 16)}px"
+							class="shrink-0 rounded-xs border-0 outline -outline-offset-1 outline-border"
+						></iframe>
+					{/if}
+					<SlideNav index={current} count={slides.length} onprev={() => show(current - 1)} onnext={() => show(current + 1)} />
+					<div class="w-full" style="max-width: {slideWidth}px"><StudioNotes notes={slides[current]?.notes ?? ''} /></div>
+				</div>
+			</div>
+		{:else}
+			<StudioHeader title={data.project.name} sub={m.studio_deck_making()} />
+			<div role="status" class="m-auto flex max-w-96 flex-col items-center gap-2 p-8 text-center">
+				<Mascot agent="sora" size={32} live />
+				<p class="text-body font-medium text-text">{m.studio_deck_empty_title()}</p>
+				<p class="text-ui text-text-2">{m.studio_deck_empty_body()}</p>
+			</div>
+		{/if}
+	</section>
+	<aside aria-label={m.studio_sora_panel()} class="flex w-90 shrink-0 flex-col border-l border-border max-lg:hidden">
+		<div class="flex h-13.25 shrink-0 items-center gap-2 border-b border-border px-4 pb-px">
+			<Mascot agent="sora" size={20} live />
+			<span class="text-ui font-medium text-text">Sora</span>
+			{#if deck}<span class="truncate font-mono text-label text-text-3">{m.studio_version({ version: deck.version })}</span>{/if}
+		</div>
+		<div class="flex min-h-0 flex-1 flex-col"><ChatView {data} pane /></div>
+	</aside>
+</div>

@@ -4,7 +4,7 @@
 
 <script lang="ts">
 	import { tick } from 'svelte';
-	import { Activity, ArrowRight, ArrowUpRight, Ellipsis, MessageCircle, Play, Rocket, Square, Wrench, X } from '@lucide/svelte';
+	import { Activity, ArrowRight, ArrowUpRight, Clapperboard, Ellipsis, MessageCircle, Play, Presentation, Rocket, Square, Wrench, X } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '../foundations/Icon.svelte';
 	import Button from '../actions/Button.svelte';
@@ -68,6 +68,8 @@
 		phone?: boolean;
 		/** On a phone, ⋯ opens the page's sheet of the card's actions. */
 		onmore?: () => void;
+		/** A presentation or a video (Project / Card / Presentation, Video): its kind's icon on Sora's tint, Sora at work, and always Open. */
+		kind?: 'web' | 'presentation' | 'video';
 	};
 	let {
 		name,
@@ -90,7 +92,9 @@
 		oncancelrename,
 		phone = false,
 		onmore,
+		kind = 'web',
 	}: Props = $props();
+	const bySora = $derived(kind !== 'web');
 
 	const initial = () => name;
 	let draft = $state(initial());
@@ -119,7 +123,7 @@
 			down: m.projects_status_down(),
 		}[status],
 	);
-	const kind = $derived(
+	const statusKind = $derived(
 		({ live: 'live', building: 'working', importing: 'working', stopped: 'idle', draft: 'idle', failed: 'failed', down: 'failed', attention: 'attention' } as const)[status],
 	);
 	const action = $derived(
@@ -181,9 +185,15 @@
 	]}
 >
 	<div class={['flex items-center gap-3', !phone && 'h-9']}>
-		<span class={['inline-flex shrink-0 items-center justify-center', phone ? 'size-10 rounded-md' : 'size-9 rounded-sm']} style="background: var(--crew-{tone}-bg)">
-			<span aria-hidden="true" class={['font-app font-semibold', phone ? 'text-phone-title' : 'text-body']} style="color: var(--crew-{tone}-ink)">{name.charAt(0).toUpperCase()}</span>
-		</span>
+		{#if bySora}
+			<span class={['inline-flex shrink-0 items-center justify-center bg-crew-sora-bg text-crew-sora-ink', phone ? 'size-10 rounded-md' : 'size-9 rounded-sm']}>
+				<Icon icon={kind === 'video' ? Clapperboard : Presentation} size={phone ? 20 : 18} />
+			</span>
+		{:else}
+			<span class={['inline-flex shrink-0 items-center justify-center', phone ? 'size-10 rounded-md' : 'size-9 rounded-sm']} style="background: var(--crew-{tone}-bg)">
+				<span aria-hidden="true" class={['font-app font-semibold', phone ? 'text-phone-title' : 'text-body']} style="color: var(--crew-{tone}-ink)">{name.charAt(0).toUpperCase()}</span>
+			</span>
+		{/if}
 		<div class={['flex min-w-0 flex-1 flex-col', phone ? 'gap-0.75' : 'gap-0.5']}>
 			{#if renaming}
 				<span class="flex h-5 items-center rounded-sm border border-accent bg-bg px-1.25">
@@ -212,7 +222,7 @@
 			<button type="button" aria-label={m.projects_actions({ name })} class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-text-3 outline-offset-1" onclick={onmore}>
 				<Icon icon={Ellipsis} size={20} />
 			</button>
-		{:else if actions && !phone}<ProjectCardMenu {name} {actions} live={status === 'live'} />{/if}
+		{:else if actions && !phone}<ProjectCardMenu {name} {actions} live={status === 'live' && !bySora} />{/if}
 	</div>
 	<div
 		data-testid="status-zone"
@@ -223,7 +233,7 @@
 		]}
 	>
 		<div class="flex items-center justify-between gap-3">
-			<Status {kind} {label} agent="koda" />
+			<Status kind={statusKind} {label} agent={bySora ? 'sora' : 'koda'} />
 			{#if meta}<span class="shrink-0 font-mono text-label text-text-3">{meta}</span>{/if}
 		</div>
 		{#if url}
@@ -243,13 +253,13 @@
 	<div class="flex items-center gap-2 border-t border-border pt-2.75">
 		<p class="min-w-0 flex-1 truncate font-mono text-label text-text-3">{footer}</p>
 		{#if phone}
-			{#if status === 'live' && href}
-				<PhonePill label={action.label} icon={ArrowRight} {href} />
+			{#if (status === 'live' || bySora) && href}
+				<PhonePill label={m.projects_action_open()} icon={ArrowRight} {href} />
 			{:else if onaction}
 				<PhonePill variant={action.variant} label={action.label} icon={'iconStart' in action ? action.iconStart : action.iconEnd} onclick={onaction} />
 			{/if}
-		{:else if status === 'live' && href}
-			<Button variant="secondary" label={action.label} iconEnd={ArrowRight} {href} />
+		{:else if (status === 'live' || bySora) && href}
+			<Button variant="secondary" label={m.projects_action_open()} iconEnd={ArrowRight} {href} />
 		{:else if onaction}
 			<Button variant={action.variant} label={action.label} iconStart={'iconStart' in action ? action.iconStart : undefined} iconEnd={'iconEnd' in action ? action.iconEnd : undefined} onclick={onaction} />
 		{/if}

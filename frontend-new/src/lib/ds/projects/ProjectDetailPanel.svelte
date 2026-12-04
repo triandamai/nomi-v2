@@ -5,7 +5,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowRight, ArrowUpRight, Database, Download, GitBranch, Globe, Plus, Rocket, Users, X } from '@lucide/svelte';
+	import { ArrowRight, ArrowUpRight, Clapperboard, Database, Download, FileText, FileVideo, Film, GitBranch, Globe, History, Plus, Presentation, Rocket, Users, X } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '../foundations/Icon.svelte';
 	import Mascot from '../agents/Mascot.svelte';
@@ -41,10 +41,21 @@
 		ask?: Snippet;
 		onclose: () => void;
 		docked?: boolean;
+		/** A presentation or a video (Detail Panel / Presentation eDSBJ, Video w3wvff): Sora's tint and icon, Open in its studio, and only Kind and Members. */
+		kind?: 'web' | 'presentation' | 'video';
+		/** A presentation's or a video's facts, where known: its slides or scenes, versions and files; a dash otherwise. */
+		made?: { size?: string; versions?: string; files?: string };
 	};
-	let { name, tone, live, preview, workspaceHref, url, parts, onexport, chats, onask, ask, onclose, docked = false }: Props = $props();
+	let { name, tone, live, preview, workspaceHref, url, parts, onexport, chats, onask, ask, onclose, docked = false, kind = 'web', made = {} }: Props = $props();
+	const bySora = $derived(kind !== 'web');
+	const KIND_ICON = { web: GitBranch, presentation: Presentation, video: Film } as const;
 
-	const rows = $derived([
+	const rows = $derived(bySora ? [
+		{ icon: KIND_ICON[kind], key: kind === 'video' ? m.projects_part_scenes() : m.projects_part_slides(), value: made.size ?? '—', code: false },
+		{ icon: History, key: m.projects_part_versions(), value: made.versions ?? '—', code: false },
+		{ icon: kind === 'video' ? FileVideo : FileText, key: m.projects_part_files(), value: made.files ?? '—', code: false },
+		{ icon: Users, key: m.projects_part_members(), value: parts.members, code: false },
+	] : [
 		{ icon: GitBranch, key: m.projects_part_code(), value: parts.code, code: true },
 		{ icon: Globe, key: m.projects_part_url(), value: parts.url, code: false },
 		{ icon: Database, key: m.projects_part_data(), value: parts.data, code: false },
@@ -57,9 +68,13 @@
 	{#if docked}<span aria-hidden="true" class="absolute inset-y-0 left-0 w-px bg-border"></span>{/if}
 	<div class="flex flex-col gap-3.5 border-b border-border px-5 pt-5 pb-3.75">
 		<div class="flex items-center gap-3">
-			<span class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm" style="background: var(--crew-{tone}-bg)">
-				<span aria-hidden="true" class="font-app text-body font-semibold" style="color: var(--crew-{tone}-ink)">{name.charAt(0).toUpperCase()}</span>
-			</span>
+			{#if bySora}
+				<span class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm bg-crew-sora-bg text-crew-sora-ink"><Icon icon={KIND_ICON[kind]} size={16} /></span>
+			{:else}
+				<span class="inline-flex size-8 shrink-0 items-center justify-center rounded-sm" style="background: var(--crew-{tone}-bg)">
+					<span aria-hidden="true" class="font-app text-body font-semibold" style="color: var(--crew-{tone}-ink)">{name.charAt(0).toUpperCase()}</span>
+				</span>
+			{/if}
 			<div class="flex min-w-0 flex-1 flex-col gap-0.5">
 				<h2 class="truncate text-ui font-medium text-text">{name}</h2>
 				{#if live}
@@ -84,7 +99,7 @@
 				href={workspaceHref}
 				class="inline-flex h-8 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm bg-text text-ui font-medium text-bg outline-offset-0 focus-visible:outline-3 pointer-coarse:min-h-11"
 			>
-				{m.projects_menu_open()}
+				{kind === 'presentation' ? m.projects_open_presentation() : kind === 'video' ? m.projects_open_video() : m.projects_menu_open()}
 				<Icon icon={ArrowRight} size={14} />
 			</a>
 			{#if url}
@@ -125,7 +140,7 @@
 		</p>
 		{#each chats as chat (chat.href)}
 			<a href={chat.href} class="flex items-center gap-2.5 rounded-sm border border-border px-2.25 py-1.75 outline-offset-1 hover:bg-surface">
-				<Mascot agent="koda" size={20} live />
+				<Mascot agent={bySora ? 'sora' : 'koda'} size={20} live />
 				<span class="min-w-0 flex-1 truncate text-ui text-text">{chat.title}</span>
 				<span class="shrink-0 font-mono text-label text-text-3">{chat.age}</span>
 			</a>
@@ -135,7 +150,7 @@
 		{:else}
 			<button type="button" onclick={onask} class="inline-flex cursor-pointer items-center gap-1.5 self-start rounded-xs py-1 text-ui text-text-2 outline-offset-2 hover:text-text">
 				<Icon icon={Plus} size={14} />
-				{m.projects_detail_ask()}
+				{bySora ? m.projects_detail_ask_sora() : m.projects_detail_ask()}
 			</button>
 		{/if}
 	</div>

@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { loadChatPage } from '$lib/server/chatPage';
 import { loadStudio } from '$lib/server/designStudio';
+import { loadDeck } from '$lib/server/deckStudio';
 import * as tools from '$lib/server/workspace';
 import { changeDomain, loadDeploy, loadDomain, loadProject, publish, rollBack, takeDown, transfer } from '$lib/server/workspace';
 import { deleteProject, renameProject } from '$lib/server/projects';
@@ -20,6 +21,13 @@ export const load: PageServerLoad = async (event) => {
 	const loaded = await loadProject(event, event.params.id);
 	if (!loaded.project) error(loaded.status === 404 || loaded.status === 403 ? 404 : 503, { message: loaded.status === 404 || loaded.status === 403 ? m.workspace_project_missing() : m.error_title() });
 	const id = event.params.id;
+	// A video is made in its chat with Sora until Video Maker Studio is here.
+	if (loaded.project.kind === 'video') redirect(303, `/chat/${encodeURIComponent(loaded.project.session_id)}`);
+	// A presentation opens in Presentation Studio: its chat with Sora and its newest deck.
+	if (loaded.project.kind === 'presentation') {
+		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadDeck(event, loaded.project.session_id)]);
+		return { ...chat, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
+	}
 	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
 	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded] = await Promise.all([
 		loadChatPage(event, loaded.project.session_id),
