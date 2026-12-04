@@ -1,21 +1,27 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import type { AdminPlan } from '$lib/admin/api';
+import type { AdminModel, AdminPlan } from '$lib/admin/api';
 import { planFromForm } from '$lib/admin/plans';
 import { act, getJson, mustLoad, refuse, send } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
+
+async function loadModels(event: Parameters<PageServerLoad>[0]): Promise<AdminModel[]> {
+	const loaded = await getJson<AdminModel[]>(event, '/api/admin/settings/llm/models');
+	return loaded.ok ? loaded.data : [];
+}
 
 /**
  * A plan to add (`/admin/plans/new`) or change (plans: write; view shows it). There's no
  * single-plan endpoint, so an existing one comes from the list.
  */
 export const load: PageServerLoad = async (event) => {
-	if (event.params.id === 'new') return { title: m.admin_plan_new(), plan: null };
-	const list = mustLoad(await getJson<AdminPlan[]>(event, '/api/admin/plans'));
-	if (!list.ok) return { title: m.admin_page_plans(), plan: list };
+	if (event.params.id === 'new') return { title: m.admin_plan_new(), plan: null, models: await loadModels(event) };
+	const [listLoaded, models] = await Promise.all([getJson<AdminPlan[]>(event, '/api/admin/plans'), loadModels(event)]);
+	const list = mustLoad(listLoaded);
+	if (!list.ok) return { title: m.admin_page_plans(), plan: list, models };
 	const plan = list.data.find((one) => one.id === event.params.id);
 	if (!plan) error(404, { message: m.admin_plan_missing() });
-	return { title: plan.name, plan: { ok: true as const, data: plan } };
+	return { title: plan.name, plan: { ok: true as const, data: plan }, models };
 };
 
 export const actions: Actions = {
