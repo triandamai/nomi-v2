@@ -136,7 +136,7 @@ async fn user_email(pool: &PgPool, user_id: Uuid) -> Option<String> {
 
 pub async fn user_locale(pool: &PgPool, user_id: Uuid) -> Locale {
     let language: Option<String> = sqlx::query_scalar("SELECT language FROM user_preferences WHERE user_id = $1").bind(user_id).fetch_optional(pool).await.ok().flatten();
-    Locale::from_code_or_default(language.as_deref())
+    Locale::preferred(language.as_deref())
 }
 
 /// Makes the payment for `quote` and, when something has to be paid, its invoice. A quote worth

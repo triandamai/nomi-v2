@@ -40,9 +40,14 @@ class NomiEngine(
     /** This device, for the person's device list; registered once the engine exists. */
     private val device: DeviceInfo? = null,
     private val log: (String) -> Unit = {},
+    /** The person's language as a BCP 47 tag (`id`, `en`); the backend answers in it. */
+    language: String = "",
     private val create: () -> NomiClient,
 ) {
     private val lock = Mutex()
+
+    @Volatile
+    private var language: String = language
 
     @Volatile
     private var created: NomiClient? = null
@@ -50,6 +55,7 @@ class NomiEngine(
     suspend fun get(): NomiClient = created ?: lock.withLock {
         created ?: withContext(Dispatchers.Default) { create() }.also { client ->
             created = client
+            applyLanguage(client, language)
             scope.launch { foreground.sessionId.collect { client.setForegroundChat(it) } }
             if (device != null) {
                 scope.launch {
@@ -60,6 +66,21 @@ class NomiEngine(
                     }
                 }
             }
+        }
+    }
+
+    /** The device's language changed: requests from now on ask the backend to answer in [tag]. */
+    fun languageChanged(tag: String) {
+        if (tag == language) return
+        language = tag
+        created?.let { applyLanguage(it, tag) }
+    }
+
+    private fun applyLanguage(client: NomiClient, tag: String) {
+        try {
+            client.setLanguage(tag)
+        } catch (e: NomiException) {
+            log("data: couldn't set the language `$tag`: ${e.message}")
         }
     }
 

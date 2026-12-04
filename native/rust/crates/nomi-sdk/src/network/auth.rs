@@ -254,6 +254,16 @@ impl Auth {
         self.cache.lock().expect("credentials poisoned").clone()
     }
 
+    /// Asks the backend to answer in `tag` from the next request on (see [`Http::set_language`]).
+    pub fn set_language(&self, tag: &str) -> Result<(), NomiError> {
+        self.http.set_language(tag)
+    }
+
+    /// The `Accept-Language` value requests carry, if a language was set.
+    pub fn language(&self) -> Option<reqwest::header::HeaderValue> {
+        self.http.language()
+    }
+
     pub fn user(&self) -> Option<SignedInUser> {
         self.session.borrow().clone()
     }
@@ -475,7 +485,8 @@ impl Auth {
         build: &impl Fn(&Client) -> RequestBuilder,
         access: &str,
     ) -> Result<Response, NomiError> {
-        build(self.http.client())
+        self.http
+            .localized(build(self.http.client()))
             .bearer_auth(access)
             .send()
             .await
@@ -484,8 +495,7 @@ impl Auth {
 
     async fn post_public(&self, path: &str, body: &impl Serialize) -> Result<Response, NomiError> {
         self.http
-            .client()
-            .post(self.http.url(path))
+            .localized(self.http.client().post(self.http.url(path)))
             .json(body)
             .send()
             .await

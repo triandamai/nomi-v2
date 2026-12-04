@@ -1,5 +1,6 @@
 package ai.nomi.app.di
 
+import ai.nomi.designsystem.i18n.appLanguage
 import ai.nomi.companion.CompanionController
 import ai.nomi.data.ActivityRepository
 import ai.nomi.data.AppearanceRepository
@@ -86,7 +87,7 @@ val coreModule: Module = module {
     single {
         val setup = get<SdkSetup>()
         val credentials = TokenStoreCredentials(get<TokenStore>(), log = ::appLog)
-        NomiEngine(get(AppScope), get(), setup.device, log = ::appLog) {
+        NomiEngine(get(AppScope), get(), setup.device, log = ::appLog, language = appLanguage().code) {
             NativeNomiClient(defaultSdkConfig(setup.baseUrl, setup.dataDir), credentials)
         }
     }

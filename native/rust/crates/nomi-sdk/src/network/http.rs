@@ -1,9 +1,10 @@
 //! The shared HTTP client and how its failures become [`NomiError`]s.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use reqwest::{Client, Response, StatusCode};
+use reqwest::header::{HeaderValue, ACCEPT_LANGUAGE};
+use reqwest::{Client, RequestBuilder, Response, StatusCode};
 use rustls::ClientConfig;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -21,12 +22,19 @@ const MAX_ERROR_BODY: usize = 200;
 const USER_AGENT: &str = concat!("nomi-sdk/", env!("CARGO_PKG_VERSION"));
 /// The header every request names this device in (the backend's `routes/devices.rs`).
 pub(crate) const DEVICE_ID_HEADER: &str = "x-device-id";
+/// The longest language tag taken for `Accept-Language` (BCP 47's common forms fit in 35).
+const MAX_LANGUAGE_TAG: usize = 35;
+/// The longest subtag of a language tag.
+const MAX_SUBTAG: usize = 8;
 
 /// One pooled client for every REST call, addressing paths under the backend's base URL.
 #[derive(Clone)]
 pub(crate) struct Http {
     client: Client,
     base: Url,
+    /// The person's language as an `Accept-Language` value, so the backend answers in it; shared by
+    /// every clone, so a change reaches requests already being built elsewhere.
+    language: Arc<RwLock<Option<HeaderValue>>>,
 }
 
 impl Http {
@@ -51,11 +59,36 @@ impl Http {
             .map_err(|error| NomiError::Internal {
                 reason: format!("HTTP client setup: {error}"),
             })?;
-        Ok(Self { client, base })
+        Ok(Self {
+            client,
+            base,
+            language: Arc::default(),
+        })
     }
 
     pub fn client(&self) -> &Client {
         &self.client
+    }
+
+    /// Asks the backend to answer in `tag` (a BCP 47 language tag such as `id` or `en-US`) from the
+    /// next request on; an empty tag goes back to the backend's own choice.
+    pub fn set_language(&self, tag: &str) -> Result<(), NomiError> {
+        let value = language_header(tag)?;
+        *self.language.write().expect("language poisoned") = value;
+        Ok(())
+    }
+
+    /// The `Accept-Language` value requests carry, if a language was set.
+    pub fn language(&self) -> Option<HeaderValue> {
+        self.language.read().expect("language poisoned").clone()
+    }
+
+    /// `request` with the person's language, when one was set.
+    pub fn localized(&self, request: RequestBuilder) -> RequestBuilder {
+        match self.language() {
+            Some(language) => request.header(ACCEPT_LANGUAGE, language),
+            None => request,
+        }
     }
 
     /// `path` (starting with `/`) under the base URL, keeping any path prefix the base has.
@@ -74,6 +107,33 @@ impl Http {
             .expect("http(s) and ws(s) are interchangeable");
         url
     }
+}
+
+/// `tag` as a header value: alphanumeric subtags of 1 to 8 characters joined by `-`, the first
+/// letters only (`id`, `en-US`, `zh-Hant-TW`). Empty means none.
+fn language_header(tag: &str) -> Result<Option<HeaderValue>, NomiError> {
+    let tag = tag.trim();
+    if tag.is_empty() {
+        return Ok(None);
+    }
+    let subtag_ok = |subtag: &str| {
+        (1..=MAX_SUBTAG).contains(&subtag.len())
+            && subtag.chars().all(|c| c.is_ascii_alphanumeric())
+    };
+    let primary_ok = tag
+        .split('-')
+        .next()
+        .is_some_and(|primary| primary.chars().all(|c| c.is_ascii_alphabetic()));
+    if tag.len() > MAX_LANGUAGE_TAG || !primary_ok || !tag.split('-').all(subtag_ok) {
+        return Err(NomiError::InvalidArgument {
+            reason: format!("`{tag}` isn't a language tag"),
+        });
+    }
+    HeaderValue::from_str(tag)
+        .map(Some)
+        .map_err(|_| NomiError::InvalidArgument {
+            reason: format!("`{tag}` isn't a valid header value"),
+        })
 }
 
 pub(crate) fn transport_error(error: reqwest::Error) -> NomiError {
@@ -172,6 +232,48 @@ mod tests {
             http("https://example.com/nomi/").url("/api/x").as_str(),
             "https://example.com/nomi/api/x"
         );
+    }
+
+    #[test]
+    fn takes_language_tags_and_refuses_anything_else() {
+        let http = http("https://api.example.com");
+        assert_eq!(http.language(), None);
+        http.set_language(" id ").unwrap();
+        assert_eq!(http.language().unwrap(), "id");
+        http.set_language("zh-Hant-TW").unwrap();
+        assert_eq!(http.language().unwrap(), "zh-Hant-TW");
+        for bad in [
+            "id,en;q=0.5",
+            "en_US",
+            "-id",
+            "id-",
+            "12",
+            "en-toolongsubtag",
+            "id\r\nx: y",
+        ] {
+            assert!(
+                matches!(
+                    http.set_language(bad),
+                    Err(NomiError::InvalidArgument { .. })
+                ),
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            http.language().unwrap(),
+            "zh-Hant-TW",
+            "a refused tag keeps the last one"
+        );
+        http.set_language("").unwrap();
+        assert_eq!(http.language(), None);
+    }
+
+    #[test]
+    fn clones_share_the_language() {
+        let http = http("https://api.example.com");
+        let clone = http.clone();
+        http.set_language("id").unwrap();
+        assert_eq!(clone.language().unwrap(), "id");
     }
 
     #[test]

@@ -25,6 +25,7 @@ pub mod relay_connection;
 pub mod relay_ops;
 pub mod push;
 pub mod quota;
+pub mod request_locale;
 pub mod sandbox_devserver;
 pub mod sandbox_manager;
 pub mod sandbox_ops;

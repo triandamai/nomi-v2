@@ -438,10 +438,9 @@ async fn reads_connections_usage_and_projects() {
     let connections = h.sdk.connections().await.unwrap();
     assert_eq!(connections.google.email.as_deref(), Some("me@nomi.test"));
     assert!(connections.hevy.is_none());
-    assert_eq!(
-        h.sdk.usage_brief().await.unwrap().plan.monthly_tokens,
-        1_000_000
-    );
+    let usage = h.sdk.usage_brief().await.unwrap();
+    assert_eq!(usage.plan.name.as_deref(), Some("Pro"));
+    assert_eq!(usage.plan.monthly_tokens, 1_000_000);
     let projects = h.sdk.projects(Some("o1".into())).await.unwrap();
     assert_eq!(
         (projects[0].name.as_str(), projects[0].open_issues),

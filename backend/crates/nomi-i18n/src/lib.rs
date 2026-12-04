@@ -6,6 +6,7 @@
 //! language to answer in.
 
 use std::borrow::Cow;
+use std::future::Future;
 
 rust_i18n::i18n!("locales", fallback = "en");
 
@@ -36,6 +37,35 @@ impl Locale {
     /// A stored code, or English when it's missing or unknown.
     pub fn from_code_or_default(code: Option<&str>) -> Locale {
         code.and_then(Locale::from_code).unwrap_or_default()
+    }
+
+    /// The language a person reads: the one they picked when there is one, else the one their device
+    /// asked for in the request being handled (`Accept-Language`, see [`with_request_locale`]), else
+    /// English.
+    pub fn preferred(picked: Option<&str>) -> Locale {
+        picked.and_then(Locale::from_code).or_else(request_locale).unwrap_or_default()
+    }
+
+    /// The language Nomi speaks that an `Accept-Language` value likes best (`id-ID,id;q=0.9,en;q=0.8`):
+    /// the highest `q` wins, earlier first on a tie, and a region (`id-ID`) counts as its language.
+    /// `None` when it names none Nomi speaks.
+    pub fn from_accept_language(header: &str) -> Option<Locale> {
+        let mut best: Option<(Locale, f32)> = None;
+        for range in header.split(',') {
+            let mut parts = range.split(';');
+            let tag = parts.next().unwrap_or("").trim();
+            let quality = parts
+                .find_map(|param| param.trim().strip_prefix("q=").map(|q| q.trim().parse::<f32>().unwrap_or(0.0)))
+                .unwrap_or(1.0);
+            let language = tag.split('-').next().unwrap_or("");
+            // Older Android still says "in" for Indonesian.
+            let language = if language.eq_ignore_ascii_case("in") { "id" } else { language };
+            let Some(locale) = Locale::from_code(language) else { continue };
+            if quality > 0.0 && best.map_or(true, |(_, q)| quality > q) {
+                best = Some((locale, quality));
+            }
+        }
+        best.map(|(locale, _)| locale)
     }
 
     /// The language's name in English, for instructions to the model.
@@ -79,9 +109,51 @@ impl Locale {
     }
 }
 
+tokio::task_local! {
+    static REQUEST_LOCALE: Option<Locale>;
+}
+
+/// Runs `work` as the handling of a request whose device asked for `locale` (`Accept-Language`),
+/// so [`Locale::preferred`] falls back to it for someone who hasn't picked a language. Tasks
+/// spawned from `work` (and background jobs) don't see it.
+pub async fn with_request_locale<F: Future>(locale: Option<Locale>, work: F) -> F::Output {
+    REQUEST_LOCALE.scope(locale, work).await
+}
+
+/// The language the request being handled asked for, if any.
+pub fn request_locale() -> Option<Locale> {
+    REQUEST_LOCALE.try_with(|locale| *locale).ok().flatten()
+}
+
 #[cfg(test)]
 mod tests {
-    use super::Locale;
+    use super::{request_locale, with_request_locale, Locale};
+
+    #[test]
+    fn accept_language_picks_the_best_language_nomi_speaks() {
+        assert_eq!(Locale::from_accept_language("id"), Some(Locale::Id));
+        assert_eq!(Locale::from_accept_language("id-ID,id;q=0.9,en-US;q=0.8,en;q=0.7"), Some(Locale::Id));
+        assert_eq!(Locale::from_accept_language("en-US,en;q=0.9,id;q=0.8"), Some(Locale::En));
+        assert_eq!(Locale::from_accept_language("fr-FR,fr;q=0.9,id;q=0.5"), Some(Locale::Id));
+        assert_eq!(Locale::from_accept_language("en;q=0.2, id;q=0.7"), Some(Locale::Id));
+        assert_eq!(Locale::from_accept_language("in-ID"), Some(Locale::Id));
+        assert_eq!(Locale::from_accept_language("id;q=0"), None);
+        assert_eq!(Locale::from_accept_language("fr, de"), None);
+        assert_eq!(Locale::from_accept_language(""), None);
+    }
+
+    #[tokio::test]
+    async fn a_picked_language_wins_over_the_requests() {
+        assert_eq!(Locale::preferred(None), Locale::En);
+        with_request_locale(Some(Locale::Id), async {
+            assert_eq!(request_locale(), Some(Locale::Id));
+            assert_eq!(Locale::preferred(None), Locale::Id);
+            assert_eq!(Locale::preferred(Some("fr")), Locale::Id);
+            assert_eq!(Locale::preferred(Some("en")), Locale::En);
+        })
+        .await;
+        assert_eq!(request_locale(), None);
+    }
 
     #[test]
     fn codes_round_trip_and_unknown_codes_fall_back_to_english() {

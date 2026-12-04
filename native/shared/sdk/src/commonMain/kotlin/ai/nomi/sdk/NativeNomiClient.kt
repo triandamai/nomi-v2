@@ -108,6 +108,8 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
 
     override fun setForeground(foreground: Boolean) = sdk.setForeground(foreground)
 
+    override fun setLanguage(language: String) = sdk.setLanguage(language)
+
     override fun topicEvents(topic: String): Flow<SdkEvent> {
         // Validated eagerly, so a malformed topic fails at the call, not at collection.
         val wire = realtimeTopic(topic)

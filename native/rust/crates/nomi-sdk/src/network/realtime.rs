@@ -566,6 +566,7 @@ impl Hub {
             url: self.url.clone(),
             device_id: self.device_id.clone(),
             token: credentials.access_token,
+            language: self.auth.language(),
             tls: self.tls.clone(),
             tx: self.tx.clone(),
             settings: self.settings.clone(),
@@ -679,6 +680,8 @@ struct Connection {
     url: Url,
     device_id: String,
     token: String,
+    /// The person's language (`Accept-Language`), so what the backend pushes is in it.
+    language: Option<HeaderValue>,
     tls: Arc<ClientConfig>,
     tx: mpsc::UnboundedSender<Msg>,
     settings: RealtimeSettings,
@@ -720,6 +723,12 @@ impl Connection {
                 .insert(super::http::DEVICE_ID_HEADER, value),
             Err(_) => return Ending::Failed("the device id isn't a valid header value".into()),
         };
+        if let Some(language) = &self.language {
+            // reqwest and tungstenite share the `http` crate, so the value carries over as is.
+            request
+                .headers_mut()
+                .insert(header::ACCEPT_LANGUAGE, language.clone());
+        }
         let connector = Connector::Rustls(self.tls.clone());
         let handshake =
             tokio_tungstenite::connect_async_tls_with_config(request, None, false, Some(connector));

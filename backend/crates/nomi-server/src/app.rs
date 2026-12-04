@@ -652,5 +652,7 @@ pub fn build_router(state: AppState) -> Router {
         .layer(PropagateRequestIdLayer::new(HeaderName::from_static(crate::problem::REQUEST_ID_HEADER)))
         .layer(SetRequestIdLayer::new(HeaderName::from_static(crate::problem::REQUEST_ID_HEADER), MakeRequestUuid))
         .layer(axum::middleware::from_fn(crate::problem::problem_details))
+        // The device's language (`Accept-Language`) for whoever hasn't picked one.
+        .layer(axum::middleware::from_fn(crate::request_locale::accept_language))
         .with_state(state)
 }

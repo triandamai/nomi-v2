@@ -384,6 +384,65 @@ async fn sends_the_bearer_token() {
 }
 
 #[tokio::test]
+async fn sends_the_persons_language_once_set() {
+    let harness = Harness::new(signed_in()).await;
+    Mock::given(method("GET"))
+        .and(path("/api/profile"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(profile_body()))
+        .mount(&harness.server)
+        .await;
+
+    harness.sdk.fetch_profile().await.unwrap();
+    harness.sdk.set_language("id".into()).unwrap();
+    harness.sdk.fetch_profile().await.unwrap();
+    harness.sdk.set_language(String::new()).unwrap();
+    harness.sdk.fetch_profile().await.unwrap();
+
+    let languages: Vec<Option<String>> = harness
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| {
+            request
+                .headers
+                .get("accept-language")
+                .map(|value| value.to_str().unwrap().to_owned())
+        })
+        .collect();
+    assert_eq!(languages, [None, Some("id".to_owned()), None]);
+}
+
+#[tokio::test]
+async fn sign_in_carries_the_language_too() {
+    let harness = Harness::new(MemoryCredentials::default()).await;
+    harness.sdk.set_language("id".into()).unwrap();
+    Mock::given(method("POST"))
+        .and(path("/api/auth/login"))
+        .and(header("accept-language", "id"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(token_pair(USER, "a")))
+        .mount(&harness.server)
+        .await;
+
+    let result = harness
+        .sdk
+        .sign_in("budi@nomi.test".into(), "pw".into())
+        .await
+        .unwrap();
+    assert!(matches!(result, SignInResult::SignedIn { .. }));
+}
+
+#[tokio::test]
+async fn a_language_that_isnt_a_tag_is_refused() {
+    let harness = Harness::new(signed_in()).await;
+    assert!(matches!(
+        harness.sdk.set_language("id\r\nx-evil: 1".into()),
+        Err(NomiError::InvalidArgument { .. })
+    ));
+}
+
+#[tokio::test]
 async fn the_profile_carries_its_stats_and_activity() {
     let harness = Harness::new(signed_in()).await;
     let mut body = profile_body();
@@ -570,6 +629,8 @@ struct Socket {
     token: String,
     /// The `X-Device-Id` the client opened the socket with.
     device_id: String,
+    /// The `Accept-Language` the client opened the socket with, empty for none.
+    language: String,
     ws: WebSocketStream<TcpStream>,
 }
 
@@ -611,7 +672,14 @@ impl Gateway {
 async fn upgrade(stream: TcpStream, tx: mpsc::UnboundedSender<Socket>) {
     let mut token = String::new();
     let mut device_id = String::new();
+    let mut language = String::new();
     let callback = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
+        language = request
+            .headers()
+            .get("accept-language")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
         device_id = request
             .headers()
             .get("x-device-id")
@@ -635,6 +703,7 @@ async fn upgrade(stream: TcpStream, tx: mpsc::UnboundedSender<Socket>) {
         let _ = tx.send(Socket {
             token,
             device_id,
+            language,
             ws,
         });
     }
@@ -776,6 +845,14 @@ async fn connected(harness: &Harness, gateway: &mut Gateway) -> Socket {
         .state(|state| matches!(state, ConnectionState::Connected { .. }))
         .await;
     socket
+}
+
+#[tokio::test]
+async fn the_socket_opens_in_the_persons_language() {
+    let (harness, mut gateway) = realtime_harness(signed_in(), settings(), no_rest()).await;
+    harness.sdk.set_language("id".into()).unwrap();
+    let socket = connected(&harness, &mut gateway).await;
+    assert_eq!(socket.language, "id");
 }
 
 #[tokio::test]

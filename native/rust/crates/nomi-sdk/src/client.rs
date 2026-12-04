@@ -264,6 +264,14 @@ impl NomiSdk {
         self.network.realtime.set_foreground(foreground);
     }
 
+    /// The person's language as a BCP 47 tag (`id`, `en`): every request carries it as
+    /// `Accept-Language`, so what the backend writes (errors, notifications, the crew's replies)
+    /// is in it. Takes effect from the next request; the realtime socket picks it up when it next
+    /// connects. An empty tag drops the header.
+    pub fn set_language(&self, language: String) -> Result<(), NomiError> {
+        self.network.auth.set_language(&language)
+    }
+
     // Realtime
 
     pub fn connection_state(&self) -> ConnectionState {

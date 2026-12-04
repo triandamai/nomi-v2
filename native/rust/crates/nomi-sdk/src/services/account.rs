@@ -14,7 +14,6 @@ const USAGE: &str = "usage";
 const BRIEF: &str = "brief";
 const PROJECTS: &str = "projects";
 const PARAM_ORG: &str = "org_id";
-const FREE_PLAN: &str = "Free";
 
 /// One memory. `kind` is `preference`, `person`, `routine`, `goal` or `fact`; `needs_check` marks
 /// a strong memory nobody has confirmed in a long while. `embedding` is its raw vector, for the
@@ -72,8 +71,10 @@ pub struct ConnectionsOverview {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
 pub struct UsagePlan {
-    #[serde(default = "free_plan")]
-    pub name: String,
+    /// The plan's name as the backend gives it; none when it gives none, and the app names the
+    /// free plan in the person's language.
+    #[serde(default)]
+    pub name: Option<String>,
     #[serde(default)]
     pub monthly_tokens: i64,
 }
@@ -135,10 +136,6 @@ struct NewProject<'a> {
 #[derive(Deserialize)]
 struct ProjectList {
     projects: Vec<Project>,
-}
-
-fn free_plan() -> String {
-    FREE_PLAN.to_owned()
 }
 
 impl Services {

@@ -75,6 +75,13 @@ interface NomiClient {
     fun setForeground(foreground: Boolean)
 
     /**
+     * The person's language as a BCP 47 tag (`id`, `en`), sent as `Accept-Language` so the backend writes errors,
+     * notifications and replies in it. From the next request on; empty drops it. Throws
+     * [NomiException.InvalidArgument] for something that isn't a language tag.
+     */
+    fun setLanguage(language: String)
+
+    /**
      * Events for one realtime topic (`chat:<id>`, `project:<id>`, `user`): [SdkEvent.Realtime],
      * [SdkEvent.TopicResynced] and [SdkEvent.TopicAccessLost]. The topic is watched while collected.
      * Throws [NomiException.InvalidArgument] for a malformed topic.
