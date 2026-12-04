@@ -60,11 +60,13 @@ drafts the notes since the previous tag of the same environment, you edit them, 
 the tag and the GitHub release.
 
 Production needs 2 approvals from people other than its creator, on the exact commit. If the branch
-moves, the approvals are cleared; use "Use latest commit" to point the release at it. Each release
-shows its pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
+moves, publishing is blocked until someone uses "Use latest commit" to point the release at the new
+head; that clears the approvals, so the new commit needs 2 approvals again. Each release shows its
+pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
 
-Configure with `DESK_GITHUB_TOKEN` and `DESK_GITHUB_REPO`. The repo-wide rules are in `CLAUDE.md` and
-`AGENTS.md` under "Branching and releases".
+Configure with `DESK_GITHUB_TOKEN` and `DESK_GITHUB_REPO`. The token is a fine-grained token for the
+repo with Contents read and write, Actions read, and Checks read (Metadata read is added
+automatically). The repo-wide rules are in `CLAUDE.md` and `AGENTS.md` under "Branching and releases".
 
 ## Accounts
 
