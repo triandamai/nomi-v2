@@ -225,7 +225,17 @@ fun ProjectsContent(
             item(key = "title") { Heading() }
             item(key = "hero") { HeroPrompt(newProject, onPrompt, onStartBuilding) }
             when (state) {
-                ProjectsUiState.Loading -> items(SKELETON_ROWS) { SkeletonRow(if (it == 0) "loading projects…" else "") }
+                ProjectsUiState.Loading -> items((0 until SKELETON_ROWS).chunked(columns)) { row ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(CardGap)) {
+                        row.forEach { idx ->
+                            ai.nomi.designsystem.ds.projects.PhoneProjectCardLoading(
+                                modifier = Modifier.weight(1f),
+                                label = if (idx == 0) "Loading projects" else "",
+                            )
+                        }
+                        repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
                 is ProjectsUiState.Error -> item(key = "error") {
                     ErrorCallout("Couldn't load projects", details = listOf(ErrorDetail("reason", state.message, strong = true)))
                 }
