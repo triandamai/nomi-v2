@@ -16,7 +16,7 @@ const normalise = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, ''
 for (const sheet of Object.keys(pen)) {
 	test(`the ${sheet} sheet sits on the pen's bounds`, async ({ page }) => {
 		await page.setViewportSize({ width: 1600, height: 900 });
-		await page.goto(`/design-system/${sheet}?theme=dark`);
+		await page.goto(`/design-system/${sheet}?theme=dark`, { waitUntil: 'networkidle' });
 		await page.evaluate(async () => {
 			await document.fonts.ready;
 			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
