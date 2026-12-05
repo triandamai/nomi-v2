@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import postgres from 'postgres';
-import type { Pipeline, User } from '$lib/domain/types';
+import type { Pipeline, ReleaseAsset, User } from '$lib/domain/types';
 import { GitHubError, type GitHub } from './github';
 
 const url = process.env.DESK_TEST_DATABASE_URL;
@@ -13,11 +13,13 @@ const RUN_ID = 7311;
 
 function fakeGitHub() {
 	const calls = { createRef: 0, upsertRelease: 0, generateNotes: 0 };
+	const published: { tag: string; environment: string; category: string; makeLatest: string }[] = [];
 	const state = {
 		tags: ['v0.1.8', 'v0.1.9-staging1', 'v0.1.9'] as string[],
 		branches: new Map<string, string>([['main', MAIN_SHA]]),
 		tagRefs: new Map<string, string>(),
 		failUpsert: false,
+		assets: [] as ReleaseAsset[],
 		failCi: false,
 		failHead: false,
 		run: { found: false } as Pipeline,
@@ -61,16 +63,20 @@ function fakeGitHub() {
 			calls.generateNotes++;
 			return `## ${tag}\n\nChanges since ${previous ?? 'the start'} at ${sha.slice(0, 7)}`;
 		},
-		async upsertRelease(tag) {
+		async upsertRelease(tag, _notes, environment, category) {
 			calls.upsertRelease++;
+			published.push({ tag, environment, category, makeLatest: environment === 'staging' || category === 'native' ? 'false' : 'true' });
 			if (state.failUpsert) throw new GitHubError(502, 'Server Error');
 			return { url: `https://github.com/triandamai/nomi-v2/releases/tag/${tag}` };
 		},
 		async findRun() {
 			return state.run;
 		},
+		async releaseAssets() {
+			return state.assets;
+		},
 	};
-	return { gh, calls, state };
+	return { gh, calls, state, published };
 }
 
 suite('releases', () => {
@@ -123,20 +129,20 @@ suite('releases', () => {
 	it('draft tag is v0.2.0-staging1, previous tag v0.1.9-staging1', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		expect(draft).toMatchObject({ environment: 'staging', tag: 'v0.2.0-staging1', previousTag: 'v0.1.9-staging1', commitSha: STAGING_SHA, status: 'draft', createdBy: trian.id, createdByName: 'Trian', approvals: [] });
 		expect(draft.notes).toContain('Changes since v0.1.9-staging1');
-		expect((await releases.createDraft(gh, 'staging/0.2.0', trian)).id).toBe(draft.id);
+		expect((await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian)).id).toBe(draft.id);
 		expect(calls.generateNotes).toBe(1);
-		await expect(releases.createDraft(gh, 'main', trian)).rejects.toThrow('Pick a staging/ or release/ branch.');
+		await expect(releases.createDraft(gh, { category: 'platform', branch: 'main' }, trian)).rejects.toThrow('Pick a staging/ or release/ branch.');
 		state.branches.set('release/0.1.9', STAGING_SHA);
-		await expect(releases.createDraft(gh, 'release/0.1.9', trian)).rejects.toThrow('v0.1.9 is already released.');
+		await expect(releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9' }, trian)).rejects.toThrow('v0.1.9 is already released.');
 	});
 
 	it('refuses a moved head', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.branches.set('staging/0.2.0', MOVED_SHA);
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('staging/0.2.0 moved to 9988776. Use latest commit first.');
 		expect(calls.createRef).toBe(0);
@@ -146,7 +152,7 @@ suite('releases', () => {
 	it('retry after tag created', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.failUpsert = true;
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
 		expect(await releases.getRelease(draft.id)).toMatchObject({ status: 'failed', failure: 'Server Error' });
@@ -163,7 +169,7 @@ suite('releases', () => {
 	it('publish twice concurrently', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		const results = await Promise.allSettled([releases.publish(gh, draft.id, trian), releases.publish(gh, draft.id, trian)]);
 		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
 		const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -176,7 +182,7 @@ suite('releases', () => {
 	it('refuses a tag that points at another commit', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.tagRefs.set('v0.2.0-staging1', MOVED_SHA);
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('v0.2.0-staging1 already points at another commit on GitHub.');
 		expect(calls.upsertRelease).toBe(0);
@@ -185,7 +191,7 @@ suite('releases', () => {
 	it('production needs 2 approvals from others, and useLatest clears approvals', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('release/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, trian);
 		expect(draft).toMatchObject({ environment: 'production', tag: 'v0.2.0', previousTag: 'v0.1.9' });
 		await expect(releases.approve(draft.id, trian)).rejects.toThrow('You created this release, so two other people approve it.');
 		await releases.approve(draft.id, brama);
@@ -208,7 +214,7 @@ suite('releases', () => {
 	it('counts only approvals from active users', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('release/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, trian);
 		await releases.approve(draft.id, brama);
 		await releases.approve(draft.id, herry);
 		await db.sql()`UPDATE users SET disabled = true WHERE id = ${herry.id}`;
@@ -224,7 +230,7 @@ suite('releases', () => {
 		for (const [branch, tag] of [['release/0.2.0', 'v0.2.0'], ['staging/0.2.0', 'v0.2.0-staging1']]) {
 			const { gh, state, calls } = fakeGitHub();
 			state.branches.set(branch, STAGING_SHA);
-			const draft = await releases.createDraft(gh, branch, trian);
+			const draft = await releases.createDraft(gh, { category: 'platform', branch: branch }, trian);
 			if (branch.startsWith('release/')) {
 				await releases.approve(draft.id, brama);
 				await releases.approve(draft.id, herry);
@@ -232,7 +238,7 @@ suite('releases', () => {
 			state.failUpsert = true;
 			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
 			expect(state.tags).toContain(tag);
-			const resumed = await releases.createDraft(gh, branch, trian);
+			const resumed = await releases.createDraft(gh, { category: 'platform', branch: branch }, trian);
 			expect(resumed).toMatchObject({ id: draft.id, tag, status: 'failed', failure: 'Server Error' });
 			expect(calls.generateNotes).toBe(1);
 		}
@@ -241,9 +247,9 @@ suite('releases', () => {
 	it('stores the pipeline run once found', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url: 'https://github.com/triandamai/nomi-v2/actions/runs/7311', jobs: [] };
-		expect(await releases.pipeline(gh, draft.id)).toEqual({ found: false });
+		expect(await releases.pipeline(gh, draft.id)).toEqual({ found: false, assets: [] });
 		await releases.publish(gh, draft.id, trian);
 		expect(await releases.pipeline(gh, draft.id)).toMatchObject({ found: true, runId: RUN_ID });
 		expect((await releases.getRelease(draft.id))!.runId).toBe(RUN_ID);
@@ -252,7 +258,7 @@ suite('releases', () => {
 	it('stores the run status and conclusion each time it is polled', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		await releases.publish(gh, draft.id, trian);
 		const url = 'https://github.com/triandamai/nomi-v2/actions/runs/7311';
 		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url, jobs: [] };
@@ -266,7 +272,7 @@ suite('releases', () => {
 	it('lets only the creator or an admin delete a draft', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', brama);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, brama);
 		await expect(releases.deleteDraft(draft.id, herry)).rejects.toThrow('Only the creator or an admin can delete this draft.');
 		await releases.deleteDraft(draft.id, trian);
 		expect(await releases.getRelease(draft.id)).toBeNull();
@@ -317,7 +323,7 @@ suite('releases', () => {
 	it('finishes publishing after the tag was cut even if the branch moved', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.failUpsert = true;
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
 		expect(state.tagRefs.get('v0.2.0-staging1')).toBe(STAGING_SHA);
@@ -332,7 +338,7 @@ suite('releases', () => {
 	it('still needs approvals on the tagged commit when finishing a production release', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('release/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, trian);
 		state.tagRefs.set('v0.2.0', STAGING_SHA);
 		state.branches.set('release/0.2.0', MOVED_SHA);
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 0 so far.');
@@ -341,10 +347,86 @@ suite('releases', () => {
 	it('keeps the draft when GitHub fails before anything was created', async () => {
 		const { gh, state, calls } = fakeGitHub();
 		state.branches.set('staging/0.2.0', STAGING_SHA);
-		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.2.0' }, trian);
 		state.failHead = true;
 		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
 		expect(calls.createRef).toBe(0);
 		expect(await releases.getRelease(draft.id)).toMatchObject({ status: 'draft', failure: null });
+	});
+
+	it('drafts a native staging release with its own tag and no previous tag', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		expect(draft).toMatchObject({ category: 'native', environment: 'staging', tag: 'native-v1.0.1-staging1', version: '1.0.1', previousTag: null, commitSha: STAGING_SHA });
+		const again = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		expect(again.id).toBe(draft.id);
+		const platform = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.1.33' }, trian);
+		expect(platform.id).not.toBe(draft.id);
+		expect(platform).toMatchObject({ category: 'platform', tag: 'v0.1.33-staging1' });
+	});
+
+	it('starts a native draft with the unsigned notice', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		expect(draft.notes.startsWith('These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one.\n\n')).toBe(true);
+	});
+
+	it('refuses to resume a native draft from another branch', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		state.branches.set('staging/0.1.34', STAGING_SHA);
+		await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.34', version: '1.0.1' }, trian)).rejects.toThrow('native-v1.0.1-staging1 is already drafted from staging/0.1.33. Open that draft or delete it first.');
+	});
+
+	it('refuses a native release that is already released or out of range', async () => {
+		const { gh, state } = fakeGitHub();
+		state.tags.push('native-v1.0.1');
+		state.branches.set('release/0.1.33', STAGING_SHA);
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'release/0.1.33', version: '1.0.1' }, trian)).rejects.toThrow('native-v1.0.1 is already released.');
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'release/0.1.33', version: '1.100.0' }, trian)).rejects.toThrow('Native versions go up to X.99.99');
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'release/0.1.33', version: '1.1' }, trian)).rejects.toThrow('Use a version like 1.0.1.');
+	});
+
+	it('refuses the 99th native staging build', async () => {
+		const { gh, state } = fakeGitHub();
+		for (let n = 1; n <= 98; n++) state.tags.push(`native-v1.0.1-staging${n}`);
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian)).rejects.toThrow('at most 98 staging builds');
+	});
+
+	it('native production needs 2 approvals, then publishes as a native release that is never latest', async () => {
+		const { gh, state, published } = fakeGitHub();
+		state.branches.set('release/0.1.33', STAGING_SHA);
+		state.tags.push('native-v1.0.0');
+		const draft = await releases.createDraft(gh, { category: 'native', branch: 'release/0.1.33', version: '1.0.1' }, trian);
+		expect(draft).toMatchObject({ environment: 'production', tag: 'native-v1.0.1', previousTag: 'native-v1.0.0' });
+		await releases.approve(draft.id, brama);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+		await releases.approve(draft.id, herry);
+		await releases.publish(gh, draft.id, trian);
+		expect(published).toEqual([{ tag: 'native-v1.0.1', environment: 'production', category: 'native', makeLatest: 'false' }]);
+	});
+
+	it('returns native assets only after the run succeeded', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		state.assets = [{ name: 'nomi-1.0.1-staging1.apk', size: 24117248, url: 'https://github.com/triandamai/nomi-v2/releases/download/native-v1.0.1-staging1/nomi.apk' }];
+		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		await releases.publish(gh, draft.id, trian);
+		const url = 'https://github.com/triandamai/nomi-v2/actions/runs/7311';
+		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url, jobs: [] };
+		expect((await releases.pipeline(gh, draft.id)).assets).toEqual([]);
+		state.run = { found: true, runId: RUN_ID, status: 'completed', conclusion: 'success', url, jobs: [] };
+		expect((await releases.pipeline(gh, draft.id)).assets).toEqual(state.assets);
+	});
+
+	it('suggests native versions the validator accepts', async () => {
+		const { gh, state } = fakeGitHub();
+		state.tags.push('native-v1.99.99');
+		const options = await releases.nativeVersionOptions(gh, 'staging');
+		expect(options).toEqual(['2.0.0']);
 	});
 });

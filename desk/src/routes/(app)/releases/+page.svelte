@@ -2,16 +2,20 @@
 	import { goto, invalidate } from '$app/navigation';
 	import { Plus } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
+	import FilterTabs from '$ds/projects/FilterTabs.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
 	import { runPill } from '$lib/domain/pipeline';
+	import { CATEGORY_OPTIONS, categoryLabel, emptyCopy } from '$lib/domain/release-view';
 	import { compareVersions, parseVersion } from '$lib/domain/semver';
-	import type { Release } from '$lib/domain/types';
+	import type { Release, ReleaseCategory } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Pill, { type Tone } from '$lib/ui/Pill.svelte';
 	import ReleasePanel from '$lib/ui/ReleasePanel.svelte';
 
 	let { data } = $props();
 	let panelOpen = $state(false);
+	let shown = $state<string>('platform');
+	const category = $derived<ReleaseCategory>(shown === 'native' ? 'native' : 'platform');
 
 	const STATUS: Record<Release['status'], { tone: Tone; label: string }> = {
 		draft: { tone: 'info', label: 'Draft' },
@@ -40,7 +44,7 @@
 
 	const groups = $derived.by(() => {
 		const byVersion = new Map<string, Release[]>();
-		for (const r of data.releases) byVersion.set(r.version, [...(byVersion.get(r.version) ?? []), r]);
+		for (const r of data.releases.filter((x) => x.category === category)) byVersion.set(r.version, [...(byVersion.get(r.version) ?? []), r]);
 		return [...byVersion.entries()]
 			.map(([version, releases]) => ({ version, releases, parsed: parseVersion(version) }))
 			.sort((a, b) => (a.parsed && b.parsed ? compareVersions(b.parsed, a.parsed) : b.version.localeCompare(a.version)));
@@ -64,6 +68,8 @@
 	</div>
 {/if}
 
+<div class="mb-5"><FilterTabs label="Kind of release" options={CATEGORY_OPTIONS} bind:value={shown} /></div>
+
 {#if groups.length}
 	<div class="flex flex-col gap-6">
 		{#each groups as g (g.version)}
@@ -78,6 +84,7 @@
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-ui font-medium break-all">{r.tag}</span>
 										<Pill tone={STATUS[r.status].tone} label={STATUS[r.status].label} />
+										{#if r.category === 'native'}<Pill tone="info" label={categoryLabel(r.category)} />{/if}
 										{#if run}<Pill tone={run.tone} label={run.label} />{/if}
 									</div>
 									<p class="text-caption text-text-2">
@@ -93,7 +100,7 @@
 	</div>
 {:else}
 	<div class="rounded-md border border-dashed border-border-strong px-6 py-12 text-center">
-		<p class="text-ui font-medium">Nothing released from desk yet.</p>
+		<p class="text-ui font-medium">{emptyCopy(category)}</p>
 		{#if data.connected}<div class="mt-4 flex justify-center"><Button label="New release" iconStart={Plus} onclick={() => (panelOpen = true)} /></div>{/if}
 	</div>
 {/if}

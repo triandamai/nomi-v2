@@ -5,8 +5,15 @@ private const val API_HOST_PREFIX = "api-"
 private const val SCHEME_SEPARATOR = "://"
 /** [HOSTED_API_URL]'s host and path, so it's reached over https however it's written. */
 private val HOSTED_HOST = HOSTED_API_URL.substringAfter(SCHEME_SEPARATOR).trimEnd('/')
-private val INSECURE_DEFAULT_PREFIX = "http://$HOSTED_HOST"
+private val INSECURE_DEFAULT_PREFIX = if (HOSTED_HOST.isEmpty()) null else "http://$HOSTED_HOST"
 private val SECURE_DEFAULT_PREFIX = "https://$HOSTED_HOST"
+
+private const val MISSING_BACKEND_URL = "Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+
+fun requireBackendUrl(url: String): String {
+    require(url.isNotBlank()) { MISSING_BACKEND_URL }
+    return url
+}
 
 /**
  * Where the Nomi backend lives; the Rust engine builds every URL under [baseUrl]. The hosted API is always reached
@@ -34,7 +41,7 @@ class ApiConfig(rawBaseUrl: String) {
 
         fun normalize(url: String): String {
             val trimmed = url.trim()
-            return if (trimmed.startsWith(INSECURE_DEFAULT_PREFIX)) {
+            return if (INSECURE_DEFAULT_PREFIX != null && trimmed.startsWith(INSECURE_DEFAULT_PREFIX)) {
                 SECURE_DEFAULT_PREFIX + trimmed.removePrefix(INSECURE_DEFAULT_PREFIX)
             } else {
                 trimmed

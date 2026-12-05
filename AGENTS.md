@@ -25,6 +25,8 @@ pipeline and the working agreements; read it before starting work.
 - Deploys come from tags created in desk (Releases), not by hand:
   - a `staging/*` branch gets `vX.Y.Z-stagingN` and deploys staging (`staging.yml`);
   - a `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`).
+  - a native release (Platform | Native app toggle) tags `native-vX.Y.Z-stagingN`
+    (staging) or `native-vX.Y.Z` (production) and runs `native-release.yml`.
   Pick the branch, review the generated release notes, then publish. Pipeline
   progress for every release is visible there.
 - A production release needs at least 2 approvals from team members other

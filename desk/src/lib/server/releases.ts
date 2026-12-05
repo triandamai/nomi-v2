@@ -1,10 +1,11 @@
 import type { TransactionSql } from 'postgres';
 import { canApprove, canPublish } from '$lib/domain/release-rules';
-import { branchName, branchSuggestions, compareVersions, formatVersion, parseBranch, parseTag, parseVersion, previousTag, tagFor, type BranchKind, type Version } from '$lib/domain/semver';
-import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseStatus, User } from '$lib/domain/types';
+import { branchName, branchSuggestions, compareVersions, formatVersion, nativeTagFor, nativeVersionProblem, nativeVersionSuggestions, parseBranch, parseNativeTag, parseTag, parseVersion, previousNativeTag, previousTag, tagFor, type Environment, type BranchKind, type Version } from '$lib/domain/semver';
+import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseAsset, ReleaseStatus, User } from '$lib/domain/types';
 import { sql } from './db';
 import { GitHubError, type GitHub } from './github';
 import { log } from './repo';
+import type { DraftInput } from './validate';
 
 export class ReleaseRefused extends Error {}
 
@@ -22,6 +23,7 @@ const editableStatus = (status: ReleaseStatus): ReleaseStatus => (status === 'fa
 function toRelease(r: Row, approvals: Approval[]): Release {
 	return {
 		id: r.id,
+		category: r.category,
 		environment: r.environment,
 		branch: r.branch,
 		version: r.version,
@@ -158,10 +160,59 @@ export async function createBranch(gh: GitHub, kind: BranchKind, version: string
 	return branchInfo(gh, branch, sourceHead.sha, await gh.listTags());
 }
 
-export async function createDraft(gh: GitHub, branch: string, user: User): Promise<Release> {
+export async function createDraft(gh: GitHub, input: DraftInput, user: User): Promise<Release> {
+	return input.category === 'native' ? createNativeDraft(gh, input.branch, input.version, user) : createPlatformDraft(gh, input.branch, user);
+}
+
+const NATIVE_UNSIGNED_NOTICE = 'These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one.';
+
+async function createNativeDraft(gh: GitHub, branch: string, versionText: string, user: User): Promise<Release> {
 	const parsed = parseBranch(branch);
 	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
-	const [unfinished] = await sql()`SELECT id FROM releases WHERE branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
+	const version = parseVersion(versionText);
+	if (!version) throw new ReleaseRefused('Use a version like 1.0.1.');
+	const environment = ENVIRONMENT[parsed.kind];
+	const formatted = formatVersion(version);
+	const [unfinished] = await sql()`
+		SELECT id, tag, branch FROM releases
+		WHERE category = 'native' AND environment = ${environment} AND version = ${formatted} AND status IN ('draft', 'failed')
+		ORDER BY created_at DESC, id DESC LIMIT 1`;
+	if (unfinished) return resumeNativeDraft(unfinished, branch);
+	const tags = await gh.listTags();
+	const { tag, available } = nativeTagFor(environment, version, tags);
+	const problem = nativeVersionProblem(version, parseNativeTag(tag)?.staging ?? undefined);
+	if (problem) throw new ReleaseRefused(problem);
+	const alreadyReleased = new ReleaseRefused(`native-v${formatted} is already released.`);
+	if (!available) throw alreadyReleased;
+	const [existing] = await sql()`SELECT id, status, tag, branch FROM releases WHERE tag = ${tag}`;
+	if (existing?.status === 'published') throw alreadyReleased;
+	if (existing) return resumeNativeDraft(existing, branch);
+	const head = await gh.branchHead(branch);
+	if (!head) throw missingBranch(branch);
+	const previous = previousNativeTag(tag, tags);
+	const notes = `${NATIVE_UNSIGNED_NOTICE}\n\n${await gh.generateNotes(tag, head.sha, previous)}`;
+	const [row] = await sql()`
+		INSERT INTO releases (category, environment, branch, version, tag, commit_sha, previous_tag, notes, created_by)
+		VALUES ('native', ${environment}, ${branch}, ${formatted}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
+		ON CONFLICT (tag) DO NOTHING RETURNING id`;
+	const id = row?.id ?? (await sql()`SELECT id FROM releases WHERE tag = ${tag}`)[0].id;
+	return (await getRelease(id))!;
+}
+
+async function resumeNativeDraft(draft: Row, branch: string): Promise<Release> {
+	if (draft.branch !== branch) throw new ReleaseRefused(`${draft.tag} is already drafted from ${draft.branch}. Open that draft or delete it first.`);
+	return (await getRelease(draft.id))!;
+}
+
+export async function nativeVersionOptions(gh: GitHub, environment: Environment): Promise<string[]> {
+	const suggestions = nativeVersionSuggestions(environment, await gh.listTags());
+	return suggestions.filter((s) => nativeVersionProblem(parseVersion(s)!) === null);
+}
+
+async function createPlatformDraft(gh: GitHub, branch: string, user: User): Promise<Release> {
+	const parsed = parseBranch(branch);
+	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
+	const [unfinished] = await sql()`SELECT id FROM releases WHERE category = 'platform' AND branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
 	if (unfinished) return (await getRelease(unfinished.id))!;
 	const tags = await gh.listTags();
 	const { tag, available } = tagFor(parsed.kind, parsed.version, tags);
@@ -236,7 +287,7 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 			if (refusal) throw new ReleaseRefused(refusal);
 			changingGitHub = true;
 			if (!taggedSha) await gh.createRef(tagRef, release.commitSha);
-			await gh.upsertRelease(release.tag, release.notes, release.environment);
+			await gh.upsertRelease(release.tag, release.notes, release.environment, release.category);
 			await tx`UPDATE releases SET status = 'published', failure = NULL, published_by = ${user.id}, published_at = now() WHERE id = ${id}`;
 			return release.tag;
 		});
@@ -250,12 +301,14 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 	return (await getRelease(id))!;
 }
 
-export async function pipeline(gh: GitHub, id: number): Promise<Pipeline> {
+export async function pipeline(gh: GitHub, id: number): Promise<Pipeline & { assets: ReleaseAsset[] }> {
 	const release = await getRelease(id);
-	if (!release || release.status !== 'published') return { found: false };
+	if (!release || release.status !== 'published') return { found: false, assets: [] };
 	const run = await gh.findRun(release.tag, release.commitSha);
-	if (run.found) await sql()`UPDATE releases SET run_id = ${run.runId}, run_status = ${run.status}, run_conclusion = ${run.conclusion} WHERE id = ${id}`;
-	return run;
+	if (!run.found) return { ...run, assets: [] };
+	await sql()`UPDATE releases SET run_id = ${run.runId}, run_status = ${run.status}, run_conclusion = ${run.conclusion} WHERE id = ${id}`;
+	const assets = release.category === 'native' && run.conclusion === 'success' ? await gh.releaseAssets(release.tag) : [];
+	return { ...run, assets };
 }
 
 export async function deleteDraft(id: number, user: User): Promise<void> {

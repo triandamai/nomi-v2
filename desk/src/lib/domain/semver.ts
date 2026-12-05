@@ -1,9 +1,16 @@
 export type Version = { major: number; minor: number; patch: number };
 export type ParsedTag = { version: Version; staging: number | null };
 export type BranchKind = 'staging' | 'release';
+export type Environment = 'staging' | 'production';
 
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*))?$/;
+const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?$/;
+const NATIVE_STARTING_VERSION: Version = { major: 1, minor: 0, patch: 0 };
+const NATIVE_MAX_MINOR = 99;
+const NATIVE_MAX_PATCH = 99;
+const NATIVE_MAX_STAGING = 98;
+const NATIVE_OVERFLOW_PROBLEM = `Native versions go up to X.${NATIVE_MAX_MINOR}.${NATIVE_MAX_PATCH}, with at most ${NATIVE_MAX_STAGING} staging builds each.`;
 const BRANCH_PATTERN = /^(staging|release)\/(\d+\.\d+\.\d+)$/;
 const NO_VERSION: Version = { major: 0, minor: 0, patch: 0 };
 
@@ -30,6 +37,14 @@ export function parseTag(name: string): ParsedTag | null {
 	return { version, staging: isStaging ? Number(match[2] || 0) : null };
 }
 
+export function parseNativeTag(name: string): ParsedTag | null {
+	const match = NATIVE_TAG_PATTERN.exec(name);
+	if (!match) return null;
+	const version = parseVersion(match[1]);
+	if (!version) return null;
+	return { version, staging: match[2] === undefined ? null : Number(match[2]) };
+}
+
 export function parseBranch(name: string): { kind: BranchKind; version: Version } | null {
 	const match = BRANCH_PATTERN.exec(name);
 	if (!match) return null;
@@ -53,24 +68,42 @@ function highestKnownVersion(tags: string[], branches: string[]): Version {
 	return versions.reduce((highest, v) => (compareVersions(v, highest) > 0 ? v : highest), NO_VERSION);
 }
 
-export function tagFor(kind: BranchKind, v: Version, tags: string[]): { tag: string; available: boolean } {
-	const sameVersion = parsedTags(tags).filter((tag) => compareVersions(tag.version, v) === 0);
+function nextTag(
+	isRelease: boolean,
+	prefix: string,
+	parse: (name: string) => ParsedTag | null,
+	v: Version,
+	tags: string[],
+): { tag: string; available: boolean } {
+	const sameVersion = tags.flatMap((tag) => parse(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
 	const released = sameVersion.some((tag) => tag.staging === null);
-	const release = `v${formatVersion(v)}`;
-	if (kind === 'release') return { tag: release, available: !released };
+	const release = `${prefix}${formatVersion(v)}`;
+	if (isRelease) return { tag: release, available: !released };
 	const highestStaging = Math.max(0, ...sameVersion.map((tag) => tag.staging ?? 0));
 	return { tag: `${release}-staging${highestStaging + 1}`, available: !released };
+}
+
+export function tagFor(kind: BranchKind, v: Version, tags: string[]): { tag: string; available: boolean } {
+	return nextTag(kind === 'release', 'v', parseTag, v, tags);
+}
+
+export function nativeTagFor(env: Environment, v: Version, tags: string[]): { tag: string; available: boolean } {
+	return nextTag(env === 'production', 'native-v', parseNativeTag, v, tags);
 }
 
 function tagOrder(a: ParsedTag, b: ParsedTag): number {
 	return compareVersions(a.version, b.version) || (a.staging ?? 0) - (b.staging ?? 0);
 }
 
-export function previousTag(tag: string, tags: string[]): string | null {
-	const current = parseTag(tag);
+function previousIn(
+	parse: (name: string) => ParsedTag | null,
+	tag: string,
+	tags: string[],
+): string | null {
+	const current = parse(tag);
 	if (!current) return null;
 	const sameEnvironment = tags
-		.map((name) => ({ name, parsed: parseTag(name) }))
+		.map((name) => ({ name, parsed: parse(name) }))
 		.filter(
 			(entry): entry is { name: string; parsed: ParsedTag } =>
 				entry.parsed !== null && (entry.parsed.staging === null) === (current.staging === null),
@@ -78,6 +111,14 @@ export function previousTag(tag: string, tags: string[]): string | null {
 		.filter((entry) => tagOrder(entry.parsed, current) < 0)
 		.sort((a, b) => tagOrder(a.parsed, b.parsed));
 	return sameEnvironment.at(-1)?.name ?? null;
+}
+
+export function previousTag(tag: string, tags: string[]): string | null {
+	return previousIn(parseTag, tag, tags);
+}
+
+export function previousNativeTag(tag: string, tags: string[]): string | null {
+	return previousIn(parseNativeTag, tag, tags);
 }
 
 export function branchSuggestions(kind: BranchKind, tags: string[], branches: string[]): string[] {
@@ -103,4 +144,38 @@ export function branchSuggestions(kind: BranchKind, tags: string[], branches: st
 		formatVersion({ major, minor: minor + 1, patch: 0 }),
 		formatVersion({ major: major + 1, minor: 0, patch: 0 }),
 	];
+}
+
+export function nativeVersionSuggestions(env: Environment, tags: string[]): string[] {
+	const parsed = tags.flatMap((tag) => parseNativeTag(tag) ?? []);
+	const released = new Set(parsed.filter((tag) => tag.staging === null).map((tag) => formatVersion(tag.version)));
+	const staged = new Map<string, Version>();
+	for (const tag of parsed) {
+		const key = formatVersion(tag.version);
+		if (tag.staging !== null && !released.has(key)) staged.set(key, tag.version);
+	}
+	const unreleased = [...staged.values()].sort(compareVersions).map(formatVersion);
+	if (env === 'production') return unreleased;
+	const highest = parsed.map((tag) => tag.version).sort(compareVersions).at(-1);
+	const next = highest
+		? [
+				{ ...highest, patch: highest.patch + 1 },
+				{ major: highest.major, minor: highest.minor + 1, patch: 0 },
+				{ major: highest.major + 1, minor: 0, patch: 0 },
+			]
+		: [
+				NATIVE_STARTING_VERSION,
+				{ ...NATIVE_STARTING_VERSION, patch: NATIVE_STARTING_VERSION.patch + 1 },
+				{ ...NATIVE_STARTING_VERSION, minor: NATIVE_STARTING_VERSION.minor + 1 },
+				{ ...NATIVE_STARTING_VERSION, major: NATIVE_STARTING_VERSION.major + 1 },
+			];
+	return [...new Set([...unreleased, ...next.map(formatVersion)])];
+}
+
+export function nativeVersionProblem(v: Version, stagingN?: number): string | null {
+	const overflow =
+		v.minor > NATIVE_MAX_MINOR ||
+		v.patch > NATIVE_MAX_PATCH ||
+		(stagingN !== undefined && (stagingN < 1 || stagingN > NATIVE_MAX_STAGING));
+	return overflow ? NATIVE_OVERFLOW_PROBLEM : null;
 }

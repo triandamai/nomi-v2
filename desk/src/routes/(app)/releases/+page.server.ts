@@ -34,11 +34,11 @@ export const load: PageServerLoad = async ({ depends, url }) => {
 	const gh = github();
 	if (!gh) return { connected: false, releases, branches: null, runs: null, picked, repo };
 	const branches = Promise.all([listBranchInfo(gh), gh.listTags()]).then(
-		([list, tags]) => ({ list: list.map((b): ReleasableBranch => ({ ...b, previousTag: previousTag(b.nextTag.tag, tags) })), error: null as string | null }),
+		([list, tags]) => ({ list: list.map((b): ReleasableBranch => ({ ...b, previousTag: previousTag(b.nextTag.tag, tags) })), tags, error: null as string | null }),
 		(error) => {
-			if (error instanceof GitHubError) return { list: [] as ReleasableBranch[], error: `GitHub said: ${error.message}` };
+			if (error instanceof GitHubError) return { list: [] as ReleasableBranch[], tags: [] as string[], error: `GitHub said: ${error.message}` };
 			console.error(error);
-			return { list: [] as ReleasableBranch[], error: BRANCHES_FAILED };
+			return { list: [] as ReleasableBranch[], tags: [] as string[], error: BRANCHES_FAILED };
 		},
 	);
 	const runs = refreshRuns(gh, releases).catch((error) => {
