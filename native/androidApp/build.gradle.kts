@@ -3,11 +3,6 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-/**
- * Every build talks to `nomi.apiUrl` (a Gradle property, else `NOMI_API_URL`), the backend all the apps share. For a local backend
- * (backend/crates/nomi-server listens on 8080), pass `-Pnomi.apiUrl.debug=http://10.0.2.2:8080` (the emulator's address
- * for the host). `-Pnomi.apiUrl.release=https://…` overrides it for one release build.
- */
 val hostedBackendUrl: String = nomiApiUrl().get()
 
 /** Release builds must talk to an https backend. */

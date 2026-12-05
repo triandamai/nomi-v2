@@ -13,10 +13,6 @@ import androidx.compose.runtime.Composable
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-/**
- * `-Dnomi.apiUrl=…` wins over the `NOMI_API_URL` environment variable; both fall back to the `nomi.apiUrl` Gradle
- * property (~/.gradle/gradle.properties or -Pnomi.apiUrl). For local development point either at your backend, e.g. `NOMI_API_URL=http://localhost:8080`.
- */
 const val API_URL_PROPERTY = "nomi.apiUrl"
 const val API_URL_ENV = "NOMI_API_URL"
 const val DEFAULT_DESKTOP_API_URL = HOSTED_API_URL
