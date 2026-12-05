@@ -70,8 +70,11 @@ export type Activity = { id: number; actorId: number | null; summary: string; hr
 
 export type ReleaseStatus = 'draft' | 'published' | 'failed';
 export type Approval = { userId: number; name: string; commitSha: string; at: string };
+export type ReleaseCategory = 'platform' | 'native';
+export type ReleaseAsset = { name: string; size: number; url: string };
 export type Release = {
 	id: number;
+	category: ReleaseCategory;
 	environment: 'staging' | 'production';
 	branch: string;
 	version: string;

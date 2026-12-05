@@ -8,5 +8,5 @@ import type { RequestHandler } from './$types';
 export const POST: RequestHandler = async ({ request, locals }) => {
 	const r = parseDraftInput(await body(request));
 	if (!r.ok) return invalid(r.errors);
-	return withGitHub(async (gh) => ok(await createDraft(gh, r.value.branch, locals.user as User)));
+	return withGitHub(async (gh) => ok(await createDraft(gh, r.value, locals.user as User)));
 };
