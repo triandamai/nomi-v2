@@ -45,6 +45,13 @@ if ! gh api "repos/$REPO/releases/generate-notes" "${generate_args[@]}" --jq .bo
   : > "$notes_file"
 fi
 
+case "$ENVIRONMENT" in
+  native-*)
+    { printf '%s\n\n' "These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one."; cat "$notes_file"; } > "$notes_file.unsigned" \
+      && mv "$notes_file.unsigned" "$notes_file"
+    ;;
+esac
+
 existing_body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body 2>/dev/null)
 if [ $? -ne 0 ]; then
   latest=true

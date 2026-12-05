@@ -47,7 +47,7 @@ from `native/`), but nothing builds or publishes them on a release. This change 
 
 - **Workflow triggers.** `staging.yml` triggers on `v*.*.*-staging*` and `release.yml` on `v*.*.*`.
   GitHub tag filters match the whole tag name, so `native-v…` starts neither.
-- **Where the URL is read today.** `native/gradle.properties` has `nomi.apiUrl=https://api-staging.nomi.build`. It is read by:
+- **Where the URL is read today.** `native/gradle.properties` has `nomi.apiUrl=https://…`. It is read by:
   - `shared/network/build.gradle.kts`, which compiles it into the shared code as `HOSTED_API_URL`
   - `androidApp/build.gradle.kts`, into `BuildConfig`, with a `nomi.apiUrl.release` override and an
     https check for release builds

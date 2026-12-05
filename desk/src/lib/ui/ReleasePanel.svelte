@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import Button from '$ds/actions/Button.svelte';
 	import FilterTabs from '$ds/projects/FilterTabs.svelte';
-	import { CATEGORY_OPTIONS, environmentOf, nativeTagPreview, nativeVersionsUrl } from '$lib/domain/release-view';
+	import { CATEGORY_OPTIONS, environmentOf, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy } from '$lib/domain/release-view';
 	import type { BranchInfo, Release, ReleaseCategory } from '$lib/domain/types';
 	import Peek from './Peek.svelte';
 	import Select from './Select.svelte';
@@ -35,6 +35,7 @@
 	const native = $derived(category === 'native');
 	const environment = $derived(chosen ? environmentOf(chosen.kind) : null);
 	const versionOptions = $derived(suggestions.map((s) => ({ value: s, label: s })));
+	const noVersionsCopy = $derived(native && environment ? noNativeVersionsCopy(environment, suggestions) : null);
 	const nativeTag = $derived(native && environment && version ? nativeTagPreview(environment, version, tags) : null);
 	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : chosen?.nextTag.available === true);
 
@@ -147,6 +148,8 @@
 						<p class="min-w-0 flex-1 text-ui text-danger">{versionsError}</p>
 						<Button variant="secondary" label="Retry" onclick={() => versionsAttempt++} />
 					</div>
+				{:else if noVersionsCopy}
+					<p class="rounded-md border border-border bg-surface-2 px-4 py-3 text-ui text-text-2">{noVersionsCopy}</p>
 				{:else}
 					<Select label="Version" bind:value={version} options={versionOptions} disabled={creating} />
 				{/if}

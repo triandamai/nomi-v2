@@ -33,7 +33,7 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # Lets Compose render at 120 Hz on ProMotion iPhones.
         CADisableMinimumFrameDurationOnPhone: true
-        # A backend this build overrides to (read by MainViewController); empty means nomi.apiUrl in native/gradle.properties.
+        # A backend this build overrides to (read by MainViewController); empty means the nomi.apiUrl the Gradle build resolves (~/.gradle/gradle.properties or -Pnomi.apiUrl).
         NomiApiUrl: $(NOMI_API_URL)
     settings:
       base:
@@ -47,7 +47,7 @@ targets:
           - $(inherited)
           - -framework
           - Shared
-        # Empty: the app uses nomi.apiUrl from native/gradle.properties, like Android and desktop. For the Mac's local
+        # Empty: the app uses the nomi.apiUrl the Gradle build resolves, like Android and desktop. For the Mac's local
         # backend (nomi-server listens on 8080), build with NOMI_API_URL=http://localhost:8080.
         NOMI_API_URL: ""
     preBuildScripts:
@@ -69,8 +69,8 @@ targets:
           if [ -z "$JAVA_HOME" ]; then
             export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
           fi
-          URL="${NOMI_API_URL:-$(cd "$SRCROOT/.." && ./gradlew -q :shared:network:printApiUrl)}"
           if [ "$CONFIGURATION" = "Release" ]; then
+            URL="${NOMI_API_URL:-$(cd "$SRCROOT/.." && ./gradlew -q :shared:network:printApiUrl)}"
             case "$URL" in
               https://*) ;;
               *) echo "error: Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"; exit 1 ;;

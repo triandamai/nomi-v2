@@ -55,7 +55,8 @@ jobs:
         run: |
           if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
           if [ -z "$url" ]; then
-            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
             exit 1
           fi
           echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"
@@ -135,7 +136,8 @@ jobs:
         run: |
           if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
           if [ -z "$url" ]; then
-            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
             exit 1
           fi
           echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"
@@ -196,7 +198,8 @@ jobs:
         run: |
           if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
           if [ -z "$url" ]; then
-            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
             exit 1
           fi
           echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"

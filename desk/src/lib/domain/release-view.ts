@@ -28,6 +28,9 @@ export const pipelineTitle = (release: Pick<Release, 'category' | 'environment'>
 
 export const waitingCopy = (release: Pick<Release, 'category' | 'environment' | 'tag'>): string => `Looking for the ${workflowName(release)} run for ${release.tag}…`;
 
+export const noNativeVersionsCopy = (environment: Environment, suggestions: string[]): string | null =>
+	environment === 'production' && suggestions.length === 0 ? 'No native version is on staging yet. Release one to staging first.' : null;
+
 export function nativeTagPreview(environment: Environment, version: string, tags: string[]): string | null {
 	const parsed = parseVersion(version);
 	return parsed ? nativeTagFor(environment, parsed, tags).tag : null;

@@ -111,7 +111,7 @@ URL comes from secrets, never the repo.
   - `NOMI_API_URL=https://api.example.test ./gradlew :androidApp:assembleRelease --dry-run` succeeds.
   - `./gradlew :shared:network:generateHostedApi` succeeds and generates `""`.
   - `./gradlew desktopTest` passes.
-  - `git grep -n 'api-staging.nomi.build\|api.nomi.build' -- native .github` prints nothing.
+  - `git grep -n 'api-staging\.\|api\.[a-z]*\.build' -- native .github` prints nothing.
 - [ ] **Step 8: Commit.** Commit as `build(native): read the backend URL from a property or NOMI_API_URL, never the repo`.
 
 ### Task 2: `native-release.yml`

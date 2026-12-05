@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { categoryLabel, emptyCopy, environmentOf, formatBytes, nativeTagPreview, nativeVersionsUrl, pipelineTitle, waitingCopy } from './release-view';
+import { categoryLabel, emptyCopy, environmentOf, formatBytes, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy, pipelineTitle, waitingCopy } from './release-view';
 
 describe('categoryLabel', () => {
 	it('names native releases', () => expect(categoryLabel('native')).toBe('Native app'));
@@ -43,4 +43,10 @@ describe('formatBytes', () => {
 	it('megabytes with a decimal', () => expect(formatBytes(15_728_640 / 4)).toBe('3.8 MB'));
 	it('large megabytes round', () => expect(formatBytes(48_234_496)).toBe('46 MB'));
 	it('never negative', () => expect(formatBytes(-5)).toBe('0 B'));
+});
+
+describe('noNativeVersionsCopy', () => {
+	it('explains an empty production list', () => expect(noNativeVersionsCopy('production', [])).toBe('No native version is on staging yet. Release one to staging first.'));
+	it('stays quiet when production has versions', () => expect(noNativeVersionsCopy('production', ['1.0.1'])).toBeNull());
+	it('stays quiet on staging', () => expect(noNativeVersionsCopy('staging', [])).toBeNull());
 });

@@ -366,6 +366,21 @@ suite('releases', () => {
 		expect(platform).toMatchObject({ category: 'platform', tag: 'v0.1.33-staging1' });
 	});
 
+	it('starts a native draft with the unsigned notice', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		expect(draft.notes.startsWith('These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one.\n\n')).toBe(true);
+	});
+
+	it('refuses to resume a native draft from another branch', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.33', STAGING_SHA);
+		state.branches.set('staging/0.1.34', STAGING_SHA);
+		await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
+		await expect(releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.34', version: '1.0.1' }, trian)).rejects.toThrow('native-v1.0.1-staging1 is already drafted from staging/0.1.33. Open that draft or delete it first.');
+	});
+
 	it('refuses a native release that is already released or out of range', async () => {
 		const { gh, state } = fakeGitHub();
 		state.tags.push('native-v1.0.1');
