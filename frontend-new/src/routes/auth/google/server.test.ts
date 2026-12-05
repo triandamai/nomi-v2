@@ -84,3 +84,33 @@ describe('back from Google', () => {
 		expect(await thrown(refused.run)).toMatchObject({ status: 303, location: '/settings/general?google_error=conflict' });
 	});
 });
+
+describe('Google sign-in from the native app', () => {
+	it('marks the browser and redirects to Google', async () => {
+		const nativeStart = await import('./native/+server');
+		const api = fakeBackend(() => json({ url: 'https://accounts.google.com/o?x=1' }));
+		const event = fakeEvent({ url: 'https://app.nomi.test/auth/google/native', fetch: api.fetch });
+		expect(await thrown(() => nativeStart.GET(event as never))).toMatchObject({ status: 303, location: 'https://accounts.google.com/o?x=1' });
+		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/auth/google/start', method: 'POST', body: { invite_code: null, origin: 'https://app.nomi.test' } });
+		expect(event.jar.get('google_native')).toBe('1');
+	});
+
+	it('redirects back to the native app when Google is unavailable', async () => {
+		const nativeStart = await import('./native/+server');
+		const api = fakeBackend(() => new Response('unavailable', { status: 503 }));
+		const event = fakeEvent({ url: 'https://app.nomi.test/auth/google/native', fetch: api.fetch });
+		expect(await thrown(() => nativeStart.GET(event as never))).toMatchObject({ status: 303, location: 'nomi://auth/google?error=unavailable' });
+	});
+
+	it('hands Google code and state back to the native app instead of signing the browser in', async () => {
+		const api = fakeBackend(() => json({}));
+		const event = fakeEvent({
+			url: 'https://app.nomi.test/auth/google/callback?code=c0de&state=st',
+			fetch: api.fetch,
+			cookies: { google_native: '1' },
+		});
+		expect(await thrown(() => callback.GET(event as never))).toMatchObject({ status: 303, location: 'nomi://auth/google?code=c0de&state=st' });
+		expect(event.jar.has('google_native')).toBe(false);
+		expect(api.calls).toEqual([]);
+	});
+});
