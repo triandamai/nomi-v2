@@ -8,6 +8,11 @@ import {
 	parseTag,
 	parseVersion,
 	previousTag,
+	nativeTagFor,
+	nativeVersionProblem,
+	nativeVersionSuggestions,
+	parseNativeTag,
+	previousNativeTag,
 	tagFor,
 } from './semver';
 
@@ -82,5 +87,53 @@ describe('semver', () => {
 		expect(parseBranch('staging/v0.2.0')).toBeNull();
 		expect(parseBranch('main')).toBeNull();
 		expect(branchName('release', parseVersion('0.2.0')!)).toBe('release/0.2.0');
+	});
+});
+
+describe('native versions', () => {
+	const v = (s: string) => parseVersion(s)!;
+	const nativeTags = ['native-v1.0.0', 'native-v1.0.1-staging1'];
+
+	it('parses native tags and keeps platform parser strict', () => {
+		expect(parseNativeTag('native-v1.0.1-staging2')).toEqual({ version: v('1.0.1'), staging: 2 });
+		expect(parseNativeTag('native-v1.0.0')).toEqual({ version: v('1.0.0'), staging: null });
+		expect(parseNativeTag('v1.0.0')).toBeNull();
+		expect(parseTag('native-v1.0.0')).toBeNull();
+	});
+
+	it('numbers staging tags and blocks released versions', () => {
+		expect(nativeTagFor('staging', v('1.0.1'), ['native-v1.0.1-staging1'])).toEqual({
+			tag: 'native-v1.0.1-staging2',
+			available: true,
+		});
+		expect(nativeTagFor('production', v('1.0.1'), ['native-v1.0.1']).available).toBe(false);
+		expect(nativeTagFor('production', v('1.0.2'), nativeTags)).toEqual({ tag: 'native-v1.0.2', available: true });
+	});
+
+	it('suggests versions', () => {
+		expect(nativeVersionSuggestions('staging', nativeTags)).toEqual(['1.0.1', '1.0.2', '1.1.0', '2.0.0']);
+		expect(nativeVersionSuggestions('production', nativeTags)).toEqual(['1.0.1']);
+		expect(nativeVersionSuggestions('staging', [])).toEqual(['1.0.0', '1.0.1', '1.1.0', '2.0.0']);
+	});
+
+	it('finds the previous native tag in its environment', () => {
+		expect(
+			previousNativeTag('native-v1.0.1-staging2', ['native-v1.0.1-staging1', 'v0.1.33-staging1']),
+		).toBe('native-v1.0.1-staging1');
+		expect(previousNativeTag('native-v1.0.1-staging1', ['v0.1.33-staging1'])).toBeNull();
+	});
+
+	it('ignores native tags in platform suggestions', () => {
+		expect(branchSuggestions('staging', ['native-v9.0.0', 'v0.1.33'], [])[0]).toBe('0.1.34');
+	});
+
+	it('reports overflow', () => {
+		const copy = 'Native versions go up to X.99.99, with at most 98 staging builds each.';
+		expect(nativeVersionProblem(v('1.0.100'))).toBe(copy);
+		expect(nativeVersionProblem(v('1.100.0'))).toBe(copy);
+		expect(nativeVersionProblem(v('1.0.1'), 99)).toBe(copy);
+		expect(nativeVersionProblem(v('1.0.1'), 0)).toBe(copy);
+		expect(nativeVersionProblem(v('1.99.99'), 98)).toBeNull();
+		expect(nativeVersionProblem(v('1.99.99'))).toBeNull();
 	});
 });
