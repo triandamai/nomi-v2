@@ -49,6 +49,7 @@ import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
 import ai.nomi.companion.panelPlacement
+import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionSignal
 import ai.nomi.data.NotificationRepository
@@ -168,6 +169,8 @@ private fun NomiRoute.navItem(unread: Int): NomiNavItem<NomiRoute>? = when (this
 fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
     val gate = koinInject<SessionGate>()
     val appearance = koinInject<AppearanceRepository>()
+    val errorCenter = koinInject<AppErrorCenter>()
+    val errorEvent by errorCenter.current.collectAsStateWithLifecycle()
     val restored by gate.restored.collectAsStateWithLifecycle()
     val signedIn by gate.signedIn.collectAsStateWithLifecycle()
     val themeMode by appearance.theme.collectAsStateWithLifecycle()
@@ -195,6 +198,10 @@ fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
         } else {
             NomiShell(signedIn)
         }
+        ai.nomi.designsystem.ds.AppErrorBottomSheet(
+            event = errorEvent,
+            onDismiss = errorCenter::dismiss,
+        )
     }
 }
 

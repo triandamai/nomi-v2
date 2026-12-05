@@ -1,10 +1,10 @@
 import { pipelineDelay } from '$lib/domain/pipeline';
-import type { Pipeline } from '$lib/domain/types';
+import type { PipelineWithAssets } from '$lib/domain/types';
 
 const UNREACHABLE = 'Couldn’t reach desk. Check the network and try again.';
 
-export function pollPipeline(id: number): { readonly value: Pipeline | null; readonly error: string | null; stop(): void } {
-	let value = $state<Pipeline | null>(null);
+export function pollPipeline(id: number): { readonly value: PipelineWithAssets | null; readonly error: string | null; stop(): void } {
+	let value = $state<PipelineWithAssets | null>(null);
 	let error = $state<string | null>(null);
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let stopped = false;
@@ -19,7 +19,7 @@ export function pollPipeline(id: number): { readonly value: Pipeline | null; rea
 			const json = await res.json().catch(() => ({}));
 			if (stopped) return;
 			if (res.ok) {
-				value = json as Pipeline;
+				value = json as PipelineWithAssets;
 				error = null;
 			} else {
 				error = json.message ?? UNREACHABLE;

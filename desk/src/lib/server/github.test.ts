@@ -39,12 +39,24 @@ describe('github client', () => {
 			json(200, { id: 9 }),
 			json(200, { html_url: 'https://github.com/o/r/releases/tag/v1' }),
 		);
-		const out = await gh.upsertRelease('v1', 'notes', 'staging');
+		const out = await gh.upsertRelease('v1', 'notes', 'staging', 'platform');
 		expect(out.url).toBe('https://github.com/o/r/releases/tag/v1');
 		expect(calls[0].body).toMatchObject({ prerelease: true, make_latest: 'false' });
 		expect(calls[2].method).toBe('PATCH');
 		expect(calls[2].url).toBe('https://api.github.com/repos/o/r/releases/9');
 		expect(calls[2].body).toEqual({ body: 'notes' });
+	});
+
+	it('upsertRelease never marks a native production release as latest', async () => {
+		const { gh, calls } = fake(json(201, { html_url: 'https://github.com/o/r/releases/tag/native-v1.0.1' }));
+		await gh.upsertRelease('native-v1.0.1', 'notes', 'production', 'native');
+		expect(calls[0].body).toMatchObject({ prerelease: false, make_latest: 'false' });
+	});
+
+	it('releaseAssets maps downloads and returns nothing on 404', async () => {
+		const { gh } = fake(json(200, { assets: [{ name: 'a.apk', size: 10, browser_download_url: 'https://x.test/a.apk' }] }), json(404, { message: 'Not Found' }));
+		expect(await gh.releaseAssets('native-v1.0.1')).toEqual([{ name: 'a.apk', size: 10, url: 'https://x.test/a.apk' }]);
+		expect(await gh.releaseAssets('native-v9.9.9')).toEqual([]);
 	});
 
 	it('findRun returns not found when no run matches the tag', async () => {

@@ -20,6 +20,8 @@ dependencies {
     testImplementation(libs.coroutines.test)
 }
 
+if (gradle.startParameter.taskNames.any { it.substringAfterLast(':').startsWith("package") }) requireHttpsApiUrl()
+
 compose.desktop {
     application {
         mainClass = "ai.nomi.desktop.MainKt"

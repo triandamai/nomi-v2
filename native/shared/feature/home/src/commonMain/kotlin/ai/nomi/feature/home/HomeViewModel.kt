@@ -1,6 +1,9 @@
 package ai.nomi.feature.home
 
+import ai.nomi.core.AppError
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.Session
@@ -15,7 +18,6 @@ import ai.nomi.network.HomeApi
 import ai.nomi.network.HomeSummaryDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -100,6 +102,7 @@ class HomeViewModel(
     /** Where files picked in the phone's ask card upload; null leaves the card without Attach. */
     attachments: AttachmentsApi? = null,
     private val log: (String) -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val form = MutableStateFlow(HomeUiState())
     private val uploads: ComposerUploads? = attachments?.let { ComposerUploads(viewModelScope, it, log) }
@@ -171,17 +174,25 @@ class HomeViewModel(
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
-                val id = sessions.create()
-                chats.send(id, text)
-                uploads?.sent(keys)
-                form.value = form.value.copy(draft = if (message == null) "" else form.value.draft, sending = false)
-                onStarted(id)
-                attempt("refresh chats") { sessions.refresh() }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("home: starting a chat failed: $e")
-                form.value = form.value.copy(sending = false, error = MESSAGE_START_FAILED)
+                AppErrorHandler.run(
+                    context = "home: starting a chat",
+                    onError = { error, raw ->
+                        log("home: starting a chat failed: $raw")
+                        if (errorCenter != null) {
+                            form.value = form.value.copy(sending = false)
+                            errorCenter.report(error) { startChat(message, onStarted) }
+                        } else {
+                            form.value = form.value.copy(sending = false, error = MESSAGE_START_FAILED)
+                        }
+                    },
+                ) {
+                    val id = sessions.create()
+                    chats.send(id, text)
+                    uploads?.sent(keys)
+                    form.value = form.value.copy(draft = if (message == null) "" else form.value.draft, sending = false)
+                    onStarted(id)
+                    attempt("refresh chats") { sessions.refresh() }
+                }
             } finally {
                 uploads?.release(keys)
             }
@@ -189,12 +200,16 @@ class HomeViewModel(
     }
 
     private suspend fun attempt(what: String, block: suspend () -> Unit) {
-        try {
+        AppErrorHandler.run(
+            context = "home: $what",
+            onError = { error, raw ->
+                log("home: $what failed: $raw")
+                if (error is AppError.DeviceClockSkew || error is AppError.TlsError) {
+                    errorCenter?.report(error)
+                }
+            },
+        ) {
             block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("home: $what failed: $e")
         }
     }
 }

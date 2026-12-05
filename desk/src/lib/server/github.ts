@@ -1,4 +1,4 @@
-import type { BranchInfo, CommitSummary, Pipeline, PipelineJob } from '$lib/domain/types';
+import type { BranchInfo, CommitSummary, Pipeline, PipelineJob, ReleaseAsset, ReleaseCategory } from '$lib/domain/types';
 
 const DEFAULT_API = 'https://api.github.com';
 const DEFAULT_REPO = 'triandamai/nomi-v2';
@@ -84,7 +84,7 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 		commitSummary,
 
 		async listTags(): Promise<string[]> {
-			return (await matchingRefs('tags/v')).map((r) => r.ref.replace(/^refs\/tags\//, ''));
+			return (await matchingRefs('tags/')).map((r) => r.ref.replace(/^refs\/tags\//, ''));
 		},
 
 		async listBranches(): Promise<{ name: string; sha: string }[]> {
@@ -120,14 +120,14 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 			return (await call<{ body: string }>('releases/generate-notes', 'POST', body)).body;
 		},
 
-		async upsertRelease(tag: string, notes: string, environment: 'staging' | 'production'): Promise<{ url: string }> {
+		async upsertRelease(tag: string, notes: string, environment: 'staging' | 'production', category: ReleaseCategory): Promise<{ url: string }> {
 			const staging = environment === 'staging';
 			const res = await send(`${base}/releases`, 'POST', {
 				tag_name: tag,
 				name: tag,
 				body: notes,
 				prerelease: staging,
-				make_latest: staging ? 'false' : 'true',
+				make_latest: staging || category === 'native' ? 'false' : 'true',
 			});
 			if (res.ok) return { url: ((await res.json()) as { html_url: string }).html_url };
 			const payload = (await res.clone().json().catch(() => null)) as { errors?: { code?: string }[] } | null;
@@ -137,6 +137,11 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 			const existing = await call<{ id: number }>(`releases/tags/${tag}`);
 			const updated = await call<{ html_url: string }>(`releases/${existing.id}`, 'PATCH', { body: notes });
 			return { url: updated.html_url };
+		},
+
+		async releaseAssets(tag: string): Promise<ReleaseAsset[]> {
+			const release = await callOrNull<{ assets: { name: string; size: number; browser_download_url: string }[] }>(`releases/tags/${tag}`, [404]);
+			return (release?.assets ?? []).map((a) => ({ name: a.name, size: a.size, url: a.browser_download_url }));
 		},
 
 		async findRun(tag: string, sha: string): Promise<Pipeline> {

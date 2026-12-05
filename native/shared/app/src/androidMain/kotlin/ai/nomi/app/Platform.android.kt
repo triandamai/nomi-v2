@@ -4,6 +4,7 @@ import ai.nomi.data.SdkSetup
 import ai.nomi.network.AndroidTokenStore
 import ai.nomi.network.ApiConfig
 import ai.nomi.network.TokenStore
+import ai.nomi.network.requireBackendUrl
 import ai.nomi.sdk.DeviceInfo
 import android.content.Context
 import android.os.Build
@@ -47,8 +48,7 @@ private const val TEXT_PLAIN = "text/plain"
 
 /** Android's platform pieces; start Koin with `androidContext(application)`. [apiUrl] comes from BuildConfig. */
 fun androidPlatformModule(apiUrl: String): Module = module {
-    require(apiUrl.isNotBlank()) { "No backend URL: build release with -Pnomi.apiUrl.release=https://…" }
-    single { ApiConfig(apiUrl) }
+    single { ApiConfig(requireBackendUrl(apiUrl)) }
     single<TokenStore> { AndroidTokenStore(androidContext()) }
     single<ai.nomi.data.DeviceSettings> { AndroidDeviceSettings(androidContext()) }
     single { SdkSetup(get<ApiConfig>().baseUrl, androidContext().filesDir.resolve(SDK_DIR).path, androidDevice(androidContext())) }

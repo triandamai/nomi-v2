@@ -112,7 +112,8 @@ class SignInViewModelTest {
         vm.onEmailChange("a@b.c")
         vm.sendResetLink()
         assertEquals(SignInStep.Forgot, vm.state.value.step)
-        assertEquals("Couldn't send the link. Try again in a moment.", vm.state.value.error)
+        assertNotNull(vm.state.value.errorSheet)
+        assertNotNull(vm.state.value.errorSheet?.onRetry)
     }
 
     @Test
