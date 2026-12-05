@@ -100,6 +100,8 @@ suite('releases', () => {
 		await admin`CREATE SCHEMA public`;
 		await admin.end();
 		process.env.DATABASE_URL = url;
+		process.env.DESK_FOUNDER_EMAIL = 'trian@nomi.build';
+		process.env.DESK_CTO_EMAIL = 'herry@nomi.build';
 		db = await import('./db');
 		releases = await import('./releases');
 		await db.ensureReady();
@@ -209,6 +211,34 @@ suite('releases', () => {
 		expect(published).toMatchObject({ status: 'published', publishedByName: 'Herry' });
 		expect(calls.createRef).toBe(1);
 		await expect(releases.deleteDraft(draft.id, trian)).rejects.toThrow('This release is already published.');
+	});
+
+	it('a co-founder’s production release needs the founder or CTO and another co-founder', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const alfi = await seedUser('Alfi', 'member');
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, brama);
+		await releases.approve(draft.id, alfi);
+		await releases.approve(draft.id, trian);
+		const withContentTeam = (await releases.getRelease(draft.id))!;
+		expect(withContentTeam.approvals.map((a) => [a.name, a.email, a.coFounder])).toEqual([['Alfi', 'alfi@nomi.build', false], ['Trian', 'trian@nomi.build', true]]);
+		await expect(releases.publish(gh, draft.id, brama)).rejects.toThrow('Needs an approval from a co-founder too.');
+		await releases.approve(draft.id, herry);
+		expect(await releases.publish(gh, draft.id, brama)).toMatchObject({ status: 'published', createdByEmail: 'brama@nomi.build' });
+	});
+
+	it('blocks production until the founder and CTO are configured', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, trian);
+		await releases.approve(draft.id, brama);
+		await releases.approve(draft.id, herry);
+		delete process.env.DESK_CTO_EMAIL;
+		try {
+			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Set DESK_CTO_EMAIL on the server to publish to production.');
+		} finally {
+			process.env.DESK_CTO_EMAIL = 'herry@nomi.build';
+		}
 	});
 
 	it('counts only approvals from active users', async () => {

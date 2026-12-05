@@ -32,6 +32,9 @@ pipeline and the working agreements; read it before starting work.
 - A production release needs at least 2 approvals from team members other
   than the person who created it, on the exact commit. Moving the release to a
   newer commit clears its approvals. Staging releases need none.
+- When anyone but the founder created a production release, one of the two
+  approvals comes from the founder or the CTO and the other from a co-founder
+  (desk reads them from `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL`).
 
 ## Git — no AI attribution, ever
 

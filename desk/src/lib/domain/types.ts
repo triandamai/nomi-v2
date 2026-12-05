@@ -69,7 +69,7 @@ export type AgentRun = { id: number; memberId: number | null; prompt: string; re
 export type Activity = { id: number; actorId: number | null; summary: string; href: string | null; at: string };
 
 export type ReleaseStatus = 'draft' | 'published' | 'failed';
-export type Approval = { userId: number; name: string; commitSha: string; at: string };
+export type Approval = { userId: number; name: string; email: string; coFounder: boolean; commitSha: string; at: string };
 export type ReleaseCategory = 'platform' | 'native';
 export type ReleaseAsset = { name: string; size: number; url: string };
 export type Release = {
@@ -86,6 +86,7 @@ export type Release = {
 	failure: string | null;
 	createdBy: number;
 	createdByName: string;
+	createdByEmail: string;
 	createdAt: string;
 	publishedBy: number | null;
 	publishedByName: string | null;
