@@ -760,6 +760,7 @@
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
 					model={openPencilModel}
+					{sessionId}
 					{tool}
 					bind:zoom
 					bind:panX

@@ -57,6 +57,17 @@ export interface StudioLintIssue {
 	nodeId: string;
 }
 
+export type StudioCustomFill =
+	| {
+			type: 'linear';
+			angle: number;
+			stops: Array<{ offset: number; color: string }>;
+	  }
+	| {
+			type: 'image';
+			src: string;
+	  };
+
 export interface StudioSceneModel {
 	penDocument: PenDocument;
 	penJson: string;
@@ -69,6 +80,10 @@ export interface StudioSceneModel {
 	pageNodeIds: Map<string, string>;
 	variables: StudioTokenVariable[];
 	lintIssues: StudioLintIssue[];
+	/** Linear gradients and image fills preserved per node id for Canvas2D painting. */
+	customFills: Map<string, StudioCustomFill[]>;
+	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
+	fontFamilies: string[];
 	/** The version's `.pen` file arrived but couldn't be read, so nothing of it is drawn. */
 	penUnreadable: boolean;
 }
@@ -824,7 +839,8 @@ function normalizeRawPenDocument(
 	doc: Record<string, unknown>,
 	builtVariables: Record<string, PenVariable> | undefined,
 	dir: StudioDirection | null,
-	device: Device = 'desktop'
+	device: Device = 'desktop',
+	customFills?: Map<string, StudioCustomFill[]>
 ): void {
 	if (doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)) {
 		const cleanThemes: Record<string, string[]> = {};
@@ -870,6 +886,64 @@ function normalizeRawPenDocument(
 	}
 	doc.variables = normalizedVars;
 
+	function resolveVarColor(raw: string): string {
+		const trimmed = raw.trim();
+		if (!trimmed.startsWith('$')) return trimmed;
+		const key = trimmed.replace(/^\$(?:--)?/, '');
+		const entry = normalizedVars[key] ?? normalizedVars[`--${key}`];
+		if (!entry) return trimmed;
+		const val = entry.value;
+		if (typeof val === 'string') return val;
+		if (Array.isArray(val) && val.length > 0) {
+			const first = val[0] as unknown;
+			if (typeof first === 'string') return first;
+			if (first && typeof first === 'object' && typeof (first as { value?: unknown }).value === 'string') {
+				return (first as { value: string }).value;
+			}
+		}
+		return trimmed;
+	}
+
+	function extractCustomFillsFromRaw(raw: unknown): StudioCustomFill[] {
+		if (!raw || typeof raw !== 'object') return [];
+		if (Array.isArray(raw)) {
+			return raw.flatMap(extractCustomFillsFromRaw);
+		}
+		const obj = raw as Record<string, unknown>;
+		const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+		if (kind === 'linear' || kind === 'gradient' || kind === 'linear-gradient' || Array.isArray(obj.stops)) {
+			const rawStops = Array.isArray(obj.stops) ? obj.stops : Array.isArray(obj.colors) ? obj.colors : [];
+			const stops: Array<{ offset: number; color: string }> = [];
+			rawStops.forEach((s, idx) => {
+				const fallbackOffset = rawStops.length > 1 ? idx / (rawStops.length - 1) : 0;
+				if (typeof s === 'string') {
+					stops.push({ offset: fallbackOffset, color: resolveVarColor(s) });
+				} else if (s && typeof s === 'object') {
+					const so = s as Record<string, unknown>;
+					const col = typeof so.color === 'string' ? so.color : typeof so.fill === 'string' ? so.fill : null;
+					if (!col) return;
+					const rawPos = typeof so.offset === 'number' ? so.offset : typeof so.position === 'number' ? so.position : fallbackOffset;
+					const offset = rawPos > 1 ? Math.min(1, Math.max(0, rawPos / 100)) : Math.min(1, Math.max(0, rawPos));
+					stops.push({ offset, color: resolveVarColor(col) });
+				}
+			});
+			if (stops.length > 0) {
+				const angle =
+					typeof obj.angle === 'number' && Number.isFinite(obj.angle)
+						? obj.angle
+						: typeof obj.rotation === 'number' && Number.isFinite(obj.rotation)
+							? obj.rotation
+							: 180;
+				return [{ type: 'linear', angle, stops }];
+			}
+		}
+		if (kind === 'image' || typeof obj.src === 'string' || typeof obj.url === 'string') {
+			const src = typeof obj.src === 'string' ? obj.src : typeof obj.url === 'string' ? obj.url : '';
+			if (src.trim()) return [{ type: 'image', src: src.trim() }];
+		}
+		return [];
+	}
+
 	function sanitizeFill(raw: unknown): unknown {
 		if (raw === null || raw === undefined) return undefined;
 		if (typeof raw === 'string') return raw;
@@ -881,11 +955,22 @@ function normalizeRawPenDocument(
 			const obj = raw as Record<string, unknown>;
 			if (typeof obj.color === 'string') return obj;
 			if (typeof obj.value === 'string') return { ...obj, color: obj.value };
+			if (Array.isArray(obj.stops)) {
+				const first = obj.stops[0] as unknown;
+				if (typeof first === 'string') return first;
+				if (first && typeof first === 'object' && typeof (first as { color?: unknown }).color === 'string') {
+					return (first as { color: string }).color;
+				}
+			}
 			if (Array.isArray(obj.colors)) {
 				const first = obj.colors.find((stop) => stop && typeof stop === 'object' && typeof (stop as { color?: unknown }).color === 'string') as
 					| { color: string }
 					| undefined;
 				if (first) return first.color;
+			}
+			const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+			if (kind === 'image' || typeof obj.src === 'string' || typeof obj.url === 'string') {
+				return '#2A292729';
 			}
 			return undefined;
 		}
@@ -1050,6 +1135,12 @@ function normalizeRawPenDocument(
 			}
 		}
 		if (node.fill !== undefined) {
+			if (customFills && typeof node.id === 'string' && node.id) {
+				const extracted = extractCustomFillsFromRaw(node.fill);
+				if (extracted.length > 0) {
+					customFills.set(node.id, extracted);
+				}
+			}
 			const cleanFill = sanitizeFill(node.fill);
 			if (cleanFill === undefined) delete node.fill;
 			else node.fill = cleanFill;
@@ -1207,11 +1298,18 @@ export function buildStudioSceneModel(options: {
 	let penDocument: PenDocument = built.doc;
 	let normalizedPenJson = JSON.stringify(built.doc);
 	let penUnreadable = false;
+	const customFills = new Map<string, StudioCustomFill[]>();
 
 	if (raw) {
 		try {
 			const parsed = JSON.parse(raw) as Record<string, unknown>;
-			normalizeRawPenDocument(parsed, built.doc.variables, options.activeDirection, options.device ?? 'desktop');
+			normalizeRawPenDocument(
+				parsed,
+				built.doc.variables,
+				options.activeDirection,
+				options.device ?? 'desktop',
+				customFills
+			);
 			const json = JSON.stringify(parsed);
 			graph = parsePenFile(json);
 			normalizedPenJson = json;
@@ -1328,6 +1426,43 @@ export function buildStudioSceneModel(options: {
 		lintIssues = [];
 	}
 
+	const SYSTEM_FONTS = new Set([
+		'sans-serif',
+		'serif',
+		'monospace',
+		'system-ui',
+		'-apple-system',
+		'arial',
+		'helvetica',
+		'georgia',
+		'times new roman',
+		'courier new',
+		'ui-sans-serif',
+		'ui-serif',
+		'ui-monospace'
+	]);
+	const fontSet = new Set<string>();
+	for (const topFrame of topFrames) {
+		for (const entry of graph.flattenTree(topFrame.id)) {
+			if (entry.node.type !== 'TEXT') continue;
+			const rawFamily = entry.node.fontFamily?.trim();
+			if (!rawFamily || rawFamily.startsWith('$')) continue;
+			const primary = rawFamily.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
+				fontSet.add(primary);
+			}
+		}
+	}
+	for (const v of variables) {
+		if (v.type === 'STRING' && /font/i.test(v.name)) {
+			const primary = v.cssValue.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
+				fontSet.add(primary);
+			}
+		}
+	}
+	const fontFamilies = [...fontSet];
+
 	return {
 		penDocument,
 		penJson: normalizedPenJson,
@@ -1340,6 +1475,8 @@ export function buildStudioSceneModel(options: {
 		pageNodeIds,
 		variables,
 		lintIssues,
+		customFills,
+		fontFamilies,
 		penUnreadable
 	};
 }
@@ -1612,6 +1749,94 @@ function firstDropShadow(
 	return null;
 }
 
+export function resolveDesignImageUrl(src: string, sessionId?: string): string | null {
+	const trimmed = src.trim();
+	if (!trimmed) return null;
+	if (
+		trimmed.startsWith('data:image/') ||
+		trimmed.startsWith('/design-images/') ||
+		trimmed.startsWith('http://') ||
+		trimmed.startsWith('https://')
+	) {
+		return trimmed;
+	}
+	const match = trimmed.match(/^(?:\.\/|\/)?_images\/([^/\\]+)$/);
+	if (match && sessionId) {
+		return `/design-images/${encodeURIComponent(sessionId)}/${encodeURIComponent(match[1])}`;
+	}
+	return null;
+}
+
+export function googleFontsHref(families: string[]): string | null {
+	const cleaned = families
+		.map((f) => f.trim())
+		.filter((f) => f.length > 0 && /^[A-Za-z0-9\s-]+$/.test(f));
+	if (cleaned.length === 0) return null;
+	const params = cleaned
+		.slice(0, 8)
+		.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700`)
+		.join('&');
+	return `https://fonts.googleapis.com/css2?${params}&display=swap`;
+}
+
+function buildLinearCanvasGradient(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	angleDeg: number,
+	stops: Array<{ offset: number; color: string }>
+): CanvasGradient | string {
+	if (typeof ctx.createLinearGradient !== 'function' || stops.length === 0) {
+		return stops[0]?.color ?? '#1A1917';
+	}
+	const rad = (angleDeg * Math.PI) / 180;
+	const dx = Math.sin(rad);
+	const dy = -Math.cos(rad);
+	const x1 = x + (0.5 - dx * 0.5) * w;
+	const y1 = y + (0.5 - dy * 0.5) * h;
+	const x2 = x + (0.5 + dx * 0.5) * w;
+	const y2 = y + (0.5 + dy * 0.5) * h;
+	const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+	for (const s of stops) {
+		try {
+			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+		} catch {
+			// Ignore malformed stop colors so the rest of the gradient still paints.
+		}
+	}
+	return grad;
+}
+
+function drawImageCover(
+	ctx: CanvasRenderingContext2D,
+	img: HTMLImageElement,
+	x: number,
+	y: number,
+	w: number,
+	h: number
+): void {
+	if (typeof ctx.drawImage !== 'function' || w <= 0 || h <= 0) return;
+	const iw = img.naturalWidth || img.width;
+	const ih = img.naturalHeight || img.height;
+	if (!iw || !ih) return;
+	const imgAspect = iw / ih;
+	const boxAspect = w / h;
+	let sx = 0;
+	let sy = 0;
+	let sw = iw;
+	let sh = ih;
+	if (imgAspect > boxAspect) {
+		sw = ih * boxAspect;
+		sx = (iw - sw) / 2;
+	} else {
+		sh = iw / boxAspect;
+		sy = (ih - sh) / 2;
+	}
+	ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
 /**
  * Paints the OpenPencil `SceneGraph` onto an HTML `<canvas>` at 60fps with DPI scaling,
  * selection/hover chrome, component badges, and rulers, and keeps `model.editor.state` synchronized.
@@ -1628,6 +1853,9 @@ export function paintOpenPencilSceneCanvas(
 		canvasBgCss?: string;
 		accentCss?: string;
 		componentCss?: string;
+		sessionId?: string;
+		imageCache?: Map<string, HTMLImageElement>;
+		onImageLoad?: () => void;
 	}
 ): void {
 	const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -1667,12 +1895,56 @@ export function paintOpenPencilSceneCanvas(
 	const accentCss = view.accentCss || '#2563EB';
 	const componentCss = view.componentCss || '#8B5CF6';
 
+	function paintCustomFills(
+		fills: StudioCustomFill[],
+		bounds: { x: number; y: number; width: number; height: number },
+		traceShape: () => void
+	): void {
+		for (const fill of fills) {
+			if (fill.type === 'linear') {
+				ctx.save();
+				traceShape();
+				ctx.fillStyle = buildLinearCanvasGradient(
+					ctx,
+					bounds.x,
+					bounds.y,
+					bounds.width,
+					bounds.height,
+					fill.angle,
+					fill.stops
+				);
+				ctx.fill();
+				ctx.restore();
+			} else if (fill.type === 'image') {
+				const url = resolveDesignImageUrl(fill.src, view.sessionId);
+				if (!url) continue;
+				const cache = view.imageCache;
+				let img = cache?.get(url);
+				if (!img && typeof Image !== 'undefined') {
+					img = new Image();
+					img.crossOrigin = 'anonymous';
+					img.onload = () => view.onImageLoad?.();
+					img.src = url;
+					cache?.set(url, img);
+				}
+				if (img && img.complete && img.naturalWidth > 0) {
+					ctx.save();
+					traceShape();
+					ctx.clip();
+					drawImageCover(ctx, img, bounds.x, bounds.y, bounds.width, bounds.height);
+					ctx.restore();
+				}
+			}
+		}
+	}
+
 	const topNodes = model.graph.getChildren(model.pageId);
 
 	function drawSceneSubtree(node: SceneNode, isTopLevel = false, inheritedBg: string | null = null): void {
 		if (!node.visible) return;
 		const bounds = model.graph.getAbsoluteBounds(node.id);
 		let fillCss = resolveNodeFillCss(model.graph, node);
+		const customNodeFills = model.customFills?.get(node.id);
 		let stroke = resolveNodeStrokeCss(model.graph, node);
 		const radius = nodeRadii(node);
 
@@ -1708,6 +1980,11 @@ export function paintOpenPencilSceneCanvas(
 			ctx.fillStyle = fillCss;
 			ctx.fill();
 			ctx.restore();
+			if (customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4)
+				);
+			}
 			filled = true;
 		}
 
@@ -1789,6 +2066,11 @@ export function paintOpenPencilSceneCanvas(
 				ctx.fill();
 				ctx.restore();
 			}
+			if (customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
+				);
+			}
 			if (stroke) {
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
 				ctx.strokeStyle = stroke.css;
@@ -1839,6 +2121,11 @@ export function paintOpenPencilSceneCanvas(
 				ctx.fillStyle = activeFill;
 				ctx.fill();
 				ctx.restore();
+			}
+			if (!filled && customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
+				);
 			}
 			if (activeStroke) {
 				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
