@@ -64,6 +64,13 @@ moves, publishing is blocked until someone uses "Use latest commit" to point the
 head; that clears the approvals, so the new commit needs 2 approvals again. Each release shows its
 pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
 
+**Native app releases.** The Releases page has a Platform | Native app toggle. A native release picks a
+`staging/*` or `release/*` branch plus a version (`X.Y.Z`, minor and patch up to 99), and publishing tags
+`native-vX.Y.Z-stagingN` (staging) or `native-vX.Y.Z` (production). That tag runs `native-release.yml`,
+which builds every native app; the finished builds are attached to the GitHub release and listed under
+Files on the release page. Each environment has its own native secrets in the repo's GitHub environments.
+Builds on your machine read the backend from `nomi.apiUrl=https://…` in `~/.gradle/gradle.properties`.
+
 Configure with `DESK_GITHUB_TOKEN` and `DESK_GITHUB_REPO`. The token is a fine-grained token for the
 repo with Contents read and write, Actions read, and Checks read (Metadata read is added
 automatically). The repo-wide rules are in `CLAUDE.md` and `AGENTS.md` under "Branching and releases".

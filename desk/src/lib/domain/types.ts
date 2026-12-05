@@ -100,3 +100,4 @@ export type Pipeline = { found: false } | { found: true; runId: number; status: 
 export type BranchInfo = { name: string; kind: 'staging' | 'release'; version: string; sha: string; message: string; ci: 'success' | 'failure' | 'pending' | 'none'; latestTag: string | null; nextTag: { tag: string; available: boolean } };
 export type CommitSummary = { sha: string; message: string };
 export type BranchOptions = { suggestions: string[]; sources: string[]; defaultSource: string; heads: Record<string, CommitSummary> };
+export type PipelineWithAssets = Pipeline & { assets: ReleaseAsset[] };
