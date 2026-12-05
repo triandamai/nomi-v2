@@ -5,6 +5,7 @@ import ai.nomi.network.ApiConfig
 import ai.nomi.network.DesktopTokenStore
 import ai.nomi.network.HOSTED_API_URL
 import ai.nomi.network.TokenStore
+import ai.nomi.network.requireBackendUrl
 import ai.nomi.network.desktopDataDir
 import ai.nomi.sdk.DeviceInfo
 import java.net.InetAddress
@@ -12,10 +13,6 @@ import androidx.compose.runtime.Composable
 import org.koin.core.module.Module
 import org.koin.dsl.module
 
-/**
- * `-Dnomi.apiUrl=…` wins over the `NOMI_API_URL` environment variable; both fall back to `nomi.apiUrl` in
- * native/gradle.properties. For local development point either at your backend, e.g. `NOMI_API_URL=http://localhost:8080`.
- */
 const val API_URL_PROPERTY = "nomi.apiUrl"
 const val API_URL_ENV = "NOMI_API_URL"
 const val DEFAULT_DESKTOP_API_URL = HOSTED_API_URL
@@ -36,12 +33,15 @@ actual fun rememberReducedMotion(): Boolean = false
 @Composable
 actual fun rememberShareText(): ((String) -> Unit)? = null
 
-fun desktopPlatformModule(apiUrl: String = desktopApiUrl()): Module = module {
-    val dataDir = desktopDataDir()
-    single { ApiConfig(apiUrl) }
-    single<TokenStore> { DesktopTokenStore(dataDir) }
-    single<ai.nomi.data.DeviceSettings> { FileDeviceSettings(dataDir) }
-    single { SdkSetup(get<ApiConfig>().baseUrl, dataDir.resolve(SDK_DIR).path, desktopDevice()) }
+fun desktopPlatformModule(apiUrl: String = desktopApiUrl()): Module {
+    requireBackendUrl(apiUrl)
+    return module {
+        val dataDir = desktopDataDir()
+        single { ApiConfig(apiUrl) }
+        single<TokenStore> { DesktopTokenStore(dataDir) }
+        single<ai.nomi.data.DeviceSettings> { FileDeviceSettings(dataDir) }
+        single { SdkSetup(get<ApiConfig>().baseUrl, dataDir.resolve(SDK_DIR).path, desktopDevice()) }
+    }
 }
 
 /** The version a packaged app was built as (jpackage), or the one Gradle passes when run from source. */

@@ -25,6 +25,7 @@ on:
       - ".github/workflows/native.yml"
       - ".github/scripts/junit-summary.py"
   workflow_dispatch:
+  workflow_call:
 
 # A new commit on a PR cancels that PR's still-running run; main gets a group per commit.
 concurrency:
@@ -76,6 +77,8 @@ jobs:
 
   test:
     name: Tests (desktop JVM + Android host)
+    env:
+      NOMI_API_URL: ${{ secrets.STAGING_NATIVE_API_URL || 'https://unset.invalid' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -122,6 +125,8 @@ jobs:
 
   ios:
     name: iOS (simulator tests + app build)
+    env:
+      NOMI_API_URL: ${{ secrets.STAGING_NATIVE_API_URL || 'https://unset.invalid' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
@@ -180,6 +185,8 @@ jobs:
 
   android:
     name: Android (debug APK)
+    env:
+      NOMI_API_URL: ${{ secrets.STAGING_NATIVE_API_URL || 'https://unset.invalid' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -219,6 +226,8 @@ jobs:
 
   desktop:
     name: Desktop (${{ matrix.os }})
+    env:
+      NOMI_API_URL: ${{ secrets.STAGING_NATIVE_API_URL || 'https://unset.invalid' }}
     strategy:
       fail-fast: false
       matrix:

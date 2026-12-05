@@ -70,8 +70,11 @@ export type Activity = { id: number; actorId: number | null; summary: string; hr
 
 export type ReleaseStatus = 'draft' | 'published' | 'failed';
 export type Approval = { userId: number; name: string; commitSha: string; at: string };
+export type ReleaseCategory = 'platform' | 'native';
+export type ReleaseAsset = { name: string; size: number; url: string };
 export type Release = {
 	id: number;
+	category: ReleaseCategory;
 	environment: 'staging' | 'production';
 	branch: string;
 	version: string;
@@ -97,3 +100,4 @@ export type Pipeline = { found: false } | { found: true; runId: number; status: 
 export type BranchInfo = { name: string; kind: 'staging' | 'release'; version: string; sha: string; message: string; ci: 'success' | 'failure' | 'pending' | 'none'; latestTag: string | null; nextTag: { tag: string; available: boolean } };
 export type CommitSummary = { sha: string; message: string };
 export type BranchOptions = { suggestions: string[]; sources: string[]; defaultSource: string; heads: Record<string, CommitSummary> };
+export type PipelineWithAssets = Pipeline & { assets: ReleaseAsset[] };

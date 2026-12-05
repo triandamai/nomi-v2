@@ -1,5 +1,6 @@
 import { isDate } from '$lib/domain/dates';
-import { PILLARS, PLATFORMS, type Stats } from '$lib/domain/types';
+import { parseVersion } from '$lib/domain/semver';
+import { PILLARS, PLATFORMS, type ReleaseCategory, type Stats } from '$lib/domain/types';
 
 type Result<T> = { ok: true; value: T } | { ok: false; errors: Record<string, string> };
 type Body = Record<string, unknown>;
@@ -115,12 +116,16 @@ export function parseBranchInput(b: Body): Result<BranchInput> {
 	return done({ kind: kind ?? 'staging', version, source }, errors);
 }
 
-export type DraftInput = { branch: string };
+export type DraftInput = { category: 'platform'; branch: string } | { category: 'native'; branch: string; version: string };
 export function parseDraftInput(b: Body): Result<DraftInput> {
 	const errors: Record<string, string> = {};
+	const category: ReleaseCategory = oneOf(b.category, ['platform', 'native'] as const) ?? 'platform';
 	const branch = text(b.branch, 200);
 	if (!branch) errors.branch = 'Pick a branch.';
-	return done({ branch }, errors);
+	if (category === 'platform') return done({ category, branch }, errors);
+	const version = text(b.version, 100);
+	if (!parseVersion(version)) errors.version = 'Use a version like 1.0.1.';
+	return done({ category, branch, version }, errors);
 }
 
 export type NotesInput = { notes: string };

@@ -157,6 +157,7 @@ data class SignInActions(
     val onForgotAgain: () -> Unit = {},
     /** "Continue with Google"; null where the platform can't bring Google's answer back (desktop). */
     val onGoogle: (() -> Unit)? = null,
+    val onDismissErrorSheet: () -> Unit = {},
 )
 
 /**
@@ -192,9 +193,14 @@ fun SignInScreen(viewModel: SignInViewModel, modifier: Modifier = Modifier, open
                 onSendReset = viewModel::sendResetLink,
                 onForgotAgain = viewModel::forgotAgain,
                 onGoogle = openGoogle?.let { open -> { viewModel.continueWithGoogle(open) } },
+                onDismissErrorSheet = viewModel::dismissErrorSheet,
             ),
         )
         NomiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(SnackbarPadding))
+        ai.nomi.designsystem.ds.AppErrorBottomSheet(
+            event = state.errorSheet,
+            onDismiss = viewModel::dismissErrorSheet,
+        )
     }
 }
 

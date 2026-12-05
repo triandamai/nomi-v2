@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseIdea, parseItem, parsePost, safeUrl } from './validate';
+import { parseDraftInput, parseIdea, parseItem, parsePost, safeUrl } from './validate';
 
 describe('links', () => {
 	it('accepts only full https links', () => {
@@ -49,5 +49,16 @@ describe('ideas and plan items', () => {
 	it('checks item area and status', () => {
 		expect(parseItem({ title: 'Finalize pricing', area: 'launch', status: 'todo' }).ok).toBe(true);
 		expect(parseItem({ title: 'Finalize pricing', area: 'moon', status: 'todo' }).ok).toBe(false);
+	});
+});
+
+describe('release drafts', () => {
+	it('defaults to platform and needs only a branch', () => {
+		expect(parseDraftInput({ branch: 'staging/0.1.33' })).toEqual({ ok: true, value: { category: 'platform', branch: 'staging/0.1.33' } });
+	});
+	it('needs a version for native', () => {
+		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' } });
+		const r = parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0' });
+		expect(!r.ok && r.errors.version).toBe('Use a version like 1.0.1.');
 	});
 });
