@@ -76,6 +76,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -416,16 +418,22 @@ fun ChatComposer(
 ) {
     val state = rememberComposerField(value, onValueChange, mentions)
     val guard = rememberSendGuard(clock)
+    val coarse = NomiTheme.coarsePointer
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val canSend = (value.isNotBlank() || attached) && blocked == null && !waiting
     fun send() {
         if (!canSend || !guard.settled()) return
         guard.sent()
+        if (coarse) {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
         onSend()
     }
     fun stop() {
         if (guard.settled()) onStop?.invoke()
     }
-    val coarse = NomiTheme.coarsePointer
     Box(modifier.fillMaxWidth()) {
         Column(
             Modifier

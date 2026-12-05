@@ -48,6 +48,7 @@ import ai.nomi.companion.CompanionSound
 import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.bubbleSystemGestureExclusion
 import ai.nomi.companion.panelPlacement
 import ai.nomi.core.AppError
 import ai.nomi.data.AppErrorCenter
@@ -603,6 +604,7 @@ private fun InAppFloatingBubbleOverlay(
                 liquidStretchX = liquidStretchX,
                 liquidStretchY = liquidStretchY,
                 onTapHead = { companion.stateMachine.toggleExpanded() },
+                modifier = Modifier.bubbleSystemGestureExclusion(marginPx.toFloat()),
                 onDragStart = {
                     dragging = true
                     capturedInDismiss = false
