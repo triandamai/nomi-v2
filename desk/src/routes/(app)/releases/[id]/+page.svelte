@@ -70,8 +70,8 @@
 	const approveRefusal = $derived(canApprove(editable, data.user.id));
 	const publishRefusal = $derived.by(() => {
 		if (!data.connected) return NOT_CONNECTED;
-		if (headSha && release.status !== 'failed') return canPublish(editable, headSha);
-		return canPublish(editable, release.commitSha);
+		if (headSha && release.status !== 'failed') return canPublish(editable, headSha, data.leaders);
+		return canPublish(editable, release.commitSha, data.leaders);
 	});
 	const canDelete = $derived(!published && (data.user.role === 'admin' || data.user.id === release.createdBy));
 

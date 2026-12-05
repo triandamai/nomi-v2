@@ -1,5 +1,5 @@
 import type { TransactionSql } from 'postgres';
-import { canApprove, canPublish } from '$lib/domain/release-rules';
+import { canApprove, canPublish, type Leaders } from '$lib/domain/release-rules';
 import { branchName, branchSuggestions, compareVersions, formatVersion, nativeTagFor, nativeVersionProblem, nativeVersionSuggestions, parseBranch, parseNativeTag, parseTag, parseVersion, previousNativeTag, previousTag, tagFor, type Environment, type BranchKind, type Version } from '$lib/domain/semver';
 import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseAsset, ReleaseStatus, User } from '$lib/domain/types';
 import { sql } from './db';
@@ -18,6 +18,7 @@ const ENVIRONMENT: Record<BranchKind, Release['environment']> = { staging: 'stag
 
 const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string));
 const missingBranch = (name: string) => new ReleaseRefused(`Couldn’t find the branch ${name}.`);
+export const leaders = (): Leaders => ({ founderEmail: process.env.DESK_FOUNDER_EMAIL ?? '', ctoEmail: process.env.DESK_CTO_EMAIL ?? '' });
 const editableStatus = (status: ReleaseStatus): ReleaseStatus => (status === 'failed' ? 'draft' : status);
 
 function toRelease(r: Row, approvals: Approval[]): Release {
@@ -35,6 +36,7 @@ function toRelease(r: Row, approvals: Approval[]): Release {
 		failure: r.failure,
 		createdBy: r.created_by,
 		createdByName: r.created_by_name,
+		createdByEmail: r.created_by_email,
 		createdAt: ts(r.created_at),
 		publishedBy: r.published_by,
 		publishedByName: r.published_by_name,
@@ -48,20 +50,20 @@ function toRelease(r: Row, approvals: Approval[]): Release {
 
 async function readReleases(db: Db, ids: number[] | null): Promise<Release[]> {
 	const rows = await db`
-		SELECT r.*, c.name AS created_by_name, p.name AS published_by_name
+		SELECT r.*, c.name AS created_by_name, c.email AS created_by_email, p.name AS published_by_name
 		FROM releases r JOIN users c ON c.id = r.created_by LEFT JOIN users p ON p.id = r.published_by
 		WHERE ${ids === null ? db`true` : db`r.id = ANY(${ids})`}
 		ORDER BY r.created_at DESC, r.id DESC`;
 	if (!rows.length) return [];
 	const approvals = await db`
-		SELECT a.release_id, a.user_id, a.commit_sha, a.created_at, u.name
-		FROM release_approvals a JOIN users u ON u.id = a.user_id
+		SELECT a.release_id, a.user_id, a.commit_sha, a.created_at, u.name, u.email, COALESCE(m.is_founder, false) AS co_founder
+		FROM release_approvals a JOIN users u ON u.id = a.user_id LEFT JOIN members m ON m.id = u.member_id
 		WHERE a.release_id = ANY(${rows.map((r) => r.id)}) AND NOT u.disabled
 		ORDER BY a.created_at, a.user_id`;
 	return rows.map((r) =>
 		toRelease(
 			r,
-			approvals.filter((a) => a.release_id === r.id).map((a): Approval => ({ userId: a.user_id, name: a.name, commitSha: a.commit_sha, at: ts(a.created_at) })),
+			approvals.filter((a) => a.release_id === r.id).map((a): Approval => ({ userId: a.user_id, name: a.name, email: a.email, coFounder: a.co_founder, commitSha: a.commit_sha, at: ts(a.created_at) })),
 		),
 	);
 }
@@ -283,7 +285,7 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 			if (taggedSha && taggedSha !== release.commitSha) throw new ReleaseRefused(`${release.tag} already points at another commit on GitHub.`);
 			const head = taggedSha ? { sha: release.commitSha } : await gh.branchHead(release.branch);
 			if (!head) throw missingBranch(release.branch);
-			const refusal = canPublish(editable, head.sha);
+			const refusal = canPublish(editable, head.sha, leaders());
 			if (refusal) throw new ReleaseRefused(refusal);
 			changingGitHub = true;
 			if (!taggedSha) await gh.createRef(tagRef, release.commitSha);

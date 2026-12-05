@@ -59,7 +59,11 @@ branches by pull request, and CI runs on them.
 drafts the notes since the previous tag of the same environment, you edit them, then publish creates
 the tag and the GitHub release.
 
-Production needs 2 approvals from people other than its creator, on the exact commit. If the branch
+Production needs 2 approvals from people other than its creator, on the exact commit. When anyone but
+the founder created the release, one approval must come from the founder or the CTO and the other from
+a co-founder (anyone marked Founder on the Team page; the founder and the CTO count). The founder's own
+releases take any 2 other people. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account
+emails; until both are set, nothing can be published to production. If the branch
 moves, publishing is blocked until someone uses "Use latest commit" to point the release at the new
 head; that clears the approvals, so the new commit needs 2 approvals again. Each release shows its
 pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
