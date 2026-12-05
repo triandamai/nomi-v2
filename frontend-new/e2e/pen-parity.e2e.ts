@@ -17,7 +17,10 @@ for (const sheet of Object.keys(pen)) {
 	test(`the ${sheet} sheet sits on the pen's bounds`, async ({ page }) => {
 		await page.setViewportSize({ width: 1600, height: 900 });
 		await page.goto(`/design-system/${sheet}?theme=dark`);
-		await page.evaluate(() => document.fonts.ready);
+		await page.evaluate(async () => {
+			await document.fonts.ready;
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+		});
 		const ours = await page.evaluate(() => {
 			const nav = document.querySelector('nav[aria-label="Design sheets"]')!;
 			const parts = [...nav.parentElement!.children].filter((el) => el !== nav);

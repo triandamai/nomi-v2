@@ -24,8 +24,8 @@ pub const REAP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// Delete the sandboxes in the outbox that are due, returning how many were removed from it. A
 /// sandbox the provider no longer knows counts as deleted. A failure keeps the row, with the
 /// attempt counted and the next try pushed back.
-pub async fn drain_deletions(pool: &PgPool, provider: &dyn SandboxProvider) -> usize {
-    match try_drain(pool, provider).await {
+pub async fn drain_deletions(pool: &PgPool, provider: &dyn SandboxProvider, provider_name: &str) -> usize {
+    match try_drain(pool, provider, provider_name).await {
         Ok(done) => done,
         Err(e) => {
             tracing::warn!(error = %e, "sandbox cleanup: working the deletion outbox failed");
@@ -34,14 +34,15 @@ pub async fn drain_deletions(pool: &PgPool, provider: &dyn SandboxProvider) -> u
     }
 }
 
-async fn try_drain(pool: &PgPool, provider: &dyn SandboxProvider) -> Result<usize, sqlx::Error> {
+async fn try_drain(pool: &PgPool, provider: &dyn SandboxProvider, provider_name: &str) -> Result<usize, sqlx::Error> {
     // The row locks keep a second worker from taking the same rows while the provider is called.
     let mut tx = pool.begin().await?;
     let due: Vec<(Uuid, String, i32)> = sqlx::query_as(
-        "SELECT id, sandbox_id, attempts FROM sandbox_deletions WHERE retry_at IS NULL OR retry_at <= now() \
+        "SELECT id, sandbox_id, attempts FROM sandbox_deletions WHERE provider = $2 AND (retry_at IS NULL OR retry_at <= now()) \
          ORDER BY created_at LIMIT $1 FOR UPDATE SKIP LOCKED",
     )
     .bind(DELETION_BATCH)
+    .bind(provider_name)
     .fetch_all(&mut *tx)
     .await?;
     let mut done = 0;

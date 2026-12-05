@@ -16,11 +16,10 @@ use nomi_sandbox::{CreateSpec, PreviewUrl, ResumeSpec, SandboxError, SandboxId, 
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::configuration::SandboxConfig;
+use crate::configuration::{SandboxBackend, SandboxConfig};
 use crate::sandbox_store::{self as store, Desired, SandboxRow, State};
 
 /// The provider name stored on a project's sandbox row.
-pub const PROVIDER_NAME: &str = "boat";
 
 /// How long a resumed or created sandbox may take to report running before the attempt is retried.
 const RESUME_READY_TIMEOUT: Duration = Duration::from_secs(120);
@@ -226,6 +225,10 @@ impl SandboxManager {
         &self.provider
     }
 
+    pub fn provider_name(&self) -> &'static str {
+        self.cfg.backend.name()
+    }
+
     pub fn new(provider: Arc<dyn SandboxProvider>, steps: Arc<dyn ProjectSteps>, pool: PgPool, cfg: SandboxConfig) -> Self {
         let limiter = Mutex::new(StartLimiter::new(cfg.starts_per_minute, cfg.starts_per_hour));
         Self { provider, limiter, pool, steps, cfg, seen: Mutex::default(), stop_only: AtomicBool::new(false), lease_renew_every: LEASE_RENEW_EVERY }
@@ -287,6 +290,7 @@ impl SandboxManager {
             db(store::get(&mut conn, project_id).await)?
         };
         let Some(row) = row else { return Ok(ReconcileOutcome::Settled) };
+        let row = self.adopt(row).await?;
         // Where the walk starts from, for the first transition's `from`.
         self.seen.lock().unwrap_or_else(|e| e.into_inner()).entry(project_id).or_insert((row.state, Instant::now()));
         match row.desired {
@@ -488,7 +492,7 @@ impl SandboxManager {
     /// Queue a sandbox for deletion at the provider, when a delete just now didn't work.
     async fn enqueue_deletion(&self, project_id: Uuid, id: &SandboxId) {
         let queued = sqlx::query("INSERT INTO sandbox_deletions (provider, sandbox_id, project_id) VALUES ($1, $2, $3) ON CONFLICT (sandbox_id) DO NOTHING")
-            .bind(PROVIDER_NAME)
+            .bind(self.cfg.backend.name())
             .bind(&id.0)
             .bind(project_id)
             .execute(&self.pool)
@@ -626,6 +630,18 @@ impl SandboxManager {
         }
         self.forget_inner(row.project_id, 0, still_exists).await?;
         Ok(self.defer(row.project_id, Utc::now()).await)
+    }
+
+    async fn adopt(&self, row: SandboxRow) -> Result<SandboxRow, Exit> {
+        let current = self.cfg.backend.name();
+        if row.provider == current {
+            return Ok(row);
+        }
+        self.forget_inner(row.project_id, 0, true).await?;
+        db(sqlx::query("UPDATE project_sandboxes SET provider = $2 WHERE project_id = $1").bind(row.project_id).bind(current).execute(&self.pool).await)?;
+        let mut conn = db(self.pool.acquire().await)?;
+        let adopted = db(store::get(&mut conn, row.project_id).await)?;
+        Ok(adopted.unwrap_or(SandboxRow { provider: current.to_string(), sandbox_id: None, ..row }))
     }
 
     async fn bring_up(&self, row: SandboxRow) -> Result<ReconcileOutcome, Exit> {
@@ -1111,7 +1127,7 @@ pub async fn sandbox_check_in(
     let found = crate::routes::project_sandbox::availability(conn, project_id, Some(user_id), config).await?;
     // An open page keeps the sandbox awake only once there is a build to preview.
     if found.is_some_and(|a| a.runtime == crate::routes::project_sandbox::RUNTIME_SANDBOX && a.available) && nomi_agent_coding::runtime::build_state(conn, project_id).await?.ready_to_preview() {
-        store::want_running(conn, project_id, PROVIDER_NAME).await?;
+        store::want_running(conn, project_id, config.map_or(SandboxBackend::Boat.name(), |c| c.backend.name())).await?;
     }
     Ok(Some(nomi_agent_coding::runtime::files_version(conn, project_id).await?))
 }

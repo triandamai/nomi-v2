@@ -11,7 +11,7 @@ use nomi_sandbox::{FakeProvider, PreviewUrl, SandboxError, SandboxId};
 use nomi_server::configuration::{Rollout, SandboxConfig};
 use nomi_server::sandbox_manager::{sandbox_check_in, ProjectSteps, SandboxManager};
 use nomi_server::sandbox_store::{self as store, Desired, State};
-use nomi_worker::sandbox_worker::{pass_mode, PassMode, SandboxWorker, PROVIDER_NAME};
+use nomi_worker::sandbox_worker::{pass_mode, PassMode, SandboxWorker};
 use sqlx::PgPool;
 use support::App;
 use uuid::Uuid;
@@ -38,6 +38,7 @@ impl ProjectSteps for OkSteps {
 
 fn config() -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: nomi_sandbox::Size::Small,
@@ -72,7 +73,7 @@ const SANDBOX_PAGE: Option<&str> = Some("sandbox");
 
 async fn want_running(pool: &PgPool, p: Uuid) {
     let mut conn = pool.acquire().await.unwrap();
-    store::want_running(&mut conn, p, PROVIDER_NAME).await.unwrap();
+    store::want_running(&mut conn, p, "boat").await.unwrap();
 }
 
 async fn row(pool: &PgPool, p: Uuid) -> store::SandboxRow {
@@ -155,7 +156,7 @@ async fn the_sandbox_page_over_allowance_or_cooling_down_wakes_nothing(pool: PgP
     sandbox_check_in(&mut conn, p, owner, SANDBOX_PAGE, Some(&spent)).await.unwrap();
     assert!(store::get(&mut conn, p).await.unwrap().is_none(), "over the allowance: not started");
 
-    store::want_running(&mut conn, p, PROVIDER_NAME).await.unwrap();
+    store::want_running(&mut conn, p, "boat").await.unwrap();
     store::want_stopped(&mut conn, p).await.unwrap();
     store::enter_cooldown(&mut conn, p, chrono::Utc::now() + chrono::Duration::minutes(30), "boom").await.unwrap();
     sandbox_check_in(&mut conn, p, owner, SANDBOX_PAGE, Some(&config())).await.unwrap();

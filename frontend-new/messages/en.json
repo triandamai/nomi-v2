@@ -1278,7 +1278,7 @@
 	"admin_cfg_xendit": "Payments · Xendit",
 	"admin_cfg_xendit_desc": "The keys plans are paid with. Test them after saving.",
 	"admin_cfg_sandbox": "Sandbox",
-	"admin_cfg_sandbox_desc": "Projects running on server sandboxes. Anything but on keeps every project in the browser.",
+	"admin_cfg_sandbox_desc": "Projects running on server sandboxes. Anything but on keeps every project in the browser. Provider picks boat.dev or a Nirvana Sandbox VM; fill in that provider's fields.",
 	"admin_cfg_attachments_max_file_mb": "Largest file (MB)",
 	"admin_cfg_attachments_max_video_mb": "Largest video (MB)",
 	"admin_cfg_attachments_max_message_mb": "All files in a message (MB)",
@@ -1321,8 +1321,8 @@
 	"admin_cfg_xendit_public_key": "Public key",
 	"admin_cfg_xendit_base_url": "Address",
 	"admin_cfg_sandbox_enabled": "Sandboxes",
-	"admin_cfg_sandbox_api_base": "Provider address",
-	"admin_cfg_sandbox_api_key": "Provider key",
+	"admin_cfg_sandbox_api_base": "boat.dev address",
+	"admin_cfg_sandbox_api_key": "boat.dev key",
 	"admin_cfg_sandbox_size": "Size",
 	"admin_cfg_sandbox_idle_stop_secs": "Stop when idle for (seconds)",
 	"admin_cfg_sandbox_rollout": "Who gets them",
@@ -4114,5 +4114,10 @@
 	"projects_files_none": "none yet",
 	"projects_deck_size": "{count} · 16:9 · speaker notes",
 	"projects_versions_approved": "{count} · version {version} approved",
-	"projects_versions": "{count} · version {version}"
+	"projects_versions": "{count} · version {version}",
+	"admin_cfg_sandbox_provider": "Provider",
+	"admin_cfg_sandbox_nirvana_api_base": "Nirvana address",
+	"admin_cfg_sandbox_nirvana_api_key": "Nirvana key",
+	"admin_cfg_sandbox_nirvana_vm_id": "Nirvana Sandbox VM id",
+	"admin_cfg_sandbox_nirvana_image": "Nirvana image"
 }
