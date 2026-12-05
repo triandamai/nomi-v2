@@ -47,6 +47,8 @@ pub struct Preferences {
     pub accent_color: String,
     #[serde(default = "default_timezone")]
     pub timezone: String,
+    #[serde(default = "default_language")]
+    pub language: String,
     pub home_layout: Option<String>,
     pub drawer_pins: Option<Vec<String>>,
     #[serde(default = "default_true")]
@@ -64,6 +66,8 @@ pub struct PreferencesUpdate {
     pub accent_color: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timezone: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub home_layout: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -147,6 +151,10 @@ fn default_accent() -> String {
 
 fn default_timezone() -> String {
     DEFAULT_TIMEZONE.to_owned()
+}
+
+fn default_language() -> String {
+    "en".to_owned()
 }
 
 fn default_true() -> bool {

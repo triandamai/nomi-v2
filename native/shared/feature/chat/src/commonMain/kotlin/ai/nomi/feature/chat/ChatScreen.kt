@@ -194,6 +194,7 @@ fun ChatScreen(
         onAttach = attach,
         onRetryFile = viewModel::retryFile,
         onRemoveFile = viewModel::removeFile,
+        onSelectModel = viewModel::selectModel,
         onSuggestion = viewModel::useSuggestion,
         onBack = onBack,
         modifier = modifier,
@@ -243,6 +244,7 @@ fun ChatContent(
     onRetryFile: (String) -> Unit = {},
     /** Takes a file out of the composer, by its key. */
     onRemoveFile: (String) -> Unit = {},
+    onSelectModel: ((String) -> Unit)? = null,
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
     val focusManager = LocalFocusManager.current
@@ -317,6 +319,8 @@ fun ChatContent(
             val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
                 { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
             }
+            val modelSheetOpen = remember { androidx.compose.runtime.mutableStateOf(false) }
+            val canPickModel = composer.models.isNotEmpty() && onSelectModel != null
             val trackComposerFocus = Modifier.onFocusChanged { composerFocused = it.hasFocus }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
@@ -326,12 +330,22 @@ fun ChatContent(
                     onSend = onSend,
                     placeholder = placeholder,
                     modifier = trackComposerFocus,
+                    model = composer.modelLabel,
+                    onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
                     waiting = waiting,
                     onAttach = onAttach,
                     files = files,
                     attached = attached,
                     blocked = blockedLine(blocked),
                 )
+                if (canPickModel) {
+                    ai.nomi.designsystem.ds.thread.PhoneModelSheet(
+                        open = modelSheetOpen.value,
+                        groups = composer.models,
+                        onPick = { onSelectModel?.invoke(it) },
+                        onClose = { modelSheetOpen.value = false },
+                    )
+                }
             } else {
                 Column(
                     Modifier
@@ -349,6 +363,9 @@ fun ChatContent(
                         onSend = onSend,
                         placeholder = if (placeholder == PLACEHOLDER) DESK_PLACEHOLDER else placeholder,
                         modifier = trackComposerFocus,
+                        model = composer.modelLabel,
+                        models = composer.models,
+                        onPickModel = onSelectModel,
                         waiting = waiting,
                         pickerAbove = true,
                         onAttach = onAttach,

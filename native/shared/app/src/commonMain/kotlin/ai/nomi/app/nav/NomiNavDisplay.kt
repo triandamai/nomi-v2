@@ -142,6 +142,8 @@ fun NomiNavDisplay(
                         onOpenMoney = { backStack.openFromYou(Money) },
                         onOpenReminders = { backStack.openFromYou(Reminders) },
                         onOpenProfile = { backStack.openFromYou(Profile) },
+                        onOpenModels = { backStack.openFromYou(Models) },
+                        onOpenPlan = { backStack.openFromYou(Plan) },
                     )
                 } else {
                     SettingsScreen(koinViewModel(), onOpenConnections = { backStack.open(Connections) }, onOpenDesignSystem = { backStack.open(DesignSystem) })
@@ -158,6 +160,18 @@ fun NomiNavDisplay(
                 } else {
                     LaunchedEffect(Unit) { if (backStack.lastOrNull() == Profile) backStack.back() }
                 }
+            }
+            entry<Models> {
+                ai.nomi.app.screens.models.ModelsScreen(
+                    koinViewModel(),
+                    onBack = { backStack.back() },
+                )
+            }
+            entry<Plan> {
+                ai.nomi.app.screens.plan.PlanScreen(
+                    koinViewModel(),
+                    onBack = { backStack.back() },
+                )
             }
             entry<GeneralSettings> {
                 // A phone's page over You; a window that has grown past a phone goes back to the settings screen.

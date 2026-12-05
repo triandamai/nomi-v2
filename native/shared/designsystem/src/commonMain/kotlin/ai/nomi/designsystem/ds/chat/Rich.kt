@@ -146,31 +146,37 @@ private fun CodeTokenKind.color(): Color = when (this) {
  * with a footer toggle (native copy: frontend-new has no key for it).
  */
 @Composable
-fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, file: String? = null, tokens: List<List<CodeToken>>? = null) {
+fun CodeBlock(
+    code: String,
+    modifier: Modifier = Modifier,
+    language: String? = null,
+    file: String? = null,
+    tokens: List<List<CodeToken>>? = null,
+    defaultExpanded: Boolean = false,
+) {
     val copier = rememberCopier()
     val allLines = tokens ?: plainLines(code)
-    val foldable = allLines.size > CODE_FOLDED_LINES
-    var open by rememberSaveable(code) { mutableStateOf(false) }
-    val lines = if (foldable && !open) allLines.take(CODE_FOLDED_LINES) else allLines
+    var open by rememberSaveable(code) { mutableStateOf(defaultExpanded) }
+    val lineCountLabel = if (allLines.size == 1) "1 line" else "${allLines.size} lines"
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
-        footer = if (foldable) {
-            {
-                DsHitArea {
-                    DsText(
-                        if (open) "Show less" else "Show all %d lines".fill(allLines.size),
-                        Ds.caption, Ds.text2,
-                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
-                    )
-                }
-            }
-        } else {
-            null
-        },
+        headerDivider = open,
         header = {
-            if (language != null) Text(language, style = Ds.label, color = Ds.text3)
-            DsText(file ?: "", Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouch)
+                    .clip(DsShapes.xs)
+                    .clickable(role = Role.Button) { open = !open },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(if (open) Lucide.ChevronDown else Lucide.ChevronRight, 14.dp, Ds.text3)
+                if (language != null) Text(language, style = Ds.label, color = Ds.text3)
+                if (file != null) DsText(file, Ds.label, Ds.text2, Modifier.weight(1f, fill = false), singleLine = true)
+                Text(lineCountLabel, style = Ds.caption, color = Ds.text3)
+            }
             Row(
                 Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { copier.copy(code) },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -181,16 +187,18 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
             }
         },
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 12.dp, end = 14.dp)) {
-            Column {
-                lines.forEachIndexed { index, _ -> Text((index + 1).toString(), style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp)) }
-            }
-            Column(Modifier.padding(start = 14.dp)) {
-                lines.forEach { line ->
-                    Text(
-                        buildAnnotatedString { line.forEach { token -> withStyle(SpanStyle(color = token.kind.color())) { append(token.text) } } },
-                        style = style, softWrap = false,
-                    )
+        if (open) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 12.dp, end = 14.dp)) {
+                Column {
+                    allLines.forEachIndexed { index, _ -> Text((index + 1).toString(), style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp)) }
+                }
+                Column(Modifier.padding(start = 14.dp)) {
+                    allLines.forEach { line ->
+                        Text(
+                            buildAnnotatedString { line.forEach { token -> withStyle(SpanStyle(color = token.kind.color())) { append(token.text) } } },
+                            style = style, softWrap = false,
+                        )
+                    }
                 }
             }
         }

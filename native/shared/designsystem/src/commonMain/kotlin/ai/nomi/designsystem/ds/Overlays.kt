@@ -719,9 +719,10 @@ fun DsSheetOption(
     Row(
         modifier
             .fillMaxWidth()
-            .dsFocusRing(focused, DsShapes.xs, Ds.focus, OptionRing, -OptionRing)
+            .dsFocusRing(focused, DsShapes.md, Ds.focus, OptionRing, -OptionRing)
             .onFocusChanged { focused = it.isFocused }
             .then(if (detail != null) Modifier.heightIn(min = OptionDetailHeight) else Modifier.height(OptionHeight))
+            .clip(DsShapes.md)
             .selectable(chosen, role = Role.Button, onClick = onClick)
             .padding(horizontal = OptionPadX, vertical = if (detail != null) OptionPadY else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(OptionGap),

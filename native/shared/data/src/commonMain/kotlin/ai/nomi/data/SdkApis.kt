@@ -97,6 +97,7 @@ class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
             theme = request.theme,
             accentColor = request.accentColor,
             timezone = request.timezone,
+            language = request.language,
             homeLayout = request.homeLayout,
             drawerPins = request.drawerPins,
             drawerRecents = request.drawerRecents,
@@ -123,6 +124,7 @@ class SdkHomeApi(private val engine: NomiEngine) : HomeApi {
         theme = theme,
         accentColor = accentColor,
         timezone = timezone,
+        language = language,
         homeLayout = homeLayout,
         drawerPins = drawerPins,
         drawerRecents = drawerRecents,
@@ -253,6 +255,154 @@ class SdkUsageApi(private val engine: NomiEngine) : UsageApi {
         val usage = engine.get().usageBrief()
         UsageBriefDto(UsagePlanDto(usage.plan.name, usage.plan.monthlyTokens), usage.month, usage.tokensUsed, usage.canUpgrade)
     }
+
+    override suspend fun plans(): ai.nomi.network.PlansOverviewDto = translated {
+        val overview = engine.get().plans()
+        ai.nomi.network.PlansOverviewDto(
+            plans = overview.plans.map {
+                ai.nomi.network.PlanOptionDto(
+                    id = it.id,
+                    slug = it.slug,
+                    name = it.name,
+                    description = it.description,
+                    monthlyTokens = it.monthlyTokens,
+                    priceLabel = it.priceLabel,
+                    features = it.features,
+                    promoLabel = it.promoLabel,
+                    promoPriceLabel = it.promoPriceLabel,
+                    isDefault = it.isDefault,
+                    isActive = it.isActive,
+                    sortOrder = it.sortOrder,
+                    priceIdr = it.priceIdr,
+                    promoPriceIdr = it.promoPriceIdr,
+                )
+            },
+            currentPlanId = overview.currentPlanId,
+            monthlyTokens = overview.monthlyTokens,
+            customQuota = overview.customQuota,
+            waitlist = overview.waitlist,
+            checkoutAvailable = overview.checkoutAvailable,
+        )
+    }
+
+    override suspend fun checkoutPlan(planId: String): String = translated {
+        engine.get().checkoutPlan(planId)
+    }
+
+    override suspend fun joinPlanWaitlist(planId: String): Boolean = translated {
+        engine.get().joinPlanWaitlist(planId)
+    }
+}
+
+class SdkModelsApi(private val engine: NomiEngine) : ai.nomi.network.ModelsApi {
+    override suspend fun options(): ai.nomi.network.ModelOptionsDto = translated {
+        val options = engine.get().modelOptions()
+        ai.nomi.network.ModelOptionsDto(
+            groups = options.groups.map { group ->
+                ai.nomi.network.ModelGroupDto(
+                    id = group.id,
+                    source = group.source,
+                    providerId = group.providerId,
+                    hasLogo = group.hasLogo,
+                    label = group.label,
+                    connectionId = group.connectionId,
+                    error = group.error,
+                    models = group.models.map { option ->
+                        ai.nomi.network.ModelOptionDto(
+                            key = option.key,
+                            label = option.label,
+                            modelId = option.modelId,
+                            free = option.free,
+                            enabled = option.enabled,
+                            locked = option.locked,
+                        )
+                    },
+                )
+            },
+            current = options.current?.toDto(),
+        )
+    }
+
+    override suspend fun setVisibility(changes: List<ai.nomi.network.ModelVisibilityChangeDto>) = translated {
+        engine.get().setModelVisibility(
+            changes.map { ai.nomi.sdk.ModelVisibilityChange(it.key, it.enabled) },
+        )
+    }
+
+    override suspend fun chatModel(sessionId: String): ai.nomi.network.ModelChoiceDto? = translated {
+        engine.get().chatModel(sessionId)?.toDto()
+    }
+
+    override suspend fun setChatModel(sessionId: String, key: String): ai.nomi.network.ModelChoiceDto? = translated {
+        engine.get().setChatModel(sessionId, key)?.toDto()
+    }
+
+    override suspend fun setDefaultModel(key: String): ai.nomi.network.ModelChoiceDto? = translated {
+        engine.get().setDefaultModel(key)?.toDto()
+    }
+
+    override suspend fun userModels(): ai.nomi.network.UserModelsOverviewDto = translated {
+        val overview = engine.get().userModels()
+        ai.nomi.network.UserModelsOverviewDto(
+            adminModels = overview.adminModels.map {
+                ai.nomi.network.UserModelOptionDto(it.id, it.label, it.provider, it.providerLabel, it.modelId)
+            },
+            codingKind = overview.codingKind,
+            codingAdminModelId = overview.codingAdminModelId,
+            defaultCodingModelId = overview.defaultCodingModelId,
+        )
+    }
+
+    override suspend fun setCodingSelection(kind: String, adminModelId: String?) = translated {
+        engine.get().setCodingSelection(kind, adminModelId)
+    }
+
+    override suspend fun providers(): List<ai.nomi.network.LlmProviderDto> = translated {
+        engine.get().llmProviders().map {
+            ai.nomi.network.LlmProviderDto(
+                id = it.id,
+                name = it.name,
+                description = it.description,
+                recommended = it.recommended,
+                authType = it.authType,
+                kind = it.kind,
+                defaultBaseUrl = it.defaultBaseUrl,
+                modelCount = it.modelCount.toInt(),
+            )
+        }
+    }
+
+    override suspend fun connections(): List<ai.nomi.network.LlmConnectionDto> = translated {
+        engine.get().llmConnections().map { it.toDto() }
+    }
+
+    override suspend fun connectProvider(providerId: String, apiKey: String?, baseUrl: String?): ai.nomi.network.LlmConnectionDto = translated {
+        engine.get().connectLlmProvider(providerId, apiKey, baseUrl).toDto()
+    }
+
+    override suspend fun disconnectProvider(id: String) = translated {
+        engine.get().disconnectLlmProvider(id)
+    }
+
+    private fun ai.nomi.sdk.ModelChoice.toDto() = ai.nomi.network.ModelChoiceDto(
+        key = key,
+        label = label,
+        modelId = modelId,
+        providerId = providerId,
+        providerLabel = providerLabel,
+        hasLogo = hasLogo,
+        chatOnly = chatOnly,
+    )
+
+    private fun ai.nomi.sdk.LlmConnection.toDto() = ai.nomi.network.LlmConnectionDto(
+        id = id,
+        providerId = providerId,
+        label = label,
+        authType = authType,
+        kind = kind,
+        baseUrl = baseUrl,
+        apiKeyMasked = apiKeyMasked,
+    )
 }
 
 class SdkProjectsApi(private val engine: NomiEngine) : ProjectsApi {

@@ -65,6 +65,8 @@ fun NewChatScreen(viewModel: NewChatViewModel, onStarted: (String) -> Unit, onBa
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val modelLabel by viewModel.modelLabel.collectAsStateWithLifecycle()
+    val models by viewModel.models.collectAsStateWithLifecycle()
     NewChatContent(
         draft = draft,
         busy = busy,
@@ -74,6 +76,9 @@ fun NewChatScreen(viewModel: NewChatViewModel, onStarted: (String) -> Unit, onBa
         onStarter = { text -> viewModel.startWith(text, onStarted) },
         onBack = onBack,
         modifier = modifier,
+        modelLabel = modelLabel,
+        models = models,
+        onSelectModel = viewModel::selectModel,
     )
 }
 
@@ -92,6 +97,9 @@ fun NewChatContent(
     onStarter: (String) -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    modelLabel: String? = null,
+    models: List<ai.nomi.designsystem.ds.thread.ModelMenuGroup> = emptyList(),
+    onSelectModel: ((String) -> Unit)? = null,
 ) {
     val phone = isPhoneLayout()
     val focusManager = LocalFocusManager.current
@@ -105,13 +113,14 @@ fun NewChatContent(
     }
     val tapToDismiss = Modifier.dismissKeyboardOnTap(phone || NomiTheme.coarsePointer, { composerFocused }, dismissKeyboard)
     val trackComposerFocus = Modifier.onFocusChanged { composerFocused = it.hasFocus }
-    // The page focuses its field on open, except on a finger (it would raise the keyboard).
     val field = remember { FocusRequester() }
     val focusOnOpen: @Composable () -> Unit = { FocusOnOpen(field) }
     val list = if (phone) PhoneStarterList else DeskStarters
     val items = remember(list) { list.map { (crew, label) -> Starter(crew, label, "→ ${crew.name.lowercase()}") } }
     val pick = { index: Int -> list[index].let { (crew, label) -> onStarter(withMention(label, crew)) } }
     val notice: @Composable (Modifier) -> Unit = { m -> if (error != null) ErrorCallout(error, m) }
+    val modelSheetOpen = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val canPickModel = models.isNotEmpty() && onSelectModel != null
     Column(modifier.fillMaxSize().background(Ds.bg).safeDrawingPadding().imePadding().testTag(NEW_CHAT_SCREEN_TAG)) {
         if (phone) {
             focusOnOpen()
@@ -134,7 +143,25 @@ fun NewChatContent(
                 }
             }
             notice(Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap))
-            PhoneComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = PLACEHOLDER, modifier = trackComposerFocus, waiting = busy, focus = field)
+            PhoneComposer(
+                value = draft,
+                onValueChange = onDraftChange,
+                onSend = onSend,
+                placeholder = PLACEHOLDER,
+                modifier = trackComposerFocus,
+                model = modelLabel,
+                onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
+                waiting = busy,
+                focus = field,
+            )
+            if (canPickModel) {
+                ai.nomi.designsystem.ds.thread.PhoneModelSheet(
+                    open = modelSheetOpen.value,
+                    groups = models,
+                    onPick = { onSelectModel?.invoke(it) },
+                    onClose = { modelSheetOpen.value = false },
+                )
+            }
         } else {
             BoxWithWidth { wide ->
                 focusOnOpen()
@@ -155,7 +182,19 @@ fun NewChatContent(
                         verticalArrangement = Arrangement.spacedBy(DockGap),
                     ) {
                         notice(Modifier)
-                        ChatComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = DESK_PLACEHOLDER, modifier = trackComposerFocus, waiting = busy, pickerAbove = true, focus = field)
+                        ChatComposer(
+                            value = draft,
+                            onValueChange = onDraftChange,
+                            onSend = onSend,
+                            placeholder = DESK_PLACEHOLDER,
+                            modifier = trackComposerFocus,
+                            model = modelLabel,
+                            models = models,
+                            onPickModel = onSelectModel,
+                            waiting = busy,
+                            pickerAbove = true,
+                            focus = field,
+                        )
                     }
                 }
             }

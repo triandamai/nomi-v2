@@ -117,6 +117,8 @@ class ReplyTest {
     @Test
     fun `scrolls a long code line inside its own block, not the thread`() {
         bed.show(width = PHONE_COLUMN) { Box(Modifier.testTag("column")) { Prose("```\nconst url = \"$LONG_URL\";\n```", phone = true) } }
+        rule.onNodeWithText("1 line").performClick()
+        rule.waitForIdle()
         rule.onNode(SemanticsMatcher("scrolls sideways") { node -> (node.config.getOrNull(SemanticsProperties.HorizontalScrollAxisRange)?.maxValue?.invoke() ?: 0f) > 0f }).assertExists()
         assertNothingPastColumn()
     }
@@ -124,6 +126,8 @@ class ReplyTest {
     @Test
     fun `colours the keywords of a fenced code block`() {
         bed.show(width = PHONE_COLUMN) { Prose("```kotlin\nval x = 1\n```", phone = true) }
+        rule.onNodeWithText("kotlin").performClick()
+        rule.waitForIdle()
         val colours = rule.onAllNodes(hasText("val", substring = true), useUnmergedTree = true).fetchSemanticsNodes()
             .flatMap { node -> node.config.getOrNull(SemanticsProperties.Text).orEmpty().flatMap { it.spanStyles } }
             .mapNotNull { it.item.color.takeIf { colour -> colour != Color.Unspecified } }

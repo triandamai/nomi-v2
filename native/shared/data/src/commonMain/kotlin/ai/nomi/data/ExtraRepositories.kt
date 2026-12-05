@@ -107,6 +107,67 @@ class UsageRepository(
             res
         }
     }
+
+    suspend fun plans(): Result<ai.nomi.network.PlansOverviewDto> = runCatching {
+        session.run { api.plans() }
+    }
+
+    suspend fun checkoutPlan(planId: String): Result<String> = runCatching {
+        session.run { api.checkoutPlan(planId) }
+    }
+
+    suspend fun joinPlanWaitlist(planId: String): Result<Boolean> = runCatching {
+        session.run { api.joinPlanWaitlist(planId) }
+    }
+}
+
+class ModelsRepository(
+    private val api: ai.nomi.network.ModelsApi,
+    private val session: SessionScope,
+) {
+    suspend fun options(): Result<ai.nomi.network.ModelOptionsDto> = runCatching {
+        session.run { api.options() }
+    }
+
+    suspend fun setVisibility(changes: List<ai.nomi.network.ModelVisibilityChangeDto>): Result<Unit> = runCatching {
+        session.run { api.setVisibility(changes) }
+    }
+
+    suspend fun chatModel(sessionId: String): Result<ai.nomi.network.ModelChoiceDto?> = runCatching {
+        session.run { api.chatModel(sessionId) }
+    }
+
+    suspend fun setChatModel(sessionId: String, key: String): Result<ai.nomi.network.ModelChoiceDto?> = runCatching {
+        session.run { api.setChatModel(sessionId, key) }
+    }
+
+    suspend fun setDefaultModel(key: String): Result<ai.nomi.network.ModelChoiceDto?> = runCatching {
+        session.run { api.setDefaultModel(key) }
+    }
+
+    suspend fun userModels(): Result<ai.nomi.network.UserModelsOverviewDto> = runCatching {
+        session.run { api.userModels() }
+    }
+
+    suspend fun setCodingSelection(kind: String, adminModelId: String?): Result<Unit> = runCatching {
+        session.run { api.setCodingSelection(kind, adminModelId) }
+    }
+
+    suspend fun providers(): Result<List<ai.nomi.network.LlmProviderDto>> = runCatching {
+        session.run { api.providers() }
+    }
+
+    suspend fun connections(): Result<List<ai.nomi.network.LlmConnectionDto>> = runCatching {
+        session.run { api.connections() }
+    }
+
+    suspend fun connectProvider(providerId: String, apiKey: String?, baseUrl: String?): Result<ai.nomi.network.LlmConnectionDto> = runCatching {
+        session.run { api.connectProvider(providerId, apiKey, baseUrl) }
+    }
+
+    suspend fun disconnectProvider(id: String): Result<Unit> = runCatching {
+        session.run { api.disconnectProvider(id) }
+    }
 }
 
 class ProjectsRepository(
