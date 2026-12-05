@@ -3,8 +3,10 @@ import {
 	buildStudioSceneModel,
 	exportStudioSceneToSVG,
 	getStudioTargetBounds,
+	googleFontsHref,
 	hitTestStudioScene,
-	paintOpenPencilSceneCanvas
+	paintOpenPencilSceneCanvas,
+	resolveDesignImageUrl
 } from './openPencilCanvas';
 import type { StudioDirection, StudioPreview } from './designStudio';
 
@@ -756,5 +758,122 @@ describe('a .pen version the canvas could not read', () => {
 		// 4. SVG path icon traced vector segments
 		expect(calls.some((c) => c.method === 'moveTo')).toBe(true);
 		expect(calls.some((c) => c.method === 'lineTo')).toBe(true);
+	});
+
+	it('extracts and paints linear gradients, image fills, and collects Google Fonts', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			variables: {
+				'bg-top': { type: 'color', value: '#0E1015' },
+				'bg-bottom': { type: 'color', value: '#1B2030' }
+			},
+			children: [
+				{
+					type: 'frame',
+					id: 'screen-hero',
+					name: 'Hero',
+					width: 900,
+					height: 600,
+					layout: 'vertical',
+					fill: {
+						type: 'linear',
+						angle: 165,
+						stops: [
+							{ offset: 0, color: '$bg-top' },
+							{ offset: 1, color: '$bg-bottom' }
+						]
+					},
+					children: [
+						{
+							type: 'rectangle',
+							id: 'hero-photo',
+							width: 480,
+							height: 320,
+							cornerRadius: 16,
+							fill: { type: 'image', src: '_images/hero.png' }
+						},
+						{
+							type: 'text',
+							id: 'hero-title',
+							content: 'Quiet craft',
+							fontFamily: 'Fraunces',
+							fontSize: 48,
+							fill: '#F5F3EF'
+						}
+					]
+				}
+			]
+		});
+
+		const model = buildStudioSceneModel({
+			directions,
+			preview,
+			activeDirection: directions[0],
+			device: 'desktop',
+			rawPenJson: rawPen
+		});
+
+		expect(model.customFills.get('screen-hero')).toEqual([
+			{
+				type: 'linear',
+				angle: 165,
+				stops: [
+					{ offset: 0, color: '#0E1015' },
+					{ offset: 1, color: '#1B2030' }
+				]
+			}
+		]);
+		expect(model.customFills.get('hero-photo')).toEqual([{ type: 'image', src: '_images/hero.png' }]);
+		expect(model.fontFamilies).toContain('Fraunces');
+		expect(googleFontsHref(model.fontFamilies)).toContain('family=Fraunces:');
+		expect(resolveDesignImageUrl('_images/hero.png', 'sess-1')).toBe('/design-images/sess-1/hero.png');
+
+		const gradientsCreated: Array<Array<[number, string]>> = [];
+		let drawnImages = 0;
+		const dummyCtx: any = {
+			measureText: (text: string) => ({ width: text.length * 8 }),
+			save: () => {},
+			restore: () => {},
+			scale: () => {},
+			translate: () => {},
+			clearRect: () => {},
+			beginPath: () => {},
+			rect: () => {},
+			roundRect: () => {},
+			fill: () => {},
+			stroke: () => {},
+			fillText: () => {},
+			fillRect: () => {},
+			strokeRect: () => {},
+			clip: () => {},
+			createLinearGradient: () => {
+				const stops: Array<[number, string]> = [];
+				gradientsCreated.push(stops);
+				return { addColorStop: (o: number, c: string) => stops.push([o, c]) };
+			},
+			drawImage: () => {
+				drawnImages += 1;
+			}
+		};
+
+		const fakeImg = { complete: true, naturalWidth: 800, naturalHeight: 600 } as unknown as HTMLImageElement;
+		const imageCache = new Map<string, HTMLImageElement>([['/design-images/sess-1/hero.png', fakeImg]]);
+
+		paintOpenPencilSceneCanvas({ clientWidth: 900, clientHeight: 600, getContext: () => dummyCtx } as any, model, {
+			panX: 0,
+			panY: 0,
+			zoom: 1,
+			hoveredNodeId: null,
+			selectedNodeId: null,
+			sessionId: 'sess-1',
+			imageCache
+		});
+
+		expect(gradientsCreated.length).toBeGreaterThanOrEqual(1);
+		expect(gradientsCreated[0]).toEqual([
+			[0, '#0E1015'],
+			[1, '#1B2030']
+		]);
+		expect(drawnImages).toBe(1);
 	});
 });

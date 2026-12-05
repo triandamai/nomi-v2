@@ -552,7 +552,24 @@ impl Tool for ScreenshotPreview {
         let target = input.get("target").and_then(Value::as_str);
         let theme = input.get("theme").and_then(Value::as_str);
 
-        let shot = crate::render::render_pen_screenshot(&file_refs, target, theme)?;
+        let mut images = std::collections::HashMap::new();
+        let store = nomi_storage::blob::attachment_store();
+        for (_, content) in &file_refs {
+            for path in extract_design_image_paths(content) {
+                if images.contains_key(&path) {
+                    continue;
+                }
+                if let Some(file) = nomi_agent_core::design_images::file_of(&path) {
+                    if let Ok(Some(bytes)) = store.get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await {
+                        let mime = nomi_agent_core::design_images::content_type(file);
+                        let b64 = nomi_tools_images::to_base64(&bytes);
+                        images.insert(path, format!("data:{mime};base64,{b64}"));
+                    }
+                }
+            }
+        }
+
+        let shot = crate::render::render_pen_screenshot_with_images(&file_refs, target, theme, &images)?;
         let summary = screenshot_message(version, &shot);
         let slug = target
             .map(str::trim)
@@ -569,6 +586,24 @@ impl Tool for ScreenshotPreview {
     }
 }
 
+fn extract_design_image_paths(content: &str) -> Vec<String> {
+    let prefix = nomi_agent_core::design_images::PREFIX;
+    let mut out = Vec::new();
+    let mut rest = content;
+    while let Some(idx) = rest.find(prefix) {
+        let after = &rest[idx..];
+        let end = after
+            .find(|c: char| matches!(c, '"' | '\'' | ')' | ' ' | '\n' | '\r' | '\t' | ',' | '}'))
+            .unwrap_or(after.len());
+        let candidate = &after[..end];
+        if nomi_agent_core::design_images::file_of(candidate).is_some() {
+            out.push(candidate.to_string());
+        }
+        rest = &after[end..];
+    }
+    out
+}
+
 fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) -> String {
     let mut out = format!(
         "Screenshot of preview version {version} — {} ({}, {}×{} px, {} theme).",
@@ -583,17 +618,18 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
         out.push_str(&format!("\nScreens: {}", list.join(", ")));
     }
     if shot.diagnostics.is_empty() {
-        out.push_str("\nLayout diagnostics: none (no overlaps, overflows, collapsed nodes, or unresolved tokens detected).");
+        out.push_str("\nDiagnostics: none (layout, contrast, hierarchy, and anti-slop checks all passed).");
     } else {
-        out.push_str("\nLayout diagnostics (fix these):");
+        out.push_str("\nDiagnostics (fix these before presenting):");
         for d in &shot.diagnostics {
             out.push_str(&format!("\n- {d}"));
         }
     }
     out.push_str(
-        "\nInspect the attached PNG image closely for visual hierarchy, spacing, alignment, contrast, typography scale, \
-         and polish. If anything looks cramped, unbalanced, clipped, or generic, update canvas.pen with save_preview and \
-         re-screenshot before presenting to the user.",
+        "\nInspect the attached PNG image critically like a senior design director: name 2 concrete visual flaws or \
+         slop reflexes you see (border soup, weak headline/body scale, cramped padding, repetitive cards, generic \
+         placeholders, low contrast) and fix them in one pass with patch_preview (or generate_image + patch_preview \
+         for a signature hero visual), then re-screenshot before presenting to the user.",
     );
     out
 }

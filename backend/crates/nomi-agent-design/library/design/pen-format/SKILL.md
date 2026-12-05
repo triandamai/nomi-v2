@@ -61,21 +61,21 @@ Every node has `"type"` and `"id"`, and may have `"name"`, `x`, `y`, `width`, `h
 
 ### Paint
 
-- `fill`: `"#1F6F5C"`, `"#1F6F5C80"` (alpha), a `"$color-…"` token, or a list of these painted bottom to top. **Fills are solid colours only**: a gradient or an image can't be drawn on this canvas. Where your design wants one, use the solid colour that carries it and note the intent for Koda in a caption.
-- `stroke`: `{ "align": "inside", "thickness": 1, "fill": "$color-border" }`. `align` is `"inside"`, `"center"` or `"outside"`. `thickness` can be per side: `{ "bottom": 1 }` for a divider line. A stroke without a `fill` draws nothing.
+- `fill`: a solid colour (`"#1F6F5C"`, `"#1F6F5C80"` with alpha, or a `"$color-…"` token), a **linear gradient** (`{ "type": "linear", "angle": 165, "stops": [{ "offset": 0, "color": "$color-background" }, { "offset": 1, "color": "$color-card" }] }`), an **image fill** (`{ "type": "image", "src": "_images/hero.png" }`), or a list of these painted bottom to top (e.g. an image fill under a dark bottom gradient scrim so white text stays readable).
+- `stroke`: `{ "align": "inside", "thickness": 1, "fill": "$color-border" }`. `align` is `"inside"`, `"center"` or `"outside"`. `thickness` can be per side: `{ "bottom": 1 }` for a hairline divider. A stroke without a `fill` draws nothing. Prefer tonal surface contrast and whitespace over borders; never nest a stroked card inside another stroked card.
 - `cornerRadius`: `12`, a `$token`, or `[12, 12, 0, 0]` (top-left, top-right, bottom-right, bottom-left).
-- `effect`: shadows only. `{ "type": "shadow", "color": "#0000001F", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }`, with `"shadowType": "inner"` for an inner one. A list for several. Blur and glass don't exist here.
+- `effect`: shadows only. `{ "type": "shadow", "color": "#0000001F", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }`, with `"shadowType": "inner"` for an inner one. A list for several.
 
 ### Text
 
-- `content` is the words. `fontFamily` is a family name or a `"$font-…"` token. `fontSize` in px.
+- `content` is the words. `fontFamily` is a Google Font family name (`"Fraunces"`, `"Instrument Serif"`, `"Plus Jakarta Sans"`, `"Space Grotesk"`, `"IBM Plex Mono"`, `"Inter"`) or a `"$font-…"` token. The Studio dynamically loads Google Fonts on the canvas.
+- `fontSize` in px. Give every screen real typographic contrast: display headings at least 2.2x body size (`36`–`56` px vs `15`–`16` px body).
 - `fontWeight`: 100–900, or `"light"`, `"medium"`, `"semibold"`, `"bold"`.
-- `lineHeight`: below 5 it is a multiple of the size (`1.5`), otherwise px (`24`).
-- `letterSpacing` in px (`-0.4` for a large heading).
+- `lineHeight`: below 5 it is a multiple of the size (`1.1` for display, `1.5` for body), otherwise px (`24`).
+- `letterSpacing` in px (`-1.2` for 48 px display, `0` for body, `0.8` for uppercase 11 px labels).
 - `textAlign`: `"left"`, `"center"`, `"right"`, `"justified"`.
 - Text is one line that grows sideways unless you set `"textGrowth": "fixed-width"` with a `width` (a number or `"fill_container"`): then it wraps. Set it on every paragraph.
 - Colour is the text's `fill`.
-- The Studio shows the fonts it has (Geist, Geist Mono, Fraunces and the system's). Name the real font you chose anyway: Koda loads it in the app.
 
 ### Icons and marks
 
@@ -83,7 +83,7 @@ Draw an icon as a `path`: `{ "type": "path", "id": "icon-cart", "width": 20, "he
 
 ### Photos and pictures
 
-The canvas can't hold an image. Draw the picture's frame at its real size and ratio, fill it with a tone from the palette, and put a short caption inside naming the photo that goes there: `Photo · nasi goreng on a banana leaf, top-down, warm daylight`. The caption is a note for the person and Koda, not copy on the page.
+Real imagery separates a studio-grade design from a wireframe. For 1–2 signature visuals (a hero photograph, a product shot, an editorial illustration), call `generate_image` first and apply the returned `_images/<file>` path with `{ "type": "image", "src": "_images/<file>" }` on a `rectangle` or `frame` (it crops with aspect-fill cover inside `cornerRadius`). For secondary repeated thumbnails where you don't generate an image, use a palette-tinted frame with a short `Photo · …` note for Koda — never leave an entire editorial or consumer screen with only grey placeholder boxes.
 
 ## Tokens and themes
 
@@ -95,7 +95,7 @@ The canvas can't hold an image. Draw the picture's frame at its real size and ra
 
 ## Components and instances
 
-- A frame with `"reusable": true` is a component. Put components in the design system frames, named `<Component> / <Variant> / <State>` (`Button / Primary / Disabled`).
+- A frame with `"reusable": true` is a component. Keep the design system compact (one tight token + component strip on the left) so most of your budget goes into the actual screens. Name components `<Component> / <Variant> / <State>` (`Button / Primary / Default`).
 - Place one with `{ "type": "ref", "id": "checkout-pay", "ref": "button-primary" }`, where `ref` is the component's `id`. It takes the component's size, layout, paint and children.
 - Override what differs on the instance itself (`width`, `fill`…) and inside it with `descendants`, keyed by the child's id in the component: `"descendants": { "button-label": { "content": "Bayar Rp 249.000" }, "button-icon": { "enabled": false } }`. A descendant override can set `content`, `fill`, `enabled`, `x`, `y`, `width`, `height`, `rotation`, `name`, or `children` (replaces them).
 - Change a component once and every instance follows: use refs for every repeated part.
@@ -107,21 +107,46 @@ The canvas can't hold an image. Draw the picture's frame at its real size and ra
 - At most 1500 elements across the preview, 200,000 bytes a file, 600,000 bytes together, 20 files. The entry is `canvas.pen`.
 - The top-level frames are the pages the Studio lists: a frame's `name` is its title, and an optional `"path"` names the page.
 
-## A small screen
+## High-craft screen exemplars
+
+Study what makes these feel like a real designer made them: oversized display type with tight tracking, generous outer padding, tonal surface separation with **zero** border soup, real imagery or subtle gradients, and realistic domain copy.
+
+### 1. Editorial asymmetric hero (light, image fill, zero borders)
 
 ```json
-{ "type": "frame", "id": "menu-phone", "name": "Menu — Phone", "x": 0, "y": 0, "width": 390, "height": "fit_content",
-  "layout": "vertical", "gap": 24, "padding": [24, 20], "fill": "$color-background", "theme": { "theme": "light" },
+{ "type": "frame", "id": "home-desktop", "name": "Home — Desktop", "x": 0, "y": 0, "width": 1280, "height": "fit_content",
+  "layout": "vertical", "gap": 56, "padding": [32, 72, 72, 72], "fill": "$color-background", "theme": { "theme": "light" },
   "children": [
-    { "type": "text", "id": "menu-title", "content": "Roti hari ini", "fontFamily": "$font-heading", "fontSize": 28,
-      "fontWeight": 600, "lineHeight": 1.2, "letterSpacing": -0.4, "fill": "$color-foreground" },
-    { "type": "frame", "id": "menu-item", "name": "Menu item", "width": "fill_container", "layout": "horizontal",
-      "gap": 12, "alignItems": "center", "padding": 12, "fill": "$color-card", "cornerRadius": "$radius-md",
-      "stroke": { "align": "inside", "thickness": 1, "fill": "$color-border" },
+    { "type": "frame", "id": "hero-split", "width": "fill_container", "layout": "horizontal", "gap": 56, "alignItems": "center",
       "children": [
-        { "type": "rectangle", "id": "menu-item-photo", "width": 64, "height": 64, "cornerRadius": 8, "fill": "#D9C7A7" },
-        { "type": "frame", "id": "menu-item-text", "layout": "vertical", "gap": 4, "width": "fill_container", "children": [
-          { "type": "text", "id": "menu-item-name", "content": "Roti sobek cokelat", "fontFamily": "$font-body", "fontSize": 16, "fontWeight": 600, "fill": "$color-foreground" },
-          { "type": "text", "id": "menu-item-price", "content": "Rp 18.000", "fontFamily": "$font-body", "fontSize": 15, "fill": "$color-muted-foreground" } ] },
-        { "type": "ref", "id": "menu-item-add", "ref": "button-icon-add" } ] } ] }
+        { "type": "frame", "id": "hero-copy", "width": "fill_container", "layout": "vertical", "gap": 24,
+          "children": [
+            { "type": "text", "id": "hero-kicker", "content": "BANDUNG · BAKED AT 05:00", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.4, "fill": "$color-primary" },
+            { "type": "text", "id": "hero-headline", "content": "Sourdough loaves shaped by hand, out of the deck oven at dawn.", "width": "fill_container", "textGrowth": "fixed-width", "fontFamily": "$font-heading", "fontSize": 52, "fontWeight": 500, "lineHeight": 1.06, "letterSpacing": -1.2, "fill": "$color-foreground" },
+            { "type": "text", "id": "hero-lead", "content": "Twelve small-batch bakes every morning. Reserve your loaf before 09:00 for same-day pickup on Jalan Ciumbuleuit.", "width": 460, "textGrowth": "fixed-width", "fontFamily": "$font-body", "fontSize": 16, "lineHeight": 1.55, "fill": "$color-muted-foreground" },
+            { "type": "ref", "id": "hero-cta", "ref": "button-primary", "descendants": { "button-label": { "content": "Reserve today's bake" } } }
+          ] },
+        { "type": "rectangle", "id": "hero-photo", "width": 520, "height": 560, "cornerRadius": 20, "fill": { "type": "image", "src": "_images/sourdough-hero.png" } }
+      ] }
+  ] }
+```
+
+### 2. Dark SaaS workspace (linear gradient + tonal layering + tabular mono)
+
+```json
+{ "type": "frame", "id": "overview-dark", "name": "Overview — Dark", "x": 1400, "y": 0, "width": 1280, "height": "fit_content",
+  "layout": "vertical", "gap": 32, "padding": [36, 48, 56, 48], "theme": { "theme": "dark" },
+  "fill": { "type": "linear", "angle": 170, "stops": [{ "offset": 0, "color": "#0D1016" }, { "offset": 1, "color": "#131822" }] },
+  "children": [
+    { "type": "frame", "id": "kpi-band", "width": "fill_container", "layout": "horizontal", "gap": 16,
+      "children": [
+        { "type": "frame", "id": "kpi-mrr", "width": "fill_container", "layout": "vertical", "gap": 10, "padding": 24, "cornerRadius": 14,
+          "fill": "#171D28", "stroke": { "align": "inside", "thickness": 1, "fill": "#FFFFFF14" },
+          "children": [
+            { "type": "text", "id": "kpi-mrr-label", "content": "NET MRR", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.1, "fill": "#8B95A7" },
+            { "type": "text", "id": "kpi-mrr-val", "content": "Rp 418,4 jt", "fontFamily": "IBM Plex Mono", "fontSize": 32, "fontWeight": 600, "letterSpacing": -0.8, "fill": "#F3F6FA" },
+            { "type": "text", "id": "kpi-mrr-delta", "content": "+14,2% vs June", "fontFamily": "$font-body", "fontSize": 13, "fontWeight": 500, "fill": "#34D399" }
+          ] }
+      ] }
+  ] }
 ```
