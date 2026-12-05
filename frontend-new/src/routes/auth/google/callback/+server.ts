@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import type { GoogleError } from '$lib/auth/problems';
 import { withRedirect } from '$lib/auth/redirects';
 import { callAuth, GOOGLE_RETURN_COOKIE, googleErrorFor, rememberMethod } from '$lib/server/authFlow';
+import { nativeReturn } from '$lib/server/googleNative';
 import { completeSignIn, safeRedirect } from '$lib/server/signIn';
 import type { RequestHandler } from './$types';
 
@@ -14,6 +15,8 @@ type Finished = { email: string; is_new: boolean; linked: boolean; access_token:
  */
 export const GET: RequestHandler = async (event) => {
 	const { url, cookies, locals } = event;
+	const toApp = nativeReturn(cookies, url.searchParams);
+	if (toApp) redirect(303, toApp);
 	const returnTo = safeRedirect(cookies.get(GOOGLE_RETURN_COOKIE));
 	cookies.delete(GOOGLE_RETURN_COOKIE, { path: '/' });
 	const linking = Boolean(locals.accessToken);
