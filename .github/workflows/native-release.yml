@@ -1,0 +1,263 @@
+name: Native Release
+
+on:
+  push:
+    tags:
+      - 'native-v*.*.*'
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "17"
+  ANDROID_PLATFORM: "platforms;android-37.0"
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      environment: ${{ steps.version.outputs.environment }}
+      suffix: ${{ steps.version.outputs.suffix }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Read the version from the tag
+        id: version
+        run: .github/scripts/native-version.sh "${{ github.ref_name }}"
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/native.yml
+    secrets: inherit
+
+  android:
+    name: Android
+    needs: [meta, tests]
+    runs-on: ubuntu-latest
+    env:
+      NOMI_API_URL: ${{ needs.meta.outputs.environment == 'production' && secrets.NATIVE_API_URL || secrets.STAGING_NATIVE_API_URL }}
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        run: |
+          if [ -z "$NOMI_API_URL" ]; then
+            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Android SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$ANDROID_PLATFORM" > /dev/null
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Assemble release APK
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          ./gradlew :androidApp:assembleRelease \
+            -Pnomi.versionName=${{ needs.meta.outputs.version }} \
+            -Pnomi.versionCode=${{ needs.meta.outputs.code }}
+
+      - name: Name the APK
+        env:
+          ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-android.apk
+        run: |
+          mkdir -p dist
+          cp androidApp/build/outputs/apk/release/*.apk "dist/$ARTIFACT"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v6
+        with:
+          name: nomi-android
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: Desktop (${{ matrix.platform }})
+    needs: [meta, tests]
+    env:
+      NOMI_API_URL: ${{ needs.meta.outputs.environment == 'production' && secrets.NATIVE_API_URL || secrets.STAGING_NATIVE_API_URL }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            format: deb
+          - os: macos-latest
+            platform: macos
+            format: dmg
+          - os: windows-latest
+            platform: windows
+            format: msi
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: native
+        shell: bash
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        run: |
+          if [ -z "$NOMI_API_URL" ]; then
+            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Package for this OS
+        run: |
+          ./gradlew :desktopApp:packageDistributionForCurrentOS \
+            -Pnomi.versionName=${{ needs.meta.outputs.version }} \
+            -Pnomi.versionCode=${{ needs.meta.outputs.code }}
+
+      - name: Name the installer
+        env:
+          ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-${{ matrix.platform }}.${{ matrix.format }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          mkdir -p dist
+          cp desktopApp/build/compose/binaries/main/"$FORMAT"/*."$FORMAT" "dist/$ARTIFACT"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: nomi-${{ matrix.platform }}
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS
+    needs: [meta, tests]
+    runs-on: macos-latest
+    env:
+      NOMI_API_URL: ${{ needs.meta.outputs.environment == 'production' && secrets.NATIVE_API_URL || secrets.STAGING_NATIVE_API_URL }}
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        run: |
+          if [ -z "$NOMI_API_URL" ]; then
+            echo "::error::Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"
+            exit 1
+          fi
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Archive the iOS app
+        run: |
+          xcodebuild archive \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -sdk iphoneos \
+            -configuration Release \
+            -archivePath build/ios/Nomi.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION=${{ needs.meta.outputs.version }} \
+            CURRENT_PROJECT_VERSION=${{ needs.meta.outputs.code }} \
+            NOMI_API_URL="$NOMI_API_URL"
+
+      - name: Package the IPA
+        env:
+          ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-ios.ipa
+        run: |
+          mkdir -p build/ios/ipa/Payload dist
+          cp -R build/ios/Nomi.xcarchive/Products/Applications/Nomi.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -qry "$GITHUB_WORKSPACE/native/dist/$ARTIFACT" Payload)
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: nomi-ios
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish to the release
+    needs: [meta, android, desktop, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: nomi-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release if it doesn't exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/release-notes.sh "${{ github.ref_name }}" "native-${{ needs.meta.outputs.environment }}"
+
+      - name: Attach the apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ github.ref_name }}" dist/* --clobber
