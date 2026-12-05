@@ -45,6 +45,7 @@ Ask the user to start the local dev server if it isn't running, then delegate to
 ## 5. Close
 1. Update `docs/ux/flow-registry.md` status to `shipped`.
 2. Clear `.claude/state/active-work`.
-3. Commit and open the PR as the human author: Conventional Commits, PR body
+3. Commit and open the PR into the newest staging branch
+   (`gh pr create --base "$(.github/scripts/pr-base.sh)"`) as the human author: Conventional Commits, PR body
    lists the contract path and frame ids. No AI attribution in any commit,
    trailer, PR title, PR body or comment.
