@@ -201,7 +201,7 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
                     claimed.session_id,
                     claimed.user_id,
                     messages,
-                    DELEGATED_MAX_TOKENS,
+                    agent.max_output_tokens().unwrap_or(DELEGATED_MAX_TOKENS),
                 ),
             )
             .await
