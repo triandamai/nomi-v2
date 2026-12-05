@@ -9,9 +9,8 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::configuration::{sandbox_config, SandboxConfig};
+use crate::configuration::{sandbox_config, SandboxBackend, SandboxConfig};
 use crate::sandbox_store::{self as store, State as SandboxState, Status, PHASE_IDLE};
-use crate::sandbox_manager::PROVIDER_NAME;
 use nomi_auth::extractor::AuthClaims;
 
 /// The project runs in the user's browser (WebContainer).
@@ -152,7 +151,8 @@ pub async fn start_sandbox(State(state): State<AppState>, AuthClaims(claims): Au
         return Ok(Json(current));
     }
     let mut conn = state.pool.acquire().await.map_err(internal)?;
-    store::want_running(&mut conn, project_id, PROVIDER_NAME).await.map_err(internal)?;
+    let provider = sandbox_config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
+    store::want_running(&mut conn, project_id, provider).await.map_err(internal)?;
     // A running sandbox whose preview failed: try the preview again.
     store::retry_preview(&mut conn, project_id).await.map_err(internal)?;
     drop(conn);

@@ -11,7 +11,7 @@ use nomi_sandbox::{FakeProvider, PreviewUrl, SandboxId};
 use nomi_server::configuration::{ReaperMode, Rollout, SandboxConfig};
 use nomi_server::sandbox_manager::{ProjectSteps, SandboxManager};
 use nomi_server::sandbox_store::{self as store, State};
-use nomi_worker::sandbox_worker::{SandboxWorker, PROVIDER_NAME};
+use nomi_worker::sandbox_worker::SandboxWorker;
 use sqlx::PgPool;
 use support::App;
 use uuid::Uuid;
@@ -50,6 +50,7 @@ impl ProjectSteps for OkSteps {
 
 fn config() -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: nomi_sandbox::Size::Small,
@@ -91,7 +92,7 @@ async fn burst_of_200_wakes_respects_start_limits_and_all_settle(pool: PgPool) {
     {
         let mut conn = pool.acquire().await.unwrap();
         for p in &projects {
-            store::want_running(&mut conn, *p, PROVIDER_NAME).await.unwrap();
+            store::want_running(&mut conn, *p, "boat").await.unwrap();
         }
     }
     let provider = Arc::new(FakeProvider::new());

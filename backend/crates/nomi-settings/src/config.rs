@@ -213,8 +213,13 @@ pub const SANDBOX: SectionDef = SectionDef {
     name: "sandbox",
     fields: &[
         saved_only("enabled", Kind::Choice(&["off", "on"])),
+        saved_only("provider", Kind::Choice(&["boat", "nirvana"])),
         field("api_base", "BOAT_API_BASE", Kind::Text),
         field("api_key", "BOAT_API_KEY", Kind::Secret),
+        field("nirvana_api_base", "NIRVANA_API_BASE", Kind::Text),
+        field("nirvana_api_key", "NIRVANA_API_KEY", Kind::Secret),
+        saved_only("nirvana_vm_id", Kind::Text),
+        saved_only("nirvana_image", Kind::Text),
         saved_only("size", Kind::Choice(&["small", "default", "large"])),
         saved_only("idle_stop_secs", Kind::Number),
         // The provider-side auto-stop; boat.dev's free trial takes 7200 (two hours) at most.
