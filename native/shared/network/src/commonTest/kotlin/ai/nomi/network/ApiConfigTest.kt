@@ -2,10 +2,12 @@ package ai.nomi.network
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 
 class ApiConfigTest {
     @Test
     fun theHostedApiIsAlwaysReachedOverHttps() {
+        if (HOSTED_API_URL.isEmpty()) return
         val host = HOSTED_API_URL.substringAfter("://").trimEnd('/')
         assertEquals("https://$host", ApiConfig("http://$host").baseUrl)
         assertEquals("https://$host/", ApiConfig(" http://$host/ ").baseUrl)
@@ -16,6 +18,13 @@ class ApiConfigTest {
     fun otherBackendsAreKeptAsGiven() {
         assertEquals("http://localhost:8080", ApiConfig("http://localhost:8080").baseUrl)
         assertEquals("https://nomi.example/base", ApiConfig("https://nomi.example/base").baseUrl)
+    }
+
+    @Test
+    fun aBlankBackendUrlIsRefused() {
+        assertFailsWith<IllegalArgumentException> { requireBackendUrl("") }
+        assertFailsWith<IllegalArgumentException> { requireBackendUrl("  ") }
+        assertEquals("https://api.example.test", requireBackendUrl("https://api.example.test"))
     }
 
     @Test

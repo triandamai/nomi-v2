@@ -5,6 +5,7 @@ import ai.nomi.network.ApiConfig
 import ai.nomi.network.DesktopTokenStore
 import ai.nomi.network.HOSTED_API_URL
 import ai.nomi.network.TokenStore
+import ai.nomi.network.requireBackendUrl
 import ai.nomi.network.desktopDataDir
 import ai.nomi.sdk.DeviceInfo
 import java.net.InetAddress
@@ -36,12 +37,15 @@ actual fun rememberReducedMotion(): Boolean = false
 @Composable
 actual fun rememberShareText(): ((String) -> Unit)? = null
 
-fun desktopPlatformModule(apiUrl: String = desktopApiUrl()): Module = module {
-    val dataDir = desktopDataDir()
-    single { ApiConfig(apiUrl) }
-    single<TokenStore> { DesktopTokenStore(dataDir) }
-    single<ai.nomi.data.DeviceSettings> { FileDeviceSettings(dataDir) }
-    single { SdkSetup(get<ApiConfig>().baseUrl, dataDir.resolve(SDK_DIR).path, desktopDevice()) }
+fun desktopPlatformModule(apiUrl: String = desktopApiUrl()): Module {
+    requireBackendUrl(apiUrl)
+    return module {
+        val dataDir = desktopDataDir()
+        single { ApiConfig(apiUrl) }
+        single<TokenStore> { DesktopTokenStore(dataDir) }
+        single<ai.nomi.data.DeviceSettings> { FileDeviceSettings(dataDir) }
+        single { SdkSetup(get<ApiConfig>().baseUrl, dataDir.resolve(SDK_DIR).path, desktopDevice()) }
+    }
 }
 
 /** The version a packaged app was built as (jpackage), or the one Gradle passes when run from source. */
