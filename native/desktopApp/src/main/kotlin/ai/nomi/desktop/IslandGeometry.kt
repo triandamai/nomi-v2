@@ -5,11 +5,11 @@ import androidx.compose.ui.unit.IntRect
 // In step with the pill's own sizes (DynamicIsland.kt).
 const val ISLAND_COLLAPSED_WIDTH_DP = 188
 const val ISLAND_WORKING_WIDTH_DP = 256
-const val ISLAND_PEEK_WIDTH_DP = 420
-const val ISLAND_EXPANDED_WIDTH_DP = 460
+const val ISLAND_PEEK_WIDTH_DP = 380
+const val ISLAND_EXPANDED_WIDTH_DP = 400
 const val ISLAND_COLLAPSED_HEIGHT_DP = 32
-const val ISLAND_PEEK_HEIGHT_DP = 96
-const val ISLAND_EXPANDED_HEIGHT_DP = 440
+const val ISLAND_PEEK_HEIGHT_DP = 84
+const val ISLAND_EXPANDED_HEIGHT_DP = 200
 /** A notched MacBook's menu bar is as tall as its camera housing (32–38pt); notchless screens use 24–25pt. */
 const val NOTCHED_MENU_BAR_MIN_DP = 30
 const val ISLAND_WINDOW_PADDING_DP = 16

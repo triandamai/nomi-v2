@@ -233,31 +233,26 @@ class BubbleOverlayController(
     private fun applyDockedGravityPosition(
         params: WindowManager.LayoutParams,
         area: ScreenAreaPx,
-        viewWidthPx: Int,
-        viewHeightPx: Int,
+        @Suppress("UNUSED_PARAMETER") viewWidthPx: Int,
+        @Suppress("UNUSED_PARAMETER") viewHeightPx: Int,
     ): Boolean {
         val sizePx = bubbleSizePx()
         updatePlacement(area)
-        val resolved = resolveOverlayWindowPosition(
-            bubbleAnchor = BubblePointPx(bubbleAnchorX, bubbleAnchorY),
-            bubbleSizePx = sizePx,
-            viewWidthPx = viewWidthPx.coerceAtLeast(sizePx),
-            viewHeightPx = viewHeightPx.coerceAtLeast(sizePx),
-            dockedRight = dockedRight,
-            area = area,
-            opensUp = opensUp,
-        )
-        val desiredGravity = if (dockedRight) {
-            Gravity.TOP or Gravity.RIGHT
-        } else {
-            Gravity.TOP or Gravity.LEFT
-        }
+        // Pin the window to the bubble head's own horizontal and vertical edges so WindowManager keeps the head
+        // pixel-locked while the activity card smoothly expands or collapses without needing per-frame relayouts.
+        val verticalGravity = if (opensUp) Gravity.BOTTOM else Gravity.TOP
+        val horizontalGravity = if (dockedRight) Gravity.RIGHT else Gravity.LEFT
+        val desiredGravity = verticalGravity or horizontalGravity
         val desiredX = if (dockedRight) {
             (area.widthPx - (bubbleAnchorX + sizePx)).coerceAtLeast(ZERO_INT)
         } else {
             bubbleAnchorX.coerceAtLeast(ZERO_INT)
         }
-        val desiredY = resolved.y
+        val desiredY = if (opensUp) {
+            (area.heightPx - (bubbleAnchorY + sizePx)).coerceAtLeast(ZERO_INT)
+        } else {
+            bubbleAnchorY.coerceAtLeast(ZERO_INT)
+        }
         val changed = params.gravity != desiredGravity || params.x != desiredX || params.y != desiredY
         params.gravity = desiredGravity
         params.x = desiredX
@@ -312,10 +307,6 @@ class BubbleOverlayController(
                 val overview by companion.overview.collectAsStateWithLifecycle()
                 LaunchedEffect(isExpanded) {
                     if (isExpanded) companion.refreshOverview()
-                    if (!isExpanded) {
-                        kotlinx.coroutines.delay(FOCUS_RELEASE_DELAY_MS)
-                    }
-                    updateFocusableFlag(isExpanded)
                 }
 
                 PlayCompanionSounds(uiState, companion.sounds)
@@ -570,20 +561,6 @@ class BubbleOverlayController(
         }
         dismissView = null
         dismissParams = null
-    }
-
-    private fun updateFocusableFlag(isExpanded: Boolean) {
-        val view = bubbleView ?: return
-        val params = bubbleParams ?: return
-        val desiredFlags = if (isExpanded) {
-            params.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
-        } else {
-            params.flags or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-        }
-        if (desiredFlags != params.flags) {
-            params.flags = desiredFlags
-            runCatching { windowManager.updateViewLayout(view, params) }
-        }
     }
 
     private fun removeViews() {

@@ -98,7 +98,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -117,10 +116,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -511,7 +508,6 @@ private fun InAppFloatingBubbleOverlay(
             }
         }
 
-        var measuredSize by remember { mutableStateOf(IntSize(bubbleSizePx, bubbleSizePx)) }
         val liquidSnapSpec = remember {
             spring<Float>(
                 dampingRatio = LIQUID_SNAP_DAMPING,
@@ -547,24 +543,21 @@ private fun InAppFloatingBubbleOverlay(
         val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
 
         Box(
-            modifier = Modifier
-                .onSizeChanged { size ->
-                    if (size.width > 0 && size.height > 0) {
-                        measuredSize = size
-                    }
+            modifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                val resolved = resolveOverlayWindowPosition(
+                    bubbleAnchor = BubblePointPx(animatedAnchorX.roundToInt(), animatedAnchorY.roundToInt()),
+                    bubbleSizePx = bubbleSizePx,
+                    viewWidthPx = placeable.width,
+                    viewHeightPx = placeable.height,
+                    dockedRight = dockedRight,
+                    area = area,
+                    opensUp = placement.opensUp,
+                )
+                layout(placeable.width, placeable.height) {
+                    placeable.place(resolved.x, resolved.y)
                 }
-                .offset {
-                    val resolved = resolveOverlayWindowPosition(
-                        bubbleAnchor = BubblePointPx(animatedAnchorX.roundToInt(), animatedAnchorY.roundToInt()),
-                        bubbleSizePx = bubbleSizePx,
-                        viewWidthPx = measuredSize.width,
-                        viewHeightPx = measuredSize.height,
-                        dockedRight = dockedRight,
-                        area = area,
-                        opensUp = placement.opensUp,
-                    )
-                    IntOffset(resolved.x, resolved.y)
-                },
+            },
         ) {
             MessengerBubble(
                 state = state,
