@@ -1321,13 +1321,8 @@
 	"admin_cfg_xendit_public_key": "Public key",
 	"admin_cfg_xendit_base_url": "Address",
 	"admin_cfg_sandbox_enabled": "Sandboxes",
-	"admin_cfg_sandbox_provider": "Provider",
 	"admin_cfg_sandbox_api_base": "boat.dev address",
 	"admin_cfg_sandbox_api_key": "boat.dev key",
-	"admin_cfg_sandbox_nirvana_api_base": "Nirvana address",
-	"admin_cfg_sandbox_nirvana_api_key": "Nirvana key",
-	"admin_cfg_sandbox_nirvana_vm_id": "Nirvana Sandbox VM id",
-	"admin_cfg_sandbox_nirvana_image": "Nirvana image",
 	"admin_cfg_sandbox_size": "Size",
 	"admin_cfg_sandbox_idle_stop_secs": "Stop when idle for (seconds)",
 	"admin_cfg_sandbox_rollout": "Who gets them",
@@ -4119,5 +4114,10 @@
 	"projects_files_none": "none yet",
 	"projects_deck_size": "{count} · 16:9 · speaker notes",
 	"projects_versions_approved": "{count} · version {version} approved",
-	"projects_versions": "{count} · version {version}"
+	"projects_versions": "{count} · version {version}",
+	"admin_cfg_sandbox_provider": "Provider",
+	"admin_cfg_sandbox_nirvana_api_base": "Nirvana address",
+	"admin_cfg_sandbox_nirvana_api_key": "Nirvana key",
+	"admin_cfg_sandbox_nirvana_vm_id": "Nirvana Sandbox VM id",
+	"admin_cfg_sandbox_nirvana_image": "Nirvana image"
 }
