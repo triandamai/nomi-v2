@@ -37,11 +37,11 @@ import ai.nomi.companion.BubblePointPx
 import ai.nomi.companion.BubbleSizeDp
 import ai.nomi.companion.CompanionController
 import ai.nomi.companion.CompanionUiState
-import ai.nomi.companion.MessengerBubble
+import ai.nomi.companion.MessengerBubbleHead
+import ai.nomi.companion.MessengerBubbleOverlayCard
 import ai.nomi.companion.ScreenAreaPx
 import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
-import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
 import ai.nomi.companion.BubblePanelGap
 import ai.nomi.companion.CompanionSound
@@ -583,39 +583,32 @@ private fun InAppFloatingBubbleOverlay(
         val panelMaxHeight = with(density) { placement.maxHeightPx.toDp() }
         val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
 
+        // Separate container 1: the 60dp bubble head itself, following the finger 1:1 while dragging.
         Box(
             modifier = Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
-                val resolved = resolveOverlayWindowPosition(
-                    bubbleAnchor = BubblePointPx(animatedAnchorX.roundToInt(), animatedAnchorY.roundToInt()),
-                    bubbleSizePx = bubbleSizePx,
-                    viewWidthPx = placeable.width,
-                    viewHeightPx = placeable.height,
-                    dockedRight = dockedRight,
-                    area = area,
-                    opensUp = placement.opensUp,
-                )
                 layout(placeable.width, placeable.height) {
-                    placeable.place(resolved.x, resolved.y)
+                    val x = (if (dragging) posX else animatedAnchorX).roundToInt()
+                    val y = (if (dragging) posY else animatedAnchorY).roundToInt()
+                    placeable.place(x, y)
                 }
             },
         ) {
-            MessengerBubble(
+            MessengerBubbleHead(
                 state = state,
-                onTapHead = { companion.stateMachine.toggleExpanded() },
-                onOpenLink = companion::openLink,
-                onOpenApp = companion::openApp,
                 dockedRight = dockedRight,
-                liquidStretchX = liquidStretchX,
-                liquidStretchY = liquidStretchY,
                 opensUp = placement.opensUp,
-                panelMaxHeight = panelMaxHeight,
-                panelMaxWidth = panelMaxWidth,
                 dragging = dragging,
                 lookAt = if (dragging) dragLook else null,
+                liquidStretchX = liquidStretchX,
+                liquidStretchY = liquidStretchY,
+                onTapHead = { companion.stateMachine.toggleExpanded() },
                 onDragStart = {
                     dragging = true
                     capturedInDismiss = false
+                    if (state is CompanionUiState.Expanded || state is CompanionUiState.Peeking) {
+                        companion.stateMachine.collapse()
+                    }
                     companion.sounds.play(CompanionSound.Lift)
                 },
                 onDragBy = { delta ->
@@ -655,8 +648,38 @@ private fun InAppFloatingBubbleOverlay(
                         dockedRight = snapped.x >= widthPx / HALF
                     }
                 },
-                onDismiss = onDismissBubble,
+            )
+        }
+
+        // Separate container 2: the expanded/peek activity card, anchored above or below the bubble head.
+        Box(
+            modifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val anchorX = posX.roundToInt()
+                    val anchorY = posY.roundToInt()
+                    val minX = area.marginPx
+                    val maxX = (area.widthPx - placeable.width - area.marginPx).coerceAtLeast(minX)
+                    val cardX = (if (dockedRight) anchorX + bubbleSizePx - placeable.width else anchorX).coerceIn(minX, maxX)
+                    val minY = area.topInsetPx + area.marginPx
+                    val maxY = (area.heightPx - area.bottomInsetPx - placeable.height - area.marginPx).coerceAtLeast(minY)
+                    val cardY = (if (placement.opensUp) anchorY - gapPx - placeable.height else anchorY + bubbleSizePx + gapPx).coerceIn(minY, maxY)
+                    placeable.place(cardX, cardY)
+                }
+            },
+        ) {
+            MessengerBubbleOverlayCard(
+                state = state,
                 overview = overview,
+                dockedRight = dockedRight,
+                opensUp = placement.opensUp,
+                panelMaxWidth = panelMaxWidth,
+                panelMaxHeight = panelMaxHeight,
+                onTapCard = { companion.stateMachine.toggleExpanded() },
+                onOpenLink = companion::openLink,
+                onOpenApp = companion::openApp,
+                onClose = { companion.stateMachine.collapse() },
+                onDismiss = onDismissBubble,
                 onAsk = companion::ask,
                 onNewConversation = companion::newConversation,
                 onOpenConversation = companion::openConversation,
