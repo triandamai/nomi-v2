@@ -4,6 +4,8 @@ import ai.nomi.network.ApiException
 import ai.nomi.sdk.RealtimeEvent
 import ai.nomi.sdk.SdkEvent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.mapNotNull
 
 /** The backend's answer for a chat that isn't a project's. */
@@ -110,17 +112,18 @@ class ProjectWorkspaceRepository(private val engine: NomiEngine) {
     }
 
     /** Subscribes to `project:<projectId>` on the unified realtime socket while collected. */
-    fun projectEvents(projectId: String): Flow<ProjectRealtimeEvent> =
-        engine.get().topicEvents("project:$projectId").mapNotNull { sdkEvent ->
-            when (sdkEvent) {
-                is SdkEvent.Realtime -> when (val ev = sdkEvent.event) {
-                    is RealtimeEvent.DeployChanged -> ProjectRealtimeEvent.Changed(ev.event)
-                    else -> ProjectRealtimeEvent.Changed("")
-                }
-                is SdkEvent.TopicResynced -> ProjectRealtimeEvent.Resynced
-                else -> null
+    fun projectEvents(projectId: String): Flow<ProjectRealtimeEvent> = flow {
+        emitAll(engine.get().topicEvents("project:$projectId"))
+    }.mapNotNull { sdkEvent ->
+        when (sdkEvent) {
+            is SdkEvent.Realtime -> when (val ev = sdkEvent.event) {
+                is RealtimeEvent.DeployChanged -> ProjectRealtimeEvent.Changed(ev.event)
+                else -> ProjectRealtimeEvent.Changed("")
             }
+            is SdkEvent.TopicResynced -> ProjectRealtimeEvent.Resynced
+            else -> null
         }
+    }
 
     /** The project whose chat is [sessionId], or null for an ordinary chat. */
     suspend fun projectForChat(sessionId: String): ProjectInfo? = try {
