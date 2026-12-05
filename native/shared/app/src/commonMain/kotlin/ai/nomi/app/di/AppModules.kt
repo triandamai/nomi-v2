@@ -2,6 +2,7 @@ package ai.nomi.app.di
 
 import ai.nomi.companion.CompanionController
 import ai.nomi.data.ActivityRepository
+import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.AuthRepository
 import ai.nomi.data.ChatRepository
@@ -141,14 +142,15 @@ val coreModule: Module = module {
         )
     }
     single { SessionGate(auth = get(), engine = get(), sync = get(), session = get(), scope = get(AppScope), log = ::appLog) }
+    single { AppErrorCenter() }
 }
 
 /** One ViewModel per screen; the chat's takes its session id as a parameter. */
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
-    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog) }
+    viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog, errorCenter = get()) }
     viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), log = ::appLog) }
-    viewModel { ChatsViewModel(get(), log = ::appLog) }
+    viewModel { ChatsViewModel(get(), log = ::appLog, errorCenter = get()) }
     viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), log = ::appLog) }
     viewModel { NotificationsViewModel(get(), log = ::appLog) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), log = ::appLog) }
