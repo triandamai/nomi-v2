@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.connections
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ConnectionsRepository
 import ai.nomi.network.ConnectionsOverviewDto
 import androidx.lifecycle.ViewModel
@@ -31,6 +33,7 @@ data class ConnectionsUiState(
 
 class ConnectionsViewModel(
     private val repository: ConnectionsRepository,
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ConnectionsUiState())
@@ -43,8 +46,7 @@ class ConnectionsViewModel(
     fun loadOverview() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(loading = true, error = null)
-            val result = repository.getOverview()
-            result.onSuccess { overview ->
+            repository.getOverview().onSuccess { overview ->
                 val list = buildConnectors(overview)
                 _uiState.value = _uiState.value.copy(
                     loading = false,
@@ -53,11 +55,11 @@ class ConnectionsViewModel(
                     filteredConnectors = filterList(list, _uiState.value.query),
                     error = null,
                 )
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    error = error.message ?: "Failed to load connections",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "connections: load") { error, _ ->
+                    _uiState.value = _uiState.value.copy(loading = false, error = error.message)
+                    errorCenter?.report(error, onRetry = ::loadOverview)
+                }
             }
         }
     }

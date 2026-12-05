@@ -151,18 +151,18 @@ val coreModule: Module = module {
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
     viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog, errorCenter = get()) }
-    viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), modelsRepo = get(), log = ::appLog) }
+    viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), modelsRepo = get(), log = ::appLog, errorCenter = get()) }
     viewModel { ChatsViewModel(get(), log = ::appLog, errorCenter = get()) }
-    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), modelsRepo = get(), log = ::appLog) }
-    viewModel { NotificationsViewModel(get(), log = ::appLog) }
+    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), modelsRepo = get(), log = ::appLog, errorCenter = get()) }
+    viewModel { NotificationsViewModel(get(), log = ::appLog, errorCenter = get()) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), log = ::appLog) }
-    viewModel { MoneyViewModel(get()) }
-    viewModel { RemindersViewModel(get()) }
-    viewModel { MemoryViewModel(get()) }
-    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get(), clock = getOrNull<kotlin.time.Clock>() ?: kotlin.time.Clock.System) }
-    viewModel { ai.nomi.app.screens.models.ModelsViewModel(get()) }
-    viewModel { ai.nomi.app.screens.plan.PlanViewModel(get()) }
-    viewModel { ConnectionsViewModel(get()) }
+    viewModel { MoneyViewModel(get(), errorCenter = get()) }
+    viewModel { RemindersViewModel(get(), errorCenter = get()) }
+    viewModel { MemoryViewModel(get(), errorCenter = get()) }
+    viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get(), clock = getOrNull<kotlin.time.Clock>() ?: kotlin.time.Clock.System, errorCenter = get()) }
+    viewModel { ai.nomi.app.screens.models.ModelsViewModel(get(), errorCenter = get()) }
+    viewModel { ai.nomi.app.screens.plan.PlanViewModel(get(), errorCenter = get()) }
+    viewModel { ConnectionsViewModel(get(), errorCenter = get()) }
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()
         val chats = get<ChatRepository>()
@@ -172,11 +172,12 @@ val featureModule: Module = module {
             onProjectChats = workspaces::rememberProjectChats,
             sendFirstMessage = { sessionId, text -> chats.send(sessionId, text) },
             refreshChats = { sessions.refresh() },
+            errorCenter = get(),
         )
     }
-    viewModel { (sessionId: String) -> ai.nomi.app.screens.projects.ProjectWorkspaceViewModel(sessionId, get(), log = ::appLog) }
+    viewModel { (sessionId: String) -> ai.nomi.app.screens.projects.ProjectWorkspaceViewModel(sessionId, get(), log = ::appLog, errorCenter = get()) }
     viewModel { (projectId: String, name: String, relay: Boolean) ->
-        ai.nomi.app.screens.projects.ProjectToolsViewModel(projectId, name, relay, get(), log = ::appLog)
+        ai.nomi.app.screens.projects.ProjectToolsViewModel(projectId, name, relay, get(), log = ::appLog, errorCenter = get())
     }
 }
 

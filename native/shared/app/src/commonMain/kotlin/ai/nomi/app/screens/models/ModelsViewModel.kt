@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.models
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ModelsRepository
 import ai.nomi.network.LlmConnectionDto
 import ai.nomi.network.LlmProviderDto
@@ -31,6 +33,7 @@ data class ModelsUiState(
 
 class ModelsViewModel(
     private val models: ModelsRepository,
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(ModelsUiState())
     val state: StateFlow<ModelsUiState> = mutableState.asStateFlow()
@@ -48,7 +51,12 @@ class ModelsViewModel(
             val connectionsResult = models.connections()
             val options = optionsResult.getOrNull()
             if (options == null) {
-                mutableState.update { it.copy(loading = false, error = "Couldn't load models. Try again.") }
+                optionsResult.exceptionOrNull()?.let { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: refresh") { error, _ ->
+                        mutableState.update { it.copy(loading = false, error = error.message) }
+                        errorCenter?.report(error)
+                    }
+                } ?: mutableState.update { it.copy(loading = false, error = "Couldn't load models. Try again.") }
                 return@launch
             }
             val userModels = userModelsResult.getOrNull()
@@ -76,8 +84,11 @@ class ModelsViewModel(
                 .onSuccess { chosen ->
                     mutableState.update { it.copy(busy = false, currentModel = chosen ?: it.currentModel) }
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busy = false, error = "Couldn't update default model.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: select default") { error, _ ->
+                        mutableState.update { it.copy(busy = false, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }
@@ -91,8 +102,11 @@ class ModelsViewModel(
                         it.copy(busy = false, codingKind = kind, codingAdminModelId = adminModelId)
                     }
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busy = false, error = "Couldn't update Koda coding model.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: select coding") { error, _ ->
+                        mutableState.update { it.copy(busy = false, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }
@@ -112,8 +126,11 @@ class ModelsViewModel(
         }
         viewModelScope.launch {
             models.setVisibility(listOf(ModelVisibilityChangeDto(key, enabled)))
-                .onFailure {
-                    mutableState.update { it.copy(error = "Couldn't save model visibility.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: toggle visibility") { error, _ ->
+                        mutableState.update { it.copy(error = error.message) }
+                        errorCenter?.report(error)
+                    }
                     refresh()
                 }
         }
@@ -132,8 +149,11 @@ class ModelsViewModel(
                     onConnected()
                     refresh()
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busy = false, error = "Couldn't connect provider. Check your key or URL.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: connect provider") { error, _ ->
+                        mutableState.update { it.copy(busy = false, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }
@@ -147,8 +167,11 @@ class ModelsViewModel(
                     onDisconnected()
                     refresh()
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busy = false, error = "Couldn't disconnect provider.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "models: disconnect provider") { error, _ ->
+                        mutableState.update { it.copy(busy = false, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }

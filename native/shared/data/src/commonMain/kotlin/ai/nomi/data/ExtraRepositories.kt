@@ -34,6 +34,44 @@ class MoneyRepository(
     }
 }
 
+private const val CENTS_PER_UNIT = 100L
+private const val MONTHS_IN_YEAR = 12
+private const val MONTH_PAD_LENGTH = 2
+private const val MONTH_INDEX_OFFSET = 1
+
+/** Parses a decimal currency string (e.g. "19.99") into exact cents without floating-point rounding drift. */
+fun parseAmountCents(amountText: String): Long? {
+    val trimmed = amountText.trim()
+    if (trimmed.isEmpty()) return null
+    val negative = trimmed.startsWith('-')
+    val unsigned = if (negative || trimmed.startsWith('+')) trimmed.substring(1) else trimmed
+    val parts = unsigned.split('.')
+    if (parts.size > 2) return null
+    val whole = parts[0].ifEmpty { "0" }.toLongOrNull() ?: return null
+    val fracRaw = parts.getOrElse(1) { "" }
+    if (fracRaw.any { !it.isDigit() }) return null
+    val fracCents = fracRaw.padEnd(2, '0').take(2).toLongOrNull() ?: return null
+    val cents = whole * CENTS_PER_UNIT + fracCents
+    return if (negative) -cents else cents
+}
+
+/** Shifts a `YYYY-MM` month string by [delta] months. */
+fun shiftYearMonth(month: String, delta: Int): String? {
+    val trimmed = month.trim()
+    if (trimmed.isEmpty()) return null
+    val parts = trimmed.split('-')
+    val year = parts.getOrNull(0)?.toIntOrNull() ?: return null
+    val monthNum = parts.getOrNull(1)?.toIntOrNull() ?: return null
+    val totalMonths = year * MONTHS_IN_YEAR + (monthNum - MONTH_INDEX_OFFSET) + delta
+    val nextYear = totalMonths / MONTHS_IN_YEAR
+    val nextMonth = (totalMonths % MONTHS_IN_YEAR) + MONTH_INDEX_OFFSET
+    return "$nextYear-${nextMonth.toString().padStart(MONTH_PAD_LENGTH, '0')}"
+}
+
+private const val REMINDER_ACTION_DONE = "done"
+private const val REMINDER_ACTION_CANCEL = "cancel"
+private const val REMINDER_ACTION_SNOOZE = "snooze"
+
 class RemindersRepository(
     private val api: RemindersApi,
     private val session: SessionScope,
@@ -49,6 +87,12 @@ class RemindersRepository(
     suspend fun action(id: String, action: String, minutes: Long? = null): Result<Unit> = runCatching {
         session.run { api.action(id, ReminderActionRequestDto(action = action, minutes = minutes)) }
     }
+
+    suspend fun markDone(id: String): Result<Unit> = action(id, REMINDER_ACTION_DONE)
+
+    suspend fun cancelReminder(id: String): Result<Unit> = action(id, REMINDER_ACTION_CANCEL)
+
+    suspend fun snooze(id: String, minutes: Long): Result<Unit> = action(id, REMINDER_ACTION_SNOOZE, minutes)
 
     suspend fun cancelScheduledTask(id: String): Result<Unit> = runCatching {
         session.run { api.cancelScheduledTask(id) }

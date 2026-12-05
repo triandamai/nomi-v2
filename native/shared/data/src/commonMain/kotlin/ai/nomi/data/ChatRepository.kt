@@ -19,6 +19,10 @@ import kotlinx.coroutines.launch
 /** The most messages a chat shows; the engine caps every query here. */
 private const val MESSAGE_LIMIT = 500u
 private const val CHAT_TOPIC_PREFIX = "chat:"
+private const val HTTP_CONFLICT = 409
+
+/** Outcome of submitting a decision on an approval card. */
+enum class ApprovalOutcome { Sent, Expired }
 
 /**
  * One chat, offline-first: the Rust engine writes REST pages, realtime events and the person's queued messages to
@@ -114,6 +118,22 @@ class ChatRepository(
      */
     suspend fun resolveApproval(sessionId: String, messageId: String, approve: Boolean, remember: Boolean) = translated {
         engine.get().resolveApproval(sessionId, messageId, approve, remember)
+    }
+
+    /**
+     * Approves or denies a pending approval card, translating HTTP 409 into [ApprovalOutcome.Expired] so callers
+     * don't inspect protocol status codes.
+     */
+    suspend fun submitApproval(
+        sessionId: String,
+        messageId: String,
+        approve: Boolean,
+        remember: Boolean,
+    ): ApprovalOutcome = try {
+        resolveApproval(sessionId, messageId, approve, remember)
+        ApprovalOutcome.Sent
+    } catch (e: ai.nomi.network.ApiException) {
+        if (e.status == HTTP_CONFLICT) ApprovalOutcome.Expired else throw e
     }
 
     /**

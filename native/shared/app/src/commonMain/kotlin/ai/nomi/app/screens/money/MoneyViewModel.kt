@@ -1,12 +1,13 @@
 package ai.nomi.app.screens.money
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.MoneyRepository
-import ai.nomi.network.CategoryTotalDto
+import ai.nomi.data.parseAmountCents
+import ai.nomi.data.shiftYearMonth
 import ai.nomi.network.CreateBudgetRequestDto
 import ai.nomi.network.CreateTransactionRequestDto
-import ai.nomi.network.DayTotalDto
 import ai.nomi.network.MoneySummaryDto
-import ai.nomi.network.TransactionDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,17 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-private const val ZERO_CENTS = 0L
-private const val CENTS_PER_UNIT = 100L
-private const val CENTS_PER_UNIT_DOUBLE = 100.0
 private const val MONTH_SHIFT_BACKWARD = -1
 private const val MONTH_SHIFT_FORWARD = 1
-private const val MONTHS_IN_YEAR = 12
-private const val MONTH_PAD_LENGTH = 2
-private const val MONTH_INDEX_OFFSET = 1
 private const val EMPTY_STRING = ""
-private const val KIND_EXPENSE = "expense"
-private const val KIND_INCOME = "income"
 
 data class MoneyUiState(
     val loading: Boolean = true,
@@ -38,6 +31,7 @@ data class MoneyUiState(
 
 class MoneyViewModel(
     private val repository: MoneyRepository,
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MoneyUiState())
@@ -50,33 +44,25 @@ class MoneyViewModel(
     fun loadMonth(month: String?) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(loading = true, error = null)
-            val result = repository.getSummary(month)
-            result.onSuccess { summary ->
+            repository.getSummary(month).onSuccess { summary ->
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     currentMonth = summary.month,
                     summary = summary,
                     error = null,
                 )
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    error = error.message ?: "Failed to load money data",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "money: load") { error, _ ->
+                    _uiState.value = _uiState.value.copy(loading = false, error = error.message)
+                    errorCenter?.report(error) { loadMonth(month) }
+                }
             }
         }
     }
 
     fun shiftMonth(delta: Int) {
-        val current = _uiState.value.currentMonth.takeIf { it.isNotBlank() } ?: return
-        val parts = current.split('-')
-        val year = parts.getOrNull(0)?.toIntOrNull() ?: return
-        val monthNum = parts.getOrNull(1)?.toIntOrNull() ?: return
-        val totalMonths = year * MONTHS_IN_YEAR + (monthNum - MONTH_INDEX_OFFSET) + delta
-        val nextYear = totalMonths / MONTHS_IN_YEAR
-        val nextMonth = (totalMonths % MONTHS_IN_YEAR) + MONTH_INDEX_OFFSET
-        val formatted = "$nextYear-${nextMonth.toString().padStart(MONTH_PAD_LENGTH, '0')}"
-        loadMonth(formatted)
+        val next = shiftYearMonth(_uiState.value.currentMonth, delta) ?: return
+        loadMonth(next)
     }
 
     fun onPreviousMonth() = shiftMonth(MONTH_SHIFT_BACKWARD)
@@ -105,8 +91,7 @@ class MoneyViewModel(
         kind: String,
         occurredAt: String,
     ) {
-        val amountValue = amountText.toDoubleOrNull() ?: return
-        val amountCents = (amountValue * CENTS_PER_UNIT_DOUBLE).toLong()
+        val amountCents = parseAmountCents(amountText) ?: return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(saving = true)
             val req = CreateTransactionRequestDto(
@@ -119,18 +104,17 @@ class MoneyViewModel(
             repository.createTransaction(req).onSuccess {
                 _uiState.value = _uiState.value.copy(saving = false, addTransactionOpen = false)
                 loadMonth(_uiState.value.currentMonth)
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    saving = false,
-                    error = error.message ?: "Failed to save transaction",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "money: create transaction") { error, _ ->
+                    _uiState.value = _uiState.value.copy(saving = false, error = error.message)
+                    errorCenter?.report(error) { createTransaction(description, amountText, category, kind, occurredAt) }
+                }
             }
         }
     }
 
     fun setBudget(category: String, limitText: String) {
-        val limitValue = limitText.toDoubleOrNull() ?: return
-        val limitCents = (limitValue * CENTS_PER_UNIT_DOUBLE).toLong()
+        val limitCents = parseAmountCents(limitText) ?: return
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(saving = true)
             val req = CreateBudgetRequestDto(
@@ -140,11 +124,11 @@ class MoneyViewModel(
             repository.setBudget(req).onSuccess {
                 _uiState.value = _uiState.value.copy(saving = false, setBudgetOpen = false)
                 loadMonth(_uiState.value.currentMonth)
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    saving = false,
-                    error = error.message ?: "Failed to set budget",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "money: set budget") { error, _ ->
+                    _uiState.value = _uiState.value.copy(saving = false, error = error.message)
+                    errorCenter?.report(error) { setBudget(category, limitText) }
+                }
             }
         }
     }

@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.memory
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.MemoryRepository
 import ai.nomi.network.MemoryItemDto
 import androidx.lifecycle.ViewModel
@@ -31,6 +33,7 @@ data class MemoryUiState(
 
 class MemoryViewModel(
     private val repository: MemoryRepository,
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MemoryUiState())
@@ -43,19 +46,18 @@ class MemoryViewModel(
     fun loadMemories() {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(loading = true, error = null)
-            val result = repository.getMemories()
-            result.onSuccess { list ->
+            repository.getMemories().onSuccess { list ->
                 _uiState.value = _uiState.value.copy(
                     loading = false,
                     memories = list,
                     error = null,
                 )
                 applyFilters()
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    loading = false,
-                    error = error.message ?: "Failed to load memory",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "memory: load") { error, _ ->
+                    _uiState.value = _uiState.value.copy(loading = false, error = error.message)
+                    errorCenter?.report(error, onRetry = ::loadMemories)
+                }
             }
         }
     }
@@ -116,11 +118,11 @@ class MemoryViewModel(
             repository.editMemory(memory.id, content, kind).onSuccess {
                 _uiState.value = _uiState.value.copy(saving = false, editOpen = false, editingMemory = null)
                 loadMemories()
-            }.onFailure { error ->
-                _uiState.value = _uiState.value.copy(
-                    saving = false,
-                    error = error.message ?: "Failed to edit memory",
-                )
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "memory: edit") { error, _ ->
+                    _uiState.value = _uiState.value.copy(saving = false, error = error.message)
+                    errorCenter?.report(error) { saveEdit(content, kind) }
+                }
             }
         }
     }
@@ -129,6 +131,11 @@ class MemoryViewModel(
         viewModelScope.launch {
             repository.confirmMemory(id).onSuccess {
                 loadMemories()
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "memory: confirm") { error, _ ->
+                    _uiState.value = _uiState.value.copy(error = error.message)
+                    errorCenter?.report(error) { confirmMemory(id) }
+                }
             }
         }
     }
@@ -137,6 +144,11 @@ class MemoryViewModel(
         viewModelScope.launch {
             repository.deleteMemory(id).onSuccess {
                 loadMemories()
+            }.onFailure { throwable ->
+                AppErrorHandler.handle(throwable, context = "memory: delete") { error, _ ->
+                    _uiState.value = _uiState.value.copy(error = error.message)
+                    errorCenter?.report(error) { deleteMemory(id) }
+                }
             }
         }
     }

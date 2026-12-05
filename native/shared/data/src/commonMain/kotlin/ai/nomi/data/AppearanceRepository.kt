@@ -13,6 +13,13 @@ const val THEME_DARK = "dark"
 const val THEME_SYSTEM = "system"
 const val DEFAULT_ACCENT_COLOR = "canopy"
 private const val CANOPY_PALETTE_KEY = "green"
+private const val PROFILE_HTTP_CONFLICT = 409
+
+/** Outcome of saving the signed-in person's profile. */
+sealed interface SaveProfileOutcome {
+    data object Saved : SaveProfileOutcome
+    data object UsernameTaken : SaveProfileOutcome
+}
 
 /**
  * The signed-in person's appearance choices (`theme` mode and `accent_color` palette), shared between the root
@@ -90,6 +97,17 @@ class AppearanceRepository(
      */
     suspend fun saveProfile(displayName: String? = null, username: String? = null) {
         mutableProfile.value = home.updateProfile(displayName, username)
+    }
+
+    /**
+     * Saves the name and username, translating HTTP 409 into [SaveProfileOutcome.UsernameTaken] so callers don't
+     * inspect protocol status codes.
+     */
+    suspend fun updateProfile(displayName: String? = null, username: String? = null): SaveProfileOutcome = try {
+        saveProfile(displayName, username)
+        SaveProfileOutcome.Saved
+    } catch (e: ai.nomi.network.ApiException) {
+        if (e.status == PROFILE_HTTP_CONFLICT) SaveProfileOutcome.UsernameTaken else throw e
     }
 
     fun selectTheme(theme: String) {

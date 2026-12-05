@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.plan
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.UsageRepository
 import ai.nomi.network.PlanOptionDto
 import ai.nomi.network.PlansOverviewDto
@@ -49,6 +51,7 @@ data class PlanUiState(
 
 class PlanViewModel(
     private val usage: UsageRepository,
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(PlanUiState())
     val state: StateFlow<PlanUiState> = mutableState.asStateFlow()
@@ -64,7 +67,14 @@ class PlanViewModel(
             val overviewResult = usage.plans()
             val overview = overviewResult.getOrNull()
             if (overview == null) {
-                mutableState.update { it.copy(loading = false, brief = brief ?: it.brief, error = "Couldn't load plans. Try again.") }
+                overviewResult.exceptionOrNull()?.let { throwable ->
+                    AppErrorHandler.handle(throwable, context = "plan: refresh") { error, _ ->
+                        mutableState.update { it.copy(loading = false, brief = brief ?: it.brief, error = error.message) }
+                        errorCenter?.report(error)
+                    }
+                } ?: mutableState.update {
+                    it.copy(loading = false, brief = brief ?: it.brief, error = "Couldn't load plans. Try again.")
+                }
                 return@launch
             }
             mutableState.update {
@@ -86,8 +96,11 @@ class PlanViewModel(
                     mutableState.update { it.copy(busyPlanId = null) }
                     if (url.isNotBlank()) onCheckoutUrl(url)
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busyPlanId = null, error = "Couldn't start checkout. Try again.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "plan: upgrade") { error, _ ->
+                        mutableState.update { it.copy(busyPlanId = null, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }
@@ -104,8 +117,11 @@ class PlanViewModel(
                         current.copy(busyPlanId = null, overview = nextOverview)
                     }
                 }
-                .onFailure {
-                    mutableState.update { it.copy(busyPlanId = null, error = "Couldn't join waitlist. Try again.") }
+                .onFailure { throwable ->
+                    AppErrorHandler.handle(throwable, context = "plan: join waitlist") { error, _ ->
+                        mutableState.update { it.copy(busyPlanId = null, error = error.message) }
+                        errorCenter?.report(error)
+                    }
                 }
         }
     }

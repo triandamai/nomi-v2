@@ -1,5 +1,7 @@
 package ai.nomi.feature.chat
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.ModelsRepository
 import ai.nomi.data.SessionRepository
@@ -7,7 +9,6 @@ import ai.nomi.designsystem.ds.thread.ModelMenuGroup
 import ai.nomi.network.ModelOptionsDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -25,13 +26,15 @@ class NewChatViewModel(
     private val send: suspend (sessionId: String, text: String) -> Unit,
     private val modelsRepo: ModelsRepository? = null,
     private val log: (String) -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     constructor(
         sessions: SessionRepository,
         chats: ChatRepository,
         modelsRepo: ModelsRepository? = null,
         log: (String) -> Unit = {},
-    ) : this(sessions::create, chats::send, modelsRepo, log)
+        errorCenter: AppErrorCenter? = null,
+    ) : this(sessions::create, chats::send, modelsRepo, log, errorCenter)
 
     private var loadedModelOptions: ModelOptionsDto? = null
     private var selectedModelKey: String? = null
@@ -86,31 +89,34 @@ class NewChatViewModel(
         mutableBusy.value = true
         mutableError.value = null
         viewModelScope.launch {
-            val id = createdId ?: try {
+            val id = createdId ?: AppErrorHandler.run(
+                context = "new chat: creating",
+                onError = { error, raw ->
+                    log("new chat: creating failed: $raw")
+                    mutableBusy.value = false
+                    mutableError.value = START_FAILED
+                    errorCenter?.report(error) { start(onStarted) }
+                },
+            ) {
                 create().also { createdId = it }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("new chat: creating failed: $e")
-                mutableBusy.value = false
-                mutableError.value = START_FAILED
-                return@launch
-            }
+            } ?: return@launch
             val chosenKey = selectedModelKey
             if (chosenKey != null && modelsRepo != null) {
                 modelsRepo.setChatModel(id, chosenKey)
             }
             // send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
-            try {
+            val sent = AppErrorHandler.run(
+                context = "new chat: first message",
+                onError = { error, raw ->
+                    log("new chat: first message failed: $raw")
+                    mutableBusy.value = false
+                    mutableError.value = START_FAILED
+                    errorCenter?.report(error) { start(onStarted) }
+                },
+            ) {
                 send(id, text)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("new chat: first message failed: $e")
-                mutableBusy.value = false
-                mutableError.value = START_FAILED
-                return@launch
-            }
+            } != null
+            if (!sent) return@launch
             mutableDraft.value = ""
             mutableBusy.value = false
             onStarted(id)
