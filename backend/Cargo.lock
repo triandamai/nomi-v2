@@ -3404,6 +3404,7 @@ dependencies = [
  "nomi-tools-attachments",
  "nomi-tools-images",
  "nomi-usage",
+ "reqwest",
  "resvg",
  "serde_json",
  "sqlx",

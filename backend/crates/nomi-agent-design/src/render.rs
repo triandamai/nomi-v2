@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use resvg::{tiny_skia, usvg};
@@ -56,22 +56,6 @@ pub struct RenderedScreenshot {
     pub diagnostics: Vec<String>,
 }
 
-/// Cached system font database so repeated screenshots rasterize in milliseconds.
-fn fontdb() -> Arc<usvg::fontdb::Database> {
-    static DB: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    Arc::clone(DB.get_or_init(|| {
-        let mut db = usvg::fontdb::Database::new();
-        db.load_system_fonts();
-        let has_inter = db.faces().any(|f| f.families.iter().any(|(fam, _)| fam.eq_ignore_ascii_case("Inter")));
-        let has_garamond = db.faces().any(|f| f.families.iter().any(|(fam, _)| fam.eq_ignore_ascii_case("EB Garamond")));
-        let has_plex = db.faces().any(|f| f.families.iter().any(|(fam, _)| fam.eq_ignore_ascii_case("IBM Plex Mono")));
-        db.set_sans_serif_family(if has_inter { "Inter" } else { "DejaVu Sans" });
-        db.set_serif_family(if has_garamond { "EB Garamond" } else { "DejaVu Serif" });
-        db.set_monospace_family(if has_plex { "IBM Plex Mono" } else { "DejaVu Sans Mono" });
-        Arc::new(db)
-    }))
-}
-
 /// Renders a `.pen` preview (one or more `(path, content)` files) into a PNG screenshot.
 ///
 /// - `target`: `None` or `Some("all")` renders the full canvas overview of all top-level screens;
@@ -93,6 +77,24 @@ pub fn render_pen_screenshot_with_images(
     target: Option<&str>,
     theme_override: Option<&str>,
     images: &HashMap<String, String>,
+) -> Result<RenderedScreenshot, String> {
+    render_pen_screenshot_with_assets(
+        files,
+        target,
+        theme_override,
+        images,
+        crate::fonts::FontCache::global().current_db(),
+    )
+}
+
+/// Same as [`render_pen_screenshot_with_images`], with a dynamically populated `usvg::fontdb::Database`
+/// containing any Google Fonts fetched on demand for the `.pen` document.
+pub fn render_pen_screenshot_with_assets(
+    files: &[(&str, &str)],
+    target: Option<&str>,
+    theme_override: Option<&str>,
+    images: &HashMap<String, String>,
+    fontdb: Arc<usvg::fontdb::Database>,
 ) -> Result<RenderedScreenshot, String> {
     let doc = MergedPen::parse(files)?;
     let mut diagnostics = Vec::new();
@@ -187,7 +189,7 @@ pub fn render_pen_screenshot_with_images(
         }
     };
 
-    let (png_bytes, px_w, px_h) = rasterize_svg(&svg, logical_w, logical_h)?;
+    let (png_bytes, px_w, px_h) = rasterize_svg(&svg, logical_w, logical_h, fontdb)?;
     let png_base64 = base64::engine::general_purpose::STANDARD.encode(png_bytes);
 
     // Deduplicate diagnostics while preserving order.
@@ -378,9 +380,14 @@ fn wrap_svg(w: f64, h: f64, defs: &str, body: &str) -> String {
     )
 }
 
-fn rasterize_svg(svg: &str, logical_w: f64, logical_h: f64) -> Result<(Vec<u8>, u32, u32), String> {
+fn rasterize_svg(
+    svg: &str,
+    logical_w: f64,
+    logical_h: f64,
+    fontdb: Arc<usvg::fontdb::Database>,
+) -> Result<(Vec<u8>, u32, u32), String> {
     let mut opt = usvg::Options {
-        fontdb: fontdb(),
+        fontdb,
         font_family: "DejaVu Sans".to_string(),
         ..usvg::Options::default()
     };

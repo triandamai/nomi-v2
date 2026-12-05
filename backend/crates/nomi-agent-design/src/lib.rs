@@ -1,5 +1,6 @@
 //! Sora, the designer: turns the plan Rena agreed with the person into visual design.
 
+pub mod fonts;
 pub mod library;
 pub mod reading;
 pub mod render;
