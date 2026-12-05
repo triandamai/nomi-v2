@@ -5,11 +5,11 @@ import ai.nomi.companion.BubblePointPx
 import ai.nomi.companion.BubbleSizeDp
 import ai.nomi.companion.CompanionController
 import ai.nomi.companion.CompanionUiState
-import ai.nomi.companion.MessengerBubble
+import ai.nomi.companion.MessengerBubbleHead
+import ai.nomi.companion.MessengerBubbleOverlayCard
 import ai.nomi.companion.ScreenAreaPx
 import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
-import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
 import ai.nomi.companion.BubblePanelGap
 import ai.nomi.companion.CompanionSound
@@ -76,7 +76,6 @@ private const val BASE_SCALE = 1f
 private const val ZERO_FLOAT = 0f
 private const val ONE_FLOAT = 1f
 private const val ZERO_INT = 0
-private const val FOCUS_RELEASE_DELAY_MS = 220L
 private const val DRAG_LOOK_MIN_PX = 0.5f
 
 private object ChoreographerFrameClock : MonotonicFrameClock {
@@ -96,14 +95,11 @@ private object ChoreographerFrameClock : MonotonicFrameClock {
 }
 
 /**
- * Manages the Messenger-style chat-head `ComposeView` overlay on Android's `WindowManager`:
- * - Uses `TYPE_APPLICATION_OVERLAY` with `FLAG_NOT_FOCUSABLE` while collapsed/peeking and clears `FLAG_NOT_FOCUSABLE`
- *   while expanded so the soft keyboard works for quick replies.
- * - Uses hardware `MotionEvent.rawX`/`rawY` coordinates for butter-smooth dragging across the screen, pulls back to the
- *   nearest horizontal screen edge on release with a liquid spring animation, and shows a bottom-center dismiss target
- *   while dragging.
- * - Pins `Gravity.RIGHT` when docked right and `Gravity.LEFT` when docked left so expanding/collapsing the quick-chat
- *   card never shifts the bubble head horizontally.
+ * Manages the Messenger-style floating companion on Android's `WindowManager` using two separate overlay windows:
+ * - [bubbleView]: fixed 60dp bubble head with hardware `MotionEvent.rawX`/`rawY` dragging and edge-snapping; it never
+ *   resizes when the activity card opens or closes.
+ * - [panelView]: separate overlay window anchored above or below the bubble head for the peek/expanded activity card,
+ *   animated purely on the GPU and marked `FLAG_NOT_TOUCHABLE` while collapsed so touches pass through.
  */
 class BubbleOverlayController(
     private val context: Context,
@@ -116,6 +112,8 @@ class BubbleOverlayController(
     private var lifecycleOwner: OverlayLifecycleOwner? = null
     private var bubbleView: View? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
+    private var panelView: ComposeView? = null
+    private var panelParams: WindowManager.LayoutParams? = null
     private var dismissView: ComposeView? = null
     private var dismissParams: WindowManager.LayoutParams? = null
     private var snapJob: Job? = null
@@ -230,35 +228,68 @@ class BubbleOverlayController(
         dockedRight = snapped.x >= area.widthPx / HALF
     }
 
-    private fun applyDockedGravityPosition(
-        params: WindowManager.LayoutParams,
-        area: ScreenAreaPx,
-        @Suppress("UNUSED_PARAMETER") viewWidthPx: Int,
-        @Suppress("UNUSED_PARAMETER") viewHeightPx: Int,
-    ): Boolean {
-        val sizePx = bubbleSizePx()
+    private fun applyHeadPosition(params: WindowManager.LayoutParams, area: ScreenAreaPx): Boolean {
         updatePlacement(area)
-        // Pin the window to the bubble head's own horizontal and vertical edges so WindowManager keeps the head
-        // pixel-locked while the activity card smoothly expands or collapses without needing per-frame relayouts.
-        val verticalGravity = if (opensUp) Gravity.BOTTOM else Gravity.TOP
-        val horizontalGravity = if (dockedRight) Gravity.RIGHT else Gravity.LEFT
-        val desiredGravity = verticalGravity or horizontalGravity
-        val desiredX = if (dockedRight) {
-            (area.widthPx - (bubbleAnchorX + sizePx)).coerceAtLeast(ZERO_INT)
-        } else {
-            bubbleAnchorX.coerceAtLeast(ZERO_INT)
-        }
-        val desiredY = if (opensUp) {
-            (area.heightPx - (bubbleAnchorY + sizePx)).coerceAtLeast(ZERO_INT)
-        } else {
-            bubbleAnchorY.coerceAtLeast(ZERO_INT)
-        }
+        val desiredGravity = Gravity.TOP or Gravity.LEFT
+        val desiredX = bubbleAnchorX.coerceAtLeast(ZERO_INT)
+        val desiredY = bubbleAnchorY.coerceAtLeast(ZERO_INT)
         val changed = params.gravity != desiredGravity || params.x != desiredX || params.y != desiredY
         params.gravity = desiredGravity
         params.x = desiredX
         params.y = desiredY
         return changed
     }
+
+    private fun applyPanelPosition(
+        params: WindowManager.LayoutParams,
+        area: ScreenAreaPx,
+        interactive: Boolean,
+    ): Boolean {
+        val sizePx = bubbleSizePx()
+        val gapPx = dpToPx(BubblePanelGap)
+        updatePlacement(area)
+        val verticalGravity = if (opensUp) Gravity.BOTTOM else Gravity.TOP
+        val horizontalGravity = if (dockedRight) Gravity.RIGHT else Gravity.LEFT
+        val desiredGravity = verticalGravity or horizontalGravity
+        val desiredX = if (dockedRight) {
+            (area.widthPx - (bubbleAnchorX + sizePx)).coerceAtLeast(area.marginPx)
+        } else {
+            bubbleAnchorX.coerceAtLeast(area.marginPx)
+        }
+        val desiredY = if (opensUp) {
+            (area.heightPx - bubbleAnchorY + gapPx).coerceAtLeast(area.bottomInsetPx + area.marginPx)
+        } else {
+            (bubbleAnchorY + sizePx + gapPx).coerceAtLeast(area.topInsetPx + area.marginPx)
+        }
+        val desiredWidth = dpToPx(QuickChatWidth).coerceAtMost((area.widthPx - area.marginPx * HALF).coerceAtLeast(sizePx))
+        val desiredFlags = if (interactive) {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        }
+        val changed = params.gravity != desiredGravity ||
+            params.x != desiredX ||
+            params.y != desiredY ||
+            params.width != desiredWidth ||
+            params.flags != desiredFlags
+        params.gravity = desiredGravity
+        params.x = desiredX
+        params.y = desiredY
+        params.width = desiredWidth
+        params.flags = desiredFlags
+        return changed
+    }
+
+    private fun syncPanelWindow(interactive: Boolean = isPanelInteractive(companion.uiState.value)) {
+        val view = panelView ?: return
+        val params = panelParams ?: return
+        if (applyPanelPosition(params, screenArea(), interactive)) {
+            runCatching { windowManager.updateViewLayout(view, params) }
+        }
+    }
+
+    private fun isPanelInteractive(state: CompanionUiState): Boolean =
+        !dragging && (state is CompanionUiState.Expanded || state is CompanionUiState.Peeking)
 
     private fun ensureViewsAttached() {
         if (bubbleView != null) return
@@ -275,6 +306,7 @@ class BubbleOverlayController(
         val owner = OverlayLifecycleOwner().also { it.onCreate() }
         lifecycleOwner = owner
 
+        // Window 1: fixed-size 60dp bubble head — never resizes when the card opens or closes.
         val bParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -282,16 +314,11 @@ class BubbleOverlayController(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            applyDockedGravityPosition(
-                params = this,
-                area = area,
-                viewWidthPx = sizePx,
-                viewHeightPx = sizePx,
-            )
+            applyHeadPosition(this, area)
         }
         bubbleParams = bParams
 
-        val composeView = ComposeView(context).apply {
+        val headComposeView = ComposeView(context).apply {
             setContent {
                 val uiState by companion.uiState.collectAsStateWithLifecycle()
                 val themeMode by appearance.theme.collectAsStateWithLifecycle()
@@ -303,38 +330,17 @@ class BubbleOverlayController(
                     else -> systemDark
                 }
 
-                val isExpanded = uiState is CompanionUiState.Expanded
-                val overview by companion.overview.collectAsStateWithLifecycle()
-                LaunchedEffect(isExpanded) {
-                    if (isExpanded) companion.refreshOverview()
-                }
-
                 PlayCompanionSounds(uiState, companion.sounds)
                 NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
-                    val density = context.resources.displayMetrics.density
-                    val area = screenArea()
-                    MessengerBubble(
+                    MessengerBubbleHead(
+                        state = uiState,
+                        dockedRight = dockedRight,
                         opensUp = opensUp,
-                        panelMaxHeight = (panelMaxHeightPx / density).dp,
-                        panelMaxWidth = ((area.widthPx - area.marginPx * HALF) / density).dp.coerceAtMost(QuickChatWidth),
                         dragging = dragging,
                         lookAt = if (dragging) dragLook else null,
-                        state = uiState,
-                        onTapHead = { companion.stateMachine.toggleExpanded() },
-                        onOpenLink = ::launchMainActivityWithLink,
-                        onOpenApp = { launchMainActivityWithLink("/") },
-                        dockedRight = dockedRight,
                         liquidStretchX = liquidStretchX,
                         liquidStretchY = liquidStretchY,
-                        onDismiss = {
-                            dismissedUntilNextPeek = true
-                            companion.stateMachine.collapse()
-                            removeViews()
-                        },
-                        overview = overview,
-                        onAsk = companion::ask,
-                        onNewConversation = companion::newConversation,
-                        onOpenConversation = { launchMainActivityWithLink(companion.conversationLink()) },
+                        onTapHead = { companion.stateMachine.toggleExpanded() },
                     )
                 }
             }
@@ -355,31 +361,12 @@ class BubbleOverlayController(
                 if (activeRawDrag) return
                 resnapToEdge()
                 val params = bubbleParams ?: return
-                applyDockedGravityPosition(params, screenArea(), width.coerceAtLeast(bubbleSizePx()), height.coerceAtLeast(bubbleSizePx()))
+                applyHeadPosition(params, screenArea())
                 runCatching { windowManager.updateViewLayout(this, params) }
-            }
-
-            override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-                super.onLayout(changed, left, top, right, bottom)
-                val measuredW = right - left
-                val measuredH = bottom - top
-                if (!activeRawDrag && measuredW > 0 && measuredH > 0) {
-                    val params = bubbleParams ?: return
-                    if (applyDockedGravityPosition(params, screenArea(), measuredW, measuredH)) {
-                        post {
-                            if (bubbleView === this) {
-                                runCatching { windowManager.updateViewLayout(this, params) }
-                            }
-                        }
-                    }
-                }
+                syncPanelWindow()
             }
 
             override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-                val isExpanded = companion.uiState.value is CompanionUiState.Expanded
-                if (isExpanded) {
-                    return super.dispatchTouchEvent(ev)
-                }
                 val params = bubbleParams ?: return super.dispatchTouchEvent(ev)
                 when (ev.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -401,6 +388,10 @@ class BubbleOverlayController(
                             activeRawDrag = true
                             dragging = true
                             capturedInDismiss = false
+                            if (companion.uiState.value is CompanionUiState.Expanded || companion.uiState.value is CompanionUiState.Peeking) {
+                                companion.stateMachine.collapse()
+                            }
+                            syncPanelWindow(interactive = false)
                             ensureDismissViewAttached()
                             companion.sounds.play(CompanionSound.Lift)
                             val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
@@ -477,13 +468,7 @@ class BubbleOverlayController(
                                             .coerceIn(ZERO_FLOAT, ONE_FLOAT)
                                         liquidStretchX = BASE_SCALE + stretchProgress * LIQUID_STRETCH_MAX_EXTRA_X
                                         liquidStretchY = BASE_SCALE - stretchProgress * LIQUID_STRETCH_MAX_SQUISH_Y
-                                        val latestArea = screenArea()
-                                        applyDockedGravityPosition(
-                                            params = params,
-                                            area = latestArea,
-                                            viewWidthPx = hostRef.width.coerceAtLeast(bubbleSizePx()),
-                                            viewHeightPx = hostRef.height.coerceAtLeast(bubbleSizePx()),
-                                        )
+                                        applyHeadPosition(params, screenArea())
                                         if (bubbleView === hostRef) {
                                             runCatching { windowManager.updateViewLayout(hostRef, params) }
                                         }
@@ -492,16 +477,11 @@ class BubbleOverlayController(
                                     bubbleAnchorY = snapped.y
                                     liquidStretchX = BASE_SCALE
                                     liquidStretchY = BASE_SCALE
-                                    val finalArea = screenArea()
-                                    applyDockedGravityPosition(
-                                        params = params,
-                                        area = finalArea,
-                                        viewWidthPx = hostRef.width.coerceAtLeast(bubbleSizePx()),
-                                        viewHeightPx = hostRef.height.coerceAtLeast(bubbleSizePx()),
-                                    )
+                                    applyHeadPosition(params, screenArea())
                                     if (bubbleView === hostRef) {
                                         runCatching { windowManager.updateViewLayout(hostRef, params) }
                                     }
+                                    syncPanelWindow()
                                 }
                             }
                             return true
@@ -512,11 +492,75 @@ class BubbleOverlayController(
             }
         }.apply {
             owner.attachTo(this)
-            addView(composeView)
+            addView(headComposeView)
+        }
+
+        // Window 2: separate overlay window for the expanded/peek activity card.
+        val pParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            applyPanelPosition(this, area, interactive = isPanelInteractive(companion.uiState.value))
+        }
+        panelParams = pParams
+
+        val panelComposeView = ComposeView(context).apply {
+            owner.attachTo(this)
+            setContent {
+                val uiState by companion.uiState.collectAsStateWithLifecycle()
+                val overview by companion.overview.collectAsStateWithLifecycle()
+                val themeMode by appearance.theme.collectAsStateWithLifecycle()
+                val accentColor by appearance.accentColor.collectAsStateWithLifecycle()
+                val systemDark = isSystemInDarkTheme()
+                val dark = when (themeMode) {
+                    THEME_LIGHT -> false
+                    THEME_DARK -> true
+                    else -> systemDark
+                }
+
+                val isExpanded = uiState is CompanionUiState.Expanded
+                val interactive = isPanelInteractive(uiState)
+                LaunchedEffect(isExpanded) {
+                    if (isExpanded) companion.refreshOverview()
+                }
+                LaunchedEffect(interactive, dockedRight, opensUp) {
+                    syncPanelWindow(interactive = interactive)
+                }
+
+                NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+                    val density = context.resources.displayMetrics.density
+                    val currentArea = screenArea()
+                    MessengerBubbleOverlayCard(
+                        state = uiState,
+                        overview = overview,
+                        dockedRight = dockedRight,
+                        opensUp = opensUp,
+                        panelMaxWidth = ((currentArea.widthPx - currentArea.marginPx * HALF) / density).dp.coerceAtMost(QuickChatWidth),
+                        panelMaxHeight = (panelMaxHeightPx / density).dp,
+                        onTapCard = { companion.stateMachine.toggleExpanded() },
+                        onOpenLink = ::launchMainActivityWithLink,
+                        onOpenApp = { launchMainActivityWithLink("/") },
+                        onClose = { companion.stateMachine.collapse() },
+                        onDismiss = {
+                            dismissedUntilNextPeek = true
+                            companion.stateMachine.collapse()
+                            removeViews()
+                        },
+                        onAsk = companion::ask,
+                        onNewConversation = companion::newConversation,
+                        onOpenConversation = { launchMainActivityWithLink(companion.conversationLink()) },
+                    )
+                }
+            }
         }
 
         bubbleView = hostLayout
+        panelView = panelComposeView
         runCatching { windowManager.addView(hostLayout, bParams) }
+        runCatching { windowManager.addView(panelComposeView, pParams) }
     }
 
     private fun ensureDismissViewAttached() {
@@ -569,6 +613,11 @@ class BubbleOverlayController(
         liquidStretchX = BASE_SCALE
         liquidStretchY = BASE_SCALE
         removeDismissView()
+        panelView?.let { view ->
+            runCatching { windowManager.removeView(view) }
+        }
+        panelView = null
+        panelParams = null
         bubbleView?.let { view ->
             runCatching { windowManager.removeView(view) }
         }
