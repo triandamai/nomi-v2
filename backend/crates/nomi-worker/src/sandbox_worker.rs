@@ -12,12 +12,12 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::stream::{self, StreamExt};
 use futures_util::FutureExt;
-use nomi_sandbox::{BoatConfig, BoatProvider, SandboxId};
+use nomi_sandbox::{BoatConfig, BoatProvider, NirvanaConfig, NirvanaProvider, SandboxId, SandboxProvider};
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use nomi_server::configuration::{sandbox_config, sandbox_credentials, ReaperMode, SandboxConfig};
+use nomi_server::configuration::{sandbox_config, sandbox_credentials, ReaperMode, SandboxBackend, SandboxConfig};
 use crate::sandbox_cleanup::{self, REAP_INTERVAL};
 use nomi_server::sandbox_manager::{ReconcileOutcome, SandboxManager};
 use nomi_server::sandbox_runs::RUN_LEASE;
@@ -25,7 +25,6 @@ use nomi_server::sandbox_steps::ServerSteps;
 use nomi_server::sandbox_usage::DRIFT_INTERVAL;
 use nomi_server::sandbox_store as store;
 
-pub use nomi_server::sandbox_manager::PROVIDER_NAME;
 /// How long the loop sleeps between looks for due rows.
 const POLL_INTERVAL: Duration = Duration::from_secs(2);
 /// How long the loop sleeps while the admin switch is off and there is nothing to wind down.
@@ -121,7 +120,7 @@ impl SandboxWorker {
 
     /// Delete the sandboxes of removed projects at the provider (see `sandbox_cleanup`).
     pub async fn drain_deletions(&self) -> usize {
-        sandbox_cleanup::drain_deletions(&self.pool, self.manager.provider().as_ref()).await
+        sandbox_cleanup::drain_deletions(&self.pool, self.manager.provider().as_ref(), self.manager.provider_name()).await
     }
 
     /// Find (and, unless dry-run, delete) provider sandboxes no project owns.
@@ -271,10 +270,20 @@ impl SandboxWorker {
 }
 
 /// What makes two configs need different managers (the key is compared, never logged).
-type Signature = (String, String, String, u64, u64, u32, u32, ReaperMode);
+type Signature = (SandboxBackend, String, String, String, u64, u64, u32, u32, ReaperMode);
 
 fn signature(cfg: &SandboxConfig) -> Signature {
-    (cfg.api_base.clone(), cfg.api_key.clone(), format!("{:?}", cfg.size), cfg.idle_stop_secs, cfg.auto_stop_secs, cfg.starts_per_minute, cfg.starts_per_hour, cfg.reaper_mode)
+    (cfg.backend.clone(), cfg.api_base.clone(), cfg.api_key.clone(), format!("{:?}", cfg.size), cfg.idle_stop_secs, cfg.auto_stop_secs, cfg.starts_per_minute, cfg.starts_per_hour, cfg.reaper_mode)
+}
+
+fn build_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> Arc<dyn SandboxProvider> {
+    match &cfg.backend {
+        SandboxBackend::Boat => Arc::new(BoatProvider::new(BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone())),
+        SandboxBackend::Nirvana { vm_id, image } => Arc::new(NirvanaProvider::new(
+            NirvanaConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone(), sandbox_vm_id: vm_id.clone(), image: image.clone() },
+            http_client.clone(),
+        )),
+    }
 }
 
 /// Run until the process ends (like the other background workers). The admin switch is read on
@@ -298,7 +307,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         };
         let sig = signature(&cfg);
         if current.as_ref().map(|(s, _)| s) != Some(&sig) {
-            let provider = Arc::new(BoatProvider::new(BoatConfig { base_url: cfg.api_base.clone(), api_key: cfg.api_key.clone() }, http_client.clone()));
+            let provider = build_provider(&cfg, &http_client);
             let steps = Arc::new(ServerSteps::new(pool.clone(), project_storage.clone(), provider.clone()).with_relay_access(Some(settings_key), http_client.clone()).with_shipyard(shipyard.clone()));
             let manager = Arc::new(SandboxManager::new(provider, steps.clone(), pool.clone(), cfg.clone()));
             current = Some((sig, SandboxWorker::new(pool.clone(), manager, cfg.idle_stop_secs).with_runs(steps).with_reaper_mode(cfg.reaper_mode)));

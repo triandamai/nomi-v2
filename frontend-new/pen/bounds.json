@@ -190,13 +190,13 @@
 		"projects": {
 			"sections": [
 				["DS Header", 0, 112],
-				["Page parts", 176, 821],
-				["Projects", 1061, 5090]
+				["Page parts", 176, 829],
+				["Projects", 1069, 5090]
 			],
 			"boards": {
 				"Page parts": [
-					["Top bar & header", 0, 60, 1472, 373],
-					["Toolbar & sections", 0, 457, 1472, 364]
+					["Top bar & header", 0, 60, 1472, 381],
+					["Toolbar & sections", 0, 465, 1472, 364]
 				],
 				"Projects": [
 					["Project cards", 0, 60, 1472, 1381],

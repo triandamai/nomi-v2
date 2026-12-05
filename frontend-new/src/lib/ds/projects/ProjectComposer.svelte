@@ -63,11 +63,23 @@
 
 	/** The field grows with what's written, up to five lines, then scrolls. */
 	function grow(element: HTMLTextAreaElement) {
-		$effect(() => {
-			void value;
+		const fit = () => {
 			element.style.height = 'auto';
 			element.style.height = `${Math.min(element.scrollHeight, 95)}px`;
+		};
+		$effect(() => {
+			void value;
+			fit();
 		});
+		let alive = true;
+		document.fonts?.ready.then(() => {
+			if (alive) fit();
+		});
+		return {
+			destroy() {
+				alive = false;
+			},
+		};
 	}
 </script>
 

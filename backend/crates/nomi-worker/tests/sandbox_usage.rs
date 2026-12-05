@@ -14,7 +14,7 @@ use nomi_server::configuration::{Rollout, SandboxConfig};
 use nomi_server::sandbox_manager::{ProjectSteps, SandboxManager};
 use nomi_server::sandbox_store::{self as store, Desired, State};
 use nomi_server::sandbox_usage::{minutes_this_month, reconcile_usage_drift, within_allowance};
-use nomi_worker::sandbox_worker::{SandboxWorker, PROVIDER_NAME};
+use nomi_worker::sandbox_worker::SandboxWorker;
 use serde_json::json;
 use sqlx::PgPool;
 use support::App;
@@ -35,6 +35,7 @@ const NINETY_MINUTES: i64 = 90;
 
 fn cfg(minutes: u32) -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: nomi_sandbox::Size::Small,
@@ -173,7 +174,7 @@ async fn over_allowance_makes_sandbox_unavailable_but_running_sandbox_is_not_kil
     // The sandbox is up and its session has been open for 90 minutes; the allowance is now 1.
     {
         let mut conn = pool.acquire().await.unwrap();
-        store::want_running(&mut conn, p, PROVIDER_NAME).await.unwrap();
+        store::want_running(&mut conn, p, "boat").await.unwrap();
         store::set_state(&mut conn, p, State::Running, None).await.unwrap();
     }
     session(&pool, p, owner.id, NINETY_MINUTES, None).await;
@@ -210,7 +211,7 @@ async fn a_session_opened_by_the_manager_belongs_to_the_project_owner(pool: PgPo
     let (p, _) = app.project(&owner, "A").await;
     {
         let mut conn = pool.acquire().await.unwrap();
-        store::want_running(&mut conn, p, PROVIDER_NAME).await.unwrap();
+        store::want_running(&mut conn, p, "boat").await.unwrap();
     }
     let provider = Arc::new(FakeProvider::new());
     let manager = Arc::new(SandboxManager::new(provider, Arc::new(NoSteps), pool.clone(), cfg(GENEROUS_MINUTES)));

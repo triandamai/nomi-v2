@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use nomi_sandbox::{FakeProvider, PreviewUrl, SandboxError, SandboxId, SandboxProvider, SandboxState};
-use nomi_server::configuration::{Rollout, SandboxConfig};
+use nomi_server::configuration::{Rollout, SandboxBackend, SandboxConfig};
 use nomi_server::sandbox_manager::{ProjectSteps, ReconcileOutcome, SandboxManager, StepError, AUTO_STOP_EXTEND_BEFORE, AUTO_STOP_RETRY_BASE, DEVSERVER_RESTART_GAP, MAX_ATTEMPTS};
 
 use nomi_server::sandbox_store::{self as store, Desired, State};
@@ -96,6 +96,7 @@ impl ProjectSteps for RecordingSteps {
 
 fn config(per_minute: u32) -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: nomi_sandbox::Size::Small,
@@ -214,6 +215,23 @@ async fn first_start_creates_syncs_and_runs(pool: PgPool) {
     assert_eq!(f.steps.calls(), vec![format!("sync {}", id.0), format!("preview {}", id.0)]);
     assert!(f.provider.calls().contains(&format!("create nomi-project-{}-0", f.project)));
     assert_eq!(f.open_sessions().await, 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_sandbox_from_the_previous_provider_is_queued_for_it_and_replaced(pool: PgPool) {
+    let f = fixture(pool, GENEROUS_LIMIT).await;
+    let old = f.run().await;
+    let nirvana = SandboxConfig { backend: SandboxBackend::Nirvana { vm_id: "vm-budi-1".to_string(), image: "node:22-bookworm".to_string() }, ..config(GENEROUS_LIMIT) };
+    let manager = SandboxManager::new(f.provider.clone(), f.steps.clone(), f.pool.clone(), nirvana);
+
+    assert_eq!(manager.reconcile(f.row().await).await, ReconcileOutcome::Settled);
+
+    let row = f.row().await;
+    assert_eq!(row.provider, "nirvana");
+    assert_eq!(row.state, State::Running);
+    assert_ne!(row.sandbox_id.as_deref(), Some(old.0.as_str()));
+    let queued: Vec<(String, String)> = sqlx::query_as("SELECT provider, sandbox_id FROM sandbox_deletions WHERE project_id = $1").bind(f.project).fetch_all(&f.pool).await.unwrap();
+    assert_eq!(queued, vec![(PROVIDER.to_string(), old.0)]);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

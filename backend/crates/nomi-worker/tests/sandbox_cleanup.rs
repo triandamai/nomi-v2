@@ -41,6 +41,7 @@ impl ProjectSteps for OkSteps {
 
 fn config(mode: ReaperMode) -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: Size::Small,

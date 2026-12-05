@@ -101,9 +101,24 @@ impl CdpPage {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| RenderError::Unavailable(format!("failed to start chromium ({}): {e}", chromium.display())))?;
+        let mut child = {
+            let mut attempts = 0u8;
+            loop {
+                match cmd.spawn() {
+                    Ok(child) => break child,
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 8 => {
+                        attempts += 1;
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    Err(e) => {
+                        return Err(RenderError::Unavailable(format!(
+                            "failed to start chromium ({}): {e}",
+                            chromium.display()
+                        )));
+                    }
+                }
+            }
+        };
 
         let stderr = child
             .stderr
