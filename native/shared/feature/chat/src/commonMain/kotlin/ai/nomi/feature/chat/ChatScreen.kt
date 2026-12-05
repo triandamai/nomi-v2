@@ -36,6 +36,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,14 +58,21 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -236,16 +245,29 @@ fun ChatContent(
     onRemoveFile: (String) -> Unit = {},
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var composerFocused by remember { mutableStateOf(false) }
+    val dismissKeyboard = remember(focusManager, keyboard) {
+        {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
         // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
         // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
         val phone = isPhoneLayout()
+        val dismissOnTap = phone || NomiTheme.coarsePointer
+        val tapToDismiss = Modifier.dismissKeyboardOnTap(dismissOnTap, { composerFocused }, dismissKeyboard)
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { UNTITLED }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (showAppBar) {
-                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                Box(tapToDismiss) {
+                    if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                }
             }
             val pad = when {
                 phone -> PaddingValues(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom)
@@ -253,7 +275,7 @@ fun ChatContent(
                 wide -> PaddingValues(start = WidePadX, end = WidePadX, top = WidePadTop, bottom = DeskPadBottom)
                 else -> PaddingValues(start = DeskPadX, end = DeskPadX, top = DeskPadTop, bottom = DeskPadBottom)
             }
-            Box(Modifier.weight(FILL).fillMaxWidth()) {
+            Box(Modifier.weight(FILL).fillMaxWidth().then(tapToDismiss)) {
                 val threadStage = when {
                     chat == null -> 0
                     chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null -> 1
@@ -295,6 +317,7 @@ fun ChatContent(
             val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
                 { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
             }
+            val trackComposerFocus = Modifier.onFocusChanged { composerFocused = it.hasFocus }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
                 PhoneComposer(
@@ -302,6 +325,7 @@ fun ChatContent(
                     onValueChange = onDraftChange,
                     onSend = onSend,
                     placeholder = placeholder,
+                    modifier = trackComposerFocus,
                     waiting = waiting,
                     onAttach = onAttach,
                     files = files,
@@ -324,6 +348,7 @@ fun ChatContent(
                         onValueChange = onDraftChange,
                         onSend = onSend,
                         placeholder = if (placeholder == PLACEHOLDER) DESK_PLACEHOLDER else placeholder,
+                        modifier = trackComposerFocus,
                         waiting = waiting,
                         pickerAbove = true,
                         onAttach = onAttach,
@@ -463,4 +488,25 @@ private fun answering(chat: ChatState): ComposerAgent {
     }
     val last = chat.messages.lastOrNull { it.role != USER_ROLE && it.agentDisplayName != null } ?: return ComposerAgent(Crew.Nomi, Crew.Nomi.displayName)
     return ComposerAgent(crewOf(last), last.agentDisplayName ?: Crew.Nomi.displayName)
+}
+
+internal fun Modifier.dismissKeyboardOnTap(
+    enabled: Boolean,
+    isComposerFocused: () -> Boolean,
+    onDismiss: () -> Unit,
+): Modifier = if (!enabled) this else pointerInput(onDismiss) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val slop = viewConfiguration.touchSlop
+        var moved = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if ((change.position - down.position).getDistance() > slop) moved = true
+            if (!change.pressed) {
+                if (!moved && isComposerFocused()) onDismiss()
+                break
+            }
+        }
+    }
 }

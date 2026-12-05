@@ -35,6 +35,8 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
@@ -101,7 +103,17 @@ fun Composer(
     val state = sendButtonState(value, sending)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    val send = { if (state == SendButtonState.Ready) onSend() }
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val send = {
+        if (state == SendButtonState.Ready) {
+            if (platform == ComposerPlatform.Mobile) {
+                keyboard?.hide()
+                focusManager.clearFocus()
+            }
+            onSend()
+        }
+    }
     // The field is driven by a TextFieldValue so the IME composition range is known; the draft stays the caller's String.
     var field by remember { mutableStateOf(TextFieldValue(value)) }
     if (field.text != value) field = TextFieldValue(value)

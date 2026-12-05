@@ -41,6 +41,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -143,11 +145,15 @@ fun PhoneComposer(
 ) {
     val state = rememberComposerField(value, onValueChange, mentions)
     val guard = rememberSendGuard(clock)
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
     val ready = value.isNotBlank() || attached
     val off = blocked != null || waiting
     fun send() {
         if (!ready || off || !guard.settled()) return
         guard.sent()
+        keyboard?.hide()
+        focusManager.clearFocus()
         onSend()
     }
     fun stop() {
