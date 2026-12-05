@@ -48,6 +48,26 @@ and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 - Configure with `NOMI_API_URL` (the backend) and `NOMI_SUPPORT_KEY` (`nsk_…`). To change the model,
   change it in Nomi Admin. 20 requests per person per hour.
 
+## Branches and releases
+
+**Branches** cuts `staging/X.Y.Z` (from `main` by default) or `release/X.Y.Z` (from `staging/X.Y.Z` by
+default), and suggests the next version. Cutting a branch deploys nothing. Work reaches these
+branches by pull request, and CI runs on them.
+
+**Releases** tags a branch. A `staging/*` branch gets the next `vX.Y.Z-stagingN` and deploys staging
+(`staging.yml`). A `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`). Desk
+drafts the notes since the previous tag of the same environment, you edit them, then publish creates
+the tag and the GitHub release.
+
+Production needs 2 approvals from people other than its creator, on the exact commit. If the branch
+moves, publishing is blocked until someone uses "Use latest commit" to point the release at the new
+head; that clears the approvals, so the new commit needs 2 approvals again. Each release shows its
+pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
+
+Configure with `DESK_GITHUB_TOKEN` and `DESK_GITHUB_REPO`. The token is a fine-grained token for the
+repo with Contents read and write, Actions read, and Checks read (Metadata read is added
+automatically). The repo-wide rules are in `CLAUDE.md` and `AGENTS.md` under "Branching and releases".
+
 ## Accounts
 
 Only `@nomi.build` addresses (`DESK_EMAIL_DOMAIN`) can have an account.

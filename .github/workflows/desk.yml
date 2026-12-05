@@ -15,7 +15,7 @@ on:
       - 'frontend-new/src/app.css'
       - '.github/workflows/desk.yml'
   push:
-    branches: [main]
+    branches: [main, 'staging/**', 'release/**']
     paths:
       - 'desk/**'
       - 'frontend-new/src/lib/ds/**'

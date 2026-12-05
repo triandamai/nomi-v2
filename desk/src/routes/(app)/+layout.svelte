@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { CalendarCheck, CalendarDays, ChartColumn, Clapperboard, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Sparkles, Users, Wallet, X } from '@lucide/svelte';
+	import { CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import NavGroupLabel from '$ds/navigation/NavGroupLabel.svelte';
@@ -116,6 +116,8 @@
 			<NavItem href="/stats" icon={ChartColumn} label="Stats" active={active('/stats')} />
 			<NavGroupLabel label="Launch" />
 			<NavItem href="/plan" icon={ListChecks} label="Plan" active={active('/plan')} count={ws.items.filter((i) => i.status !== 'done').length || undefined} />
+			<NavItem href="/branches" icon={GitBranch} label="Branches" active={active('/branches')} />
+			<NavItem href="/releases" icon={Rocket} label="Releases" active={active('/releases')} />
 			<NavItem href="/channels" icon={Megaphone} label="Channels" active={active('/channels')} />
 			<NavItem href="/budget" icon={Wallet} label="Budget" active={active('/budget')} />
 			<NavGroupLabel label="Workspace" />

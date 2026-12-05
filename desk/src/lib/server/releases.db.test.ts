@@ -1,0 +1,350 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import postgres from 'postgres';
+import type { Pipeline, User } from '$lib/domain/types';
+import { GitHubError, type GitHub } from './github';
+
+const url = process.env.DESK_TEST_DATABASE_URL;
+const suite = url ? describe : describe.skip;
+
+const MAIN_SHA = 'a1b2c3d4e5f6a7b8c9d0';
+const STAGING_SHA = 'f0e1d2c3b4a5968778695';
+const MOVED_SHA = '9988776655443322110a';
+const RUN_ID = 7311;
+
+function fakeGitHub() {
+	const calls = { createRef: 0, upsertRelease: 0, generateNotes: 0 };
+	const state = {
+		tags: ['v0.1.8', 'v0.1.9-staging1', 'v0.1.9'] as string[],
+		branches: new Map<string, string>([['main', MAIN_SHA]]),
+		tagRefs: new Map<string, string>(),
+		failUpsert: false,
+		failCi: false,
+		failHead: false,
+		run: { found: false } as Pipeline,
+	};
+	const gh: GitHub = {
+		async listTags() {
+			return [...state.tags];
+		},
+		async listBranches() {
+			return [...state.branches.entries()]
+				.filter(([name]) => name.startsWith('staging/') || name.startsWith('release/'))
+				.map(([name, sha]) => ({ name, sha }));
+		},
+		async branchHead(name) {
+			if (state.failHead) throw new GitHubError(502, 'Server Error');
+			const sha = state.branches.get(name);
+			return sha ? { sha, message: `Merge work into ${name}` } : null;
+		},
+		async commitSummary(sha) {
+			return { sha, message: `Commit ${sha.slice(0, 7)}` };
+		},
+		async ciState() {
+			if (state.failCi) throw new GitHubError(403, 'Resource not accessible by personal access token');
+			return 'success';
+		},
+		async createRef(ref, sha) {
+			calls.createRef++;
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			if (ref.startsWith('refs/heads/')) state.branches.set(ref.slice('refs/heads/'.length), sha);
+			else {
+				const tag = ref.slice('refs/tags/'.length);
+				state.tagRefs.set(tag, sha);
+				state.tags.push(tag);
+			}
+		},
+		async refSha(ref) {
+			if (ref.startsWith('refs/heads/')) return state.branches.get(ref.slice('refs/heads/'.length)) ?? null;
+			return state.tagRefs.get(ref.slice('refs/tags/'.length)) ?? null;
+		},
+		async generateNotes(tag, sha, previous) {
+			calls.generateNotes++;
+			return `## ${tag}\n\nChanges since ${previous ?? 'the start'} at ${sha.slice(0, 7)}`;
+		},
+		async upsertRelease(tag) {
+			calls.upsertRelease++;
+			if (state.failUpsert) throw new GitHubError(502, 'Server Error');
+			return { url: `https://github.com/triandamai/nomi-v2/releases/tag/${tag}` };
+		},
+		async findRun() {
+			return state.run;
+		},
+	};
+	return { gh, calls, state };
+}
+
+suite('releases', () => {
+	let releases: typeof import('./releases');
+	let db: typeof import('./db');
+	let trian: User;
+	let brama: User;
+	let herry: User;
+
+	async function seedUser(name: string, role: User['role']): Promise<User> {
+		const [r] = await db.sql()`
+			INSERT INTO users (email, name, password_hash, role, member_id)
+			VALUES (${`${name.toLowerCase()}@nomi.build`}, ${name}, '!', ${role}, (SELECT id FROM members WHERE name = ${name}))
+			RETURNING *`;
+		return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: false };
+	}
+
+	beforeAll(async () => {
+		const admin = postgres(url!, { onnotice: () => {} });
+		await admin`DROP SCHEMA public CASCADE`;
+		await admin`CREATE SCHEMA public`;
+		await admin.end();
+		process.env.DATABASE_URL = url;
+		db = await import('./db');
+		releases = await import('./releases');
+		await db.ensureReady();
+		trian = await seedUser('Trian', 'admin');
+		brama = await seedUser('Brama', 'member');
+		herry = await seedUser('Herry', 'member');
+	});
+	afterAll(async () => db?.closeDb());
+	beforeEach(async () => {
+		await db.sql()`TRUNCATE releases, release_approvals, branch_events, activity`;
+	});
+
+	it('creates a staging branch and logs "Trian cut staging/0.2.0 from main"', async () => {
+		const { gh, state } = fakeGitHub();
+		const info = await releases.createBranch(gh, 'staging', '0.2.0', 'main', trian);
+		expect(info).toMatchObject({ name: 'staging/0.2.0', kind: 'staging', version: '0.2.0', sha: MAIN_SHA, ci: 'success', latestTag: null, nextTag: { tag: 'v0.2.0-staging1', available: true } });
+		expect(state.branches.get('staging/0.2.0')).toBe(MAIN_SHA);
+		const [event] = await db.sql()`SELECT * FROM branch_events`;
+		expect(event).toMatchObject({ branch: 'staging/0.2.0', source: 'main', commit_sha: MAIN_SHA, created_by: trian.id });
+		const [entry] = await db.sql()`SELECT * FROM activity`;
+		expect(entry).toMatchObject({ actor_id: trian.memberId, summary: 'Trian cut staging/0.2.0 from main', href: '/branches' });
+		await expect(releases.createBranch(gh, 'staging', '0.2.0', 'main', trian)).rejects.toThrow('staging/0.2.0 already exists.');
+		await expect(releases.createBranch(gh, 'staging', '0.2', 'main', trian)).rejects.toThrow('Use a version like 0.2.0.');
+		await expect(releases.createBranch(gh, 'release', '0.2.0', 'develop', trian)).rejects.toThrow('Couldn’t find the branch develop.');
+	});
+
+	it('draft tag is v0.2.0-staging1, previous tag v0.1.9-staging1', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		expect(draft).toMatchObject({ environment: 'staging', tag: 'v0.2.0-staging1', previousTag: 'v0.1.9-staging1', commitSha: STAGING_SHA, status: 'draft', createdBy: trian.id, createdByName: 'Trian', approvals: [] });
+		expect(draft.notes).toContain('Changes since v0.1.9-staging1');
+		expect((await releases.createDraft(gh, 'staging/0.2.0', trian)).id).toBe(draft.id);
+		expect(calls.generateNotes).toBe(1);
+		await expect(releases.createDraft(gh, 'main', trian)).rejects.toThrow('Pick a staging/ or release/ branch.');
+		state.branches.set('release/0.1.9', STAGING_SHA);
+		await expect(releases.createDraft(gh, 'release/0.1.9', trian)).rejects.toThrow('v0.1.9 is already released.');
+	});
+
+	it('refuses a moved head', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.branches.set('staging/0.2.0', MOVED_SHA);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('staging/0.2.0 moved to 9988776. Use latest commit first.');
+		expect(calls.createRef).toBe(0);
+		expect((await releases.getRelease(draft.id))!.status).toBe('draft');
+	});
+
+	it('retry after tag created', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.failUpsert = true;
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+		expect(await releases.getRelease(draft.id)).toMatchObject({ status: 'failed', failure: 'Server Error' });
+		expect(state.tagRefs.get('v0.2.0-staging1')).toBe(STAGING_SHA);
+		state.failUpsert = false;
+		const published = await releases.publish(gh, draft.id, trian);
+		expect(published).toMatchObject({ status: 'published', failure: null, publishedBy: trian.id, publishedByName: 'Trian' });
+		expect(calls.createRef).toBe(1);
+		expect(calls.upsertRelease).toBe(2);
+		const [entry] = await db.sql()`SELECT * FROM activity`;
+		expect(entry).toMatchObject({ actor_id: trian.memberId, summary: 'Trian released v0.2.0-staging1', href: `/releases/${draft.id}` });
+	});
+
+	it('publish twice concurrently', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		const results = await Promise.allSettled([releases.publish(gh, draft.id, trian), releases.publish(gh, draft.id, trian)]);
+		expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+		const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+		expect(rejected).toHaveLength(1);
+		expect(rejected[0].reason).toBeInstanceOf(releases.ReleaseRefused);
+		expect(rejected[0].reason.message).toBe('v0.2.0-staging1 was just released by Trian.');
+		expect(calls.createRef).toBe(1);
+	});
+
+	it('refuses a tag that points at another commit', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.tagRefs.set('v0.2.0-staging1', MOVED_SHA);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('v0.2.0-staging1 already points at another commit on GitHub.');
+		expect(calls.upsertRelease).toBe(0);
+	});
+
+	it('production needs 2 approvals from others, and useLatest clears approvals', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		expect(draft).toMatchObject({ environment: 'production', tag: 'v0.2.0', previousTag: 'v0.1.9' });
+		await expect(releases.approve(draft.id, trian)).rejects.toThrow('You created this release, so two other people approve it.');
+		await releases.approve(draft.id, brama);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+
+		state.branches.set('release/0.2.0', MOVED_SHA);
+		const latest = await releases.useLatest(gh, draft.id);
+		expect(latest).toMatchObject({ commitSha: MOVED_SHA, approvals: [] });
+		expect(latest.notes).toContain('9988776');
+
+		await releases.approve(draft.id, brama);
+		const approved = await releases.approve(draft.id, herry);
+		expect(approved.approvals.map((a) => [a.name, a.commitSha])).toEqual([['Brama', MOVED_SHA], ['Herry', MOVED_SHA]]);
+		const published = await releases.publish(gh, draft.id, herry);
+		expect(published).toMatchObject({ status: 'published', publishedByName: 'Herry' });
+		expect(calls.createRef).toBe(1);
+		await expect(releases.deleteDraft(draft.id, trian)).rejects.toThrow('This release is already published.');
+	});
+
+	it('counts only approvals from active users', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		await releases.approve(draft.id, brama);
+		await releases.approve(draft.id, herry);
+		await db.sql()`UPDATE users SET disabled = true WHERE id = ${herry.id}`;
+		try {
+			expect((await releases.getRelease(draft.id))!.approvals.map((a) => a.name)).toEqual(['Brama']);
+			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+		} finally {
+			await db.sql()`UPDATE users SET disabled = false WHERE id = ${herry.id}`;
+		}
+	});
+
+	it('resumes a release that failed after its tag was created', async () => {
+		for (const [branch, tag] of [['release/0.2.0', 'v0.2.0'], ['staging/0.2.0', 'v0.2.0-staging1']]) {
+			const { gh, state, calls } = fakeGitHub();
+			state.branches.set(branch, STAGING_SHA);
+			const draft = await releases.createDraft(gh, branch, trian);
+			if (branch.startsWith('release/')) {
+				await releases.approve(draft.id, brama);
+				await releases.approve(draft.id, herry);
+			}
+			state.failUpsert = true;
+			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+			expect(state.tags).toContain(tag);
+			const resumed = await releases.createDraft(gh, branch, trian);
+			expect(resumed).toMatchObject({ id: draft.id, tag, status: 'failed', failure: 'Server Error' });
+			expect(calls.generateNotes).toBe(1);
+		}
+	});
+
+	it('stores the pipeline run once found', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url: 'https://github.com/triandamai/nomi-v2/actions/runs/7311', jobs: [] };
+		expect(await releases.pipeline(gh, draft.id)).toEqual({ found: false });
+		await releases.publish(gh, draft.id, trian);
+		expect(await releases.pipeline(gh, draft.id)).toMatchObject({ found: true, runId: RUN_ID });
+		expect((await releases.getRelease(draft.id))!.runId).toBe(RUN_ID);
+	});
+
+	it('stores the run status and conclusion each time it is polled', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		await releases.publish(gh, draft.id, trian);
+		const url = 'https://github.com/triandamai/nomi-v2/actions/runs/7311';
+		state.run = { found: true, runId: RUN_ID, status: 'in_progress', conclusion: null, url, jobs: [] };
+		await releases.pipeline(gh, draft.id);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ runStatus: 'in_progress', runConclusion: null });
+		state.run = { found: true, runId: RUN_ID, status: 'completed', conclusion: 'failure', url, jobs: [] };
+		await releases.pipeline(gh, draft.id);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ runStatus: 'completed', runConclusion: 'failure' });
+	});
+
+	it('lets only the creator or an admin delete a draft', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', brama);
+		await expect(releases.deleteDraft(draft.id, herry)).rejects.toThrow('Only the creator or an admin can delete this draft.');
+		await releases.deleteDraft(draft.id, trian);
+		expect(await releases.getRelease(draft.id)).toBeNull();
+	});
+
+	it('lists branches newest version first with their latest tag', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.9', MAIN_SHA);
+		state.branches.set('release/0.1.9', MAIN_SHA);
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const list = await releases.listBranchInfo(gh);
+		expect(list.map((b) => [b.name, b.latestTag, b.nextTag.tag])).toEqual([
+			['staging/0.2.0', null, 'v0.2.0-staging1'],
+			['release/0.1.9', 'v0.1.9', 'v0.1.9'],
+			['staging/0.1.9', 'v0.1.9-staging1', 'v0.1.9-staging2'],
+		]);
+		expect(await releases.branchOptions(gh, 'release')).toEqual({
+			suggestions: ['0.2.0'],
+			sources: ['main', 'staging/0.2.0', 'release/0.1.9', 'staging/0.1.9'],
+			defaultSource: 'staging/0.2.0',
+			heads: {
+				main: { sha: MAIN_SHA, message: 'Merge work into main' },
+				'staging/0.2.0': { sha: STAGING_SHA, message: 'Commit f0e1d2c' },
+				'release/0.1.9': { sha: MAIN_SHA, message: 'Commit a1b2c3d' },
+				'staging/0.1.9': { sha: MAIN_SHA, message: 'Commit a1b2c3d' },
+			},
+		});
+		expect((await releases.branchOptions(gh, 'staging')).defaultSource).toBe('main');
+	});
+
+	it('lists branches with ci none when check runs can’t be read', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		state.failCi = true;
+		const list = await releases.listBranchInfo(gh);
+		expect(list.map((b) => [b.name, b.ci])).toEqual([['staging/0.2.0', 'none']]);
+	});
+
+	it('cuts a release branch from a listed staging branch only', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		state.branches.set('feature/x', MOVED_SHA);
+		await expect(releases.createBranch(gh, 'release', '0.2.0', 'feature/x', trian)).rejects.toThrow('Couldn’t find the branch feature/x.');
+		const info = await releases.createBranch(gh, 'release', '0.2.0', 'staging/0.2.0', trian);
+		expect(info).toMatchObject({ name: 'release/0.2.0', sha: STAGING_SHA });
+	});
+
+	it('finishes publishing after the tag was cut even if the branch moved', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.failUpsert = true;
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+		expect(state.tagRefs.get('v0.2.0-staging1')).toBe(STAGING_SHA);
+		state.branches.set('staging/0.2.0', MOVED_SHA);
+		await expect(releases.useLatest(gh, draft.id)).rejects.toThrow('v0.2.0-staging1 is already tagged on GitHub. Try again to finish publishing.');
+		state.failUpsert = false;
+		const published = await releases.publish(gh, draft.id, trian);
+		expect(published).toMatchObject({ status: 'published', commitSha: STAGING_SHA, failure: null });
+		expect(calls.createRef).toBe(1);
+	});
+
+	it('still needs approvals on the tagged commit when finishing a production release', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'release/0.2.0', trian);
+		state.tagRefs.set('v0.2.0', STAGING_SHA);
+		state.branches.set('release/0.2.0', MOVED_SHA);
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 0 so far.');
+	});
+
+	it('keeps the draft when GitHub fails before anything was created', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('staging/0.2.0', STAGING_SHA);
+		const draft = await releases.createDraft(gh, 'staging/0.2.0', trian);
+		state.failHead = true;
+		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Server Error');
+		expect(calls.createRef).toBe(0);
+		expect(await releases.getRelease(draft.id)).toMatchObject({ status: 'draft', failure: null });
+	});
+});

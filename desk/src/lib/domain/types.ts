@@ -67,3 +67,33 @@ export type AgentStep = { tool: string; label: string; ok: boolean; href?: strin
 export type AgentRun = { id: number; memberId: number | null; prompt: string; reply: string; steps: AgentStep[]; status: 'running' | 'done' | 'error'; model: string; costUsd: number; inputTokens: number; outputTokens: number; createdAt: string };
 
 export type Activity = { id: number; actorId: number | null; summary: string; href: string | null; at: string };
+
+export type ReleaseStatus = 'draft' | 'published' | 'failed';
+export type Approval = { userId: number; name: string; commitSha: string; at: string };
+export type Release = {
+	id: number;
+	environment: 'staging' | 'production';
+	branch: string;
+	version: string;
+	tag: string;
+	commitSha: string;
+	previousTag: string | null;
+	notes: string;
+	status: ReleaseStatus;
+	failure: string | null;
+	createdBy: number;
+	createdByName: string;
+	createdAt: string;
+	publishedBy: number | null;
+	publishedByName: string | null;
+	publishedAt: string | null;
+	runId: number | null;
+	runStatus: string | null;
+	runConclusion: string | null;
+	approvals: Approval[];
+};
+export type PipelineJob = { name: string; status: string; conclusion: string | null; startedAt: string | null; completedAt: string | null; url: string };
+export type Pipeline = { found: false } | { found: true; runId: number; status: string; conclusion: string | null; url: string; jobs: PipelineJob[] };
+export type BranchInfo = { name: string; kind: 'staging' | 'release'; version: string; sha: string; message: string; ci: 'success' | 'failure' | 'pending' | 'none'; latestTag: string | null; nextTag: { tag: string; available: boolean } };
+export type CommitSummary = { sha: string; message: string };
+export type BranchOptions = { suggestions: string[]; sources: string[]; defaultSource: string; heads: Record<string, CommitSummary> };

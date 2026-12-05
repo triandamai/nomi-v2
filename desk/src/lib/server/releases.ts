@@ -1,0 +1,267 @@
+import type { TransactionSql } from 'postgres';
+import { canApprove, canPublish } from '$lib/domain/release-rules';
+import { branchName, branchSuggestions, compareVersions, formatVersion, parseBranch, parseTag, parseVersion, previousTag, tagFor, type BranchKind, type Version } from '$lib/domain/semver';
+import type { Approval, BranchInfo, BranchOptions, Pipeline, Release, ReleaseStatus, User } from '$lib/domain/types';
+import { sql } from './db';
+import { GitHubError, type GitHub } from './github';
+import { log } from './repo';
+
+export class ReleaseRefused extends Error {}
+
+type Row = Record<string, any>;
+type Db = ReturnType<typeof sql> | TransactionSql;
+
+const MAIN = 'main';
+const ALREADY_PUBLISHED = 'This release is already published.';
+const ENVIRONMENT: Record<BranchKind, Release['environment']> = { staging: 'staging', release: 'production' };
+
+const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string));
+const missingBranch = (name: string) => new ReleaseRefused(`Couldn’t find the branch ${name}.`);
+const editableStatus = (status: ReleaseStatus): ReleaseStatus => (status === 'failed' ? 'draft' : status);
+
+function toRelease(r: Row, approvals: Approval[]): Release {
+	return {
+		id: r.id,
+		environment: r.environment,
+		branch: r.branch,
+		version: r.version,
+		tag: r.tag,
+		commitSha: r.commit_sha,
+		previousTag: r.previous_tag,
+		notes: r.notes,
+		status: r.status,
+		failure: r.failure,
+		createdBy: r.created_by,
+		createdByName: r.created_by_name,
+		createdAt: ts(r.created_at),
+		publishedBy: r.published_by,
+		publishedByName: r.published_by_name,
+		publishedAt: r.published_at ? ts(r.published_at) : null,
+		runId: r.run_id === null ? null : Number(r.run_id),
+		runStatus: r.run_status,
+		runConclusion: r.run_conclusion,
+		approvals,
+	};
+}
+
+async function readReleases(db: Db, ids: number[] | null): Promise<Release[]> {
+	const rows = await db`
+		SELECT r.*, c.name AS created_by_name, p.name AS published_by_name
+		FROM releases r JOIN users c ON c.id = r.created_by LEFT JOIN users p ON p.id = r.published_by
+		WHERE ${ids === null ? db`true` : db`r.id = ANY(${ids})`}
+		ORDER BY r.created_at DESC, r.id DESC`;
+	if (!rows.length) return [];
+	const approvals = await db`
+		SELECT a.release_id, a.user_id, a.commit_sha, a.created_at, u.name
+		FROM release_approvals a JOIN users u ON u.id = a.user_id
+		WHERE a.release_id = ANY(${rows.map((r) => r.id)}) AND NOT u.disabled
+		ORDER BY a.created_at, a.user_id`;
+	return rows.map((r) =>
+		toRelease(
+			r,
+			approvals.filter((a) => a.release_id === r.id).map((a): Approval => ({ userId: a.user_id, name: a.name, commitSha: a.commit_sha, at: ts(a.created_at) })),
+		),
+	);
+}
+
+async function readRelease(db: Db, id: number): Promise<Release | null> {
+	const [release] = await readReleases(db, [id]);
+	return release ?? null;
+}
+
+async function withLockedRelease<T>(id: number, work: (tx: TransactionSql, release: Release) => Promise<T>): Promise<T> {
+	return (await sql().begin(async (tx) => {
+		await tx`SELECT id FROM releases WHERE id = ${id} FOR UPDATE`;
+		const release = await readRelease(tx, id);
+		if (!release) throw new ReleaseRefused('This release was deleted.');
+		return work(tx, release);
+	})) as T;
+}
+
+async function updateLocked(id: number, work: (tx: TransactionSql, release: Release) => Promise<void>): Promise<Release> {
+	return withLockedRelease(id, async (tx, release) => {
+		await work(tx, release);
+		return (await readRelease(tx, id))!;
+	});
+}
+
+function latestTag(kind: BranchKind, version: Version, tags: string[]): string | null {
+	const sameVersion = tags.flatMap((name) => {
+		const parsed = parseTag(name);
+		return parsed && compareVersions(parsed.version, version) === 0 ? [{ name, staging: parsed.staging }] : [];
+	});
+	if (kind === 'release') return sameVersion.find((tag) => tag.staging === null)?.name ?? null;
+	const staged = sameVersion.filter((tag) => tag.staging !== null).sort((a, b) => b.staging! - a.staging!);
+	return staged[0]?.name ?? null;
+}
+
+async function ciOrNone(gh: GitHub, sha: string): Promise<BranchInfo['ci']> {
+	try {
+		return await gh.ciState(sha);
+	} catch (error) {
+		if (error instanceof GitHubError) return 'none';
+		throw error;
+	}
+}
+
+async function branchInfo(gh: GitHub, name: string, sha: string, tags: string[]): Promise<BranchInfo> {
+	const { kind, version } = parseBranch(name)!;
+	const [head, ci] = await Promise.all([gh.commitSummary(sha), ciOrNone(gh, sha)]);
+	return { name, kind, version: formatVersion(version), sha: head?.sha ?? sha, message: head?.message ?? '', ci, latestTag: latestTag(kind, version, tags), nextTag: tagFor(kind, version, tags) };
+}
+
+function newestFirst(names: string[]): string[] {
+	return names
+		.flatMap((name) => {
+			const parsed = parseBranch(name);
+			return parsed ? [{ name, version: parsed.version }] : [];
+		})
+		.sort((a, b) => compareVersions(b.version, a.version) || a.name.localeCompare(b.name))
+		.map((branch) => branch.name);
+}
+
+export async function listBranchInfo(gh: GitHub): Promise<BranchInfo[]> {
+	const [branches, tags] = await Promise.all([gh.listBranches(), gh.listTags()]);
+	const shas = new Map(branches.map((b) => [b.name, b.sha]));
+	return Promise.all(newestFirst([...shas.keys()]).map((name) => branchInfo(gh, name, shas.get(name)!, tags)));
+}
+
+export async function branchOptions(gh: GitHub, kind: BranchKind): Promise<BranchOptions> {
+	const [branches, tags] = await Promise.all([gh.listBranches(), gh.listTags()]);
+	const names = branches.map((b) => b.name);
+	const suggestions = branchSuggestions(kind, tags, names);
+	const sources = [MAIN, ...newestFirst(names)];
+	const staging = suggestions[0] && `staging/${suggestions[0]}`;
+	const defaultSource = kind === 'release' && staging && names.includes(staging) ? staging : MAIN;
+	const shas = new Map(branches.map((b) => [b.name, b.sha]));
+	const summaries = await Promise.all(sources.map((name) => (name === MAIN ? gh.branchHead(MAIN) : gh.commitSummary(shas.get(name)!))));
+	const heads: BranchOptions['heads'] = {};
+	sources.forEach((name, i) => {
+		const summary = summaries[i];
+		if (summary) heads[name] = summary;
+	});
+	return { suggestions, sources, defaultSource, heads };
+}
+
+export async function createBranch(gh: GitHub, kind: BranchKind, version: string, source: string, user: User): Promise<BranchInfo> {
+	const parsed = parseVersion(version);
+	if (!parsed) throw new ReleaseRefused('Use a version like 0.2.0.');
+	const branch = branchName(kind, parsed);
+	if (await gh.branchHead(branch)) throw new ReleaseRefused(`${branch} already exists.`);
+	const listed = (await gh.listBranches()).map((b) => b.name);
+	if (source !== MAIN && !listed.includes(source)) throw missingBranch(source);
+	const sourceHead = await gh.branchHead(source);
+	if (!sourceHead) throw missingBranch(source);
+	await gh.createRef(`refs/heads/${branch}`, sourceHead.sha);
+	await sql()`INSERT INTO branch_events (branch, source, commit_sha, created_by) VALUES (${branch}, ${source}, ${sourceHead.sha}, ${user.id})`;
+	await log(user.memberId, `${user.name} cut ${branch} from ${source}`, '/branches');
+	return branchInfo(gh, branch, sourceHead.sha, await gh.listTags());
+}
+
+export async function createDraft(gh: GitHub, branch: string, user: User): Promise<Release> {
+	const parsed = parseBranch(branch);
+	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
+	const [unfinished] = await sql()`SELECT id FROM releases WHERE branch = ${branch} AND status IN ('draft', 'failed') ORDER BY created_at DESC, id DESC LIMIT 1`;
+	if (unfinished) return (await getRelease(unfinished.id))!;
+	const tags = await gh.listTags();
+	const { tag, available } = tagFor(parsed.kind, parsed.version, tags);
+	const alreadyReleased = new ReleaseRefused(`v${formatVersion(parsed.version)} is already released.`);
+	if (!available) throw alreadyReleased;
+	const [existing] = await sql()`SELECT id, status FROM releases WHERE tag = ${tag}`;
+	if (existing?.status === 'published') throw alreadyReleased;
+	if (existing) return (await getRelease(existing.id))!;
+	const head = await gh.branchHead(branch);
+	if (!head) throw missingBranch(branch);
+	const previous = previousTag(tag, tags);
+	const notes = await gh.generateNotes(tag, head.sha, previous);
+	const [row] = await sql()`
+		INSERT INTO releases (environment, branch, version, tag, commit_sha, previous_tag, notes, created_by)
+		VALUES (${ENVIRONMENT[parsed.kind]}, ${branch}, ${formatVersion(parsed.version)}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
+		ON CONFLICT (tag) DO NOTHING RETURNING id`;
+	const id = row?.id ?? (await sql()`SELECT id FROM releases WHERE tag = ${tag}`)[0].id;
+	return (await getRelease(id))!;
+}
+
+export async function listReleases(): Promise<Release[]> {
+	return readReleases(sql(), null);
+}
+
+export async function getRelease(id: number): Promise<Release | null> {
+	return readRelease(sql(), id);
+}
+
+export async function updateNotes(id: number, notes: string): Promise<Release> {
+	return updateLocked(id, async (tx, release) => {
+		if (release.status === 'published') throw new ReleaseRefused(ALREADY_PUBLISHED);
+		await tx`UPDATE releases SET notes = ${notes} WHERE id = ${id}`;
+	});
+}
+
+export async function approve(id: number, user: User): Promise<Release> {
+	return updateLocked(id, async (tx, release) => {
+		const refusal = canApprove({ ...release, status: editableStatus(release.status) }, user.id);
+		if (refusal) throw new ReleaseRefused(refusal);
+		await tx`
+			INSERT INTO release_approvals (release_id, user_id, commit_sha) VALUES (${id}, ${user.id}, ${release.commitSha})
+			ON CONFLICT (release_id, user_id) DO UPDATE SET commit_sha = EXCLUDED.commit_sha, created_at = now()`;
+	});
+}
+
+export async function useLatest(gh: GitHub, id: number): Promise<Release> {
+	return updateLocked(id, async (tx, release) => {
+		if (release.status === 'published') throw new ReleaseRefused(ALREADY_PUBLISHED);
+		const head = await gh.branchHead(release.branch);
+		if (!head) throw missingBranch(release.branch);
+		if (head.sha === release.commitSha) return;
+		if (await gh.refSha(`refs/tags/${release.tag}`)) throw new ReleaseRefused(`${release.tag} is already tagged on GitHub. Try again to finish publishing.`);
+		const notes = await gh.generateNotes(release.tag, head.sha, release.previousTag);
+		await tx`UPDATE releases SET commit_sha = ${head.sha}, notes = ${notes} WHERE id = ${id}`;
+		await tx`DELETE FROM release_approvals WHERE release_id = ${id}`;
+	});
+}
+
+export async function publish(gh: GitHub, id: number, user: User): Promise<Release> {
+	let tag: string;
+	let changingGitHub = false;
+	try {
+		tag = await withLockedRelease(id, async (tx, release) => {
+			if (release.status === 'published') throw new ReleaseRefused(`${release.tag} was just released by ${release.publishedByName}.`);
+			const editable = { ...release, status: editableStatus(release.status) };
+			const tagRef = `refs/tags/${release.tag}`;
+			const taggedSha = await gh.refSha(tagRef);
+			if (taggedSha && taggedSha !== release.commitSha) throw new ReleaseRefused(`${release.tag} already points at another commit on GitHub.`);
+			const head = taggedSha ? { sha: release.commitSha } : await gh.branchHead(release.branch);
+			if (!head) throw missingBranch(release.branch);
+			const refusal = canPublish(editable, head.sha);
+			if (refusal) throw new ReleaseRefused(refusal);
+			changingGitHub = true;
+			if (!taggedSha) await gh.createRef(tagRef, release.commitSha);
+			await gh.upsertRelease(release.tag, release.notes, release.environment);
+			await tx`UPDATE releases SET status = 'published', failure = NULL, published_by = ${user.id}, published_at = now() WHERE id = ${id}`;
+			return release.tag;
+		});
+	} catch (error) {
+		if (error instanceof GitHubError && changingGitHub) {
+			await sql()`UPDATE releases SET status = 'failed', failure = ${error.message} WHERE id = ${id} AND status <> 'published'`;
+		}
+		throw error;
+	}
+	await log(user.memberId, `${user.name} released ${tag}`, `/releases/${id}`);
+	return (await getRelease(id))!;
+}
+
+export async function pipeline(gh: GitHub, id: number): Promise<Pipeline> {
+	const release = await getRelease(id);
+	if (!release || release.status !== 'published') return { found: false };
+	const run = await gh.findRun(release.tag, release.commitSha);
+	if (run.found) await sql()`UPDATE releases SET run_id = ${run.runId}, run_status = ${run.status}, run_conclusion = ${run.conclusion} WHERE id = ${id}`;
+	return run;
+}
+
+export async function deleteDraft(id: number, user: User): Promise<void> {
+	const release = await getRelease(id);
+	if (!release) return;
+	if (release.status === 'published') throw new ReleaseRefused(ALREADY_PUBLISHED);
+	if (user.role !== 'admin' && user.id !== release.createdBy) throw new ReleaseRefused('Only the creator or an admin can delete this draft.');
+	await sql()`DELETE FROM releases WHERE id = ${id} AND status IN ('draft', 'failed')`;
+}
