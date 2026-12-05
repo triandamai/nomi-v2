@@ -5,20 +5,28 @@ import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ProjectDeployInfo
 import ai.nomi.data.ProjectInfo
 import ai.nomi.data.ProjectIssueList
+import ai.nomi.data.ProjectRealtimeEvent
 import ai.nomi.data.ProjectTeam
 import ai.nomi.data.ProjectWorkspaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 private const val LOAD_FAILED = "Couldn't load this. Check your connection and try again."
 private const val PUBLISH_FAILED = "Couldn't start publishing. Try again."
 private const val ISSUE_FAILED = "Couldn't save the issue. Try again."
+private const val EVENT_ISSUES_CHANGED = "issues.changed"
+private const val EVENT_PROJECT_RENAMED = "project.renamed"
+private const val EVENT_VERSION_RESTORED = "version.restored"
+private const val EVENT_APP_TRANSFERRED = "app.transferred"
 
 /** Whether a chat is a project's: unknown until asked, then a project or not. */
 sealed interface ProjectLookup {
@@ -39,13 +47,15 @@ data class OpenFile(val path: String, val text: Loadable<String>)
 
 /**
  * A project's workspace around its chat ([sessionId]): the project itself, where it's published, its issues and
- * people, and the file open in the Code tab. Everything is online; the chat itself stays the chat's own.
+ * people, and the file open in the Code tab. Everything is online and kept live over the `project:<id>` realtime
+ * topic (no polling); the chat itself stays the chat's own.
  */
 class ProjectWorkspaceViewModel(
     val sessionId: String,
     private val repo: ProjectWorkspaceRepository,
     private val log: (String) -> Unit = {},
     private val errorCenter: AppErrorCenter? = null,
+    private val projectEvents: (String) -> Flow<ProjectRealtimeEvent> = repo::projectEvents,
 ) : ViewModel() {
     private val mutableLookup = MutableStateFlow(repo.known(sessionId)?.let(ProjectLookup::Project) ?: ProjectLookup.Unknown)
     val lookup: StateFlow<ProjectLookup> = mutableLookup.asStateFlow()
@@ -70,9 +80,11 @@ class ProjectWorkspaceViewModel(
     /** A failed action, until it's shown. */
     val notice: StateFlow<String?> = mutableNotice.asStateFlow()
 
-    private var polling: Job? = null
+    private var watchedProjectId: String? = null
+    private var realtimeJob: Job? = null
 
     init {
+        (mutableLookup.value as? ProjectLookup.Project)?.project?.id?.let(::watchProject)
         viewModelScope.launch {
             val found = attempt("project") { repo.projectForChat(sessionId) }
             mutableLookup.value = when {
@@ -81,18 +93,63 @@ class ProjectWorkspaceViewModel(
                 // Offline or refused: an ordinary chat is the safe reading, and the chat itself still works.
                 else -> ProjectLookup.NotAProject
             }
-            if (found != null) refreshDeploy()
+            if (found != null) {
+                watchProject(found.id)
+                refreshDeploy()
+            }
         }
     }
 
     private val projectId: String? get() = (mutableLookup.value as? ProjectLookup.Project)?.project?.id
+
+    /** Subscribes to live `project:<id>` events so deploys, issues, and metadata update without polling. */
+    private fun watchProject(id: String) {
+        if (watchedProjectId == id && realtimeJob?.isActive == true) return
+        realtimeJob?.cancel()
+        watchedProjectId = id
+        realtimeJob = viewModelScope.launch {
+            projectEvents(id)
+                .catch { e ->
+                    if (e is CancellationException) throw e
+                    AppErrorHandler.handle(e, context = "project workspace: realtime") { _, raw ->
+                        log("project workspace: realtime failed: $raw")
+                    }
+                }
+                .collect { event ->
+                    when (event) {
+                        ProjectRealtimeEvent.Resynced -> {
+                            refreshDeploy()
+                            refreshProjectMeta()
+                            if (mutableIssues.value is Loadable.Ready) refreshIssues()
+                        }
+                        is ProjectRealtimeEvent.Changed -> when (event.event) {
+                            EVENT_ISSUES_CHANGED -> {
+                                if (mutableIssues.value is Loadable.Ready) refreshIssues()
+                                refreshProjectMeta()
+                            }
+                            EVENT_PROJECT_RENAMED, EVENT_VERSION_RESTORED, EVENT_APP_TRANSFERRED -> {
+                                refreshProjectMeta()
+                                refreshDeploy()
+                            }
+                            else -> refreshDeploy()
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun refreshProjectMeta() {
+        viewModelScope.launch {
+            val found = attempt("project") { repo.projectForChat(sessionId) } ?: return@launch
+            mutableLookup.value = ProjectLookup.Project(found)
+        }
+    }
 
     fun refreshDeploy() {
         val id = projectId ?: return
         viewModelScope.launch {
             val overview = attempt("deploy") { repo.deploy(id) }
             mutableDeploy.value = overview?.let { Loadable.Ready(it) } ?: Loadable.Failed(LOAD_FAILED)
-            if (overview?.publishing == true) followPublish(id)
         }
     }
 
@@ -105,25 +162,6 @@ class ProjectWorkspaceViewModel(
                 return@launch
             }
             mutableDeploy.value = attempt("deploy") { repo.deploy(id) }?.let { Loadable.Ready(it) } ?: Loadable.Failed(LOAD_FAILED)
-            followPublish(id)
-        }
-    }
-
-    /** Observes an in-flight publish from [ProjectWorkspaceRepository.observePublish] until it's live or failed. */
-    private fun followPublish(id: String) {
-        if (polling?.isActive == true) return
-        polling = viewModelScope.launch {
-            repo.observePublish(id).collect { result ->
-                mutableDeploy.value = result.fold(
-                    onSuccess = { Loadable.Ready(it) },
-                    onFailure = { e ->
-                        AppErrorHandler.handle(e, context = "project workspace: deploy") { _, raw ->
-                            log("project workspace: deploy failed: $raw")
-                        }
-                        Loadable.Failed(LOAD_FAILED)
-                    },
-                )
-            }
         }
     }
 
