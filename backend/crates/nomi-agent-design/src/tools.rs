@@ -569,7 +569,9 @@ impl Tool for ScreenshotPreview {
             }
         }
 
-        let shot = crate::render::render_pen_screenshot_with_images(&file_refs, target, theme, &images)?;
+        let families = crate::fonts::extract_font_families(&file_refs);
+        let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
+        let shot = crate::render::render_pen_screenshot_with_assets(&file_refs, target, theme, &images, fontdb)?;
         let summary = screenshot_message(version, &shot);
         let slug = target
             .map(str::trim)
