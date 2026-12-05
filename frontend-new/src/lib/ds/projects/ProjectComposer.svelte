@@ -141,7 +141,7 @@
 		value ? 'outline-accent' : 'outline-border-strong',
 	]}
 >
-	<div class="flex items-center gap-3 px-4 py-3.5">
+	<div class="flex items-center gap-3 px-4 py-2.5">
 		<Mascot agent={kind === 'web' ? 'koda' : 'sora'} size={20} live />
 		<textarea
 			bind:this={field}
