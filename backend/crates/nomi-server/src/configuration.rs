@@ -80,9 +80,26 @@ pub enum ReaperMode {
     Delete,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SandboxBackend {
+    #[default]
+    Boat,
+    Nirvana { vm_id: String, image: String },
+}
+
+impl SandboxBackend {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SandboxBackend::Boat => "boat",
+            SandboxBackend::Nirvana { .. } => "nirvana",
+        }
+    }
+}
+
 /// The sandbox runtime as saved in Admin -> Configuration -> Sandbox.
 #[derive(Clone)]
 pub struct SandboxConfig {
+    pub backend: SandboxBackend,
     pub api_base: String,
     pub api_key: String,
     pub size: nomi_sandbox::Size,
@@ -99,7 +116,7 @@ pub struct SandboxConfig {
 // The key never reaches a log.
 impl std::fmt::Debug for SandboxConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SandboxConfig").field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
+        f.debug_struct("SandboxConfig").field("backend", &self.backend).field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
     }
 }
 
@@ -119,8 +136,20 @@ pub async fn sandbox_credentials() -> Option<SandboxConfig> {
     parse_sandbox(&config::current(&config::SANDBOX).await)
 }
 
+fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, String)> {
+    if section.get("provider").as_deref() == Some("nirvana") {
+        let backend = SandboxBackend::Nirvana {
+            vm_id: section.get("nirvana_vm_id").filter(|id| !id.trim().is_empty())?,
+            image: section.get("nirvana_image").filter(|i| !i.trim().is_empty()).unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_IMAGE.to_string()),
+        };
+        let base = section.get("nirvana_api_base").unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
+        return Some((backend, base, section.get("nirvana_api_key")?));
+    }
+    Some((SandboxBackend::Boat, section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string()), section.get("api_key")?))
+}
+
 fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
-    let api_key = section.get("api_key")?;
+    let (backend, api_base, api_key) = parse_backend(section)?;
     let size = match section.get("size").as_deref() {
         Some("default") => nomi_sandbox::Size::Default,
         Some("large") => nomi_sandbox::Size::Large,
@@ -129,7 +158,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
     let rollout = Rollout::from_section(section);
     let count = |field: &str, default: u32| section.number(field).map_or(default, |n| u32::try_from(n).unwrap_or(u32::MAX));
     Some(SandboxConfig {
-        api_base: section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string()),
+        backend,
+        api_base,
         api_key,
         size,
         idle_stop_secs: section.number("idle_stop_secs").unwrap_or(DEFAULT_IDLE_STOP_SECS),

@@ -52,6 +52,7 @@ impl ProjectSteps for Steps {
 
 fn config() -> SandboxConfig {
     SandboxConfig {
+        backend: Default::default(),
         api_base: String::new(),
         api_key: String::new(),
         size: nomi_sandbox::Size::Small,
