@@ -30,6 +30,7 @@ class AppearanceRepository(
     private val mutableDrawerRecents = MutableStateFlow(true)
     private val mutableDrawerRecentsLimit = MutableStateFlow(10)
     private val mutableTimezone = MutableStateFlow("UTC")
+    private val mutableLanguage = MutableStateFlow("en")
     private val mutableProfile = MutableStateFlow<ai.nomi.network.ProfileDto?>(null)
 
     val theme: StateFlow<String> = mutableTheme.asStateFlow()
@@ -39,6 +40,7 @@ class AppearanceRepository(
     val drawerRecents: StateFlow<Boolean> = mutableDrawerRecents.asStateFlow()
     val drawerRecentsLimit: StateFlow<Int> = mutableDrawerRecentsLimit.asStateFlow()
     val timezone: StateFlow<String> = mutableTimezone.asStateFlow()
+    val language: StateFlow<String> = mutableLanguage.asStateFlow()
     val profile: StateFlow<ai.nomi.network.ProfileDto?> = mutableProfile.asStateFlow()
     private val mutableProfileFailed = MutableStateFlow(false)
 
@@ -60,6 +62,7 @@ class AppearanceRepository(
             mutableDrawerRecents.value = prefs.drawerRecents
             mutableDrawerRecentsLimit.value = prefs.drawerRecentsLimit
             mutableTimezone.value = prefs.timezone
+            mutableLanguage.value = prefs.language
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -125,6 +128,12 @@ class AppearanceRepository(
         save(UpdatePreferencesDto(timezone = timezone))
     }
 
+    fun selectLanguage(language: String) {
+        if (mutableLanguage.value == language) return
+        mutableLanguage.value = language
+        save(UpdatePreferencesDto(language = language))
+    }
+
     fun updateDrawerPins(pins: List<String>) {
         if (mutableDrawerPins.value == pins) return
         mutableDrawerPins.value = pins
@@ -149,6 +158,7 @@ class AppearanceRepository(
                 mutableDrawerRecents.value = saved.drawerRecents
                 mutableDrawerRecentsLimit.value = saved.drawerRecentsLimit
                 mutableTimezone.value = saved.timezone
+                mutableLanguage.value = saved.language
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -218,6 +218,35 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
 
     override suspend fun usageBrief(): UsageBrief = sdk.usageBrief()
 
+    override suspend fun plans(): PlansOverview = sdk.plans()
+
+    override suspend fun checkoutPlan(planId: String): String = sdk.checkoutPlan(planId)
+
+    override suspend fun joinPlanWaitlist(planId: String): Boolean = sdk.joinPlanWaitlist(planId)
+
+    override suspend fun modelOptions(): ModelOptions = sdk.modelOptions()
+
+    override suspend fun setModelVisibility(changes: List<ModelVisibilityChange>) = sdk.setModelVisibility(changes)
+
+    override suspend fun chatModel(sessionId: String): ModelChoice? = sdk.chatModel(sessionId)
+
+    override suspend fun setChatModel(sessionId: String, key: String): ModelChoice? = sdk.setChatModel(sessionId, key)
+
+    override suspend fun setDefaultModel(key: String): ModelChoice? = sdk.setDefaultModel(key)
+
+    override suspend fun userModels(): UserModelsOverview = sdk.userModels()
+
+    override suspend fun setCodingSelection(kind: String, adminModelId: String?) = sdk.setCodingSelection(kind, adminModelId)
+
+    override suspend fun llmProviders(): List<LlmProvider> = sdk.llmProviders()
+
+    override suspend fun llmConnections(): List<LlmConnection> = sdk.llmConnections()
+
+    override suspend fun connectLlmProvider(providerId: String, apiKey: String?, baseUrl: String?): LlmConnection =
+        sdk.connectLlmProvider(providerId, apiKey, baseUrl)
+
+    override suspend fun disconnectLlmProvider(id: String) = sdk.disconnectLlmProvider(id)
+
     override suspend fun projects(orgId: String?): List<Project> = sdk.projects(orgId)
 
     override suspend fun createProject(orgId: String?): CreatedProject = sdk.createProject(orgId)

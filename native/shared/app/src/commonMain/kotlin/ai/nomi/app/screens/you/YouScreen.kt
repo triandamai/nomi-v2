@@ -106,6 +106,8 @@ internal class YouActions(
     val onReminders: () -> Unit,
     val onLegal: () -> Unit,
     val onLogOut: () -> Unit,
+    val onModels: (() -> Unit)? = null,
+    val onPlan: (() -> Unit)? = null,
 )
 
 @Composable
@@ -123,7 +125,15 @@ internal fun YouContent(
         LargeTitle(TITLE, trailing = { ThemePickerButton(themeMode, onThemeMode) })
         Column(Modifier.padding(start = ScreenSide, end = ScreenSide, top = ScreenTop), verticalArrangement = Arrangement.spacedBy(ScreenGap)) {
             if (person != null) PhonePerson(person.name, person.detail, onClick = actions.onProfile)
-            if (plan != null) PhonePlanCard(plan.plan, plan.used, plan.caption)
+            if (plan != null) {
+                PhonePlanCard(
+                    plan = plan.plan,
+                    used = plan.used,
+                    caption = plan.caption,
+                    link = if (actions.onPlan != null) "Plan & usage" else null,
+                    onLink = actions.onPlan,
+                )
+            }
             PhoneSettingsGroup(
                 label = GROUP_ACCOUNT,
                 rows = listOfNotNull(
@@ -131,7 +141,13 @@ internal fun YouContent(
                     SettingsRow(ROW_GENERAL, Lucide.Sliders, onClick = actions.onGeneral),
                 ),
             )
-            PhoneSettingsGroup(label = GROUP_AI, rows = listOf(SettingsRow(ROW_MEMORY, Lucide.Brain, onClick = actions.onMemory)))
+            PhoneSettingsGroup(
+                label = GROUP_AI,
+                rows = listOfNotNull(
+                    actions.onModels?.let { SettingsRow("Models & providers", Lucide.Cpu, onClick = it) },
+                    SettingsRow(ROW_MEMORY, Lucide.Brain, onClick = actions.onMemory),
+                ),
+            )
             PhoneSettingsGroup(label = GROUP_WORKSPACE, rows = listOf(SettingsRow(ROW_CONNECTIONS, Lucide.Plug, onClick = actions.onConnections)))
             PhoneSettingsGroup(
                 label = GROUP_LIFE,
@@ -160,6 +176,8 @@ fun YouScreen(
     onOpenReminders: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenProfile: (() -> Unit)? = null,
+    onOpenModels: (() -> Unit)? = null,
+    onOpenPlan: (() -> Unit)? = null,
 ) {
     val appearance = koinInject<AppearanceRepository>()
     val usage = koinInject<UsageRepository>()
@@ -177,6 +195,8 @@ fun YouScreen(
             onOpenProfile, onOpenGeneral, onOpenMemory, onOpenConnections, onOpenMoney, onOpenReminders,
             onLegal = { runCatching { uri.openUri("$webUrl/legal") } },
             onLogOut = gate::signOut,
+            onModels = onOpenModels,
+            onPlan = onOpenPlan,
         ),
         themeMode = themeMode,
         onThemeMode = appearance::selectTheme,

@@ -217,8 +217,138 @@ data class UsageBriefDto(
     @SerialName("can_upgrade") val canUpgrade: Boolean = false,
 )
 
+@Serializable
+data class PlanOptionDto(
+    val id: String,
+    val slug: String,
+    val name: String,
+    val description: String = "",
+    @SerialName("monthly_tokens") val monthlyTokens: Long = 0,
+    @SerialName("price_label") val priceLabel: String = "",
+    val features: List<String> = emptyList(),
+    @SerialName("promo_label") val promoLabel: String? = null,
+    @SerialName("promo_price_label") val promoPriceLabel: String? = null,
+    @SerialName("is_default") val isDefault: Boolean = false,
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("sort_order") val sortOrder: Int = 0,
+    @SerialName("price_idr") val priceIdr: Long? = null,
+    @SerialName("promo_price_idr") val promoPriceIdr: Long? = null,
+)
+
+@Serializable
+data class PlansOverviewDto(
+    val plans: List<PlanOptionDto> = emptyList(),
+    @SerialName("current_plan_id") val currentPlanId: String = "",
+    @SerialName("monthly_tokens") val monthlyTokens: Long = 0,
+    @SerialName("custom_quota") val customQuota: Boolean = false,
+    val waitlist: List<String> = emptyList(),
+    @SerialName("checkout_available") val checkoutAvailable: Boolean = false,
+)
+
 interface UsageApi {
     suspend fun brief(): UsageBriefDto
+    suspend fun plans(): PlansOverviewDto = PlansOverviewDto()
+    suspend fun checkoutPlan(planId: String): String = ""
+    suspend fun joinPlanWaitlist(planId: String): Boolean = false
+}
+
+@Serializable
+data class ModelOptionDto(
+    val key: String,
+    val label: String,
+    @SerialName("model_id") val modelId: String,
+    val free: Boolean = false,
+    val enabled: Boolean = true,
+    val locked: Boolean = false,
+)
+
+@Serializable
+data class ModelGroupDto(
+    val id: String,
+    val source: String,
+    @SerialName("provider_id") val providerId: String,
+    @SerialName("has_logo") val hasLogo: Boolean = false,
+    val label: String,
+    @SerialName("connection_id") val connectionId: String? = null,
+    val error: String? = null,
+    val models: List<ModelOptionDto> = emptyList(),
+)
+
+@Serializable
+data class ModelChoiceDto(
+    val key: String,
+    val label: String,
+    @SerialName("model_id") val modelId: String,
+    @SerialName("provider_id") val providerId: String,
+    @SerialName("provider_label") val providerLabel: String,
+    @SerialName("has_logo") val hasLogo: Boolean = false,
+    @SerialName("chat_only") val chatOnly: Boolean = false,
+)
+
+@Serializable
+data class ModelOptionsDto(
+    val groups: List<ModelGroupDto> = emptyList(),
+    val current: ModelChoiceDto? = null,
+)
+
+@Serializable
+data class ModelVisibilityChangeDto(
+    val key: String,
+    val enabled: Boolean,
+)
+
+@Serializable
+data class UserModelOptionDto(
+    val id: String,
+    val label: String,
+    val provider: String,
+    @SerialName("provider_label") val providerLabel: String,
+    @SerialName("model_id") val modelId: String,
+)
+
+@Serializable
+data class UserModelsOverviewDto(
+    @SerialName("admin_models") val adminModels: List<UserModelOptionDto> = emptyList(),
+    @SerialName("coding_kind") val codingKind: String = "default",
+    @SerialName("coding_admin_model_id") val codingAdminModelId: String? = null,
+    @SerialName("default_coding_model_id") val defaultCodingModelId: String? = null,
+)
+
+@Serializable
+data class LlmProviderDto(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val recommended: Boolean = false,
+    @SerialName("auth_type") val authType: String = "api_key",
+    val kind: String = "",
+    @SerialName("default_base_url") val defaultBaseUrl: String? = null,
+    @SerialName("model_count") val modelCount: Int = 0,
+)
+
+@Serializable
+data class LlmConnectionDto(
+    val id: String,
+    @SerialName("provider_id") val providerId: String,
+    val label: String,
+    @SerialName("auth_type") val authType: String = "api_key",
+    val kind: String = "",
+    @SerialName("base_url") val baseUrl: String? = null,
+    @SerialName("api_key_masked") val apiKeyMasked: String? = null,
+)
+
+interface ModelsApi {
+    suspend fun options(): ModelOptionsDto
+    suspend fun setVisibility(changes: List<ModelVisibilityChangeDto>)
+    suspend fun chatModel(sessionId: String): ModelChoiceDto?
+    suspend fun setChatModel(sessionId: String, key: String): ModelChoiceDto?
+    suspend fun setDefaultModel(key: String): ModelChoiceDto?
+    suspend fun userModels(): UserModelsOverviewDto
+    suspend fun setCodingSelection(kind: String, adminModelId: String?)
+    suspend fun providers(): List<LlmProviderDto>
+    suspend fun connections(): List<LlmConnectionDto>
+    suspend fun connectProvider(providerId: String, apiKey: String?, baseUrl: String?): LlmConnectionDto
+    suspend fun disconnectProvider(id: String)
 }
 
 // --- Projects ---

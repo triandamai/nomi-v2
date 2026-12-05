@@ -101,6 +101,7 @@ val coreModule: Module = module {
     single<MemoryApi> { SdkMemoryApi(get()) }
     single<ConnectionsApi> { SdkConnectionsApi(get()) }
     single<ai.nomi.network.UsageApi> { SdkUsageApi(get()) }
+    single<ai.nomi.network.ModelsApi> { ai.nomi.data.SdkModelsApi(get()) }
     single<ai.nomi.network.ProjectsApi> { SdkProjectsApi(get()) }
     single<ai.nomi.network.AttachmentsApi> { ai.nomi.data.SdkAttachmentsApi(get()) }
 
@@ -118,6 +119,7 @@ val coreModule: Module = module {
     single { MemoryRepository(get(), get()) }
     single { ConnectionsRepository(get(), get()) }
     single { ai.nomi.data.UsageRepository(get(), get()) }
+    single { ai.nomi.data.ModelsRepository(get(), get()) }
     single { ai.nomi.data.ProjectsRepository(get(), get()) }
     single { ai.nomi.data.AttachmentPreviews(get(), log = ::appLog) }
     single { ai.nomi.data.ProjectWorkspaceRepository(get()) }
@@ -149,15 +151,17 @@ val coreModule: Module = module {
 val featureModule: Module = module {
     viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
     viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog, errorCenter = get()) }
-    viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), log = ::appLog) }
+    viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), modelsRepo = get(), log = ::appLog) }
     viewModel { ChatsViewModel(get(), log = ::appLog, errorCenter = get()) }
-    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), log = ::appLog) }
+    viewModel { (sessionId: String) -> ChatViewModel(sessionId, get(), get(), get(), attachments = get(), modelsRepo = get(), log = ::appLog) }
     viewModel { NotificationsViewModel(get(), log = ::appLog) }
     viewModel { SettingsViewModel(get(), get(), get(), get(), log = ::appLog) }
     viewModel { MoneyViewModel(get()) }
     viewModel { RemindersViewModel(get()) }
     viewModel { MemoryViewModel(get()) }
     viewModel { ai.nomi.app.screens.profile.ProfileViewModel(get(), clock = getOrNull<kotlin.time.Clock>() ?: kotlin.time.Clock.System) }
+    viewModel { ai.nomi.app.screens.models.ModelsViewModel(get()) }
+    viewModel { ai.nomi.app.screens.plan.PlanViewModel(get()) }
     viewModel { ConnectionsViewModel(get()) }
     viewModel {
         val workspaces = get<ai.nomi.data.ProjectWorkspaceRepository>()

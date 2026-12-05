@@ -5,13 +5,17 @@ import ai.nomi.data.ChatRepository
 import ai.nomi.data.ChatState
 import ai.nomi.data.ForegroundChat
 import ai.nomi.data.ListenerHandle
+import ai.nomi.data.ModelsRepository
 import ai.nomi.data.SessionRepository
+import ai.nomi.designsystem.ds.thread.ModelMenuGroup
+import ai.nomi.designsystem.ds.thread.ModelMenuOption
 import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.ComposerUploads
 import ai.nomi.feature.files.PickedFile
 import ai.nomi.feature.files.blockedReason
 import ai.nomi.network.ApiException
 import ai.nomi.network.AttachmentsApi
+import ai.nomi.network.ModelOptionsDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -27,6 +31,7 @@ import kotlinx.coroutines.launch
 
 private const val MESSAGE_SEND_FAILED = "Couldn't send. Check your connection and try again."
 private const val APPROVAL_FAILED = "Failed to record your decision."
+private const val MODEL_CHANGE_FAILED = "Couldn't switch model. Try again."
 
 private const val MESSAGE_RETRY_FAILED = "Couldn't retry that message. Try again."
 private const val MESSAGE_DISCARD_FAILED = "Couldn't remove that message. Try again."
@@ -46,7 +51,30 @@ data class ChatComposerState(
     val files: List<ComposerUpload> = emptyList(),
     /** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it was taken out. */
     val filesNote: String? = null,
+    val modelLabel: String? = null,
+    val models: List<ModelMenuGroup> = emptyList(),
 )
+
+internal fun buildModelMenuGroups(options: ModelOptionsDto, selectedKey: String?): List<ModelMenuGroup> {
+    val nomiModels = options.groups
+        .filter { it.source == "admin" }
+        .flatMap { group ->
+            group.models.filter { it.enabled && !it.locked }.map { opt ->
+                ModelMenuOption(opt.key, opt.label, "Nomi credits", opt.key == selectedKey)
+            }
+        }
+    val ownModels = options.groups
+        .filter { it.source != "admin" }
+        .flatMap { group ->
+            group.models.filter { it.enabled && !it.locked }.map { opt ->
+                ModelMenuOption(opt.key, opt.label, group.label, opt.key == selectedKey)
+            }
+        }
+    return buildList {
+        if (nomiModels.isNotEmpty()) add(ModelMenuGroup("Nomi credits", nomiModels))
+        if (ownModels.isNotEmpty()) add(ModelMenuGroup("Your keys", ownModels))
+    }
+}
 
 /**
  * Where the person's decision on one approval card stands. [sent] stays true once the server took it, until the
@@ -65,9 +93,11 @@ class ChatViewModel(
     private val foreground: ForegroundChat,
     /** Where picked files upload; null leaves the composer without Attach. */
     attachments: AttachmentsApi? = null,
+    private val modelsRepo: ModelsRepository? = null,
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
     private val binding: ListenerHandle = chats.bind(sessionId)
+    private var loadedModelOptions: ModelOptionsDto? = null
 
     /** Null until the store's first read. */
     val chat: StateFlow<ChatState?> =
@@ -79,6 +109,47 @@ class ChatViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STATE_STOP_TIMEOUT_MS), "")
 
     private val mutableComposer = MutableStateFlow(ChatComposerState())
+
+    init {
+        if (modelsRepo != null) {
+            viewModelScope.launch {
+                val options = modelsRepo.options().getOrNull() ?: return@launch
+                loadedModelOptions = options
+                val current = modelsRepo.chatModel(sessionId).getOrNull() ?: options.current
+                val groups = buildModelMenuGroups(options, current?.key)
+                mutableComposer.update { it.copy(modelLabel = current?.label, models = groups) }
+            }
+        }
+    }
+
+    fun selectModel(key: String) {
+        val repo = modelsRepo ?: return
+        val options = loadedModelOptions
+        val optimisticLabel = options?.groups?.asSequence()?.flatMap { it.models.asSequence() }?.firstOrNull { it.key == key }?.label
+        mutableComposer.update {
+            it.copy(
+                modelLabel = optimisticLabel ?: it.modelLabel,
+                models = options?.let { opts -> buildModelMenuGroups(opts, key) } ?: it.models,
+                error = null,
+            )
+        }
+        viewModelScope.launch {
+            repo.setChatModel(sessionId, key)
+                .onSuccess { chosen ->
+                    val resolvedKey = chosen?.key ?: key
+                    mutableComposer.update {
+                        it.copy(
+                            modelLabel = chosen?.label ?: it.modelLabel,
+                            models = options?.let { opts -> buildModelMenuGroups(opts, resolvedKey) } ?: it.models,
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    log("chat $sessionId: set model failed: $e")
+                    mutableComposer.update { it.copy(error = MODEL_CHANGE_FAILED) }
+                }
+        }
+    }
 
     private val uploads: ComposerUploads? = attachments?.let { ComposerUploads(viewModelScope, it, log) }
 

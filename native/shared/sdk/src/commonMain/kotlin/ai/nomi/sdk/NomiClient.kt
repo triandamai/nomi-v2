@@ -227,6 +227,22 @@ interface NomiClient {
     /** This month's allowance and how much is used. */
     suspend fun usageBrief(): UsageBrief
 
+    suspend fun plans(): PlansOverview
+    suspend fun checkoutPlan(planId: String): String
+    suspend fun joinPlanWaitlist(planId: String): Boolean
+
+    suspend fun modelOptions(): ModelOptions
+    suspend fun setModelVisibility(changes: List<ModelVisibilityChange>)
+    suspend fun chatModel(sessionId: String): ModelChoice?
+    suspend fun setChatModel(sessionId: String, key: String): ModelChoice?
+    suspend fun setDefaultModel(key: String): ModelChoice?
+    suspend fun userModels(): UserModelsOverview
+    suspend fun setCodingSelection(kind: String, adminModelId: String?)
+    suspend fun llmProviders(): List<LlmProvider>
+    suspend fun llmConnections(): List<LlmConnection>
+    suspend fun connectLlmProvider(providerId: String, apiKey: String?, baseUrl: String?): LlmConnection
+    suspend fun disconnectLlmProvider(id: String)
+
     /** Projects in [orgId], or in the organization picked for projects. */
     suspend fun projects(orgId: String?): List<Project>
 

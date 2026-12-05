@@ -1,7 +1,10 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.ChatRepository
+import ai.nomi.data.ModelsRepository
 import ai.nomi.data.SessionRepository
+import ai.nomi.designsystem.ds.thread.ModelMenuGroup
+import ai.nomi.network.ModelOptionsDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -20,10 +23,18 @@ private const val START_FAILED = "Couldn’t start the chat"
 class NewChatViewModel(
     private val create: suspend () -> String,
     private val send: suspend (sessionId: String, text: String) -> Unit,
+    private val modelsRepo: ModelsRepository? = null,
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
-    constructor(sessions: SessionRepository, chats: ChatRepository, log: (String) -> Unit = {}) :
-        this(sessions::create, chats::send, log)
+    constructor(
+        sessions: SessionRepository,
+        chats: ChatRepository,
+        modelsRepo: ModelsRepository? = null,
+        log: (String) -> Unit = {},
+    ) : this(sessions::create, chats::send, modelsRepo, log)
+
+    private var loadedModelOptions: ModelOptionsDto? = null
+    private var selectedModelKey: String? = null
 
     private val mutableDraft = MutableStateFlow("")
     val draft: StateFlow<String> = mutableDraft.asStateFlow()
@@ -34,8 +45,34 @@ class NewChatViewModel(
     private val mutableError = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = mutableError.asStateFlow()
 
+    private val mutableModelLabel = MutableStateFlow<String?>(null)
+    val modelLabel: StateFlow<String?> = mutableModelLabel.asStateFlow()
+
+    private val mutableModels = MutableStateFlow<List<ModelMenuGroup>>(emptyList())
+    val models: StateFlow<List<ModelMenuGroup>> = mutableModels.asStateFlow()
+
     /** The chat made by a start whose message didn't go, so the retry sends to it instead of making another. */
     private var createdId: String? = null
+
+    init {
+        if (modelsRepo != null) {
+            viewModelScope.launch {
+                val options = modelsRepo.options().getOrNull() ?: return@launch
+                loadedModelOptions = options
+                val current = options.current
+                selectedModelKey = current?.key
+                mutableModelLabel.value = current?.label
+                mutableModels.value = buildModelMenuGroups(options, current?.key)
+            }
+        }
+    }
+
+    fun selectModel(key: String) {
+        selectedModelKey = key
+        val options = loadedModelOptions ?: return
+        mutableModelLabel.value = options.groups.asSequence().flatMap { it.models.asSequence() }.firstOrNull { it.key == key }?.label
+        mutableModels.value = buildModelMenuGroups(options, key)
+    }
 
     fun onDraftChange(text: String) {
         mutableDraft.value = text
@@ -58,6 +95,10 @@ class NewChatViewModel(
                 mutableBusy.value = false
                 mutableError.value = START_FAILED
                 return@launch
+            }
+            val chosenKey = selectedModelKey
+            if (chosenKey != null && modelsRepo != null) {
+                modelsRepo.setChatModel(id, chosenKey)
             }
             // send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
             try {

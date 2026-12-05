@@ -32,13 +32,17 @@ pub use network::auth::{
 pub use network::events::RealtimeEvent;
 pub use network::realtime::{ConnectionState, TopicWatch};
 pub use services::account::{
-    ConnectionsOverview, CreatedProject, GoogleConnection, HealthConnection, Memory, Project,
-    UsageBrief, UsagePlan,
+    ConnectionsOverview, CreatedProject, GoogleConnection, HealthConnection, Memory, PlanOption,
+    PlansOverview, Project, UsageBrief, UsagePlan,
 };
 pub use services::attachments::AttachmentRef;
 pub use services::home::{
     CrewMember, HomeSummary, OutItem, PlanItem, Preferences, PreferencesUpdate, ProfileUpdate,
     TodayItem,
+};
+pub use services::models::{
+    LlmConnection, LlmProvider, ModelChoice, ModelGroup, ModelOption, ModelOptions,
+    ModelVisibilityChange, UserModelOption, UserModelsOverview,
 };
 pub use services::money::{
     Budget, CategoryTotal, DayTotal, MoneySummary, NewTransaction, NewTransactionItem, Transaction,

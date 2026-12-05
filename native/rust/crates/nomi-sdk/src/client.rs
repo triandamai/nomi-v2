@@ -17,10 +17,16 @@ use crate::network::auth::{
 use crate::network::events::RealtimeEvent;
 use crate::network::realtime::{normalize_topic, ConnectionState, RealtimeSettings, TopicWatch};
 use crate::network::Network;
-use crate::services::account::{ConnectionsOverview, CreatedProject, Memory, Project, UsageBrief};
+use crate::services::account::{
+    ConnectionsOverview, CreatedProject, Memory, PlansOverview, Project, UsageBrief,
+};
 use crate::services::attachments::AttachmentRef;
 use crate::services::home::{
     CrewMember, HomeSummary, Preferences, PreferencesUpdate, ProfileUpdate,
+};
+use crate::services::models::{
+    LlmConnection, LlmProvider, ModelChoice, ModelOptions, ModelVisibilityChange,
+    UserModelsOverview,
 };
 use crate::services::money::{MoneySummary, NewTransaction};
 use crate::services::orgs::WorkspaceList;
@@ -615,6 +621,113 @@ impl NomiSdk {
     pub async fn usage_brief(&self) -> Result<UsageBrief, NomiError> {
         let services = self.services.clone();
         self.on_runtime(async move { services.usage_brief().await })
+            .await
+    }
+
+    pub async fn plans(&self) -> Result<PlansOverview, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.plans().await }).await
+    }
+
+    pub async fn checkout_plan(&self, plan_id: String) -> Result<String, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.checkout_plan(&plan_id).await })
+            .await
+    }
+
+    pub async fn join_plan_waitlist(&self, plan_id: String) -> Result<bool, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.join_plan_waitlist(&plan_id).await })
+            .await
+    }
+
+    pub async fn model_options(&self) -> Result<ModelOptions, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.model_options().await })
+            .await
+    }
+
+    pub async fn set_model_visibility(
+        &self,
+        changes: Vec<ModelVisibilityChange>,
+    ) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.set_model_visibility(changes).await })
+            .await
+    }
+
+    pub async fn chat_model(&self, session_id: String) -> Result<Option<ModelChoice>, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.chat_model(&session_id).await })
+            .await
+    }
+
+    pub async fn set_chat_model(
+        &self,
+        session_id: String,
+        key: String,
+    ) -> Result<Option<ModelChoice>, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.set_chat_model(&session_id, &key).await })
+            .await
+    }
+
+    pub async fn set_default_model(&self, key: String) -> Result<Option<ModelChoice>, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.set_default_model(&key).await })
+            .await
+    }
+
+    pub async fn user_models(&self) -> Result<UserModelsOverview, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.user_models().await })
+            .await
+    }
+
+    pub async fn set_coding_selection(
+        &self,
+        kind: String,
+        admin_model_id: Option<String>,
+    ) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move {
+            services
+                .set_coding_selection(&kind, admin_model_id.as_deref())
+                .await
+        })
+        .await
+    }
+
+    pub async fn llm_providers(&self) -> Result<Vec<LlmProvider>, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.llm_providers().await })
+            .await
+    }
+
+    pub async fn llm_connections(&self) -> Result<Vec<LlmConnection>, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.llm_connections().await })
+            .await
+    }
+
+    pub async fn connect_llm_provider(
+        &self,
+        provider_id: String,
+        api_key: Option<String>,
+        base_url: Option<String>,
+    ) -> Result<LlmConnection, NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move {
+            services
+                .connect_llm_provider(&provider_id, api_key.as_deref(), base_url.as_deref())
+                .await
+        })
+        .await
+    }
+
+    pub async fn disconnect_llm_provider(&self, id: String) -> Result<(), NomiError> {
+        let services = self.services.clone();
+        self.on_runtime(async move { services.disconnect_llm_provider(&id).await })
             .await
     }
 
