@@ -9,11 +9,14 @@ import ai.nomi.designsystem.ds.chat.c
 import ai.nomi.designsystem.ds.chat.light
 import ai.nomi.designsystem.ds.pixelAt
 import ai.nomi.designsystem.ds.textStyle
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -23,6 +26,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertCountEquals
@@ -471,6 +475,55 @@ class ComposerTest {
         named("Send").requestFocus()
         named("Attach a file").requestFocus()
         named("Attach a file").assertIsFocused()
+    }
+
+    @Test
+    fun `hides the soft keyboard and clears focus when sending on the phone`() {
+        var hides = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hides++ }
+        }
+        var sent = 0
+        bed.show(width = 390.dp, coarsePointer = true) {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                var text by remember { mutableStateOf("") }
+                PhoneComposer(text, { text = it }, { sent++; text = "" }, "Message Nomi")
+            }
+        }
+        field.requestFocus()
+        field.performTextInput("Halo")
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        named("Send").performClick()
+        rule.waitForIdle()
+        assertEquals(1, sent)
+        assertEquals(1, hides)
+        field.assertIsNotFocused()
+    }
+
+    @Test
+    fun `hides the soft keyboard on send in ChatComposer only on coarse pointers`() {
+        var hides = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hides++ }
+        }
+        bed.show(coarsePointer = true) {
+            CompositionLocalProvider(LocalSoftwareKeyboardController provides keyboard) {
+                var text by remember { mutableStateOf("Halo") }
+                ChatComposer(text, { text = it }, { text = "" }, "Ask")
+            }
+        }
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        named("Send").performClick()
+        rule.waitForIdle()
+        assertEquals(1, hides)
+        field.assertIsNotFocused()
     }
 
     // PhoneStarters
