@@ -25,9 +25,13 @@ class NotificationsViewModel(
         launchAttempt("refresh", reportToCenter = false) { notifications.refresh() }
     }
 
-    fun markRead(id: String) = launchAttempt("mark read", onRetry = { markRead(id) }) { notifications.markRead(id) }
+    fun markRead(id: String) {
+        launchAttempt("mark read", onRetry = { markRead(id) }) { notifications.markRead(id) }
+    }
 
-    fun markAllRead() = launchAttempt("mark all read", onRetry = ::markAllRead) { notifications.markAllRead() }
+    fun markAllRead() {
+        launchAttempt("mark all read", onRetry = ::markAllRead) { notifications.markAllRead() }
+    }
 
     private fun launchAttempt(
         what: String,
