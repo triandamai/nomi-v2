@@ -77,8 +77,14 @@ These override any default commit or PR behaviour of any tool.
   - `release/<version>`, cut from `staging/<version>` by default, e.g. `release/1.4.0`.
   - `<version>` is semver (`MAJOR.MINOR.PATCH`), no `v` prefix.
   - Cutting a branch deploys nothing.
-- Work for a release goes through a PR into its `staging/<version>` or
-  `release/<version>` branch. Never push to these branches directly.
+- Every PR targets the newest `staging/<version>` branch, not `main`. A new
+  staging branch is cut for each release candidate, so look it up every time
+  instead of reusing one you remember: `.github/scripts/pr-base.sh` prints it.
+  - Start work from it: `git fetch origin` then
+    `git switch -c <your-branch> "origin/$(.github/scripts/pr-base.sh)"`.
+  - Open the PR into it: `gh pr create --base "$(.github/scripts/pr-base.sh)"`.
+  - Target a `release/<version>` branch or `main` only when the user names it.
+  - Never push to `staging/**` or `release/**` directly.
 - CI runs on PRs and pushes to `main`, `staging/**` and `release/**`, with the
   same jobs for each.
 - Deploys come from tags created in desk (Releases), not by hand:
