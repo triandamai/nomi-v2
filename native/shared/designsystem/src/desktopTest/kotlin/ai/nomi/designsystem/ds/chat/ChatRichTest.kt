@@ -236,17 +236,23 @@ class ChatRichTest {
     )
 
     @Test
-    fun `shows the file, what it adds and removes, and each line on its own background`() {
+    fun `shows the file, what it adds and removes, and each line on its own background when expanded`() {
         bed.show { Diff("src/lib/budget.ts", hunks) }
         text("+2").assertExists()
         text("−1").assertExists()
         named("2 lines added, 1 removed").assertExists()
         assertEquals(c(light.accent), text("+2").textStyle().color)
+        text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertDoesNotExist()
+        text("src/lib/budget.ts", false).performClick()
+        rule.waitForIdle()
         text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertExists()
         val ground = c(light.bg)
         assertColor(c(light.diffDel).compositeOver(ground), rule.onNode(hasContentDescription("Removed: ", substring = true)).pixelAt(rule, 2.dp, 2.dp), "removed line")
         assertColor(c(light.diffAdd).compositeOver(ground), rule.onAllNodes(hasContentDescription("Added: ", substring = true))[0].pixelAt(rule, 2.dp, 2.dp), "added line")
         rule.onNode(hasContentDescription("Removed: ", substring = true)).assertExists()
+        text("src/lib/budget.ts", false).performClick()
+        rule.waitForIdle()
+        text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertDoesNotExist()
     }
 
     @Test
