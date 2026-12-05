@@ -162,6 +162,18 @@ sealed interface AppError {
         override val hint = "Try again, or update the app if this keeps happening."
     }
 
+    /** Realtime socket stayed disconnected after exhausting all automatic retry attempts. */
+    data class RealtimeDisconnected(
+        val attempts: Int = 10,
+        override val technicalDetails: String? = null,
+    ) : AppError {
+        override val category = AppErrorCategory.Network
+        override val code = "REALTIME_DISCONNECTED"
+        override val title = "Live connection lost"
+        override val message = "Couldn't reconnect to Nomi's live updates after $attempts attempts."
+        override val hint = "Close and reopen the app to restore your live connection, and check that your internet connection is active."
+    }
+
     /** Local SQLite / disk storage failure on device. */
     data class Storage(
         override val technicalDetails: String? = null,

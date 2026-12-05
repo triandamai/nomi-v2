@@ -69,4 +69,26 @@ class AppErrorBottomSheetTest {
         rule.onNodeWithText("Dismiss").performClick()
         assertEquals(1, dismissed)
     }
+
+    @Test
+    fun realtimeDisconnectedSheetAsksUserToReopenApp() {
+        var dismissed = 0
+        val error = AppError.RealtimeDisconnected(attempts = 10)
+
+        rule.setContent {
+            NomiTheme(reducedMotion = true) {
+                AppErrorSheetBody(
+                    error = error,
+                    onDismiss = { dismissed++ },
+                    onRetry = null,
+                )
+            }
+        }
+
+        rule.onNodeWithText("Couldn't reconnect to Nomi's live updates after 10 attempts.").assertIsDisplayed()
+        rule.onNodeWithText("reopen the app", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("Try again").assertDoesNotExist()
+        rule.onNodeWithText("Dismiss").performClick()
+        assertEquals(1, dismissed)
+    }
 }

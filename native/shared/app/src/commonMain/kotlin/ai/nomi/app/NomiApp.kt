@@ -49,10 +49,12 @@ import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
 import ai.nomi.companion.panelPlacement
+import ai.nomi.core.AppError
 import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionSignal
 import ai.nomi.data.NotificationRepository
+import ai.nomi.data.RealtimeReconnectState
 import ai.nomi.data.RealtimeSync
 import ai.nomi.data.SessionGate
 import ai.nomi.data.SessionRepository
@@ -218,6 +220,8 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     val inApp = signedIn && backStack.lastOrNull() != SignIn
     val unread by koinInject<NotificationRepository>().observeUnreadCount().collectAsStateWithLifecycle(0)
     val sync = koinInject<RealtimeSync>()
+    val errorCenter = koinInject<AppErrorCenter>()
+    val reconnectState by sync.reconnectState.collectAsStateWithLifecycle()
     val foreground = koinInject<ai.nomi.data.ForegroundChat>()
     val companion = koinInject<CompanionController>()
     val companionState by companion.uiState.collectAsStateWithLifecycle()
@@ -232,6 +236,36 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     LaunchedEffect(companionState) {
         if (companionState is CompanionUiState.Peeking) {
             dismissedInApp = false
+        }
+    }
+
+    LaunchedEffect(inApp, reconnectState) {
+        if (!inApp) return@LaunchedEffect
+        when (val state = reconnectState) {
+            is RealtimeReconnectState.Retrying -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = "Connection lost · Retrying (${state.attempt}/${state.maxAttempts})…",
+                    actionLabel = "Retry now",
+                    duration = SnackbarDuration.Indefinite,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    sync.retryNow()
+                }
+            }
+            RealtimeReconnectState.Healthy -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                if (errorCenter.current.value?.error is AppError.RealtimeDisconnected) {
+                    errorCenter.dismiss()
+                }
+            }
+            is RealtimeReconnectState.Exhausted -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                errorCenter.report(
+                    AppError.RealtimeDisconnected(attempts = state.maxAttempts),
+                    onRetry = null,
+                )
+            }
         }
     }
 
