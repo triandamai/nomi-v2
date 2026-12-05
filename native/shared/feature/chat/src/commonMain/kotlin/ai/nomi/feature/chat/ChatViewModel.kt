@@ -1,6 +1,9 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.ApprovalOutcome
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.ChatState
 import ai.nomi.data.ForegroundChat
@@ -13,12 +16,10 @@ import ai.nomi.feature.files.ComposerUpload
 import ai.nomi.feature.files.ComposerUploads
 import ai.nomi.feature.files.PickedFile
 import ai.nomi.feature.files.blockedReason
-import ai.nomi.network.ApiException
 import ai.nomi.network.AttachmentsApi
 import ai.nomi.network.ModelOptionsDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -39,9 +40,6 @@ private const val FEEDBACK_FAILED = "Couldn't save your feedback. Try again."
 private const val DELETE_FAILED = "Couldn't delete it. Try again."
 private const val REGENERATE_FAILED = "Couldn't ask again. Try again in a moment."
 private const val SHARE_FAILED = "Couldn't make the link. Try again."
-
-/** The backend's answer to a decision on a card that is no longer pending. */
-private const val HTTP_CONFLICT = 409
 
 /** The composer: the draft, a send in flight, a failure to show, and the files picked for the next message. */
 data class ChatComposerState(
@@ -95,6 +93,7 @@ class ChatViewModel(
     attachments: AttachmentsApi? = null,
     private val modelsRepo: ModelsRepository? = null,
     private val log: (String) -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val binding: ListenerHandle = chats.bind(sessionId)
     private var loadedModelOptions: ModelOptionsDto? = null
@@ -145,8 +144,11 @@ class ChatViewModel(
                     }
                 }
                 .onFailure { e ->
-                    log("chat $sessionId: set model failed: $e")
-                    mutableComposer.update { it.copy(error = MODEL_CHANGE_FAILED) }
+                    AppErrorHandler.handle(e, context = "chat $sessionId: set model") { error, raw ->
+                        log("chat $sessionId: set model failed: $raw")
+                        mutableComposer.update { it.copy(error = MODEL_CHANGE_FAILED) }
+                        errorCenter?.report(error) { selectModel(key) }
+                    }
                 }
         }
     }
@@ -179,7 +181,14 @@ class ChatViewModel(
     /** The chat is on screen: its replies are not unread nor popped up. */
     fun onVisible() {
         foreground.enter(sessionId)
-        viewModelScope.launch { attempt("mark read") { sessions.markRead(sessionId) } }
+        viewModelScope.launch {
+            AppErrorHandler.run(
+                context = "chat: mark read",
+                onError = { _, raw -> log("chat: mark read failed: $raw") },
+            ) {
+                sessions.markRead(sessionId)
+            }
+        }
     }
 
     fun onHidden() = foreground.leave(sessionId)
@@ -194,19 +203,23 @@ class ChatViewModel(
         if (current?.sending == true || current?.sent == true || current?.expired == true) return
         setApproval(messageId, ApprovalState(sending = true))
         viewModelScope.launch {
-            val outcome = try {
-                chats.resolveApproval(sessionId, messageId, approve, remember)
-                ApprovalState(sent = true)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                log("chat: approval failed: $e")
-                if (e.status == HTTP_CONFLICT) ApprovalState(expired = true) else ApprovalState(error = APPROVAL_FAILED)
-            } catch (e: Exception) {
-                log("chat: approval failed: $e")
-                ApprovalState(error = APPROVAL_FAILED)
-            }
-            setApproval(messageId, outcome)
+            val outcome = AppErrorHandler.run(
+                context = "chat: approval",
+                onError = { error, raw ->
+                    log("chat: approval failed: $raw")
+                    setApproval(messageId, ApprovalState(error = APPROVAL_FAILED))
+                    errorCenter?.report(error) { resolveApproval(messageId, approve, remember) }
+                },
+            ) {
+                chats.submitApproval(sessionId, messageId, approve, remember)
+            } ?: return@launch
+            setApproval(
+                messageId,
+                when (outcome) {
+                    ApprovalOutcome.Sent -> ApprovalState(sent = true)
+                    ApprovalOutcome.Expired -> ApprovalState(expired = true)
+                },
+            )
         }
     }
 
@@ -261,16 +274,16 @@ class ChatViewModel(
     /** Runs [action]; a failure shows [failure] over the composer. Returns whether it worked. */
     private suspend fun attemptOr(failure: String, action: suspend () -> Unit): Boolean {
         mutableComposer.value = mutableComposer.value.copy(error = null)
-        return try {
+        return AppErrorHandler.run(
+            context = "chat: reply action",
+            onError = { error, raw ->
+                log("chat: reply action failed: $raw")
+                mutableComposer.value = mutableComposer.value.copy(error = failure)
+                errorCenter?.report(error)
+            },
+        ) {
             action()
-            true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("chat: reply action failed: $e")
-            mutableComposer.value = mutableComposer.value.copy(error = failure)
-            false
-        }
+        } != null
     }
 
     /** Sends a message that wasn't sent again. */
@@ -282,14 +295,16 @@ class ChatViewModel(
     private fun outboxAction(messageId: String, failure: String, action: suspend (String) -> Boolean) {
         mutableComposer.value = mutableComposer.value.copy(error = null)
         viewModelScope.launch {
-            try {
+            AppErrorHandler.run(
+                context = "chat: outbox action",
+                onError = { error, raw ->
+                    log("chat: outbox action failed: $raw")
+                    mutableComposer.value = mutableComposer.value.copy(error = failure)
+                    errorCenter?.report(error)
+                },
+            ) {
                 // False: it was delivered or removed meanwhile, and the thread already shows that.
                 action(messageId)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("chat: outbox action failed: $e")
-                mutableComposer.value = mutableComposer.value.copy(error = failure)
             }
         }
     }
@@ -310,15 +325,17 @@ class ChatViewModel(
         if (answer.isEmpty()) return
         mutableComposer.value = mutableComposer.value.copy(sending = true, error = null)
         viewModelScope.launch {
-            mutableComposer.value = try {
+            val ok = AppErrorHandler.run(
+                context = "chat: send answer",
+                onError = { error, raw ->
+                    log("chat: sending an answer failed: $raw")
+                    mutableComposer.value = mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
+                    errorCenter?.report(error) { sendAnswer(text) }
+                },
+            ) {
                 chats.send(sessionId, answer)
-                mutableComposer.value.copy(sending = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("chat: sending an answer failed: $e")
-                mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
-            }
+            } != null
+            if (ok) mutableComposer.value = mutableComposer.value.copy(sending = false)
         }
     }
 
@@ -332,15 +349,19 @@ class ChatViewModel(
         val keys = uploads?.hold().orEmpty()
         mutableComposer.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
-            mutableComposer.value = try {
-                chats.send(sessionId, text)
-                uploads?.sent(keys)
-                mutableComposer.value.copy(draft = "", sending = false)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("chat: send failed: $e")
-                mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
+            try {
+                AppErrorHandler.run(
+                    context = "chat: send",
+                    onError = { error, raw ->
+                        log("chat: send failed: $raw")
+                        mutableComposer.value = mutableComposer.value.copy(sending = false, error = MESSAGE_SEND_FAILED)
+                        errorCenter?.report(error) { send() }
+                    },
+                ) {
+                    chats.send(sessionId, text)
+                    uploads?.sent(keys)
+                    mutableComposer.value = mutableComposer.value.copy(draft = "", sending = false)
+                }
             } finally {
                 uploads?.release(keys)
             }
@@ -350,15 +371,5 @@ class ChatViewModel(
     override fun onCleared() {
         binding.remove()
         foreground.leave(sessionId)
-    }
-
-    private suspend fun attempt(what: String, block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log("chat: $what failed: $e")
-        }
     }
 }

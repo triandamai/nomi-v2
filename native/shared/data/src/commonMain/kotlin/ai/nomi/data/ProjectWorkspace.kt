@@ -6,6 +6,7 @@ import ai.nomi.network.ApiException
 private const val HTTP_NOT_FOUND = 404
 private const val ISSUES_OPEN = "open"
 private const val ISSUES_CLOSED = "closed"
+private const val DEFAULT_PUBLISH_POLL_MS = 3_000L
 
 /** A file in a project. */
 data class ProjectFileEntry(val path: String, val contentType: String, val sizeBytes: Long)
@@ -119,6 +120,18 @@ class ProjectWorkspaceRepository(private val engine: NomiEngine) {
     }
 
     suspend fun publish(projectId: String) = translated { engine.get().publishProject(projectId) }
+
+    /** Polls [deploy] every [pollMs] until the in-flight publish finishes or a poll fails. */
+    fun observePublish(projectId: String, pollMs: Long = DEFAULT_PUBLISH_POLL_MS): kotlinx.coroutines.flow.Flow<Result<ProjectDeployInfo>> =
+        kotlinx.coroutines.flow.flow {
+            while (true) {
+                kotlinx.coroutines.delay(pollMs)
+                val result = runCatching { deploy(projectId) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+                emit(result)
+                if (result.getOrNull()?.publishing != true) break
+            }
+        }
 
     /** Open issues, or closed ones when [closed]. */
     suspend fun issues(projectId: String, closed: Boolean = false): ProjectIssueList = translated {

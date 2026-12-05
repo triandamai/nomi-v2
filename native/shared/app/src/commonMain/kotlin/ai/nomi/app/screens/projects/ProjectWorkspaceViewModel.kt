@@ -1,5 +1,7 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ProjectDeployInfo
 import ai.nomi.data.ProjectInfo
 import ai.nomi.data.ProjectIssueList
@@ -7,17 +9,13 @@ import ai.nomi.data.ProjectTeam
 import ai.nomi.data.ProjectWorkspaceRepository
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/** How often a publish on its way is checked on. */
-private const val PUBLISH_POLL_MS = 3_000L
 private const val LOAD_FAILED = "Couldn't load this. Check your connection and try again."
 private const val PUBLISH_FAILED = "Couldn't start publishing. Try again."
 private const val ISSUE_FAILED = "Couldn't save the issue. Try again."
@@ -47,6 +45,7 @@ class ProjectWorkspaceViewModel(
     val sessionId: String,
     private val repo: ProjectWorkspaceRepository,
     private val log: (String) -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableLookup = MutableStateFlow(repo.known(sessionId)?.let(ProjectLookup::Project) ?: ProjectLookup.Unknown)
     val lookup: StateFlow<ProjectLookup> = mutableLookup.asStateFlow()
@@ -100,25 +99,30 @@ class ProjectWorkspaceViewModel(
     fun publish() {
         val id = projectId ?: return
         viewModelScope.launch {
-            val started = attempt("publish") { repo.publish(id) } != null
+            val started = attempt("publish", reportToCenter = true, onRetry = ::publish) { repo.publish(id) } != null
             if (!started) {
                 mutableNotice.value = PUBLISH_FAILED
                 return@launch
             }
-            mutableDeploy.value = repo.runCatchingDeploy(id)
+            mutableDeploy.value = attempt("deploy") { repo.deploy(id) }?.let { Loadable.Ready(it) } ?: Loadable.Failed(LOAD_FAILED)
             followPublish(id)
         }
     }
 
-    /** Checks on a publish until it's live or failed. */
+    /** Observes an in-flight publish from [ProjectWorkspaceRepository.observePublish] until it's live or failed. */
     private fun followPublish(id: String) {
         if (polling?.isActive == true) return
         polling = viewModelScope.launch {
-            while (true) {
-                delay(PUBLISH_POLL_MS)
-                val next = repo.runCatchingDeploy(id)
-                mutableDeploy.value = next
-                if ((next as? Loadable.Ready)?.value?.publishing != true) break
+            repo.observePublish(id).collect { result ->
+                mutableDeploy.value = result.fold(
+                    onSuccess = { Loadable.Ready(it) },
+                    onFailure = { e ->
+                        AppErrorHandler.handle(e, context = "project workspace: deploy") { _, raw ->
+                            log("project workspace: deploy failed: $raw")
+                        }
+                        Loadable.Failed(LOAD_FAILED)
+                    },
+                )
             }
         }
     }
@@ -141,7 +145,9 @@ class ProjectWorkspaceViewModel(
     fun fileIssue(title: String, body: String, kind: String, severity: String) {
         val id = projectId ?: return
         viewModelScope.launch {
-            val filed = attempt("file issue") { repo.fileIssue(id, title.trim(), body.trim(), kind, severity) }
+            val filed = attempt("file issue", reportToCenter = true) {
+                repo.fileIssue(id, title.trim(), body.trim(), kind, severity)
+            }
             if (filed == null) mutableNotice.value = ISSUE_FAILED else refreshIssuesAndCount()
         }
     }
@@ -149,7 +155,7 @@ class ProjectWorkspaceViewModel(
     fun setIssueOpen(number: Int, open: Boolean) {
         val id = projectId ?: return
         viewModelScope.launch {
-            val changed = attempt("issue status") { repo.setIssueOpen(id, number, open) }
+            val changed = attempt("issue status", reportToCenter = true) { repo.setIssueOpen(id, number, open) }
             if (changed == null) mutableNotice.value = ISSUE_FAILED else refreshIssuesAndCount()
         }
     }
@@ -188,15 +194,17 @@ class ProjectWorkspaceViewModel(
         mutableNotice.value = null
     }
 
-    private suspend fun <T> attempt(what: String, block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        log("project workspace: $what failed: $e")
-        null
-    }
-
-    private suspend fun ProjectWorkspaceRepository.runCatchingDeploy(id: String): Loadable<ProjectDeployInfo> =
-        attempt("deploy") { deploy(id) }?.let { Loadable.Ready(it) } ?: Loadable.Failed(LOAD_FAILED)
+    private suspend fun <T> attempt(
+        what: String,
+        reportToCenter: Boolean = false,
+        onRetry: (() -> Unit)? = null,
+        block: suspend () -> T,
+    ): T? = AppErrorHandler.run(
+        context = "project workspace: $what",
+        onError = { error, raw ->
+            log("project workspace: $what failed: $raw")
+            if (reportToCenter) errorCenter?.report(error, onRetry)
+        },
+        block = block,
+    )
 }

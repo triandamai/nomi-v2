@@ -1,11 +1,12 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.ProjectsRepository
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.WorkspaceDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -91,6 +92,7 @@ class ProjectsViewModel(
     private val sendFirstMessage: suspend (sessionId: String, text: String) -> Unit = { _, _ -> },
     /** Reads the chats again: the chat list belongs to the active workspace, which choosing one switches. */
     private val refreshChats: suspend () -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow<ProjectsUiState>(ProjectsUiState.Loading)
     val uiState: StateFlow<ProjectsUiState> = mutableState.asStateFlow()
@@ -117,7 +119,13 @@ class ProjectsViewModel(
                     mutableState.value = previous?.copy(projects = projects) ?: ProjectsUiState.Ready(projects = projects)
                 }
                 .onFailure { e ->
-                    if (previous == null) mutableState.value = ProjectsUiState.Error(e.message ?: "Failed to load projects")
+                    AppErrorHandler.handle(e, context = "projects: list") { error, _ ->
+                        if (previous == null) {
+                            mutableState.value = ProjectsUiState.Error(error.message)
+                        } else {
+                            errorCenter?.report(error, onRetry = ::refresh)
+                        }
+                    }
                 }
         }
     }
@@ -137,19 +145,19 @@ class ProjectsViewModel(
         if (id == current.chosenId) return
         val name = current.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
         viewModelScope.launch {
-            if (repo.chooseWorkspace(id).isFailure) {
-                onFailed()
+            repo.chooseWorkspace(id).onFailure { e ->
+                AppErrorHandler.handle(e, context = "projects: choose workspace") { error, _ ->
+                    onFailed()
+                    errorCenter?.report(error) { chooseWorkspace(id, onChosen, onFailed) }
+                }
                 return@launch
             }
             mutableWorkspaces.update { it.copy(chosenId = id) }
             onChosen(name)
             refresh()
-            try {
+            // The chats are read again on their own next refresh; the switch itself went through.
+            AppErrorHandler.run(context = "projects: refresh chats", onError = { _, _ -> }) {
                 refreshChats()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // The chats are read again on their own next refresh; the switch itself went through.
             }
         }
     }
@@ -173,15 +181,16 @@ class ProjectsViewModel(
         val trimmed = text.trim()
         if (sessionId.isBlank() || trimmed.isEmpty()) return
         viewModelScope.launch {
-            try {
+            val sent = AppErrorHandler.run(
+                context = "projects: ask",
+                onError = { error, _ ->
+                    onFailed()
+                    errorCenter?.report(error) { ask(sessionId, text, onFailed) }
+                },
+            ) {
                 sendFirstMessage(sessionId, trimmed)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                onFailed()
-                return@launch
-            }
-            refresh()
+            } != null
+            if (sent) refresh()
         }
     }
 
@@ -196,19 +205,19 @@ class ProjectsViewModel(
         if (current.starting) return
         mutableNewProject.update { it.copy(starting = true, error = null) }
         viewModelScope.launch {
-            val created = repo.create().getOrElse {
-                mutableNewProject.update { s -> s.copy(starting = false, error = MESSAGE_START_FAILED) }
+            val created = repo.create().getOrElse { e ->
+                AppErrorHandler.handle(e, context = "projects: create") { error, _ ->
+                    mutableNewProject.update { s -> s.copy(starting = false, error = MESSAGE_START_FAILED) }
+                    errorCenter?.report(error) { startBuilding(onStarted) }
+                }
                 return@launch
             }
             onProjectChats(listOf(created.sessionId))
             val prompt = current.prompt.trim()
             if (prompt.isNotEmpty()) {
-                try {
+                // The project exists either way; its chat shows the message as not sent, with Retry.
+                AppErrorHandler.run(context = "projects: send first message", onError = { _, _ -> }) {
                     sendFirstMessage(created.sessionId, prompt)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // The project exists either way; its chat shows the message as not sent, with Retry.
                 }
             }
             mutableNewProject.value = NewProjectState()
