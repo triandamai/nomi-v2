@@ -66,11 +66,11 @@ targets:
       - name: Require an https backend for release
         basedOnDependencyAnalysis: false
         script: |
-          URL="${NOMI_API_URL:-$(sed -n 's/^nomi\.apiUrl=//p' "$SRCROOT/../gradle.properties" | tr -d '[:space:]')}"
+          URL="${NOMI_API_URL:-$(cd "$SRCROOT/.." && ./gradlew -q :shared:network:printApiUrl)}"
           if [ "$CONFIGURATION" = "Release" ]; then
             case "$URL" in
               https://*) ;;
-              *) echo "error: release builds need an https backend: set nomi.apiUrl in native/gradle.properties (or NOMI_API_URL)"; exit 1 ;;
+              *) echo "error: Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"; exit 1 ;;
             esac
           fi
     postBuildScripts:

@@ -4,11 +4,11 @@ plugins {
 }
 
 /**
- * Every build talks to `nomi.apiUrl` (native/gradle.properties), the backend all the apps share. For a local backend
+ * Every build talks to `nomi.apiUrl` (a Gradle property, else `NOMI_API_URL`), the backend all the apps share. For a local backend
  * (backend/crates/nomi-server listens on 8080), pass `-Pnomi.apiUrl.debug=http://10.0.2.2:8080` (the emulator's address
  * for the host). `-Pnomi.apiUrl.release=https://…` overrides it for one release build.
  */
-val hostedBackendUrl: String = providers.gradleProperty("nomi.apiUrl").get().trim()
+val hostedBackendUrl: String = nomiApiUrl().get()
 
 /** Release builds must talk to an https backend. */
 val releaseApiUrl: String = providers.gradleProperty("nomi.apiUrl.release").orNull?.takeIf { it.isNotBlank() }?.trim() ?: hostedBackendUrl
@@ -18,9 +18,7 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any { requested ->
     val name = requested.substringAfterLast(':')
     name.contains("Release", ignoreCase = true) || name in setOf("assemble", "build", "bundle")
 }
-if (releaseTaskRequested && !releaseApiUrl.startsWith("https://")) {
-    throw GradleException("Release builds need an https backend: set nomi.apiUrl in native/gradle.properties (or pass -Pnomi.apiUrl.release=https://…)")
-}
+if (releaseTaskRequested) requireHttpsApiUrl(releaseApiUrl)
 
 /** The Android libraries :shared:sdk builds; JNA loads `libnomi_sdk.so` from the APK. */
 val rustJniLibs = rootDir.resolve("shared/sdk/build/generated/uniffi/jniLibs")
@@ -45,6 +43,7 @@ android {
         }
         // Checked above: a release task without an https backend fails at configuration time.
         release {
+            signingConfig = signingConfigs.getByName("debug")
             buildConfigField("String", "NOMI_API_URL", "\"$releaseApiUrl\"")
         }
     }
