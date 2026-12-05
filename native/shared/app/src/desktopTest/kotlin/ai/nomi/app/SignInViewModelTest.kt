@@ -38,6 +38,9 @@ class SignInViewModelTest {
 
     @AfterTest
     fun stop() {
+        kotlinx.coroutines.runBlocking {
+            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
+        }
         stopKoin()
         Dispatchers.resetMain()
     }
