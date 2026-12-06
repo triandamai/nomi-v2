@@ -4,7 +4,7 @@
 	import Button from '$ds/actions/Button.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
 	import { categoryLabel } from '$lib/domain/release-view';
-	import { REQUIRED_APPROVALS, canApprove, canPublish, validApprovals } from '$lib/domain/release-rules';
+	import { REQUIRED_APPROVALS, canApprove, canPublish, isLeader, validApprovals } from '$lib/domain/release-rules';
 	import type { Release } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Person from '$lib/ui/Person.svelte';
@@ -70,8 +70,8 @@
 	const approveRefusal = $derived(canApprove(editable, data.user.id));
 	const publishRefusal = $derived.by(() => {
 		if (!data.connected) return NOT_CONNECTED;
-		if (headSha && release.status !== 'failed') return canPublish(editable, headSha, data.leaders);
-		return canPublish(editable, release.commitSha, data.leaders);
+		if (headSha && release.status !== 'failed') return canPublish(editable, headSha, data.leaders, data.user.email);
+		return canPublish(editable, release.commitSha, data.leaders, data.user.email);
 	});
 	const canDelete = $derived(!published && (data.user.role === 'admin' || data.user.id === release.createdBy));
 
@@ -188,6 +188,9 @@
 			{#if release.environment === 'production'}
 				<section class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4" aria-label="Approvals">
 					<h2 class="text-ui font-medium">{approvals.length} of {REQUIRED_APPROVALS} approvals</h2>
+					{#if !published && isLeader(data.user.email, data.leaders)}
+						<p class="text-caption text-text-2">You’re the founder or CTO, so you can publish without approvals.</p>
+					{/if}
 					{#if approvals.length}
 						<ul class="flex flex-col gap-1.5 text-caption">
 							{#each approvals as a (a.userId)}<li><Person name={a.name} /></li>{/each}
