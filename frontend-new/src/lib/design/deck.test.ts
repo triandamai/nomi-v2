@@ -25,7 +25,8 @@ describe('a deck Sora made', () => {
 		expect(latestDeck([preview(1, 'design')])).toBeNull();
 	});
 
-	it('shows one slide alone through the deck runtime’s preview mode', () => {
-		expect(slideSrc('abc', 2)).toBe('/design-preview/abc/index.html?preview=2');
+	it('shows one slide alone through the deck runtime’s preview mode, which counts from 1', () => {
+		expect(slideSrc('abc', 0)).toBe('/design-preview/abc/index.html?preview=1');
+		expect(slideSrc('abc', 2)).toBe('/design-preview/abc/index.html?preview=3');
 	});
 });

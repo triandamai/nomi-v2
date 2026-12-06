@@ -1,7 +1,7 @@
 import type { StudioPreview } from './designStudio';
 
 // A deck Sora made (html-ppt's runtime, `_runtime/html-ppt/`): its slides are `section.slide`, each
-// with its speaker notes in `.notes`, `aside.notes` or `.speaker-notes`; `?preview=N` (from 0) shows
+// with its speaker notes in `.notes`, `aside.notes` or `.speaker-notes`; `?preview=N` (from 1) shows
 // one slide alone, as the runtime's presenter window does.
 
 export type Slide = { title: string; notes: string };
@@ -46,4 +46,4 @@ export function latestDeck(previews: StudioPreview[]): StudioPreview | null {
 }
 
 /** One slide alone, through the runtime's preview mode, served sandboxed with the version's files. */
-export const slideSrc = (token: string, index: number) => `/design-preview/${encodeURIComponent(token)}/index.html?preview=${index}`;
+export const slideSrc = (token: string, index: number) => `/design-preview/${encodeURIComponent(token)}/index.html?preview=${index + 1}`;
