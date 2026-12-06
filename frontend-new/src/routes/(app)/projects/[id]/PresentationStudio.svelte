@@ -1,24 +1,19 @@
 <script lang="ts">
-	import { Check, Play } from '@lucide/svelte';
+	import { Check, ChevronDown, FileText, Play, Presentation } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import ChatView from '$lib/chat/ChatView.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import Menu from '$lib/ds/overlays/Menu.svelte';
 	import StudioHeader from '$lib/ds/studio/StudioHeader.svelte';
 	import SlideThumb from '$lib/ds/studio/SlideThumb.svelte';
 	import SlideNav from '$lib/ds/studio/SlideNav.svelte';
 	import StudioNotes from '$lib/ds/studio/StudioNotes.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { slideSrc } from '$lib/design/deck';
+	import { exportWithToasts, type ExportFormat } from '$lib/design/studioExport';
 	import type { PageData } from './$types';
 
-	// Presentation Studio (Flow / Presentation Studio — A deck from Sora, step 3 "Look through the
-	// deck"): inside the app's frame, the Studio header (the deck's title, how many slides and which
-	// version, Present and Approve), the slides down the side (160), the slide itself with where the
-	// deck is and its speaker notes, and Sora's panel (360) on the right, the project's own chat, to
-	// ask her for changes. Each slide is the deck's own page in the runtime's preview mode, sandboxed;
-	// the big one moves to another slide without reloading (`preview-goto`). Export waits for the
-	// render service (PDF and PowerPoint); the pen's Export menu comes with it.
 	let { data }: { data: Extract<PageData, { kind: 'presentation' }> } = $props();
 
 	const deck = $derived(data.studio.deck);
@@ -44,6 +39,11 @@
 		if (response?.ok) approved = deck.version;
 		else toasts.show({ kind: 'error', title: m.studio_approve_failed() });
 	}
+	const exportAs = (format: ExportFormat) => deck && void exportWithToasts(data.project.session_id, deck.version, format);
+	const exportItems = $derived([
+		{ label: m.studio_export_pdf(), icon: FileText, onselect: () => exportAs('pdf') },
+		{ label: m.studio_export_pptx(), icon: Presentation, meta: m.studio_export_notes_kept(), onselect: () => exportAs('pptx') },
+	]);
 	const presentHref = $derived(deck ? `/design-preview/${encodeURIComponent(deck.preview_token)}/index.html#/${current + 1}` : '');
 </script>
 
@@ -55,6 +55,9 @@
 			<StudioHeader title={data.project.name} sub={m.studio_deck_sub({ count: String(slides.length), version: String(deck.version) })}>
 				{#snippet actions()}
 					<Button variant="secondary" label={m.studio_present()} iconEnd={Play} href={presentHref} external />
+					<Menu items={exportItems} title={m.studio_export_title({ version: String(deck.version) })} align="end">
+						{#snippet trigger(props)}<Button variant="secondary" label={m.studio_export()} iconEnd={ChevronDown} {...props} />{/snippet}
+					</Menu>
 					{#if approvedVersion === deck.version}
 						<span class="inline-flex items-center gap-1.5 text-ui text-text-2"><Check size={14} aria-hidden="true" />{m.studio_approved_version({ version: String(deck.version) })}</span>
 					{:else}

@@ -964,8 +964,12 @@ steps; what isn't there yet is left out, not drawn dead:
   `dVvzU`): Projects shows them with their kind's card and panel, and the composer's kind switch starts
   one. A presentation opens in Presentation Studio inside the app's frame: its slides (each the deck's
   own page in its preview mode, sandboxed), the slide with where the deck is and its notes, Present and
-  Approve, and Sora's chat beside it. Left out until the render service is there: Export (PDF and
-  PowerPoint), and the panel's Files row reads a dash. Until Video Maker Studio is built, a video opens
+  Approve, and Sora's chat beside it. Export is the pen's menu (PDF, or PowerPoint with the notes kept),
+  rendered by the backend (`nomi-render`) while the person keeps working, then the toasts: making it,
+  ready with the file's name, size and Download, or what went wrong with Try again. The making toast
+  reads "version 4 · you can keep working", not the pen's "slide 5 of 12 · 00:14": the render doesn't
+  report its progress, and a toast doesn't change once shown (the store is the old app's twin). The
+  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). Until Video Maker Studio is built, a video opens
   in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
   Studio".
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:

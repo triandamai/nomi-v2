@@ -1,5 +1,5 @@
 import { nativeTagFor, parseVersion, type Environment } from './semver';
-import type { BranchInfo, Release, ReleaseCategory } from './types';
+import type { BranchInfo, NativeBuildType, Release, ReleaseCategory } from './types';
 
 const BYTES_PER_UNIT = 1024;
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB'];
@@ -11,10 +11,17 @@ export const CATEGORY_OPTIONS: { value: ReleaseCategory; label: string }[] = [
 	{ value: 'native', label: 'Native app' },
 ];
 
+export const BUILD_TYPE_OPTIONS: { value: NativeBuildType; label: string }[] = [
+	{ value: 'release', label: 'Release' },
+	{ value: 'debug', label: 'Debug' },
+];
+
 export const NATIVE_EMPTY_COPY = 'No native releases yet.';
 export const PLATFORM_EMPTY_COPY = 'Nothing released from desk yet.';
 
 export const categoryLabel = (category: ReleaseCategory): string => (category === 'native' ? 'Native app' : 'Platform');
+
+export const buildTypeLabel = (buildType: NativeBuildType): string => (buildType === 'debug' ? 'Debug' : 'Release');
 
 export const emptyCopy = (category: ReleaseCategory): string => (category === 'native' ? NATIVE_EMPTY_COPY : PLATFORM_EMPTY_COPY);
 
@@ -31,9 +38,9 @@ export const waitingCopy = (release: Pick<Release, 'category' | 'environment' | 
 export const noNativeVersionsCopy = (environment: Environment, suggestions: string[]): string | null =>
 	environment === 'production' && suggestions.length === 0 ? 'No native version is on staging yet. Release one to staging first.' : null;
 
-export function nativeTagPreview(environment: Environment, version: string, tags: string[]): string | null {
+export function nativeTagPreview(environment: Environment, version: string, tags: string[], buildType: NativeBuildType = 'release'): string | null {
 	const parsed = parseVersion(version);
-	return parsed ? nativeTagFor(environment, parsed, tags).tag : null;
+	return parsed ? nativeTagFor(environment, parsed, tags, buildType).tag : null;
 }
 
 export function formatBytes(bytes: number): string {

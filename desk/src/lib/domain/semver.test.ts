@@ -108,6 +108,20 @@ describe('native versions', () => {
 		});
 		expect(nativeTagFor('production', v('1.0.1'), ['native-v1.0.1']).available).toBe(false);
 		expect(nativeTagFor('production', v('1.0.2'), nativeTags)).toEqual({ tag: 'native-v1.0.2', available: true });
+		expect(nativeTagFor('staging', v('1.0.1'), ['native-v1.0.1-staging1'], 'debug')).toEqual({
+			tag: 'native-v1.0.1-staging2-debug',
+			available: true,
+		});
+		expect(nativeTagFor('production', v('1.0.1'), ['native-v1.0.1-staging1'], 'debug')).toEqual({
+			tag: 'native-v1.0.1-debug',
+			available: true,
+		});
+		expect(nativeTagFor('production', v('1.0.1'), ['native-v1.0.1-debug'], 'release')).toEqual({
+			tag: 'native-v1.0.1',
+			available: true,
+		});
+		expect(parseNativeTag('native-v1.0.1-staging2-debug')).toEqual({ version: v('1.0.1'), staging: 2 });
+		expect(parseNativeTag('native-v1.0.1-debug')).toEqual({ version: v('1.0.1'), staging: null });
 	});
 
 	it('suggests versions', () => {
