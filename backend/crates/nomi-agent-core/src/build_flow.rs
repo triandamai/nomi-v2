@@ -20,6 +20,8 @@ use crate::prompts;
 pub struct Facts {
     /// The chat has a project: it is about building something.
     pub has_project: bool,
+    /// The chat's project is a presentation or a video: Sora makes it end to end.
+    pub media: bool,
     /// When the newest version of the plan was written.
     pub plan_at: Option<DateTime<Utc>>,
     /// When the newest version of the design brief was saved.
@@ -103,6 +105,9 @@ impl Facts {
     /// the first build is done: later changes go straight through. Without Sora nothing is
     /// refused.
     pub fn handover(&self, design_on: bool, from: &str, to: &str) -> Result<(), String> {
+        if design_on && self.media {
+            return if [PLANNING_AGENT_TYPE, CODING_AGENT_TYPE].contains(&to) { Err(prompts::FLOW_MEDIA_SORA_OWNS.to_string()) } else { Ok(()) };
+        }
         if !design_on || !self.has_project || self.built || self.building {
             return Ok(());
         }
@@ -120,16 +125,27 @@ impl Facts {
         }
     }
 
-    /// Whether Sora may save a preview now: the first one waits until she proposed directions
-    /// and the person answered them. Later versions (acting on feedback) always may.
-    pub fn preview_allowed(&self) -> Result<(), String> {
-        if self.preview_version.is_some() {
+    /// Whether Sora may save a preview now: the first design waits until she proposed directions
+    /// and the person answered them. Later versions (acting on feedback), and a deck, video or
+    /// asset (`design` false, or in a presentation or video project), always may.
+    pub fn preview_allowed(&self, design: bool) -> Result<(), String> {
+        if self.preview_version.is_some() || !design || self.media {
             return Ok(());
         }
         match self.directions_at {
             None => Err(prompts::FLOW_DIRECTIONS_FIRST.to_string()),
             Some(_) if !self.answered(self.directions_at) => Err(prompts::FLOW_DIRECTION_NOT_PICKED.to_string()),
             Some(_) => Ok(()),
+        }
+    }
+}
+
+impl Facts {
+    pub fn media_line(&self) -> &'static str {
+        match (self.preview_version, self.approved_version) {
+            (None, _) => prompts::FLOW_MEDIA_MAKING,
+            (Some(_), None) => prompts::FLOW_MEDIA_REVIEW,
+            (Some(_), Some(_)) => prompts::FLOW_MEDIA_APPROVED,
         }
     }
 }
@@ -157,10 +173,15 @@ pub fn context(stage: Stage) -> String {
     format!("{}\n\n{} {}", prompts::BUILD_FLOW_GUIDE, prompts::FLOW_NOW, stage.line())
 }
 
+pub fn media_context(facts: &Facts) -> String {
+    format!("{}\n\n{} {}", prompts::MEDIA_FLOW_GUIDE, prompts::FLOW_NOW, facts.media_line())
+}
+
 /// What the chat has saved so far.
 pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, sqlx::Error> {
     #[allow(clippy::type_complexity)]
     let row: (
+        bool,
         bool,
         Option<DateTime<Utc>>,
         Option<DateTime<Utc>>,
@@ -174,6 +195,7 @@ pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, s
     ) = sqlx::query_as(
         "SELECT \
            EXISTS(SELECT 1 FROM projects WHERE session_id = $1), \
+           EXISTS(SELECT 1 FROM projects WHERE session_id = $1 AND kind IN ('presentation', 'video')), \
            (SELECT max(created_at) FROM agent_plans WHERE session_id = $1), \
            (SELECT max(created_at) FROM design_briefs WHERE session_id = $1), \
            (SELECT max(created_at) FROM messages WHERE session_id = $1 AND sender_channel_identity_id IS NOT NULL AND NOT is_notice), \
@@ -188,14 +210,14 @@ pub async fn facts(conn: &mut PgConnection, session_id: Uuid) -> Result<Facts, s
     .bind(CODING_AGENT_TYPE)
     .fetch_one(conn)
     .await?;
-    let (has_project, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built) = row;
-    Ok(Facts { has_project, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built })
+    let (has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built) = row;
+    Ok(Facts { has_project, media, plan_at, brief_at, person_spoke_at, directions_at, preview_version, approved_version, handoff_version, building, built })
 }
 
 /// `Facts::handover` for this chat and person as things are saved now: the reason when `from`
 /// may not hand to `to` yet. A chat that can't be read refuses nothing.
 pub async fn handover_refusal(conn: &mut PgConnection, session_id: Uuid, from: &str, to: &str) -> Option<String> {
-    if ![PLANNING_AGENT_TYPE, DESIGN_AGENT_TYPE].contains(&from) || ![DESIGN_AGENT_TYPE, CODING_AGENT_TYPE].contains(&to) {
+    if ![PLANNING_AGENT_TYPE, DESIGN_AGENT_TYPE, CODING_AGENT_TYPE].contains(&to) {
         return None;
     }
     let design_on = nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await;
@@ -207,6 +229,9 @@ pub async fn context_for(conn: &mut PgConnection, session_id: Uuid) -> Option<St
     let facts = facts(conn, session_id).await.ok()?;
     if !facts.has_project {
         return None;
+    }
+    if facts.media {
+        return Some(media_context(&facts));
     }
     Some(context(facts.stage(nomi_settings::config::agent_on(DESIGN_AGENT_TYPE).await)))
 }
@@ -304,12 +329,45 @@ mod tests {
 
     #[test]
     fn the_first_preview_waits_for_the_person_to_pick_a_direction() {
-        assert_eq!(asked().preview_allowed().unwrap_err(), prompts::FLOW_DIRECTIONS_FIRST);
+        assert_eq!(asked().preview_allowed(true).unwrap_err(), prompts::FLOW_DIRECTIONS_FIRST);
         let proposed = Facts { directions_at: at(1), ..asked() };
-        assert_eq!(proposed.preview_allowed().unwrap_err(), prompts::FLOW_DIRECTION_NOT_PICKED);
+        assert_eq!(proposed.preview_allowed(true).unwrap_err(), prompts::FLOW_DIRECTION_NOT_PICKED);
         let picked = Facts { person_spoke_at: at(2), ..proposed.clone() };
-        assert_eq!(picked.preview_allowed(), Ok(()));
-        assert_eq!(Facts { preview_version: Some(1), ..proposed }.preview_allowed(), Ok(()), "acting on feedback needs no new pick");
+        assert_eq!(picked.preview_allowed(true), Ok(()));
+        assert_eq!(Facts { preview_version: Some(1), ..proposed }.preview_allowed(true), Ok(()), "acting on feedback needs no new pick");
+    }
+
+    fn presentation() -> Facts {
+        Facts { media: true, ..asked() }
+    }
+
+    #[test]
+    fn a_deck_video_or_asset_needs_no_directions_and_a_design_still_does() {
+        assert_eq!(asked().preview_allowed(false), Ok(()), "a deck, video or asset is made straight away");
+        assert_eq!(asked().preview_allowed(true).unwrap_err(), prompts::FLOW_DIRECTIONS_FIRST);
+        assert_eq!(presentation().preview_allowed(true), Ok(()), "in a presentation or video project, nothing waits for directions");
+    }
+
+    #[test]
+    fn sora_owns_a_presentation_or_video_and_nothing_goes_to_rena_or_koda() {
+        let made = Facts { preview_version: Some(1), approved_version: Some(1), ..presentation() };
+        for from in [DESIGN_AGENT_TYPE, PLANNING_AGENT_TYPE, "chitchat"] {
+            assert_eq!(made.handover(true, from, CODING_AGENT_TYPE).unwrap_err(), prompts::FLOW_MEDIA_SORA_OWNS, "{from} to Koda");
+            assert_eq!(made.handover(true, from, PLANNING_AGENT_TYPE).unwrap_err(), prompts::FLOW_MEDIA_SORA_OWNS, "{from} to Rena");
+        }
+        assert_eq!(presentation().handover(true, "chitchat", DESIGN_AGENT_TYPE), Ok(()), "it goes to Sora");
+        assert_eq!(presentation().handover(true, PLANNING_AGENT_TYPE, DESIGN_AGENT_TYPE), Ok(()), "with no plan or brief");
+    }
+
+    #[test]
+    fn a_presentation_or_video_moves_from_making_to_review_to_done() {
+        assert_eq!(presentation().media_line(), prompts::FLOW_MEDIA_MAKING);
+        let made = Facts { preview_version: Some(2), ..presentation() };
+        assert_eq!(made.media_line(), prompts::FLOW_MEDIA_REVIEW);
+        assert_eq!(Facts { approved_version: Some(2), ..made }.media_line(), prompts::FLOW_MEDIA_APPROVED);
+        let said = media_context(&presentation());
+        assert!(said.starts_with(prompts::MEDIA_FLOW_GUIDE) && said.ends_with(prompts::FLOW_MEDIA_MAKING), "{said}");
+        assert!(!prompts::MEDIA_FLOW_GUIDE.contains("Koda") || prompts::MEDIA_FLOW_GUIDE.contains("no Koda"), "{}", prompts::MEDIA_FLOW_GUIDE);
     }
 
     #[test]
