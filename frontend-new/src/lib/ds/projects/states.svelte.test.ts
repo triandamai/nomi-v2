@@ -71,6 +71,12 @@ describe('FirstProject (HJAkR)', () => {
 });
 
 describe('LoadError (vkXCA)', () => {
+	it('takes another list’s words, as the Chats page does', async () => {
+		await render(LoadError, { reason: '502 from Nomi’s server · 09:14', onretry: () => {}, title: 'Couldn’t load your chats', body: 'Your chats are safe; only this list failed.' });
+		await expect.element(page.getByRole('alert')).toHaveTextContent('Couldn’t load your chats');
+		await expect.element(page.getByRole('alert')).toHaveTextContent('Your chats are safe; only this list failed. 502 from Nomi’s server · 09:14');
+	});
+
 	it('says only the list failed, quotes why, and retries', async () => {
 		const onretry = vi.fn();
 		await render(LoadError, { reason: '503 from api.nomi.app · 09:14', onretry });

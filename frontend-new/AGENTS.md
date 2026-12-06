@@ -397,9 +397,10 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   and nothing else (the active workspace can't be switched: BACKEND_TODO.md).
 - On a phone (Flow / Mobile Chat — Start & answer, step 1) the tab bar replaces the sidebar and
   Chats is the pen's: the large title, the search pill, the days in mono, phone rows and New chat
-  floating above the tab bar. Each row's avatar is the chat glyph and there are no crew filters
-  (All, Dana, Kala…): both are who last answered, which the chat list doesn't say
-  (BACKEND_TODO.md), so a row's line also has no "Tara:" before it. The pen's sheet for a chat comes
+  floating above the tab bar. Each row's avatar is the crew member who answered last (or works in it
+  now), its line "Tara: …", and the groups are the desktop's (Working now, Pinned, Today, Previous 7
+  days, Earlier) in place of the days. There are no crew filters (All, Dana, Kala…): the desktop's
+  filters are drawn without them, and the phone draws none of its own. The pen's sheet for a chat comes
   from a long press (or More, for the keyboard) with Pin to top and Delete chat, the two things the
   desktop row does; its subtitle is when the chat last moved, not the pen's "14 messages · Dana"
   (the list says neither how many messages nor who answered: BACKEND_TODO.md).
@@ -517,6 +518,16 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   sparkles icon on "Switch to Nomi credits" (Mobile / Error Card) and after "Make the plan" is left
   out: Nomi's UI rules ban sparkles. "Research only" says "Nothing shared." without the research
   steps the pen names (the plan doesn't say which steps research).
+- The Chats page (Flow / Chats — Find a chat `hWIUV`, the Chats page section of Chat responses): every
+  chat of the person's and each project's own chat once someone has written in it (it opens its project),
+  880 wide. A row wears who answered last, or who works in it now with how long ("Sora is working ·
+  00:42", counted from the backend's `working_since`; the list looks again every 15 seconds while one
+  works), and the project it sits in when that project is in the workspace projects come from (a chat in
+  another workspace's project has no tag: its name isn't listed). A project's own chat has no Move or
+  Delete in its menu: it belongs to the project. Rename is in place, as in the chat's top bar (the pen
+  draws only the menu). The loading rows show while Retry reads the list again (the first load comes with
+  the page), with "loading your chats…" under them; the error names "Nomi's server", as Projects' does.
+  A search or filter with nothing in it says so; a filter offers All again.
 - Images Sora makes (`ChatImages`, her approval card) never show what they cost: the owner's call (2026-12-06),
   which overrides "Cost always visible" for images. The line under them says how many; the approval says
   what's made, in the chat's language, without the provider.

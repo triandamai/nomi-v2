@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
-import { MessageSquare, RotateCcw } from '@lucide/svelte';
+import { RotateCcw } from '@lucide/svelte';
 import Prose from './Prose.svelte';
 import AgentReply from './AgentReply.svelte';
 import ChatComposer from './ChatComposer.svelte';
@@ -14,7 +14,6 @@ import ChatTopBar from './ChatTopBar.svelte';
 import TurnNote from './TurnNote.svelte';
 import ReplyBar from './ReplyBar.svelte';
 import FailedReply from './FailedReply.svelte';
-import ChatListRow from './ChatListRow.svelte';
 import AgentReplyFixture from './AgentReplyFixture.svelte';
 import { tokenBackground, tokenColor } from '../test-utils';
 
@@ -312,21 +311,6 @@ describe('FailedReply', () => {
 		await expect.element(page.getByRole('alert')).toHaveTextContent('Provider unavailable');
 		await page.getByRole('button', { name: 'Retry' }).click();
 		expect(onclick).toHaveBeenCalledOnce();
-	});
-});
-
-describe('ChatListRow', () => {
-	it('links to the chat, and pins or deletes it from the row', async () => {
-		const onpin = vi.fn();
-		const ondelete = vi.fn();
-		await render(ChatListRow, { href: '/chat/a', title: 'Budget belanja Oktober', preview: 'Rp 2,1 jt', time: '07:00', pinned: true, onpin, ondelete });
-		await expect.element(page.getByRole('link', { name: 'Budget belanja Oktober' })).toHaveAttribute('href', '/chat/a');
-		await expect.element(page.getByText('Pinned')).toBeInTheDocument();
-		await page.getByRole('button', { name: 'Unpin from sidebar' }).click();
-		await page.getByRole('button', { name: 'Delete chat' }).click();
-		expect(onpin).toHaveBeenCalledOnce();
-		expect(ondelete).toHaveBeenCalledOnce();
-		expect(MessageSquare).toBeTruthy();
 	});
 });
 

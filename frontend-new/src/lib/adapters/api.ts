@@ -61,7 +61,7 @@ export type AgentStatus = {
 export type SessionSummary = {
 	id: string;
 	title: string | null;
-	last_message: { content: string; created_at: string } | null;
+	last_message: { content: string; created_at: string; agent_type?: string | null } | null;
 	updated_at: string;
 	/** The project this chat is the own chat of (Build). */
 	project_id: string | null;
@@ -71,6 +71,9 @@ export type SessionSummary = {
 	in_project_id: string | null;
 	/** A crew member is at work in it right now. */
 	agent_active?: boolean;
+	working_agent?: string | null;
+	working_since?: string | null;
+	agents?: string[];
 };
 
 export type OrgRole = 'owner' | 'admin' | 'member';

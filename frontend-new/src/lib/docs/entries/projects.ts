@@ -306,8 +306,8 @@ export default [
 	{
 		file: 'projects/LoadError.svelte',
 		summary: 'The projects list couldn’t load: that the apps are still live, the server’s own reason, and Retry. On a phone (`phone`) it’s centred under the filters with Retry as a pill.',
-		use: ['In place of the grid when the list fails to load.'],
-		content: ['Quote what failed and when: "503 from api.nomi.app · 09:14".'],
+		use: ['In place of the grid when the list fails to load.', 'The Chats page’s list, with its own `title` and `body`: "Couldn’t load your chats".'],
+		content: ['Quote what failed and when: "503 from api.nomi.app · 09:14".', 'Say what is still safe before what failed.'],
 		accessibility: ['An alert, so it is said when it appears.'],
 		related: ['conversation/ErrorCallout.svelte'],
 	},

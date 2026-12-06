@@ -93,7 +93,7 @@ test.describe('on a desktop', () => {
 		await page.goto('/chats', { waitUntil: 'networkidle' });
 		await expect(page.getByRole('link', { name: 'You' })).toHaveCount(0);
 		await expect(page.getByRole('heading', { level: 1, name: 'Chats' })).toBeVisible();
-		await expect(page.getByText('Every conversation with the crew, pinned ones first.')).toBeVisible();
+		await expect(page.getByText('Every chat with the crew, newest first.')).toBeVisible();
 	});
 });
 

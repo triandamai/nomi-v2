@@ -676,6 +676,13 @@
 				{@render themeButton()}
 			{/snippet}
 		</TopBar>
+	{:else if isChats}
+		<TopBar title={pageTitle.title ?? ''} meta={pageTitle.meta}>
+			{#snippet actions()}
+				<Button label={m.nav_new_chat()} variant="inverse" iconEnd={Plus} href="/chat/new" />
+				{@render themeButton()}
+			{/snippet}
+		</TopBar>
 	{:else if page.error}
 		<TopBar title={page.route.id === CHAT ? m.nav_chats() : m.error_title()}>
 			{#snippet actions()}{@render themeButton()}{/snippet}
