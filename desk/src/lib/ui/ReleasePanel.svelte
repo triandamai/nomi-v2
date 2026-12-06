@@ -2,8 +2,8 @@
 	import { goto } from '$app/navigation';
 	import Button from '$ds/actions/Button.svelte';
 	import FilterTabs from '$ds/projects/FilterTabs.svelte';
-	import { CATEGORY_OPTIONS, environmentOf, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy } from '$lib/domain/release-view';
-	import type { BranchInfo, Release, ReleaseCategory } from '$lib/domain/types';
+	import { BUILD_TYPE_OPTIONS, buildTypeLabel, CATEGORY_OPTIONS, environmentOf, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy } from '$lib/domain/release-view';
+	import type { BranchInfo, NativeBuildType, Release, ReleaseCategory } from '$lib/domain/types';
 	import Peek from './Peek.svelte';
 	import Select from './Select.svelte';
 
@@ -18,6 +18,7 @@
 	let list = $state<ReleasableBranch[]>([]);
 	let tags = $state<string[]>([]);
 	let pickedCategory = $state<string>('platform');
+	let pickedBuildType = $state<string>('release');
 	let version = $state('');
 	let suggestions = $state<string[]>([]);
 	let versionsLoading = $state(false);
@@ -32,11 +33,12 @@
 	const chosen = $derived(list.find((b) => b.name === branch) ?? null);
 	const options = $derived(list.map((b) => ({ value: b.name, label: b.name })));
 	const category = $derived<ReleaseCategory>(pickedCategory === 'native' ? 'native' : 'platform');
+	const buildType = $derived<NativeBuildType>(pickedBuildType === 'debug' ? 'debug' : 'release');
 	const native = $derived(category === 'native');
 	const environment = $derived(chosen ? environmentOf(chosen.kind) : null);
 	const versionOptions = $derived(suggestions.map((s) => ({ value: s, label: s })));
 	const noVersionsCopy = $derived(native && environment ? noNativeVersionsCopy(environment, suggestions) : null);
-	const nativeTag = $derived(native && environment && version ? nativeTagPreview(environment, version, tags) : null);
+	const nativeTag = $derived(native && environment && version ? nativeTagPreview(environment, version, tags, buildType) : null);
 	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : chosen?.nextTag.available === true);
 
 	$effect(() => {
@@ -96,10 +98,10 @@
 		creating = true;
 		message = '';
 		try {
-			const res = await fetch('/api/releases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(native ? { category, branch, version } : { category, branch }) });
+			const res = await fetch('/api/releases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(native ? { category, branch, version, buildType } : { category, branch }) });
 			const json = await res.json().catch(() => ({}));
 			if (res.status === 422) {
-				message = json.errors?.branch ?? json.errors?.version ?? Object.values<string>(json.errors ?? {})[0] ?? 'Pick a branch.';
+				message = json.errors?.branch ?? json.errors?.version ?? json.errors?.buildType ?? Object.values<string>(json.errors ?? {})[0] ?? 'Pick a branch.';
 				return;
 			}
 			if (!res.ok) {
@@ -138,6 +140,7 @@
 			<FilterTabs label="Kind of release" options={CATEGORY_OPTIONS} bind:value={pickedCategory} />
 			<Select label="Branch" bind:value={branch} {options} disabled={creating} />
 			{#if native}
+				<FilterTabs label="Release type" options={BUILD_TYPE_OPTIONS} bind:value={pickedBuildType} />
 				{#if versionsLoading}
 					<div class="flex flex-col gap-1.5" aria-busy="true" aria-label="Loading versions">
 						<div class="h-4 w-16 animate-pulse rounded-sm bg-surface-2 motion-reduce:animate-none"></div>
@@ -158,6 +161,10 @@
 				<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 rounded-md border border-border bg-surface-2 p-3.5 text-caption">
 					<dt class="text-text-3">Environment</dt>
 					<dd class="text-text">{ENVIRONMENT[chosen.kind]}</dd>
+					{#if native}
+						<dt class="text-text-3">Release type</dt>
+						<dd class="text-text">{buildTypeLabel(buildType)}</dd>
+					{/if}
 					<dt class="text-text-3">Tag</dt>
 					<dd class="font-mono text-text">{native ? (nativeTag ?? 'Pick a version') : chosen.nextTag.tag}</dd>
 					<dt class="text-text-3">Head</dt>

@@ -25,6 +25,7 @@ function toRelease(r: Row, approvals: Approval[]): Release {
 	return {
 		id: r.id,
 		category: r.category,
+		buildType: r.build_type ?? 'release',
 		environment: r.environment,
 		branch: r.branch,
 		version: r.version,
@@ -162,13 +163,13 @@ export async function createBranch(gh: GitHub, kind: BranchKind, version: string
 	return branchInfo(gh, branch, sourceHead.sha, await gh.listTags());
 }
 
-export async function createDraft(gh: GitHub, input: DraftInput, user: User): Promise<Release> {
-	return input.category === 'native' ? createNativeDraft(gh, input.branch, input.version, user) : createPlatformDraft(gh, input.branch, user);
+export async function createDraft(gh: GitHub, input: DraftInput | { category: 'native'; branch: string; version: string; buildType?: 'release' | 'debug' }, user: User): Promise<Release> {
+	return input.category === 'native' ? createNativeDraft(gh, input.branch, input.version, input.buildType ?? 'release', user) : createPlatformDraft(gh, input.branch, user);
 }
 
 const NATIVE_UNSIGNED_NOTICE = 'These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one.';
 
-async function createNativeDraft(gh: GitHub, branch: string, versionText: string, user: User): Promise<Release> {
+async function createNativeDraft(gh: GitHub, branch: string, versionText: string, buildType: 'release' | 'debug', user: User): Promise<Release> {
 	const parsed = parseBranch(branch);
 	if (!parsed) throw new ReleaseRefused('Pick a staging/ or release/ branch.');
 	const version = parseVersion(versionText);
@@ -177,14 +178,14 @@ async function createNativeDraft(gh: GitHub, branch: string, versionText: string
 	const formatted = formatVersion(version);
 	const [unfinished] = await sql()`
 		SELECT id, tag, branch FROM releases
-		WHERE category = 'native' AND environment = ${environment} AND version = ${formatted} AND status IN ('draft', 'failed')
+		WHERE category = 'native' AND environment = ${environment} AND version = ${formatted} AND build_type = ${buildType} AND status IN ('draft', 'failed')
 		ORDER BY created_at DESC, id DESC LIMIT 1`;
 	if (unfinished) return resumeNativeDraft(unfinished, branch);
 	const tags = await gh.listTags();
-	const { tag, available } = nativeTagFor(environment, version, tags);
+	const { tag, available } = nativeTagFor(environment, version, tags, buildType);
 	const problem = nativeVersionProblem(version, parseNativeTag(tag)?.staging ?? undefined);
 	if (problem) throw new ReleaseRefused(problem);
-	const alreadyReleased = new ReleaseRefused(`native-v${formatted} is already released.`);
+	const alreadyReleased = new ReleaseRefused(`${tag} is already released.`);
 	if (!available) throw alreadyReleased;
 	const [existing] = await sql()`SELECT id, status, tag, branch FROM releases WHERE tag = ${tag}`;
 	if (existing?.status === 'published') throw alreadyReleased;
@@ -194,8 +195,8 @@ async function createNativeDraft(gh: GitHub, branch: string, versionText: string
 	const previous = previousNativeTag(tag, tags);
 	const notes = `${NATIVE_UNSIGNED_NOTICE}\n\n${await gh.generateNotes(tag, head.sha, previous)}`;
 	const [row] = await sql()`
-		INSERT INTO releases (category, environment, branch, version, tag, commit_sha, previous_tag, notes, created_by)
-		VALUES ('native', ${environment}, ${branch}, ${formatted}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
+		INSERT INTO releases (category, build_type, environment, branch, version, tag, commit_sha, previous_tag, notes, created_by)
+		VALUES ('native', ${buildType}, ${environment}, ${branch}, ${formatted}, ${tag}, ${head.sha}, ${previous}, ${notes}, ${user.id})
 		ON CONFLICT (tag) DO NOTHING RETURNING id`;
 	const id = row?.id ?? (await sql()`SELECT id FROM releases WHERE tag = ${tag}`)[0].id;
 	return (await getRelease(id))!;

@@ -5,7 +5,7 @@ export type Environment = 'staging' | 'production';
 
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*))?$/;
-const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?$/;
+const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?(?:-debug)?$/;
 const NATIVE_STARTING_VERSION: Version = { major: 1, minor: 0, patch: 0 };
 const NATIVE_MAX_MINOR = 99;
 const NATIVE_MAX_PATCH = 99;
@@ -87,8 +87,25 @@ export function tagFor(kind: BranchKind, v: Version, tags: string[]): { tag: str
 	return nextTag(kind === 'release', 'v', parseTag, v, tags);
 }
 
-export function nativeTagFor(env: Environment, v: Version, tags: string[]): { tag: string; available: boolean } {
-	return nextTag(env === 'production', 'native-v', parseNativeTag, v, tags);
+export function nativeTagFor(
+	env: Environment,
+	v: Version,
+	tags: string[],
+	buildType: 'release' | 'debug' = 'release',
+): { tag: string; available: boolean } {
+	const releaseTags = tags.filter((name) => !name.endsWith('-debug'));
+	const base = nextTag(env === 'production', 'native-v', parseNativeTag, v, buildType === 'release' ? releaseTags : tags);
+	if (buildType === 'release') {
+		if (env === 'staging') {
+			const allSame = tags.flatMap((tag) => parseNativeTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
+			const highestStaging = Math.max(0, ...allSame.map((tag) => tag.staging ?? 0));
+			return { tag: `native-v${formatVersion(v)}-staging${highestStaging + 1}`, available: base.available };
+		}
+		return base;
+	}
+	const debugTag = `${base.tag}-debug`;
+	if (env === 'production') return { tag: debugTag, available: !tags.includes(debugTag) };
+	return { tag: debugTag, available: !releaseTags.some((t) => { const p = parseNativeTag(t); return p && p.staging === null && compareVersions(p.version, v) === 0; }) };
 }
 
 function tagOrder(a: ParsedTag, b: ParsedTag): number {
