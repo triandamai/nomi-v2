@@ -1,43 +1,125 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { invalidate } from '$app/navigation';
+	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { BookOpen, CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Library, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
-	import Button from '$ds/actions/Button.svelte';
+	import {
+		Archive,
+		Bell,
+		BookOpen,
+		CalendarDays,
+		ChartColumn,
+		ChevronDown,
+		ChevronRight,
+		Clapperboard,
+		Columns3,
+		FolderKanban,
+		GanttChart,
+		GitBranch,
+		Inbox,
+		LayoutDashboard,
+		Library,
+		Lightbulb,
+		List,
+		ListChecks,
+		Lock,
+		LogOut,
+		Megaphone,
+		Menu,
+		Moon,
+		PanelLeftClose,
+		PanelLeftOpen,
+		Paperclip,
+		Pencil,
+		Plus,
+		Rocket,
+		Search,
+		Settings,
+		Sparkles,
+		Star,
+		Sun,
+		Users,
+		Wallet,
+		X,
+	} from '@lucide/svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
-	import NavGroupLabel from '$ds/navigation/NavGroupLabel.svelte';
-	import NavItem from '$ds/navigation/NavItem.svelte';
-	import { setRowStyle } from '$ds/navigation/rowStyle';
-	import { weekStart, addDays } from '$lib/domain/dates';
-	import { weekNeeds } from '$lib/domain/schedule';
-	import PostPeek from '$lib/ui/PostPeek.svelte';
+	import { PROJECT_STATUS_META } from '$lib/domain/projects';
+	import type { Project } from '$lib/domain/types';
+	import AgentPanel from '$lib/ui/AgentPanel.svelte';
+	import CommandPalette from '$lib/ui/CommandPalette.svelte';
 	import IdeaPeek from '$lib/ui/IdeaPeek.svelte';
 	import ItemPeek from '$lib/ui/ItemPeek.svelte';
-	import AgentPanel from '$lib/ui/AgentPanel.svelte';
 	import Person from '$lib/ui/Person.svelte';
-	import { openPost, ui } from '$lib/ui/client.svelte';
-	import { attention } from '$lib/ui/ws';
+	import PostPeek from '$lib/ui/PostPeek.svelte';
+	import ShortcutsModal from '$lib/ui/ShortcutsModal.svelte';
+	import { api, initPortalPrefs, openIssue, openNewIssue, openPost, toggleSidebar, ui } from '$lib/ui/client.svelte';
+	import EditProjectModal from '$lib/ui/pm/EditProjectModal.svelte';
+	import IssueDrawer from '$lib/ui/pm/IssueDrawer.svelte';
+	import NewIssueModal from '$lib/ui/pm/NewIssueModal.svelte';
+	import NewProjectModal from '$lib/ui/pm/NewProjectModal.svelte';
+	import ProjectIcon from '$lib/ui/pm/ProjectIcon.svelte';
+	import TeamIcon from '$lib/ui/pm/TeamIcon.svelte';
+	import TeamModal from '$lib/ui/pm/TeamModal.svelte';
+	import { initTheme, themeState, toggleDeskTheme } from '$lib/ui/theme.svelte';
+	import { memberName, timeAgo } from '$lib/ui/ws';
 
 	let { data, children } = $props();
-	setRowStyle({ dense: true, icon: 'text-2' });
 
 	const ws = $derived(data.ws);
+	const pm = $derived(data.pm);
 	const meId = $derived(data.user.memberId);
 	const path = $derived(page.url.pathname);
-	const att = $derived(attention(ws).length);
-	const myNeeds = $derived.by(() => {
-		const me = ws.members.find((m) => m.id === meId);
-		if (!me?.isFounder) return 0;
-		const w = weekStart(ws.today);
-		return weekNeeds(ws.posts, me.id, w, ws.settings.targets) + weekNeeds(ws.posts, me.id, addDays(w, 7), ws.settings.targets);
-	});
-	const ideasOpen = $derived(ws.ideas.filter((i) => i.status === 'open').length);
-	const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
-	const fullBleed = $derived(path.startsWith('/wiki') || path.startsWith('/brain'));
+	const searchParams = $derived(page.url.searchParams);
 
-	// Everyone sees each other's changes: refresh when the tab comes back and every 30 seconds while it's open.
+	const activeProjects = $derived(pm.projects.filter((p) => !p.archived));
+	const unreadCount = $derived(pm.notifications.filter((n) => !n.readAt).length);
+	const myOpenIssues = $derived(pm.issues.filter((i) => !i.archived && i.assigneeId === meId && i.status !== 'done' && i.type !== 'epic').length);
+	const ideasOpen = $derived(ws.ideas.filter((i) => i.status === 'open').length);
+
+	const active = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
+	const fullBleed = $derived(
+		path.startsWith('/projects/') ||
+			path.startsWith('/issues') ||
+			path.startsWith('/inbox') ||
+			path.startsWith('/wiki') ||
+			path.startsWith('/brain') ||
+			path.startsWith('/calendar'),
+	);
+
+	let expandedProjects = $state<Record<number, boolean>>({});
+	let contentOpen = $state(true);
+	let opsOpen = $state(true);
+	let newMenuOpen = $state(false);
+	let bellOpen = $state(false);
+	let dragProjId = $state<number | null>(null);
+	let projCtx = $state<null | { x: number; y: number; project: Project }>(null);
+	let chordG = false;
+	let chordTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => {
+		const m = path.match(/^\/projects\/([^/]+)/);
+		if (m) {
+			const cur = activeProjects.find((p) => p.key.toLowerCase() === m[1].toLowerCase());
+			if (cur && expandedProjects[cur.id] === undefined) {
+				expandedProjects = { ...expandedProjects, [cur.id]: true };
+			}
+		} else if (activeProjects[0] && Object.keys(expandedProjects).length === 0) {
+			expandedProjects = { [activeProjects[0].id]: true };
+		}
+	});
+
 	onMount(() => {
-		const refresh = () => document.visibilityState === 'visible' && !ui.peek && !ui.idea && !ui.item && !ui.agent && invalidate('desk:workspace');
+		initTheme();
+		initPortalPrefs();
+		const refresh = () =>
+			document.visibilityState === 'visible' &&
+			!ui.peek &&
+			!ui.idea &&
+			!ui.item &&
+			!ui.issueId &&
+			!ui.newIssue &&
+			!ui.newProject &&
+			!ui.agent &&
+			invalidate('desk:workspace');
 		const t = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
 		return () => {
@@ -46,126 +128,759 @@
 		};
 	});
 
-	// Deep links from the activity feed: /calendar?post=12 opens that post.
 	$effect(() => {
-		const id = Number(page.url.searchParams.get('post'));
-		if (id && !ui.peek) {
-			const p = ws.posts.find((x) => x.id === id);
+		const postId = Number(searchParams.get('post'));
+		if (postId && !ui.peek) {
+			const p = ws.posts.find((x) => x.id === postId);
 			if (p) openPost(p);
 		}
+		const issueKey = searchParams.get('issue');
+		if (issueKey) {
+			const iss = pm.issues.find((x) => x.key.toLowerCase() === issueKey.toLowerCase());
+			if (iss && ui.issueId !== iss.id) openIssue(iss.id);
+		}
 	});
+
 	$effect(() => {
 		path;
 		ui.navOpen = false;
+		newMenuOpen = false;
+		bellOpen = false;
 	});
+
+	const breadcrumbs = $derived.by(() => {
+		if (path === '/') return [{ label: 'Home', href: '/' }];
+		if (path.startsWith('/teams/')) {
+			const slug = path.split('/')[2];
+			const tm = pm.teams.find((t) => t.slug.toLowerCase() === slug?.toLowerCase());
+			return [
+				{ label: 'Teams', href: '/team' },
+				{ label: tm?.name ?? slug, href: null },
+			];
+		}
+		if (path.startsWith('/projects/')) {
+			const key = path.split('/')[2];
+			const proj = pm.projects.find((p) => p.key.toLowerCase() === key?.toLowerCase());
+			const tab = searchParams.get('tab') || 'board';
+			const tabLabel = tab.charAt(0).toUpperCase() + tab.slice(1);
+			return [
+				{ label: 'Projects', href: '/projects' },
+				{ label: proj ? `${proj.key} · ${proj.name}` : key, href: `/projects/${proj?.key ?? key}` },
+				{ label: tabLabel, href: null },
+			];
+		}
+		const map: [string, string][] = [
+			['/projects', 'Projects'],
+			['/issues', 'All Issues'],
+			['/inbox', 'Inbox'],
+			['/my-work', 'My Work'],
+			['/week', 'My Work'],
+			['/calendar', 'Calendar'],
+			['/posts', 'Posts'],
+			['/ideas', 'Ideas'],
+			['/channels', 'Channels'],
+			['/stats', 'Stats'],
+			['/branches', 'Branches'],
+			['/releases', 'Releases'],
+			['/wiki', 'Team Wiki'],
+			['/brain', 'Source Brain'],
+			['/budget', 'Budget'],
+			['/team', 'Team'],
+			['/archive', 'Archive'],
+			['/settings', 'Settings'],
+		];
+		const match = map.find(([p]) => path === p || path.startsWith(p + '/'));
+		return [{ label: match?.[1] ?? 'Nomi Portal', href: match?.[0] ?? '/' }];
+	});
+
+	function currentProjectId(): number | undefined {
+		const m = path.match(/^\/projects\/([^/]+)/);
+		if (m) {
+			const cur = activeProjects.find((p) => p.key.toLowerCase() === m[1].toLowerCase());
+			if (cur) return cur.id;
+		}
+		return activeProjects[0]?.id;
+	}
+
+	async function onDropProject(targetId: number) {
+		if (dragProjId == null || dragProjId === targetId) return;
+		const ids = activeProjects.map((p) => p.id);
+		const from = ids.indexOf(dragProjId);
+		const to = ids.indexOf(targetId);
+		if (from < 0 || to < 0) return;
+		ids.splice(from, 1);
+		ids.splice(to, 0, dragProjId);
+		dragProjId = null;
+		await api('POST', '/api/projects/reorder', { ids });
+	}
+
+	async function toggleFavProject(e: MouseEvent, p: Project) {
+		e.preventDefault();
+		e.stopPropagation();
+		const isFav = meId != null && p.favoritedBy.includes(meId);
+		await api('PATCH', `/api/projects/${p.id}`, { favorite: !isFav });
+	}
 
 	function onkey(e: KeyboardEvent) {
 		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
 			e.preventDefault();
-			ui.agent = !ui.agent;
+			ui.palette = !ui.palette;
 			return;
 		}
-		const t = e.target as HTMLElement;
-		if (t.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
-		if (e.key === 'n' && !ui.peek) {
+		if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
 			e.preventDefault();
-			openPost(null, { ownerId: meId });
+			toggleDeskTheme();
+			return;
+		}
+		const t = e.target as HTMLElement | null;
+		if (t?.closest('input, textarea, select, [contenteditable]') || e.metaKey || e.ctrlKey || e.altKey) return;
+
+		if (e.key === 'Escape') {
+			newMenuOpen = false;
+			bellOpen = false;
+			return;
+		}
+		if (e.key === '[') {
+			e.preventDefault();
+			toggleSidebar();
+			return;
+		}
+		if (e.key === '?') {
+			e.preventDefault();
+			ui.shortcuts = !ui.shortcuts;
+			return;
+		}
+		if (chordG) {
+			chordG = false;
+			clearTimeout(chordTimer);
+			const k = e.key.toLowerCase();
+			const dest: Record<string, string> = {
+				h: '/',
+				i: '/inbox',
+				t: '/my-work',
+				p: '/projects',
+				l: '/issues',
+				c: '/calendar',
+				w: '/wiki',
+				b: '/brain',
+				m: '/team',
+				s: '/settings',
+			};
+			if (dest[k]) {
+				e.preventDefault();
+				goto(dest[k]);
+			}
+			return;
+		}
+		if (e.key.toLowerCase() === 'g') {
+			chordG = true;
+			clearTimeout(chordTimer);
+			chordTimer = setTimeout(() => (chordG = false), 1100);
+			return;
+		}
+		if (e.key.toLowerCase() === 'n' && !ui.newIssue && !ui.peek) {
+			e.preventDefault();
+			openNewIssue({ projectId: currentProjectId() });
+			return;
+		}
+		if (e.key.toLowerCase() === 'p' && !ui.newProject) {
+			e.preventDefault();
+			ui.newProject = true;
 		}
 	}
+
+	const PROJ_SUBVIEWS: { key: string; label: string; icon: any }[] = [
+		{ key: 'board', label: 'Board', icon: Columns3 },
+		{ key: 'list', label: 'List', icon: List },
+		{ key: 'timeline', label: 'Timeline', icon: GanttChart },
+		{ key: 'files', label: 'Files', icon: Paperclip },
+	];
+
+	const navRow = (isActive: boolean) =>
+		[
+			'group flex h-8 items-center gap-2.5 rounded-sm px-2.5 text-ui transition-colors',
+			isActive ? 'bg-surface-2 font-medium text-text' : 'text-text-2 hover:bg-surface-2/60 hover:text-text',
+		].join(' ');
 </script>
 
-<svelte:window onkeydown={onkey} />
+<svelte:window onkeydown={onkey} onclick={() => (projCtx = null)} />
 
 <div class="flex h-full min-h-0 bg-bg text-text">
-	<!-- Sidebar -->
+	<!-- Collapsible Sidebar -->
 	<aside
 		class={[
-			'fixed inset-y-0 left-0 z-30 flex w-60 shrink-0 flex-col border-r border-border bg-bg transition-transform md:static md:translate-x-0',
-			ui.navOpen ? 'translate-x-0 shadow-float' : '-translate-x-full',
+			'fixed inset-y-0 left-0 z-30 flex shrink-0 flex-col border-r border-border bg-surface/60 transition-[width,transform] duration-200 md:static md:translate-x-0',
+			ui.sidebarCollapsed ? 'md:w-14' : 'w-62',
+			ui.navOpen ? 'w-64 translate-x-0 bg-bg shadow-float' : '-translate-x-full',
 		]}
-		aria-label="Desk navigation"
+		aria-label="Portal navigation"
 	>
-		<div class="flex h-12 items-center gap-2 px-3">
-			<img src="/favicon.svg" alt="" class="size-5" />
-			<span class="text-ui font-semibold tracking-wordmark">nomi</span><span class="text-ui text-text-3">desk</span>
-			<span class="flex-1"></span>
-			<span class="md:hidden"><IconButton icon={X} label="Close menu" variant="ghost" onclick={() => (ui.navOpen = false)} /></span>
+		<!-- Brand Header -->
+		<div class={['flex h-11.5 shrink-0 items-center border-b border-border', ui.sidebarCollapsed ? 'justify-center px-2' : 'gap-2 px-3']}>
+			<a href="/" class="flex items-center gap-2">
+				<img src="/favicon.svg" alt="" class="size-5 shrink-0" />
+				{#if !ui.sidebarCollapsed}
+					<span class="text-ui font-semibold tracking-wordmark">nomi</span>
+					<span class="text-ui text-text-3">portal</span>
+				{/if}
+			</a>
+			{#if !ui.sidebarCollapsed}
+				<span class="flex-1"></span>
+				<button
+					type="button"
+					onclick={toggleSidebar}
+					title="Collapse sidebar ([)"
+					class="hidden size-7 items-center justify-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text md:inline-flex"
+				>
+					<PanelLeftClose size={15} strokeWidth={1.75} />
+				</button>
+				<span class="md:hidden"><IconButton icon={X} label="Close menu" variant="ghost" onclick={() => (ui.navOpen = false)} /></span>
+			{/if}
 		</div>
-		<div class="px-2 pb-2">
+
+		{#if ui.sidebarCollapsed}
+			<!-- Collapsed 56px Icon Rail -->
+			<nav class="hidden min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5 md:flex">
+				<button
+					type="button"
+					onclick={toggleSidebar}
+					title="Expand sidebar ([)"
+					class="mb-1 flex size-8 items-center justify-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"
+				>
+					<PanelLeftOpen size={16} strokeWidth={1.75} />
+				</button>
+				<a href="/" title="Home (G H)" class={['flex size-8 items-center justify-center rounded-sm', active('/') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<LayoutDashboard size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/inbox" title="Inbox (G I)" class={['relative flex size-8 items-center justify-center rounded-sm', active('/inbox') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Inbox size={16} strokeWidth={1.75} />
+					{#if unreadCount}<span class="absolute top-1 right-1 size-1.5 rounded-full bg-accent"></span>{/if}
+				</a>
+				<a href="/my-work" title="My Work (G T)" class={['flex size-8 items-center justify-center rounded-sm', active('/my-work') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<ListChecks size={16} strokeWidth={1.75} />
+				</a>
+				<span class="my-1.5 h-px w-6 bg-border"></span>
+				{#each activeProjects as p (p.id)}
+					<a
+						href="/projects/{p.key}"
+						title="{p.key} · {p.name}"
+						class={['flex size-8 items-center justify-center rounded-sm', path.startsWith(`/projects/${p.key}`) ? 'bg-surface-2 ring-1 ring-border-strong' : 'hover:bg-surface-2']}
+					>
+						<ProjectIcon icon={p.icon} color={p.color} size="xs" />
+					</a>
+				{/each}
+				<button
+					type="button"
+					onclick={() => (ui.newProject = true)}
+					title="New project (P)"
+					class="flex size-8 items-center justify-center rounded-sm text-text-3 hover:bg-surface-2 hover:text-text"
+				>
+					<Plus size={15} strokeWidth={1.75} />
+				</button>
+				<span class="my-1.5 h-px w-6 bg-border"></span>
+				<a href="/calendar" title="Calendar (G C)" class={['flex size-8 items-center justify-center rounded-sm', active('/calendar') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<CalendarDays size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/posts" title="Content Posts" class={['flex size-8 items-center justify-center rounded-sm', active('/posts') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Clapperboard size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/releases" title="Releases" class={['flex size-8 items-center justify-center rounded-sm', active('/releases') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Rocket size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/wiki" title="Team Wiki (G W)" class={['flex size-8 items-center justify-center rounded-sm', active('/wiki') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Library size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/brain" title="Source Brain (G B)" class={['flex size-8 items-center justify-center rounded-sm', active('/brain') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<BookOpen size={16} strokeWidth={1.75} />
+				</a>
+				<a href="/team" title="Team (G M)" class={['flex size-8 items-center justify-center rounded-sm', active('/team') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+					<Users size={16} strokeWidth={1.75} />
+				</a>
+				<div class="mt-auto flex flex-col items-center gap-1 pt-2">
+					<a href="/settings" title="Settings (G S)" class={['flex size-8 items-center justify-center rounded-sm', active('/settings') ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}>
+						<Settings size={16} strokeWidth={1.75} />
+					</a>
+					<Person name={data.user.name} hideName size="sm" />
+				</div>
+			</nav>
+		{:else}
+			<!-- Expanded Sidebar -->
+			<nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2.5">
+				<!-- Personal -->
+				<a href="/" class={navRow(active('/'))}>
+					<LayoutDashboard size={15} strokeWidth={1.75} class="shrink-0 text-text-3 group-hover:text-text-2" />
+					<span class="min-w-0 flex-1 truncate">Home</span>
+				</a>
+				<a href="/inbox" class={navRow(active('/inbox'))}>
+					<Inbox size={15} strokeWidth={1.75} class="shrink-0 text-text-3 group-hover:text-text-2" />
+					<span class="min-w-0 flex-1 truncate">Inbox</span>
+					{#if unreadCount}
+						<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{unreadCount}</span>
+					{/if}
+				</a>
+				<a href="/my-work" class={navRow(active('/my-work') || active('/week'))}>
+					<ListChecks size={15} strokeWidth={1.75} class="shrink-0 text-text-3 group-hover:text-text-2" />
+					<span class="min-w-0 flex-1 truncate">My Work</span>
+					{#if myOpenIssues}
+						<span class="font-mono text-label text-text-3">{myOpenIssues}</span>
+					{/if}
+				</a>
+
+				<!-- PROJECTS TREE (Gr8r-style Multi-Project with Board / List / Timeline / Files) -->
+				<div class="mt-4 mb-1 flex items-center justify-between px-2.5">
+					<a href="/projects" class="font-mono text-label tracking-label text-text-3 uppercase hover:text-text">Projects</a>
+					<button
+						type="button"
+						onclick={() => (ui.newProject = true)}
+						title="New project (P)"
+						class="inline-flex size-5 items-center justify-center rounded-xs text-text-3 hover:bg-surface-2 hover:text-text"
+					>
+						<Plus size={13} strokeWidth={1.75} />
+					</button>
+				</div>
+
+				{#each activeProjects as proj (proj.id)}
+					{@const isProjActive = path.startsWith(`/projects/${proj.key}`)}
+					{@const currentTab = isProjActive ? (searchParams.get('tab') || 'board') : null}
+					{@const isFav = meId != null && proj.favoritedBy.includes(meId)}
+					{@const isExpanded = Boolean(expandedProjects[proj.id])}
+					<div
+						role="listitem"
+						draggable="true"
+						ondragstart={() => (dragProjId = proj.id)}
+						ondragover={(e) => e.preventDefault()}
+						ondrop={() => onDropProject(proj.id)}
+						class="flex flex-col"
+					>
+						<div
+							role="group"
+							oncontextmenu={(e) => {
+								e.preventDefault();
+								projCtx = { x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 160), project: proj };
+							}}
+							class={['group flex h-8 items-center gap-1.5 rounded-sm px-2 text-ui transition-colors', isProjActive ? 'bg-surface-2 font-medium text-text' : 'text-text-2 hover:bg-surface-2/60 hover:text-text']}
+						>
+							<button
+								type="button"
+								aria-label="Toggle {proj.name} views"
+								onclick={() => (expandedProjects = { ...expandedProjects, [proj.id]: !isExpanded })}
+								class="inline-flex size-4 shrink-0 items-center justify-center rounded-xs text-text-3 hover:text-text"
+							>
+								{#if isExpanded}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+							</button>
+							<a href="/projects/{proj.key}" class="flex min-w-0 flex-1 items-center gap-2">
+								<ProjectIcon icon={proj.icon} color={proj.color} size="xs" />
+								<span class="truncate">{proj.name}</span>
+							</a>
+							{#if proj.isPrivate}
+								<Lock size={11} class="shrink-0 text-text-3" />
+							{/if}
+							<button
+								type="button"
+								onclick={(e) => {
+									e.preventDefault();
+									e.stopPropagation();
+									ui.editProject = proj;
+								}}
+								title="Rename & edit {proj.name}"
+								class="shrink-0 text-text-3 opacity-0 hover:text-text group-hover:opacity-100"
+							>
+								<Pencil size={11} />
+							</button>
+							<button
+								type="button"
+								onclick={(e) => toggleFavProject(e, proj)}
+								title={isFav ? 'Unstar project' : 'Star project'}
+								class={['shrink-0 text-text-3 hover:text-warning', isFav ? 'opacity-100 text-warning' : 'opacity-0 group-hover:opacity-100']}
+							>
+								<Star size={12} fill={isFav ? 'currentColor' : 'none'} />
+							</button>
+							<span class={['size-1.5 shrink-0 rounded-full', PROJECT_STATUS_META[proj.status].dot]} title={PROJECT_STATUS_META[proj.status].label}></span>
+						</div>
+
+						{#if isExpanded}
+							<div class="ml-4.5 mt-0.5 flex flex-col gap-0.5 border-l border-border pl-2.5 pb-1">
+								{#each PROJ_SUBVIEWS as sv (sv.key)}
+									{@const Icon = sv.icon}
+									<a
+										href="/projects/{proj.key}?tab={sv.key}"
+										class={[
+											'flex h-7 items-center gap-2 rounded-sm px-2 text-caption transition-colors',
+											isProjActive && currentTab === sv.key
+												? 'bg-surface-2 font-medium text-text'
+												: 'text-text-3 hover:bg-surface-2/50 hover:text-text',
+										]}
+									>
+										<Icon size={13} strokeWidth={1.75} class="shrink-0" />
+										<span>{sv.label}</span>
+									</a>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/each}
+
+				<a href="/issues" class={navRow(active('/issues'))}>
+					<FolderKanban size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="min-w-0 flex-1 truncate">All Issues</span>
+					<span class="font-mono text-label text-text-3">{pm.issues.filter((i) => !i.archived && i.type !== 'epic').length}</span>
+				</a>
+				<a href="/archive" class={navRow(active('/archive'))}>
+					<Archive size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="min-w-0 flex-1 truncate">Archive</span>
+				</a>
+
+				<!-- TEAMS (matches Gr8r Teams sidebar menu) -->
+				<div class="mt-4 mb-1 flex items-center justify-between px-2.5">
+					<span class="font-mono text-label tracking-label text-text-3 uppercase">Teams</span>
+					<button
+						type="button"
+						onclick={() => (ui.teamModal = { team: null })}
+						title="New team"
+						class="inline-flex size-5 items-center justify-center rounded-xs text-text-3 hover:bg-surface-2 hover:text-text"
+					>
+						<Plus size={13} strokeWidth={1.75} />
+					</button>
+				</div>
+				{#each pm.teams as tm (tm.id)}
+					<div class={['group flex h-8 items-center gap-2 rounded-sm px-2.5 text-ui transition-colors', path === `/teams/${tm.slug}` ? 'bg-surface-2 font-medium text-text' : 'text-text-2 hover:bg-surface-2/60 hover:text-text']}>
+						<a href="/teams/{tm.slug}" class="flex min-w-0 flex-1 items-center gap-2.5">
+							<span class="text-text-3 group-hover:text-text-2"><TeamIcon icon={tm.icon} size={15} /></span>
+							<span class="truncate">{tm.name}</span>
+						</a>
+						<button
+							type="button"
+							onclick={() => (ui.teamModal = { team: tm })}
+							title="Edit {tm.name}"
+							class="shrink-0 text-text-3 opacity-0 hover:text-text group-hover:opacity-100"
+						>
+							<Pencil size={11} />
+						</button>
+					</div>
+				{/each}
+
+				<!-- SHIPPING -->
+				<div class="mt-4 mb-1 px-2.5 font-mono text-label tracking-label text-text-3 uppercase">Shipping</div>
+				<a href="/branches" class={navRow(active('/branches'))}>
+					<GitBranch size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Branches</span>
+				</a>
+				<a href="/releases" class={navRow(active('/releases'))}>
+					<Rocket size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Releases</span>
+				</a>
+
+				<!-- CONTENT (Collapsible) -->
+				<button
+					type="button"
+					onclick={() => (contentOpen = !contentOpen)}
+					class="mt-4 mb-1 flex items-center justify-between px-2.5 font-mono text-label tracking-label text-text-3 uppercase hover:text-text"
+				>
+					<span>Content</span>
+					{#if contentOpen}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+				</button>
+				{#if contentOpen}
+					<a href="/calendar" class={navRow(active('/calendar'))}>
+						<CalendarDays size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Calendar</span>
+					</a>
+					<a href="/posts" class={navRow(active('/posts'))}>
+						<Clapperboard size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Posts</span>
+					</a>
+					<a href="/ideas" class={navRow(active('/ideas'))}>
+						<Lightbulb size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="min-w-0 flex-1 truncate">Ideas</span>
+						{#if ideasOpen}<span class="font-mono text-label text-text-3">{ideasOpen}</span>{/if}
+					</a>
+					<a href="/channels" class={navRow(active('/channels'))}>
+						<Megaphone size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Channels</span>
+					</a>
+					<a href="/stats" class={navRow(active('/stats'))}>
+						<ChartColumn size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Stats</span>
+					</a>
+				{/if}
+
+				<!-- KNOWLEDGE -->
+				<div class="mt-4 mb-1 px-2.5 font-mono text-label tracking-label text-text-3 uppercase">Knowledge</div>
+				<a href="/wiki" class={navRow(active('/wiki'))}>
+					<Library size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Team Wiki</span>
+				</a>
+				<a href="/brain" class={navRow(active('/brain'))}>
+					<BookOpen size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+					<span class="truncate">Source Brain</span>
+				</a>
+
+				<!-- OPERATIONS (Collapsible) -->
+				<button
+					type="button"
+					onclick={() => (opsOpen = !opsOpen)}
+					class="mt-4 mb-1 flex items-center justify-between px-2.5 font-mono text-label tracking-label text-text-3 uppercase hover:text-text"
+				>
+					<span>Operations</span>
+					{#if opsOpen}<ChevronDown size={12} />{:else}<ChevronRight size={12} />{/if}
+				</button>
+				{#if opsOpen}
+					<a href="/budget" class={navRow(active('/budget'))}>
+						<Wallet size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Budget</span>
+					</a>
+					<a href="/team" class={navRow(active('/team'))}>
+						<Users size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Team</span>
+					</a>
+					<a href="/settings" class={navRow(active('/settings'))}>
+						<Settings size={15} strokeWidth={1.75} class="shrink-0 text-text-3" />
+						<span class="truncate">Settings</span>
+					</a>
+				{/if}
+			</nav>
+
+			<!-- User Footer -->
+			<div class="flex items-center gap-2 border-t border-border px-3 py-2.5">
+				<Person name={data.user.name} hideName size="md" />
+				<a href="/settings" class="flex min-w-0 flex-1 flex-col hover:opacity-85">
+					<span class="truncate text-ui font-medium">{data.user.name}</span>
+					<span class="truncate text-caption text-text-3">{data.user.email}</span>
+				</a>
+				<form method="POST" action="/logout"><IconButton type="submit" icon={LogOut} label="Sign out" variant="ghost" /></form>
+			</div>
+		{/if}
+	</aside>
+
+	{#if ui.navOpen}
+		<button type="button" aria-label="Close menu" class="fixed inset-0 z-20 bg-overlay md:hidden" onclick={() => (ui.navOpen = false)}></button>
+	{/if}
+
+	<!-- Main Content Column -->
+	<div class="flex min-w-0 flex-1 flex-col">
+		<!-- Unified 46px Top Bar -->
+		<header class="flex h-11.5 shrink-0 items-center gap-2 border-b border-border bg-bg px-3 md:px-5">
+			<span class="md:hidden">
+				<IconButton icon={Menu} label="Open menu" variant="ghost" onclick={() => (ui.navOpen = true)} />
+			</span>
+
+			<!-- Breadcrumbs -->
+			<nav aria-label="Breadcrumb" class="flex min-w-0 items-center gap-1.5 text-caption">
+				{#each breadcrumbs as crumb, idx (crumb.label)}
+					{#if idx > 0}<span class="text-text-3">/</span>{/if}
+					{#if crumb.href && idx < breadcrumbs.length - 1}
+						<a href={crumb.href} class="truncate text-text-3 hover:text-text">{crumb.label}</a>
+					{:else}
+						<span class="truncate font-medium text-text">{crumb.label}</span>
+					{/if}
+				{/each}
+			</nav>
+
+			<span class="flex-1"></span>
+
+			<!-- Search / Command Palette Trigger -->
 			<button
 				type="button"
-				onclick={() => openPost(null, { ownerId: meId })}
-				class="flex h-8 w-full items-center gap-2.5 rounded-sm border border-border-strong bg-surface px-2.5 text-ui text-text-2 hover:text-text"
+				onclick={() => (ui.palette = true)}
+				class="flex h-7.5 items-center gap-2 rounded-sm border border-border bg-surface px-2.5 text-caption text-text-3 transition-colors hover:border-border-strong hover:text-text sm:w-56"
 			>
-				<Plus size={16} strokeWidth={1.5} /><span class="flex-1 text-left">New post</span><kbd class="font-mono text-label text-text-3">N</kbd>
+				<Search size={13} strokeWidth={1.75} class="shrink-0" />
+				<span class="hidden flex-1 truncate text-left sm:inline">Search or jump to…</span>
+				<kbd class="hidden font-mono text-label text-text-3 sm:inline">⌘K</kbd>
 			</button>
+
+			<!-- Ask Nomi -->
 			<button
 				type="button"
 				onclick={() => (ui.agent = true)}
-				class="mt-1 flex h-8 w-full items-center gap-2.5 rounded-sm px-2.5 text-ui text-text-2 hover:bg-surface-2 hover:text-text"
+				title="Ask Nomi AI"
+				class="inline-flex h-7.5 items-center gap-1.5 rounded-sm border border-border bg-surface px-2 text-caption text-text-2 hover:border-border-strong hover:text-text"
 			>
-				<span class="inline-flex text-accent"><Sparkles size={16} strokeWidth={1.5} /></span><span class="flex-1 text-left">Ask Nomi</span><kbd class="font-mono text-label text-text-3">⌘K</kbd>
+				<Sparkles size={13} strokeWidth={1.75} class="text-accent" />
+				<span class="hidden lg:inline">Ask Nomi</span>
 			</button>
-		</div>
-		<nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-3">
-			<NavItem href="/" icon={LayoutDashboard} label="Home" active={active('/')} count={att || undefined} />
-			<NavItem href="/week" icon={CalendarCheck} label="My week" active={active('/week')} count={myNeeds || undefined} />
-			<NavGroupLabel label="Content" />
-			<NavItem href="/calendar" icon={CalendarDays} label="Calendar" active={active('/calendar')} />
-			<NavItem href="/posts" icon={Clapperboard} label="Posts" active={active('/posts')} />
-			<NavItem href="/ideas" icon={Lightbulb} label="Ideas" active={active('/ideas')} count={ideasOpen || undefined} />
-			<NavItem href="/stats" icon={ChartColumn} label="Stats" active={active('/stats')} />
-			<NavGroupLabel label="Launch" />
-			<NavItem href="/plan" icon={ListChecks} label="Plan" active={active('/plan')} count={ws.items.filter((i) => i.status !== 'done').length || undefined} />
-			<NavItem href="/branches" icon={GitBranch} label="Branches" active={active('/branches')} />
-			<NavItem href="/releases" icon={Rocket} label="Releases" active={active('/releases')} />
-			<NavItem href="/channels" icon={Megaphone} label="Channels" active={active('/channels')} />
-			<NavItem href="/budget" icon={Wallet} label="Budget" active={active('/budget')} />
-			<NavGroupLabel label="Workspace" />
-			<NavItem href="/wiki" icon={Library} label="Wiki" active={active('/wiki')} />
-			<NavItem href="/brain" icon={BookOpen} label="Source brain" active={active('/brain')} />
-			<NavItem href="/team" icon={Users} label="Team" active={active('/team')} />
-		</nav>
-		<div class="flex items-center gap-2 border-t border-border px-3 py-2.5">
-			<Person name={data.user.name} hideName size="md" />
-			<div class="flex min-w-0 flex-1 flex-col">
-				<span class="truncate text-ui font-medium">{data.user.name}</span>
-				<span class="truncate text-caption text-text-3">{data.user.email}</span>
-			</div>
-			<form method="POST" action="/logout"><IconButton type="submit" icon={LogOut} label="Sign out" variant="ghost" /></form>
-		</div>
-	</aside>
-	{#if ui.navOpen}<button type="button" aria-label="Close menu" class="fixed inset-0 z-20 bg-overlay md:hidden" onclick={() => (ui.navOpen = false)}></button>{/if}
 
-	<!-- Page -->
-	<div class="flex min-w-0 flex-1 flex-col">
-		<div class="flex h-12 items-center gap-2 border-b border-border px-3 md:hidden">
-			<IconButton icon={Menu} label="Open menu" variant="ghost" onclick={() => (ui.navOpen = true)} />
-			<span class="text-ui font-semibold tracking-wordmark">nomi</span><span class="text-ui text-text-3">desk</span>
-			<span class="flex-1"></span>
-			{#if !fullBleed}
-				<Button label="New" iconStart={Plus} variant="secondary" onclick={() => openPost(null, { ownerId: meId })} />
-			{/if}
-		</div>
-		<main class={['min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto']}>
+			<!-- Notifications Bell Popover -->
+			<div class="relative">
+				<button
+					type="button"
+					onclick={() => {
+						bellOpen = !bellOpen;
+						newMenuOpen = false;
+					}}
+					aria-label="Notifications"
+					class="relative inline-flex size-7.5 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text"
+				>
+					<Bell size={15} strokeWidth={1.75} />
+					{#if unreadCount}
+						<span class="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent"></span>
+					{/if}
+				</button>
+				{#if bellOpen}
+					<div class="absolute right-0 z-40 mt-1.5 w-80 overflow-hidden rounded-md border border-border-strong bg-surface shadow-float">
+						<div class="flex items-center justify-between border-b border-border px-3 py-2">
+							<span class="text-caption font-semibold">Inbox</span>
+							<a href="/inbox" class="text-caption text-accent hover:underline">Open all →</a>
+						</div>
+						<div class="max-h-72 overflow-y-auto">
+							{#each pm.notifications.slice(0, 6) as n (n.id)}
+								<button
+									type="button"
+									onclick={async () => {
+										bellOpen = false;
+										if (!n.readAt) await api('PATCH', `/api/inbox/${n.id}`, { read: true });
+										if (n.issueId) openIssue(n.issueId);
+										else if (n.href) goto(n.href);
+									}}
+									class={['flex w-full items-start gap-2.5 border-b border-border px-3 py-2.5 text-left last:border-0 hover:bg-surface-2', !n.readAt && 'bg-accent-bg/20']}
+								>
+									<span class={['mt-1.5 size-1.5 shrink-0 rounded-full', n.readAt ? 'bg-transparent' : 'bg-accent']}></span>
+									<span class="min-w-0 flex-1">
+										<span class="block truncate text-caption font-medium text-text">{n.title}</span>
+										{#if n.body}<span class="block truncate text-label text-text-3">{n.body}</span>{/if}
+									</span>
+									<span class="shrink-0 text-label text-text-3">{timeAgo(n.createdAt)}</span>
+								</button>
+							{:else}
+								<p class="px-4 py-6 text-center text-caption text-text-3">All caught up.</p>
+							{/each}
+						</div>
+					</div>
+				{/if}
+			</div>
+
+			<!-- + New Dropdown -->
+			<div class="relative">
+				<button
+					type="button"
+					onclick={() => {
+						newMenuOpen = !newMenuOpen;
+						bellOpen = false;
+					}}
+					class="inline-flex h-7.5 items-center gap-1 rounded-sm border border-border-strong bg-surface px-2.5 text-caption font-medium text-text hover:bg-surface-2"
+				>
+					<Plus size={14} strokeWidth={2} />
+					<span class="hidden sm:inline">New</span>
+					<ChevronDown size={12} />
+				</button>
+				{#if newMenuOpen}
+					<div class="absolute right-0 z-40 mt-1.5 w-48 overflow-hidden rounded-md border border-border-strong bg-surface p-1 shadow-float">
+						<button
+							type="button"
+							onclick={() => {
+								newMenuOpen = false;
+								openNewIssue({ projectId: currentProjectId() });
+							}}
+							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+						>
+							<span>New issue</span><kbd class="font-mono text-label text-text-3">N</kbd>
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								newMenuOpen = false;
+								ui.newProject = true;
+							}}
+							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+						>
+							<span>New project</span><kbd class="font-mono text-label text-text-3">P</kbd>
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								newMenuOpen = false;
+								openPost(null, { ownerId: meId });
+							}}
+							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+						>
+							<span>New social post</span>
+						</button>
+						{#if data.user.canEditWiki}
+							<a
+								href="/wiki?new=1"
+								onclick={() => (newMenuOpen = false)}
+								class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+							>
+								<span>New wiki chapter</span>
+							</a>
+						{/if}
+					</div>
+				{/if}
+			</div>
+
+			<!-- Theme Toggle -->
+			<button
+				type="button"
+				onclick={toggleDeskTheme}
+				title="Switch theme (⌘⇧L)"
+				aria-label="Switch theme"
+				class="inline-flex size-7.5 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text"
+			>
+				{#if themeState.current === 'dark'}<Sun size={15} strokeWidth={1.75} />{:else}<Moon size={15} strokeWidth={1.75} />{/if}
+			</button>
+		</header>
+
+		<!-- Page Canvas -->
+		<main class={['min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto pb-16 md:pb-0']}>
 			{#if fullBleed}
-				<div class="h-full min-h-0 w-full">
+				<div class="h-full min-h-0 w-full pb-14 md:pb-0">
 					{@render children()}
 				</div>
 			{:else}
-				<div class="mx-auto w-full max-w-280 px-4 pt-6 pb-16 md:px-10 md:pt-10">
+				<div class="mx-auto w-full max-w-[1320px] px-4 pt-6 pb-20 md:px-7 md:pt-7">
 					{@render children()}
 				</div>
 			{/if}
 		</main>
+
+		<!-- Mobile Bottom Bar -->
+		<nav aria-label="Mobile quick navigation" class="fixed inset-x-0 bottom-0 z-20 flex h-14 items-center justify-around border-t border-border bg-bg/95 backdrop-blur md:hidden">
+			<a href="/" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/') ? 'text-accent' : 'text-text-3']}>
+				<LayoutDashboard size={18} strokeWidth={1.75} /><span>Home</span>
+			</a>
+			<a href="/my-work" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/my-work') ? 'text-accent' : 'text-text-3']}>
+				<ListChecks size={18} strokeWidth={1.75} /><span>My Work</span>
+			</a>
+			<a href="/projects" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/projects') ? 'text-accent' : 'text-text-3']}>
+				<FolderKanban size={18} strokeWidth={1.75} /><span>Projects</span>
+			</a>
+			<a href="/inbox" class={['relative flex flex-col items-center gap-0.5 text-[11px]', active('/inbox') ? 'text-accent' : 'text-text-3']}>
+				<Inbox size={18} strokeWidth={1.75} /><span>Inbox</span>
+				{#if unreadCount}<span class="absolute top-0 right-1 size-1.5 rounded-full bg-accent"></span>{/if}
+			</a>
+			<button type="button" onclick={() => (ui.navOpen = true)} class="flex flex-col items-center gap-0.5 text-[11px] text-text-3">
+				<Menu size={18} strokeWidth={1.75} /><span>More</span>
+			</button>
+		</nav>
 	</div>
 </div>
 
+<!-- Global Overlays -->
+<IssueDrawer />
+<NewIssueModal />
+<NewProjectModal />
+<EditProjectModal />
+<TeamModal />
+<CommandPalette />
+
+{#if projCtx}
+	{@const p = projCtx.project}
+	{@const isFav = meId != null && p.favoritedBy.includes(meId)}
+	<div style="left: {projCtx.x}px; top: {projCtx.y}px" class="fixed z-50 w-48 overflow-hidden rounded-md border border-border-strong bg-surface p-1 text-caption shadow-float">
+		<button type="button" onclick={() => (ui.editProject = p)} class="flex w-full rounded-xs px-2.5 py-1.5 text-left text-text hover:bg-surface-2">Rename & edit project</button>
+		<button type="button" onclick={() => api('PATCH', `/api/projects/${p.id}`, { favorite: !isFav })} class="flex w-full rounded-xs px-2.5 py-1.5 text-left text-text hover:bg-surface-2">
+			{isFav ? 'Remove from starred' : 'Star project'}
+		</button>
+		<button type="button" onclick={() => api('PATCH', `/api/projects/${p.id}`, { archived: true }, `Archived ${p.name}`)} class="flex w-full rounded-xs px-2.5 py-1.5 text-left text-text-2 hover:bg-surface-2">
+			Archive project
+		</button>
+	</div>
+{/if}
+<ShortcutsModal />
 <PostPeek />
 <IdeaPeek />
 <ItemPeek />
 <AgentPanel />
 
 {#if ui.toast}
-	<div role="status" class="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-sm bg-text px-3.5 py-2 text-ui text-bg shadow-float">{ui.toast}</div>
+	<div role="status" class="fixed bottom-16 left-1/2 z-50 -translate-x-1/2 rounded-sm bg-text px-3.5 py-2 text-ui text-bg shadow-float md:bottom-5">{ui.toast}</div>
 {/if}

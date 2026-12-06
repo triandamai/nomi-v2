@@ -2,12 +2,12 @@
 	import { onMount, setContext } from 'svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { BookOpen, Moon, PanelLeft, Plus, Search, ShieldCheck, Sun, X } from '@lucide/svelte';
+	import { BookOpen, PanelLeft, Plus, Search, ShieldCheck, X } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import type { WikiPage } from '$lib/domain/types';
 	import { searchWikiPages, type WikiAudienceFilter } from '$lib/domain/wiki';
-	import { initTheme, themeState, toggleDeskTheme } from '$lib/ui/theme.svelte';
+	import { initTheme } from '$lib/ui/theme.svelte';
 	import WikiAccessDialog from '$lib/ui/wiki/WikiAccessDialog.svelte';
 	import WikiEditor from '$lib/ui/wiki/WikiEditor.svelte';
 	import WikiSidebar from '$lib/ui/wiki/WikiSidebar.svelte';
@@ -45,7 +45,7 @@
 	$effect(() => {
 		page.url.pathname;
 		drawerOpen = false;
-		creating = false;
+		creating = page.url.searchParams.get('new') === '1' && data.canEditWiki;
 		query = '';
 	});
 
@@ -112,19 +112,6 @@
 			</div>
 
 			<div class="ml-auto flex shrink-0 items-center gap-1.5">
-				<button
-					type="button"
-					onclick={toggleDeskTheme}
-					aria-label="Switch color theme"
-					class="inline-flex size-8 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text"
-				>
-					{#if themeState.current === 'dark'}
-						<Sun size={15} strokeWidth={1.5} />
-					{:else}
-						<Moon size={15} strokeWidth={1.5} />
-					{/if}
-				</button>
-
 				<a href="/brain" class="hidden rounded-sm px-2.5 py-1.5 text-caption font-medium text-text-2 hover:bg-surface-2 hover:text-text sm:inline-flex">
 					Source brain
 				</a>

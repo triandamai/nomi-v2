@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import postgres from 'postgres';
-import { seed, seedWiki } from './seed';
+import { seed, seedProjects, seedTeams, seedWiki } from './seed';
 
 type Sql = ReturnType<typeof postgres>;
 let client: Sql | null = null;
@@ -39,6 +39,8 @@ export function ensureReady(): Promise<void> {
 			}
 			await seed(tx as unknown as Sql);
 			await seedWiki(tx as unknown as Sql);
+			await seedProjects(tx as unknown as Sql);
+			await seedTeams(tx as unknown as Sql);
 		});
 	})().catch((e) => {
 		ready = null;
