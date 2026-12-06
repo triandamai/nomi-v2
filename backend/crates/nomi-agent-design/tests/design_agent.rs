@@ -34,7 +34,9 @@ async fn sora_starts_from_the_chats_newest_brief_when_there_is_one(pool: PgPool)
         .unwrap();
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
-    assert_eq!(DesignAgent::new().domain_context(&mut conn, None, session_id, user_id, &[]).await, None, "no brief yet");
+    let before = DesignAgent::new().domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    assert!(!before.contains("# Design brief"), "no brief yet");
+    assert!(before.contains("# Decks, videos and assets"), "how a deck or video is made, from the start");
 
     for audience in ["Neighbours", "Office workers nearby"] {
         let brief = nomi_agent_core::design_brief::DesignBrief::parse(&json!({
@@ -98,7 +100,7 @@ async fn proposing_saves_a_version_shows_a_choice_and_refuses_a_set_that_is_not_
 
     let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
     assert!(context.contains("# Design brief (version 1)") && context.contains("# Design directions (version 1)"));
-    assert!(context.starts_with(nomi_agent_core::prompts::DESIGN_PREVIEW_RULES), "{context}");
+    assert!(context.starts_with(nomi_agent_core::prompts::DESIGN_MEDIA_RULES) && context.contains(nomi_agent_core::prompts::DESIGN_PREVIEW_RULES), "{context}");
     assert!(!context.contains("# Changing the preview") && !context.contains("# Handing the design to Koda"));
 }
 
@@ -710,4 +712,57 @@ async fn a_page_or_a_deck_outside_the_web_app_stays_a_chat(pool: PgPool) {
     assert!(on_telegram.block.is_none(), "project pages are on the web");
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM projects").fetch_one(&pool).await.unwrap();
     assert_eq!(count, 0);
+}
+
+fn video(title: &str) -> serde_json::Value {
+    let root = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080, height=1920\"><title>Promo</title></head>\
+                <body><div id=\"root\" data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"12\">\
+                <div id=\"intro\" data-composition-id=\"intro\" data-composition-src=\"compositions/intro.html\" data-start=\"0\" data-duration=\"4\"></div>\
+                </div></body></html>";
+    let scene = "<template id=\"intro-template\"><div data-composition-id=\"intro\" data-width=\"1080\" data-height=\"1920\"><h1 data-design-id=\"title\">Es Kopi Cekek</h1></div></template>";
+    json!({"kind": "video", "title": title, "files": [{"path": "index.html", "content": root}, {"path": "compositions/intro.html", "content": scene}]})
+}
+
+async fn web_chat(pool: &PgPool) -> (Uuid, Uuid) {
+    let (session_id, user_id) = chat(pool).await;
+    sqlx::query("UPDATE sessions SET channel = 'web', user_id = $2 WHERE id = $1").bind(session_id).bind(user_id).execute(pool).await.unwrap();
+    (session_id, user_id)
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_video_asked_for_in_a_chat_is_made_straight_away_and_becomes_a_video_project(pool: PgPool) {
+    let (session_id, user_id) = web_chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let made = DesignAgent::new().execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", video("Promo Es Kopi Cekek")).await.unwrap();
+    assert!(made.display_text.starts_with("Preview saved as version 1"), "{}", made.display_text);
+    let (kind, chat): (String, Uuid) = sqlx::query_as("SELECT kind, session_id FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!((kind.as_str(), chat), ("video", session_id), "no directions, no plan: the video and its project");
+    let manifest = nomi_agent_core::design_artifact::latest(&mut conn, session_id).await.unwrap().unwrap().1;
+    assert_eq!((manifest.kind, manifest.direction_id.as_str()), (nomi_agent_core::design_artifact::Kind::Video, "video"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_deck_needs_no_directions_and_a_design_still_does(pool: PgPool) {
+    let (session_id, user_id) = web_chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    let page = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", preview("editorial", HERO_ONLY)).await;
+    assert!(page.unwrap_err().starts_with("propose directions with propose_directions first"), "a site or app still starts from directions");
+    let mut slides = deck("Pitch deck");
+    slides.as_object_mut().unwrap().remove("direction_id");
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", slides).await.unwrap();
+    let kind: String = sqlx::query_scalar("SELECT kind FROM projects").fetch_one(&pool).await.unwrap();
+    assert_eq!(kind, "presentation");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn in_a_presentation_project_sora_reads_that_she_owns_it_and_gets_no_handoff_rules(pool: PgPool) {
+    let (session_id, user_id) = web_chat(&pool).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new();
+    sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "save_preview", deck("Pitch deck")).await.unwrap();
+    nomi_agent_core::design_approval::approve(&mut conn, session_id, user_id, 1, None).await.unwrap();
+    let context = sora.domain_context(&mut conn, None, session_id, user_id, &[]).await.unwrap();
+    assert!(context.contains(nomi_agent_core::prompts::MEDIA_FLOW_GUIDE) && context.contains(nomi_agent_core::prompts::FLOW_MEDIA_APPROVED), "{context}");
+    assert!(!context.contains("create_handoff") && !context.contains(nomi_agent_core::prompts::BUILD_FLOW_GUIDE), "{context}");
 }
