@@ -170,6 +170,38 @@ describe('the chat page’s own endpoints', () => {
 	});
 });
 
+describe('exporting a version of what Sora made', () => {
+	it('passes the rendered file through with its name, and asks for the format given', async () => {
+		const { backend, event } = eventWith(
+			() =>
+				new Response(new Uint8Array([37, 80, 68, 70]), {
+					headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="pitch-deck-v4.pdf"' },
+				}),
+		);
+		const response = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/chat/s1/api/design/versions/4/export?format=pdf'));
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/pdf');
+		expect(response.headers.get('content-disposition')).toBe('attachment; filename="pitch-deck-v4.pdf"');
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([37, 80, 68, 70]));
+		expect(backend.calls.map((call) => `${call.method} ${call.url}`)).toEqual(['GET http://api.test/api/sessions/s1/design/versions/4/export?format=pdf']);
+	});
+
+	it('refuses a format or version it doesn’t know without asking the backend', async () => {
+		const { backend, event } = eventWith(() => json({}));
+		const at = (version: string, format: string) => chatRequest(event, 's1', ['design', 'versions', version, 'export'], request('GET', undefined, `http://localhost/x?format=${format}`));
+		expect((await at('4', 'docx')).status).toBe(400);
+		expect((await at('four', 'pdf')).status).toBe(400);
+		expect(backend.calls).toEqual([]);
+	});
+
+	it('says why the backend couldn’t make it', async () => {
+		const { event } = eventWith(() => new Response('chromium is not available', { status: 503 }));
+		const response = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/x?format=pptx'));
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({ error: 'chromium is not available' });
+	});
+});
+
 describe('starting a chat', () => {
 	it('creates it with its first message and says where it is', async () => {
 		const { event } = eventWith((call) => (call.url.endsWith('/api/sessions') ? json({ session_id: 'new' }, 201) : json({ user_message: {} }, 202)));

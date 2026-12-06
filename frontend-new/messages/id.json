@@ -4136,5 +4136,20 @@
 	"admin_cfg_sandbox_status_on": "Aktif · {provider}",
 	"admin_cfg_sandbox_status_off": "Nonaktif",
 	"admin_cfg_sandbox_active_disabled_warning": "{provider} sedang nonaktif. Aktifkan di bawah atau ganti penyedia aktif untuk menjalankan sandbox server.",
-	"admin_cfg_sandbox_shared": "Runtime & batas"
+	"admin_cfg_sandbox_shared": "Runtime & batas",
+	"studio_export": "Ekspor",
+	"studio_export_title": "Ekspor versi {version}",
+	"studio_export_pdf": "PDF",
+	"studio_export_pptx": "PowerPoint",
+	"studio_export_notes_kept": "catatan ikut",
+	"studio_export_kind_pdf": "PDF",
+	"studio_export_kind_pptx": "file PowerPoint",
+	"studio_export_kind_mp4": "MP4",
+	"studio_export_making": "Membuat {kind}",
+	"studio_export_making_detail": "versi {version} · kamu bisa lanjut bekerja",
+	"studio_export_ready": "Siap diunduh: {kind}",
+	"studio_export_download": "Unduh",
+	"studio_export_failed": "Gagal membuat {kind}",
+	"studio_export_nothing_charged": "Tidak ada biaya yang dipotong.",
+	"studio_export_try_again": "Coba lagi"
 }
