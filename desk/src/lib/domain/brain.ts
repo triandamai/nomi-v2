@@ -1,0 +1,874 @@
+import type { Item, Member } from './types';
+
+export type BrainSectionId =
+	| 'overview'
+	| 'crew'
+	| 'architecture'
+	| 'design'
+	| 'playbook'
+	| 'roadmap'
+	| 'onboarding'
+	| 'agents';
+
+export type BrainSectionMeta = {
+	id: BrainSectionId;
+	label: string;
+	summary: string;
+};
+
+export type DomainEntry = {
+	host: string;
+	surface: string;
+	visibility: 'public' | 'internal';
+	notes: string;
+};
+
+export type CrewMemberDoc = {
+	id: string;
+	name: string;
+	agentType: string;
+	crate: string;
+	group: 'core' | 'builder' | 'specialist';
+	colorVar: string;
+	bgVar: string;
+	inkVar: string;
+	role: string;
+	capabilities: string[];
+	approvalPolicy: string;
+};
+
+export type WorkspaceDoc = {
+	path: string;
+	name: string;
+	stack: string;
+	port: string;
+	deployTarget: string;
+	summary: string;
+	highlights: string[];
+};
+
+export type CommandStep = {
+	title: string;
+	command: string;
+	detail: string;
+};
+
+export type DesignTokenSwatch = {
+	token: string;
+	cssVar: string;
+	role: string;
+	light: string;
+	dark: string;
+};
+
+export type MilestoneDoc = {
+	version: string;
+	date: string;
+	title: string;
+	detail: string;
+};
+
+export type BacklogDoc = {
+	area: string;
+	source: string;
+	status: 'open' | 'blocked' | 'in-progress';
+	title: string;
+	detail: string;
+};
+
+export type OnboardingRole = 'all' | 'engineer' | 'product' | 'gtm';
+
+export type OnboardingStep = {
+	id: string;
+	phase: 'Day 0' | 'Day 1' | 'Day 2–3' | 'Week 1';
+	roles: Exclude<OnboardingRole, 'all'>[];
+	title: string;
+	detail: string;
+	command?: string;
+	href?: string;
+};
+
+export type AgentBrief = {
+	id: string;
+	role: string;
+	whenToUse: string;
+	prompt: string;
+};
+
+export type LiveBrainSnapshot = {
+	origin: string;
+	members: Pick<Member, 'id' | 'name' | 'isFounder' | 'active' | 'email' | 'hasAccount'>[];
+	items: Pick<Item, 'id' | 'title' | 'area' | 'owner' | 'status' | 'due' | 'notes'>[];
+};
+
+export const BRAIN_BASELINE = {
+	version: 'v0.1.36',
+	stagingBranch: 'staging/0.1.37',
+	commitSha: '614d4526',
+	updatedAt: '2026-12-07',
+	portalHost: 'https://portal.nomi.build',
+} as const;
+
+export const BRAIN_SECTIONS: BrainSectionMeta[] = [
+	{ id: 'overview', label: 'Overview', summary: 'Product promise, legal operator, domains, and stealth naming rule.' },
+	{ id: 'crew', label: 'The Crew', summary: '12 built-in specialist agents, crates, approvals, and custom crew.' },
+	{ id: 'architecture', label: 'Architecture', summary: '5 workspaces, 48 backend crates, Relay BaaS, Desk, and Native KMP.' },
+	{ id: 'design', label: 'UX & Design', summary: 'Nomi.pen hierarchy, 3-gate /ship pipeline, tokens, and copy rules.' },
+	{ id: 'playbook', label: 'Playbook', summary: 'Local dev boot, staging PR base, Desk releases, and code rules.' },
+	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, v0.1.36 ships, and open backlog.' },
+	{ id: 'onboarding', label: 'Onboarding', summary: 'Interactive Day 0 to Week 1 checklist by role.' },
+	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Copy-ready prompts, harness setup, and llms.txt / JSON endpoints.' },
+];
+
+export const PRODUCT_OVERVIEW = {
+	name: 'Nomi',
+	tagline: 'A small crew of agents that remembers, builds, works for you.',
+	promise: 'A serious tool, and your work belongs to you.',
+	positioning: 'Ownership, portability, no surprises. Closer to Linear, Vercel, and Railway than to Lovable or Base44.',
+	audience: 'Indonesian builders, freelancers, UMKM owners, and non-coders; many already use Cursor or Claude Code.',
+	languages: 'Bilingual English and Bahasa Indonesia via Paraglide JS (en.json + id.json).',
+	operator: {
+		entity: 'PT Gak Kemahalan Gak Kemurahan',
+		nib: '2906260084705',
+		address: 'Jl. Satria II No. 148, Grogol, Jakarta Barat 11460',
+		legalEmail: 'legal@nomi.build',
+		minimumAge: 18,
+	},
+	stealthRule: {
+		source: 'docs/legal/FACTS.md',
+		forbiddenNames: ['Shipyard', 'boat.dev', 'Relay', 'trian.space'],
+		rule: 'Internal portal and engineering docs name real infrastructure explicitly. Public, marketing, and legal documents must never mention those four names—describe them only by role (app-hosting infrastructure, code-execution environment).',
+	},
+} as const;
+
+export const NOMI_DOMAINS: DomainEntry[] = [
+	{ host: 'nomi.build', surface: 'Landing & Legal', visibility: 'public', notes: 'Serves /welcome and /legal/*; redirects app routes to app.nomi.build.' },
+	{ host: 'app.nomi.build', surface: 'Web Application', visibility: 'public', notes: 'Main Nomi workspace for users (chats, crew, projects, billing, settings).' },
+	{ host: 'portal.nomi.build', surface: 'Nomi Desk & Source Brain', visibility: 'internal', notes: 'Internal @nomi.build portal for GTM, Branches, Releases, Team, and Source Brain (/brain).' },
+	{ host: 'api.nomi.build', surface: 'Production API', visibility: 'public', notes: 'Rust/Axum backend (nomi-server) serving web, native, and WebSocket realtime.' },
+	{ host: 'api-staging.nomi.build', surface: 'Staging API', visibility: 'internal', notes: 'Staging backend targeted by staging web and native builds.' },
+	{ host: 'staging.nomi.build', surface: 'Staging Web', visibility: 'internal', notes: 'Staging web environment with noindex SEO guard.' },
+	{ host: '*.apps.nomi.build', surface: 'Published User Apps', visibility: 'public', notes: 'Default wildcard domain for live apps built and deployed by Koda.' },
+];
+
+export const CREW_ROSTER: CrewMemberDoc[] = [
+	{
+		id: 'nomi',
+		name: 'Nomi',
+		agentType: 'chitchat',
+		crate: 'nomi-agent-chitchat',
+		group: 'core',
+		colorVar: '--crew-nomi',
+		bgVar: '--crew-nomi-bg',
+		inkVar: '--crew-nomi-ink',
+		role: 'Default conversational partner, memory steward, and crew delegator.',
+		capabilities: ['Default chat entry', 'Long-term pgvector memory', 'Personality & voice', 'Delegates to specialists', 'Creates personal crew members'],
+		approvalPolicy: 'No domain mutation tools; delegates specialized actions.',
+	},
+	{
+		id: 'supervisor',
+		name: 'Supervisor',
+		agentType: 'supervisor',
+		crate: 'nomi-agent-supervisor',
+		group: 'core',
+		colorVar: '--crew-supervisor',
+		bgVar: '--crew-supervisor-bg',
+		inkVar: '--crew-supervisor-ink',
+		role: 'Cross-agent status coordinator, handoff announcer, and cancellation control.',
+		capabilities: ['list_recent_agent_activity', 'stop_agents (this_chat / everything / agent)', 'Handoff phrasing'],
+		approvalPolicy: 'Internal control plane; never a direct delegation target.',
+	},
+	{
+		id: 'rena',
+		name: 'Rena',
+		agentType: 'planning',
+		crate: 'nomi-agent-planning',
+		group: 'builder',
+		colorVar: '--crew-rena',
+		bgVar: '--crew-rena-bg',
+		inkVar: '--crew-rena-ink',
+		role: 'Product and technical planner for apps, sites, and structured workflows.',
+		capabilities: ['create_project (sveltekit, react, vue, astro, static)', 'save_design_brief', 'publish_project', 'Drafts executable plans (Run plan)', 'Delegates to Sora and Koda'],
+		approvalPolicy: 'Keeps plans in draft until user approves execution.',
+	},
+	{
+		id: 'sora',
+		name: 'Sora',
+		agentType: 'design',
+		crate: 'nomi-agent-design',
+		group: 'builder',
+		colorVar: '--crew-sora',
+		bgVar: '--crew-sora-bg',
+		inkVar: '--crew-sora-ink',
+		role: 'Visual designer owning app UI previews, presentation decks, and HTML videos.',
+		capabilities: ['propose_directions', 'save_preview & read_preview', 'create_handoff (versioned to Koda)', 'review_build (N13 visual parity)', 'Decks & HTML videos exported via nomi-render (PDF, PPTX, MP4)', 'Connected MCP tools'],
+		approvalPolicy: 'Requires approval for external connected MCP tool calls.',
+	},
+	{
+		id: 'koda',
+		name: 'Koda',
+		agentType: 'coding',
+		crate: 'nomi-agent-coding',
+		group: 'builder',
+		colorVar: '--crew-koda',
+		bgVar: '--crew-koda-bg',
+		inkVar: '--crew-koda-ink',
+		role: 'Background full-stack software engineer writing code, migrations, and deploys.',
+		capabilities: ['Runs in background (up to 60 tool turns)', 'File read/write/edit/search tools', 'run_command (Boat / Nirvana sandbox or WebContainer)', 'Relay migrations, Deno functions, and typed SDK wiring', 'publish_project'],
+		approvalPolicy: 'publish_project requires explicit user approval.',
+	},
+	{
+		id: 'iris',
+		name: 'Iris',
+		agentType: 'inspector',
+		crate: 'nomi-agent-inspector',
+		group: 'builder',
+		colorVar: '--crew-iris',
+		bgVar: '--crew-iris-bg',
+		inkVar: '--crew-iris-ink',
+		role: 'Read-only live app and database inspector with blind-by-default privacy.',
+		capabilities: ['app_status', 'read_logs', 'list_tables', 'query_database (read-only SQL)', 'request_access'],
+		approvalPolicy: 'Blind by default; requires project admin approval before reading raw log or row contents.',
+	},
+	{
+		id: 'maya',
+		name: 'Maya',
+		agentType: 'files',
+		crate: 'nomi-agent-files',
+		group: 'specialist',
+		colorVar: '--crew-maya',
+		bgVar: '--crew-maya-bg',
+		inkVar: '--crew-maya-ink',
+		role: 'Attachment intake specialist for PDFs, spreadsheets, images, audio, and video.',
+		capabilities: ['Reads and summarizes uploaded files', 'Routes <attachment id> payloads to specialists', 'Supports structured todo lists'],
+		approvalPolicy: 'Read-only intake; delegates follow-up actions.',
+	},
+	{
+		id: 'dana',
+		name: 'Dana',
+		agentType: 'money',
+		crate: 'nomi-agent-money',
+		group: 'specialist',
+		colorVar: '--crew-dana',
+		bgVar: '--crew-dana-bg',
+		inkVar: '--crew-dana-ink',
+		role: 'Personal finance tracker for expenses, income, and monthly budgets.',
+		capabilities: ['log_transaction', 'list_transactions', 'set_budget & list_budgets', 'summarize_budget', 'set_month_start'],
+		approvalPolicy: 'Advisory and recording only; never moves or transfers real money.',
+	},
+	{
+		id: 'kala',
+		name: 'Kala',
+		agentType: 'reminders',
+		crate: 'nomi-agent-reminders',
+		group: 'specialist',
+		colorVar: '--crew-kala',
+		bgVar: '--crew-kala-bg',
+		inkVar: '--crew-kala-ink',
+		role: 'Timezone-aware reminders manager respecting quiet hours.',
+		capabilities: ['add_reminder', 'show_reminders', 'edit_reminder', 'complete_reminder', 'remove_reminder'],
+		approvalPolicy: 'Direct reminder CRUD without approval friction; worker fires without LLM cost.',
+	},
+	{
+		id: 'tara',
+		name: 'Tara',
+		agentType: 'workspace',
+		crate: 'nomi-agent-workspace',
+		group: 'specialist',
+		colorVar: '--crew-tara',
+		bgVar: '--crew-tara-bg',
+		inkVar: '--crew-tara-ink',
+		role: 'Google Workspace specialist across Gmail, Calendar, Drive, Docs, and Sheets.',
+		capabilities: ['14 Google Workspace tools', 'Gmail search/read/draft/send', 'Sheets read/append/update/create', 'Docs & Drive search', 'Calendar events & creation'],
+		approvalPolicy: 'Requires explicit user approval for gmail_send and calendar_add_event.',
+	},
+	{
+		id: 'raga',
+		name: 'Raga',
+		agentType: 'health',
+		crate: 'nomi-agent-health',
+		group: 'specialist',
+		colorVar: '--crew-raga',
+		bgVar: '--crew-raga-bg',
+		inkVar: '--crew-raga-ink',
+		role: 'Workout and fitness specialist connected to user Hevy accounts.',
+		capabilities: ['17 Hevy tools', 'Workouts, routines, folders, exercise history', 'Body measurements'],
+		approvalPolicy: 'Operates on user-provided Hevy API key with encrypted storage.',
+	},
+	{
+		id: 'personality',
+		name: 'Personality',
+		agentType: 'personality',
+		crate: 'nomi-agent-personality',
+		group: 'specialist',
+		colorVar: '--crew-personality',
+		bgVar: '--crew-personality-bg',
+		inkVar: '--crew-personality-ink',
+		role: 'Manages how Nomi speaks globally or per chat with full version history.',
+		capabilities: ['set_personality', 'reset_chat_personality', 'list_personality_versions', 'rollback_personality'],
+		approvalPolicy: 'Versioned updates with instant rollback.',
+	},
+];
+
+export const CUSTOM_CREW_NOTES = [
+	'Admins can create global dynamic agents and users can create up to 20 personal crew members via POST /api/agents.',
+	'Each custom member has a versioned soul.md, private agent_records CRUD storage, and per-tool permissions (allow / ask / never) from ToolCatalog.',
+	'User-extensible SKILL.md packs (nomi-skills + nomi-tools-skills) attach domain playbooks to any crew member on demand via read_skill.',
+];
+
+export const WORKSPACES: WorkspaceDoc[] = [
+	{
+		path: 'backend/',
+		name: 'Core Platform Backend',
+		stack: 'Rust 1.99.1 · Axum 0.7 · SQLx 0.7 · Postgres 16 + pgvector · EMQX 5.8.9',
+		port: '8080',
+		deployTarget: 'Shipyard (backend image)',
+		summary: '48-crate Cargo workspace running the HTTP/WS API, multi-agent turn engine, background workers, sandboxes, rendering, billing, and legal compliance.',
+		highlights: [
+			'nomi-app hosts both nomi-orchestrator and standalone worker binaries; nomi-worker owns 14 background loops via spawn_all.',
+			'nomi-tool + 12 modular nomi-tools-* crates power built-in and dynamic crew capabilities via ToolCatalog.',
+			'nomi-render exports Sora decks (PDF, pure-Rust OOXML PPTX) and HTML videos (MP4) using on-demand headless Chromium + ffmpeg.',
+			'nomi-sandbox abstracts remote execution across BoatProvider (boat.dev) and NirvanaProvider (api.nirvanalabs.io/v1) with admin runtime switching.',
+			'nomi-payment handles Xendit and DOKU hosted checkouts; nomi-storage uses Biznet NEO S3 in West Java.',
+		],
+	},
+	{
+		path: 'frontend-new/',
+		name: 'Web App v2 & Design System',
+		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Paraglide EN/ID · Vite 8',
+		port: '5175 (prod 3000)',
+		deployTarget: 'Shipyard (ui-new image) + Docs bundle via ORAS / Cloudflare Pages',
+		summary: 'Ground-up rebuild matching Nomi.pen 1:1 with pixel-checked pen parity, Design Studio, Presentation Studio, and /design-system documentation.',
+		highlights: [
+			'Runs side by side with legacy frontend/ against the same backend API until cutover.',
+			'server.js wraps adapter-node with WebSocket relay, streaming upload proxy, and site beacon proxy.',
+			'Gated by npm run check, unit + real-Chromium component tests, test:twins, Playwright E2E + pen-parity, and real-backend E2E.',
+			'Hosts /design-system docs + 4 pen sheets (dev / PUBLIC_DS_GALLERY=1 / static gallery build).',
+		],
+	},
+	{
+		path: 'relay/',
+		name: 'Nomi Relay (BaaS)',
+		stack: 'Rust 1.99.1 (6 crates) · PostgREST · Deno 2.3.3 · npm SDK & CLI',
+		port: '8080 / 8000 (functions)',
+		deployTarget: 'Shipyard (per-project <app>-backend) + npm registry',
+		summary: 'Nomi’s own Backend-as-a-Service providing every generated app with Postgres, REST + RLS, Auth, S3 Storage, Realtime WebSockets, and Deno Functions.',
+		highlights: [
+			'6 Rust crates: relay-core, relay-control, relay-gateway, relay-migrate (SQL safety linter), relay-auth, relay-server.',
+			'relay/functions-runtime runs TypeScript handlers in sandboxed per-project Deno workers with cron scheduling.',
+			'Publishes zero-dependency nomi-relay JS SDK and nomi-relay-cli to npm via trusted publishing.',
+			'Free projects isolate via app_<project> schema; paid projects get dedicated dev and production Postgres databases.',
+		],
+	},
+	{
+		path: 'desk/',
+		name: 'Nomi Desk (portal.nomi.build)',
+		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Postgres · $ds shared',
+		port: '5180 (prod 3000)',
+		deployTarget: 'Shipyard (desk image via desk.yml / staging.yml / release.yml)',
+		summary: 'Unified internal team portal for GTM content calendar, Launch Plan, GitHub Branches & Releases, Ask Nomi (⌘K), Team management, and Source Brain.',
+		highlights: [
+			'Restricted to @nomi.build accounts with scrypt password hashing and SHA-256 session cookies.',
+			'Borrows Nomi’s exact design system directly from ../frontend-new/src/lib/ds via link-ds.mjs.',
+			'Controls platform and native release tags with 2-approval production gating and live GitHub Actions pipeline polling.',
+			'Hosts Source Brain (/brain) and read-only agent context APIs (/api/brain/llms.txt, llms-full.txt, context.json).',
+		],
+	},
+	{
+		path: 'native/',
+		name: 'Native Apps & Rust SDK',
+		stack: 'Kotlin Multiplatform · Compose Multiplatform · Rust nomi-sdk (UniFFI)',
+		port: 'API via NOMI_API_URL',
+		deployTarget: 'GitHub Releases via native-release.yml (APK/AAB, IPA, DMG, DEB, MSI)',
+		summary: 'Android, iOS, macOS, Linux, and Windows apps backed by a shared Rust engine (SQLite WAL local store, offline outbox, multiplexed WebSocket).',
+		highlights: [
+			'Redesigned onto Nomi.pen design tokens and phone/chat parity in Nov–Dec 2026.',
+			'Never commits backend URLs to git; reads nomi.apiUrl / NOMI_API_URL at build time.',
+			'Released from Desk Releases (Native app toggle) with debug or release build type support.',
+		],
+	},
+];
+
+export const TURN_LIFECYCLE = [
+	{ step: '01', label: 'Ingest', detail: 'POST /api/sessions/:id/messages inserts the message and enqueues a turn_jobs row (HTTP 202).' },
+	{ step: '02', label: 'Dispatch', detail: 'nomi-worker wakes via Postgres LISTEN/NOTIFY (5s fallback), acquires a per-session lock, and runs intent routing across built-in + enabled dynamic crew.' },
+	{ step: '03', label: 'Execute', detail: 'nomi-agent-core loads pgvector memory, personality, skills, and tools; pauses cleanly on approval gates or spawns background delegations (e.g. Koda).' },
+	{ step: '04', label: 'Stream', detail: 'Live token chunks, tool targets, and presence events publish through EMQX MQTT and fan out over /api/realtime/ws to web and native clients.' },
+];
+
+export const SOURCE_OF_TRUTH_ORDER = [
+	{ rank: '1', source: 'Nomi.pen (via Pencil MCP)', role: 'Canonical visual truth for every screen, component, state, and flow. Never open .pen files with raw shell/read tools.' },
+	{ rank: '2', source: 'docs/ux/flow-registry.md', role: 'Master registry of all 29 flows, desktop/mobile × dark/light frame IDs, and verification status.' },
+	{ rank: '3', source: 'docs/ux/work/<slug>/40-ux-contract.md', role: 'Verified contract produced by ux-lead before UI engineering starts.' },
+	{ rank: '4', source: 'CLAUDE.md + .claude/skills/nomi-ux-rules/SKILL.md', role: 'Product promise, visual language, honesty rules, and Indonesian context standards.' },
+];
+
+export const UX_GATES = [
+	{ gate: 'Gate 1', owner: 'ux-lead', artifact: '10-ux-review.md / UXP-<nnn>', action: 'Audits the brief against Nomi.pen through Product, Business, and Tech lenses. Identifies gaps or approves directly.' },
+	{ gate: 'Design', owner: 'pen-designer', artifact: '20-pen-changes.md', action: 'Designs accepted proposals inside Nomi.pen across all 4 variants (desktop/mobile × dark/light) using existing tokens.' },
+	{ gate: 'Gate 2', owner: 'ux-lead', artifact: '40-ux-contract.md (verified)', action: 'Verifies new pen frames (max 3 rounds) and unlocks UI code paths guarded by .claude/hooks/require-ux-contract.sh.' },
+	{ gate: 'Build', owner: 'ui-engineer', artifact: '45-build-notes.md', action: 'Builds exact contract states and copy without inventing states or strings; sends missing items back to ux-lead.' },
+	{ gate: 'Gate 3', owner: 'ux-lead', artifact: '50-build-verify.md', action: 'Verifies live build against pen frames across themes and viewports before shipping.' },
+];
+
+export const DESIGN_TOKENS: DesignTokenSwatch[] = [
+	{ token: 'bg', cssVar: '--nm-bg', role: 'Page canvas (never pure #000 or #FFF)', light: '#F6F6F4', dark: '#0A0A0B' },
+	{ token: 'surface', cssVar: '--nm-surface', role: 'Cards, panels, inputs, headers', light: '#FCFCFB', dark: '#111113' },
+	{ token: 'surface-2', cssVar: '--nm-surface-2', role: 'Subtle fills, hover states, tracks', light: '#EDEDEA', dark: '#18181B' },
+	{ token: 'border', cssVar: '--nm-border', role: '1px structural dividers over shadows', light: '#E4E4E0', dark: '#1F1F23' },
+	{ token: 'accent', cssVar: '--nm-accent', role: 'Single Mint action & live state (<10% of view)', light: '#1E9A58', dark: '#7BE3A4' },
+	{ token: 'warning', cssVar: '--nm-warning', role: 'Waiting, needs attention, interrupted', light: '#A3660A', dark: '#E8B04A' },
+	{ token: 'danger', cssVar: '--nm-danger', role: 'Errors and destructive confirmations', light: '#C93C32', dark: '#F07B72' },
+];
+
+export const DESIGN_RULES = {
+	character: 'An instrument, not a toy. Calm, dense, precise. Neutral surfaces create hierarchy; Mint accent stays under 10% of any view.',
+	typography: 'Geist for prose and UI; Geist Mono for machine output (paths, IDs, URLs, costs, timestamps, versions, kbd). Weights 400 / 500 / 600 only. Sentence case everywhere.',
+	mandatoryStates: ['Empty', 'Loading (real step + elapsed time)', 'Error (plain cause + next move)', 'Populated (real Indonesian data)', 'Mobile (390px, 44px touch targets)'],
+	honestyRules: [
+		'Never hide cost; estimate before expensive actions and never guess cost on failure.',
+		'No fake progress bars creeping to 90%; show real tool and target.',
+		'Export / eject repo is never harder to find than upgrade.',
+		'Real Indonesian fixtures only: Rp 249.000, 26 Jul 2026, Budi Santoso.',
+	],
+	bannedPatterns: [
+		'Gradients, glassmorphism, glows, or a second accent hue in UI chrome',
+		'Emoji or decorative illustrations in UI chrome',
+		'Buzzwords: magic, magical, effortless, AI-powered, sparkles',
+		'Shadows on flat cards or rows (shadows belong only on floating menus, dialogs, and toasts)',
+	],
+};
+
+export const LOCAL_DEV_COMMANDS: CommandStep[] = [
+	{
+		title: 'Enable git hooks (required on fresh clone)',
+		command: 'git config core.hooksPath .githooks',
+		detail: 'Activates .githooks/commit-msg to guarantee zero AI attribution trailers locally.',
+	},
+	{
+		title: 'Create a feature branch off latest staging',
+		command: 'git fetch origin && git switch -c feat/<slug> "origin/$(.github/scripts/pr-base.sh)"',
+		detail: 'Every PR targets the newest staging/<version> branch, never main directly.',
+	},
+	{
+		title: 'Start Postgres, EMQX, backend, and legacy frontend',
+		command: 'set -a && source backend/.env && set +a && ./scripts/dev.sh',
+		detail: 'Boots Docker Postgres 16+pgvector (:5432), EMQX (:1883), nomi-orchestrator (:8080), and legacy frontend (:5173).',
+	},
+	{
+		title: 'Run frontend-new v2 (with /design-system gallery)',
+		command: 'cd frontend-new && npm ci && npm run dev',
+		detail: 'Runs SvelteKit v2 on http://localhost:5175 alongside the same local backend.',
+	},
+	{
+		title: 'Run Nomi Desk (portal.nomi.build locally)',
+		command: 'cd desk && npm ci && npm run dev',
+		detail: 'Runs the internal portal on http://localhost:5180 using desk/.env.',
+	},
+	{
+		title: 'Open a pull request against current staging',
+		command: 'gh pr create --base "$(.github/scripts/pr-base.sh)"',
+		detail: 'Targets the active release candidate branch (currently staging/0.1.37).',
+	},
+];
+
+export const ENGINEERING_RULES = [
+	{
+		title: 'Branching & PR base',
+		detail: 'main stays golden and releasable. Every PR targets the newest staging/<version> branch printed by .github/scripts/pr-base.sh. Never push directly to staging/** or release/**.',
+	},
+	{
+		title: 'Release governance via Desk',
+		detail: 'Deploys only run from tags cut in Desk Releases: vX.Y.Z-stagingN (staging), vX.Y.Z (production), native-vX.Y.Z[-stagingN] (native apps). Production requires 2 approvals on the exact commit (founder/CTO + co-founder); founder or CTO can publish directly.',
+	},
+	{
+		title: 'No AI attribution, ever',
+		detail: 'Never add Co-Authored-By, Generated with, Assisted-by, robot emojis, or session links in commits, PRs, tags, or release notes. Enforced by .githooks/commit-msg and no-ai-attribution.yml.',
+	},
+	{
+		title: 'No comments rule',
+		detail: 'Code explains itself via clear names, types, and structure. Run the no-comments audit (comment-sicko.md) before handoff; only license headers, external platform constraints, public API contracts, or RFC links survive.',
+	},
+	{
+		title: 'CI quality gates',
+		detail: 'Backend enforces Rust 1.99.1 + cargo llvm-cov coverage floors; frontend-new enforces check, unit + Chromium component tests, test:twins, build, Playwright pen-parity, and real-backend E2E; desk enforces check, Postgres DB tests, build, and Docker build.',
+	},
+];
+
+export const SHIPPED_MILESTONES: MilestoneDoc[] = [
+	{ version: 'v0.1.36', date: 'Dec 2026', title: 'Sora decks & HTML videos + Presentation Studio export', detail: 'Sora generates decks and videos directly; nomi-render exports PDF, pure-Rust PPTX, and MP4 via on-demand headless Chromium + ffmpeg.' },
+	{ version: 'v0.1.35', date: 'Dec 2026', title: 'Desk Branches, Releases & Native APK/AAB publishing', detail: 'Platform and Native release management in portal.nomi.build with 2-approval prod gate, founder/CTO bypass, and debug/release native toggles.' },
+	{ version: 'v0.1.34', date: 'Dec 2026', title: 'Multi-provider sandboxes (Boat + Nirvana)', detail: 'Admin sandbox provider switcher and per-provider toggles supporting boat.dev and Nirvana Labs alongside WebContainer fallback.' },
+	{ version: 'v0.1.33', date: 'Nov–Dec 2026', title: 'Native KMP Pen redesign & MQTT realtime', detail: 'Replaced Material 3 in native Android/iOS/Desktop apps with Nomi.pen tokens, mobile OAuth handoff, and MQTT project streams.' },
+	{ version: 'v0.1.30', date: 'Nov 2026', title: 'Backend refactor trilogy: Tool crates, nomi-worker, Crew Skills', detail: 'Split tools into 12 nomi-tools-* crates, extracted 14 background loops into nomi-worker, and launched user-extensible SKILL.md packs.' },
+];
+
+export const OPEN_BACKLOG: BacklogDoc[] = [
+	{ area: 'UX · Chat Files', source: 'docs/ux/proposals/UXP-001-chat-files-end-to-end.md', status: 'blocked', title: 'Chat files end-to-end (17 gaps, 7 P0s)', detail: 'Needs product sign-off on retention, HEIC conversion, and OCR cost before pen-designer completes desktop/mobile frames.' },
+	{ area: 'UX · Flow Coverage', source: 'docs/ux/flow-registry.md', status: 'open', title: 'Verify 26 designed flows + add 2 missing mobile flows', detail: 'Renewal → Reminder and Add crew member still need mobile frames; 26 flows await ux-lead gate verification.' },
+	{ area: 'Backend · Projects', source: 'frontend-new/BACKEND_TODO.md', status: 'open', title: 'GitHub repo import, deploy cancel, and chat last-agent metadata', detail: 'Remaining v2 backend gaps: private GitHub repo import with Koda review, cancel deploy, collaboration queue timing, and last_message.agent_type for mobile Chats.' },
+	{ area: 'Infra · Sandbox', source: 'docs/sandbox-runtime.md', status: 'open', title: 'Live boat.dev rollout & 24-hour soak test', detail: 'Implementation and fake-provider load tests pass; live 10-sandbox soak and production staging migration rehearsal remain owed.' },
+	{ area: 'Infra · Shipyard', source: 'docs/shipyard-todo.md', status: 'open', title: 'Structured log lines API + Relay-on-Shipyard scale-to-zero', detail: 'Traffic and resource metrics landed; structured log streaming (item 3) and Relay scale-to-zero spec await completion.' },
+];
+
+export const ONBOARDING_STEPS: OnboardingStep[] = [
+	{
+		id: 'day0-access',
+		phase: 'Day 0',
+		roles: ['engineer', 'product', 'gtm'],
+		title: 'Activate your @nomi.build account on portal.nomi.build',
+		detail: 'Sign in with your invite or default team password, set your own password, and check Team and Plan.',
+		href: '/team',
+	},
+	{
+		id: 'day0-promise',
+		phase: 'Day 0',
+		roles: ['engineer', 'product', 'gtm'],
+		title: 'Read the product promise and stealth naming rule',
+		detail: 'Internalize "a serious tool, and your work belongs to you" plus docs/legal/FACTS.md so internal infra names never leak into public copy.',
+	},
+	{
+		id: 'day0-hooks',
+		phase: 'Day 0',
+		roles: ['engineer'],
+		title: 'Clone the monorepo and install git hooks',
+		detail: 'Configure .githooks immediately so every local commit respects the zero-AI-attribution policy.',
+		command: 'git config core.hooksPath .githooks',
+	},
+	{
+		id: 'day1-local-stack',
+		phase: 'Day 1',
+		roles: ['engineer'],
+		title: 'Boot the local stack with fake LLM/embeddings',
+		detail: 'Copy backend/.env.example, set AUTH_EMAIL_CODES=off and LLM_PROVIDER=fake, then launch Postgres, EMQX, backend, and frontend-new.',
+		command: 'set -a && source backend/.env && set +a && ./scripts/dev.sh',
+	},
+	{
+		id: 'day1-pen-and-ds',
+		phase: 'Day 1',
+		roles: ['product', 'engineer'],
+		title: 'Walk through Nomi.pen and /design-system',
+		detail: 'Review the four pen sheets (Nomi, Chat, Build, Projects), flow-registry.md, and the 3-gate /ship pipeline.',
+	},
+	{
+		id: 'day1-gtm-cadence',
+		phase: 'Day 1',
+		roles: ['gtm', 'product'],
+		title: 'Review the @nomibuild rotation and weekly targets',
+		detail: 'Check Calendar, Channels, and My week in Desk (Tue/Thu/Sat/Sun @nomibuild slots + founder weekly 3 reels, 3 X posts, 10 DMs/day).',
+		href: '/calendar',
+	},
+	{
+		id: 'day2-crew-audit',
+		phase: 'Day 2–3',
+		roles: ['engineer', 'product'],
+		title: 'Trace one full crew turn end to end',
+		detail: 'Follow a chat request from frontend-new → nomi-server → turn_jobs → nomi-worker → Rena/Sora/Koda → EMQX → /api/realtime/ws.',
+	},
+	{
+		id: 'day2-desk-agent',
+		phase: 'Day 2–3',
+		roles: ['gtm', 'product'],
+		title: 'Run Ask Nomi (⌘K) in Desk and inspect the Launch Plan',
+		detail: 'Practice drafting posts or updating plan items with the built-in Desk agent and check open launch blockers on Plan.',
+		href: '/plan',
+	},
+	{
+		id: 'week1-first-pr',
+		phase: 'Week 1',
+		roles: ['engineer'],
+		title: 'Ship your first PR against the current staging branch',
+		detail: 'Branch off origin/$(.github/scripts/pr-base.sh), pass all CI checks, run the no-comments pass, and watch your release in Desk Releases.',
+		command: 'gh pr create --base "$(.github/scripts/pr-base.sh)"',
+		href: '/releases',
+	},
+	{
+		id: 'week1-release-flow',
+		phase: 'Week 1',
+		roles: ['product', 'gtm', 'engineer'],
+		title: 'Observe a staging and production release in Desk',
+		detail: 'Understand how Branches cuts staging/release branches and how 2-approval production tags roll out to Shipyard.',
+		href: '/branches',
+	},
+];
+
+export const AGENT_HARNESS_STEPS = [
+	{
+		step: '1',
+		title: 'Anchor the branch first',
+		detail: 'Always verify you are reading origin/main or the active staging branch from .github/scripts/pr-base.sh before quoting architecture or editing files.',
+	},
+	{
+		step: '2',
+		title: 'Load the machine-readable context pack',
+		detail: 'Fetch /api/brain/llms-full.txt (or /api/brain/context.json) using a Desk session or Authorization: Bearer <DESK_BRAIN_TOKEN> so the agent gets verified facts + live team/plan state in one read.',
+	},
+	{
+		step: '3',
+		title: 'Respect the UX & Git gates',
+		detail: 'User-facing product UI changes in frontend-new/ or native/ require a verified 40-ux-contract.md. Every repo commit must have zero AI attribution and pass the no-comments check.',
+	},
+	{
+		step: '4',
+		title: 'Translate raw asks into a spec before spawning subagents',
+		detail: 'Write a concise PRD or contract markdown file naming Goal, Scope, Verified Constraints, and Definition of Done, then fan out parallel builder and verifier subagents against that exact file.',
+	},
+];
+
+export const AGENT_BRIEFS: AgentBrief[] = [
+	{
+		id: 'master',
+		role: 'Master Project Context (Any Agent)',
+		whenToUse: 'Paste at the start of a new Antigravity, Claude Code, Cursor, or Codex session to boot from zero to full Nomi accuracy.',
+		prompt: `You are joining the Nomi engineering & product team (nomi.build).
+Read CLAUDE.md and AGENTS.md on origin/main (baseline v0.1.36 / staging/0.1.37), or fetch https://portal.nomi.build/api/brain/llms-full.txt.
+
+Core facts:
+- Product promise: "A serious tool, and your work belongs to you." Positioned like Linear / Vercel / Railway for Indonesian builders, freelancers, UMKM owners, and non-coders.
+- Monorepo workspaces: backend/ (48 Rust 1.99.1 crates: nomi-server, nomi-worker, 12 crew agents, 12 nomi-tools-* crates, nomi-render, nomi-sandbox [Boat + Nirvana]), frontend-new/ (SvelteKit 2 / Svelte 5 / Tailwind v4 rebuilt 1:1 from Nomi.pen), relay/ (multi-tenant & per-project BaaS + Deno functions + npm SDK/CLI), desk/ (internal team portal at portal.nomi.build), native/ (KMP Android/iOS/Desktop + Rust nomi-sdk).
+- Crew: Nomi, Supervisor, Rena, Sora (UI previews + decks + HTML videos), Koda, Iris, Maya, Dana, Kala, Tara, Raga, Personality, plus custom Personal/Dynamic crew (soul.md + SKILL.md).
+- Non-negotiable rules:
+  1. Never hallucinate or leave placeholders; confirm unknowns explicitly.
+  2. Branch from origin/$(.github/scripts/pr-base.sh) and open PRs targeting that staging/<version> branch — never push to main/staging/release directly.
+  3. Zero AI attribution in commits, PRs, tags, or release notes.
+  4. No narration comments (follow comment-sicko.md).
+  5. Public/legal copy must obey docs/legal/FACTS.md stealth naming rule (never name Shipyard, boat.dev, Relay, or trian.space externally).`,
+	},
+	{
+		id: 'fullstack',
+		role: 'Full-Stack / Backend Engineer Subagent',
+		whenToUse: 'Use when spawning a subagent for backend/, relay/, or desk/ features and bug fixes.',
+		prompt: `Role: Nomi Full-Stack Engineer.
+Repo rules:
+- Base your branch on origin/$(.github/scripts/pr-base.sh).
+- Rust toolchain is pinned to 1.99.1 in backend/ and relay/ (sqlx 0.7.4 constraint).
+- Backend API lives in nomi-server; background loops live in nomi-worker; tools live in nomi-tool + nomi-tools-*.
+- Keep code self-documenting with zero narration comments. Write tests first and run the full verification chain before reporting done.
+- Zero AI attribution anywhere in commits or PR descriptions. Report exact commands run and verified results only.`,
+	},
+	{
+		id: 'ui-pen',
+		role: 'UI / Design-System Engineer Subagent',
+		whenToUse: 'Use for frontend-new/ or native/ UI work governed by Nomi.pen.',
+		prompt: `Role: Nomi UI Engineer.
+Source of truth order: Nomi.pen (via Pencil MCP only — never read .pen files directly) → docs/ux/flow-registry.md → docs/ux/work/<slug>/40-ux-contract.md → frontend-new/AGENTS.md.
+Visual language ("An instrument, not a toy"):
+- Tokens only from src/lib/ds/tokens/tokens.css (light-dark()). Neutral surfaces, Mint accent <10%, 1px borders over shadows, Geist + Geist Mono, Lucide 1.5 stroke only.
+- No gradients, glass, glows, emoji in UI chrome, raw hex, or Tailwind arbitrary values.
+- Ship all 5 states (empty, loading, error, populated, mobile) in dark and light themes with real Indonesian content and Paraglide EN/ID strings.
+- Prove parity via npm run check && npm run test:unit && npm run test:components && npm run build && npm run test:e2e.`,
+	},
+	{
+		id: 'cpo-product',
+		role: 'CPO / Product & PRD Partner Agent',
+		whenToUse: 'Use when turning Mario’s raw ideas into crisp PRDs, UX briefs, or prioritized roadmap specs.',
+		prompt: `Role: Nomi Product & Architecture Partner working with Mario (Co-founder & CPO).
+Workflow:
+1. Ground every recommendation in verified facts from origin/main and portal.nomi.build (/api/brain/llms-full.txt). Never invent metrics, features, or dates; list open questions explicitly.
+2. Translate requests into structured, subagent-ready markdown specs (Goal, Audience, Verified Constraints, Acceptance Criteria, Zero-Placeholder Checklist).
+3. Enforce Nomi's product bar: ownership/portability, visible cost, honest progress states, Indonesian user realism, and docs/legal/FACTS.md stealth naming on external surfaces.
+4. Close with a short Prompt Revision Note showing how to make the next ask even sharper.`,
+	},
+];
+
+export type BrainSearchHit = {
+	section: BrainSectionId;
+	sectionLabel: string;
+	title: string;
+	subtitle: string;
+	detail: string;
+};
+
+export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'members' | 'items'>): BrainSearchHit[] {
+	const needle = query.trim().toLowerCase();
+	if (!needle) return [];
+
+	const hits: BrainSearchHit[] = [];
+	const pushIf = (section: BrainSectionId, sectionLabel: string, title: string, subtitle: string, detail: string) => {
+		const hay = `${title} ${subtitle} ${detail}`.toLowerCase();
+		if (hay.includes(needle)) hits.push({ section, sectionLabel, title, subtitle, detail });
+	};
+
+	pushIf('overview', 'Overview', PRODUCT_OVERVIEW.promise, PRODUCT_OVERVIEW.operator.entity, `${PRODUCT_OVERVIEW.positioning} ${PRODUCT_OVERVIEW.audience}`);
+	pushIf(
+		'overview',
+		'Overview',
+		'External stealth naming rule',
+		PRODUCT_OVERVIEW.stealthRule.source,
+		`${PRODUCT_OVERVIEW.stealthRule.rule} ${PRODUCT_OVERVIEW.stealthRule.forbiddenNames.join(' ')}`,
+	);
+	for (const d of NOMI_DOMAINS) pushIf('overview', 'Overview', d.host, d.surface, `${d.visibility} ${d.notes}`);
+	for (const c of CREW_ROSTER) pushIf('crew', 'The Crew', `${c.name} (${c.agentType})`, c.crate, `${c.role} ${c.capabilities.join(' ')} ${c.approvalPolicy}`);
+	for (const w of WORKSPACES) pushIf('architecture', 'Architecture', w.name, `${w.path} · ${w.stack}`, `${w.summary} ${w.highlights.join(' ')}`);
+	for (const t of TURN_LIFECYCLE) pushIf('architecture', 'Architecture', `Turn ${t.step}: ${t.label}`, 'Orchestrator pipeline', t.detail);
+	for (const s of SOURCE_OF_TRUTH_ORDER) pushIf('design', 'UX & Design', s.source, `Priority #${s.rank}`, s.role);
+	for (const g of UX_GATES) pushIf('design', 'UX & Design', `${g.gate} · ${g.owner}`, g.artifact, g.action);
+	for (const tk of DESIGN_TOKENS) pushIf('design', 'UX & Design', tk.token, `${tk.cssVar} (${tk.light} / ${tk.dark})`, tk.role);
+	for (const cmd of LOCAL_DEV_COMMANDS) pushIf('playbook', 'Playbook', cmd.title, cmd.command, cmd.detail);
+	for (const r of ENGINEERING_RULES) pushIf('playbook', 'Playbook', r.title, 'Engineering governance', r.detail);
+	for (const m of SHIPPED_MILESTONES) pushIf('roadmap', 'Team & Roadmap', `${m.version} · ${m.title}`, m.date, m.detail);
+	for (const b of OPEN_BACKLOG) pushIf('roadmap', 'Team & Roadmap', b.title, `${b.area} · ${b.source}`, b.detail);
+	for (const step of ONBOARDING_STEPS) pushIf('onboarding', 'Onboarding', step.title, `${step.phase} · ${step.roles.join(', ')}`, `${step.detail} ${step.command ?? ''}`);
+	for (const brief of AGENT_BRIEFS) pushIf('agents', 'Agent Fast-Boot', brief.role, brief.whenToUse, brief.prompt);
+
+	if (snapshot) {
+		for (const m of snapshot.members) {
+			pushIf('roadmap', 'Team & Roadmap', m.name, m.isFounder ? 'Founder' : 'Content team', `${m.email ?? ''} ${m.active ? 'active' : 'inactive'}`);
+		}
+		for (const item of snapshot.items) {
+			pushIf('roadmap', 'Team & Roadmap', item.title, `${item.area} · ${item.owner} · ${item.status}`, item.notes);
+		}
+	}
+
+	return hits;
+}
+
+export function renderLlmsTxt(origin: string): string {
+	const base = origin.replace(/\/$/, '');
+	return [
+		'# Nomi Source Brain',
+		'',
+		`> Internal knowledge base and AI-agent onboarding hub for Nomi (${BRAIN_BASELINE.version}, staging base ${BRAIN_BASELINE.stagingBranch}).`,
+		`> Hosted inside Nomi Desk at ${base}/brain.`,
+		'',
+		'## Machine-Readable Endpoints',
+		`- [Full Source Brain Markdown](${base}/api/brain/llms-full.txt): Complete verified product, crew, architecture, UX gate, release playbook, onboarding, and live portal team/plan snapshot.`,
+		`- [Structured Agent Context JSON](${base}/api/brain/context.json): Programmatic JSON feed for subagents and orchestrators.`,
+		`- [Interactive Knowledge Base](${base}/brain): Searchable team UI inside portal.nomi.build.`,
+		'',
+		'## Non-Negotiable Agent Rules',
+		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}); never push directly to main, staging/**, or release/**.`,
+		'- Zero AI attribution in commits, PRs, tags, or release notes.',
+		'- Follow the no-comments rule (comment-sicko.md) and UX-gated pipeline (Nomi.pen -> flow-registry.md -> 40-ux-contract.md).',
+		`- External Stealth Naming Rule (${PRODUCT_OVERVIEW.stealthRule.source}): never name ${PRODUCT_OVERVIEW.stealthRule.forbiddenNames.join(', ')} in public or legal docs.`,
+		'',
+		'## Sections Covered',
+		...BRAIN_SECTIONS.map((s) => `- ${s.label}: ${s.summary}`),
+		'',
+	].join('\n');
+}
+
+export function renderLlmsFull(snapshot: LiveBrainSnapshot): string {
+	const base = snapshot.origin.replace(/\/$/, '');
+	const activeMembers = snapshot.members.filter((m) => m.active);
+	const openItems = snapshot.items.filter((i) => i.status !== 'done');
+	const doneItems = snapshot.items.filter((i) => i.status === 'done');
+
+	const lines: string[] = [
+		'# Nomi Source Brain — Full Verified Context',
+		'',
+		`Baseline: ${BRAIN_BASELINE.version} (${BRAIN_BASELINE.commitSha}) · PR base: ${BRAIN_BASELINE.stagingBranch} · Portal: ${base}/brain`,
+		'',
+		'## 1. Product Overview & Legal Facts',
+		`- Name: ${PRODUCT_OVERVIEW.name} — ${PRODUCT_OVERVIEW.tagline}`,
+		`- Core promise: ${PRODUCT_OVERVIEW.promise}`,
+		`- Positioning: ${PRODUCT_OVERVIEW.positioning}`,
+		`- Audience: ${PRODUCT_OVERVIEW.audience}`,
+		`- Languages: ${PRODUCT_OVERVIEW.languages}`,
+		`- Operator: ${PRODUCT_OVERVIEW.operator.entity} (NIB ${PRODUCT_OVERVIEW.operator.nib}), ${PRODUCT_OVERVIEW.operator.address}. Legal/PDP contact: ${PRODUCT_OVERVIEW.operator.legalEmail}. Minimum age: ${PRODUCT_OVERVIEW.operator.minimumAge}.`,
+		`- External Stealth Naming Rule (${PRODUCT_OVERVIEW.stealthRule.source}): ${PRODUCT_OVERVIEW.stealthRule.rule}`,
+		'',
+		'### Domains',
+		...NOMI_DOMAINS.map((d) => `- ${d.host} (${d.surface}, ${d.visibility}): ${d.notes}`),
+		'',
+		'## 2. The Crew (12 Built-in Agents + Custom Crew)',
+		...CREW_ROSTER.map(
+			(c) => `- **${c.name}** (\`${c.agentType}\`, \`${c.crate}\`, ${c.group}): ${c.role} Capabilities: ${c.capabilities.join('; ')}. Approval: ${c.approvalPolicy}`,
+		),
+		...CUSTOM_CREW_NOTES.map((n) => `- Custom crew: ${n}`),
+		'',
+		'## 3. System Architecture (5 Workspaces)',
+		...WORKSPACES.flatMap((w) => [
+			`### ${w.name} (\`${w.path}\`)`,
+			`- Stack: ${w.stack}`,
+			`- Port: ${w.port} · Deploy: ${w.deployTarget}`,
+			`- Summary: ${w.summary}`,
+			...w.highlights.map((h) => `  - ${h}`),
+		]),
+		'',
+		'### Turn Execution Lifecycle',
+		...TURN_LIFECYCLE.map((t) => `- Step ${t.step} (${t.label}): ${t.detail}`),
+		'',
+		'## 4. UX Pipeline & Design System',
+		'### Source of Truth Hierarchy',
+		...SOURCE_OF_TRUTH_ORDER.map((s) => `${s.rank}. ${s.source} — ${s.role}`),
+		'',
+		'### Three-Gate /ship Pipeline',
+		...UX_GATES.map((g) => `- ${g.gate} (${g.owner} → ${g.artifact}): ${g.action}`),
+		'',
+		'### Visual & Copy Rules',
+		`- Character: ${DESIGN_RULES.character}`,
+		`- Typography: ${DESIGN_RULES.typography}`,
+		`- 5 Mandatory States: ${DESIGN_RULES.mandatoryStates.join(', ')}`,
+		...DESIGN_RULES.honestyRules.map((r) => `- Honesty: ${r}`),
+		...DESIGN_RULES.bannedPatterns.map((b) => `- Avoid: ${b}`),
+		'',
+		'## 5. Engineering & Release Playbook',
+		...ENGINEERING_RULES.map((r) => `- **${r.title}**: ${r.detail}`),
+		'',
+		'### Verified Commands',
+		...LOCAL_DEV_COMMANDS.map((c) => `- ${c.title}: \`${c.command}\` — ${c.detail}`),
+		'',
+		'## 6. Live Team Roster (from Portal Database)',
+		...(activeMembers.length
+			? activeMembers.map((m) => `- ${m.name} — ${m.isFounder ? 'Founder' : 'Content team'}${m.email ? ` (${m.email})` : ''}`)
+			: ['- No active team members seeded yet.']),
+		'',
+		'## 7. Live GTM & Launch Plan (from Portal Database)',
+		...(openItems.length
+			? openItems.map((i) => `- [${i.status.toUpperCase()}] (${i.area}) ${i.title} — Owner: ${i.owner}${i.due ? ` · Due: ${i.due}` : ''}${i.notes ? ` · ${i.notes}` : ''}`)
+			: ['- All launch plan items are currently marked done.']),
+		...(doneItems.length ? [`- Completed plan items: ${doneItems.length}`] : []),
+		'',
+		'## 8. Shipped Engineering Milestones & Open Backlog',
+		...SHIPPED_MILESTONES.map((m) => `- ${m.version} (${m.date}) ${m.title}: ${m.detail}`),
+		...OPEN_BACKLOG.map((b) => `- [${b.status.toUpperCase()}] ${b.area} (${b.source}): ${b.title} — ${b.detail}`),
+		'',
+		'## 9. Agent Harness Setup',
+		...AGENT_HARNESS_STEPS.map((s) => `${s.step}. ${s.title}: ${s.detail}`),
+		'',
+	];
+
+	return lines.join('\n');
+}
+
+export function buildAgentContext(snapshot: LiveBrainSnapshot) {
+	return {
+		baseline: BRAIN_BASELINE,
+		portal: snapshot.origin.replace(/\/$/, ''),
+		overview: PRODUCT_OVERVIEW,
+		domains: NOMI_DOMAINS,
+		crew: CREW_ROSTER,
+		customCrew: CUSTOM_CREW_NOTES,
+		workspaces: WORKSPACES,
+		turnLifecycle: TURN_LIFECYCLE,
+		sourceOfTruth: SOURCE_OF_TRUTH_ORDER,
+		uxGates: UX_GATES,
+		designTokens: DESIGN_TOKENS,
+		designRules: DESIGN_RULES,
+		commands: LOCAL_DEV_COMMANDS,
+		engineeringRules: ENGINEERING_RULES,
+		shippedMilestones: SHIPPED_MILESTONES,
+		openBacklog: OPEN_BACKLOG,
+		onboarding: ONBOARDING_STEPS,
+		agentHarness: AGENT_HARNESS_STEPS,
+		agentBriefs: AGENT_BRIEFS,
+		live: {
+			members: snapshot.members.filter((m) => m.active).map((m) => ({
+				id: m.id,
+				name: m.name,
+				role: m.isFounder ? 'founder' : 'team',
+				email: m.email,
+			})),
+			planItems: snapshot.items.map((i) => ({
+				id: i.id,
+				title: i.title,
+				area: i.area,
+				owner: i.owner,
+				status: i.status,
+				due: i.due,
+				notes: i.notes,
+			})),
+		},
+	};
+}
