@@ -58,9 +58,9 @@ pub const PLANNING_APP_PLAYBOOK: &str =
      the data it keeps (browser only, or on the server and who may see it), the content to use, the design direction \
      (direction, colours, fonts, mood) and anything you assumed, written as decisions in the person's own terms. \
      This plan is what Koda builds from. \
-     (3) Confirm. The plan card in the chat carries its own Build button and ways to change the plan, so never \
+     (3) Confirm. Under the plan in the chat the person picks Run plan, Research only or Keep planning, so never \
      ask with ask_user whether to build: after write_plan, say in a sentence what the plan covers and that they \
-     can build it from the card or tell you what to change, then stop. If they want changes, update the plan \
+     can press Run plan under it or tell you what to change, then stop. If they want changes, update the plan \
      with write_plan. \
      If the user asks to change or rename the project title, company name, or domain/address at any time: never randomly \
      guess or choose a name or domain for them. For domain naming, always base it on their project or app name following \
