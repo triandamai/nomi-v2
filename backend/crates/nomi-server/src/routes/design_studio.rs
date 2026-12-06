@@ -284,6 +284,15 @@ pub fn file_path(requested: &str) -> String {
     }
 }
 
+/// A video's root page links the video runtime, which mounts its scenes and plays it.
+pub fn with_video_runtime(page: &str, html: String) -> String {
+    if page == ENTRY_PAGE && nomi_agent_core::video_runtime::is_composition(&html) {
+        nomi_agent_core::video_runtime::with_runtime(&html)
+    } else {
+        html
+    }
+}
+
 /// `html` with the Studio's script added at the end of its body, told which page it is on.
 pub fn with_bridge(page: &str, html: &str) -> String {
     let script = format!("<script>window.__nomiDesignPage={};\n{BRIDGE}</script>", serde_json::Value::String(page.to_string()));
@@ -325,8 +334,9 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         };
         return fenced(nomi_agent_core::design_images::content_type(file), bytes);
     }
-    let file = match nomi_agent_core::deck_runtime::file(&path) {
-        // The deck runtime is served beside every version's own files (`deck_runtime::PREFIX`).
+    let runtime = nomi_agent_core::deck_runtime::file(&path).or_else(|| nomi_agent_core::video_runtime::file(&path));
+    let file = match runtime {
+        // The deck and video runtimes are served beside every version's own files.
         Some(text) => design_artifact::token_exists(&mut conn, token).await.map(|exists| {
             exists.then(|| (design_artifact::content_type_of(&path).unwrap_or("text/plain; charset=utf-8").to_string(), text.to_string()))
         }),
@@ -337,7 +347,7 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         Ok(None) => return not_found(),
         Err(e) => return failed(e.to_string()),
     };
-    let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &content) } else { content };
+    let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &with_video_runtime(&path, content)) } else { content };
     fenced(&content_type, body.into_bytes())
 }
 

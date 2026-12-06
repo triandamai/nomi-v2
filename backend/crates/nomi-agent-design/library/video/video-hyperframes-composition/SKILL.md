@@ -41,6 +41,7 @@ A very short piece, such as a logo sting or a single title, may live in `index.h
   <div id="root" data-composition-id="main" data-start="0" data-duration="12"
        data-width="1080" data-height="1920" data-fps="30">
     <div id="intro" data-composition-id="intro" data-composition-src="compositions/intro.html"
+         data-name="Intro" data-notes="Es Kopi Pandan, fresh every morning."
          data-start="0" data-duration="4" data-track-index="1" data-track-kind="graphics"
          data-width="1080" data-height="1920"></div>
   </div>
@@ -106,6 +107,8 @@ A very short piece, such as a logo sting or a single title, may live in `index.h
 | `data-track-index` | The Studio lane only. Paint order is CSS `z-index`. Clips that never overlap share a lane. |
 | `data-track-kind` | `graphics` on scene and overlay hosts. `captions` on the one host that holds every caption group. |
 | `data-composition-src` | Mounts a scene or registry block file |
+| `data-name` | On a scene host: the scene's name in Video Maker Studio's scene list ("Intro", "Menu"). Without it the id is used. |
+| `data-notes` | On a scene host: that scene's script or voice-over, shown under the player as Scene notes. Write the script here, never as a separate document. |
 | `data-variable-values` | A JSON object that sets one mount's variables |
 | `data-fps` | On the root: the render frame rate (30 if absent) |
 | `data-media-start` | Offset into the source media (a trim) |
