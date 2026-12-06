@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft, BadgeCheck, Hand, Maximize2, MessageSquarePlus, Monitor, MousePointer2, PanelRight, Smartphone, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import { ArrowLeft, BadgeCheck, Hand, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, PanelRight, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -176,11 +176,13 @@
 
 	// The version's own .pen files, loaded from where its files are served. Until they're here, or
 	// when they can't be, the canvas says so and draws nothing of the version in their place.
+	let themeOverride = $state<string | null>(null);
 	let pen = $state<{ token: string; load: PenLoad } | null>(null);
 	$effect(() => {
 		const preview = current;
 		if (!preview || canvasEngine !== 'openpencil' || pen?.token === preview.preview_token) return;
 		const token = preview.preview_token;
+		themeOverride = null;
 		pen = { token, load: { state: 'loading' } };
 		void loadPenDocument(preview).then((load) => {
 			if (current?.preview_token === token) pen = { token, load };
@@ -196,7 +198,8 @@
 			preview: current,
 			activeDirection,
 			device,
-			rawPenJson: penJson
+			rawPenJson: penJson,
+			themeOverride
 		})
 	);
 
@@ -903,6 +906,31 @@
 				<button type="button" class="inline-flex size-9 cursor-pointer items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text max-md:size-10" aria-label={m.studio_zoom_in()} title={m.studio_zoom_in()} onclick={zoomIn}><Icon icon={ZoomIn} size={16} /></button>
 				<button type="button" class="inline-flex size-9 cursor-pointer items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text max-md:size-10" aria-label={m.studio_zoom_fit()} title={m.studio_zoom_fit()} onclick={fitCanvas}><Icon icon={Maximize2} size={14} /></button>
 				{#if canvasEngine === 'openpencil'}
+					{#if openPencilModel.themes.some((t) => t.toLowerCase() === 'light') && openPencilModel.themes.some((t) => t.toLowerCase() === 'dark')}
+						<span class="mx-1 h-6 w-px bg-border" aria-hidden="true"></span>
+						<button
+							type="button"
+							class={['inline-flex size-9 cursor-pointer items-center justify-center rounded-sm max-md:size-11', themeOverride === 'light' ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}
+							data-testid="canvas-theme-light"
+							aria-pressed={themeOverride === 'light'}
+							aria-label={m.studio_theme_light()}
+							title={m.studio_theme_light()}
+							onclick={() => (themeOverride = themeOverride === 'light' ? null : 'light')}
+						>
+							<Icon icon={Sun} size={16} />
+						</button>
+						<button
+							type="button"
+							class={['inline-flex size-9 cursor-pointer items-center justify-center rounded-sm max-md:size-11', themeOverride === 'dark' ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}
+							data-testid="canvas-theme-dark"
+							aria-pressed={themeOverride === 'dark'}
+							aria-label={m.studio_theme_dark()}
+							title={m.studio_theme_dark()}
+							onclick={() => (themeOverride = themeOverride === 'dark' ? null : 'dark')}
+						>
+							<Icon icon={Moon} size={16} />
+						</button>
+					{/if}
 					<span class="mx-1 h-6 w-px bg-border" aria-hidden="true"></span>
 					<button
 						type="button"

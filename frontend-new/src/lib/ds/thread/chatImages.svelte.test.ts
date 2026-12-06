@@ -11,7 +11,7 @@ const box = (element: Element) => element.getBoundingClientRect();
 
 describe('ChatImages', () => {
 	it('lays a desktop reply’s images two to a row, 356 × 200 and 8 apart, with the line under them', async () => {
-		const { container } = await render(ChatImages, { images, meta: '3 images · 2K · gemini · $0.10', onopen: () => {} });
+		const { container } = await render(ChatImages, { images, meta: '3 images · 2K · gemini', onopen: () => {} });
 		container.style.width = '720px';
 		const tiles = [...container.querySelectorAll('[data-image-tile]')];
 		expect(tiles).toHaveLength(3);
@@ -21,7 +21,7 @@ describe('ChatImages', () => {
 		expect(b.top).toBe(a.top);
 		expect(c.top - a.bottom).toBe(8);
 		expect(c.left).toBe(a.left);
-		await expect.element(page.getByText('3 images · 2K · gemini · $0.10')).toBeVisible();
+		await expect.element(page.getByText('3 images · 2K · gemini')).toBeVisible();
 	});
 
 	it('opens an image large and downloads it from its corner', async () => {
@@ -47,7 +47,7 @@ describe('ChatImages', () => {
 	});
 
 	it('shows the image still being made as a tile with its real step and time', async () => {
-		const { container } = await render(ChatImages, { images: images.slice(0, 2), meta: '2 of 3 images · $0.08', making: { label: 'Making image 3', elapsed: '00:09' }, onopen: () => {} });
+		const { container } = await render(ChatImages, { images: images.slice(0, 2), meta: '2 of 3 images', making: { label: 'Making image 3', elapsed: '00:09' }, onopen: () => {} });
 		container.style.width = '720px';
 		const tiles = [...container.querySelectorAll('[data-image-tile]')];
 		expect(tiles).toHaveLength(3);

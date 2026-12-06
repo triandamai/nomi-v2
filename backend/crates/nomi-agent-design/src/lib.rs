@@ -17,7 +17,7 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
-use nomi_agent_core::prompts::{DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES, DESIGN_PREVIEW_RULES, DESIGN_SYSTEM_PROMPT};
+use nomi_agent_core::prompts::{DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES, DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_SYSTEM_PROMPT};
 use nomi_agent_core::design_approval::{self, Approval};
 use nomi_agent_core::design_artifact::{self, Manifest};
 use nomi_agent_core::design_brief::{self, DesignBrief};
@@ -76,15 +76,15 @@ pub fn approval_context(approval: &Approval, newest: i32) -> String {
 /// The rules for the steps this chat has reached, in order, added after Sora's core prompt:
 /// building a preview once she has proposed directions (or already built one), changing it once a
 /// preview exists, and the handoff and review once the person approved a version.
-pub fn stage_rules(has_directions: bool, has_preview: bool, approved: bool) -> Vec<&'static str> {
-    let mut rules = Vec::new();
+pub fn stage_rules(has_directions: bool, has_preview: bool, approved: bool, media: bool) -> Vec<&'static str> {
+    let mut rules = vec![DESIGN_MEDIA_RULES];
     if has_directions || has_preview {
         rules.push(DESIGN_PREVIEW_RULES);
     }
     if has_preview {
         rules.push(DESIGN_CHANGE_RULES);
     }
-    if approved {
+    if approved && !media {
         rules.push(DESIGN_HANDOFF_RULES);
     }
     rules
@@ -173,13 +173,12 @@ impl SubAgent for DesignAgent {
         tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
     }
 
-    fn describe_action(&self, tool_name: &str, input: &Value, _locale: nomi_agent_core::Locale) -> Option<String> {
+    fn describe_action(&self, tool_name: &str, input: &Value, locale: nomi_agent_core::Locale) -> Option<String> {
         let text = |field: &str| input.get(field).and_then(Value::as_str).map(str::trim).filter(|v| !v.is_empty());
         if tool_name == tools::GENERATE_IMAGE {
             let prompt: String = text("prompt")?.chars().take(120).collect();
-            let what = if text("source").is_some() { "Edit an image" } else { "Make an image" };
-            let usd = nomi_tools_images::cost(nomi_tools_images::DEFAULT_MODEL, "1K").usd;
-            return Some(format!("{what} with Gemini (about ${usd:.2}): {prompt}"));
+            let key = if text("source").is_some() { "engine.approve_edit_image" } else { "engine.approve_make_image" };
+            return Some(locale.tf(key, &[("prompt", &prompt)]));
         }
         if tool_name != tools::USE_CONNECTED_TOOL {
             return None;
@@ -206,7 +205,8 @@ impl SubAgent for DesignAgent {
             Some(_) => design_approval::current(&mut **conn, session_id).await.ok().flatten(),
             None => None,
         };
-        let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some());
+        let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
+        let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
         let approval = newest.as_ref().map(|(version, _)| match &approved {
             Some(approval) => approval_context(approval, *version),
@@ -313,14 +313,20 @@ mod tests {
     }
 
     #[test]
-    fn making_an_image_asks_first_and_says_what_it_costs() {
+    fn making_an_image_asks_first_in_the_persons_language_without_a_price() {
         let sora = DesignAgent::new();
         assert!(sora.tools().iter().any(|t| t.name == tools::GENERATE_IMAGE), "Sora can make images");
         assert!(sora.tool_needs_approval(tools::GENERATE_IMAGE), "an image costs money, so the person says yes first");
         let card = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Roti sobek on a wooden table"}), nomi_agent_core::Locale::En).unwrap();
-        assert!(card.contains("Roti sobek on a wooden table") && card.contains("$0.03"), "{card}");
+        assert_eq!(card, "Make an image: Roti sobek on a wooden table");
         let edit = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Plain cream background", "source": "_images/x.jpg"}), nomi_agent_core::Locale::En).unwrap();
-        assert!(edit.starts_with("Edit an image"), "{edit}");
+        assert_eq!(edit, "Edit an image: Plain cream background");
+        let kartu = sora.describe_action(tools::GENERATE_IMAGE, &serde_json::json!({"prompt": "Es kopi susu"}), nomi_agent_core::Locale::Id).unwrap();
+        assert_eq!(kartu, "Buat gambar: Es kopi susu");
+        for said in [card, edit, kartu] {
+            assert!(!said.contains('$') && !said.contains("Gemini"), "no price or provider: {said}");
+        }
+        assert!(!nomi_agent_core::prompts::DESIGN_IMAGE_MADE.contains('$') && !nomi_agent_core::prompts::DESIGN_IMAGE_MADE.contains("{usd}"), "Sora isn't told the price to repeat");
     }
 
     #[test]
@@ -353,12 +359,14 @@ mod tests {
 
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
-        let rules = DESIGN_PREVIEW_RULES;
+        let rules = DESIGN_MEDIA_RULES;
         for said in ["kind", "deck", "decks-html-ppt", "decks-storytelling", "video", "video-hyperframes", "video-hyperframes-composition", "@keyframes"] {
-            assert!(rules.contains(said), "her preview rules say {said:?}");
+            assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");
-        assert!(rules.contains("raw HTML for a site or app"), "the no-raw-HTML rule is for sites and apps only");
+        assert!(rules.contains("need no directions") && rules.contains("never a script, outline or storyboard document"), "a deck or video is made, not described");
+        assert!(rules.contains("never goes to Koda"), "a deck or video ends at the person's approval");
+        assert!(DESIGN_PREVIEW_RULES.contains("raw HTML for a site or app"), "the no-raw-HTML rule is for sites and apps only");
         let description = DesignAgent::new().intent_description();
         for said in ["slide deck", "presentation", "video", "poster"] {
             assert!(description.contains(said), "the classifier is told {said:?} is Sora's");
@@ -460,16 +468,16 @@ mod tests {
         assert_eq!(feedback_context(&[dealt_with]), None, "feedback a version dealt with isn't asked for again");
     }
 
-    use nomi_agent_core::prompts::{DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES, DESIGN_PREVIEW_RULES};
+    use nomi_agent_core::prompts::{DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES, DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES};
 
     #[test]
     fn each_stages_rules_join_only_once_the_chat_reaches_that_stage() {
-        let none: [&str; 0] = [];
-        assert_eq!(stage_rules(false, false, false), none, "before any directions, the core prompt is enough");
-        assert_eq!(stage_rules(true, false, false), [DESIGN_PREVIEW_RULES]);
-        assert_eq!(stage_rules(true, true, false), [DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES]);
-        assert_eq!(stage_rules(false, true, false), [DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES], "a preview means she's building");
-        assert_eq!(stage_rules(true, true, true), [DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES]);
+        assert_eq!(stage_rules(false, false, false, false), [DESIGN_MEDIA_RULES], "before any directions, only how decks and videos are made");
+        assert_eq!(stage_rules(true, false, false, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES]);
+        assert_eq!(stage_rules(true, true, false, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES]);
+        assert_eq!(stage_rules(false, true, false, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES], "a preview means she's building");
+        assert_eq!(stage_rules(true, true, true, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES]);
+        assert_eq!(stage_rules(false, true, true, true), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES], "an approved deck or video has no handoff");
     }
 
     #[test]
@@ -477,6 +485,9 @@ mod tests {
         let core = DesignAgent::new().system_prompt();
         for said in ["Only the person approves", "never say a design is approved", "never invent a link", "propose_directions", "read_plan"] {
             assert!(core.contains(said), "the core says {said:?}");
+        }
+        assert!(core.contains("For a site or app, offer"), "directions are for sites and apps");
+        {
         }
         for later in ["data-design-id", "resolves", "create_handoff", "review_build"] {
             assert!(!core.contains(later), "{later:?} waits for its stage");

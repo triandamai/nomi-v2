@@ -41,6 +41,10 @@ fn file_url(path: &Path) -> String {
     format!("file://{}", path.display())
 }
 
+fn slide_url(base_url: &str, idx: usize) -> String {
+    format!("{base_url}?preview={}", idx + 1)
+}
+
 async fn open_and_settle(page: &mut CdpPage, url: &str) -> Result<(), RenderError> {
     page.navigate(url).await?;
     page.eval_json(HIDE_CHROME_JS).await?;
@@ -102,8 +106,7 @@ pub async fn render_deck_pptx(
         let notes = extract_slide_notes(&mut page).await?;
         let mut slides = Vec::with_capacity(notes.len());
         for (idx, note) in notes.into_iter().enumerate() {
-            let slide_url = format!("{base_url}?preview={idx}");
-            open_and_settle(&mut page, &slide_url).await?;
+            open_and_settle(&mut page, &slide_url(&base_url, idx)).await?;
             // Ensure only the requested slide is visible even if the deck has no preview-mode JS.
             let _ = page
                 .eval_json(&format!(
@@ -133,6 +136,12 @@ mod tests {
     #[test]
     fn file_url_prefixes_path() {
         assert_eq!(file_url(Path::new("/tmp/index.html")), "file:///tmp/index.html");
+    }
+
+    #[test]
+    fn slide_url_counts_from_one_as_the_runtime_does() {
+        assert_eq!(slide_url("file:///d/index.html", 0), "file:///d/index.html?preview=1");
+        assert_eq!(slide_url("file:///d/index.html", 2), "file:///d/index.html?preview=3");
     }
 
     #[tokio::test]

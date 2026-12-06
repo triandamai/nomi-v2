@@ -3,8 +3,8 @@
 	import { ArrowLeft, ExternalLink } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
-	import { categoryLabel } from '$lib/domain/release-view';
-	import { REQUIRED_APPROVALS, canApprove, canPublish, validApprovals } from '$lib/domain/release-rules';
+	import { buildTypeLabel, categoryLabel } from '$lib/domain/release-view';
+	import { REQUIRED_APPROVALS, canApprove, canPublish, isLeader, validApprovals } from '$lib/domain/release-rules';
 	import type { Release } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Person from '$lib/ui/Person.svelte';
@@ -70,8 +70,8 @@
 	const approveRefusal = $derived(canApprove(editable, data.user.id));
 	const publishRefusal = $derived.by(() => {
 		if (!data.connected) return NOT_CONNECTED;
-		if (headSha && release.status !== 'failed') return canPublish(editable, headSha, data.leaders);
-		return canPublish(editable, release.commitSha, data.leaders);
+		if (headSha && release.status !== 'failed') return canPublish(editable, headSha, data.leaders, data.user.email);
+		return canPublish(editable, release.commitSha, data.leaders, data.user.email);
 	});
 	const canDelete = $derived(!published && (data.user.role === 'admin' || data.user.id === release.createdBy));
 
@@ -137,7 +137,10 @@
 
 <div class="-mt-5 mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-caption text-text-2">
 	<Pill tone={STATUS[release.status].tone} label={STATUS[release.status].label} />
-	{#if release.category === 'native'}<Pill tone="info" label={categoryLabel(release.category)} />{/if}
+	{#if release.category === 'native'}
+		<Pill tone="info" label={categoryLabel(release.category)} />
+		<Pill tone={release.buildType === 'debug' ? 'warn' : 'muted'} label={buildTypeLabel(release.buildType)} />
+	{/if}
 	<span>{ENVIRONMENT[release.environment]}</span>
 	<span class="font-mono break-all">{release.branch}</span>
 	<a href={`${data.repo}/commit/${release.commitSha}`} target="_blank" rel="noopener noreferrer" class="font-mono text-text-2 underline-offset-2 hover:text-text hover:underline">{release.commitSha.slice(0, SHA_LENGTH)}</a>
@@ -188,6 +191,9 @@
 			{#if release.environment === 'production'}
 				<section class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4" aria-label="Approvals">
 					<h2 class="text-ui font-medium">{approvals.length} of {REQUIRED_APPROVALS} approvals</h2>
+					{#if !published && isLeader(data.user.email, data.leaders)}
+						<p class="text-caption text-text-2">You’re the founder or CTO, so you can publish without approvals.</p>
+					{/if}
 					{#if approvals.length}
 						<ul class="flex flex-col gap-1.5 text-caption">
 							{#each approvals as a (a.userId)}<li><Person name={a.name} /></li>{/each}

@@ -52,6 +52,7 @@ impl SubAgent for TestAgent {
         input: serde_json::Value,
     ) -> Result<ToolOutcome, String> {
         match name {
+            "echo" if input.get("fail") == Some(&serde_json::json!(true)) => Err("echo failed".to_string()),
             "echo" => Ok(ToolOutcome::text(format!("echoed: {input}"))),
             "say" => {
                 let text = input["text"].as_str().unwrap_or_default().to_string();
@@ -628,7 +629,7 @@ async fn exceeding_the_turn_cap_returns_tool_loop_exceeded(pool: PgPool) {
         .unwrap();
 
     let responses: Vec<LlmResponse> =
-        (0..11).map(|i| tool_use_response(&format!("t{i}"), "echo", serde_json::json!({}))).collect();
+        (0..41).map(|i| tool_use_response(&format!("t{i}"), "echo", serde_json::json!({"step": i}))).collect();
     let provider = FakeLlmProvider::sequence(responses);
     let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
     let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
@@ -2710,4 +2711,92 @@ async fn in_a_projects_chat_the_crew_never_needs_its_id(pool: PgPool) {
     let calls = calls.lock().unwrap();
     assert_eq!(calls.len(), 2);
     assert!(calls.iter().all(|input| input["project_id"] == project_id.to_string()), "{calls:?}");
+}
+
+async fn run_with_echo(pool: &PgPool, responses: Vec<LlmResponse>) -> (FakeLlmProvider, Result<LoopOutcome, TurnError>) {
+    let session_id = seed_session(pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(pool, session_id).await;
+    sqlx::query("INSERT INTO tool_permission_rules (user_id, tool_name, decision) VALUES ($1, 'echo', 'allow')").bind(user_id).execute(pool).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let provider = FakeLlmProvider::sequence(responses);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+    let result = run_agent_turn(&mut conn, None, None, &provider, &embedding_provider, &registry, &TestAgent, session_id, agent_session_id, user_id, vec![], 100).await;
+    (provider, result)
+}
+
+fn last_note(provider: &FakeLlmProvider, request: usize) -> String {
+    let requests = provider.received_requests.lock().unwrap();
+    match &requests[request].messages.last().unwrap().content[0] {
+        ContentBlock::Text { text } => text.clone(),
+        other => format!("{other:?}"),
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_reply_that_only_promises_the_work_is_sent_back_once_to_do_it(pool: PgPool) {
+    let (provider, result) = run_with_echo(
+        &pool,
+        vec![
+            text_response("Siap, aku akan menyiapkan video promonya sekarang.", StopReason::EndTurn),
+            tool_use_response("t1", "echo", serde_json::json!({"video": "promo"})),
+            text_response("The video is ready.", StopReason::EndTurn),
+        ],
+    )
+    .await;
+    assert_eq!(reply_of(&result.unwrap()), "The video is ready.");
+    assert_eq!(last_note(&provider, 1), nomi_agent_core::prompts::DO_IT_NOW);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_nudge_comes_once(pool: PgPool) {
+    let (provider, result) = run_with_echo(
+        &pool,
+        vec![text_response("I'll make the video now.", StopReason::EndTurn), text_response("I'll make it now, really.", StopReason::EndTurn)],
+    )
+    .await;
+    assert_eq!(reply_of(&result.unwrap()), "I'll make it now, really.");
+    assert_eq!(provider.received_requests.lock().unwrap().len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_question_for_the_person_is_never_nudged(pool: PgPool) {
+    let (provider, result) = run_with_echo(&pool, vec![text_response("I'll make it in your colours: which logo should I use?", StopReason::EndTurn)]).await;
+    assert_eq!(reply_of(&result.unwrap()), "I'll make it in your colours: which logo should I use?");
+    assert_eq!(provider.received_requests.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_reply_after_the_work_is_done_is_not_nudged(pool: PgPool) {
+    let (provider, result) = run_with_echo(
+        &pool,
+        vec![tool_use_response("t1", "echo", serde_json::json!({})), text_response("Done. I'll check back if anything changes.", StopReason::EndTurn)],
+    )
+    .await;
+    assert_eq!(reply_of(&result.unwrap()), "Done. I'll check back if anything changes.");
+    assert_eq!(provider.received_requests.lock().unwrap().len(), 2);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_long_task_that_keeps_making_progress_carries_on_past_the_step_limit(pool: PgPool) {
+    let mut responses: Vec<LlmResponse> = (0..15).map(|i| tool_use_response(&format!("t{i}"), "echo", serde_json::json!({"scene": i}))).collect();
+    responses.push(text_response("All 15 scenes are made.", StopReason::EndTurn));
+    let (_, result) = run_with_echo(&pool, responses).await;
+    assert_eq!(reply_of(&result.unwrap()), "All 15 scenes are made.");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_task_stuck_at_the_step_limit_stops_there(pool: PgPool) {
+    let mut failing: Vec<LlmResponse> = (0..9).map(|i| tool_use_response(&format!("t{i}"), "echo", serde_json::json!({"scene": i}))).collect();
+    failing.push(tool_use_response("t9", "echo", serde_json::json!({"fail": true})));
+    failing.push(text_response("never reached", StopReason::EndTurn));
+    let (_, result) = run_with_echo(&pool, failing).await;
+    assert!(matches!(result, Err(TurnError::ToolLoopExceeded)), "a failed last round isn't progress");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_same_call_again_and_again_stops_at_the_step_limit(pool: PgPool) {
+    let same: Vec<LlmResponse> = (0..11).map(|i| tool_use_response(&format!("t{i}"), "echo", serde_json::json!({"scene": 1}))).collect();
+    let (_, result) = run_with_echo(&pool, same).await;
+    assert!(matches!(result, Err(TurnError::ToolLoopExceeded)), "the same call again and again isn't progress");
 }

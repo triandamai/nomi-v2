@@ -517,6 +517,14 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   sparkles icon on "Switch to Nomi credits" (Mobile / Error Card) and after "Make the plan" is left
   out: Nomi's UI rules ban sparkles. "Research only" says "Nothing shared." without the research
   steps the pen names (the plan doesn't say which steps research).
+- Images Sora makes (`ChatImages`, her approval card) never show what they cost: the owner's call (2026-12-06),
+  which overrides "Cost always visible" for images. The line under them says how many; the approval says
+  what's made, in the chat's language, without the provider.
+- A chat's plan on a desktop (Flow / Chat — Plan → approve → act): a plan nothing runs yet shows its
+  steps with Plan Approval under them (Run it, Research only, Keep planning). Run and Research only go
+  through the backend's run route, which posts the go-ahead as the person's message, and Keep planning
+  sends what to change. The Draft plan card (reorder, reassign, add, discard) isn't used: the backend
+  can't keep those edits, and its props are the old app's twin, so its controls can't be hidden.
 - The rest of a chat on a phone (Flow / Mobile Chat — Rich replies `XO7DI`, Manage chat & long threads
   `W3a8j`, Crew, memory & connections `YuWzO`; UX contract `docs/ux/work/phone-chat-more`). The pen draws
   these with the desktop's own chat cards (Cart, Selection, Link preview, Code, Reminder, Boundary, Memory,
@@ -959,8 +967,12 @@ steps; what isn't there yet is left out, not drawn dead:
   `dVvzU`): Projects shows them with their kind's card and panel, and the composer's kind switch starts
   one. A presentation opens in Presentation Studio inside the app's frame: its slides (each the deck's
   own page in its preview mode, sandboxed), the slide with where the deck is and its notes, Present and
-  Approve, and Sora's chat beside it. Left out until the render service is there: Export (PDF and
-  PowerPoint), and the panel's Files row reads a dash. Until Video Maker Studio is built, a video opens
+  Approve, and Sora's chat beside it. Export is the pen's menu (PDF, or PowerPoint with the notes kept),
+  rendered by the backend (`nomi-render`) while the person keeps working, then the toasts: making it,
+  ready with the file's name, size and Download, or what went wrong with Try again. The making toast
+  reads "version 4 · you can keep working", not the pen's "slide 5 of 12 · 00:14": the render doesn't
+  report its progress, and a toast doesn't change once shown (the store is the old app's twin). The
+  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). Until Video Maker Studio is built, a video opens
   in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
   Studio".
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:

@@ -1,5 +1,5 @@
 import { isRedirect, json } from '@sveltejs/kit';
-import type { ApiEvent } from './api';
+import { apiFetch, type ApiEvent } from './api';
 import * as chat from './chat';
 import { forgetMemory } from './memory';
 import { addStudioFeedback, approveStudioVersion, loadStudio, publishStudioVersion } from './designStudio';
@@ -35,6 +35,19 @@ async function signedIn(run: () => Promise<Response>): Promise<Response> {
 
 const text = (value: unknown): value is string => typeof value === 'string';
 
+const EXPORT_FORMATS = new Set(['pdf', 'pptx', 'mp4']);
+
+async function exportedFile(response: Response): Promise<Response> {
+	if (!response.ok || !response.body) {
+		const reason = (await response.text().catch(() => '')).trim();
+		return json({ error: reason || 'export_failed' }, { status: response.ok ? 502 : response.status });
+	}
+	const headers = new Headers({ 'content-type': response.headers.get('content-type') ?? 'application/octet-stream', 'x-content-type-options': 'nosniff' });
+	const disposition = response.headers.get('content-disposition');
+	if (disposition) headers.set('content-disposition', disposition);
+	return new Response(response.body, { headers });
+}
+
 function sessionChange(body: Body): chat.SessionChange | null {
 	if (text(body.title)) return { title: body.title };
 	if (typeof body.pinned === 'boolean') return { pinned: body.pinned };
@@ -45,7 +58,6 @@ function sessionChange(body: Body): chat.SessionChange | null {
 export function chatRequest(event: ApiEvent, sessionId: string, path: string[], request: Request): Promise<Response> {
 	return signedIn(async () => {
 		const method = request.method;
-		// A chat's Design Studio: GET design, POST design/feedback, POST design/approval, POST design/publish, POST design/refine.
 		if (path[0] === 'design') {
 			if (method === 'GET' && path.length === 1) {
 				const loaded = await loadStudio(event, sessionId);
@@ -67,6 +79,11 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				if (typeof body.version !== 'number') return bad();
 				return answer(await publishStudioVersion(event, sessionId, body.version));
 			}
+			if (method === 'GET' && path.length === 4 && path[1] === 'versions' && path[3] === 'export') {
+				const format = new URL(request.url).searchParams.get('format') ?? '';
+				if (!/^\d+$/.test(path[2]) || !EXPORT_FORMATS.has(format)) return bad();
+				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?format=${format}`));
+			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'refine') {
 				const body = await read(request);
 				if (!text(body.text) || !body.text.trim()) return bad();
@@ -75,9 +92,15 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			}
 			return json({ error: 'not_found' }, { status: 404 });
 		}
-		// A crew member's plans: agent-plans/:agentSession, and a step: …/:plan/items/:index.
+		// A crew member's plans: agent-plans/:agentSession, running one: …/run, and a step: …/:plan/items/:index.
 		if (path[0] === 'agent-plans' && path[1]) {
 			if (method === 'GET' && path.length === 2) return answer(await chat.agentPlans(event, sessionId, path[1]));
+			if (method === 'POST' && path.length === 3 && path[2] === 'run') {
+				const { mode } = await read(request);
+				if (mode !== 'run' && mode !== 'research') return bad();
+				const ran = await chat.runPlan(event, sessionId, path[1], mode);
+				return ran.ok ? json(ran.data, { status: 202 }) : json({ error: ran.message }, { status: ran.status });
+			}
 			if (method === 'PUT' && path.length === 5 && path[3] === 'items') {
 				const index = Number(path[4]);
 				const { done } = await read(request);

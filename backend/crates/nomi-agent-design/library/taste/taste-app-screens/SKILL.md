@@ -23,6 +23,13 @@ Taste 2.5 is written for company sites. Where it says nothing about app screens,
 - **Buttons stay enabled:** check on submit and show the error by its field; when a button must be disabled, say why right beside it.
 - **Page head:** the screen title as the h1 on the left edge (28-32 on desktop app screens, 24 on a phone; a site's 72px hero size is for marketing pages), one grey line under it only when it adds a fact, the one primary action on the right edge.
 
+## Surface restraint & clean hierarchy
+
+- **Crisp neutral grounds (90–95% of the screen):** in light mode use pure white (`#FFFFFF`) and crisp neutral grey wells (`#F8F9FA`, `#F4F4F5`); in dark mode use true neutral charcoal (`#09090B`, `#141416`, `#18181B`). Never wash app chrome, panels or modifiers in pastel mint/green tints or dark swampy greens with glowing neon buttons.
+- **Neutral ink active pills, one accent CTA:** active tabs, filters and modifier pills use `$color-foreground` with `$color-background` text (or a subtle neutral tonal fill). Reserve `$color-primary` strictly for the single primary action button (e.g. `Charge Rp 114.000`).
+- **Single-edge hairlines over nested boxes:** divide tables, rows, rails and headers with spacing or single-edge hairlines (`stroke: { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$color-border" }`), never concentric 4-sided bordered rectangles inside cards.
+- **Breathing room & visual hierarchy in POS/catalog grids:** give cards 16–20px padding, pair items with product thumbnails or subtle square media frames when helpful, lead with item name (`15px/600`) and tabular price (`15px/500`), and avoid cramming 6 identical bordered 2-line boxes together.
+
 ## Dashboards and lists
 
 - **Show the product's own subject, not a generic dashboard:** the orders, bookings, invoices or stock the person really works on, as in Taste's app window: a list beside the open item (5/12 + 7/12 at 1440; the list alone or the item alone on a phone).
