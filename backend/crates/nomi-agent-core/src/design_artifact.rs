@@ -477,7 +477,7 @@ pub fn artifact_input_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "direction_id": {"type": "string", "description": "The id of the direction this is a preview of"},
+            "direction_id": {"type": "string", "description": "The id of the direction this is a preview of; a deck, video or asset can leave it out"},
             "title": {"type": "string", "description": "What this version is, in a few words"},
             "kind": {
                 "type": "string",
@@ -513,7 +513,7 @@ pub fn artifact_input_schema() -> Value {
                 "items": {"type": "string"}
             }
         },
-        "required": ["direction_id", "title", "files"]
+        "required": ["title", "files"]
     })
 }
 
@@ -991,7 +991,7 @@ mod tests {
     #[test]
     fn the_tool_schema_asks_for_files_and_the_direction() {
         let schema = artifact_input_schema();
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]));
+        assert_eq!(schema["required"], json!(["title", "files"]), "a design names its direction when parsed; a deck, video or asset needs none");
         assert_eq!(schema["properties"]["files"]["maxItems"].as_u64(), Some(MAX_FILES as u64));
         assert_eq!(schema["properties"]["elements"]["items"]["properties"]["kind"]["enum"], json!(["section", "component", "element"]));
     }
@@ -1016,6 +1016,6 @@ mod tests {
         let schema = artifact_input_schema();
         assert_eq!(schema["properties"]["finished"]["type"], "boolean");
         assert_eq!(schema["properties"]["remove"]["items"]["type"], "string");
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]), "both are optional");
+        assert_eq!(schema["required"], json!(["title", "files"]), "both are optional");
     }
 }

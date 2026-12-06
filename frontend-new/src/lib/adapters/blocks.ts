@@ -335,8 +335,7 @@ export function imagesOf(messages: RenderedMessage[]): MadeImage[] {
 	return messages.flatMap((message) => replyBlocks(message, { language: 'en' }).filter((block): block is MadeImage => block.kind === 'image' && block.url !== ''));
 }
 
-/** How many images a reply has and what they cost, in one line: "3 images · $0.12". */
+/** How many images a reply has, in one line: "3 images". What they cost isn't shown. */
 export function imagesLine(images: MadeImage[]): string {
-	const cost = `$${images.reduce((sum, image) => sum + image.usd, 0).toFixed(2)}`;
-	return images.length === 1 ? m.chat_images_meta_one({ cost }) : m.chat_images_meta({ count: String(images.length), cost });
+	return images.length === 1 ? m.chat_images_meta_one() : m.chat_images_meta({ count: String(images.length) });
 }

@@ -15,7 +15,7 @@
 
 	// Design System / Sora Studio → Images Sora makes: Chat / Images (tdtM7, Making ROQjl) and
 	// Mobile / Images (Sgo9v, Making wY4tq); Flow / Chat — Images Sora makes. The images Sora made in
-	// a reply, then one mono line on how many and what they cost ("3 images · $0.12"). On a desktop
+	// a reply, then one mono line on how many ("3 images"; what they cost is never shown). On a desktop
 	// each is a 356 × 200 tile, two to a row 8 apart, on surface-2 with the border drawn inside it, Open
 	// and Download in its corner (shown on hover and focus). On a phone the first takes the width at
 	// 200 high and the rest go in pairs 140 high, 6 apart; tapping one opens it large, where it

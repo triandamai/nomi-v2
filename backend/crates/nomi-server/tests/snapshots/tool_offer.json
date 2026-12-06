@@ -3730,7 +3730,7 @@
       "input_schema": {
         "properties": {
           "direction_id": {
-            "description": "The id of the direction this is a preview of",
+            "description": "The id of the direction this is a preview of; a deck, video or asset can leave it out",
             "type": "string"
           },
           "elements": {
@@ -3828,7 +3828,6 @@
           }
         },
         "required": [
-          "direction_id",
           "title",
           "files"
         ],

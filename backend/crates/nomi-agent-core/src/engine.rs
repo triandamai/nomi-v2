@@ -37,6 +37,16 @@ const ANSWER_NOW: &str = "You haven't written a reply yet. Write your answer to 
 
 /// How many times one run retries after being cut off before telling the person.
 const MAX_CUT_OFF_RETRIES: u32 = 3;
+const MAX_CONTINUATIONS: u32 = 3;
+
+pub fn promises_work(reply: &str) -> bool {
+    const MARKERS: [&str; 16] = [
+        "i'll ", "i will ", "let me ", "i'm going to ", "i am going to ", "i'm now ", "i’ll ", "i’m going to ",
+        "aku akan ", "saya akan ", "aku mulai ", "saya mulai ", "menyiapkan ", "sedang membuat", "sedang mengerjakan", "mari kita ",
+    ];
+    let said = reply.trim().to_lowercase();
+    !said.ends_with('?') && MARKERS.iter().any(|marker| said.contains(marker) || said.starts_with(marker.trim_end()))
+}
 
 /// How agents should think when reasoning is on. Users read the thinking in chat.
 pub const REASONING_STYLE: &str = "Keep your private thinking brief and on point: at most 3 short fragments \
@@ -420,8 +430,9 @@ async fn run_agent_turn_in_reply(
     };
     // Thinking is shown in chat, so keep it to the point rather than a running monologue.
     let system_prompt = format!(
-        "{system_prompt}\n\n{}\n\n{}\n\n{REASONING_STYLE}\n\n{}\n\n{}",
+        "{system_prompt}\n\n{}\n\n{}\n\n{}\n\n{REASONING_STYLE}\n\n{}\n\n{}",
         crate::prompts::LONG_CONTENT_AS_MD_GUIDANCE,
+        crate::prompts::FINISH_THE_TASK,
         crate::prompts::BACKGROUND_EXECUTION_GUIDE,
         crate::prompts::FOLLOW_UP_SUGGESTIONS,
         crate::prompts::ABOUT_NOMI
@@ -432,10 +443,21 @@ async fn run_agent_turn_in_reply(
     let mut wrote_plan = false;
     let mut asked_for_answer = false;
     let mut cut_off_retries = 0;
+    let mut ran_tools = false;
+    let mut nudged = false;
+    let mut progressing = false;
+    let mut last_calls: Vec<String> = Vec::new();
+    let budget = agent.max_tool_turns();
     // How often each tool call has failed which way, for repeated_failure_limit.
     let mut failures: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
 
-    for turn_idx in 0..agent.max_tool_turns() {
+    for turn_idx in 0..budget * (1 + MAX_CONTINUATIONS) {
+        if turn_idx > 0 && turn_idx % budget == 0 {
+            if !progressing {
+                break;
+            }
+            tracing::info!(%session_id, %agent_session_id, agent = %agent_type, steps = turn_idx, "agent still making progress at its step limit: carrying on");
+        }
         if crate::stop::is_stop_requested(conn, user_id, session_id, &agent_type, started_at).await {
             update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
             return Ok(LoopOutcome::Cancelled);
@@ -447,7 +469,7 @@ async fn run_agent_turn_in_reply(
             %agent_session_id,
             agent = %agent_type,
             step = turn_idx + 1,
-            max_steps = agent.max_tool_turns(),
+            max_steps = budget,
             "agent requesting LLM completion"
         );
 
@@ -609,6 +631,12 @@ async fn run_agent_turn_in_reply(
                 messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: agent.cut_off_hint().to_string() }] });
                 continue;
             }
+            let can_work = tools.iter().any(|tool| tool.name != ASK_USER_TOOL_NAME && tool.name != COMPLETE_TASK_TOOL_NAME);
+            if !cut_off && !nudged && !ran_tools && can_work && promises_work(&reply_text) {
+                nudged = true;
+                messages.push(LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: crate::prompts::DO_IT_NOW.to_string() }] });
+                continue;
+            }
             // The model ran out of room before answering (a half-written plan or tool call is
             // dropped): say so instead of leaving only the thinking in chat.
             let reply_text = match (reply_text.is_empty(), cut_off) {
@@ -723,6 +751,17 @@ async fn run_agent_turn_in_reply(
                     update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_WAITING, None).await;
                     return Err(stuck);
                 }
+                ran_tools = true;
+                let calls: Vec<String> = pending_tool_use_blocks
+                    .iter()
+                    .filter_map(|b| match b {
+                        ContentBlock::ToolUse { name, input, .. } => Some(format!("{name}:{input}")),
+                        _ => None,
+                    })
+                    .collect();
+                let failed = tool_results.iter().any(|r| matches!(r, ContentBlock::ToolResult { is_error: true, .. }));
+                progressing = !failed && calls != last_calls;
+                last_calls = calls;
                 messages.push(LlmMessage { role: LlmRole::User, content: tool_results });
             }
         }
@@ -742,6 +781,21 @@ fn retry_delay(attempt: u32) -> std::time::Duration {
         _ => 30,
     };
     std::time::Duration::from_secs(if cfg!(any(test, feature = "instant-retries")) { 0 } else { seconds })
+}
+
+#[cfg(test)]
+mod promise_tests {
+    use super::promises_work;
+
+    #[test]
+    fn a_reply_that_only_says_what_comes_next_promises_work() {
+        for said in ["I'll make the video now.", "Let me draft the slides.", "Menyiapkan konsep dan naskah pitch video…", "Siap, aku akan membuatnya.", "Saya akan mengerjakannya sekarang."] {
+            assert!(promises_work(said), "{said}");
+        }
+        for said in ["Here's the deck: 12 slides.", "Which logo should I use? I'll wait.?", "I'll need your logo, can you send it?", "Videonya sudah jadi."] {
+            assert!(!promises_work(said), "{said}");
+        }
+    }
 }
 
 #[cfg(test)]

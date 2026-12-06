@@ -7,5 +7,5 @@
 </script>
 
 <div class="w-89.5">
-	<ChatImages {images} meta="3 images · $0.12" phone onopen={() => {}} />
+	<ChatImages {images} meta="3 images" phone onopen={() => {}} />
 </div>

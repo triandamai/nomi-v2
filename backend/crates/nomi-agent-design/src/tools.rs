@@ -201,7 +201,7 @@ impl Tool for GenerateImage {
         let path = design_images::path_in_version(&file);
         let shown = ContentBlock::Image { url: design_images::url(session_id, &file), aspect: aspect.to_string(), size: settings.image_size.clone(), model: settings.model.clone(), usd: cost.usd };
         Ok(ToolOutcome {
-            display_text: DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect).replace("{model}", &settings.model).replace("{usd}", &format!("{:.2}", cost.usd)),
+            display_text: DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect),
             block: Some(shown),
             media: vec![seen],
         })
@@ -673,6 +673,11 @@ impl Tool for SavePreview {
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
         let kind = design_artifact::Kind::of(&input)?;
+        let design = kind == design_artifact::Kind::Design;
+        let mut input = input;
+        if !design && input.get("direction_id").and_then(Value::as_str).is_none_or(|id| id.trim().is_empty()) {
+            input["direction_id"] = Value::String(kind.name().to_string());
+        }
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Preview(kind)).await?;
         let sent = design_artifact::parse_file_list(&input)?;
         let remove = design_artifact::removals(&input)?;
@@ -684,9 +689,10 @@ impl Tool for SavePreview {
             "the preview couldn't be saved right now".to_string()
         };
         let directions = design_directions::latest(&mut **conn, session_id).await.map_err(unsaved)?;
-        known_direction(directions.as_ref().map(|(_, _, set)| set), &direction_id)?;
-        // The first preview waits for the person to pick a direction.
-        nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.map_err(unsaved)?.preview_allowed()?;
+        if design {
+            known_direction(directions.as_ref().map(|(_, _, set)| set), &direction_id)?;
+        }
+        nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.map_err(unsaved)?.preview_allowed(design)?;
         let draft = design_draft::draft(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
         if !finished {
             let mut paths: Vec<&str> = draft.iter().map(|f| f.path.as_str()).collect();
@@ -1377,7 +1383,7 @@ pub(crate) mod tests {
     fn the_preview_tool_lets_a_version_name_the_feedback_it_dealt_with() {
         let schema = SavePreview { publisher: std::sync::Arc::new(nomi_agent_core::static_publish::NoStaticPublisher) }.definition().input_schema;
         assert_eq!(schema["properties"]["resolves"]["items"]["required"], json!(["feedback", "note"]));
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]), "resolves stays optional");
+        assert_eq!(schema["required"], json!(["title", "files"]), "resolves stays optional, and a deck, video or asset needs no direction");
     }
 
     #[test]

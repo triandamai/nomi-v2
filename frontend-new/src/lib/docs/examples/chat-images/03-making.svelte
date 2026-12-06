@@ -6,4 +6,4 @@
 	const images = ['%235a3b26', '%233f2a1c'].map((fill, index) => ({ src: tile(fill), alt: `Image ${index + 1} of 3`, downloadHref: '#' }));
 </script>
 
-<ChatImages {images} meta="2 of 3 images · $0.08" making={{ label: 'Making image 3', elapsed: '00:09' }} onopen={() => {}} />
+<ChatImages {images} meta="2 of 3 images" making={{ label: 'Making image 3', elapsed: '00:09' }} onopen={() => {}} />
