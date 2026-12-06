@@ -96,9 +96,10 @@
 	const isInbox = $derived(page.route.id === INBOX && !page.error);
 	const isProjects = $derived(page.route.id === PROJECTS && !page.error);
 	// A project's workspace has its own bar and no sidebar (Flow / Build draws it edge to edge).
-	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind !== 'presentation');
-	// A presentation opens in Presentation Studio, inside the app's frame (Flow / Presentation Studio).
-	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind === 'presentation');
+	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind !== 'presentation' && page.data.kind !== 'video');
+	// A presentation or a video opens in its studio, inside the app's frame (Flow / Presentation Studio,
+	// Flow / Video Maker Studio).
+	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && (page.data.kind === 'presentation' || page.data.kind === 'video'));
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
 	// Settings' own index is the You tab on a phone, with its large title.
 	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
