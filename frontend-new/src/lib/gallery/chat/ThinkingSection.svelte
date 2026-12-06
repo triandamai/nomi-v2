@@ -4,6 +4,8 @@
 	import ThoughtSteps from '$lib/ds/chat/ThoughtSteps.svelte';
 	import PlanCard from '$lib/ds/chat/PlanCard.svelte';
 	import DraftPlanCard from '$lib/ds/chat/DraftPlanCard.svelte';
+	import LiveThinking from '$lib/ds/thread/LiveThinking.svelte';
+	import AgentByline from '$lib/ds/identity/AgentByline.svelte';
 	import GallerySection from '../GallerySection.svelte';
 	import GalleryBoard from '../GalleryBoard.svelte';
 
@@ -14,6 +16,12 @@
 		{ label: 'Share the plan with your housemate', owner: { agent: 'tara' as const, name: 'Tara' } },
 		{ label: "File each month's receipt", owner: { agent: 'maya' as const, name: 'Maya' } },
 	]);
+
+	const thinking = [
+		'You asked why October spending feels high. Dana has 142 transactions this month against 118 in September.',
+		'Food is the jump: Rp 2,1 jt vs Rp 1,4 jt. Most of the difference is GoFood after 21:00 on weekdays, not groceries.',
+		'Checking whether the weekday orders line up with late shifts before I say it…',
+	].join('\n\n');
 
 	function move(from: number, to: number) {
 		const next = [...draft];
@@ -74,11 +82,45 @@
 	/>
 {/snippet}
 
+{#snippet liveThinking()}
+	<div class="flex flex-col gap-5">
+		<LiveThinking live label="Thinking" count={89} text={thinking} />
+		<LiveThinking live label="Thinking" count={214} text={thinking} open />
+		<LiveThinking label="Thought for 20s" count={461} text={thinking} />
+		<LiveThinking label="Thought for 20s" count={461} text={thinking} open />
+	</div>
+{/snippet}
+
+{#snippet workingByline()}
+	<div class="flex flex-col gap-5">
+		<div class="flex flex-col gap-2">
+			<AgentByline agent="nomi" name="Nomi" meta="deepseek-flash · Working for 8s" />
+			<LiveThinking live label="Thinking" count={89} text={thinking} />
+		</div>
+		<div class="flex flex-col gap-4">
+			<div class="flex flex-col gap-2">
+				<AgentByline agent="nomi" name="Nomi" meta="deepseek-flash · Working for 20s" />
+				<LiveThinking live label="Thinking" count={214} text={thinking} />
+			</div>
+			<div class="flex flex-col gap-2">
+				<AgentByline agent="sora" name="Sora" meta="gemini-2.5-pro · Working for 12s" />
+				<LiveThinking live label="Thinking" count={37} text={thinking} />
+			</div>
+		</div>
+		<div class="flex flex-col gap-2">
+			<AgentByline agent="nomi" name="Nomi" meta="15:37 · 20s" />
+			<LiveThinking label="Thought for 20s" count={461} text={thinking} />
+		</div>
+	</div>
+{/snippet}
+
 <GallerySection title="Thinking & planning" description="How the crew shows its work. Collapsed by default once the answer lands; live while it runs. Never theatrical.">
 	<div class="grid items-start gap-x-8 gap-y-6 lg:grid-cols-2">
 		<GalleryBoard title="Reasoning" note="collapsed · live · expanded">{@render reasoning()}</GalleryBoard>
 		<GalleryBoard title="Thought" note="single · with steps">{@render thought()}</GalleryBoard>
 		<GalleryBoard title="Plan" note="running · step statuses">{@render plan()}</GalleryBoard>
 		<GalleryBoard title="Draft plan" note="editable · nothing runs yet">{@render draftPlan()}</GalleryBoard>
+		<GalleryBoard title="Live thinking" note="working · open · finished · finished open">{@render liveThinking()}</GalleryBoard>
+		<GalleryBoard title="Working byline" note="one agent · two at once · done">{@render workingByline()}</GalleryBoard>
 	</div>
 </GallerySection>

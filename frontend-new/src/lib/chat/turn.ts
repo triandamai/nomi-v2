@@ -9,6 +9,21 @@ import type { ChatEvent } from './events';
 
 export type Phase = { phase: string; detail: string | null; subject: string | null };
 
+/** One agent's thinking this turn, kept apart from the others working at the same time: keyed by
+ * its agent session (or the turn, from a backend that doesn't say), all it has thought across its
+ * tool steps, and how long that took from the first word to the last. */
+export type AgentStream = {
+	key: string;
+	agent: string | null;
+	model: string | null;
+	startedAt: number;
+	thinking: string;
+	thinkingStartedAt: number | null;
+	thoughtFor: number | null;
+	/** Its last model call ended: what it thinks next starts a new paragraph. */
+	paused: boolean;
+};
+
 export type LiveTurn = {
 	/** Sent, and no turn has said anything yet. */
 	pending: boolean;
@@ -22,6 +37,10 @@ export type LiveTurn = {
 	thoughtFor: number | null;
 	/** Who's answering (a crew member Nomi handed it to). */
 	agent: string | null;
+	/** Each agent's thinking this turn, in the order they started. */
+	streams: AgentStream[];
+	/** The agent sessions working this turn: who, on what model (said with its thinking phase), and since when. */
+	sessions: Record<string, { agent: string; model: string | null; startedAt: number }>;
 	phase: Phase | null;
 	/** The person stopped the crew: what streams after that is ignored. */
 	stopRequested: boolean;
@@ -37,6 +56,8 @@ export const idleTurn = (): LiveTurn => ({
 	thinkingStartedAt: null,
 	thoughtFor: null,
 	agent: null,
+	streams: [],
+	sessions: {},
 	phase: null,
 	stopRequested: false,
 	end: null,
@@ -63,6 +84,38 @@ export function turnStopped(turn: LiveTurn, now: number): LiveTurn {
 	};
 }
 
+function withStream(turn: LiveTurn, event: Extract<ChatEvent, { kind: 'Delta' }>, now: number): AgentStream[] {
+	const tagged = (event.event ?? {}) as Record<string, { text?: unknown } | undefined>;
+	const thought = typeof tagged.ThinkingDelta?.text === 'string' ? tagged.ThinkingDelta.text : null;
+	const ended = 'Done' in tagged;
+	if (thought === null && !ended) return turn.streams;
+	const key = event.agent_session_id ?? event.turn_job_id;
+	const session = event.agent_session_id ? turn.sessions[event.agent_session_id] : undefined;
+	const found = turn.streams.find((stream) => stream.key === key);
+	if (!found && thought === null) return turn.streams;
+	const stream: AgentStream = found ?? {
+		key,
+		agent: session?.agent ?? turn.agent,
+		model: session?.model ?? null,
+		startedAt: session?.startedAt ?? turn.startedAt ?? now,
+		thinking: '',
+		thinkingStartedAt: null,
+		thoughtFor: null,
+		paused: false,
+	};
+	const next: AgentStream =
+		thought === null
+			? { ...stream, paused: true }
+			: {
+					...stream,
+					thinking: stream.thinking + (stream.paused && stream.thinking ? '\n\n' : '') + thought,
+					thinkingStartedAt: stream.thinkingStartedAt ?? now,
+					thoughtFor: now - (stream.thinkingStartedAt ?? now),
+					paused: false,
+				};
+	return found ? turn.streams.map((each) => (each === found ? next : each)) : [...turn.streams, next];
+}
+
 /** Settles when nothing is left running. */
 function closeTurn(turn: LiveTurn, id: string): LiveTurn {
 	const openTurns = turn.openTurns.filter((open) => open !== id);
@@ -82,6 +135,7 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				openTurns: turn.openTurns.includes(event.turn_job_id) ? turn.openTurns : [...turn.openTurns, event.turn_job_id],
 				startedAt: turn.startedAt ?? now,
 				reply,
+				streams: withStream(turn, event, now),
 				end: null,
 				thinkingStartedAt,
 				thoughtFor: turn.thoughtFor ?? (textStarted && thinkingStartedAt !== null ? now - thinkingStartedAt : null),
@@ -106,6 +160,7 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 			return {
 				...turn,
 				agent: event.agent_display_name,
+				sessions: { ...turn.sessions, [event.agent_session_id]: { agent: event.agent_display_name, model: turn.sessions[event.agent_session_id]?.model ?? null, startedAt: now } },
 				openTurns: turn.openTurns.includes(event.agent_session_id) ? turn.openTurns : [...turn.openTurns, event.agent_session_id],
 				startedAt: turn.startedAt ?? now,
 			};
@@ -119,9 +174,14 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 			const openTurns = isWaiting
 				? turn.openTurns.filter((id) => id !== event.agent_session_id)
 				: (turn.openTurns.includes(event.agent_session_id) ? turn.openTurns : [...turn.openTurns, event.agent_session_id]);
+			const known = turn.sessions[event.agent_session_id];
+			const agent = event.agent_display_name ?? known?.agent ?? turn.agent;
+			const model = event.model ?? known?.model ?? null;
 			return {
 				...turn,
 				openTurns,
+				sessions: agent ? { ...turn.sessions, [event.agent_session_id]: { agent, model, startedAt: known?.startedAt ?? now } } : turn.sessions,
+				streams: turn.streams.map((stream) => (stream.key === event.agent_session_id ? { ...stream, agent: agent ?? stream.agent, model: model ?? stream.model } : stream)),
 				agent: event.agent_display_name ?? turn.agent,
 				phase: isWaiting ? null : { phase: event.phase, detail: event.detail ?? null, subject: event.subject ?? null },
 				startedAt: isWaiting ? turn.startedAt : (turn.startedAt ?? now),

@@ -4170,5 +4170,9 @@
 	"studio_video_empty_title": "Belum ada video",
 	"studio_video_empty_body": "Sora sedang membuat videonya. Video diputar di sini begitu ia menyimpannya.",
 	"studio_video_frame": "Video: {title}",
-	"studio_export_mp4": "Ekspor MP4"
+	"studio_export_mp4": "Ekspor MP4",
+	"thinking_words_so_far": "{count} kata sejauh ini",
+	"thinking_words": "{count} kata",
+	"chat_working_for": "Bekerja {time}",
+	"reasoning_thought_for_time": "Berpikir {time}"
 }
