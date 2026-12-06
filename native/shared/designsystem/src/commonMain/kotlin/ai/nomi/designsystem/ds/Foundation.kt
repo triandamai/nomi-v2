@@ -317,6 +317,7 @@ fun DsCard(
     strong: Boolean = true,
     background: Color = Ds.bg,
     header: (@Composable RowScope.() -> Unit)? = null,
+    headerDivider: Boolean = true,
     footer: (@Composable FlowRowScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -335,7 +336,7 @@ fun DsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 content = header,
             )
-            HorizontalDivider(thickness = Hairline, color = Ds.border)
+            if (headerDivider) HorizontalDivider(thickness = Hairline, color = Ds.border)
         }
         content()
         if (footer != null) {

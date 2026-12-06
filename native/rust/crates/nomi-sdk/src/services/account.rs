@@ -178,6 +178,24 @@ impl Services {
         self.get(&[USAGE, BRIEF], &[]).await
     }
 
+    pub async fn plans(&self) -> Result<PlansOverview, NomiError> {
+        self.get(&["plans"], &[]).await
+    }
+
+    pub async fn checkout_plan(&self, plan_id: &str) -> Result<String, NomiError> {
+        Ok(self
+            .call_for::<CheckoutUrl>(Method::POST, &["plans", plan_id, "checkout"], NO_BODY)
+            .await?
+            .url)
+    }
+
+    pub async fn join_plan_waitlist(&self, plan_id: &str) -> Result<bool, NomiError> {
+        Ok(self
+            .call_for::<WaitlistResponse>(Method::POST, &["plans", plan_id, "waitlist"], NO_BODY)
+            .await?
+            .on_waitlist)
+    }
+
     /// Projects in `org_id`, or in the organization the person picked for projects.
     pub async fn projects(&self, org_id: Option<String>) -> Result<Vec<Project>, NomiError> {
         let list: ProjectList = match org_id.as_deref() {
@@ -198,4 +216,55 @@ impl Services {
         };
         self.call_for(Method::POST, &[PROJECTS], Some(&body)).await
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct PlanOption {
+    pub id: String,
+    pub slug: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub monthly_tokens: i64,
+    #[serde(default)]
+    pub price_label: String,
+    #[serde(default)]
+    pub features: Vec<String>,
+    pub promo_label: Option<String>,
+    pub promo_price_label: Option<String>,
+    #[serde(default)]
+    pub is_default: bool,
+    #[serde(default)]
+    pub is_active: bool,
+    #[serde(default)]
+    pub sort_order: i32,
+    pub price_idr: Option<i64>,
+    pub promo_price_idr: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, uniffi::Record)]
+pub struct PlansOverview {
+    #[serde(default)]
+    pub plans: Vec<PlanOption>,
+    pub current_plan_id: String,
+    #[serde(default)]
+    pub monthly_tokens: i64,
+    #[serde(default)]
+    pub custom_quota: bool,
+    #[serde(default)]
+    pub waitlist: Vec<String>,
+    #[serde(default)]
+    pub checkout_available: bool,
+}
+
+#[derive(Deserialize)]
+struct CheckoutUrl {
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct WaitlistResponse {
+    #[serde(default)]
+    on_waitlist: bool,
 }

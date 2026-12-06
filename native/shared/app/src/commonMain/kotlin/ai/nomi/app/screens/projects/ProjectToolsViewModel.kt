@@ -1,7 +1,10 @@
 package ai.nomi.app.screens.projects
 
+import ai.nomi.core.AppError
 import ai.nomi.data.AddressChange
 import ai.nomi.data.AddressCheck
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.DataQueryResult
 import ai.nomi.data.ProjectAddress
 import ai.nomi.data.ProjectData
@@ -9,10 +12,8 @@ import ai.nomi.data.ProjectHealth
 import ai.nomi.data.ProjectToolsRepository
 import ai.nomi.data.ShowcaseInfo
 import ai.nomi.data.TransferTarget
-import ai.nomi.network.ApiException
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -73,6 +74,7 @@ class ProjectToolsViewModel(
     private val relay: Boolean,
     private val repo: ProjectToolsRepository,
     private val log: (String) -> Unit = {},
+    private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
     private val mutableAddress = MutableStateFlow(AddressState())
     val address: StateFlow<AddressState> = mutableAddress.asStateFlow()
@@ -123,7 +125,7 @@ class ProjectToolsViewModel(
         if (name.isEmpty()) return
         viewModelScope.launch {
             mutableAddress.update { it.copy(saving = true, error = null) }
-            val change = attempt("change address") { repo.changeAddress(projectId, name) }
+            val change = attempt("change address", reportToCenter = true, onRetry = ::saveAddress) { repo.changeAddress(projectId, name) }
             when (change) {
                 is AddressChange.Changed -> {
                     mutableAddress.update { it.copy(saving = false, check = null) }
@@ -157,7 +159,7 @@ class ProjectToolsViewModel(
 
     fun retryRelay() {
         viewModelScope.launch {
-            attempt("retry relay") { repo.retryRelay(projectId, mutableData.value.production) }
+            attempt("retry relay", reportToCenter = true, onRetry = ::retryRelay) { repo.retryRelay(projectId, mutableData.value.production) }
             loadData()
         }
     }
@@ -170,17 +172,18 @@ class ProjectToolsViewModel(
         if (state.sql.isBlank() || state.running) return
         viewModelScope.launch {
             mutableData.update { it.copy(running = true, queryError = null) }
-            try {
-                val result = repo.query(projectId, state.sql.trim(), relay, state.production)
-                mutableData.update { it.copy(running = false, result = result) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (refused: ApiException) {
-                mutableData.update { it.copy(running = false, result = null, queryError = refused.message ?: SAVE_FAILED) }
-            } catch (e: Exception) {
-                log("project tools: query failed: $e")
-                mutableData.update { it.copy(running = false, result = null, queryError = LOAD_FAILED) }
-            }
+            val result = AppErrorHandler.run(
+                context = "project tools: query",
+                onError = { error, raw ->
+                    log("project tools: query failed: $raw")
+                    val message = if (error is AppError.ClientError) error.message else LOAD_FAILED
+                    mutableData.update { it.copy(running = false, result = null, queryError = message) }
+                    if (error !is AppError.ClientError) errorCenter?.report(error, onRetry = ::runQuery)
+                },
+            ) {
+                repo.query(projectId, state.sql.trim(), relay, state.production)
+            } ?: return@launch
+            mutableData.update { it.copy(running = false, result = result) }
         }
     }
 
@@ -200,7 +203,7 @@ class ProjectToolsViewModel(
         viewModelScope.launch {
             mutableSettings.update { it.copy(busy = true, error = null) }
             val blurb = mutableSettings.value.blurb.trim().ifEmpty { null }
-            val saved = attempt("showcase") { repo.setShowcase(projectId, on, blurb) }
+            val saved = attempt("showcase", reportToCenter = true) { repo.setShowcase(projectId, on, blurb) }
             mutableSettings.update {
                 if (saved == null) it.copy(busy = false, error = SAVE_FAILED) else it.copy(busy = false, showcase = Loadable.Ready(saved))
             }
@@ -235,18 +238,23 @@ class ProjectToolsViewModel(
     private fun act(what: String, leaves: Boolean = false, block: suspend () -> Unit) {
         viewModelScope.launch {
             mutableSettings.update { it.copy(busy = true, error = null) }
-            val done = attempt(what) { block() } != null
+            val done = attempt(what, reportToCenter = true) { block() } != null
             mutableSettings.update { it.copy(busy = false, error = if (done) null else SAVE_FAILED) }
             if (done && leaves) mutableLeft.value = true
         }
     }
 
-    private suspend fun <T> attempt(what: String, block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        log("project tools: $what failed: $e")
-        null
-    }
+    private suspend fun <T> attempt(
+        what: String,
+        reportToCenter: Boolean = false,
+        onRetry: (() -> Unit)? = null,
+        block: suspend () -> T,
+    ): T? = AppErrorHandler.run(
+        context = "project tools: $what",
+        onError = { error, raw ->
+            log("project tools: $what failed: $raw")
+            if (reportToCenter) errorCenter?.report(error, onRetry)
+        },
+        block = block,
+    )
 }

@@ -27,18 +27,28 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
 import org.junit.Rule
@@ -357,5 +367,80 @@ class ChatContentTest {
             abs(expected.green - drawn.green) <= CHANNEL_TOLERANCE &&
             abs(expected.blue - drawn.blue) <= CHANNEL_TOLERANCE
         assertTrue(close, "composer fill: expected $expected, drew $drawn")
+    }
+
+    @Test
+    fun sendingAndTappingBubbleOrChatScreenHidesSoftKeyboardOnPhone() {
+        var hides = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hides++ }
+        }
+        var draft by mutableStateOf("")
+        var sent = 0
+        val state = chat(
+            message("u1", "user", "Plan my Saturday", 1),
+            message("r1", "assistant", "Let's check the weather first.", 2),
+        )
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(
+                    LocalWindowWidth provides PhoneWidth,
+                    LocalSoftwareKeyboardController provides keyboard,
+                ) {
+                    Box(Modifier.size(PhoneWidth, PhoneHeight)) {
+                        ChatContent(
+                            "Saturday plan",
+                            state,
+                            ChatComposerState(draft = draft),
+                            onDraftChange = { draft = it },
+                            onSend = { sent++; draft = "" },
+                            onSuggestion = {},
+                            onBack = {},
+                            timeZone = TimeZone.UTC,
+                        )
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+
+        field.requestFocus()
+        field.performTextInput("Sounds good")
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithText("Plan my Saturday").performClick()
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(1, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithText("Let's check the weather first.").performClick()
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(2, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNode(hasScrollToNodeAction()).performTouchInput { click(Offset(centerX, top + 24f)) }
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(3, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.waitForIdle()
+        assertEquals(1, sent)
+        field.assertIsNotFocused()
+        assertEquals(4, hides)
     }
 }

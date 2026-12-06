@@ -741,9 +741,10 @@ private fun SheetRow(index: Int, focus: MenuFocus, onClick: () -> Unit, content:
         Modifier
             .fillMaxWidth()
             .height(targetHeight(SheetRowHeight))
-            .dsFocusRing(focused, DsShapes.xs, Ds.focus, SheetRing, -SheetRing)
+            .dsFocusRing(focused, DsShapes.md, Ds.focus, SheetRing, -SheetRing)
             .focusRequester(focus.requesters[index])
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) focus.at = index }
+            .clip(DsShapes.md)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = SheetRowPadX),
         horizontalArrangement = Arrangement.spacedBy(SheetRowGap),

@@ -483,7 +483,6 @@ private fun FormField(field: PhoneFormField, value: String, error: String?, modi
         .clip(DsShapes.sm)
         .background(Ds.surface)
         .border(Hairline, if (error != null) Ds.danger else if (focused) Ds.accent else Ds.borderStrong, DsShapes.sm)
-        .padding(horizontal = FormFieldPad)
     Column(verticalArrangement = Arrangement.spacedBy(FormLabelGap)) {
         DsText(field.label, Ds.title, Ds.text)
         if (menu) {
@@ -491,7 +490,12 @@ private fun FormField(field: PhoneFormField, value: String, error: String?, modi
                 items = field.options.map { option -> MenuEntry.Item(option, icon = if (option == value) Lucide.Check else null) { onChange(option) } },
                 trigger = { open, _ ->
                     Row(
-                        modifier.then(frame).onFocusChanged { menuFocus = it.isFocused }.clickable(role = Role.DropdownList, onClick = open).semantics { contentDescription = field.label },
+                        modifier
+                            .then(frame)
+                            .onFocusChanged { menuFocus = it.isFocused }
+                            .clickable(role = Role.DropdownList, onClick = open)
+                            .padding(horizontal = FormFieldPad)
+                            .semantics { contentDescription = field.label },
                         horizontalArrangement = Arrangement.spacedBy(FormFieldGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -502,7 +506,7 @@ private fun FormField(field: PhoneFormField, value: String, error: String?, modi
             )
         } else {
             val timed = field.type == PhoneFormFieldType.Date || field.type == PhoneFormFieldType.Time
-            Row(frame, horizontalArrangement = Arrangement.spacedBy(FormFieldGap), verticalAlignment = Alignment.CenterVertically) {
+            Row(frame.padding(horizontal = FormFieldPad), horizontalArrangement = Arrangement.spacedBy(FormFieldGap), verticalAlignment = Alignment.CenterVertically) {
                 DsBareField(
                     value, onChange, field.placeholder, if (timed) Ds.phone.copy(fontFamily = Ds.mono.fontFamily) else Ds.phone,
                     modifier
@@ -714,7 +718,47 @@ fun PhoneSignedOutSheet(open: Boolean, onSignIn: () -> Unit, modifier: Modifier 
     }
 }
 
+@Composable
+fun PhoneModelSheet(
+    open: Boolean,
+    groups: List<ModelMenuGroup>,
+    onPick: (String) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String = MODEL_SHEET_TITLE,
+) {
+    DsBottomSheet(open, onClose, title, modifier) {
+        Column(
+            Modifier.fillMaxWidth().padding(bottom = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            groups.forEach { group ->
+                DsText(
+                    group.group.uppercase(),
+                    Ds.label,
+                    Ds.text3,
+                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+                group.models.forEach { option ->
+                    ai.nomi.designsystem.ds.DsSheetOption(
+                        label = option.label,
+                        detail = option.source,
+                        icon = if (option.source == MODEL_NOMI_CREDITS) Lucide.Sparkles else Lucide.Cpu,
+                        chosen = option.chosen,
+                        onClick = {
+                            onPick(option.key)
+                            onClose()
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
 // Web messages/en.json.
+private const val MODEL_SHEET_TITLE = "Model"
+private const val MODEL_NOMI_CREDITS = "Nomi credits"
 private const val CANCEL = "Cancel"
 private const val SAVE = "Save"
 private const val PAST_DATE = "That date has passed."

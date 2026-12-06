@@ -290,7 +290,7 @@ internal fun ColumnScope.DatabaseSheet(
                     Text("No tables yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 data.tables.forEach { table ->
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Query ${table.name}") { onSql("select * from ${table.name} limit $ROWS_SHOWN") }.padding(vertical = RowPaddingV / 2)) {
+                    Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(role = Role.Button, onClickLabel = "Query ${table.name}") { onSql("select * from ${table.name} limit $ROWS_SHOWN") }.padding(vertical = RowPaddingV / 2)) {
                         Text(table.name, style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace), color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(FILL))
                         Text(
                             listOfNotNull(table.rows?.let { "~$it rows" }, table.detail).joinToString(" · "),

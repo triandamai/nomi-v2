@@ -160,7 +160,7 @@ class ChatRichTest {
     }
 
     @Test
-    fun `shows numbered lines in mono with the syntax colours, the language and the file`() {
+    fun `shows numbered lines in mono with the syntax colours, the language and the file when expanded`() {
         bed.show {
             CodeBlock(
                 "export function weeklyBudget() {}", language = "typescript", file = "src/lib/budget.ts",
@@ -172,13 +172,16 @@ class ChatRichTest {
         }
         text("typescript").assertExists()
         text("src/lib/budget.ts").assertExists()
+        text("2 lines").assertExists()
+        rule.onNode(hasText("weeklyBudget", substring = true), useUnmergedTree = true).assertDoesNotExist()
+        text("typescript", false).performClick()
+        rule.waitForIdle()
         val first = rule.onNode(hasText("weeklyBudget", substring = true), useUnmergedTree = true)
         val second = rule.onNode(hasText("// done"), useUnmergedTree = true)
         assertEquals(bed.mono, first.textStyle().fontFamily)
         assertEquals(c(light.codeFn), first.spanColor("weeklyBudget"))
         assertEquals(c(light.codeKeyword), first.spanColor("export function"))
         assertEquals(c(light.text3), second.spanColor("// done"))
-        // The numbers are their own column, one per line, in mono.
         assertEquals(bed.mono, text("1").textStyle().fontFamily)
         text("2").assertExists()
     }
@@ -186,6 +189,8 @@ class ChatRichTest {
     @Test
     fun `copies the code itself, not the line numbers`() {
         bed.show { CodeBlock("a\nb") }
+        text("2 lines", false).performClick()
+        rule.waitForIdle()
         rule.onAllNodesWithText("a", useUnmergedTree = true).assertCountEquals(1)
         text("Copy", false).performClick()
         rule.waitForIdle()
@@ -196,27 +201,23 @@ class ChatRichTest {
     private val longCode = (1..12).joinToString("\n") { "line$it" }
 
     @Test
-    fun `starts folded on the first 8 lines and the toggle opens and closes it`() {
+    fun `starts collapsed by default and toggles open and closed from the header`() {
         bed.show { CodeBlock(longCode) }
-        text("line8").assertExists()
-        text("line9").assertDoesNotExist()
-        text("Show all 12 lines", false).performClick()
+        text("12 lines").assertExists()
+        text("line1").assertDoesNotExist()
+        text("12 lines", false).performClick()
+        rule.waitForIdle()
+        text("line1").assertExists()
         text("line12").assertExists()
-        text("Show less", false).performClick()
-        text("line9").assertDoesNotExist()
+        text("12 lines", false).performClick()
+        rule.waitForIdle()
+        text("line1").assertDoesNotExist()
     }
 
     @Test
-    fun `exactly 8 lines shows no toggle`() {
-        bed.show { CodeBlock((1..8).joinToString("\n") { "row$it" }) }
-        text("row8").assertExists()
-        rule.onAllNodesWithText("Show all 8 lines", useUnmergedTree = true).assertCountEquals(0)
-        rule.onAllNodesWithText("Show less", useUnmergedTree = true).assertCountEquals(0)
-    }
-
-    @Test
-    fun `copies the whole code while folded`() {
+    fun `copies the whole code while collapsed`() {
         bed.show { CodeBlock(longCode) }
+        text("line1").assertDoesNotExist()
         text("Copy", false).performClick()
         rule.waitForIdle()
         assertEquals(longCode, bed.clipboard.getText()?.text)
@@ -235,17 +236,23 @@ class ChatRichTest {
     )
 
     @Test
-    fun `shows the file, what it adds and removes, and each line on its own background`() {
+    fun `shows the file, what it adds and removes, and each line on its own background when expanded`() {
         bed.show { Diff("src/lib/budget.ts", hunks) }
         text("+2").assertExists()
         text("−1").assertExists()
         named("2 lines added, 1 removed").assertExists()
         assertEquals(c(light.accent), text("+2").textStyle().color)
+        text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertDoesNotExist()
+        text("src/lib/budget.ts", false).performClick()
+        rule.waitForIdle()
         text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertExists()
         val ground = c(light.bg)
         assertColor(c(light.diffDel).compositeOver(ground), rule.onNode(hasContentDescription("Removed: ", substring = true)).pixelAt(rule, 2.dp, 2.dp), "removed line")
         assertColor(c(light.diffAdd).compositeOver(ground), rule.onAllNodes(hasContentDescription("Added: ", substring = true))[0].pixelAt(rule, 2.dp, 2.dp), "added line")
         rule.onNode(hasContentDescription("Removed: ", substring = true)).assertExists()
+        text("src/lib/budget.ts", false).performClick()
+        rule.waitForIdle()
+        text("@@ -2,4 +2,6 @@ export function weeklyBudget").assertDoesNotExist()
     }
 
     @Test

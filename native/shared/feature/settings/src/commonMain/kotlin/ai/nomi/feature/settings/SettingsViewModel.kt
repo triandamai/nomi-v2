@@ -1,5 +1,6 @@
 package ai.nomi.feature.settings
 
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionPreferences
 import ai.nomi.data.SessionGate
@@ -8,7 +9,6 @@ import ai.nomi.network.HomeApi
 import ai.nomi.network.ProfileDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,28 +21,31 @@ class SettingsViewModel(
     private val companionPreferences: CompanionPreferences? = null,
     private val log: (String) -> Unit = {},
 ) : ViewModel() {
-    private val mutableProfile = MutableStateFlow<ProfileDto?>(null)
+    private val fallbackProfile = MutableStateFlow<ProfileDto?>(null)
 
     /** Who is signed in; null until loaded (or when it couldn't be). */
-    val profile: StateFlow<ProfileDto?> = mutableProfile.asStateFlow()
+    val profile: StateFlow<ProfileDto?> = appearance?.profile ?: fallbackProfile.asStateFlow()
 
     val theme: StateFlow<String> = appearance?.theme ?: MutableStateFlow(THEME_SYSTEM).asStateFlow()
     val timezone: StateFlow<String> = appearance?.timezone ?: MutableStateFlow("UTC").asStateFlow()
+    val language: StateFlow<String> = appearance?.language ?: MutableStateFlow(LANGUAGE_EN).asStateFlow()
     val islandEnabled: StateFlow<Boolean> = companionPreferences?.islandEnabled ?: MutableStateFlow(true).asStateFlow()
     val bubbleEnabled: StateFlow<Boolean> = companionPreferences?.bubbleEnabled ?: MutableStateFlow(true).asStateFlow()
     val soundsEnabled: StateFlow<Boolean> = companionPreferences?.soundsEnabled ?: MutableStateFlow(true).asStateFlow()
 
     init {
-        viewModelScope.launch {
-            try {
-                mutableProfile.value = home.profile()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                log("settings: load profile failed: $e")
+        if (appearance != null) {
+            viewModelScope.launch { appearance.refresh() }
+        } else {
+            viewModelScope.launch {
+                AppErrorHandler.run(
+                    context = "settings: load profile",
+                    onError = { _, raw -> log("settings: load profile failed: $raw") },
+                ) {
+                    fallbackProfile.value = home.profile()
+                }
             }
         }
-        viewModelScope.launch { appearance?.refresh() }
     }
 
     fun selectTheme(theme: String) {
@@ -51,6 +54,10 @@ class SettingsViewModel(
 
     fun selectTimezone(timezone: String) {
         appearance?.selectTimezone(timezone)
+    }
+
+    fun selectLanguage(language: String) {
+        appearance?.selectLanguage(language)
     }
 
     fun setIslandEnabled(enabled: Boolean) {
