@@ -522,8 +522,8 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   it, closed, counting what it has thought; each agent working at once has its own byline and row. The
   count is words, counted in the browser (the backend sends no reasoning tokens). Nomi's model is the
   chat's; another agent's comes with its thinking phase, and none shows until it does. The open text
-  holds at 240 while it streams (the pen draws it as long as its text), with no fade. The phone flow
-  isn't drawn yet: a phone uses the same row under its Mobile byline.
+  holds at 240 while it streams (the pen draws it as long as its text), with no fade. A phone (Flow /
+  Mobile Chat — Watch the crew think `cznmK`) uses the same row 12 under its Mobile byline.
 - Images Sora makes (`ChatImages`, her approval card) never show what they cost: the owner's call (2026-12-06),
   which overrides "Cost always visible" for images. The line under them says how many; the approval says
   what's made, in the chat's language, without the provider.
