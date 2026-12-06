@@ -285,7 +285,7 @@ export async function publish(gh: GitHub, id: number, user: User): Promise<Relea
 			if (taggedSha && taggedSha !== release.commitSha) throw new ReleaseRefused(`${release.tag} already points at another commit on GitHub.`);
 			const head = taggedSha ? { sha: release.commitSha } : await gh.branchHead(release.branch);
 			if (!head) throw missingBranch(release.branch);
-			const refusal = canPublish(editable, head.sha, leaders());
+			const refusal = canPublish(editable, head.sha, leaders(), user.email);
 			if (refusal) throw new ReleaseRefused(refusal);
 			changingGitHub = true;
 			if (!taggedSha) await gh.createRef(tagRef, release.commitSha);

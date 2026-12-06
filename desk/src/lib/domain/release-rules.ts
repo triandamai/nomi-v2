@@ -45,9 +45,13 @@ export function canApprove(r: Approvable, userId: number): string | null {
 	return null;
 }
 
-export function canPublish(r: Publishable, headSha: string, leaders: Leaders): string | null {
+/** Whether [email] is the founder's or the CTO's. They publish production without approvals. */
+export const isLeader = (email: string | null | undefined, leaders: Leaders): boolean => !!email?.trim() && !leadersProblem(leaders) && isLead(email, leaders);
+
+export function canPublish(r: Publishable, headSha: string, leaders: Leaders, publisherEmail?: string): string | null {
 	if (r.status && r.status !== 'draft') return 'This release is already published.';
 	if (headSha !== r.commitSha) return `${r.branch} moved to ${headSha.slice(0, SHORT_SHA_LENGTH)}. Use latest commit first.`;
 	if (r.environment === 'staging') return null;
+	if (isLeader(publisherEmail, leaders)) return null;
 	return approvalsMissing(r, leaders);
 }
