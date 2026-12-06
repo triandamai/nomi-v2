@@ -19,5 +19,17 @@ export const actorName = (locals: App.Locals) => (locals.user as User).name;
 export function requireAdmin(locals: App.Locals) {
 	if (locals.user?.role !== 'admin') error(403, { message: 'Only admins can do this.' });
 }
+export function requireWikiEditor(locals: App.Locals): User {
+	const user = locals.user as User | null;
+	if (!user?.canEditWiki) error(403, { message: 'Only founders, admins, or granted Wiki editors can edit.' });
+	return user;
+}
+export function requireWikiManager(locals: App.Locals): User {
+	const user = locals.user as User | null;
+	if (!user || (user.role !== 'admin' && !user.isFounder)) {
+		error(403, { message: 'Only founders or admins can manage Wiki edit access.' });
+	}
+	return user;
+}
 export const invalid = (errors: Record<string, string>) => json({ errors }, { status: 422 });
 export const ok = (data: unknown = { ok: true }) => json(data);

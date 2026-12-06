@@ -15,5 +15,9 @@ export function hasBrainBearerToken(request: Request, configured = process.env.D
 }
 
 export function isBrainReadRequest(pathname: string, method: string): boolean {
-	return method === 'GET' && /^\/api\/brain\/(llms\.txt|llms-full\.txt|context\.json)\/?$/.test(pathname);
+	if (method !== 'GET') return false;
+	return (
+		/^\/api\/brain\/(llms\.txt|llms-full\.txt|context\.json)\/?$/.test(pathname) ||
+		/^\/api\/wiki(\/export\.md)?\/?$/.test(pathname)
+	);
 }

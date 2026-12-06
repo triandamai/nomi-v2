@@ -4,13 +4,18 @@ import { hasBrainBearerToken, isBrainReadRequest } from './brain-auth';
 describe('brain bearer token authentication', () => {
 	const secret = 'nomi-brain-secret-token-2026';
 
-	it('matches only read-only GET brain API routes', () => {
+	it('matches only read-only GET brain and wiki export routes', () => {
 		expect(isBrainReadRequest('/api/brain/llms.txt', 'GET')).toBe(true);
 		expect(isBrainReadRequest('/api/brain/llms-full.txt', 'GET')).toBe(true);
 		expect(isBrainReadRequest('/api/brain/context.json', 'GET')).toBe(true);
+		expect(isBrainReadRequest('/api/wiki', 'GET')).toBe(true);
+		expect(isBrainReadRequest('/api/wiki/export.md', 'GET')).toBe(true);
+		expect(isBrainReadRequest('/api/wiki', 'POST')).toBe(false);
+		expect(isBrainReadRequest('/api/wiki/access', 'PATCH')).toBe(false);
 		expect(isBrainReadRequest('/api/brain/llms.txt', 'POST')).toBe(false);
 		expect(isBrainReadRequest('/api/posts', 'GET')).toBe(false);
 		expect(isBrainReadRequest('/brain', 'GET')).toBe(false);
+		expect(isBrainReadRequest('/wiki', 'GET')).toBe(false);
 	});
 
 	it('accepts valid bearer tokens and rejects missing, short, or wrong tokens', () => {

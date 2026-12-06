@@ -1,4 +1,4 @@
-import type { Item, Member } from './types';
+import type { Item, Member, WikiPage } from './types';
 
 export type BrainSectionId =
 	| 'overview'
@@ -99,6 +99,18 @@ export type LiveBrainSnapshot = {
 	origin: string;
 	members: Pick<Member, 'id' | 'name' | 'isFounder' | 'active' | 'email' | 'hasAccount'>[];
 	items: Pick<Item, 'id' | 'title' | 'area' | 'owner' | 'status' | 'due' | 'notes'>[];
+	wikiPages?: Pick<WikiPage, 'slug' | 'space' | 'audience' | 'title' | 'summary' | 'brainTab' | 'updatedAt' | 'body'>[];
+};
+
+export const RELATED_WIKI_BY_TAB: Record<BrainSectionId, string[]> = {
+	overview: ['welcome-to-nomi', 'brand-voice-and-stealth-rules', 'legal-privacy-and-compliance'],
+	crew: ['meet-the-crew'],
+	architecture: ['system-architecture'],
+	design: ['ux-gated-pipeline', 'design-language'],
+	playbook: ['local-dev-and-ci', 'releases-for-non-engineers'],
+	roadmap: ['content-and-daily-cadence', 'releases-for-non-engineers'],
+	onboarding: ['welcome-to-nomi', 'local-dev-and-ci'],
+	agents: ['working-with-ai-agents', 'brand-voice-and-stealth-rules'],
 };
 
 export const BRAIN_BASELINE = {
@@ -679,7 +691,7 @@ export type BrainSearchHit = {
 	detail: string;
 };
 
-export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'members' | 'items'>): BrainSearchHit[] {
+export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'members' | 'items' | 'wikiPages'>): BrainSearchHit[] {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return [];
 
@@ -720,6 +732,13 @@ export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'm
 		}
 	}
 
+	if (snapshot?.wikiPages) {
+		for (const wp of snapshot.wikiPages) {
+			const brainTab = (wp.brainTab as BrainSectionId | null) ?? 'overview';
+			pushIf(brainTab, `Wiki · ${wp.space}`, wp.title, `${wp.audience} · /wiki/${wp.slug}`, `${wp.summary} ${wp.body}`);
+		}
+	}
+
 	return hits;
 }
 
@@ -732,9 +751,11 @@ export function renderLlmsTxt(origin: string): string {
 		`> Hosted inside Nomi Desk at ${base}/brain.`,
 		'',
 		'## Machine-Readable Endpoints',
-		`- [Full Source Brain Markdown](${base}/api/brain/llms-full.txt): Complete verified product, crew, architecture, UX gate, release playbook, onboarding, and live portal team/plan snapshot.`,
+		`- [Full Source Brain Markdown](${base}/api/brain/llms-full.txt): Complete verified product, crew, architecture, UX gate, release playbook, live portal team/plan, and live Team Wiki snapshot.`,
+		`- [Team Wiki Markdown Export](${base}/api/wiki/export.md): Complete GitBook-style Team Wiki handbook for non-technical and technical readers.`,
 		`- [Structured Agent Context JSON](${base}/api/brain/context.json): Programmatic JSON feed for subagents and orchestrators.`,
-		`- [Interactive Knowledge Base](${base}/brain): Searchable team UI inside portal.nomi.build.`,
+		`- [Interactive Knowledge Base](${base}/brain): Searchable Source Brain inside portal.nomi.build.`,
+		`- [Team Wiki](${base}/wiki): Editable GitBook-style handbook inside portal.nomi.build.`,
 		'',
 		'## Non-Negotiable Agent Rules',
 		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}); never push directly to main, staging/**, or release/**.`,
@@ -829,6 +850,20 @@ export function renderLlmsFull(snapshot: LiveBrainSnapshot): string {
 		'',
 	];
 
+	if (snapshot.wikiPages?.length) {
+		lines.push(
+			'## 10. Live Team Wiki Chapters (from Portal Database)',
+			...snapshot.wikiPages.flatMap((w) => [
+				`### ${w.title} (/wiki/${w.slug})`,
+				`- Space: ${w.space} · Audience: ${w.audience} · Updated: ${w.updatedAt}`,
+				`- Summary: ${w.summary}`,
+				'',
+				w.body.trim(),
+				'',
+			]),
+		);
+	}
+
 	return lines.join('\n');
 }
 
@@ -868,6 +903,16 @@ export function buildAgentContext(snapshot: LiveBrainSnapshot) {
 				status: i.status,
 				due: i.due,
 				notes: i.notes,
+			})),
+			wikiPages: (snapshot.wikiPages ?? []).map((w) => ({
+				slug: w.slug,
+				space: w.space,
+				audience: w.audience,
+				title: w.title,
+				summary: w.summary,
+				brainTab: w.brainTab,
+				updatedAt: w.updatedAt,
+				body: w.body,
 			})),
 		},
 	};
