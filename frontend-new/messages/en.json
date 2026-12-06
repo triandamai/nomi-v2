@@ -4136,5 +4136,20 @@
 	"admin_cfg_sandbox_status_on": "On · {provider}",
 	"admin_cfg_sandbox_status_off": "Off",
 	"admin_cfg_sandbox_active_disabled_warning": "{provider} is currently switched off. Turn it on below or switch the active provider to run server sandboxes.",
-	"admin_cfg_sandbox_shared": "Runtime & limits"
+	"admin_cfg_sandbox_shared": "Runtime & limits",
+	"studio_export": "Export",
+	"studio_export_title": "Export version {version}",
+	"studio_export_pdf": "PDF",
+	"studio_export_pptx": "PowerPoint",
+	"studio_export_notes_kept": "notes kept",
+	"studio_export_kind_pdf": "PDF",
+	"studio_export_kind_pptx": "PowerPoint file",
+	"studio_export_kind_mp4": "MP4",
+	"studio_export_making": "Making the {kind}",
+	"studio_export_making_detail": "version {version} · you can keep working",
+	"studio_export_ready": "Your {kind} is ready",
+	"studio_export_download": "Download",
+	"studio_export_failed": "Couldn’t make the {kind}",
+	"studio_export_nothing_charged": "Nothing was charged.",
+	"studio_export_try_again": "Try again"
 }

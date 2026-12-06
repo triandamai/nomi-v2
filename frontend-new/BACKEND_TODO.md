@@ -522,3 +522,12 @@ Found while building the landing page (2026-11-21).
 - **Until then:** Settings › Terms & privacy leaves the row out; the Privacy Policy says to write to legal@nomi.build.
 
 Found while building the legal pages (2026-12-01).
+
+### A design's exports, listed
+- **Needed by:** *Flow / Presentation Studio — A deck from Sora* (eUQ70) and *Video Maker Studio* (dVvzU), step 1: the project panel's Files row ("PDF · 2.4 MB · today").
+- **Why:** the panel can't say which files were made from the project, or offer them again without rendering.
+- **What exists today:** `GET /api/sessions/:id/design/versions/:version/export?format=pdf|pptx|mp4` renders a file or serves the copy it keeps in storage (`design-exports/<session>/v<version>.<ext>`); nothing lists those copies.
+- **Proposed contract:** `GET /api/sessions/:id/design/exports` → `[{ version, format, bytes, created_at }]`, newest first.
+- **Until then:** the Files row reads a dash.
+
+Found while wiring Presentation Studio's Export (2026-12-06).
