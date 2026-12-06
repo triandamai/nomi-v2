@@ -305,11 +305,11 @@
 
 <svelte:window onkeydown={onkey} onclick={() => (projCtx = null)} />
 
-<div class="flex h-full min-h-0 bg-bg text-text">
+<div data-app-shell class="fixed inset-0 flex overflow-hidden bg-bg text-text">
 	<!-- Collapsible Sidebar -->
 	<aside
 		class={[
-			'fixed inset-y-0 left-0 z-30 flex shrink-0 flex-col border-r border-border bg-surface/60 transition-[width,transform] duration-200 md:static md:translate-x-0',
+			'fixed inset-y-0 left-0 z-30 flex h-full shrink-0 flex-col border-r border-border bg-surface/60 transition-[width,transform] duration-200 md:static md:translate-x-0',
 			ui.sidebarCollapsed ? 'md:w-14' : 'w-62',
 			ui.navOpen ? 'w-64 translate-x-0 bg-bg shadow-float' : '-translate-x-full',
 		]}
@@ -656,7 +656,7 @@
 	{/if}
 
 	<!-- Main Content Column -->
-	<div class="flex min-w-0 flex-1 flex-col">
+	<div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
 		<!-- Unified 46px Top Bar -->
 		<header class="flex h-11.5 shrink-0 items-center gap-2 border-b border-border bg-bg px-3 md:px-5">
 			<span class="md:hidden">
@@ -820,7 +820,7 @@
 		</header>
 
 		<!-- Page Canvas -->
-		<main class={['min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto pb-16 md:pb-0']}>
+		<main class={['relative min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto pb-16 md:pb-0']}>
 			{#if fullBleed}
 				<div class="h-full min-h-0 w-full pb-14 md:pb-0">
 					{@render children()}

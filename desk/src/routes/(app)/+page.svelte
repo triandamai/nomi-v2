@@ -92,7 +92,7 @@
 </div>
 
 <!-- Ask Nomi Strip -->
-<form onsubmit={askNomi} class="mb-8 flex items-center gap-2.5 rounded-md border border-border bg-surface px-3 py-2 focus-within:border-accent focus-within:shadow-focus">
+<form onsubmit={askNomi} class="relative mb-8 flex items-center gap-2.5 rounded-md border border-border bg-surface px-3 py-2 focus-within:border-accent focus-within:shadow-focus">
 	<span class="inline-flex size-6 shrink-0 items-center justify-center rounded-xs bg-accent text-accent-ink"><Sparkles size={14} strokeWidth={1.75} /></span>
 	<label for="home-ask" class="sr-only">Ask Nomi</label>
 	<input
