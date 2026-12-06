@@ -5,7 +5,7 @@
 	import FilterTabs from '$ds/projects/FilterTabs.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
 	import { runPill } from '$lib/domain/pipeline';
-	import { CATEGORY_OPTIONS, categoryLabel, emptyCopy } from '$lib/domain/release-view';
+	import { CATEGORY_OPTIONS, buildTypeLabel, categoryLabel, emptyCopy } from '$lib/domain/release-view';
 	import { compareVersions, parseVersion } from '$lib/domain/semver';
 	import type { Release, ReleaseCategory } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
@@ -84,7 +84,10 @@
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-ui font-medium break-all">{r.tag}</span>
 										<Pill tone={STATUS[r.status].tone} label={STATUS[r.status].label} />
-										{#if r.category === 'native'}<Pill tone="info" label={categoryLabel(r.category)} />{/if}
+										{#if r.category === 'native'}
+											<Pill tone="info" label={categoryLabel(r.category)} />
+											<Pill tone={r.buildType === 'debug' ? 'warn' : 'muted'} label={buildTypeLabel(r.buildType)} />
+										{/if}
 										{#if run}<Pill tone={run.tone} label={run.label} />{/if}
 									</div>
 									<p class="text-caption text-text-2">
