@@ -99,7 +99,7 @@ Default to subtraction.
 - Dark mode as black plus neon instead of a full tonal ramp (page, panel, raised, stroke, text, muted).
 - Colour as the only signal of state; add an icon, label or weight change.
 - Inter, an indigo accent or a purple gradient on a client who has a brand means the brand was guessed: trace every brand value to a source (`brand-extract`).
-- On this canvas there are no gradients or blur. Do not fake them with stacks of semi-transparent rectangles.
+- Do not fake CSS backdrop-blur or frosted glass with stacks of semi-transparent rectangles; use clean solid surfaces or subtle linear gradients instead.
 
 ### Imagery and icons
 - A photo placeholder with no internal canvas note. Every placeholder frame names the photo it stands for inside the frame (`Photo · Siti Rahayu cutting a customer's hair, window light`), never as a visible caption or description under an image on the page (`taste-core` rule 1).
@@ -164,7 +164,7 @@ Precise names keep revisions surgical:
 
 ## `.pen` canvas aesthetic & anti-wireframe craft
 
-OpenPencil draws flat solid fills (no CSS gradients or backdrop blur). Without deliberate art direction, flat vector frames collapse into grey wireframes. Before saving, verify every artboard uses these aesthetic levers:
+OpenPencil draws solid fills, linear gradients, shadows, vector paths, and `_images/` photo fills (no CSS backdrop-blur or WebGL shaders). Without deliberate art direction, frames still collapse into grey wireframes. Before saving, verify every artboard uses these aesthetic levers:
 
 - **One unmistakable focal anchor per viewport:** Lead with one dominant element — oversized tight-tracked display type (`56–72px`, weight `400–500`, tracking `-2%` to `-4%`), a 55–65% visual/product stage, or a high-contrast dark/brand chapter band. Never give three boxes equal visual weight.
 - **Tonal layering over border soup:** Build depth with 3-step tonal grounds (`$color-background` → `$color-muted` → `$color-card` or `$color-inverse`) and 35–45% open negative space. Delete `1px` borders around groups that proximity and ground contrast already separate.
@@ -178,6 +178,8 @@ OpenPencil draws flat solid fills (no CSS gradients or backdrop blur). Without d
 |---|---|
 | Centered hero + pill eyebrow + 2 buttons + 3 identical icon-in-tinted-square cards | Asymmetric split or editorial headline + real product/photo stage + varied section rhythm |
 | `#ffffff` + `#6366f1` indigo/violet + `#f3f4f6` grey, or `#000000` + neon purple glow | Trade-grounded palette from `taste-color`; 90–95% neutral interface, one disciplined accent |
+| Pastel/mint-washed app chrome or dark swamp-green + glowing neon buttons | Clean neutral `#FFFFFF`/`#F8F9FA` (light) or `#09090B`/`#18181B` (dark) with 1 restrained accent CTA and neutral ink pills |
+| Dense 4-sided bordered box grids for menu items, KPIs or settings rows | Open tonal rows separated by space or single-edge hairlines (`{ "bottom": 1 }`), generous padding, and strong type hierarchy |
 | Tracked uppercase eyebrow (`0.15em`) above every `h2` | Let `h2` scale, weight, and top spacing carry hierarchy; drop the eyebrow |
 | Cards inside cards, coloured left-border strips, "Most Popular" badge, pulsing live dot on static pages | Single-layer tonal panels or hairline-ruled rows; static factual labels |
 | Stock AI copy ("Elevate", "Seamless", "Next-gen", "All-in-one", "Supercharge", "Solusi terbaik", "Tingkatkan bisnis Anda") | Plain category nouns, concrete facts from the brief, specific verb + object CTAs |

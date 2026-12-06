@@ -3259,6 +3259,8 @@
 	"studio_inspector_checks": "Pemeriksaan ({count})",
 	"studio_inspector_no_tokens": "Desain ini belum punya token.",
 	"studio_inspector_no_issues": "Tidak ada yang perlu diperbaiki.",
+	"studio_theme_light": "Tema terang",
+	"studio_theme_dark": "Tema gelap",
 	"studio_openpencil_copy_svg": "Salin sebagai SVG",
 	"phone_form_edit": "Ubah {title}",
 	"phone_run_option_research_detail": "Tidak ada yang dibagikan.",

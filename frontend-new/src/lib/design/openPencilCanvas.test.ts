@@ -876,4 +876,254 @@ describe('a .pen version the canvas could not read', () => {
 		]);
 		expect(drawnImages).toBe(1);
 	});
+
+	it('isolates light and dark frames on the same canvas and honors themeOverride', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			themes: { theme: ['light', 'dark'] },
+			variables: {
+				'color-bg': {
+					type: 'color',
+					value: [{ value: '#FFFFFF' }, { value: '#09090B', theme: { theme: 'dark' } }]
+				},
+				'color-fg': {
+					type: 'color',
+					value: [{ value: '#111111' }, { value: '#F4F4F5', theme: { theme: 'dark' } }]
+				}
+			},
+			children: [
+				{
+					type: 'frame',
+					id: 'light-screen',
+					name: 'Light Screen',
+					x: 0,
+					y: 0,
+					width: 400,
+					height: 300,
+					layout: 'vertical',
+					fill: '$color-bg',
+					theme: { theme: 'light' },
+					children: [
+						{ type: 'text', id: 'light-title', content: 'Light Title', fontSize: 20, fill: '$color-fg' }
+					]
+				},
+				{
+					type: 'frame',
+					id: 'dark-screen',
+					name: 'Dark Screen',
+					x: 480,
+					y: 0,
+					width: 400,
+					height: 300,
+					layout: 'vertical',
+					fill: '$color-bg',
+					theme: { theme: 'dark' },
+					children: [
+						{ type: 'text', id: 'dark-title', content: 'Dark Title', fontSize: 20, fill: '$color-fg' }
+					]
+				}
+			]
+		});
+
+		const paintAndCapture = (themeOverride: string | null) => {
+			const model = buildStudioSceneModel({
+				directions,
+				preview,
+				activeDirection: directions[0],
+				rawPenJson: rawPen,
+				themeOverride
+			});
+			const fills: string[] = [];
+			const texts: Array<{ text: string; fillStyle: string }> = [];
+			const dummyCtx: any = {
+				measureText: (text: string) => ({ width: text.length * 8 }),
+				save: () => {},
+				restore: () => {},
+				scale: () => {},
+				translate: () => {},
+				clearRect: () => {},
+				beginPath: () => {},
+				rect: () => {},
+				roundRect: () => {},
+				fill: () => fills.push(String(dummyCtx.fillStyle).toLowerCase()),
+				stroke: () => {},
+				fillText: (text: string) => texts.push({ text, fillStyle: String(dummyCtx.fillStyle).toLowerCase() }),
+				fillRect: () => {},
+				strokeRect: () => {},
+				clip: () => {}
+			};
+			paintOpenPencilSceneCanvas({ clientWidth: 1000, clientHeight: 400, getContext: () => dummyCtx } as any, model, {
+				panX: 0,
+				panY: 0,
+				zoom: 1,
+				hoveredNodeId: null,
+				selectedNodeId: null
+			});
+			return { model, fills, texts };
+		};
+
+		const defaultRes = paintAndCapture(null);
+		expect(defaultRes.model.themes).toEqual(['light', 'dark']);
+		expect(defaultRes.fills.some((f) => /#ffffff|rgb\(255,\s*255,\s*255\)/.test(f))).toBe(true);
+		expect(defaultRes.fills.some((f) => /#09090b|rgb\(9,\s*9,\s*11\)/.test(f))).toBe(true);
+		expect(defaultRes.texts.find((t) => t.text === 'Light Title')?.fillStyle).toMatch(/#111111|rgb\(17,\s*17,\s*17\)/);
+		expect(defaultRes.texts.find((t) => t.text === 'Dark Title')?.fillStyle).toMatch(/#f4f4f5|rgb\(244,\s*244,\s*245\)/);
+
+		const forcedLight = paintAndCapture('light');
+		expect(forcedLight.fills.some((f) => /#09090b|rgb\(9,\s*9,\s*11\)/.test(f))).toBe(false);
+		expect(forcedLight.texts.every((t) => /#111111|rgb\(17,\s*17,\s*17\)/.test(t.fillStyle))).toBe(true);
+
+		const forcedDark = paintAndCapture('dark');
+		expect(forcedDark.fills.some((f) => /#ffffff|rgb\(255,\s*255,\s*255\)/.test(f))).toBe(false);
+		expect(forcedDark.texts.every((t) => /#f4f4f5|rgb\(244,\s*244,\s*245\)/.test(t.fillStyle))).toBe(true);
+	});
+
+	it('draws independent per-side strokes as lines without squaring stroke alpha', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			children: [
+				{
+					type: 'frame',
+					id: 'screen',
+					width: 400,
+					height: 200,
+					layout: 'vertical',
+					fill: '#FFFFFF',
+					children: [
+						{
+							type: 'frame',
+							id: 'row-divider',
+							width: 360,
+							height: 48,
+							stroke: { align: 'inside', thickness: { bottom: 1 }, fill: '#12241B20' }
+						}
+					]
+				}
+			]
+		});
+
+		const model = buildStudioSceneModel({ directions, preview, activeDirection: directions[0], rawPenJson: rawPen });
+		const strokes: Array<{ strokeStyle: string; lineWidth: number; isLine: boolean; roundRectCalled: boolean }> = [];
+		let roundRectCalledSinceBegin = false;
+		let lineSinceBegin = false;
+		const dummyCtx: any = {
+			measureText: (t: string) => ({ width: t.length * 8 }),
+			save: () => {},
+			restore: () => {},
+			scale: () => {},
+			translate: () => {},
+			clearRect: () => {},
+			beginPath: () => {
+				roundRectCalledSinceBegin = false;
+				lineSinceBegin = false;
+			},
+			rect: () => {},
+			roundRect: () => {
+				roundRectCalledSinceBegin = true;
+			},
+			moveTo: () => {},
+			lineTo: () => {
+				lineSinceBegin = true;
+			},
+			fill: () => {},
+			stroke: () => {
+				strokes.push({
+					strokeStyle: String(dummyCtx.strokeStyle),
+					lineWidth: Number(dummyCtx.lineWidth),
+					isLine: lineSinceBegin,
+					roundRectCalled: roundRectCalledSinceBegin
+				});
+			},
+			fillText: () => {},
+			fillRect: () => {},
+			strokeRect: () => {},
+			clip: () => {}
+		};
+
+		paintOpenPencilSceneCanvas({ clientWidth: 500, clientHeight: 300, getContext: () => dummyCtx } as any, model, {
+			panX: 0,
+			panY: 0,
+			zoom: 1,
+			hoveredNodeId: null,
+			selectedNodeId: null
+		});
+
+		const lineStrokes = strokes.filter((s) => s.isLine && !s.roundRectCalled);
+		expect(lineStrokes).toHaveLength(1);
+		expect(lineStrokes[0].lineWidth).toBe(1);
+		const alphaMatch = lineStrokes[0].strokeStyle.match(/rgba\([^,]+,[^,]+,[^,]+,\s*([\d.]+)\)/i);
+		expect(alphaMatch).not.toBeNull();
+		expect(Number(alphaMatch![1])).toBeCloseTo(0x20 / 255, 2);
+	});
+
+	it('centers text vertically, quotes multi-word font tokens, and collects bound fonts', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			variables: {
+				'font-heading': { type: 'string', value: 'Plus Jakarta Sans' }
+			},
+			children: [
+				{
+					type: 'frame',
+					id: 'btn-wrap',
+					width: 240,
+					height: 80,
+					layout: 'none',
+					fill: '#FFFFFF',
+					children: [
+						{
+							type: 'text',
+							id: 'btn-label',
+							x: 0,
+							y: 0,
+							width: 200,
+							height: 48,
+							content: 'Checkout',
+							fontFamily: '$font-heading',
+							fontSize: 16,
+							textAlignVertical: 'middle',
+							fill: '#18181B'
+						}
+					]
+				}
+			]
+		});
+
+		const model = buildStudioSceneModel({ directions, preview, activeDirection: directions[0], rawPenJson: rawPen });
+		expect(model.fontFamilies).toContain('Plus Jakarta Sans');
+
+		const textCalls: Array<{ text: string; y: number; font: string }> = [];
+		const dummyCtx: any = {
+			measureText: (t: string) => ({ width: t.length * 8 }),
+			save: () => {},
+			restore: () => {},
+			scale: () => {},
+			translate: () => {},
+			clearRect: () => {},
+			beginPath: () => {},
+			rect: () => {},
+			roundRect: () => {},
+			fill: () => {},
+			stroke: () => {},
+			fillText: (text: string, _x: number, y: number) => {
+				textCalls.push({ text, y, font: String(dummyCtx.font) });
+			},
+			fillRect: () => {},
+			strokeRect: () => {},
+			clip: () => {}
+		};
+
+		paintOpenPencilSceneCanvas({ clientWidth: 300, clientHeight: 200, getContext: () => dummyCtx } as any, model, {
+			panX: 0,
+			panY: 0,
+			zoom: 1,
+			hoveredNodeId: null,
+			selectedNodeId: null
+		});
+
+		const labelCall = textCalls.find((c) => c.text === 'Checkout');
+		expect(labelCall).toBeDefined();
+		expect(labelCall!.y).toBeGreaterThan(4);
+		expect(labelCall!.font).toContain('"Plus Jakarta Sans"');
+	});
 });

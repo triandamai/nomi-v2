@@ -3259,6 +3259,8 @@
 	"studio_inspector_checks": "Checks ({count})",
 	"studio_inspector_no_tokens": "This design has no tokens yet.",
 	"studio_inspector_no_issues": "Nothing to fix.",
+	"studio_theme_light": "Light theme",
+	"studio_theme_dark": "Dark theme",
 	"studio_openpencil_copy_svg": "Copy as SVG",
 	"phone_form_edit": "Edit {title}",
 	"phone_run_option_research_detail": "Nothing shared.",

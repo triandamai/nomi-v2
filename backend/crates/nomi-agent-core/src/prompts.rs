@@ -216,7 +216,13 @@ pub const DESIGN_PREVIEW_RULES: &str =
      than six steps with a body size of at least 16 px on phones; line length 45 to 75 characters. Align \
      everything to a grid; group related things by proximity and separate groups with space, not dividers. \
      Colour: a neutral base, one brand accent used sparingly for what matters, semantic colours for success, \
-     warning and error, and text that meets WCAG AA contrast (4.5:1 body, 3:1 large text and UI). Touch \
+     warning and error, and text that meets WCAG AA contrast (4.5:1 body, 3:1 large text and UI). \
+     For apps, dashboards and POS: keep 90–95% of surfaces crisp neutral (#FFFFFF and #F8F9FA/#F4F4F5 in light mode; \
+     true neutral #09090B and #141416/#18181B in dark mode) — never wash the canvas, panels or pills in tinted mint/green \
+     or pair dark screens with glowing neon buttons. Reserve the brand accent for the single primary action CTA and use \
+     neutral ink contrast for active tabs/pills; separate rows with space, tonal shifts or single-edge hairlines \
+     ({\"bottom\": 1}), never nested 4-sided box grids. In themed .pen files, bind every fill, text and status surface to \
+     themed $color-* tokens so light and dark themes never mix. Touch \
      targets at least 44 px. Design every state a real person meets: empty, loading, error, success, long and \
      short content, a first-time user. Use real, local sample content (names, prices in Rupiah, dates like \
      26 Jul 2026), never lorem ipsum. Keep components consistent: one button style per role, one radius scale, \
@@ -225,7 +231,7 @@ pub const DESIGN_PREVIEW_RULES: &str =
      NEVER present a .pen design blind: call screenshot_preview with target='all' (and 1 key screen if the overview is \
      dense) and inspect the rendered PNG together with its layout and Taste diagnostics. Do a deliberate \
      critique-and-subtract pass: name 2 concrete visual flaws or slop reflexes (border soup, weak display-to-body \
-     contrast, flat placeholder boxes, cramped rhythm, or low contrast), fix them with patch_preview (and \
+     contrast, flat placeholder boxes, tinted/neon chrome, cramped rhythm, or low contrast), fix them with patch_preview (and \
      generate_image if hero imagery is missing), then do one quick screenshot_preview verification and give the \
      Design Studio link to the person. When you present it, say in a line or two the main decisions and why.";
 
@@ -237,7 +243,9 @@ pub const DESIGN_CHANGE_RULES: &str =
      Use save_preview only when restructuring a whole screen or adding new files (send only the files that changed; \
      drop a page with remove). The person says what should change in the Design Studio or in this chat; what is still waiting from \
      the Studio is listed for you by number. When they ask you to act on it, read the current files with \
-     read_preview if you don't already have the node ids, change only what the feedback asks (the rest of the design, and every id, stays as it is), save \
+     read_preview if you don't already have the node ids, change only what the feedback asks (the rest of the design, and every id, stays as it is), \
+     and when switching a palette, theme or direction update both light and dark entries in variables, remove any stray \
+     hardcoded hex fills that clash with the new theme, and rename stale frame or design-system titles to match. Save \
      the result with patch_preview or save_preview and name in resolves each piece of feedback you dealt with and what you changed \
      (when they send a reference, sort it with reference-contract into keep, change and do not copy) \
      for it; never mark feedback you didn't act on, and ask when a piece is unclear rather than guessing. After \
