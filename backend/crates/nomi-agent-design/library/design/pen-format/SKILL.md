@@ -83,70 +83,82 @@ Draw an icon as a `path`: `{ "type": "path", "id": "icon-cart", "width": 20, "he
 
 ### Photos and pictures
 
-Real imagery separates a studio-grade design from a wireframe. For 1–2 signature visuals (a hero photograph, a product shot, an editorial illustration), call `generate_image` first and apply the returned `_images/<file>` path with `{ "type": "image", "src": "_images/<file>" }` on a `rectangle` or `frame` (it crops with aspect-fill cover inside `cornerRadius`). For secondary repeated thumbnails where you don't generate an image, use a palette-tinted frame with a short `Photo · …` note for Koda — never leave an entire editorial or consumer screen with only grey placeholder boxes.
+For 1–2 signature visuals (hero photo, product shot, illustration), call `generate_image` first and apply `_images/<file>` via `{ "type": "image", "src": "_images/<file>" }` on a `rectangle` or `frame` (aspect-fill crop inside `cornerRadius`). For secondary thumbnails without images, use a palette-tinted frame with a short `Photo · …` note for Koda — never leave an entire screen as grey placeholder boxes.
 
 ## Tokens and themes
 
-- `variables` holds the tokens: `"type": "color"` (hex), `"number"` (spacing, sizes, radii) or `"string"` (font families). Use them anywhere as `"$name"`: fills, strokes, `gap`, `padding`, `cornerRadius`, sizes, `fontFamily`.
-- Name colours by their shadcn role with a `color-` prefix, so each maps to the CSS variable Koda sets: `color-background`, `color-foreground`, `color-card`, `color-primary`, `color-primary-foreground`, `color-muted-foreground`, `color-border`, `color-ring`, `color-destructive` (the full set is in components-kit). Then `space-1`…`space-12`, `radius-sm`…`radius-2xl`, `font-heading`, `font-body`.
-- Give every top-level frame its own `fill`: one without is painted the Studio's default background.
-- Themes: add `"themes": { "theme": ["light", "dark"] }`; the axis must be named `theme`. Give a colour its value per theme as a list: `[{ "value": "#FFFFFF" }, { "value": "#0E0E10", "theme": { "theme": "dark" } }]`. The first entry is light.
-- Put `"theme": { "theme": "dark" }` or `"theme": { "theme": "light" }` on **every** top-level frame once the document has themes: a theme set on one frame carries on to the frames after it.
+- `variables` holds `"type": "color"` (hex), `"number"` (spacing, radii) or `"string"` (fonts), used anywhere as `"$name"`.
+- Name colours with `color-` for shadcn mapping (`color-background`, `color-foreground`, `color-card`, `color-primary`, `color-primary-foreground`, `color-muted-foreground`, `color-border`, `color-ring`, `color-destructive`), plus `space-1`…`space-12`, `radius-sm`…`radius-2xl`, `font-heading`, `font-body`.
+- Give every top-level frame its own `fill`.
+- Themes: `"themes": { "theme": ["light", "dark"] }` (axis must be `theme`). Give themed colours `[{ "value": "#FFFFFF" }, { "value": "#0E0E10", "theme": { "theme": "dark" } }]` (light first).
+- Put `"theme": { "theme": "dark" }` or `"theme": { "theme": "light" }` on **every** top-level frame once themed (theme carries forward). Bind every surface, text, border and alert fill in themed screens to `$color-*` tokens (never hardcode `#FFFFFF`/`#FEF2F2` inside a themed screen) and update stale frame titles when a palette changes. Single-edge hairlines (`{ "bottom": 1 }`) draw cleanly on canvas and screenshots.
 
 ## Components and instances
 
-- A frame with `"reusable": true` is a component. Keep the design system compact (one tight token + component strip on the left) so most of your budget goes into the actual screens. Name components `<Component> / <Variant> / <State>` (`Button / Primary / Default`).
-- Place one with `{ "type": "ref", "id": "checkout-pay", "ref": "button-primary" }`, where `ref` is the component's `id`. It takes the component's size, layout, paint and children.
-- Override what differs on the instance itself (`width`, `fill`…) and inside it with `descendants`, keyed by the child's id in the component: `"descendants": { "button-label": { "content": "Bayar Rp 249.000" }, "button-icon": { "enabled": false } }`. A descendant override can set `content`, `fill`, `enabled`, `x`, `y`, `width`, `height`, `rotation`, `name`, or `children` (replaces them).
-- Change a component once and every instance follows: use refs for every repeated part.
+- `"reusable": true` marks a component. Keep the design system strip compact on the left; name components `<Component> / <Variant> / <State>` (`Button / Primary / Default`).
+- Instantiate with `{ "type": "ref", "id": "checkout-pay", "ref": "button-primary" }`; override instance props or children via `descendants` keyed by component child id (`"descendants": { "button-label": { "content": "Bayar Rp 249.000" }, "button-icon": { "enabled": false } }`). Descendants accept `content`, `fill`, `enabled`, `x`, `y`, `width`, `height`, `rotation`, `name`, or `children`.
 
-## Nomi's rules (save_preview refuses a file that breaks them)
+## Nomi's rules (save_preview refuses invalid files)
 
-- Every node has an `id` of lowercase letters, digits and dashes (`order-summary`, `btn-pay-2`), unique within its top-level frame. The same element on several screens keeps the same id: that is how the person's feedback finds it. Keep an element's id for as long as it exists.
-- `children` of the document can't be empty, and the JSON must parse.
-- At most 1500 elements across the preview, 200,000 bytes a file, 600,000 bytes together, 20 files. The entry is `canvas.pen`.
-- The top-level frames are the pages the Studio lists: a frame's `name` is its title, and an optional `"path"` names the page.
+- Every node `id` uses lowercase letters, digits, and dashes (`order-summary`), unique within its top-level frame, kept stable across revisions.
+- `children` can't be empty and JSON must parse. Limits: 1500 elements total, 200 KB/file, 600 KB total, 20 files. Entry: `canvas.pen`.
+- Top-level frame `name` (and optional `"path"`) lists pages in the Studio.
 
 ## High-craft screen exemplars
 
-Study what makes these feel like a real designer made them: oversized display type with tight tracking, generous outer padding, tonal surface separation with **zero** border soup, real imagery or subtle gradients, and realistic domain copy.
+Use oversized display type, generous padding, tonal separation with zero border soup, real imagery/gradients, and realistic local copy.
 
-### 1. Editorial asymmetric hero (light, image fill, zero borders)
-
+### 1. Editorial hero (light, image fill, zero borders)
 ```json
 { "type": "frame", "id": "home-desktop", "name": "Home — Desktop", "x": 0, "y": 0, "width": 1280, "height": "fit_content",
   "layout": "vertical", "gap": 56, "padding": [32, 72, 72, 72], "fill": "$color-background", "theme": { "theme": "light" },
-  "children": [
-    { "type": "frame", "id": "hero-split", "width": "fill_container", "layout": "horizontal", "gap": 56, "alignItems": "center",
-      "children": [
-        { "type": "frame", "id": "hero-copy", "width": "fill_container", "layout": "vertical", "gap": 24,
-          "children": [
-            { "type": "text", "id": "hero-kicker", "content": "BANDUNG · BAKED AT 05:00", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.4, "fill": "$color-primary" },
-            { "type": "text", "id": "hero-headline", "content": "Sourdough loaves shaped by hand, out of the deck oven at dawn.", "width": "fill_container", "textGrowth": "fixed-width", "fontFamily": "$font-heading", "fontSize": 52, "fontWeight": 500, "lineHeight": 1.06, "letterSpacing": -1.2, "fill": "$color-foreground" },
-            { "type": "text", "id": "hero-lead", "content": "Twelve small-batch bakes every morning. Reserve your loaf before 09:00 for same-day pickup on Jalan Ciumbuleuit.", "width": 460, "textGrowth": "fixed-width", "fontFamily": "$font-body", "fontSize": 16, "lineHeight": 1.55, "fill": "$color-muted-foreground" },
-            { "type": "ref", "id": "hero-cta", "ref": "button-primary", "descendants": { "button-label": { "content": "Reserve today's bake" } } }
-          ] },
-        { "type": "rectangle", "id": "hero-photo", "width": 520, "height": 560, "cornerRadius": 20, "fill": { "type": "image", "src": "_images/sourdough-hero.png" } }
-      ] }
-  ] }
+  "children": [{ "type": "frame", "id": "hero-split", "width": "fill_container", "layout": "horizontal", "gap": 56, "alignItems": "center",
+    "children": [
+      { "type": "frame", "id": "hero-copy", "width": "fill_container", "layout": "vertical", "gap": 24, "children": [
+        { "type": "text", "id": "hero-kicker", "content": "BANDUNG · BAKED AT 05:00", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.4, "fill": "$color-primary" },
+        { "type": "text", "id": "hero-headline", "content": "Sourdough loaves shaped by hand at dawn.", "width": "fill_container", "textGrowth": "fixed-width", "fontFamily": "$font-heading", "fontSize": 52, "fontWeight": 500, "lineHeight": 1.06, "letterSpacing": -1.2, "fill": "$color-foreground" },
+        { "type": "text", "id": "hero-lead", "content": "Reserve your loaf before 09:00 for pickup on Jl. Ciumbuleuit.", "width": 460, "textGrowth": "fixed-width", "fontFamily": "$font-body", "fontSize": 16, "lineHeight": 1.55, "fill": "$color-muted-foreground" },
+        { "type": "ref", "id": "hero-cta", "ref": "button-primary", "descendants": { "button-label": { "content": "Reserve loaf" } } }
+      ] },
+      { "type": "rectangle", "id": "hero-photo", "width": 520, "height": 560, "cornerRadius": 20, "fill": { "type": "image", "src": "_images/sourdough-hero.png" } }
+    ] }] }
 ```
 
-### 2. Dark SaaS workspace (linear gradient + tonal layering + tabular mono)
-
+### 2. Dark SaaS workspace (linear gradient + tonal card + tabular mono)
 ```json
 { "type": "frame", "id": "overview-dark", "name": "Overview — Dark", "x": 1400, "y": 0, "width": 1280, "height": "fit_content",
   "layout": "vertical", "gap": 32, "padding": [36, 48, 56, 48], "theme": { "theme": "dark" },
   "fill": { "type": "linear", "angle": 170, "stops": [{ "offset": 0, "color": "#0D1016" }, { "offset": 1, "color": "#131822" }] },
-  "children": [
-    { "type": "frame", "id": "kpi-band", "width": "fill_container", "layout": "horizontal", "gap": 16,
-      "children": [
-        { "type": "frame", "id": "kpi-mrr", "width": "fill_container", "layout": "vertical", "gap": 10, "padding": 24, "cornerRadius": 14,
-          "fill": "#171D28", "stroke": { "align": "inside", "thickness": 1, "fill": "#FFFFFF14" },
-          "children": [
-            { "type": "text", "id": "kpi-mrr-label", "content": "NET MRR", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.1, "fill": "#8B95A7" },
-            { "type": "text", "id": "kpi-mrr-val", "content": "Rp 418,4 jt", "fontFamily": "IBM Plex Mono", "fontSize": 32, "fontWeight": 600, "letterSpacing": -0.8, "fill": "#F3F6FA" },
-            { "type": "text", "id": "kpi-mrr-delta", "content": "+14,2% vs June", "fontFamily": "$font-body", "fontSize": 13, "fontWeight": 500, "fill": "#34D399" }
-          ] }
+  "children": [{ "type": "frame", "id": "kpi-mrr", "width": 360, "layout": "vertical", "gap": 10, "padding": 24, "cornerRadius": 14,
+    "fill": "#171D28", "stroke": { "align": "inside", "thickness": 1, "fill": "#FFFFFF14" }, "children": [
+      { "type": "text", "id": "kpi-mrr-label", "content": "NET MRR", "fontFamily": "$font-body", "fontSize": 11, "fontWeight": 600, "letterSpacing": 1.1, "fill": "#8B95A7" },
+      { "type": "text", "id": "kpi-mrr-val", "content": "Rp 418,4 jt", "fontFamily": "IBM Plex Mono", "fontSize": 32, "fontWeight": 600, "letterSpacing": -0.8, "fill": "#F3F6FA" },
+      { "type": "text", "id": "kpi-mrr-delta", "content": "+14,2% vs June", "fontFamily": "$font-body", "fontSize": 13, "fontWeight": 500, "fill": "#34D399" }
+    ] }] }
+```
+
+### 3. Crisp light app / POS workspace (neutral grounds + hairline rows + 1 accent CTA)
+```json
+{ "type": "frame", "id": "counter-light", "name": "Counter Register — Desktop", "x": 2800, "y": 0, "width": 1280, "height": 760,
+  "layout": "horizontal", "theme": { "theme": "light" }, "fill": "$color-background", "children": [
+    { "type": "frame", "id": "catalog-pane", "width": "fill_container", "height": "fill_container", "layout": "vertical", "gap": 24, "padding": 32, "children": [
+      { "type": "text", "id": "counter-title", "content": "Counter Register", "fontFamily": "$font-heading", "fontSize": 32, "fontWeight": 600, "fill": "$color-foreground" },
+      { "type": "frame", "id": "tab-row", "layout": "horizontal", "gap": 8, "children": [
+        { "type": "frame", "id": "tab-all", "height": 36, "padding": [0, 14], "cornerRadius": 8, "fill": "$color-foreground", "alignItems": "center",
+          "children": [{ "type": "text", "id": "tab-all-lbl", "content": "All", "fontSize": 13, "fontWeight": 600, "fill": "$color-background" }] },
+        { "type": "frame", "id": "tab-coffee", "height": 36, "padding": [0, 14], "cornerRadius": 8, "fill": "$color-muted", "alignItems": "center",
+          "children": [{ "type": "text", "id": "tab-coffee-lbl", "content": "Espresso", "fontSize": 13, "fontWeight": 500, "fill": "$color-foreground" }] }
+      ] },
+      { "type": "frame", "id": "menu-row-1", "width": "fill_container", "height": 56, "layout": "horizontal", "justifyContent": "space-between", "alignItems": "center",
+        "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$color-border" }, "children": [
+          { "type": "text", "id": "item-1-name", "content": "Kopi Susu Arena", "fontSize": 15, "fontWeight": 600, "fill": "$color-foreground" },
+          { "type": "text", "id": "item-1-price", "content": "Rp 28.000", "fontFamily": "IBM Plex Mono", "fontSize": 14, "fill": "$color-muted-foreground" }
+        ] }
+    ] },
+    { "type": "frame", "id": "order-rail", "width": 360, "height": "fill_container", "layout": "vertical", "justifyContent": "space-between", "padding": 28,
+      "fill": "$color-muted", "stroke": { "align": "inside", "thickness": { "left": 1 }, "fill": "$color-border" }, "children": [
+        { "type": "text", "id": "ticket-total", "content": "Rp 114.000", "fontFamily": "IBM Plex Mono", "fontSize": 32, "fontWeight": 600, "fill": "$color-foreground" },
+        { "type": "ref", "id": "checkout-btn", "ref": "button-primary", "width": "fill_container", "descendants": { "button-label": { "content": "Charge Rp 114.000" } } }
       ] }
   ] }
 ```

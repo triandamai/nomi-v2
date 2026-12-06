@@ -39,7 +39,7 @@ Keep it slow and low in contrast behind text; text over a live ground still need
 
 ## Drawing the still
 
-The canvas has solid fills, strokes, shadows and paths: no gradients, blur, images or shaders. Build the poster from those:
+The canvas draws solid fills, linear gradients, strokes, shadows, vector paths and `_images/` image fills (no CSS blur or WebGL shaders). Build the poster from those:
 - **Fields and noise:** layered shapes in two or three close tones of the palette (a darker ground, mid-tone curved bands as paths, a few lighter ellipses for light), all flat. Fewer, larger shapes read better than many tiny ones.
 - **Flow lines:** many thin stroked paths following one direction, one stroke width, varying only in tone.
 - **Particles and points:** small ellipses on a loose grid, sized in two or three steps; a cluster where the idea concentrates (where the messages meet).

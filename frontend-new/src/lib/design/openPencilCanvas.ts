@@ -8,7 +8,7 @@ import {
 } from '@open-pencil/core';
 import { parsePenFile, type PenDocument, type PenNode, type PenVariable } from '@open-pencil/pen';
 import { colorToCSS, parseColor } from '@open-pencil/scene-graph/color';
-import type { Color, SceneGraph, SceneNode } from '@open-pencil/scene-graph';
+import type { Color, SceneGraph, SceneNode, VariableValue } from '@open-pencil/scene-graph';
 import {
 	CANVAS_ARTBOARD_WIDTHS,
 	type Device,
@@ -84,6 +84,12 @@ export interface StudioSceneModel {
 	customFills: Map<string, StudioCustomFill[]>;
 	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
 	fontFamilies: string[];
+	/** Theme mode names declared by the `.pen` document (e.g. `['light', 'dark']`). */
+	themes: string[];
+	/** Resolved theme mode per node id (top-level carry-forward + explicit node overrides). */
+	frameThemes: Map<string, string>;
+	/** Active preview theme override, or `null` when each frame uses its declared theme. */
+	themeOverride: string | null;
 	/** The version's `.pen` file arrived but couldn't be read, so nothing of it is drawn. */
 	penUnreadable: boolean;
 }
@@ -840,7 +846,9 @@ function normalizeRawPenDocument(
 	builtVariables: Record<string, PenVariable> | undefined,
 	dir: StudioDirection | null,
 	device: Device = 'desktop',
-	customFills?: Map<string, StudioCustomFill[]>
+	customFills?: Map<string, StudioCustomFill[]>,
+	frameThemes?: Map<string, string>,
+	themeOverride: string | null = null
 ): void {
 	if (doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)) {
 		const cleanThemes: Record<string, string[]> = {};
@@ -886,7 +894,23 @@ function normalizeRawPenDocument(
 	}
 	doc.variables = normalizedVars;
 
-	function resolveVarColor(raw: string): string {
+	const primaryThemes =
+		doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)
+			? (Object.values(doc.themes as Record<string, string[]>)[0] ?? [])
+			: [];
+	const defaultTheme = primaryThemes[0] ?? 'light';
+
+	function extractThemeName(rawTheme: unknown): string | null {
+		if (typeof rawTheme === 'string' && rawTheme.trim()) return rawTheme.trim();
+		if (rawTheme && typeof rawTheme === 'object' && !Array.isArray(rawTheme)) {
+			for (const val of Object.values(rawTheme as Record<string, unknown>)) {
+				if (typeof val === 'string' && val.trim()) return val.trim();
+			}
+		}
+		return null;
+	}
+
+	function resolveVarColor(raw: string, activeTheme?: string): string {
 		const trimmed = raw.trim();
 		if (!trimmed.startsWith('$')) return trimmed;
 		const key = trimmed.replace(/^\$(?:--)?/, '');
@@ -895,19 +919,38 @@ function normalizeRawPenDocument(
 		const val = entry.value;
 		if (typeof val === 'string') return val;
 		if (Array.isArray(val) && val.length > 0) {
-			const first = val[0] as unknown;
-			if (typeof first === 'string') return first;
-			if (first && typeof first === 'object' && typeof (first as { value?: unknown }).value === 'string') {
-				return (first as { value: string }).value;
+			const target = activeTheme?.trim().toLowerCase();
+			if (target) {
+				const themedMatch = val.find((item) => {
+					if (!item || typeof item !== 'object') return false;
+					const t = (item as { theme?: unknown }).theme;
+					if (!t || typeof t !== 'object') return false;
+					return Object.values(t as Record<string, unknown>).some(
+						(v) => typeof v === 'string' && v.trim().toLowerCase() === target
+					);
+				});
+				if (themedMatch && typeof (themedMatch as { value?: unknown }).value === 'string') {
+					return (themedMatch as { value: string }).value;
+				}
+			}
+			const fallback =
+				val.find((item) => {
+					if (!item || typeof item !== 'object') return false;
+					const t = (item as { theme?: unknown }).theme;
+					return !t || (typeof t === 'object' && Object.keys(t as Record<string, unknown>).length === 0);
+				}) ?? val[0];
+			if (typeof fallback === 'string') return fallback;
+			if (fallback && typeof fallback === 'object' && typeof (fallback as { value?: unknown }).value === 'string') {
+				return (fallback as { value: string }).value;
 			}
 		}
 		return trimmed;
 	}
 
-	function extractCustomFillsFromRaw(raw: unknown): StudioCustomFill[] {
+	function extractCustomFillsFromRaw(raw: unknown, activeTheme?: string): StudioCustomFill[] {
 		if (!raw || typeof raw !== 'object') return [];
 		if (Array.isArray(raw)) {
-			return raw.flatMap(extractCustomFillsFromRaw);
+			return raw.flatMap((item) => extractCustomFillsFromRaw(item, activeTheme));
 		}
 		const obj = raw as Record<string, unknown>;
 		const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
@@ -917,14 +960,14 @@ function normalizeRawPenDocument(
 			rawStops.forEach((s, idx) => {
 				const fallbackOffset = rawStops.length > 1 ? idx / (rawStops.length - 1) : 0;
 				if (typeof s === 'string') {
-					stops.push({ offset: fallbackOffset, color: resolveVarColor(s) });
+					stops.push({ offset: fallbackOffset, color: resolveVarColor(s, activeTheme) });
 				} else if (s && typeof s === 'object') {
 					const so = s as Record<string, unknown>;
 					const col = typeof so.color === 'string' ? so.color : typeof so.fill === 'string' ? so.fill : null;
 					if (!col) return;
 					const rawPos = typeof so.offset === 'number' ? so.offset : typeof so.position === 'number' ? so.position : fallbackOffset;
 					const offset = rawPos > 1 ? Math.min(1, Math.max(0, rawPos / 100)) : Math.min(1, Math.max(0, rawPos));
-					stops.push({ offset, color: resolveVarColor(col) });
+					stops.push({ offset, color: resolveVarColor(col, activeTheme) });
 				}
 			});
 			if (stops.length > 0) {
@@ -1065,7 +1108,12 @@ function normalizeRawPenDocument(
 		return undefined;
 	}
 
-	function normalizeNode(node: Record<string, unknown>, depth: number, isTopLevel: boolean): void {
+	function normalizeNode(
+		node: Record<string, unknown>,
+		depth: number,
+		isTopLevel: boolean,
+		inheritedTheme = defaultTheme
+	): void {
 		if (!node || typeof node !== 'object') return;
 
 		// 1. Normalize node types
@@ -1121,7 +1169,29 @@ function normalizeRawPenDocument(
 			node.content = String(textCandidate ?? '');
 			if (node.fontSize === undefined || node.fontSize === null) node.fontSize = 14;
 			if (node.fontFamily === undefined || node.fontFamily === null) node.fontFamily = 'Inter';
+			if (typeof node.textAlignVertical === 'string') {
+				const v = node.textAlignVertical.trim().toLowerCase();
+				if (v === 'middle') node.textAlignVertical = 'center';
+				else if (v === 'start') node.textAlignVertical = 'top';
+				else if (v === 'end') node.textAlignVertical = 'bottom';
+				else node.textAlignVertical = v;
+			}
 		}
+
+		// Normalize theme first so gradient fills and frameThemes see this node's theme.
+		if (node.theme !== undefined) {
+			if (typeof node.theme === 'string' && node.theme.length > 0) {
+				node.theme = { theme: node.theme };
+			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
+				delete node.theme;
+			}
+		}
+		const ownTheme = extractThemeName(node.theme);
+		const nodeTheme = ownTheme ?? inheritedTheme;
+		if (frameThemes && typeof node.id === 'string' && node.id && (isTopLevel || ownTheme)) {
+			frameThemes.set(node.id, nodeTheme);
+		}
+		const effectiveTheme = themeOverride ?? nodeTheme;
 
 		// 3. Normalize background / fill property aliases and sanitize paint/layout fields
 		if (node.fill === undefined) {
@@ -1136,7 +1206,7 @@ function normalizeRawPenDocument(
 		}
 		if (node.fill !== undefined) {
 			if (customFills && typeof node.id === 'string' && node.id) {
-				const extracted = extractCustomFillsFromRaw(node.fill);
+				const extracted = extractCustomFillsFromRaw(node.fill, effectiveTheme);
 				if (extracted.length > 0) {
 					customFills.set(node.id, extracted);
 				}
@@ -1180,13 +1250,6 @@ function normalizeRawPenDocument(
 			if (cleanPadding === undefined) delete node.padding;
 			else node.padding = cleanPadding;
 		}
-		if (node.theme !== undefined) {
-			if (typeof node.theme === 'string' && node.theme.length > 0) {
-				node.theme = { theme: node.theme };
-			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
-				delete node.theme;
-			}
-		}
 
 		// 4. A top-level artboard without a fill gets the page background, so the screen reads as
 		// a page on the canvas. Nested frames are drawn exactly as Sora designed them: one without
@@ -1229,7 +1292,7 @@ function normalizeRawPenDocument(
 						if (Array.isArray(copy.children)) {
 							copy.children = copy.children.filter((c): c is Record<string, unknown> => c !== null && typeof c === 'object');
 							for (const child of copy.children as Array<Record<string, unknown>>) {
-								normalizeNode(child, depth + 1, false);
+								normalizeNode(child, depth + 1, false, nodeTheme);
 							}
 						}
 						cleanDescendants[key] = copy;
@@ -1247,7 +1310,7 @@ function normalizeRawPenDocument(
 			);
 			node.children = validChildren;
 			for (const child of validChildren) {
-				normalizeNode(child, depth + 1, false);
+				normalizeNode(child, depth + 1, false, nodeTheme);
 			}
 		}
 	}
@@ -1257,8 +1320,11 @@ function normalizeRawPenDocument(
 			(child): child is Record<string, unknown> => child !== null && typeof child === 'object'
 		);
 		doc.children = validTop;
+		let carryTheme = defaultTheme;
 		for (const node of validTop) {
-			normalizeNode(node, 0, true);
+			const explicit = extractThemeName(node.theme);
+			if (explicit) carryTheme = explicit;
+			normalizeNode(node, 0, true, carryTheme);
 		}
 		const topFrames = validTop.filter((c) => c.type === 'frame' || c.type === 'COMPONENT');
 		// Auto-arrange top-level frames if all stacked at 0
@@ -1288,6 +1354,7 @@ export function buildStudioSceneModel(options: {
 	activeDirection: StudioDirection | null;
 	device?: Device;
 	rawPenJson?: string | null;
+	themeOverride?: string | null;
 }): StudioSceneModel {
 	// A .pen version is drawn only from its own file. Until that file is here, or when it can't be
 	// read, the canvas holds nothing of the version rather than boxes standing in for its parts.
@@ -1299,6 +1366,8 @@ export function buildStudioSceneModel(options: {
 	let normalizedPenJson = JSON.stringify(built.doc);
 	let penUnreadable = false;
 	const customFills = new Map<string, StudioCustomFill[]>();
+	const frameThemes = new Map<string, string>();
+	const themeOverride = options.themeOverride ?? null;
 
 	if (raw) {
 		try {
@@ -1308,7 +1377,9 @@ export function buildStudioSceneModel(options: {
 				built.doc.variables,
 				options.activeDirection,
 				options.device ?? 'desktop',
-				customFills
+				customFills,
+				frameThemes,
+				themeOverride
 			);
 			const json = JSON.stringify(parsed);
 			graph = parsePenFile(json);
@@ -1322,8 +1393,20 @@ export function buildStudioSceneModel(options: {
 	graph ??= parsePenFile(normalizedPenJson);
 	const fromRaw = raw !== null && !penUnreadable;
 
+	const firstCollection = graph.variableCollections.values().next().value;
+	const docThemesObj = (penDocument as { themes?: Record<string, string[]> }).themes;
+	const docThemeValues = docThemesObj ? Object.values(docThemesObj)[0] : undefined;
+	const themes: string[] =
+		Array.isArray(docThemeValues) && docThemeValues.length > 0
+			? docThemeValues
+			: firstCollection && firstCollection.modes.length > 1
+				? firstCollection.modes.map((m) => m.name)
+				: [];
+	const defaultTheme = themes[0] || firstCollection?.modes[0]?.name || 'light';
+
 	const pages = graph.getPages(false);
 	const pageId = pages[0]?.id ?? graph.rootId;
+	syncGraphThemeBindings(graph, pageId, frameThemes, themeOverride, defaultTheme);
 	computeAllLayouts(graph, pageId);
 
 	const editor = createEditor({ graph });
@@ -1391,18 +1474,18 @@ export function buildStudioSceneModel(options: {
 		};
 	});
 
+	const inspectModeId = modeIdForThemeName(graph, themeOverride ?? defaultTheme);
 	const variables: StudioTokenVariable[] = [];
 	for (const variable of graph.variables.values()) {
+		const val = resolveVariableForMode(graph, variable.id, inspectModeId);
 		if (variable.type === 'COLOR') {
-			const resolved = graph.resolveColorVariable(variable.id);
 			variables.push({
 				id: variable.id,
 				name: variable.name,
 				type: 'COLOR',
-				cssValue: resolved ? colorToCSS(resolved) : '#000000'
+				cssValue: isColorVariableValue(val) ? colorToCSS(val) : '#000000'
 			});
 		} else {
-			const val = graph.resolveVariable(variable.id);
 			variables.push({
 				id: variable.id,
 				name: variable.name,
@@ -1443,9 +1526,13 @@ export function buildStudioSceneModel(options: {
 	]);
 	const fontSet = new Set<string>();
 	for (const topFrame of topFrames) {
+		const frameModeId = modeIdForThemeName(graph, themeOverride ?? frameThemes.get(topFrame.id) ?? defaultTheme);
 		for (const entry of graph.flattenTree(topFrame.id)) {
 			if (entry.node.type !== 'TEXT') continue;
-			const rawFamily = entry.node.fontFamily?.trim();
+			const boundFontId = entry.node.boundVariables['fontFamily'];
+			const resolvedFont = boundFontId ? resolveVariableForMode(graph, boundFontId, frameModeId) : undefined;
+			const rawFamily =
+				(typeof resolvedFont === 'string' && resolvedFont.trim()) || entry.node.fontFamily?.trim();
 			if (!rawFamily || rawFamily.startsWith('$')) continue;
 			const primary = rawFamily.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
 			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
@@ -1477,6 +1564,9 @@ export function buildStudioSceneModel(options: {
 		lintIssues,
 		customFills,
 		fontFamilies,
+		themes,
+		frameThemes,
+		themeOverride,
 		penUnreadable
 	};
 }
@@ -1563,7 +1653,129 @@ export function exportStudioSceneToSVG(model: StudioSceneModel, nodeIds?: string
 	return renderNodesToSVG(model.graph, model.pageId, ids, { xmlDeclaration: false });
 }
 
-function resolveNodeFillCss(graph: SceneGraph, node: SceneNode): string | null {
+type IndependentStrokeWeights = { top: number; right: number; bottom: number; left: number };
+
+interface ResolvedStroke {
+	css: string;
+	weight: number;
+	align: 'INSIDE' | 'CENTER' | 'OUTSIDE';
+	independent: IndependentStrokeWeights | null;
+}
+
+function isColorVariableValue(val: VariableValue | undefined): val is Color {
+	return typeof val === 'object' && val !== null && 'r' in val && 'g' in val && 'b' in val;
+}
+
+function modeIdForThemeName(graph: SceneGraph, themeName: string | null | undefined): string | null {
+	const collection = graph.variableCollections.values().next().value;
+	if (!collection || collection.modes.length === 0) return null;
+	if (themeName) {
+		const target = themeName.trim().toLowerCase();
+		const match = collection.modes.find((m) => m.name.trim().toLowerCase() === target);
+		if (match) return match.modeId;
+	}
+	return collection.defaultModeId ?? collection.modes[0]?.modeId ?? null;
+}
+
+function resolveVariableForMode(
+	graph: SceneGraph,
+	varId: string,
+	modeId: string | null
+): VariableValue | undefined {
+	const variable = graph.variables.get(varId);
+	if (!variable) return undefined;
+	if (modeId && modeId in variable.valuesByMode) {
+		return variable.valuesByMode[modeId];
+	}
+	const collection = graph.variableCollections.get(variable.collectionId);
+	if (collection && collection.defaultModeId in variable.valuesByMode) {
+		return variable.valuesByMode[collection.defaultModeId];
+	}
+	return Object.values(variable.valuesByMode)[0];
+}
+
+function syncGraphThemeBindings(
+	graph: SceneGraph,
+	pageId: string,
+	frameThemes: Map<string, string>,
+	themeOverride: string | null,
+	defaultTheme: string
+): void {
+	function walk(nodeId: string, inheritedTheme: string): void {
+		const node = graph.getNode(nodeId);
+		if (!node) return;
+		const nodeTheme = frameThemes.get(node.id) ?? inheritedTheme;
+		const activeTheme = themeOverride ?? nodeTheme;
+		const modeId = modeIdForThemeName(graph, activeTheme);
+
+		for (const [key, varId] of Object.entries(node.boundVariables)) {
+			const val = resolveVariableForMode(graph, varId, modeId);
+			if (val === undefined) continue;
+			if ((key.startsWith('fills[') || key === 'fill') && isColorVariableValue(val)) {
+				const idx = key === 'fill' ? 0 : Number.parseInt(key.match(/\d+/)?.[0] ?? '0', 10);
+				if (node.fills[idx]) {
+					node.fills[idx] = { ...node.fills[idx], color: val, opacity: val.a };
+				}
+			} else if ((key.startsWith('strokes[') || key === 'stroke') && isColorVariableValue(val)) {
+				const idx = key === 'stroke' ? 0 : Number.parseInt(key.match(/\d+/)?.[0] ?? '0', 10);
+				if (node.strokes[idx]) {
+					node.strokes[idx] = { ...node.strokes[idx], color: val, opacity: val.a };
+				}
+			} else if (key === 'fontFamily' && typeof val === 'string' && val.trim()) {
+				node.fontFamily = val.trim();
+			}
+		}
+
+		for (const childId of node.childIds) {
+			walk(childId, nodeTheme);
+		}
+	}
+
+	for (const topNode of graph.getChildren(pageId)) {
+		walk(topNode.id, defaultTheme);
+	}
+
+	const collection = graph.variableCollections.values().next().value;
+	if (collection) {
+		const resetModeId = modeIdForThemeName(graph, themeOverride ?? defaultTheme);
+		if (resetModeId) {
+			graph.activeMode.set(collection.id, resetModeId);
+		}
+	}
+}
+
+function resolveNodeFontFamily(graph: SceneGraph, node: SceneNode, modeId: string | null): string | undefined {
+	const boundVarId = node.boundVariables['fontFamily'];
+	if (boundVarId) {
+		const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+		if (typeof resolved === 'string' && resolved.trim()) {
+			return resolved.trim();
+		}
+	}
+	return node.fontFamily;
+}
+
+function formatCanvasFontFamily(raw: string | undefined): string {
+	const GENERICS = new Set(['sans-serif', 'serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace']);
+	const parts = (raw?.trim() || 'Inter')
+		.split(',')
+		.map((part) => part.trim().replace(/^["']|["']$/g, ''))
+		.filter(Boolean)
+		.map((part) => (GENERICS.has(part.toLowerCase()) ? part : /\s/.test(part) ? `"${part}"` : part));
+	if (!parts.some((p) => GENERICS.has(p.toLowerCase()))) {
+		parts.push('sans-serif');
+	}
+	return parts.join(', ');
+}
+
+function resolvePaintAlpha(color: Color, paintOpacity: number | undefined, bound: boolean): number {
+	if (bound) return color.a;
+	// @open-pencil/pen stores alpha in both color.a and fill.opacity; avoid squaring alpha.
+	return color.a < 0.999 ? color.a : (paintOpacity ?? 1);
+}
+
+function resolveNodeFillsCss(graph: SceneGraph, node: SceneNode, modeId: string | null): string[] {
+	const out: string[] = [];
 	for (let i = 0; i < node.fills.length; i++) {
 		const fill = node.fills[i];
 		if (!fill || fill.visible === false || fill.type !== 'SOLID') continue;
@@ -1572,19 +1784,24 @@ function resolveNodeFillCss(graph: SceneGraph, node: SceneNode): string | null {
 			node.boundVariables[`fills[${i}].color`] ??
 			node.boundVariables['fill'];
 		let color: Color = fill.color;
+		let bound = false;
 		if (boundVarId) {
-			const resolved = graph.resolveColorVariable(boundVarId);
-			if (resolved) color = resolved;
+			const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+			if (isColorVariableValue(resolved)) {
+				color = resolved;
+				bound = true;
+			}
 		}
-		return colorToCSS({ ...color, a: color.a * (fill.opacity ?? 1) });
+		out.push(colorToCSS({ ...color, a: resolvePaintAlpha(color, fill.opacity, bound) }));
 	}
-	return null;
+	return out;
 }
 
 function resolveNodeStrokeCss(
 	graph: SceneGraph,
-	node: SceneNode
-): { css: string; weight: number } | null {
+	node: SceneNode,
+	modeId: string | null
+): ResolvedStroke | null {
 	for (let i = 0; i < node.strokes.length; i++) {
 		const stroke = node.strokes[i];
 		if (!stroke || stroke.visible === false) continue;
@@ -1593,16 +1810,113 @@ function resolveNodeStrokeCss(
 			node.boundVariables[`strokes[${i}].color`] ??
 			node.boundVariables['stroke'];
 		let color: Color = stroke.color;
+		let bound = false;
 		if (boundVarId) {
-			const resolved = graph.resolveColorVariable(boundVarId);
-			if (resolved) color = resolved;
+			const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+			if (isColorVariableValue(resolved)) {
+				color = resolved;
+				bound = true;
+			}
+		}
+		let independent: IndependentStrokeWeights | null = null;
+		if (node.independentStrokeWeights) {
+			const weights: IndependentStrokeWeights = {
+				top: node.borderTopWeight || 0,
+				right: node.borderRightWeight || 0,
+				bottom: node.borderBottomWeight || 0,
+				left: node.borderLeftWeight || 0
+			};
+			const values = Object.values(weights);
+			if (values.some((v) => v <= 0) && values.some((v) => v > 0)) {
+				independent = weights;
+			}
 		}
 		return {
-			css: colorToCSS({ ...color, a: color.a * (stroke.opacity ?? 1) }),
-			weight: stroke.weight || 1
+			css: colorToCSS({ ...color, a: resolvePaintAlpha(color, stroke.opacity, bound) }),
+			weight: stroke.weight || 1,
+			align: stroke.align || 'CENTER',
+			independent
 		};
 	}
 	return null;
+}
+
+function strokeNodeBox(
+	ctx: CanvasRenderingContext2D,
+	bounds: { x: number; y: number; width: number; height: number },
+	radius: number | [number, number, number, number],
+	stroke: ResolvedStroke
+): void {
+	if (stroke.independent && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+		const { top, right, bottom, left } = stroke.independent;
+		ctx.save();
+		ctx.strokeStyle = stroke.css;
+		if (top > 0) {
+			const y = stroke.align === 'INSIDE' ? bounds.y + top / 2 : stroke.align === 'OUTSIDE' ? bounds.y - top / 2 : bounds.y;
+			ctx.lineWidth = top;
+			ctx.beginPath();
+			ctx.moveTo(bounds.x, y);
+			ctx.lineTo(bounds.x + bounds.width, y);
+			ctx.stroke();
+		}
+		if (right > 0) {
+			const x =
+				stroke.align === 'INSIDE'
+					? bounds.x + bounds.width - right / 2
+					: stroke.align === 'OUTSIDE'
+						? bounds.x + bounds.width + right / 2
+						: bounds.x + bounds.width;
+			ctx.lineWidth = right;
+			ctx.beginPath();
+			ctx.moveTo(x, bounds.y);
+			ctx.lineTo(x, bounds.y + bounds.height);
+			ctx.stroke();
+		}
+		if (bottom > 0) {
+			const y =
+				stroke.align === 'INSIDE'
+					? bounds.y + bounds.height - bottom / 2
+					: stroke.align === 'OUTSIDE'
+						? bounds.y + bounds.height + bottom / 2
+						: bounds.y + bounds.height;
+			ctx.lineWidth = bottom;
+			ctx.beginPath();
+			ctx.moveTo(bounds.x, y);
+			ctx.lineTo(bounds.x + bounds.width, y);
+			ctx.stroke();
+		}
+		if (left > 0) {
+			const x = stroke.align === 'INSIDE' ? bounds.x + left / 2 : stroke.align === 'OUTSIDE' ? bounds.x - left / 2 : bounds.x;
+			ctx.lineWidth = left;
+			ctx.beginPath();
+			ctx.moveTo(x, bounds.y);
+			ctx.lineTo(x, bounds.y + bounds.height);
+			ctx.stroke();
+		}
+		ctx.restore();
+		return;
+	}
+
+	const w = stroke.weight;
+	const delta = stroke.align === 'INSIDE' ? w / 2 : stroke.align === 'OUTSIDE' ? -w / 2 : 0;
+	const sx = bounds.x + delta;
+	const sy = bounds.y + delta;
+	const sw = Math.max(0.5, bounds.width - delta * 2);
+	const sh = Math.max(0.5, bounds.height - delta * 2);
+	const sr: number | [number, number, number, number] = Array.isArray(radius)
+		? [
+				Math.max(0, radius[0] - delta),
+				Math.max(0, radius[1] - delta),
+				Math.max(0, radius[2] - delta),
+				Math.max(0, radius[3] - delta)
+			]
+		: Math.max(0, radius - delta);
+	ctx.save();
+	roundedRectPath(ctx, sx, sy, sw, sh, sr);
+	ctx.strokeStyle = stroke.css;
+	ctx.lineWidth = w;
+	ctx.stroke();
+	ctx.restore();
 }
 
 function cssColorLuminance(css: string | null): number {
@@ -1774,7 +2088,7 @@ export function googleFontsHref(families: string[]): string | null {
 	if (cleaned.length === 0) return null;
 	const params = cleaned
 		.slice(0, 8)
-		.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700`)
+		.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700;800`)
 		.join('&');
 	return `https://fonts.googleapis.com/css2?${params}&display=swap`;
 }
@@ -1939,13 +2253,22 @@ export function paintOpenPencilSceneCanvas(
 	}
 
 	const topNodes = model.graph.getChildren(model.pageId);
+	const defaultTheme = model.themes[0] || 'light';
 
-	function drawSceneSubtree(node: SceneNode, isTopLevel = false, inheritedBg: string | null = null): void {
+	function drawSceneSubtree(
+		node: SceneNode,
+		isTopLevel = false,
+		inheritedBg: string | null = null,
+		inheritedTheme = defaultTheme
+	): void {
 		if (!node.visible) return;
 		const bounds = model.graph.getAbsoluteBounds(node.id);
-		let fillCss = resolveNodeFillCss(model.graph, node);
+		const nodeTheme = model.frameThemes?.get(node.id) ?? inheritedTheme;
+		const activeTheme = model.themeOverride ?? nodeTheme;
+		const modeId = modeIdForThemeName(model.graph, activeTheme);
+		let fillsCss = resolveNodeFillsCss(model.graph, node, modeId);
 		const customNodeFills = model.customFills?.get(node.id);
-		let stroke = resolveNodeStrokeCss(model.graph, node);
+		let stroke = resolveNodeStrokeCss(model.graph, node, modeId);
 		const radius = nodeRadii(node);
 
 		ctx.save();
@@ -1963,23 +2286,27 @@ export function paintOpenPencilSceneCanvas(
 		let currentBg = inheritedBg;
 		let filled = false;
 		if (isTopLevel && (node.type === 'FRAME' || node.type === 'COMPONENT')) {
-			if (!fillCss) {
-				const bgVar = model.variables.find((v) => v.name === 'color-bg');
-				fillCss = bgVar?.cssValue || '#FAF8F5';
+			if (fillsCss.length === 0) {
+				const bgVar = model.variables.find((v) => v.name === 'color-bg' || v.name === 'color-background');
+				fillsCss = [bgVar?.cssValue || (activeTheme.toLowerCase() === 'dark' ? '#141416' : '#FAF8F5')];
 			}
-			currentBg = fillCss;
+			currentBg = fillsCss[fillsCss.length - 1];
 			if (!stroke) {
-				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1 };
+				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1, align: 'INSIDE', independent: null };
 			}
 			// Subtle card drop shadow for artboards so they stand out from the canvas
-			ctx.save();
-			ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
-			ctx.shadowBlur = 12 / view.zoom;
-			ctx.shadowOffsetY = 4 / view.zoom;
-			roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4);
-			ctx.fillStyle = fillCss;
-			ctx.fill();
-			ctx.restore();
+			for (let i = 0; i < fillsCss.length; i++) {
+				ctx.save();
+				if (i === 0) {
+					ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
+					ctx.shadowBlur = 12 / view.zoom;
+					ctx.shadowOffsetY = 4 / view.zoom;
+				}
+				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4);
+				ctx.fillStyle = fillsCss[i];
+				ctx.fill();
+				ctx.restore();
+			}
 			if (customNodeFills && customNodeFills.length > 0) {
 				paintCustomFills(customNodeFills, bounds, () =>
 					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4)
@@ -1997,7 +2324,7 @@ export function paintOpenPencilSceneCanvas(
 				(node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '') ||
 				'';
 			const bgLum = cssColorLuminance(currentBg);
-			let textColor = fillCss;
+			let textColor = fillsCss[fillsCss.length - 1] ?? null;
 			if (!textColor) {
 				textColor = bgLum < 0.45 ? '#F5F5F4' : '#1A1917';
 			} else if (isNearWhiteCss(textColor) && bgLum > 0.72) {
@@ -2006,7 +2333,7 @@ export function paintOpenPencilSceneCanvas(
 			}
 			const weight = node.fontWeight || 400;
 			const size = node.fontSize || 14;
-			const family = node.fontFamily ? `${node.fontFamily}, sans-serif` : 'Inter, sans-serif';
+			const family = formatCanvasFontFamily(resolveNodeFontFamily(model.graph, node, modeId));
 			ctx.font = `${weight} ${size}px ${family}`;
 			ctx.fillStyle = textColor;
 			ctx.textBaseline = 'top';
@@ -2026,10 +2353,8 @@ export function paintOpenPencilSceneCanvas(
 			}
 			const rawLh = node.lineHeight;
 			const lineHeight = rawLh ? (rawLh < 5 ? Math.round(size * rawLh) : rawLh) : Math.round(size * 1.38);
-			const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
-			let lineY = bounds.y + 2;
+			const wrappedLines: string[] = [];
 			for (const para of rawText.split('\n')) {
-				if (lineY > maxBottom) break;
 				const measuredW = ctx.measureText(para).width;
 				const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
 				const words = para.split(/\s+/);
@@ -2037,32 +2362,45 @@ export function paintOpenPencilSceneCanvas(
 				for (const word of words) {
 					const testLine = line ? `${line} ${word}` : word;
 					if (ctx.measureText(testLine).width > maxW && line) {
-						ctx.fillText(line, tx, lineY);
+						wrappedLines.push(line);
 						line = word;
-						lineY += lineHeight;
-						if (lineY > maxBottom) break;
 					} else {
 						line = testLine;
 					}
 				}
-				if (line && lineY <= maxBottom) {
-					ctx.fillText(line, tx, lineY);
+				if (line || para === '') {
+					wrappedLines.push(line);
+				}
+			}
+			if (wrappedLines.length > 0 && rawText.length > 0) {
+				const totalTextH = (wrappedLines.length - 1) * lineHeight + size;
+				let startY = bounds.y + Math.max(0, (lineHeight - size) / 2);
+				if (node.textAlignVertical === 'CENTER' && bounds.height > totalTextH) {
+					startY = bounds.y + (bounds.height - totalTextH) / 2;
+				} else if (node.textAlignVertical === 'BOTTOM' && bounds.height > totalTextH) {
+					startY = bounds.y + bounds.height - totalTextH;
+				}
+				const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
+				let lineY = startY;
+				for (const line of wrappedLines) {
+					if (lineY > maxBottom) break;
+					if (line) ctx.fillText(line, tx, lineY);
 					lineY += lineHeight;
 				}
 			}
 		} else if (node.type === 'ELLIPSE') {
-			if (fillCss) currentBg = fillCss;
+			if (fillsCss.length > 0) currentBg = fillsCss[fillsCss.length - 1];
 			const shadow = firstDropShadow(node);
-			if (fillCss) {
+			for (let i = 0; i < fillsCss.length; i++) {
 				ctx.save();
-				if (shadow) {
+				if (i === 0 && shadow) {
 					ctx.shadowColor = shadow.color;
 					ctx.shadowBlur = shadow.blur;
 					ctx.shadowOffsetX = shadow.dx;
 					ctx.shadowOffsetY = shadow.dy;
 				}
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.fillStyle = fillCss;
+				ctx.fillStyle = fillsCss[i];
 				ctx.fill();
 				ctx.restore();
 			}
@@ -2078,10 +2416,12 @@ export function paintOpenPencilSceneCanvas(
 				ctx.stroke();
 			}
 		} else if (node.type === 'VECTOR' && node.vectorNetwork && traceVectorNetwork(ctx, bounds.x, bounds.y, node.vectorNetwork)) {
-			if (fillCss) {
-				ctx.fillStyle = fillCss;
+			if (fillsCss.length > 0) {
 				const rule = node.vectorNetwork.regions?.[0]?.windingRule === 'EVENODD' ? 'evenodd' : 'nonzero';
-				ctx.fill(rule);
+				for (const css of fillsCss) {
+					ctx.fillStyle = css;
+					ctx.fill(rule);
+				}
 			}
 			if (stroke) {
 				ctx.strokeStyle = stroke.css;
@@ -2091,7 +2431,7 @@ export function paintOpenPencilSceneCanvas(
 				ctx.stroke();
 			}
 		} else {
-			let activeFill = fillCss;
+			let activeFills = fillsCss;
 			let activeStroke = stroke;
 			let activeRadius = radius;
 			if (node.type === 'INSTANCE') {
@@ -2099,28 +2439,30 @@ export function paintOpenPencilSceneCanvas(
 				if (compId) {
 					const comp = model.graph.getNode(compId);
 					if (comp) {
-						if (!activeFill) activeFill = resolveNodeFillCss(model.graph, comp);
-						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp);
+						if (activeFills.length === 0) activeFills = resolveNodeFillsCss(model.graph, comp, modeId);
+						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp, modeId);
 						if (!activeRadius || (Array.isArray(activeRadius) && activeRadius.every((v) => v === 0))) {
 							activeRadius = nodeRadii(comp);
 						}
 					}
 				}
 			}
-			if (activeFill) currentBg = activeFill;
+			if (activeFills.length > 0) currentBg = activeFills[activeFills.length - 1];
 			const shadow = !isTopLevel ? firstDropShadow(node) : null;
-			if (!filled && activeFill) {
-				ctx.save();
-				if (shadow) {
-					ctx.shadowColor = shadow.color;
-					ctx.shadowBlur = shadow.blur;
-					ctx.shadowOffsetX = shadow.dx;
-					ctx.shadowOffsetY = shadow.dy;
+			if (!filled) {
+				for (let i = 0; i < activeFills.length; i++) {
+					ctx.save();
+					if (i === 0 && shadow) {
+						ctx.shadowColor = shadow.color;
+						ctx.shadowBlur = shadow.blur;
+						ctx.shadowOffsetX = shadow.dx;
+						ctx.shadowOffsetY = shadow.dy;
+					}
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
+					ctx.fillStyle = activeFills[i];
+					ctx.fill();
+					ctx.restore();
 				}
-				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-				ctx.fillStyle = activeFill;
-				ctx.fill();
-				ctx.restore();
 			}
 			if (!filled && customNodeFills && customNodeFills.length > 0) {
 				paintCustomFills(customNodeFills, bounds, () =>
@@ -2128,10 +2470,7 @@ export function paintOpenPencilSceneCanvas(
 				);
 			}
 			if (activeStroke) {
-				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-				ctx.strokeStyle = activeStroke.css;
-				ctx.lineWidth = activeStroke.weight;
-				ctx.stroke();
+				strokeNodeBox(ctx, bounds, activeRadius, activeStroke);
 			}
 		}
 
@@ -2140,7 +2479,7 @@ export function paintOpenPencilSceneCanvas(
 			ctx.clip();
 		}
 
-		// If this is an INSTANCE with no explicit child nodes, render master component children
+		// If this is an INSTANCE with no explicit child nodes, render master component children in the instance's theme
 		if (node.type === 'INSTANCE' && node.childIds.length === 0) {
 			const compId = (node as unknown as { componentId?: string }).componentId;
 			if (compId) {
@@ -2151,7 +2490,7 @@ export function paintOpenPencilSceneCanvas(
 					ctx.translate(bounds.x - compBounds.x, bounds.y - compBounds.y);
 					for (const childId of comp.childIds) {
 						const child = model.graph.getNode(childId);
-						if (child) drawSceneSubtree(child, false, currentBg);
+						if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
 					}
 					ctx.restore();
 				}
@@ -2160,13 +2499,13 @@ export function paintOpenPencilSceneCanvas(
 
 		for (const childId of node.childIds) {
 			const child = model.graph.getNode(childId);
-			if (child) drawSceneSubtree(child, false, currentBg);
+			if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
 		}
 		ctx.restore();
 	}
 
 	for (const topNode of topNodes) {
-		drawSceneSubtree(topNode, true, null);
+		drawSceneSubtree(topNode, true, null, defaultTheme);
 	}
 
 	// 2. Draw hover and selection outlines in OpenPencil / Figma style

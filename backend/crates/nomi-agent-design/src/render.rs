@@ -1722,6 +1722,19 @@ fn canonical_hex6(color: &str) -> Option<String> {
     }
 }
 
+fn rgb_chroma_hsl(rgb: [f64; 3]) -> (f64, f64, f64) {
+    let max = rgb[0].max(rgb[1]).max(rgb[2]);
+    let min = rgb[0].min(rgb[1]).min(rgb[2]);
+    let chroma = max - min;
+    let light = (max + min) / 2.0;
+    let sat = if chroma <= 1e-6 || light <= 0.0 || light >= 1.0 {
+        0.0
+    } else {
+        chroma / (1.0 - (2.0 * light - 1.0).abs())
+    };
+    (chroma, sat, light)
+}
+
 struct ScreenTasteStats {
     font_sizes: Vec<f64>,
     total_frames: usize,
@@ -1729,6 +1742,12 @@ struct ScreenTasteStats {
     nested_stroked_pairs: Vec<(String, String)>,
     low_contrast_texts: Vec<String>,
     slop_color_nodes: Vec<String>,
+    neon_nodes: Vec<String>,
+    root_tinted_surface: Option<String>,
+    tinted_surface_nodes: Vec<String>,
+    accent_fill_nodes: usize,
+    accent_fill_area: f64,
+    dark_screen_light_leaks: Vec<String>,
     photo_placeholders: usize,
     real_images: usize,
 }
@@ -1738,17 +1757,82 @@ fn walk_taste(
     parent_bg: [f64; 3],
     parent_stroked_id: Option<&str>,
     is_root: bool,
+    root_is_dark: bool,
     stats: &mut ScreenTasteStats,
 ) {
     let mut effective_bg = parent_bg;
-    let mut has_image_or_grad = false;
+    let has_image_or_grad = node
+        .fills
+        .iter()
+        .any(|f| !matches!(f, ResolvedFill::Solid(_)));
 
     for fill in &node.fills {
         match fill {
             ResolvedFill::Solid(raw) => {
-                if let Some((rgb, alpha)) = parse_rgb_alpha(raw) {
+                if let Some((rgb, raw_alpha)) = parse_rgb_alpha(raw) {
+                    let alpha = raw_alpha * node.opacity;
+                    let (chroma, sat, light) = rgb_chroma_hsl(rgb);
+
+                    if !is_root
+                        && relative_luminance(parent_bg) < 0.15
+                        && alpha >= 0.7
+                        && sat >= 0.78
+                        && light >= 0.48
+                        && chroma >= 0.55
+                        && stats.neon_nodes.len() < 3
+                    {
+                        stats.neon_nodes.push(format!("`{}` (`{raw}`)", node.id));
+                    }
+
+                    if !has_image_or_grad
+                        && node.kind != "text"
+                        && alpha >= 0.7
+                        && (is_root || (node.w >= 160.0 && node.h >= 80.0))
+                    {
+                        let light_tinted =
+                            light >= 0.65 && (chroma >= 0.09 || (sat >= 0.45 && chroma >= 0.06));
+                        let dark_tinted = light <= 0.22 && sat >= 0.35 && chroma >= 0.05;
+                        if light_tinted || dark_tinted {
+                            if is_root {
+                                if stats.root_tinted_surface.is_none() {
+                                    stats.root_tinted_surface = Some(raw.clone());
+                                }
+                            } else if stats.tinted_surface_nodes.len() < 3 {
+                                stats
+                                    .tinted_surface_nodes
+                                    .push(format!("`{}` (`{raw}`)", node.id));
+                            }
+                        }
+                    }
+
+                    if !is_root
+                        && node.kind != "text"
+                        && alpha >= 0.8
+                        && chroma >= 0.25
+                        && node.w >= 24.0
+                        && node.h >= 24.0
+                    {
+                        stats.accent_fill_nodes += 1;
+                        stats.accent_fill_area += node.w * node.h;
+                    }
+
+                    if root_is_dark
+                        && !is_root
+                        && node.kind != "text"
+                        && !has_image_or_grad
+                        && alpha >= 0.85
+                        && node.w >= 48.0
+                        && node.h >= 24.0
+                        && relative_luminance(rgb) > 0.85
+                        && stats.dark_screen_light_leaks.len() < 3
+                    {
+                        stats
+                            .dark_screen_light_leaks
+                            .push(format!("`{}` (`{raw}`)", node.id));
+                    }
+
                     if node.kind != "text" {
-                        effective_bg = blend_rgb(rgb, alpha * node.opacity, effective_bg);
+                        effective_bg = blend_rgb(rgb, alpha, effective_bg);
                     }
                 }
                 if let Some(hex6) = canonical_hex6(raw) {
@@ -1775,7 +1859,6 @@ fn walk_taste(
                 }
             }
             ResolvedFill::LinearGradient { stops, .. } => {
-                has_image_or_grad = true;
                 if let Some((_, first_hex)) = stops.first() {
                     if let Some((rgb, alpha)) = parse_rgb_alpha(first_hex) {
                         effective_bg = blend_rgb(rgb, alpha * node.opacity, effective_bg);
@@ -1783,7 +1866,6 @@ fn walk_taste(
                 }
             }
             ResolvedFill::Image { .. } => {
-                has_image_or_grad = true;
                 stats.real_images += 1;
             }
         }
@@ -1842,7 +1924,7 @@ fn walk_taste(
     };
 
     for child in &node.children {
-        walk_taste(child, effective_bg, next_stroked_parent, false, stats);
+        walk_taste(child, effective_bg, next_stroked_parent, false, root_is_dark, stats);
     }
 }
 
@@ -1861,6 +1943,16 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<Stri
             [1.0, 1.0, 1.0]
         };
 
+        let root_lum = screen
+            .node
+            .fills
+            .first()
+            .and_then(ResolvedFill::solid_hex)
+            .and_then(parse_rgb_alpha)
+            .map(|(rgb, _)| relative_luminance(rgb))
+            .unwrap_or_else(|| if screen.theme == "dark" { 0.01 } else { 1.0 });
+        let root_is_dark = root_lum < 0.15;
+
         let mut stats = ScreenTasteStats {
             font_sizes: Vec::new(),
             total_frames: 0,
@@ -1868,11 +1960,17 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<Stri
             nested_stroked_pairs: Vec::new(),
             low_contrast_texts: Vec::new(),
             slop_color_nodes: Vec::new(),
+            neon_nodes: Vec::new(),
+            root_tinted_surface: None,
+            tinted_surface_nodes: Vec::new(),
+            accent_fill_nodes: 0,
+            accent_fill_area: 0.0,
+            dark_screen_light_leaks: Vec::new(),
             photo_placeholders: 0,
             real_images: 0,
         };
 
-        walk_taste(&screen.node, default_bg, None, true, &mut stats);
+        walk_taste(&screen.node, default_bg, None, true, root_is_dark, &mut stats);
 
         if !stats.low_contrast_texts.is_empty() {
             diagnostics.push(format!(
@@ -1912,12 +2010,54 @@ fn audit_taste_diagnostics(screens: &[LaidOutScreen], diagnostics: &mut Vec<Stri
         }
 
         if !is_ds
-            && stats.stroked_frames >= 6
-            && (stats.stroked_frames as f64 / stats.total_frames.max(1) as f64) > 0.55
+            && stats.stroked_frames >= 5
+            && (stats.stroked_frames as f64 / stats.total_frames.max(1) as f64) > 0.45
         {
             diagnostics.push(format!(
-                "Taste (border soup) on `{}`: {}/{} frames have uniform borders — remove most borders and separate sections with whitespace and subtle tonal shifts.",
+                "Taste (border soup) on `{}`: {}/{} frames have uniform borders — remove most borders and separate sections with whitespace and subtle tonal shifts (or `{{\"bottom\": 1}}` hairlines).",
                 screen.id, stats.stroked_frames, stats.total_frames
+            ));
+        }
+
+        if !stats.neon_nodes.is_empty() {
+            diagnostics.push(format!(
+                "Taste (neon) on `{}`: high-saturation neon on dark background ({}) — use clean neutral dark grounds (#09090B–#18181B) and a restrained accent.",
+                screen.id,
+                stats.neon_nodes.join(", ")
+            ));
+        }
+
+        if !is_ds && (stats.root_tinted_surface.is_some() || stats.tinted_surface_nodes.len() >= 3) {
+            let mut places = Vec::new();
+            if let Some(hex) = &stats.root_tinted_surface {
+                places.push(format!("root canvas (`{hex}`)"));
+            }
+            places.extend(stats.tinted_surface_nodes.iter().cloned());
+            diagnostics.push(format!(
+                "Taste (surface neutrality) on `{}`: overly tinted chrome surfaces ({}) — keep 90–95% of app surfaces clean neutral white/grey (light) or neutral charcoal (dark).",
+                screen.id,
+                places.join(", ")
+            ));
+        }
+
+        let screen_area = (screen.node.w * screen.node.h).max(1.0);
+        if !is_ds
+            && (stats.accent_fill_nodes >= 6
+                || (stats.accent_fill_nodes >= 4 && stats.accent_fill_area / screen_area > 0.15))
+        {
+            diagnostics.push(format!(
+                "Taste (accent overuse) on `{}`: {} filled accent elements ({:.0}% of screen area) — reserve the accent fill for the single primary CTA and use neutral ink contrast for tabs and pills.",
+                screen.id,
+                stats.accent_fill_nodes,
+                (stats.accent_fill_area / screen_area) * 100.0
+            ));
+        }
+
+        if !is_ds && stats.dark_screen_light_leaks.len() >= 2 {
+            diagnostics.push(format!(
+                "Taste (theme mismatch) on `{}`: hardcoded bright light fills inside a dark frame ({}) — bind every card, pill, and badge to themed `$color-*` tokens so themes never mix.",
+                screen.id,
+                stats.dark_screen_light_leaks.join(", ")
             ));
         }
 
@@ -2167,5 +2307,249 @@ mod tests {
         assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (palette)") && d.contains("#6366f1")));
         assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (palette)") && d.contains("#e5e7eb")));
         assert!(shot.diagnostics.iter().any(|d| d.contains("Taste (imagery)")));
+    }
+
+    #[test]
+    fn flags_neon_tinted_chrome_accent_spam_and_theme_mismatch() {
+        let pen = json!({
+            "version": "1.0",
+            "themes": { "theme": ["light", "dark"] },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "swamp-dark-pos",
+                    "name": "Dark POS",
+                    "x": 0,
+                    "y": 0,
+                    "width": 1000,
+                    "height": 640,
+                    "layout": "vertical",
+                    "padding": 24,
+                    "gap": 12,
+                    "theme": { "theme": "dark" },
+                    "fill": "#0B1A13",
+                    "children": [
+                        { "type": "text", "id": "pos-h1", "content": "Kasir", "fontSize": 36, "fontWeight": 700, "fill": "#F3F6FA" },
+                        {
+                            "type": "frame",
+                            "id": "neon-cta",
+                            "width": 220,
+                            "height": 48,
+                            "fill": "#2CE89A",
+                            "children": [
+                                { "type": "text", "id": "neon-cta-lbl", "content": "Bayar", "fontSize": 15, "fontWeight": 600, "fill": "#062016" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "pill-row",
+                            "width": 900,
+                            "height": 56,
+                            "layout": "horizontal",
+                            "gap": 10,
+                            "children": [
+                                { "type": "frame", "id": "p1", "width": 120, "height": 40, "fill": "#0D7A5F" },
+                                { "type": "frame", "id": "p2", "width": 120, "height": 40, "fill": "#0D7A5F" },
+                                { "type": "frame", "id": "p3", "width": 120, "height": 40, "fill": "#0D7A5F" },
+                                { "type": "frame", "id": "p4", "width": 120, "height": 40, "fill": "#0D7A5F" },
+                                { "type": "frame", "id": "p5", "width": 120, "height": 40, "fill": "#0D7A5F" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "light-leak-card",
+                            "width": 320,
+                            "height": 48,
+                            "fill": "#FFFFFF",
+                            "children": [
+                                { "type": "text", "id": "ll-txt", "content": "Leaked white card", "fontSize": 14, "fill": "#111111" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "pink-leak-alert",
+                            "width": 320,
+                            "height": 48,
+                            "fill": "#FEF2F2",
+                            "children": [
+                                { "type": "text", "id": "pl-txt", "content": "Leaked pink box", "fontSize": 14, "fill": "#7F1D1D" }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "frame",
+                    "id": "mint-light-pos",
+                    "name": "Mint POS",
+                    "x": 1120,
+                    "y": 0,
+                    "width": 800,
+                    "height": 500,
+                    "layout": "vertical",
+                    "padding": 24,
+                    "theme": { "theme": "light" },
+                    "fill": "#DCFCE7",
+                    "children": [
+                        { "type": "text", "id": "mint-h1", "content": "Menu", "fontSize": 32, "fill": "#14532D" }
+                    ]
+                }
+            ]
+        })
+        .to_string();
+
+        let dark_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("swamp-dark-pos"), None).unwrap();
+        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (neon)")), "{:?}", dark_shot.diagnostics);
+        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", dark_shot.diagnostics);
+        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (accent overuse)")), "{:?}", dark_shot.diagnostics);
+        assert!(dark_shot.diagnostics.iter().any(|d| d.contains("Taste (theme mismatch)")), "{:?}", dark_shot.diagnostics);
+
+        let light_shot = render_pen_screenshot(&[("canvas.pen", pen.as_str())], Some("mint-light-pos"), None).unwrap();
+        assert!(light_shot.diagnostics.iter().any(|d| d.contains("Taste (surface neutrality)")), "{:?}", light_shot.diagnostics);
+    }
+
+    #[test]
+    fn clean_neutral_app_screens_pass_taste_diagnostics() {
+        let pen = r##"{
+            "version": "1.0",
+            "themes": { "theme": ["light", "dark"] },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "clean-light-pos",
+                    "name": "Clean Light POS",
+                    "x": 0,
+                    "y": 0,
+                    "width": 1200,
+                    "height": 680,
+                    "layout": "horizontal",
+                    "padding": 24,
+                    "gap": 24,
+                    "theme": { "theme": "light" },
+                    "fill": "#FFFFFF",
+                    "children": [
+                        {
+                            "type": "frame",
+                            "id": "pos-catalog",
+                            "width": "fill_container",
+                            "height": "fill_container",
+                            "layout": "vertical",
+                            "gap": 16,
+                            "fill": "#F8F9FA",
+                            "padding": 20,
+                            "children": [
+                                { "type": "text", "id": "pos-title", "content": "Kahwa Counter", "fontSize": 32, "fontWeight": 600, "fill": "#18181B" },
+                                {
+                                    "type": "frame",
+                                    "id": "row-1",
+                                    "width": "fill_container",
+                                    "height": 52,
+                                    "layout": "horizontal",
+                                    "justifyContent": "space-between",
+                                    "alignItems": "center",
+                                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "#E4E4E7" },
+                                    "children": [
+                                        { "type": "text", "id": "item-1", "content": "Kopi Susu Arena", "fontSize": 14, "fill": "#18181B" },
+                                        { "type": "text", "id": "price-1", "content": "Rp 28.000", "fontSize": 14, "fill": "#52525B" }
+                                    ]
+                                },
+                                {
+                                    "type": "frame",
+                                    "id": "row-2",
+                                    "width": "fill_container",
+                                    "height": 52,
+                                    "layout": "horizontal",
+                                    "justifyContent": "space-between",
+                                    "alignItems": "center",
+                                    "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "#E4E4E7" },
+                                    "children": [
+                                        { "type": "text", "id": "item-2", "content": "Matcha Latte", "fontSize": 14, "fill": "#18181B" },
+                                        { "type": "text", "id": "price-2", "content": "Rp 34.000", "fontSize": 14, "fill": "#52525B" }
+                                    ]
+                                }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "pos-ticket",
+                            "width": 340,
+                            "height": "fill_container",
+                            "layout": "vertical",
+                            "justifyContent": "space-between",
+                            "padding": 20,
+                            "fill": "#F4F4F5",
+                            "children": [
+                                { "type": "text", "id": "ticket-total", "content": "Rp 114.000", "fontSize": 32, "fontWeight": 600, "fill": "#18181B" },
+                                {
+                                    "type": "frame",
+                                    "id": "pay-btn",
+                                    "width": "fill_container",
+                                    "height": 48,
+                                    "cornerRadius": 10,
+                                    "fill": "#0F766E",
+                                    "layout": "horizontal",
+                                    "justifyContent": "center",
+                                    "alignItems": "center",
+                                    "children": [
+                                        { "type": "text", "id": "pay-txt", "content": "Charge Rp 114.000", "fontSize": 15, "fontWeight": 600, "fill": "#FFFFFF" }
+                                    ]
+                                }
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "type": "frame",
+                    "id": "clean-dark-app",
+                    "name": "Clean Dark App",
+                    "x": 1320,
+                    "y": 0,
+                    "width": 900,
+                    "height": 600,
+                    "layout": "vertical",
+                    "padding": 28,
+                    "gap": 20,
+                    "theme": { "theme": "dark" },
+                    "fill": "#09090B",
+                    "children": [
+                        { "type": "text", "id": "dark-h1", "content": "Daily Close", "fontSize": 36, "fontWeight": 600, "fill": "#F4F4F5" },
+                        {
+                            "type": "frame",
+                            "id": "dark-panel",
+                            "width": "fill_container",
+                            "height": 180,
+                            "layout": "vertical",
+                            "padding": 20,
+                            "gap": 10,
+                            "fill": "#18181B",
+                            "children": [
+                                { "type": "text", "id": "dark-sub", "content": "Net Revenue", "fontSize": 14, "fill": "#A1A1AA" },
+                                { "type": "text", "id": "dark-val", "content": "Rp 4.820.000", "fontSize": 28, "fill": "#F4F4F5" },
+                                { "type": "text", "id": "dark-meta", "content": "42 settled orders today", "fontSize": 14, "fill": "#A1A1AA" }
+                            ]
+                        },
+                        {
+                            "type": "frame",
+                            "id": "dark-cta",
+                            "width": 200,
+                            "height": 44,
+                            "cornerRadius": 8,
+                            "fill": "#10B981",
+                            "layout": "horizontal",
+                            "justifyContent": "center",
+                            "alignItems": "center",
+                            "children": [
+                                { "type": "text", "id": "dark-cta-lbl", "content": "Close Shift", "fontSize": 14, "fontWeight": 600, "fill": "#052E24" }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }"##;
+
+        for target in ["clean-light-pos", "clean-dark-app"] {
+            let shot = render_pen_screenshot(&[("canvas.pen", pen)], Some(target), None).unwrap();
+            let taste_warnings: Vec<_> = shot.diagnostics.iter().filter(|d| d.starts_with("Taste (")).collect();
+            assert!(taste_warnings.is_empty(), "{target} unexpected taste diagnostics: {taste_warnings:?}");
+        }
     }
 }
