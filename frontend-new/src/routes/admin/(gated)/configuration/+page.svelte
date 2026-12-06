@@ -12,11 +12,8 @@
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import SandboxConfigSection from './SandboxConfigSection.svelte';
 
-	// Configuration (configuration: view; manage changes it): every setting Nomi reads, section by
-	// section. A field shows what's saved here; one from the environment shows that value as its
-	// placeholder, so saving the section doesn't copy it in. Emptied, a value goes back to the
-	// environment's; an empty secret keeps the saved one. Storage and Xendit can be tested.
 	let { data, form } = $props();
 
 	const source = (field: ConfigField) => (field.source === 'saved' ? m.admin_config_from_saved() : field.source === 'environment' ? m.admin_config_from_env({ env: field.env ?? '' }) : m.admin_config_from_none());
@@ -32,6 +29,17 @@
 	{@const canManage = data.configuration.data.can_manage}
 	{#if !canManage}<Notice kind="info" text={m.admin_config_readonly()} />{/if}
 	{#each data.configuration.data.sections as section (section.name)}
+		{#if section.name === 'sandbox'}
+			<SandboxConfigSection
+				{section}
+				{canManage}
+				feedback={mine('save', section.name)
+					? form?.ok
+						? { ok: true }
+						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
+					: null}
+			/>
+		{:else}
 		{@const label = sectionLabel(section.name)}
 		{#snippet actions()}
 			{#if TESTABLE.includes(section.name)}
@@ -92,6 +100,7 @@
 				{/if}
 			</FormSection>
 		</form>
+		{/if}
 	{/each}
 {:else}
 	<LoadFailed title={m.admin_config_failed()} problem={data.configuration.problem} />

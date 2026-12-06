@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { page } from 'vitest/browser';
+import type { ConfigField, ConfigSection } from '$lib/admin/api';
+import SandboxConfigSection from './SandboxConfigSection.svelte';
+
+const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField => ({
+	name,
+	env: null,
+	kind: 'text',
+	value: null,
+	set: false,
+	source: 'none',
+	...overrides,
+});
+
+function sandboxSection(overrides: Record<string, Partial<ConfigField>> = {}): ConfigSection {
+	const defaults: ConfigField[] = [
+		field('enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
+		field('provider', { kind: 'choice', choices: ['boat', 'nirvana'], value: 'boat', set: true, source: 'saved' }),
+		field('boat_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
+		field('api_base', { env: 'BOAT_API_BASE', value: 'https://boat.dev/api/v1', set: true, source: 'saved' }),
+		field('api_key', { kind: 'secret', env: 'BOAT_API_KEY', set: true, source: 'saved' }),
+		field('nirvana_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'off', set: true, source: 'saved' }),
+		field('nirvana_api_base', { env: 'NIRVANA_API_BASE', value: null, set: false, source: 'none' }),
+		field('nirvana_api_key', { kind: 'secret', env: 'NIRVANA_API_KEY', set: false, source: 'none' }),
+		field('nirvana_vm_id', { value: null, set: false, source: 'none' }),
+		field('nirvana_image', { value: null, set: false, source: 'none' }),
+		field('size', { kind: 'choice', choices: ['small', 'default', 'large'], value: 'small', set: true, source: 'saved' }),
+	];
+	return {
+		name: 'sandbox',
+		fields: defaults.map((item) => (overrides[item.name] ? { ...item, ...overrides[item.name] } : item)),
+	};
+}
+
+describe('SandboxConfigSection', () => {
+	it('lets an admin switch provider tabs, toggle each provider on/off, and switch the active provider', async () => {
+		const { container } = await render(SandboxConfigSection, {
+			section: sandboxSection(),
+			canManage: true,
+			feedback: null,
+		});
+
+		const providerInput = () => container.querySelector<HTMLInputElement>('input[name="value_provider"]');
+		const boatEnabledInput = () => container.querySelector<HTMLInputElement>('input[name="value_boat_enabled"]');
+		const nirvanaEnabledInput = () => container.querySelector<HTMLInputElement>('input[name="value_nirvana_enabled"]');
+
+		expect(providerInput()?.value).toBe('boat');
+		expect(boatEnabledInput()?.value).toBe('on');
+		expect(nirvanaEnabledInput()?.value).toBe('off');
+
+		const boatToggle = page.getByRole('switch', { name: 'Enable boat.dev' });
+		await expect.element(boatToggle).toHaveAttribute('aria-checked', 'true');
+		await boatToggle.click();
+		expect(boatEnabledInput()?.value).toBe('off');
+		await expect.element(page.getByText(/boat\.dev is currently switched off/)).toBeVisible();
+
+		await page.getByRole('tab', { name: 'Nirvana' }).click();
+		expect(providerInput()?.value).toBe('boat');
+
+		const nirvanaToggle = page.getByRole('switch', { name: 'Enable Nirvana' });
+		await expect.element(nirvanaToggle).toHaveAttribute('aria-checked', 'false');
+		await nirvanaToggle.click();
+		expect(nirvanaEnabledInput()?.value).toBe('on');
+
+		await page.getByRole('radio', { name: 'Nirvana' }).click();
+		expect(providerInput()?.value).toBe('nirvana');
+	});
+
+	it('renders read-only controls when the admin cannot manage configuration', async () => {
+		await render(SandboxConfigSection, {
+			section: sandboxSection(),
+			canManage: false,
+			feedback: null,
+		});
+
+		await expect.element(page.getByRole('switch', { name: 'Sandboxes' })).toBeDisabled();
+		await expect.element(page.getByRole('switch', { name: 'Enable boat.dev' })).toBeDisabled();
+		await expect.element(page.getByRole('button', { name: 'Save' })).not.toBeInTheDocument();
+	});
+});
