@@ -59,6 +59,8 @@ pub struct SessionListItem {
     pub title: Option<String>,
     pub last_message: Option<LastMessagePreview>,
     pub agent_active: bool,
+    pub working_agent: Option<String>,
+    pub working_since: Option<DateTime<Utc>>,
     pub updated_at: DateTime<Utc>,
     /// Set when this session has a project attached — the history list uses this to badge it and
     /// route into the project workspace instead of the plain chat page.
@@ -125,6 +127,28 @@ pub async fn list_sessions(
         .collect();
     let agent_type_of = |name: &str| resolve_agent_type(&dynamic, name);
 
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let working: std::collections::HashMap<Uuid, (Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as::<_, (Uuid, Option<String>, Option<DateTime<Utc>>)>(
+        "SELECT s.id, COALESCE(w.agent_type, CASE WHEN tj.claimed_at IS NOT NULL THEN 'chitchat' END), tj.claimed_at \
+         FROM unnest($1::uuid[]) AS s(id) \
+         LEFT JOIN LATERAL ( \
+             SELECT ag.agent_type FROM agent_sessions ag WHERE ag.session_id = s.id AND ag.status = 'active' \
+               AND ag.current_phase <> 'waiting' AND COALESCE((ag.state->>'paused_for_approval')::boolean, false) = false \
+             ORDER BY ag.last_activity_at DESC LIMIT 1 \
+         ) w ON true \
+         LEFT JOIN LATERAL ( \
+             SELECT claimed_at FROM turn_jobs WHERE session_id = s.id AND status = 'processing' ORDER BY claimed_at DESC NULLS LAST LIMIT 1 \
+         ) tj ON true \
+         WHERE w.agent_type IS NOT NULL OR tj.claimed_at IS NOT NULL",
+    )
+    .bind(&ids)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sessions"))?
+    .into_iter()
+    .map(|(id, agent, since)| (id, (agent, since)))
+    .collect();
+
     let sessions = rows
         .into_iter()
         .map(|(id, channel, chat_type, chat_id, title, last_content, last_created_at, agent_active, updated_at, project_id, pinned_at, in_project_id, from_agent_side, last_agent_name, agent_names)| {
@@ -149,6 +173,8 @@ pub async fn list_sessions(
                 title,
                 last_message,
                 agent_active,
+                working_agent: working.get(&id).and_then(|(agent, _)| agent.clone()),
+                working_since: working.get(&id).and_then(|(_, since)| *since),
                 updated_at,
                 project_id,
                 pinned: pinned_at.is_some(),
