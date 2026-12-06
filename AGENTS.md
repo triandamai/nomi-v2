@@ -35,6 +35,8 @@ pipeline and the working agreements; read it before starting work.
 - When anyone but the founder created a production release, one of the two
   approvals comes from the founder or the CTO and the other from a co-founder
   (desk reads them from `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL`).
+- The founder or the CTO can publish any production release without
+  approvals.
 
 ## Git — no AI attribution, ever
 

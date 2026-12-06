@@ -197,7 +197,7 @@ suite('releases', () => {
 		expect(draft).toMatchObject({ environment: 'production', tag: 'v0.2.0', previousTag: 'v0.1.9' });
 		await expect(releases.approve(draft.id, trian)).rejects.toThrow('You created this release, so two other people approve it.');
 		await releases.approve(draft.id, brama);
-		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+		await expect(releases.publish(gh, draft.id, brama)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
 
 		state.branches.set('release/0.2.0', MOVED_SHA);
 		const latest = await releases.useLatest(gh, draft.id);
@@ -207,8 +207,8 @@ suite('releases', () => {
 		await releases.approve(draft.id, brama);
 		const approved = await releases.approve(draft.id, herry);
 		expect(approved.approvals.map((a) => [a.name, a.commitSha])).toEqual([['Brama', MOVED_SHA], ['Herry', MOVED_SHA]]);
-		const published = await releases.publish(gh, draft.id, herry);
-		expect(published).toMatchObject({ status: 'published', publishedByName: 'Herry' });
+		const published = await releases.publish(gh, draft.id, brama);
+		expect(published).toMatchObject({ status: 'published', publishedByName: 'Brama' });
 		expect(calls.createRef).toBe(1);
 		await expect(releases.deleteDraft(draft.id, trian)).rejects.toThrow('This release is already published.');
 	});
@@ -241,6 +241,17 @@ suite('releases', () => {
 		}
 	});
 
+	it('lets the founder or CTO publish any production release without approvals', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.2.0', STAGING_SHA);
+		const byBramaForFounder = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, brama);
+		expect(await releases.publish(gh, byBramaForFounder.id, trian)).toMatchObject({ status: 'published', publishedByName: 'Trian' });
+
+		state.branches.set('release/0.2.1', STAGING_SHA);
+		const byBramaForCto = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.1' }, brama);
+		expect(await releases.publish(gh, byBramaForCto.id, herry)).toMatchObject({ status: 'published', publishedByName: 'Herry' });
+	});
+
 	it('counts only approvals from active users', async () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('release/0.2.0', STAGING_SHA);
@@ -250,7 +261,7 @@ suite('releases', () => {
 		await db.sql()`UPDATE users SET disabled = true WHERE id = ${herry.id}`;
 		try {
 			expect((await releases.getRelease(draft.id))!.approvals.map((a) => a.name)).toEqual(['Brama']);
-			await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+			await expect(releases.publish(gh, draft.id, brama)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
 		} finally {
 			await db.sql()`UPDATE users SET disabled = false WHERE id = ${herry.id}`;
 		}
@@ -371,7 +382,7 @@ suite('releases', () => {
 		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.2.0' }, trian);
 		state.tagRefs.set('v0.2.0', STAGING_SHA);
 		state.branches.set('release/0.2.0', MOVED_SHA);
-		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 0 so far.');
+		await expect(releases.publish(gh, draft.id, brama)).rejects.toThrow('Needs 2 approvals from other people. 0 so far.');
 	});
 
 	it('keeps the draft when GitHub fails before anything was created', async () => {
@@ -388,12 +399,15 @@ suite('releases', () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.1.33', STAGING_SHA);
 		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
-		expect(draft).toMatchObject({ category: 'native', environment: 'staging', tag: 'native-v1.0.1-staging1', version: '1.0.1', previousTag: null, commitSha: STAGING_SHA });
+		expect(draft).toMatchObject({ category: 'native', buildType: 'release', environment: 'staging', tag: 'native-v1.0.1-staging1', version: '1.0.1', previousTag: null, commitSha: STAGING_SHA });
 		const again = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
 		expect(again.id).toBe(draft.id);
+		const debugDraft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'debug' }, trian);
+		expect(debugDraft.id).not.toBe(draft.id);
+		expect(debugDraft).toMatchObject({ category: 'native', buildType: 'debug', environment: 'staging', tag: 'native-v1.0.1-staging1-debug', version: '1.0.1' });
 		const platform = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.1.33' }, trian);
 		expect(platform.id).not.toBe(draft.id);
-		expect(platform).toMatchObject({ category: 'platform', tag: 'v0.1.33-staging1' });
+		expect(platform).toMatchObject({ category: 'platform', buildType: 'release', tag: 'v0.1.33-staging1' });
 	});
 
 	it('starts a native draft with the unsigned notice', async () => {
@@ -434,9 +448,9 @@ suite('releases', () => {
 		const draft = await releases.createDraft(gh, { category: 'native', branch: 'release/0.1.33', version: '1.0.1' }, trian);
 		expect(draft).toMatchObject({ environment: 'production', tag: 'native-v1.0.1', previousTag: 'native-v1.0.0' });
 		await releases.approve(draft.id, brama);
-		await expect(releases.publish(gh, draft.id, trian)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
+		await expect(releases.publish(gh, draft.id, brama)).rejects.toThrow('Needs 2 approvals from other people. 1 so far.');
 		await releases.approve(draft.id, herry);
-		await releases.publish(gh, draft.id, trian);
+		await releases.publish(gh, draft.id, brama);
 		expect(published).toEqual([{ tag: 'native-v1.0.1', environment: 'production', category: 'native', makeLatest: 'false' }]);
 	});
 

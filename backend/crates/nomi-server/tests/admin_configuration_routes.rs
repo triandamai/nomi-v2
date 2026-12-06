@@ -253,3 +253,37 @@ async fn admin_can_toggle_enabled_and_the_next_read_sees_it(pool: PgPool) {
     assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(off)).await.0, StatusCode::OK);
     assert!(nomi_server::configuration::sandbox_config().await.is_none());
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn admin_can_switch_providers_and_toggle_each_provider(pool: PgPool) {
+    let _guard = SANDBOX_GLOBALS.lock().await;
+    use_test_settings_key();
+    nomi_settings::config::install(pool.clone());
+    nomi_settings::config::forget();
+    let router = build_router(test_state(pool.clone()));
+    let token = login(router.clone(), &pool, "root@nomi.test", true).await;
+
+    let setup = json!({
+        "values": {
+            "enabled": "on",
+            "provider": "boat",
+            "boat_enabled": "off",
+            "api_key": "boat-key-123",
+            "nirvana_enabled": "on",
+            "nirvana_api_key": "nirvana-key-456",
+            "nirvana_vm_id": "vm-42"
+        }
+    });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(setup)).await.0, StatusCode::OK);
+    assert!(nomi_server::configuration::sandbox_config().await.is_none());
+
+    let switch_to_nirvana = json!({ "values": { "provider": "nirvana" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(switch_to_nirvana)).await.0, StatusCode::OK);
+    let config = nomi_server::configuration::sandbox_config().await.expect("nirvana enabled");
+    assert_eq!(config.backend.name(), "nirvana");
+    assert_eq!(config.api_key, "nirvana-key-456");
+
+    let disable_nirvana = json!({ "values": { "nirvana_enabled": "off" } });
+    assert_eq!(request(router.clone(), "PUT", "/api/admin/configuration/sandbox", &token, Some(disable_nirvana)).await.0, StatusCode::OK);
+    assert!(nomi_server::configuration::sandbox_config().await.is_none());
+}

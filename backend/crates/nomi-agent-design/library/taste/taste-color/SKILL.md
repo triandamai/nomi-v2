@@ -19,9 +19,10 @@ How colour works in a Taste design (a neutral interface, one accent, three groun
   - Inverse: near-black (`#111111` to `#1a1a1a`) or the deepest shade of the brand hue, never charcoal grey, never violet. One dark section at most (one screen), mid-page or later, never right under the hero; the footer may be dark.
 - **Brand band** (product, place): one section in the brand's own colour may replace the dark band, once, in the second half. On a place it is a real colour (not neutral near-black), and every word on it passes 7:1: darken the colour until it does; the primary button on it is inverted.
 - **Dark pages and dark heroes are tech only** (software, gaming, hardware).
-- **Flat colour only** on product, service and place: no gradients, grain, glass, textures, patterns, tints or shadows on the interface (the canvas cannot draw most of these anyway). Tech may have up to two dealt grounds and one effect: draw their still as flat fills from the palette and annotate the intended ground for Koda (`taste-photos-motion`).
+- **Flat colour only** on product, service and place: keep the interface surface calm without decorative gradients, blur, grain or heavy shadows. Tech may have up to two dealt grounds and one subtle effect annotated for Koda (`taste-photos-motion`).
 - **Words on a photograph** only in the hero and one closing band, on tech, product and service, on a placeholder whose note specifies a calm, dark (or light) empty area there at the phone crop too; never on a place; never a scrim box faked over a photo.
 - **Light or dark theme** is chosen once, never per scroll; the dark grade is tech only. A light/dark theme pair in the `.pen` file is fine for app screens.
+- **App, dashboard & POS surfaces (light & dark):** keep 90–95% of app surfaces crisp neutral (`#FFFFFF` / `#F8F9FA` / `#F4F4F5` for light; true neutral `#09090B` / `#141416` / `#18181B` for dark). Never bathe cards, sidebars, wells or pills in tinted mint/pastel colour washes, and never pair dark screens with glowing neon accents. In themed `.pen` documents, bind every background, card, text, border and alert fill to themed `$color-*` tokens — never hardcode bright `#FFFFFF` or pastel boxes inside dark frames.
 - **Never violet or lavender** in the design's own colours: accent, ground, band, tint or effect. A colour whose OKLCH hue falls between about 270 and 330 degrees turns to 255 (blue) or 345 (rose), whichever is nearer. A real third-party logo keeps its own colours. The client's own brand colour is theirs, not your choice: when it is violet, keep it on their logo and the main action only, and keep the rest of the interface neutral (Taste's own rule that the client's colours replace the palette wins over this one for their brand colour).
 
 - Plan ramps in OKLCH. A colour that is too loud loses chroma and keeps its hue. Hover is the base mixed 10–12% toward the foreground. In dark mode the primary goes lighter, not darker (`practice-color-expert`).
@@ -100,7 +101,7 @@ Light grounds (P = fits a place). * = accent under 3:1 on the ground: buttons in
 | sky-sand | | product,agency,studio | #cbe4f2 | #bcdcee | #0a0a0a | #44606e | #b0298f | #ffffff | #0a0a0a |
 | studio-grey | | hardware,product | #a8a8aa | #b4b4b6 | #0e0e0e | #3a3a3c | #1f5c49 | #ffffff | #1b1b1c |
 
-Dark grounds (tech only: software, gaming, hardware; band = the light field):
+Dark grounds (tech only: software, gaming, hardware; keep apps/POS/SaaS/fintech on neutral charcoal like `lunar-grey-bronze` or `charcoal-room-sage` — reserve bright dark-neons like `forest-pale-lime`, `soot-pale-lime`, `plum-black-pink` and `candy-on-black` for gaming/posters only):
 
 | id | trades | bg | surface | ink | muted | accent | accentInk | band |
 |---|---|---|---|---|---|---|---|---|

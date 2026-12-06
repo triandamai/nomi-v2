@@ -5,7 +5,7 @@ TAG="${1:?usage: native-version.sh <native-v tag>}"
 OUTPUT="${GITHUB_OUTPUT:-/dev/stdout}"
 PRODUCTION_BUILD=99
 
-if [[ ! "$TAG" =~ ^native-v([0-9]+)\.([0-9]+)\.([0-9]+)(-staging([0-9]+))?$ ]]; then
+if [[ ! "$TAG" =~ ^native-v([0-9]+)\.([0-9]+)\.([0-9]+)(-staging([0-9]+))?(-debug)?$ ]]; then
   echo "not a native tag: $TAG" >&2
   exit 1
 fi
@@ -16,6 +16,7 @@ patch=$((10#${BASH_REMATCH[3]}))
 suffix=''
 environment=production
 build=$PRODUCTION_BUILD
+build_type=release
 
 if [ -n "${BASH_REMATCH[4]}" ]; then
   environment=staging
@@ -24,6 +25,11 @@ if [ -n "${BASH_REMATCH[4]}" ]; then
   if [ "$build" -lt 1 ] || [ "$build" -gt 98 ]; then
     build=-1
   fi
+fi
+
+if [ -n "${BASH_REMATCH[6]}" ]; then
+  build_type=debug
+  suffix="${suffix}-debug"
 fi
 
 if [ "$minor" -gt 99 ] || [ "$patch" -gt 99 ] || [ "$build" -lt 0 ]; then
@@ -36,4 +42,5 @@ fi
   echo "code=$((major * 1000000 + minor * 10000 + patch * 100 + build))"
   echo "environment=$environment"
   echo "suffix=$suffix"
+  echo "build_type=$build_type"
 } >> "$OUTPUT"

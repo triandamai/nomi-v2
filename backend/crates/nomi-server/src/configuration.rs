@@ -120,13 +120,22 @@ impl std::fmt::Debug for SandboxConfig {
     }
 }
 
-/// The sandbox settings, or `None` (use WebContainer) unless the switch is on and a key is set.
+/// The sandbox settings, or `None` (use WebContainer) unless the switch is on, the active
+/// provider is enabled, and its key is set.
 pub async fn sandbox_config() -> Option<SandboxConfig> {
     let section = config::current(&config::SANDBOX).await;
+    sandbox_from_section(&section)
+}
+
+fn sandbox_from_section(section: &config::Section) -> Option<SandboxConfig> {
     if section.get("enabled").as_deref() != Some("on") {
         return None;
     }
-    parse_sandbox(&section)
+    let provider_flag = if section.get("provider").as_deref() == Some("nirvana") { "nirvana_enabled" } else { "boat_enabled" };
+    if section.get(provider_flag).as_deref() == Some("off") {
+        return None;
+    }
+    parse_sandbox(section)
 }
 
 /// The sandbox settings whatever the switch says, or `None` when no key is saved. The worker
@@ -179,8 +188,8 @@ mod tests {
 
     #[test]
     fn rollout_includes_matches_allowlist_and_percent() {
-        let a = Uuid::from_bytes([0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // bucket 5
-        let b = Uuid::from_bytes([0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // bucket 80
+        let a = Uuid::from_bytes([0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let b = Uuid::from_bytes([0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert!(!Rollout::Off.includes(a));
         assert!(Rollout::All.includes(b));
         assert!(Rollout::Allowlist(vec![a]).includes(a));
@@ -189,5 +198,45 @@ mod tests {
         assert!(!Rollout::Percent(10).includes(b));
         assert!(!Rollout::Percent(0).includes(a));
         assert!(Rollout::Percent(100).includes(b));
+    }
+
+    #[test]
+    fn sandbox_respects_per_provider_enabled_switch() {
+        let boat_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "off"),
+            ("api_key", "boat-key"),
+        ]);
+        assert!(sandbox_from_section(&boat_off).is_none());
+
+        let boat_on = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "on"),
+            ("api_key", "boat-key"),
+        ]);
+        assert_eq!(sandbox_from_section(&boat_on).unwrap().backend, SandboxBackend::Boat);
+
+        let nirvana_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("nirvana_enabled", "off"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        assert!(sandbox_from_section(&nirvana_off).is_none());
+
+        let nirvana_on_while_boat_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("boat_enabled", "off"),
+            ("nirvana_enabled", "on"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        let cfg = sandbox_from_section(&nirvana_on_while_boat_off).unwrap();
+        assert_eq!(cfg.backend.name(), "nirvana");
+        assert_eq!(cfg.api_key, "nirvana-key");
     }
 }

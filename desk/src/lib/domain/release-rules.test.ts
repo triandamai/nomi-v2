@@ -54,3 +54,11 @@ describe('canPublish without the founder and CTO configured', () => {
 	it('names the missing one', () => expect(canPublish({ ...byAzdi, approvals: [trian, brama] }, 'abc', { ...leaders, ctoEmail: '' })).toBe('Set DESK_CTO_EMAIL on the server to publish to production.'));
 	it('leaves staging alone', () => expect(canPublish({ ...base, environment: 'staging', branch: 'staging/0.2.0' }, 'abc', { founderEmail: '', ctoEmail: '' })).toBeNull());
 });
+
+describe('canPublish when the founder or CTO publishes', () => {
+	it('lets the founder publish without approvals', () => expect(canPublish(base, 'abc', leaders, 'mario@nomi.build')).toBeNull());
+	it('lets the CTO publish someone else’s release without approvals', () => expect(canPublish(byAzdi, 'abc', leaders, 'TRIAN@nomi.build')).toBeNull());
+	it('still checks the head', () => expect(canPublish(byAzdi, 'def1234ff', leaders, 'mario@nomi.build')).toBe('release/0.2.0 moved to def1234. Use latest commit first.'));
+	it('still needs approvals for anyone else', () => expect(canPublish(byAzdi, 'abc', leaders, 'brama@nomi.build')).toBe('Needs approvals from the founder or CTO and from a co-founder.'));
+	it('still needs both variables set', () => expect(canPublish(byAzdi, 'abc', { ...leaders, ctoEmail: '' }, 'mario@nomi.build')).toBe('Set DESK_CTO_EMAIL on the server to publish to production.'));
+});
