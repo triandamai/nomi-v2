@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
+	import { BookOpen, CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import NavGroupLabel from '$ds/navigation/NavGroupLabel.svelte';
@@ -121,6 +121,7 @@
 			<NavItem href="/channels" icon={Megaphone} label="Channels" active={active('/channels')} />
 			<NavItem href="/budget" icon={Wallet} label="Budget" active={active('/budget')} />
 			<NavGroupLabel label="Workspace" />
+			<NavItem href="/brain" icon={BookOpen} label="Source brain" active={active('/brain')} />
 			<NavItem href="/team" icon={Users} label="Team" active={active('/team')} />
 		</nav>
 		<div class="flex items-center gap-2 border-t border-border px-3 py-2.5">
