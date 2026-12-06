@@ -31,8 +31,8 @@ describe('reply blocks', () => {
 		const images = imagesOf([one, text, two]);
 		expect(images.map((image) => image.url)).toEqual(['/design-images/c1/a.jpg', '/design-images/c1/b.png']);
 		expect(imagesOf([text])).toEqual([]);
-		expect(imagesLine(images)).toBe('2 images · $0.08');
-		expect(imagesLine(images.slice(0, 1))).toBe('1 image · $0.04');
+		expect(imagesLine(images)).toBe('2 images');
+		expect(imagesLine(images.slice(0, 1))).toBe('1 image');
 	});
 
 	it('writes the answers as the person would: each question and what was picked', () => {
