@@ -48,6 +48,16 @@ describe('the chat page’s own endpoints', () => {
 		expect((await chatRequest(event, 's1', ['agent-plans', 'a1', 'p1', 'items', 'x'], request('PUT', { done: true }))).status).toBe(400);
 	});
 
+	it('runs a proposed plan, or researches only, as the backend’s run route', async () => {
+		const { backend, event } = eventWith(() => json({ user_message_id: 'm9', turn_job_id: 't9' }, 202));
+		const ran = await chatRequest(event, 's1', ['agent-plans', 'a1', 'run'], request('POST', { mode: 'research' }));
+		expect(ran.status).toBe(202);
+		expect(await ran.json()).toEqual({ user_message_id: 'm9', turn_job_id: 't9' });
+		expect(backend.calls.map((call) => [call.method, call.url, call.body])).toEqual([['POST', 'http://api.test/api/sessions/s1/agent-plans/a1/run', { mode: 'research' }]]);
+		expect((await chatRequest(event, 's1', ['agent-plans', 'a1', 'run'], request('POST', { mode: 'later' }))).status).toBe(400);
+		expect(backend.calls).toHaveLength(1);
+	});
+
 	it('says who of the crew is working in the chat now', async () => {
 		const { backend, event } = eventWith(() => json({ agent_session_id: 'a1', agent_type: 'money', current_phase: 'working', current_phase_detail: null }));
 		const status = await chatRequest(event, 's1', ['agent-status'], request('GET'));

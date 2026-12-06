@@ -75,9 +75,15 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			}
 			return json({ error: 'not_found' }, { status: 404 });
 		}
-		// A crew member's plans: agent-plans/:agentSession, and a step: …/:plan/items/:index.
+		// A crew member's plans: agent-plans/:agentSession, running one: …/run, and a step: …/:plan/items/:index.
 		if (path[0] === 'agent-plans' && path[1]) {
 			if (method === 'GET' && path.length === 2) return answer(await chat.agentPlans(event, sessionId, path[1]));
+			if (method === 'POST' && path.length === 3 && path[2] === 'run') {
+				const { mode } = await read(request);
+				if (mode !== 'run' && mode !== 'research') return bad();
+				const ran = await chat.runPlan(event, sessionId, path[1], mode);
+				return ran.ok ? json(ran.data, { status: 202 }) : json({ error: ran.message }, { status: ran.status });
+			}
 			if (method === 'PUT' && path.length === 5 && path[3] === 'items') {
 				const index = Number(path[4]);
 				const { done } = await read(request);
