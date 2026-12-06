@@ -200,6 +200,7 @@ internal fun ShellBlock(view: ChatView.Shell) {
         lines = lines,
         note = view.cwd ?: "read-only",
         failureTitle = if (failed) "Exited with ${view.exitCode}" else null,
+        defaultExpanded = false,
     )
 }
 

@@ -840,44 +840,60 @@ fun Terminal(
     failureDetail: String? = null,
     onFix: (() -> Unit)? = null,
     note: String = "Koda ran these · read-only",
+    defaultExpanded: Boolean = true,
 ) {
     val copier = rememberCopier()
     val scroll = rememberScrollState()
-    LaunchedEffect(lines.size) { scroll.animateScrollTo(scroll.maxValue) }
+    var open by remember(run) { mutableStateOf(defaultExpanded) }
+    LaunchedEffect(lines.size, open) { if (open) scroll.animateScrollTo(scroll.maxValue) }
     Column(modifier.fillMaxWidth().clip(DsShapes.md).background(Ds.bg).dsOutline(Ds.borderStrong, DsShapes.md)) {
-        Row(Modifier.fillMaxWidth().background(Ds.surface).padding(start = 14.dp, end = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            DsIcon(Lucide.Terminal, 14.dp, Ds.text)
-            DsText(run, Ds.mono, Ds.text, singleLine = true)
-            Text(note, style = Ds.label, color = Ds.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Row(Modifier.fillMaxWidth().background(Ds.surface).padding(start = 10.dp, end = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouch)
+                    .clip(DsShapes.xs)
+                    .clickable(role = Role.Button) { open = !open }
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(if (open) Lucide.ChevronDown else Lucide.ChevronRight, 14.dp, Ds.text3)
+                DsIcon(Lucide.Terminal, 14.dp, Ds.text)
+                DsText(run, Ds.mono, Ds.text, singleLine = true)
+                Text(note, style = Ds.label, color = Ds.text3, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
             Row(Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { copier.copy(lines.joinToString("\n") { it.text }) }.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 CopyGlyph(copier.copied, 14.dp, Ds.text2)
                 Text(if (copier.copied) "Copied" else "Copy log", style = Ds.caption, color = Ds.text2)
             }
         }
-        HorizontalDivider(thickness = Hairline, color = Ds.border)
-        Column(Modifier.fillMaxWidth().height(220.dp).verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-            lines.forEach { line ->
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 20.dp).background(if (line.kind == TermLineKind.Fail) Ds.dangerBg else Color.Transparent),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        line.text, modifier = Modifier.weight(1f),
-                        style = Ds.mono.copy(fontWeight = if (line.kind == TermLineKind.Command) FontWeight.Medium else FontWeight.Normal),
-                        color = when (line.kind) {
-                            TermLineKind.Command -> Ds.text
-                            TermLineKind.Ok -> Ds.accent
-                            TermLineKind.Fail, TermLineKind.Error -> Ds.danger
-                            TermLineKind.Warn -> Ds.warning
-                            else -> Ds.text2
-                        },
-                    )
-                    if (line.time != null) Text(line.time, style = Ds.mono, color = Ds.text3)
+        if (open) {
+            HorizontalDivider(thickness = Hairline, color = Ds.border)
+            Column(Modifier.fillMaxWidth().height(220.dp).verticalScroll(scroll).padding(horizontal = 14.dp, vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+                lines.forEach { line ->
+                    Row(
+                        Modifier.fillMaxWidth().heightIn(min = 20.dp).background(if (line.kind == TermLineKind.Fail) Ds.dangerBg else Color.Transparent),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            line.text, modifier = Modifier.weight(1f),
+                            style = Ds.mono.copy(fontWeight = if (line.kind == TermLineKind.Command) FontWeight.Medium else FontWeight.Normal),
+                            color = when (line.kind) {
+                                TermLineKind.Command -> Ds.text
+                                TermLineKind.Ok -> Ds.accent
+                                TermLineKind.Fail, TermLineKind.Error -> Ds.danger
+                                TermLineKind.Warn -> Ds.warning
+                                else -> Ds.text2
+                            },
+                        )
+                        if (line.time != null) Text(line.time, style = Ds.mono, color = Ds.text3)
+                    }
                 }
             }
+            HorizontalDivider(thickness = Hairline, color = Ds.border)
         }
-        HorizontalDivider(thickness = Hairline, color = Ds.border)
         if (failureTitle != null) {
             FlowRow(Modifier.fillMaxWidth().background(Ds.surface).padding(horizontal = 14.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 DsIcon(Lucide.Alert, 14.dp, Ds.danger)

@@ -13,6 +13,13 @@ const val THEME_DARK = "dark"
 const val THEME_SYSTEM = "system"
 const val DEFAULT_ACCENT_COLOR = "canopy"
 private const val CANOPY_PALETTE_KEY = "green"
+private const val PROFILE_HTTP_CONFLICT = 409
+
+/** Outcome of saving the signed-in person's profile. */
+sealed interface SaveProfileOutcome {
+    data object Saved : SaveProfileOutcome
+    data object UsernameTaken : SaveProfileOutcome
+}
 
 /**
  * The signed-in person's appearance choices (`theme` mode and `accent_color` palette), shared between the root
@@ -30,6 +37,7 @@ class AppearanceRepository(
     private val mutableDrawerRecents = MutableStateFlow(true)
     private val mutableDrawerRecentsLimit = MutableStateFlow(10)
     private val mutableTimezone = MutableStateFlow("UTC")
+    private val mutableLanguage = MutableStateFlow("en")
     private val mutableProfile = MutableStateFlow<ai.nomi.network.ProfileDto?>(null)
 
     val theme: StateFlow<String> = mutableTheme.asStateFlow()
@@ -39,6 +47,7 @@ class AppearanceRepository(
     val drawerRecents: StateFlow<Boolean> = mutableDrawerRecents.asStateFlow()
     val drawerRecentsLimit: StateFlow<Int> = mutableDrawerRecentsLimit.asStateFlow()
     val timezone: StateFlow<String> = mutableTimezone.asStateFlow()
+    val language: StateFlow<String> = mutableLanguage.asStateFlow()
     val profile: StateFlow<ai.nomi.network.ProfileDto?> = mutableProfile.asStateFlow()
     private val mutableProfileFailed = MutableStateFlow(false)
 
@@ -60,6 +69,7 @@ class AppearanceRepository(
             mutableDrawerRecents.value = prefs.drawerRecents
             mutableDrawerRecentsLimit.value = prefs.drawerRecentsLimit
             mutableTimezone.value = prefs.timezone
+            mutableLanguage.value = prefs.language
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -87,6 +97,17 @@ class AppearanceRepository(
      */
     suspend fun saveProfile(displayName: String? = null, username: String? = null) {
         mutableProfile.value = home.updateProfile(displayName, username)
+    }
+
+    /**
+     * Saves the name and username, translating HTTP 409 into [SaveProfileOutcome.UsernameTaken] so callers don't
+     * inspect protocol status codes.
+     */
+    suspend fun updateProfile(displayName: String? = null, username: String? = null): SaveProfileOutcome = try {
+        saveProfile(displayName, username)
+        SaveProfileOutcome.Saved
+    } catch (e: ai.nomi.network.ApiException) {
+        if (e.status == PROFILE_HTTP_CONFLICT) SaveProfileOutcome.UsernameTaken else throw e
     }
 
     fun selectTheme(theme: String) {
@@ -125,6 +146,12 @@ class AppearanceRepository(
         save(UpdatePreferencesDto(timezone = timezone))
     }
 
+    fun selectLanguage(language: String) {
+        if (mutableLanguage.value == language) return
+        mutableLanguage.value = language
+        save(UpdatePreferencesDto(language = language))
+    }
+
     fun updateDrawerPins(pins: List<String>) {
         if (mutableDrawerPins.value == pins) return
         mutableDrawerPins.value = pins
@@ -149,6 +176,7 @@ class AppearanceRepository(
                 mutableDrawerRecents.value = saved.drawerRecents
                 mutableDrawerRecentsLimit.value = saved.drawerRecentsLimit
                 mutableTimezone.value = saved.timezone
+                mutableLanguage.value = saved.language
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

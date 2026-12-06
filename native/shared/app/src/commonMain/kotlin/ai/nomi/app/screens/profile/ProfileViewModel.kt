@@ -1,24 +1,21 @@
 package ai.nomi.app.screens.profile
 
+import ai.nomi.core.AppError
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.AppearanceRepository
-import ai.nomi.network.ApiException
+import ai.nomi.data.SaveProfileOutcome
 import ai.nomi.network.ProfileDto
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
-
-/** HTTP 409 on a profile save: the username belongs to someone else. */
-private const val HTTP_CONFLICT = 409
-
-private const val HTTP_UNAUTHORIZED = 401
 
 /** Why a save didn't go through: a taken username (said under the field) or anything else (said in a toast). */
 sealed interface ProfileFailure {
@@ -27,7 +24,11 @@ sealed interface ProfileFailure {
 }
 
 /** Saves the person's name and username (`PUT /api/profile`) and holds who they are as saved. */
-class ProfileViewModel(private val appearance: AppearanceRepository, private val clock: Clock = Clock.System) : ViewModel() {
+class ProfileViewModel(
+    private val appearance: AppearanceRepository,
+    private val clock: Clock = Clock.System,
+    private val errorCenter: AppErrorCenter? = null,
+) : ViewModel() {
     val profile: StateFlow<ProfileDto?> = appearance.profile
 
     /** Today (`YYYY-MM-DD`) in the person's saved zone, UTC when they saved none: the day the activity counts up to (the backend's rule). */
@@ -59,15 +60,23 @@ class ProfileViewModel(private val appearance: AppearanceRepository, private val
         mutableFailure.value = null
         mutableSaving.value = true
         viewModelScope.launch {
-            try {
-                appearance.saveProfile(displayName, username)
-                mutableSaving.value = false
-                onSaved()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                mutableSaving.value = false
-                mutableFailure.value = if (e is ApiException && e.status == HTTP_CONFLICT) ProfileFailure.UsernameTaken else ProfileFailure.Other(e.serverMessage())
+            val outcome = AppErrorHandler.run(
+                context = "profile: save",
+                onError = { error, _ ->
+                    mutableSaving.value = false
+                    val serverMessage = (error as? AppError.ClientError)?.message
+                    mutableFailure.value = ProfileFailure.Other(serverMessage)
+                    if (error !is AppError.ClientError) {
+                        errorCenter?.report(error) { save(displayName, username, onSaved) }
+                    }
+                },
+            ) {
+                appearance.updateProfile(displayName, username)
+            } ?: return@launch
+            mutableSaving.value = false
+            when (outcome) {
+                SaveProfileOutcome.Saved -> onSaved()
+                SaveProfileOutcome.UsernameTaken -> mutableFailure.value = ProfileFailure.UsernameTaken
             }
         }
     }
@@ -77,7 +86,3 @@ class ProfileViewModel(private val appearance: AppearanceRepository, private val
         mutableFailure.value = null
     }
 }
-
-/** What the server said, when it said something in words; never the engine's own text for a network or decoding failure. */
-private fun Exception.serverMessage(): String? =
-    (this as? ApiException)?.takeIf { it.status != HTTP_UNAUTHORIZED }?.message?.takeIf { it.isNotBlank() }

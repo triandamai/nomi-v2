@@ -408,8 +408,9 @@ private fun ReviewRow(title: String, answer: String, isDefault: Boolean, onClick
         Row(
             Modifier
                 .fillMaxWidth()
-                .dsFocusRing(focused, DsShapes.xs, Ds.focus, RowRing, -RowRing)
+                .dsFocusRing(focused, DsShapes.sm, Ds.focus, RowRing, -RowRing)
                 .onFocusChanged { focused = it.isFocused }
+                .clip(DsShapes.sm)
                 .clickable(role = Role.Button, onClick = onClick)
                 .semantics(mergeDescendants = true) { contentDescription = "Change $title: $read" }
                 .padding(top = ReviewTop, bottom = ReviewBottom),

@@ -12,6 +12,7 @@ nomi-tools-attachments = { path = "../nomi-tools-attachments" }
 nomi-usage = { path = "../nomi-usage" }
 async-trait = "0.1"
 base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
 tracing = "0.1"
 serde_json = "1"

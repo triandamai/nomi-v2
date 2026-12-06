@@ -142,6 +142,7 @@ fun PhoneShareSheet(
                         .heightIn(min = targetHeight(0.dp))
                         .dsFocusRing(focused, DsShapes.xs, Ds.focus, PhoneSheetRing, PhoneSheetRing)
                         .onFocusChanged { focused = it.isFocused }
+                        .clip(DsShapes.xs)
                         .clickable(role = Role.Button, onClick = onExpiry),
                     contentAlignment = Alignment.CenterStart,
                 ) { BasicText(expiry.lowercase(), style = foot) }
@@ -170,6 +171,7 @@ private fun ShareTarget(label: String, icon: NomiGlyph, accent: Boolean = false,
             .width(ShareTargetWidth)
             .dsFocusRing(focused, DsShapes.xl2, Ds.focus, PhoneSheetRing, PhoneSheetRing)
             .onFocusChanged { focused = it.isFocused }
+            .clip(DsShapes.xl2)
             .clickable(role = Role.Button, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(ShareTargetGap),

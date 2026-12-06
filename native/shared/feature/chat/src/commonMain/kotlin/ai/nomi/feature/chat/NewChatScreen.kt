@@ -30,10 +30,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import ai.nomi.designsystem.theme.NomiTheme
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -60,6 +65,8 @@ fun NewChatScreen(viewModel: NewChatViewModel, onStarted: (String) -> Unit, onBa
     val draft by viewModel.draft.collectAsStateWithLifecycle()
     val busy by viewModel.busy.collectAsStateWithLifecycle()
     val error by viewModel.error.collectAsStateWithLifecycle()
+    val modelLabel by viewModel.modelLabel.collectAsStateWithLifecycle()
+    val models by viewModel.models.collectAsStateWithLifecycle()
     NewChatContent(
         draft = draft,
         busy = busy,
@@ -69,6 +76,9 @@ fun NewChatScreen(viewModel: NewChatViewModel, onStarted: (String) -> Unit, onBa
         onStarter = { text -> viewModel.startWith(text, onStarted) },
         onBack = onBack,
         modifier = modifier,
+        modelLabel = modelLabel,
+        models = models,
+        onSelectModel = viewModel::selectModel,
     )
 }
 
@@ -87,21 +97,38 @@ fun NewChatContent(
     onStarter: (String) -> Unit,
     onBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    modelLabel: String? = null,
+    models: List<ai.nomi.designsystem.ds.thread.ModelMenuGroup> = emptyList(),
+    onSelectModel: ((String) -> Unit)? = null,
 ) {
     val phone = isPhoneLayout()
-    // The page focuses its field on open, except on a finger (it would raise the keyboard).
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var composerFocused by remember { mutableStateOf(false) }
+    val dismissKeyboard = remember(focusManager, keyboard) {
+        {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
+    val tapToDismiss = Modifier.dismissKeyboardOnTap(phone || NomiTheme.coarsePointer, { composerFocused }, dismissKeyboard)
+    val trackComposerFocus = Modifier.onFocusChanged { composerFocused = it.hasFocus }
     val field = remember { FocusRequester() }
     val focusOnOpen: @Composable () -> Unit = { FocusOnOpen(field) }
     val list = if (phone) PhoneStarterList else DeskStarters
     val items = remember(list) { list.map { (crew, label) -> Starter(crew, label, "→ ${crew.name.lowercase()}") } }
     val pick = { index: Int -> list[index].let { (crew, label) -> onStarter(withMention(label, crew)) } }
     val notice: @Composable (Modifier) -> Unit = { m -> if (error != null) ErrorCallout(error, m) }
+    val modelSheetOpen = remember { androidx.compose.runtime.mutableStateOf(false) }
+    val canPickModel = models.isNotEmpty() && onSelectModel != null
     Column(modifier.fillMaxSize().background(Ds.bg).safeDrawingPadding().imePadding().testTag(NEW_CHAT_SCREEN_TAG)) {
         if (phone) {
             focusOnOpen()
-            PhoneChatNavBar(NEW_CHAT, onBack = onBack, who = ComposerAgent(Crew.Nomi, "Nomi"))
+            Box(tapToDismiss) {
+                PhoneChatNavBar(NEW_CHAT, onBack = onBack, who = ComposerAgent(Crew.Nomi, "Nomi"))
+            }
             Column(
-                Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState())
+                Modifier.weight(FILL).fillMaxWidth().then(tapToDismiss).verticalScroll(rememberScrollState())
                     .padding(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom),
             ) {
                 Column(
@@ -116,13 +143,31 @@ fun NewChatContent(
                 }
             }
             notice(Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap))
-            PhoneComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = PLACEHOLDER, waiting = busy, focus = field)
+            PhoneComposer(
+                value = draft,
+                onValueChange = onDraftChange,
+                onSend = onSend,
+                placeholder = PLACEHOLDER,
+                modifier = trackComposerFocus,
+                model = modelLabel,
+                onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
+                waiting = busy,
+                focus = field,
+            )
+            if (canPickModel) {
+                ai.nomi.designsystem.ds.thread.PhoneModelSheet(
+                    open = modelSheetOpen.value,
+                    groups = models,
+                    onPick = { onSelectModel?.invoke(it) },
+                    onClose = { modelSheetOpen.value = false },
+                )
+            }
         } else {
             BoxWithWidth { wide ->
                 focusOnOpen()
                 val padX = if (wide) WidePadX else DeskPadX
                 Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(FILL).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = padX).padding(top = if (wide) WidePadTop else DeskPadTop)) {
+                    Box(Modifier.weight(FILL).fillMaxWidth().then(tapToDismiss).verticalScroll(rememberScrollState()).padding(horizontal = padX).padding(top = if (wide) WidePadTop else DeskPadTop)) {
                         Column(
                             Modifier.align(Alignment.Center).widthIn(max = ColumnMaxWidth).fillMaxWidth().padding(bottom = DeskPadBottom),
                             verticalArrangement = Arrangement.spacedBy(DeskStackGap),
@@ -137,7 +182,19 @@ fun NewChatContent(
                         verticalArrangement = Arrangement.spacedBy(DockGap),
                     ) {
                         notice(Modifier)
-                        ChatComposer(value = draft, onValueChange = onDraftChange, onSend = onSend, placeholder = DESK_PLACEHOLDER, waiting = busy, pickerAbove = true, focus = field)
+                        ChatComposer(
+                            value = draft,
+                            onValueChange = onDraftChange,
+                            onSend = onSend,
+                            placeholder = DESK_PLACEHOLDER,
+                            modifier = trackComposerFocus,
+                            model = modelLabel,
+                            models = models,
+                            onPickModel = onSelectModel,
+                            waiting = busy,
+                            pickerAbove = true,
+                            focus = field,
+                        )
                     }
                 }
             }

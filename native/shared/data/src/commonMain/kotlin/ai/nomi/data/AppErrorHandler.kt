@@ -75,6 +75,18 @@ object AppErrorHandler {
         null
     }
 
+    /** Classifies and logs a failure already captured in a [Result], invoking [onError] with the classified [AppError]. */
+    inline fun handle(
+        throwable: Throwable,
+        context: String = "app",
+        onError: (AppError, Throwable) -> Unit,
+    ) {
+        if (throwable is CancellationException) throw throwable
+        val classified = classify(throwable)
+        println("nomi: $context failed [${classified.code}]: ${classified.technicalDetails ?: throwable}")
+        onError(classified, throwable)
+    }
+
     /** Runs [block] and surfaces any failure directly in [center]'s overlay bottom sheet. */
     suspend inline fun <T> runReporting(
         center: AppErrorCenter,
