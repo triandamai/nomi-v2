@@ -175,9 +175,9 @@ describe('ProjectDetailPanel (I1bGE)', () => {
 		await expect.element(page.getByRole('button', { name: 'Ask Sora to change something' })).toBeVisible();
 	});
 
-	it('opens a video in its chat with Sora, until Video Maker Studio is here', async () => {
+	it('opens a video in Video Maker Studio', async () => {
 		await render(ProjectDetailPanel, { ...props(), name: '12-second promo', kind: 'video' });
-		await expect.element(page.getByRole('link', { name: 'Open the chat with Sora' })).toBeVisible();
+		await expect.element(page.getByRole('link', { name: 'Open in Video Maker Studio' })).toBeVisible();
 		await expect.element(page.getByText('Scenes', { exact: true })).toBeVisible();
 		expect(page.getByText('—', { exact: true }).elements().length).toBe(3);
 	});

@@ -972,9 +972,13 @@ steps; what isn't there yet is left out, not drawn dead:
   ready with the file's name, size and Download, or what went wrong with Try again. The making toast
   reads "version 4 · you can keep working", not the pen's "slide 5 of 12 · 00:14": the render doesn't
   report its progress, and a toast doesn't change once shown (the store is the old app's twin). The
-  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). Until Video Maker Studio is built, a video opens
-  in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
-  Studio".
+  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). A video opens in
+  Video Maker Studio (Screen / Watch it `j2hkNi`): its scenes down the side, the video (its own page,
+  sandboxed, played by the backend's video runtime, which reports the time and the scene back), the
+  controls, the scene's notes (`data-notes` on its host; its name is `data-name`, else its id written
+  out), Export MP4 with the same toasts, Approve, and Sora's chat. The size and rate read the short
+  side ("1080p · 30 fps" for a 1080 × 1920 video too). On a phone the scenes follow the notes, and
+  Sora's panel is left off as in Presentation Studio.
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

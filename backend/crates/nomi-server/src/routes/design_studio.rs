@@ -284,6 +284,18 @@ pub fn file_path(requested: &str) -> String {
     }
 }
 
+/// A video's root page with its scenes inline and the video runtime linked, which mounts and plays
+/// them: the preview may not fetch its scene files itself.
+async fn video_page(conn: &mut sqlx::PgConnection, token: &str, html: &str) -> Result<String, sqlx::Error> {
+    let mut scenes = std::collections::HashMap::new();
+    for src in nomi_agent_core::video_runtime::scene_sources(html) {
+        if let Some((_, content)) = design_artifact::file_by_token(&mut *conn, token, &src).await? {
+            scenes.insert(src, content);
+        }
+    }
+    Ok(nomi_agent_core::video_runtime::with_scenes(html, |src| scenes.get(src).cloned()))
+}
+
 /// `html` with the Studio's script added at the end of its body, told which page it is on.
 pub fn with_bridge(page: &str, html: &str) -> String {
     let script = format!("<script>window.__nomiDesignPage={};\n{BRIDGE}</script>", serde_json::Value::String(page.to_string()));
@@ -325,8 +337,9 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         };
         return fenced(nomi_agent_core::design_images::content_type(file), bytes);
     }
-    let file = match nomi_agent_core::deck_runtime::file(&path) {
-        // The deck runtime is served beside every version's own files (`deck_runtime::PREFIX`).
+    let runtime = nomi_agent_core::deck_runtime::file(&path).or_else(|| nomi_agent_core::video_runtime::file(&path));
+    let file = match runtime {
+        // The deck and video runtimes are served beside every version's own files.
         Some(text) => design_artifact::token_exists(&mut conn, token).await.map(|exists| {
             exists.then(|| (design_artifact::content_type_of(&path).unwrap_or("text/plain; charset=utf-8").to_string(), text.to_string()))
         }),
@@ -336,6 +349,14 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         Ok(Some(file)) => file,
         Ok(None) => return not_found(),
         Err(e) => return failed(e.to_string()),
+    };
+    let content = if path == ENTRY_PAGE && nomi_agent_core::video_runtime::is_composition(&content) {
+        match video_page(&mut conn, token, &content).await {
+            Ok(page) => page,
+            Err(e) => return failed(e.to_string()),
+        }
+    } else {
+        content
     };
     let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &content) } else { content };
     fenced(&content_type, body.into_bytes())

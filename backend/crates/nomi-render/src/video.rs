@@ -40,6 +40,19 @@ pub fn find_ffmpeg(override_path: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+/// Waits for Nomi's video runtime (when the page has it) to mount its scenes.
+const WAIT_FOR_RUNTIME_JS: &str = "(async () => { if (window.__nomiVideoReady) await window.__nomiVideoReady; return true; })()";
+
+/// Seeks one frame: through the video runtime, which seeks each scene's animations from that scene's
+/// start, or else every animation to the same time.
+fn seek_frame_js(t_ms: f64) -> String {
+    format!(
+        "(() => {{ if (typeof window.__nomiSeek === 'function') {{ window.__nomiSeek({t_ms:.3}); return true; }} \
+         if (document.getAnimations) {{ for (const a of document.getAnimations()) {{ a.pause(); a.currentTime = {t_ms:.3}; }} }} \
+         return true; }})()"
+    )
+}
+
 const READ_META_JS: &str = r#"(() => {
     const root = document.querySelector('[data-composition-id]') || document.body;
     const num = (attr, fallback) => {
@@ -75,6 +88,7 @@ pub async fn render_video_mp4(
     let mut page = CdpPage::launch(chromium, work_dir, DEFAULT_WIDTH, DEFAULT_HEIGHT, false).await?;
     let result = async {
         page.navigate(&url).await?;
+        page.eval_json(WAIT_FOR_RUNTIME_JS).await?;
         let meta = page.eval_json(READ_META_JS).await?;
         let width = even((meta.get("width").and_then(|v| v.as_u64()).unwrap_or(u64::from(DEFAULT_WIDTH)) as u32).clamp(320, MAX_WIDTH));
         let height = even((meta.get("height").and_then(|v| v.as_u64()).unwrap_or(u64::from(DEFAULT_HEIGHT)) as u32).clamp(240, MAX_HEIGHT));
@@ -141,12 +155,7 @@ pub async fn render_video_mp4(
 
         for frame in 0..total_frames {
             let t_ms = (f64::from(frame) * 1000.0) / f64::from(fps);
-            page.eval_json(&format!(
-                "(() => {{ if (typeof window.__nomiSeek === 'function') window.__nomiSeek({t_ms:.3}); \
-                 if (document.getAnimations) {{ for (const a of document.getAnimations()) {{ a.pause(); a.currentTime = {t_ms:.3}; }} }} \
-                 return true; }})()"
-            ))
-            .await?;
+            page.eval_json(&seek_frame_js(t_ms)).await?;
             let png = page.screenshot_png(width, height).await?;
             ff_stdin
                 .write_all(&png)
@@ -182,6 +191,14 @@ pub async fn render_video_mp4(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_is_seeked_through_the_runtime_when_the_page_has_it() {
+        let js = seek_frame_js(250.0);
+        let runtime = js.find("window.__nomiSeek(250.000); return true;").unwrap();
+        let fallback = js.find("a.currentTime = 250.000").unwrap();
+        assert!(runtime < fallback, "{js}");
+    }
 
     #[test]
     fn even_rounds_down_odd_dimensions() {

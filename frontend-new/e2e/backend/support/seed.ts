@@ -218,3 +218,22 @@ export async function seedDesignImage(sessionId: string): Promise<string> {
 	await writeFile(join(dir, file), PNG);
 	return file;
 }
+
+/** A version Sora saved in a chat (a deck, a video…), its files kept as `save_preview` keeps them; its preview token. */
+export async function seedDesignVersion(sessionId: string, email: string, version: { kind: 'design' | 'deck' | 'video'; title: string; files: { path: string; content: string; type: string }[] }): Promise<string> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		const manifest = { direction_id: version.kind, kind: version.kind, title: version.title, pages: [{ path: 'index.html', title: version.title }], elements: [] };
+		const [row] = await sql`
+			INSERT INTO design_artifacts (session_id, agent_session_id, user_id, direction_id, version, manifest)
+			SELECT ${sessionId}, ${randomUUID()}, user_id, ${version.kind}, COALESCE((SELECT MAX(version) FROM design_artifacts WHERE session_id = ${sessionId}), 0) + 1, ${sql.json(manifest)}
+			FROM web_credentials WHERE email = ${email}
+			RETURNING id, preview_token`;
+		for (const file of version.files) {
+			await sql`INSERT INTO design_artifact_files (artifact_id, path, content_type, content) VALUES (${row.id}, ${file.path}, ${file.type}, ${file.content})`;
+		}
+		return row.preview_token as string;
+	} finally {
+		await sql.end();
+	}
+}
