@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { categoryLabel, emptyCopy, environmentOf, formatBytes, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy, pipelineTitle, waitingCopy } from './release-view';
+import { buildTypeLabel, categoryLabel, emptyCopy, environmentOf, formatBytes, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy, pipelineTitle, waitingCopy } from './release-view';
 
 describe('categoryLabel', () => {
 	it('names native releases', () => expect(categoryLabel('native')).toBe('Native app'));
 	it('names platform releases', () => expect(categoryLabel('platform')).toBe('Platform'));
+});
+
+describe('buildTypeLabel', () => {
+	it('names release builds', () => expect(buildTypeLabel('release')).toBe('Release'));
+	it('names debug builds', () => expect(buildTypeLabel('debug')).toBe('Debug'));
 });
 
 describe('emptyCopy', () => {
@@ -33,7 +38,9 @@ describe('nativeVersionsUrl', () => it('asks for the environment', () => expect(
 describe('nativeTagPreview', () => {
 	it('starts staging at 1', () => expect(nativeTagPreview('staging', '1.0.1', ['native-v1.0.0'])).toBe('native-v1.0.1-staging1'));
 	it('continues the staging count', () => expect(nativeTagPreview('staging', '1.0.1', ['native-v1.0.1-staging1'])).toBe('native-v1.0.1-staging2'));
+	it('appends -debug for debug staging builds', () => expect(nativeTagPreview('staging', '1.0.1', ['native-v1.0.1-staging1'], 'debug')).toBe('native-v1.0.1-staging2-debug'));
 	it('production has no suffix', () => expect(nativeTagPreview('production', '1.0.1', [])).toBe('native-v1.0.1'));
+	it('production debug appends -debug', () => expect(nativeTagPreview('production', '1.0.1', [], 'debug')).toBe('native-v1.0.1-debug'));
 	it('is empty for a bad version', () => expect(nativeTagPreview('staging', '1.0', [])).toBeNull());
 });
 

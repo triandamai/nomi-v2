@@ -399,12 +399,15 @@ suite('releases', () => {
 		const { gh, state } = fakeGitHub();
 		state.branches.set('staging/0.1.33', STAGING_SHA);
 		const draft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
-		expect(draft).toMatchObject({ category: 'native', environment: 'staging', tag: 'native-v1.0.1-staging1', version: '1.0.1', previousTag: null, commitSha: STAGING_SHA });
+		expect(draft).toMatchObject({ category: 'native', buildType: 'release', environment: 'staging', tag: 'native-v1.0.1-staging1', version: '1.0.1', previousTag: null, commitSha: STAGING_SHA });
 		const again = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' }, trian);
 		expect(again.id).toBe(draft.id);
+		const debugDraft = await releases.createDraft(gh, { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'debug' }, trian);
+		expect(debugDraft.id).not.toBe(draft.id);
+		expect(debugDraft).toMatchObject({ category: 'native', buildType: 'debug', environment: 'staging', tag: 'native-v1.0.1-staging1-debug', version: '1.0.1' });
 		const platform = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.1.33' }, trian);
 		expect(platform.id).not.toBe(draft.id);
-		expect(platform).toMatchObject({ category: 'platform', tag: 'v0.1.33-staging1' });
+		expect(platform).toMatchObject({ category: 'platform', buildType: 'release', tag: 'v0.1.33-staging1' });
 	});
 
 	it('starts a native draft with the unsigned notice', async () => {

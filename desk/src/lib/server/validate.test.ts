@@ -56,9 +56,12 @@ describe('release drafts', () => {
 	it('defaults to platform and needs only a branch', () => {
 		expect(parseDraftInput({ branch: 'staging/0.1.33' })).toEqual({ ok: true, value: { category: 'platform', branch: 'staging/0.1.33' } });
 	});
-	it('needs a version for native', () => {
-		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1' } });
-		const r = parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0' });
-		expect(!r.ok && r.errors.version).toBe('Use a version like 1.0.1.');
+	it('needs a version for native and defaults buildType to release', () => {
+		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'release' } });
+		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'debug' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'debug' } });
+		const badVersion = parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0' });
+		expect(!badVersion.ok && badVersion.errors.version).toBe('Use a version like 1.0.1.');
+		const badType = parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'beta' });
+		expect(!badType.ok && badType.errors.buildType).toBe('Pick release or debug.');
 	});
 });

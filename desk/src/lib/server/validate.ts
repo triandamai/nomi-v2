@@ -116,7 +116,7 @@ export function parseBranchInput(b: Body): Result<BranchInput> {
 	return done({ kind: kind ?? 'staging', version, source }, errors);
 }
 
-export type DraftInput = { category: 'platform'; branch: string } | { category: 'native'; branch: string; version: string };
+export type DraftInput = { category: 'platform'; branch: string } | { category: 'native'; branch: string; version: string; buildType: 'release' | 'debug' };
 export function parseDraftInput(b: Body): Result<DraftInput> {
 	const errors: Record<string, string> = {};
 	const category: ReleaseCategory = oneOf(b.category, ['platform', 'native'] as const) ?? 'platform';
@@ -125,7 +125,9 @@ export function parseDraftInput(b: Body): Result<DraftInput> {
 	if (category === 'platform') return done({ category, branch }, errors);
 	const version = text(b.version, 100);
 	if (!parseVersion(version)) errors.version = 'Use a version like 1.0.1.';
-	return done({ category, branch, version }, errors);
+	const rawBuildType = b.buildType === undefined || b.buildType === '' ? 'release' : oneOf(b.buildType, ['release', 'debug'] as const);
+	if (!rawBuildType) errors.buildType = 'Pick release or debug.';
+	return done({ category, branch, version, buildType: rawBuildType ?? 'release' }, errors);
 }
 
 export type NotesInput = { notes: string };

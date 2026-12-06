@@ -3,7 +3,7 @@
 	import { ArrowLeft, ExternalLink } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { fmtDateTime } from '$lib/domain/dates';
-	import { categoryLabel } from '$lib/domain/release-view';
+	import { buildTypeLabel, categoryLabel } from '$lib/domain/release-view';
 	import { REQUIRED_APPROVALS, canApprove, canPublish, isLeader, validApprovals } from '$lib/domain/release-rules';
 	import type { Release } from '$lib/domain/types';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
@@ -137,7 +137,10 @@
 
 <div class="-mt-5 mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-caption text-text-2">
 	<Pill tone={STATUS[release.status].tone} label={STATUS[release.status].label} />
-	{#if release.category === 'native'}<Pill tone="info" label={categoryLabel(release.category)} />{/if}
+	{#if release.category === 'native'}
+		<Pill tone="info" label={categoryLabel(release.category)} />
+		<Pill tone={release.buildType === 'debug' ? 'warn' : 'muted'} label={buildTypeLabel(release.buildType)} />
+	{/if}
 	<span>{ENVIRONMENT[release.environment]}</span>
 	<span class="font-mono break-all">{release.branch}</span>
 	<a href={`${data.repo}/commit/${release.commitSha}`} target="_blank" rel="noopener noreferrer" class="font-mono text-text-2 underline-offset-2 hover:text-text hover:underline">{release.commitSha.slice(0, SHA_LENGTH)}</a>
