@@ -306,6 +306,11 @@ export async function agentPlans(event: ApiEvent, sessionId: string, agentSessio
 	return outcome(await call(event, `/api/sessions/${sessionId}/agent-plans/${agentSessionId}`), (response) => response.json());
 }
 
+/** A proposed plan sent to run, or to research only. */
+export async function runPlan(event: ApiEvent, sessionId: string, agentSessionId: string, mode: 'run' | 'research'): Promise<Outcome<{ user_message_id: string; turn_job_id: string }>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/agent-plans/${agentSessionId}/run`, { method: 'POST', body: body({ mode }) }), (response) => response.json());
+}
+
 /** Who of the crew is working in a chat now (the latest active session), or null. */
 export async function agentStatus(event: ApiEvent, sessionId: string): Promise<Outcome<AgentStatus | null>> {
 	return outcome(await call(event, `/api/sessions/${sessionId}/agent-status`), (response) => response.json());

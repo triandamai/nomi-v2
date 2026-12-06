@@ -4137,6 +4137,7 @@
 	"admin_cfg_sandbox_status_off": "Nonaktif",
 	"admin_cfg_sandbox_active_disabled_warning": "{provider} sedang nonaktif. Aktifkan di bawah atau ganti penyedia aktif untuk menjalankan sandbox server.",
 	"admin_cfg_sandbox_shared": "Runtime & batas",
+	"plan_run_failed": "Rencana gagal dimulai. Coba lagi.",
 	"studio_export": "Ekspor",
 	"studio_export_title": "Ekspor versi {version}",
 	"studio_export_pdf": "PDF",

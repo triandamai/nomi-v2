@@ -4137,6 +4137,7 @@
 	"admin_cfg_sandbox_status_off": "Off",
 	"admin_cfg_sandbox_active_disabled_warning": "{provider} is currently switched off. Turn it on below or switch the active provider to run server sandboxes.",
 	"admin_cfg_sandbox_shared": "Runtime & limits",
+	"plan_run_failed": "The plan couldn’t start. Try again.",
 	"studio_export": "Export",
 	"studio_export_title": "Export version {version}",
 	"studio_export_pdf": "PDF",
