@@ -217,6 +217,7 @@ async fn a_videos_page_links_the_video_runtime_which_is_served_beside_it(pool: P
 
     let (_, _, page) = fetch(&app, &format!("/api/design/preview/{}", token_of(1))).await;
     assert_eq!(page.matches("<script src=\"_runtime/video/runtime.js\"></script>").count(), 1, "{page}");
+    assert!(page.contains("<template data-nomi-scene=\"compositions/intro.html\"><div id=\"root\" data-composition-id=\"intro\"><h1>Es Kopi</h1></div></template>"), "the scenes come inline: a preview may not fetch");
     let (_, _, scene_file) = fetch(&app, &format!("/api/design/preview/{}/compositions/intro.html", token_of(1))).await;
     assert!(!scene_file.contains("_runtime/video/runtime.js"), "a scene file is mounted by the runtime, not given it");
     let (status, headers, runtime) = fetch(&app, &format!("/api/design/preview/{}/_runtime/video/runtime.js", token_of(1))).await;

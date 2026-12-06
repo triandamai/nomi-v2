@@ -41,15 +41,7 @@
   function sceneSource(src) {
     var clean = String(src || '').trim().replace(/^\.\//, '');
     var inline = document.querySelector('template[data-nomi-scene="' + clean.replace(/"/g, '\\"') + '"]');
-    if (inline) return Promise.resolve(inline.innerHTML);
-    return fetch(clean)
-      .then(function (r) { return r.ok ? r.text() : ''; })
-      .then(function (text) {
-        var doc = new DOMParser().parseFromString(text, 'text/html');
-        var t = doc.querySelector('template');
-        return t ? t.innerHTML : '';
-      })
-      .catch(function () { return ''; });
+    return Promise.resolve(inline ? inline.innerHTML : '');
   }
 
   function scoped(text, id) {

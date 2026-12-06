@@ -4,8 +4,8 @@
 //! messages, reporting the time and the scene back. The renderer drives the same runtime frame by
 //! frame through `window.__nomiSeek(ms)`, so the preview and the MP4 show the same thing.
 //!
-//! A preview links the runtime from the entry page and fetches its scene files. A published or
-//! exported video carries its scenes inline (`bundle`), since a page opened from disk can't fetch.
+//! The root page always carries its scenes inline (`with_scenes`): a preview may not fetch (its
+//! policy is `connect-src 'none'`) and a page opened from disk can't, so the runtime never does.
 
 use crate::design_artifact::{ArtifactFile, ENTRY_PAGE};
 
@@ -78,20 +78,26 @@ pub fn template_body(scene: &str) -> Option<&str> {
     (end >= start).then(|| &scene[start..end])
 }
 
+/// A video's root page with every scene it mounts inline (`scene_of` gives a scene file's content
+/// by path) and the runtime linked after them.
+pub fn with_scenes(html: &str, scene_of: impl Fn(&str) -> Option<String>) -> String {
+    let inline: String = scene_sources(html)
+        .iter()
+        .filter_map(|src| {
+            let scene = scene_of(src)?;
+            let body = template_body(&scene)?;
+            Some(format!("<template data-nomi-scene=\"{src}\">{body}</template>"))
+        })
+        .collect();
+    with_runtime(&before_body_end(html, &inline))
+}
+
 /// A video's files as they are published or rendered: the root page carries every scene inline and
 /// links the runtime, and the runtime travels with it.
 pub fn bundle(files: &[ArtifactFile]) -> Vec<ArtifactFile> {
     let mut out = files.to_vec();
     if let Some(entry) = out.iter_mut().find(|f| f.path == ENTRY_PAGE && is_composition(&f.content)) {
-        let inline: String = scene_sources(&entry.content)
-            .iter()
-            .filter_map(|src| {
-                let scene = files.iter().find(|f| f.path == *src)?;
-                let body = template_body(&scene.content)?;
-                Some(format!("<template data-nomi-scene=\"{src}\">{body}</template>"))
-            })
-            .collect();
-        entry.content = with_runtime(&before_body_end(&entry.content, &inline));
+        entry.content = with_scenes(&entry.content, |src| files.iter().find(|f| f.path == src).map(|f| f.content.clone()));
     }
     out.extend(FILES.iter().map(|(name, text)| ArtifactFile { path: format!("{PREFIX}{name}"), content: text.to_string() }));
     out
@@ -158,6 +164,13 @@ mod tests {
         assert!(intro < menu && menu < script);
         assert!(out.iter().any(|f| f.path == "_runtime/video/runtime.js"));
         assert_eq!(out.len(), 4);
+    }
+
+    #[test]
+    fn a_scene_that_is_missing_is_left_out() {
+        let page = with_scenes(ROOT, |src| (src == "compositions/menu.html").then(|| "<template><p>Menu</p></template>".to_string()));
+        assert!(!page.contains("data-nomi-scene=\"compositions/intro.html\""));
+        assert!(page.contains("<template data-nomi-scene=\"compositions/menu.html\"><p>Menu</p></template><script src=\"_runtime/video/runtime.js\"></script>"), "{page}");
     }
 
     #[test]

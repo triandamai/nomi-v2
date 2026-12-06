@@ -284,13 +284,16 @@ pub fn file_path(requested: &str) -> String {
     }
 }
 
-/// A video's root page links the video runtime, which mounts its scenes and plays it.
-pub fn with_video_runtime(page: &str, html: String) -> String {
-    if page == ENTRY_PAGE && nomi_agent_core::video_runtime::is_composition(&html) {
-        nomi_agent_core::video_runtime::with_runtime(&html)
-    } else {
-        html
+/// A video's root page with its scenes inline and the video runtime linked, which mounts and plays
+/// them: the preview may not fetch its scene files itself.
+async fn video_page(conn: &mut sqlx::PgConnection, token: &str, html: &str) -> Result<String, sqlx::Error> {
+    let mut scenes = std::collections::HashMap::new();
+    for src in nomi_agent_core::video_runtime::scene_sources(html) {
+        if let Some((_, content)) = design_artifact::file_by_token(&mut *conn, token, &src).await? {
+            scenes.insert(src, content);
+        }
     }
+    Ok(nomi_agent_core::video_runtime::with_scenes(html, |src| scenes.get(src).cloned()))
 }
 
 /// `html` with the Studio's script added at the end of its body, told which page it is on.
@@ -347,7 +350,15 @@ async fn serve(state: &AppState, token: &str, requested: &str) -> Response {
         Ok(None) => return not_found(),
         Err(e) => return failed(e.to_string()),
     };
-    let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &with_video_runtime(&path, content)) } else { content };
+    let content = if path == ENTRY_PAGE && nomi_agent_core::video_runtime::is_composition(&content) {
+        match video_page(&mut conn, token, &content).await {
+            Ok(page) => page,
+            Err(e) => return failed(e.to_string()),
+        }
+    } else {
+        content
+    };
+    let body = if content_type.starts_with(HTML_TYPE) { with_bridge(&path, &content) } else { content };
     fenced(&content_type, body.into_bytes())
 }
 
