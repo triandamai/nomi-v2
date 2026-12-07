@@ -309,7 +309,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 }
                 None => {
                     let subject = tool_subject(input);
-                    update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_CALLING_TOOL, Some(name), subject).await
+                    update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_CALLING_TOOL, Some(name), subject, None).await
                 }
             }
             tracing::info!(%session_id, %agent_session_id, agent = %agent.agent_type(), tool = %name, "agent executing tool");

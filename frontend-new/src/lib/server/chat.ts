@@ -7,6 +7,7 @@ import type {
 	ModelChoice,
 	ModelOptions,
 	OrgList,
+	ProjectKind,
 	ProjectList,
 	RenderedMessage,
 	RerunResult,
@@ -94,13 +95,6 @@ export async function listSessions(event: ApiEvent): Promise<SessionSummary[]> {
 	const response = await call(event, '/api/sessions');
 	if (!response.ok) return [];
 	return ((await response.json()) as { sessions: SessionSummary[] }).sessions;
-}
-
-/** The Chats page's list; null when the backend couldn't give it (not the same as no chats). */
-export async function chatList(event: ApiEvent): Promise<SessionSummary[] | null> {
-	const response = await call(event, '/api/sessions');
-	if (!response.ok) return null;
-	return ((await response.json().catch(() => null)) as { sessions?: SessionSummary[] } | null)?.sessions ?? null;
 }
 
 /** A chat's name, pin and project: there's no single-chat endpoint, so from the list. */
@@ -250,6 +244,17 @@ export async function moveTargets(event: ApiEvent): Promise<MoveTarget[]> {
 	const workspaces = orgs.ok ? ((await orgs.json()) as OrgList).orgs : [];
 	const workspace = workspaces.find((org) => org.id === list.org_id)?.name ?? '';
 	return list.projects.map(({ id, name }) => ({ id, name, workspace }));
+}
+
+export type ChatsProject = MoveTarget & { kind: ProjectKind };
+
+export async function chatsPage(event: ApiEvent): Promise<{ sessions: SessionSummary[] | null; status: number; projects: ChatsProject[] }> {
+	const [list, projects, orgs] = await Promise.all([call(event, '/api/sessions'), call(event, '/api/projects'), call(event, '/api/orgs')]);
+	const sessions = list.ok ? (((await list.json().catch(() => null)) as { sessions?: SessionSummary[] } | null)?.sessions ?? null) : null;
+	if (!projects.ok) return { sessions, status: list.status, projects: [] };
+	const found = (await projects.json()) as ProjectList;
+	const workspace = orgs.ok ? (((await orgs.json()) as OrgList).orgs.find((org) => org.id === found.org_id)?.name ?? '') : '';
+	return { sessions, status: list.status, projects: found.projects.map(({ id, name, kind }) => ({ id, name, kind: kind ?? 'web', workspace })) };
 }
 
 /** A link to the whole chat (a seam until the share dialog lands): masked, open to anyone, 7 days. */

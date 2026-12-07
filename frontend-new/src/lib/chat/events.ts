@@ -6,7 +6,7 @@ import { createLiveLink, type LinkSocket } from '$lib/live/link';
 // aren't replayed, so whoever listens reloads on every (re)connect (`opened`).
 
 export type ChatEvent =
-	| { kind: 'Delta'; turn_job_id: string; event: unknown }
+	| { kind: 'Delta'; turn_job_id: string; agent_session_id?: string | null; event: unknown }
 	| { kind: 'TurnCompleted'; turn_job_id: string; message_id: string }
 	| { kind: 'TurnFailed'; turn_job_id: string; error: string }
 	| { kind: 'MessageCreated'; message_id: string }
@@ -15,7 +15,7 @@ export type ChatEvent =
 	| { kind: 'SessionRenamed'; title: string }
 	| { kind: 'SessionDeleted' }
 	| { kind: 'ChatSettled'; outcome: string; waiting: string | null; agent: string | null }
-	| { kind: 'AgentPhaseChanged'; agent_session_id: string; phase: string; detail: string | null; agent_display_name?: string; subject?: string }
+	| { kind: 'AgentPhaseChanged'; agent_session_id: string; phase: string; detail: string | null; agent_display_name?: string; subject?: string; model?: string }
 	| { kind: 'AgentSessionStarted'; agent_session_id: string; agent_type: string; agent_display_name: string }
 	| { kind: 'AgentSessionEnded'; agent_session_id: string; reason: string }
 	| { kind: 'AgentDelegationUpdated'; delegation_id: string }
@@ -29,7 +29,7 @@ const optionalText = (value: unknown) => value === undefined || value === null |
 
 /** Each kind's own fields, checked: a malformed envelope is dropped, never half-read. */
 const SHAPES: Record<ChatEvent['kind'], (raw: Raw) => boolean> = {
-	Delta: (raw) => text(raw.turn_job_id) && 'event' in raw,
+	Delta: (raw) => text(raw.turn_job_id) && optionalText(raw.agent_session_id) && 'event' in raw,
 	TurnCompleted: (raw) => text(raw.turn_job_id) && text(raw.message_id),
 	TurnFailed: (raw) => text(raw.turn_job_id) && text(raw.error),
 	MessageCreated: (raw) => text(raw.message_id),
@@ -38,7 +38,7 @@ const SHAPES: Record<ChatEvent['kind'], (raw: Raw) => boolean> = {
 	SessionRenamed: (raw) => text(raw.title),
 	SessionDeleted: () => true,
 	ChatSettled: (raw) => text(raw.outcome) && optionalText(raw.waiting) && optionalText(raw.agent),
-	AgentPhaseChanged: (raw) => text(raw.phase) && optionalText(raw.detail) && optionalText(raw.agent_display_name) && optionalText(raw.subject),
+	AgentPhaseChanged: (raw) => text(raw.phase) && optionalText(raw.detail) && optionalText(raw.agent_display_name) && optionalText(raw.subject) && optionalText(raw.model),
 	AgentSessionStarted: (raw) => text(raw.agent_display_name),
 	AgentSessionEnded: () => true,
 	AgentDelegationUpdated: () => true,
