@@ -83,8 +83,6 @@ mod message_rerun_routes;
 mod message_steps;
 #[path = "suite/multi_device.rs"]
 mod multi_device;
-#[path = "suite/notification_settings.rs"]
-mod notification_settings;
 #[path = "suite/organizations.rs"]
 mod organizations;
 #[path = "suite/orgs_routes.rs"]
@@ -111,8 +109,6 @@ mod project_together_routes;
 mod project_versions_routes;
 #[path = "suite/projects_routes.rs"]
 mod projects_routes;
-#[path = "suite/realtime_ws.rs"]
-mod realtime_ws;
 #[path = "suite/relay_backend.rs"]
 mod relay_backend;
 #[path = "suite/relay_connection.rs"]

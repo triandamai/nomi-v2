@@ -13,14 +13,17 @@ from collections import defaultdict
 
 def parse_lcov(path, files):
     current = None
+    name_to_line = {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
             line = raw.strip()
             if line.startswith("SF:"):
                 sf = line[3:]
                 current = files[sf]
+                name_to_line = {}
             elif line == "end_of_record":
                 current = None
+                name_to_line = {}
             elif current is None:
                 continue
             elif line.startswith("DA:"):
@@ -32,14 +35,17 @@ def parse_lcov(path, files):
             elif line.startswith("FN:"):
                 parts = line[3:].split(",", 1)
                 if len(parts) == 2:
+                    lineno = int(parts[0])
                     fn_name = parts[1]
-                    current["functions"].setdefault(fn_name, 0)
+                    name_to_line[fn_name] = lineno
+                    current["functions"].setdefault(lineno, 0)
             elif line.startswith("FNDA:"):
                 parts = line[5:].split(",", 1)
                 if len(parts) == 2:
                     hits = int(parts[0])
                     fn_name = parts[1]
-                    current["functions"][fn_name] = current["functions"].get(fn_name, 0) + hits
+                    key = name_to_line.get(fn_name, fn_name)
+                    current["functions"][key] = current["functions"].get(key, 0) + hits
 
 
 def metric(covered, count):
