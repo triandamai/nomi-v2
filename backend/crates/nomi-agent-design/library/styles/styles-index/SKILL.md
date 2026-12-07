@@ -60,8 +60,8 @@ Companion files: `style-details` (numbering, container lines, brackets, chamfers
 - Colour tokens use shadcn roles with a `color-` prefix (`$color-background`, `$color-foreground`, `$color-card`, `$color-primary`, `$color-muted-foreground`, `$color-border`, `$color-ring`, …). Style files add a few custom roles, always as pairs where text sits on them: `$color-signal` (the one accent that is not the primary button), `$color-chapter` / `-foreground` (a contrasting full-width band), `$color-placeholder` (photo placeholder tone), `$color-sidebar*` (an outer shell).
 - Spacing comes from `$space-1`…`$space-12` (4, 8, 12, 16, 24, 32, 48, 64, 96, 128…). Round source values to that scale.
 - Each style sets its own `$radius-sm`…`$radius-2xl` and `$font-heading` / `$font-body`; all fonts named are on Google Fonts.
-- Fills are solid. Where a style's source relied on gradients, glass or grain, its file says what the canvas draws instead and what Koda may add.
-- Photos are tone-filled placeholder frames with a caption naming the photo.
+- Solid fills (`type: "color"`) and linear gradients (`type: "linear"`) are both supported on the canvas. Where a style's source relied on mesh/radial effects, glass blur, or film grain, its file says what clean tonal or linear fill the canvas draws and what Koda may layer in build.
+- Photos come from `generate_image` (`_images/<file>` as `type: "image"` fills) for hero slots and editorial photography; use a captioned tone-filled placeholder only when a bespoke photo cannot be supplied.
 - Run `slop-audit` and score with `design-loop` before saving any version.
 
 Adapted from mengto/skills: agent-skills/web-design (MIT, Copyright (c) 2026 Meng To).
