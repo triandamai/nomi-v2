@@ -79,7 +79,7 @@ pub fn approval_context(approval: &Approval, newest: i32) -> String {
 /// preview exists, and the handoff and review once the person approved a version.
 pub fn stage_rules(has_directions: bool, has_preview: bool, approved: bool, media: bool) -> Vec<&'static str> {
     let mut rules = vec![DESIGN_MEDIA_RULES];
-    if has_directions || has_preview {
+    if !media && (has_directions || has_preview) {
         rules.push(DESIGN_PREVIEW_RULES);
     }
     if has_preview {
@@ -266,9 +266,9 @@ impl SubAgent for DesignAgent {
         true
     }
 
-    /// `.pen` scene graphs are verbose JSON; 16k output tokens avoids mid-file cut-offs and retries.
+    /// `.pen` scene graphs plus reasoning tokens can exceed 16k; 32k avoids mid-file cut-offs and retries.
     fn max_output_tokens(&self) -> Option<u32> {
-        Some(16_384)
+        Some(32_768)
     }
 
     /// Multi-screen design + visual check + patch pass can exceed the default 10-turn cap.
@@ -343,7 +343,7 @@ mod tests {
     fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
         let core = DesignAgent::new().system_prompt();
         assert!(core.contains("read_design_skill") && core.contains("taste-core") && core.contains("styles-index"), "{core}");
-        for said in ["read_design_skill", "pen-format", "components-kit", "slop-audit", "taste-check", "screenshot_preview"] {
+        for said in ["read_design_skill", "pen-format", "components-kit", "slop-audit", "screenshot_preview"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
         assert!(DESIGN_PREVIEW_RULES.contains("Taste wins"), "where her craft notes and Taste differ, Taste decides");
@@ -351,17 +351,18 @@ mod tests {
 
     #[test]
     fn each_stage_points_sora_at_the_skills_it_needs() {
-        for said in ["ux-states", "design-critique"] {
+        for said in ["ux-states", "slop-audit"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
-        assert!(DESIGN_CHANGE_RULES.contains("reference-contract"), "a reference the person sends goes through the contract");
-        assert!(DESIGN_HANDOFF_RULES.contains("systems-schema"), "the handoff writes the design system down the DESIGN.md way");
+        assert!(DESIGN_CHANGE_RULES.contains("brand-extract"), "a reference the person sends goes through brand-extract");
+        assert!(DESIGN_HANDOFF_RULES.contains("starter-systems"), "the handoff aligns tokens with starter-systems");
+        assert!(DESIGN_HANDOFF_RULES.contains("components-handoff"), "the handoff aligns components with components-handoff");
     }
 
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
         let rules = DESIGN_MEDIA_RULES;
-        for said in ["kind", "deck", "decks-html-ppt", "decks-storytelling", "video", "video-hyperframes", "video-hyperframes-composition", "@keyframes"] {
+        for said in ["kind", "deck", "decks-html-ppt", "decks-runtime-notes", "decks-storytelling", "video", "video-composition", "video-motion-craft", "__nomiSeek", "@keyframes", "visual-assets", "image-art-direction"] {
             assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");
@@ -478,7 +479,7 @@ mod tests {
         assert_eq!(stage_rules(true, true, false, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES]);
         assert_eq!(stage_rules(false, true, false, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES], "a preview means she's building");
         assert_eq!(stage_rules(true, true, true, false), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES]);
-        assert_eq!(stage_rules(false, true, true, true), [DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_CHANGE_RULES], "an approved deck or video has no handoff");
+        assert_eq!(stage_rules(false, true, true, true), [DESIGN_MEDIA_RULES, DESIGN_CHANGE_RULES], "a deck or video needs neither .pen preview rules nor handoff");
     }
 
     #[test]

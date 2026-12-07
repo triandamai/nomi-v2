@@ -1,28 +1,17 @@
 import { apiFetch, type ApiEvent } from './api';
 import { loadStudio } from './designStudio';
-import { latestVideo, videoMeta, type VideoMeta } from '$lib/design/video';
+import { latestVideo, videoOutline, type VideoOutline } from '$lib/design/video';
 import type { StudioApproval, StudioPreview } from '$lib/design/designStudio';
 
-export type VideoStudio = {
-	video: StudioPreview | null;
-	allVersions: StudioPreview[];
-	meta: VideoMeta;
-	approval: StudioApproval | null;
-	versions: number;
-};
+export type VideoStudio = { video: StudioPreview | null; outline: VideoOutline | null; approval: StudioApproval | null };
 
-const DEFAULT_META: VideoMeta = { width: 1280, height: 720, duration: 5, fps: 30 };
-
-/** What Video Studio shows: the chat's video versions, composition metadata, and approval state. */
-export async function loadVideo(event: ApiEvent, sessionId: string, wantedVersion?: string | null): Promise<VideoStudio> {
+/** What Video Maker Studio shows: the chat's newest video version, its scenes and length, and what's approved. */
+export async function loadVideo(event: ApiEvent, sessionId: string): Promise<VideoStudio> {
 	const { studio } = await loadStudio(event, sessionId);
-	const allVersions = (studio?.previews ?? [])
-		.filter((preview) => preview.kind === 'video')
-		.sort((a, b) => b.version - a.version);
-	const wanted = wantedVersion ? Number(wantedVersion) : NaN;
-	const video = (Number.isInteger(wanted) && allVersions.find((v) => v.version === wanted)) || latestVideo(allVersions);
-	if (!video) return { video: null, allVersions, meta: DEFAULT_META, approval: studio?.approval ?? null, versions: 0 };
+	const video = latestVideo(studio?.previews ?? []);
+	const approval = studio?.approval ?? null;
+	if (!video) return { video: null, outline: null, approval };
 	const page = await apiFetch(event, `/api/design/preview/${encodeURIComponent(video.preview_token)}/index.html`, undefined, { signedOut: 'return' }).catch(() => null);
-	const meta = page?.ok ? videoMeta(await page.text()) : DEFAULT_META;
-	return { video, allVersions, meta, approval: studio?.approval ?? null, versions: allVersions.length };
+	const outline = page?.ok ? videoOutline(await page.text()) : null;
+	return { video, outline, approval };
 }

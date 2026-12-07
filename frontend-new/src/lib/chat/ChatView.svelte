@@ -18,14 +18,15 @@
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
 	import { threadEntries, turnDuration } from '$lib/chat/thread';
-	import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type LiveTurn } from '$lib/chat/turn';
+	import { applyChatEvent, idleTurn, isWorking, retryInfo, turnSent, turnStopped, turnWithAgentActivity, type AgentStream, type LiveTurn } from '$lib/chat/turn';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import MessageUser from '$lib/ds/conversation/MessageUser.svelte';
 	import TeammateMessage from '$lib/ds/build/TeammateMessage.svelte';
 	import TeammateBubble from '$lib/ds/mobile/TeammateBubble.svelte';
 	import { initials, peerFor } from '$lib/projects/peers';
 	import LiveStep from '$lib/ds/conversation/LiveStep.svelte';
-	import Reasoning from '$lib/ds/chat/Reasoning.svelte';
+	import LiveThinking from '$lib/ds/thread/LiveThinking.svelte';
+	import { wordCount, workingFor } from '$lib/chat/thinking';
 	import ReplyText from '$lib/ds/chat/ReplyText.svelte';
 	import FollowUps from '$lib/ds/chat/FollowUps.svelte';
 	import MessageEditor from '$lib/ds/chat/MessageEditor.svelte';
@@ -115,8 +116,10 @@
 		onactivity?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
+		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
+		placeholder?: string;
 	};
-	let { data, pane = false, quote = null, onunquote, onactivity, after }: Props = $props();
+	let { data, pane = false, quote = null, onunquote, onactivity, after, placeholder }: Props = $props();
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -340,6 +343,17 @@
 		return () => clearInterval(timer);
 	});
 	const elapsed = $derived(turn.startedAt === null ? '' : elapsedLabel(tickNow - turn.startedAt));
+	const mainStream = $derived(turn.streams.findLast((stream) => stream.agent === turn.agent) ?? turn.streams.at(-1));
+	const sideStreams = $derived(working ? turn.streams.filter((stream) => stream !== mainStream && turn.openTurns.includes(stream.key)) : []);
+	const mainThinking = $derived(mainStream?.thinking || turn.reply.thinking);
+	/** "deepseek-flash · Working for 20s": Nomi works on the chat's model; another agent's comes from
+	 * its session, and none is shown rather than a wrong one. */
+	function workingMeta(stream: AgentStream | undefined) {
+		const agent = stream?.agent ?? turn.agent;
+		const model = stream?.model ?? (!agent || agent === 'Nomi' ? modelLabel : undefined);
+		const since = stream?.startedAt ?? turn.startedAt ?? tickNow;
+		return [model, m.chat_working_for({ time: workingFor(tickNow - since) })].filter(Boolean).join(' · ');
+	}
 
 	async function fetchMessage(id: string) {
 		if (hidden.has(id)) return;
@@ -378,7 +392,8 @@
 				if (retryWait !== null) retried = { after: new Date(before.startedAt ?? Date.now()).toISOString(), seconds: retryWait };
 				retryWait = null;
 				if (event.message_id !== NIL) {
-					if (before.thoughtFor !== null) thoughtFor = { ...thoughtFor, [event.message_id]: Math.max(1, Math.round(before.thoughtFor / 1000)) };
+					const timed = before.streams.findLast((stream) => stream.thoughtFor)?.thoughtFor ?? before.thoughtFor;
+					if (timed) thoughtFor = { ...thoughtFor, [event.message_id]: Math.max(1, Math.round(timed / 1000)) };
 					void fetchMessage(event.message_id);
 				}
 				break;
@@ -1026,7 +1041,7 @@
 	const nameOf = (message: { agent_display_name: string | null }) => message.agent_display_name ?? 'Nomi';
 	const replyMeta = (message: RenderedMessage, turnStart: string | null, extra?: string) =>
 		[clock(message.created_at, time.timeZone), turnDuration(turnStart, message.created_at), extra].filter(Boolean).join(' · ');
-	const reasoningLabel = (id: string) => (thoughtFor[id] ? m.reasoning_thought_for({ seconds: thoughtFor[id] }) : m.reasoning_thinking());
+	const reasoningLabel = (id: string) => (thoughtFor[id] ? m.reasoning_thought_for_time({ time: workingFor(thoughtFor[id] * 1000) }) : m.reasoning_thinking());
 	/** What the crew is doing, in words, while nothing is written yet. */
 	const phaseLabel = $derived.by(() => {
 		const phase = turn.phase;
@@ -1508,7 +1523,7 @@
 									<TurnNote kind="box" icon={Hourglass} text={m.phone_retried_note({ seconds: String(retried.seconds) })} />
 								{/if}
 								{#if entry.reasoning.length > 0}
-									<Reasoning label={reasoningLabel(message.id)} text={entry.reasoning.join('\n\n')} />
+									<LiveThinking label={reasoningLabel(message.id)} count={wordCount(entry.reasoning.join('\n\n'))} text={entry.reasoning.join('\n\n')} />
 								{/if}
 								{#if entry.thinkingOnly}
 									<!-- Thinking that never reached a reply (stopped, or still on its way). -->
@@ -1633,8 +1648,13 @@
 				<TurnNote kind="box" icon={Info} text={m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' })} />
 			{/if}
 
+			{#each sideStreams as stream (stream.key)}
+				<AgentReply {phone} agent={crewIdOf(stream.agent)} name={stream.agent ?? 'Nomi'} meta={workingMeta(stream)}>
+					<LiveThinking live label={m.reasoning_thinking()} count={wordCount(stream.thinking)} text={stream.thinking} />
+				</AgentReply>
+			{/each}
 			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
-				<AgentReply {phone} agent={crewIdOf(turn.agent)} name={turn.agent ?? 'Nomi'} meta={[clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}>
+				<AgentReply {phone} agent={crewIdOf(turn.agent)} name={turn.agent ?? 'Nomi'} meta={working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}>
 					{#if retrying && phone}
 						<!-- Errors & recovery, scenario 2 step 1 (Obkjq): the wait counts down; another model is a tap away. -->
 						<PhoneErrorCard
@@ -1646,8 +1666,13 @@
 					{:else if retrying}
 						<TurnNote kind="box" icon={Hourglass} text={m.retry_note({ attempt: retrying.attempt, max: retrying.max })} />
 					{/if}
-					{#if turn.reply.thinking}
-						<Reasoning live={!turn.reply.text && working} label={turn.reply.text ? (turn.thoughtFor ? m.reasoning_thought_for({ seconds: Math.max(1, Math.round(turn.thoughtFor / 1000)) }) : m.reasoning_thinking()) : m.reasoning_thinking()} elapsed={elapsed} text={turn.reply.thinking} />
+					{#if mainThinking}
+						<LiveThinking
+							live={!turn.reply.text && working}
+							label={turn.reply.text && (mainStream?.thoughtFor ?? turn.thoughtFor) ? m.reasoning_thought_for_time({ time: workingFor(Math.max(1000, mainStream?.thoughtFor ?? turn.thoughtFor ?? 0)) }) : m.reasoning_thinking()}
+							count={wordCount(mainThinking)}
+							text={mainThinking}
+						/>
 					{:else if !turn.reply.text && working}
 						<LiveStep step={phaseLabel} {elapsed} />
 					{/if}
@@ -1678,7 +1703,7 @@
 				notice={flows.notice ?? undefined}
 				bind:value={draft}
 				bind:field
-				placeholder={pane ? m.workspace_chat_placeholder() : m.mobile_message()}
+				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.mobile_message())}
 				streaming={working}
 				{crew}
 				model={modelLabel}
@@ -1698,7 +1723,7 @@
 			<ChatComposer
 				bind:value={draft}
 				bind:field
-				placeholder={pane ? m.workspace_chat_placeholder() : m.chat_placeholder()}
+				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.chat_placeholder())}
 				busy={working}
 				pickerAbove
 				enterSends={page.data.chat?.enterSends ?? true}

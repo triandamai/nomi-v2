@@ -1,0 +1,30 @@
+:root {
+  --bg: #fbf7f0;
+  --bg-soft: #f2e9dc;
+  --surface: #ffffff;
+  --surface-2: #f6efe4;
+  --border: rgba(35, 24, 21, 0.11);
+  --border-strong: rgba(35, 24, 21, 0.24);
+  --text-1: #231815;
+  --text-2: #5c4942;
+  --text-3: #836d64;
+  --accent: #9e471e;
+  --accent-2: #2f5d46;
+  --accent-3: #6b5449;
+  --accent-ink: #ffffff;
+  --good: #2f5d46;
+  --warn: #b45309;
+  --bad: #b91c1c;
+  --grad: #9e471e;
+  --grad-soft: #f2e9dc;
+  --radius: 12px;
+  --radius-sm: 6px;
+  --radius-lg: 18px;
+  --shadow: 0 2px 12px rgba(35, 24, 21, 0.05);
+  --shadow-lg: 0 18px 44px rgba(35, 24, 21, 0.1);
+  --font-sans: 'Plus Jakarta Sans', 'Instrument Sans', sans-serif;
+  --font-display: 'Fraunces', 'Instrument Serif', Georgia, serif;
+  --font-serif: 'Fraunces', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --letter-tight: -0.02em;
+}

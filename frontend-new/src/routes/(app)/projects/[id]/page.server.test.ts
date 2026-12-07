@@ -46,20 +46,31 @@ describe('a project’s workspace', () => {
 		expect(loaded.studio.approval).toEqual({ version: 2 });
 	});
 
-	it('opens a video in Video Studio, with its chat and newest video metadata', async () => {
+	it('opens a video in Video Maker Studio, with its chat, its newest video and its scenes', async () => {
 		const { event } = at((call) => {
 			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Promo', kind: 'video', session_id: 's9', files: [], stack: 'static' });
-			if (call.url.endsWith('/api/sessions/s9/design')) return json({ previews: [{ version: 2, kind: 'video', title: 'Promo', preview_token: 'vtk' }], approval: { version: 2 } });
-			if (call.url.endsWith('/api/design/preview/vtk/index.html')) return new Response('<div data-composition-id="promo" data-width="1080" data-height="1920" data-duration="10" data-fps="30"></div>');
+			if (call.url.endsWith('/api/sessions/s9/design')) return json({ previews: [{ version: 1, kind: 'video', title: 'Promo', preview_token: 'v1' }, { version: 2, kind: 'video', title: 'Promo', preview_token: 'v2' }], approval: null });
+			if (call.url.endsWith('/api/design/preview/v2/index.html')) return new Response('<div data-composition-id="main" data-duration="7"><div data-composition-id="intro" data-composition-src="compositions/intro.html" data-start="0" data-duration="3"></div></div>');
 			if (call.url.includes('/api/sessions/s9/messages')) return json({ messages: [] });
 			return new Response('', { status: 404 });
 		}, { id: 'p1' });
-		const loaded = (await load(event as never)) as { kind?: string; title: string; studio: { video: { version: number } | null; meta: { width: number; height: number; duration: number; fps: number }; approval: unknown } };
+		const loaded = (await load(event as never)) as { kind?: string; title: string; studio: { video: { version: number } | null; outline: { duration: number; scenes: { name: string }[] } | null } };
 		expect(loaded.kind).toBe('video');
 		expect(loaded.title).toBe('Promo');
 		expect(loaded.studio.video?.version).toBe(2);
-		expect(loaded.studio.meta).toEqual({ width: 1080, height: 1920, duration: 10, fps: 30 });
-		expect(loaded.studio.approval).toEqual({ version: 2 });
+		expect(loaded.studio.outline?.duration).toBe(7000);
+		expect(loaded.studio.outline?.scenes.map((scene) => scene.name)).toEqual(['Intro']);
+	});
+
+	it('opens a video Sora hasn’t saved yet in Video Maker Studio, waiting for it', async () => {
+		const { event } = at((call) => {
+			if (call.url.endsWith('/api/projects/p1')) return json({ id: 'p1', name: 'Promo', kind: 'video', session_id: 's9', files: [], stack: 'static' });
+			if (call.url.endsWith('/api/sessions/s9/design')) return json({ previews: [], approval: null });
+			if (call.url.includes('/api/sessions/s9/messages')) return json({ messages: [] });
+			return new Response('', { status: 404 });
+		}, { id: 'p1' });
+		const loaded = (await load(event as never)) as { kind?: string; studio: { video: unknown; outline: unknown } };
+		expect([loaded.kind, loaded.studio.video, loaded.studio.outline]).toEqual(['video', null, null]);
 	});
 
 	it('serves the project’s files to a grant in the address, sandboxed, and nothing without one', async () => {

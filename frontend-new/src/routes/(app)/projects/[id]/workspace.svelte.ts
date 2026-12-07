@@ -24,8 +24,8 @@ import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
 import type { PageData as RoutePageData } from './$types';
 
-/** The workspace's own data: a web app's (a presentation opens in Presentation Studio and a video in Video Studio). */
-type PageData = Exclude<RoutePageData, { kind: 'presentation' | 'video' }>;
+/** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
+type PageData = Exclude<RoutePageData, { kind: 'presentation' } | { kind: 'video' }>;
 
 /** The desktop's tool sheets (the phone opens the same ones as bottom sheets). */
 export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';

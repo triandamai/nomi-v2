@@ -22,7 +22,7 @@ export const load: PageServerLoad = async (event) => {
 	const loaded = await loadProject(event, event.params.id);
 	if (!loaded.project) error(loaded.status === 404 || loaded.status === 403 ? 404 : 503, { message: loaded.status === 404 || loaded.status === 403 ? m.workspace_project_missing() : m.error_title() });
 	const id = event.params.id;
-	// A video opens in Video Studio: its chat with Sora and its interactive player + MP4 export.
+	// A video opens in Video Maker Studio: its chat with Sora and its newest video.
 	if (loaded.project.kind === 'video') {
 		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadVideo(event, loaded.project.session_id)]);
 		return { ...chat, kind: 'video' as const, title: loaded.project.name, project: loaded.project, studio };

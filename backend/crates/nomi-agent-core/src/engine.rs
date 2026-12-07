@@ -463,7 +463,7 @@ async fn run_agent_turn_in_reply(
             return Ok(LoopOutcome::Cancelled);
         }
 
-        update_agent_phase(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None).await;
+        update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_THINKING, None, None, provider.model_label()).await;
         tracing::info!(
             %session_id,
             %agent_session_id,
@@ -513,7 +513,7 @@ async fn run_agent_turn_in_reply(
                             async move {
                                 if let Ok(event) = &event_result {
                                     streamed.store(true, std::sync::atomic::Ordering::Relaxed);
-                                    let envelope = StreamEnvelope::Delta { turn_job_id, event: event.clone() };
+                                    let envelope = StreamEnvelope::Delta { turn_job_id, agent_session_id: Some(agent_session_id), event: event.clone() };
                                     // Best-effort: an MQTT publish failure never fails the turn.
                                     let _ = publisher.publish(session_id, &envelope).await;
                                 }

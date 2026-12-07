@@ -82,6 +82,15 @@ describe('PhoneAskBar', () => {
 		await bar.click();
 		expect(onask).toHaveBeenCalledOnce();
 	});
+
+	it('wears the mascot of who it asks: Sora over a deck', async () => {
+		await render(PhoneAskBar, { onask: vi.fn() });
+		const koda = document.querySelector('[data-shape]')?.getAttribute('data-shape');
+		document.body.innerHTML = '';
+		await render(PhoneAskBar, { onask: vi.fn(), agent: 'sora', label: 'Ask Sora for a change…' });
+		await expect.element(page.getByRole('button', { name: 'Ask Sora for a change…' })).toBeVisible();
+		expect(document.querySelector('[data-shape]')?.getAttribute('data-shape')).not.toBe(koda);
+	});
 });
 
 describe('PhoneList and PhoneListRow', () => {

@@ -1,6 +1,8 @@
+import { BRAIN_SECTIONS } from '$lib/domain/brain';
 import { isDate } from '$lib/domain/dates';
 import { parseVersion } from '$lib/domain/semver';
-import { PILLARS, PLATFORMS, type ReleaseCategory, type ReleaseFollowUp, type Stats } from '$lib/domain/types';
+import { slugifyWikiTitle } from '$lib/domain/wiki';
+import { PILLARS, PLATFORMS, type ReleaseCategory, type ReleaseFollowUp, type Stats, type WikiAudience, type WikiSpace } from '$lib/domain/types';
 
 type Result<T> = { ok: true; value: T } | { ok: false; errors: Record<string, string> };
 type Body = Record<string, unknown>;
@@ -143,4 +145,72 @@ export function parseNotesInput(b: Body): Result<NotesInput> {
 	if (typeof b.notes !== 'string') errors.notes = 'Write the release notes.';
 	else if (b.notes.length > NOTES_MAX) errors.notes = `Keep the notes under ${NOTES_MAX.toLocaleString('en-US')} characters.`;
 	return done({ notes: typeof b.notes === 'string' ? b.notes : '' }, errors);
+}
+
+const WIKI_SPACES = ['company', 'gtm', 'design', 'engineering'] as const;
+const WIKI_AUDIENCES = ['everyone', 'non-technical', 'technical'] as const;
+const BRAIN_TAB_IDS = BRAIN_SECTIONS.map((s) => s.id);
+
+export type WikiPageInput = {
+	title: string;
+	slug: string;
+	space: WikiSpace;
+	audience: WikiAudience;
+	summary: string;
+	body: string;
+	brainTab: string | null;
+	position: number | null;
+	note: string;
+};
+
+export function parseWikiPage(b: Body): Result<WikiPageInput> {
+	const errors: Record<string, string> = {};
+	const title = text(b.title, 120);
+	if (title.length < 2) errors.title = 'Give the chapter a title (2+ characters).';
+	const rawSlug = text(b.slug, 80);
+	const slug = rawSlug ? slugifyWikiTitle(rawSlug) : slugifyWikiTitle(title);
+	if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) errors.slug = 'Use lowercase letters, numbers, and hyphens for the slug.';
+	const space = oneOf(b.space, WIKI_SPACES);
+	if (!space) errors.space = 'Pick a space.';
+	const audience = oneOf(b.audience, WIKI_AUDIENCES);
+	if (!audience) errors.audience = 'Pick an audience.';
+	const summary = text(b.summary, 280);
+	const bodyRaw = typeof b.body === 'string' ? b.body.trim() : '';
+	if (!bodyRaw) errors.body = 'Write the page content in Markdown.';
+	else if (bodyRaw.length > 60_000) errors.body = 'Keep page content under 60,000 characters.';
+	const rawBrainTab = text(b.brainTab, 40);
+	const brainTab = rawBrainTab ? (BRAIN_TAB_IDS.includes(rawBrainTab as (typeof BRAIN_TAB_IDS)[number]) ? rawBrainTab : null) : null;
+	if (rawBrainTab && !brainTab) errors.brainTab = 'Pick a valid Source Brain section.';
+	const posNum = typeof b.position === 'string' && b.position.trim() !== '' ? Number(b.position) : b.position;
+	const position = typeof posNum === 'number' && Number.isInteger(posNum) && posNum >= 0 && posNum <= 9999 ? posNum : null;
+	const note = text(b.note, 200);
+	return done(
+		{
+			title,
+			slug,
+			space: space ?? 'company',
+			audience: audience ?? 'everyone',
+			summary,
+			body: bodyRaw.slice(0, 60_000),
+			brainTab,
+			position,
+			note,
+		},
+		errors,
+	);
+}
+
+export type WikiAccessInput = {
+	memberId: number | null;
+	userId: number | null;
+	canEditWiki: boolean;
+};
+
+export function parseWikiAccess(b: Body): Result<WikiAccessInput> {
+	const errors: Record<string, string> = {};
+	const memberId = intOrNull(b.memberId);
+	const userId = intOrNull(b.userId);
+	if (!memberId && !userId) errors.target = 'Pick a member or account.';
+	if (typeof b.canEditWiki !== 'boolean') errors.canEditWiki = 'Specify true or false.';
+	return done({ memberId, userId, canEditWiki: Boolean(b.canEditWiki) }, errors);
 }

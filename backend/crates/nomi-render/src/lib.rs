@@ -475,6 +475,87 @@ mod tests {
         }
     }
 
+    /// One frame of `mp4` at `secs`, scaled to 64x36, as RGB bytes.
+    fn frame_at(ffmpeg: &std::path::Path, mp4: &[u8], secs: f64) -> Vec<u8> {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.mp4");
+        std::fs::write(&path, mp4).unwrap();
+        let out = std::process::Command::new(ffmpeg)
+            .args(["-loglevel", "error", "-ss", &format!("{secs}"), "-i"])
+            .arg(&path)
+            .args(["-frames:v", "1", "-vf", "scale=64:36", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        out.stdout
+    }
+
+    fn pixel(frame: &[u8], x: usize, y: usize) -> (u8, u8, u8) {
+        let at = (y * 64 + x) * 3;
+        (frame[at], frame[at + 1], frame[at + 2])
+    }
+
+    #[tokio::test]
+    async fn a_two_scene_video_shows_each_scene_in_its_slot_with_its_own_clock() {
+        let _guard = chrome_test_lock().lock().await;
+        let renderer = Renderer::new(RenderConfig::default());
+        let Some(ffmpeg) = video::find_ffmpeg(None) else { return };
+        if !renderer.is_available() {
+            return;
+        }
+        let root = r#"<!doctype html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=640, height=360"><title>Two scenes</title><style>html, body { margin: 0; width: 640px; height: 360px; overflow: hidden; background: #000; }</style></head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-width="640" data-height="360" data-duration="4" data-fps="10">
+    <div id="intro" data-composition-id="intro" data-composition-src="compositions/intro.html" data-start="0" data-duration="2"></div>
+    <div id="menu" data-composition-id="menu" data-composition-src="compositions/menu.html" data-start="intro + 0" data-duration="2"></div>
+  </div>
+</body>
+</html>"#;
+        let intro = r#"<template>
+  <style>#root { position: absolute; inset: 0; background: #ff0000; }</style>
+  <div id="root" data-composition-id="intro" data-width="640" data-height="360"><h1>Intro</h1></div>
+</template>"#;
+        let menu = r#"<template>
+  <style>
+    #root { position: absolute; inset: 0; background: #0000ff; }
+    @keyframes menu-in { from { opacity: 0; } to { opacity: 1; } }
+    #menu-box { position: absolute; left: 220px; top: 80px; width: 200px; height: 200px; background: #00ff00; animation: menu-in 1s linear 1 both; }
+  </style>
+  <div id="root" data-composition-id="menu" data-width="640" data-height="360"><div id="menu-box"></div></div>
+</template>"#;
+        let artifact = nomi_agent_core::design_artifact::DesignArtifact::parse(&serde_json::json!({
+            "kind": "video",
+            "direction_id": "video",
+            "title": "Two scenes",
+            "files": [
+                { "path": "index.html", "content": root },
+                { "path": "compositions/intro.html", "content": intro },
+                { "path": "compositions/menu.html", "content": menu }
+            ]
+        }))
+        .unwrap();
+        let files = nomi_agent_core::deck_runtime::publishable_files(artifact.manifest.kind, &artifact.files)
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+        let out = renderer
+            .render(&RenderRequest { kind: RenderKind::VideoMp4, title: Some("Two scenes".into()), files, binary_files: vec![] })
+            .await
+            .unwrap();
+
+        let (r, g, b) = pixel(&frame_at(&ffmpeg, &out.bytes, 0.5), 2, 2);
+        assert!(r > 200 && g < 60 && b < 60, "the intro is red at 0.5s, got {r},{g},{b}");
+        let menu_early = frame_at(&ffmpeg, &out.bytes, 2.5);
+        let (r, g, b) = pixel(&menu_early, 2, 2);
+        assert!(b > 200 && r < 60 && g < 60, "the menu is blue at 2.5s, got {r},{g},{b}");
+        let (_, g, _) = pixel(&menu_early, 32, 18);
+        assert!((70..190).contains(&g), "the menu's box is half in 0.5s into its scene, got green {g}");
+        let (r, g, b) = pixel(&frame_at(&ffmpeg, &out.bytes, 3.5), 32, 18);
+        assert!(g > 220 && r < 60 && b < 60, "the box is fully in by 3.5s, got {r},{g},{b}");
+    }
+
     #[test]
     fn render_kind_strings_and_error_display_are_well_formed() {
         assert_eq!(RenderKind::DeckPdf.as_str(), "deck-pdf");

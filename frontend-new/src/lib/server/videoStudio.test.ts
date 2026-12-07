@@ -6,7 +6,7 @@ vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }))
 const { loadVideo } = await import('./videoStudio');
 
 describe('loadVideo', () => {
-	it('loads the newest video version and extracts composition metadata', async () => {
+	it('loads the newest video version and extracts its outline', async () => {
 		const backend = fakeBackend((call) => {
 			if (call.url.endsWith('/api/sessions/s1/design')) {
 				return json({
@@ -26,13 +26,11 @@ describe('loadVideo', () => {
 		const event = fakeEvent({ url: 'http://localhost/projects/p1', fetch: backend.fetch, locals: { accessToken: 'tok' } });
 		const studio = await loadVideo(event as never, 's1');
 		expect(studio.video?.version).toBe(3);
-		expect(studio.versions).toBe(2);
-		expect(studio.allVersions.map((v) => v.version)).toEqual([3, 1]);
-		expect(studio.meta).toEqual({ width: 1080, height: 1920, duration: 15, fps: 30 });
+		expect(studio.outline).toEqual({ width: 1080, height: 1920, duration: 15000, fps: 30, scenes: [] });
 		expect(studio.approval).toEqual({ version: 3 });
 	});
 
-	it('respects a specific requested version and falls back to default meta when HTML is unreachable', async () => {
+	it('returns a null outline when the preview HTML is unreachable', async () => {
 		const backend = fakeBackend((call) => {
 			if (call.url.endsWith('/api/sessions/s1/design')) {
 				return json({
@@ -46,8 +44,9 @@ describe('loadVideo', () => {
 			return new Response('', { status: 500 });
 		});
 		const event = fakeEvent({ url: 'http://localhost/projects/p1', fetch: backend.fetch, locals: { accessToken: 'tok' } });
-		const studio = await loadVideo(event as never, 's1', '1');
-		expect(studio.video?.version).toBe(1);
-		expect(studio.meta).toEqual({ width: 1280, height: 720, duration: 5, fps: 30 });
+		const studio = await loadVideo(event as never, 's1');
+		expect(studio.video?.version).toBe(2);
+		expect(studio.outline).toBeNull();
+		expect(studio.approval).toBeNull();
 	});
 });
