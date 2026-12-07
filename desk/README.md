@@ -19,7 +19,9 @@ Built with SvelteKit and Postgres, using Nomi's own design system straight from
 - **@nomibuild rotation**: Tue and Thu 17–20, Sat 09–12, Sun 11–14. Each slot goes to the next person
   (Mario → Trian → Brama → Herry → Alfi → Azdi), filled five weeks ahead on its own. A deleted slot
   stays deleted. Admins change the order on Channels, and future slots still without a topic follow it.
-- **Posts, Stats, Ideas, Plan, Channels, Budget, Team.**
+- **Posts, Stats, Ideas, Plan, Channels, Budget, Team, Wiki, Source brain.**
+- **Team Wiki (`/wiki`)**: GitBook-style handbook for both non-technical and technical teammates, pre-seeded with 11 verified chapters across 4 spaces (*Company & Product*, *GTM & Operations*, *Design & UX*, *Engineering & Architecture*). All `@nomi.build` teammates can read; founders and admins start with edit access and can grant or revoke editing per member. Includes browser Markdown editing with live preview, revision history + restore, and `/api/wiki/export.md`.
+- **Source brain (`/brain`)**: Nomi's internal quick-reference knowledge base and AI-agent fast-boot hub — synced with live Team, Launch Plan, and Team Wiki chapters via `/api/brain/llms.txt`, `/api/brain/llms-full.txt`, and `/api/brain/context.json` (optionally accessible via `Authorization: Bearer <DESK_BRAIN_TOKEN>`).
 
 Everyone sees each other's changes: pages refresh every 30 seconds and when you come back to the tab.
 
