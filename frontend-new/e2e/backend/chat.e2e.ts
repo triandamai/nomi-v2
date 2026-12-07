@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '../support/test';
 import { api, createAccount, signInAs, type Account } from './support/accounts';
+import { seedWorking } from './support/seed';
 
 // Chatting against the real backend and its fake model (Flow / Chat — Ask → think → answer ENb07,
 // Message controls Cf6GO, Like & dislike HKYo1, Manage chat & long threads J3ks0, Errors & recovery
@@ -26,6 +27,11 @@ async function named(account: Account, id: string, title: string) {
 	type Sessions = { sessions: { id: string; title: string | null }[] };
 	await expect.poll(async () => (await json<Sessions>(api(account, '/api/sessions'))).sessions.find((one) => one.id === id)?.title ?? null).not.toBeNull();
 	expect((await api(account, `/api/sessions/${id}`, { method: 'PATCH', body: JSON.stringify({ title }) })).ok).toBe(true);
+}
+
+async function idle(account: Account) {
+	type Sessions = { sessions: { working_agent?: string | null; last_message: { agent_type?: string | null } | null }[] };
+	await expect.poll(async () => (await json<Sessions>(api(account, '/api/sessions'))).sessions.every((one) => !one.working_agent && one.last_message?.agent_type)).toBe(true);
 }
 
 /** Opens the app once it has hydrated: before then a click reaches only the server's markup. */
@@ -172,18 +178,74 @@ test('the Chats page lists chats, pinned first, and finds one', async ({ page, c
 	await named(account, kopi, 'Menu kopi susu');
 	await named(account, arisan, 'Jadwal arisan');
 	expect((await api(account, `/api/sessions/${kopi}`, { method: 'PATCH', body: JSON.stringify({ pinned: true }) })).ok).toBe(true);
+	await idle(account);
 	await signInAs(context, account);
 	await open(page, '/chats');
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Chats' })).toBeVisible();
+	await expect(page.getByText('Every chat with the crew, newest first.')).toBeVisible();
 	const list = thread(page);
 	await expect(list.getByRole('region', { name: 'Pinned' }).locator(`a[href="/chat/${kopi}"]`)).toBeVisible();
-	await expect(list.getByRole('link')).toHaveCount(2);
+	await expect(list.getByRole('region', { name: 'Today' }).getByText(`Nomi: ${REPLY}`)).toBeVisible();
+	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(2);
 
 	await list.getByRole('searchbox', { name: 'Search chats' }).fill('arisan');
-	await expect(list.getByRole('link')).toHaveCount(1);
+	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
 	await list.getByRole('searchbox', { name: 'Search chats' }).fill('tidak ada');
 	await expect(list.getByText('No chats match')).toBeVisible();
+});
+
+test('the Chats page says who is working, filters, and its menu renames, moves and pins', async ({ page, context }) => {
+	const account = await createAccount();
+	const kopi = await chatWith(account, 'Menu kopi susu');
+	const deck = await chatWith(account, 'Pitch deck es kopi');
+	await named(account, kopi, 'Menu kopi susu');
+	await named(account, deck, 'Pitch deck es kopi');
+	await idle(account);
+	const org = (await json<{ orgs: { id: string }[] }>(api(account, '/api/orgs'))).orgs[0].id;
+	await api(account, '/api/preferences/project-org', { method: 'PUT', body: JSON.stringify({ org_id: org }) });
+	expect((await api(account, '/api/projects', { method: 'POST', body: JSON.stringify({ org_id: org }) })).ok).toBe(true);
+	const project = (await json<{ projects: { id: string; name: string }[] }>(api(account, '/api/projects'))).projects[0];
+	await seedWorking(deck, 'design');
+	await signInAs(context, account);
+	await open(page, '/chats');
+
+	const list = thread(page);
+	const working = list.getByRole('region', { name: 'Working now' });
+	await expect(working.getByRole('link', { name: 'Pitch deck es kopi' })).toBeVisible();
+	await expect(working.getByText('Sora is working')).toBeVisible();
+	await expect(page.getByText('2 chats · 1 working')).toBeVisible();
+
+	const filters = list.getByRole('radiogroup', { name: 'Show chats' });
+	await filters.getByRole('radio', { name: /^Working/ }).click();
+	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
+	await filters.getByRole('radio', { name: /^Pinned/ }).click();
+	await expect(list.getByText('No chats here')).toBeVisible();
+	await list.getByRole('button', { name: 'All', exact: true }).click();
+	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(2);
+
+	const row = list.getByRole('link', { name: 'Menu kopi susu' });
+	await row.focus();
+	await page.keyboard.press('F2');
+	const field = list.getByRole('textbox');
+	await field.fill('Menu kopi susu Bu Sri');
+	await field.press('Enter');
+	await expect(list.getByRole('link', { name: 'Menu kopi susu Bu Sri' })).toBeVisible();
+
+	await list.getByRole('link', { name: 'Menu kopi susu Bu Sri' }).hover();
+	await list.getByRole('button', { name: 'More for Menu kopi susu Bu Sri' }).click();
+	await page.getByRole('menuitem', { name: 'Move to a project' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Move chat to a project' });
+	await dialog.getByRole('radio', { name: project.name }).check();
+	await dialog.getByRole('button', { name: 'Move chat' }).click();
+	await expect(list.getByRole('link', { name: project.name, exact: true })).toHaveAttribute('href', `/projects/${project.id}`);
+
+	await list.getByRole('link', { name: 'Menu kopi susu Bu Sri' }).hover();
+	await list.getByRole('button', { name: 'More for Menu kopi susu Bu Sri' }).click();
+	await page.getByRole('menuitem', { name: 'Pin to top' }).click();
+	await expect(list.getByRole('region', { name: 'Pinned' }).getByRole('link', { name: 'Menu kopi susu Bu Sri' })).toBeVisible();
+	await filters.getByRole('radio', { name: /^In a project/ }).click();
+	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
 });
 
 test('a chat that isn’t there, or is someone else’s, says so', async ({ page, context }) => {

@@ -237,3 +237,17 @@ export async function seedDesignVersion(sessionId: string, email: string, versio
 		await sql.end();
 	}
 }
+
+export async function seedWorking(sessionId: string, agentType: string): Promise<void> {
+	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	try {
+		await sql`UPDATE agent_sessions SET status = 'completed', ended_at = now() WHERE session_id = ${sessionId} AND status = 'active'`;
+		await sql`
+			INSERT INTO agent_sessions (session_id, sender_channel_identity_id, agent_type, status, current_phase)
+			SELECT ${sessionId}, sender_channel_identity_id, ${agentType}, 'active', 'thinking'
+			FROM messages WHERE session_id = ${sessionId} AND sender_channel_identity_id IS NOT NULL
+			ORDER BY created_at LIMIT 1`;
+	} finally {
+		await sql.end();
+	}
+}
