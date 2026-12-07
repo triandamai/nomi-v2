@@ -22,6 +22,7 @@ function fakeGitHub() {
 		assets: [] as ReleaseAsset[],
 		failCi: false,
 		failHead: false,
+		failBranchRef: false,
 		run: { found: false } as Pipeline,
 	};
 	const gh: GitHub = {
@@ -48,8 +49,10 @@ function fakeGitHub() {
 		async createRef(ref, sha) {
 			calls.createRef++;
 			await new Promise((resolve) => setTimeout(resolve, 20));
-			if (ref.startsWith('refs/heads/')) state.branches.set(ref.slice('refs/heads/'.length), sha);
-			else {
+			if (ref.startsWith('refs/heads/')) {
+				if (state.failBranchRef) throw new GitHubError(502, 'Server Error');
+				state.branches.set(ref.slice('refs/heads/'.length), sha);
+			} else {
 				const tag = ref.slice('refs/tags/'.length);
 				state.tagRefs.set(tag, sha);
 				state.tags.push(tag);
@@ -65,7 +68,7 @@ function fakeGitHub() {
 		},
 		async upsertRelease(tag, _notes, environment, category) {
 			calls.upsertRelease++;
-			published.push({ tag, environment, category, makeLatest: environment === 'staging' || category === 'native' ? 'false' : 'true' });
+			published.push({ tag, environment, category, makeLatest: environment === 'staging' || category !== 'platform' ? 'false' : 'true' });
 			if (state.failUpsert) throw new GitHubError(502, 'Server Error');
 			return { url: `https://github.com/triandamai/nomi-v2/releases/tag/${tag}` };
 		},
@@ -209,7 +212,8 @@ suite('releases', () => {
 		expect(approved.approvals.map((a) => [a.name, a.commitSha])).toEqual([['Brama', MOVED_SHA], ['Herry', MOVED_SHA]]);
 		const published = await releases.publish(gh, draft.id, brama);
 		expect(published).toMatchObject({ status: 'published', publishedByName: 'Brama' });
-		expect(calls.createRef).toBe(1);
+		expect(calls.createRef).toBe(2);
+		expect(state.branches.get('staging/0.2.1')).toBe(MOVED_SHA);
 		await expect(releases.deleteDraft(draft.id, trian)).rejects.toThrow('This release is already published.');
 	});
 
@@ -472,5 +476,146 @@ suite('releases', () => {
 		state.tags.push('native-v1.99.99');
 		const options = await releases.nativeVersionOptions(gh, 'staging');
 		expect(options).toEqual(['2.0.0']);
+	});
+
+	it('auto-creates the next staging branch when publishing a Nomi production release', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.1.37', STAGING_SHA);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.37' }, trian);
+		await releases.publish(gh, draft.id, trian);
+		expect(state.branches.get('staging/0.1.38')).toBe(STAGING_SHA);
+		const events = await db.sql()`SELECT * FROM branch_events WHERE branch = 'staging/0.1.38'`;
+		expect(events).toHaveLength(1);
+		expect(events[0]).toMatchObject({ branch: 'staging/0.1.38', source: 'release/0.1.37', commit_sha: STAGING_SHA, created_by: trian.id });
+		const entries = await db.sql()`SELECT * FROM activity ORDER BY id`;
+		expect(entries.map((e) => e.summary)).toEqual(['Trian released v0.1.37', 'Trian cut staging/0.1.38 from release/0.1.37']);
+	});
+
+	it('skips creating the next staging branch if it already exists', async () => {
+		const { gh, state, calls } = fakeGitHub();
+		state.branches.set('release/0.1.37', STAGING_SHA);
+		state.branches.set('staging/0.1.38', MAIN_SHA);
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.37' }, trian);
+		await releases.publish(gh, draft.id, trian);
+		expect(calls.createRef).toBe(1);
+		expect(state.branches.get('staging/0.1.38')).toBe(MAIN_SHA);
+		expect(await db.sql()`SELECT * FROM branch_events`).toHaveLength(0);
+	});
+
+	it('still completes publish if creating the next staging branch fails', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('release/0.1.37', STAGING_SHA);
+		state.failBranchRef = true;
+		const draft = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.37' }, trian);
+		const published = await releases.publish(gh, draft.id, trian);
+		expect(published).toMatchObject({ status: 'published', tag: 'v0.1.37' });
+		expect(state.branches.get('staging/0.1.38')).toBeUndefined();
+	});
+
+	it('does not auto-create a next staging branch for staging, desk, or native releases', async () => {
+		const { gh, state } = fakeGitHub();
+		state.branches.set('staging/0.1.37', STAGING_SHA);
+		state.branches.set('release/0.1.37', STAGING_SHA);
+		state.tags.push('native-v1.0.0-staging1');
+
+		const stagingPlatform = await releases.createDraft(gh, { category: 'platform', branch: 'staging/0.1.37' }, trian);
+		await releases.publish(gh, stagingPlatform.id, trian);
+
+		const deskProd = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
+		await releases.publish(gh, deskProd.id, trian);
+
+		const nativeProd = await releases.createDraft(gh, { category: 'native', branch: 'release/0.1.37', version: '1.0.0' }, trian);
+		await releases.publish(gh, nativeProd.id, trian);
+
+		expect(state.branches.get('staging/0.1.38')).toBeUndefined();
+		expect(state.branches.get('staging/1.0.1')).toBeUndefined();
+	});
+
+	it('drafts and publishes desk staging, production, and .patchN releases without marking latest', async () => {
+		const { gh, state, published, calls } = fakeGitHub();
+		state.branches.set('staging/0.1.37', STAGING_SHA);
+		state.branches.set('release/0.1.37', STAGING_SHA);
+
+		const staging1 = await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian);
+		expect(staging1).toMatchObject({ category: 'desk', environment: 'staging', tag: 'desk-v0.1.37-staging1', previousTag: null });
+		expect((await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian)).id).toBe(staging1.id);
+		expect(calls.generateNotes).toBe(1);
+		await releases.publish(gh, staging1.id, trian);
+
+		const staging2 = await releases.createDraft(gh, { category: 'desk', branch: 'staging/0.1.37' }, trian);
+		expect(staging2).toMatchObject({ category: 'desk', environment: 'staging', tag: 'desk-v0.1.37-staging2', previousTag: 'desk-v0.1.37-staging1' });
+
+		const prod = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
+		expect(prod).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37', previousTag: null });
+		await releases.publish(gh, prod.id, trian);
+
+		const patch1 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
+		expect(patch1).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37.patch1', previousTag: 'desk-v0.1.37' });
+		await releases.publish(gh, patch1.id, trian);
+
+		const patch2 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
+		expect(patch2).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37.patch2', previousTag: 'desk-v0.1.37.patch1' });
+
+		expect(published).toEqual([
+			{ tag: 'desk-v0.1.37-staging1', environment: 'staging', category: 'desk', makeLatest: 'false' },
+			{ tag: 'desk-v0.1.37', environment: 'production', category: 'desk', makeLatest: 'false' },
+			{ tag: 'desk-v0.1.37.patch1', environment: 'production', category: 'desk', makeLatest: 'false' },
+		]);
+	});
+
+	it('allows patch and hotfix follow-up production releases for Nomi without recreating staging', async () => {
+		const { gh, state, published } = fakeGitHub();
+		state.branches.set('release/0.1.9', STAGING_SHA);
+
+		await expect(releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9' }, trian)).rejects.toThrow('v0.1.9 is already released.');
+
+		const hotfix1 = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9', followUp: 'hotfix' }, trian);
+		expect(hotfix1).toMatchObject({ category: 'platform', environment: 'production', tag: 'v0.1.9.hotfix1', previousTag: 'v0.1.9' });
+		await releases.publish(gh, hotfix1.id, trian);
+		expect(state.branches.get('staging/0.1.10')).toBeUndefined();
+
+		const hotfix2 = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9', followUp: 'hotfix' }, trian);
+		expect(hotfix2).toMatchObject({ tag: 'v0.1.9.hotfix2', previousTag: 'v0.1.9.hotfix1' });
+		await releases.publish(gh, hotfix2.id, trian);
+
+		const patch1 = await releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9', followUp: 'patch' }, trian);
+		expect(patch1).toMatchObject({ tag: 'v0.1.9.patch1', previousTag: 'v0.1.9.hotfix2' });
+		await expect(releases.createDraft(gh, { category: 'platform', branch: 'release/0.1.9', followUp: 'hotfix' }, trian)).rejects.toThrow(
+			'v0.1.9.patch1 is already drafted from release/0.1.9. Open that draft or delete it first.',
+		);
+		await releases.publish(gh, patch1.id, trian);
+
+		expect(published).toEqual([
+			{ tag: 'v0.1.9.hotfix1', environment: 'production', category: 'platform', makeLatest: 'true' },
+			{ tag: 'v0.1.9.hotfix2', environment: 'production', category: 'platform', makeLatest: 'true' },
+			{ tag: 'v0.1.9.patch1', environment: 'production', category: 'platform', makeLatest: 'true' },
+		]);
+	});
+
+	it('allows hotfix follow-up releases for Desk after production', async () => {
+		const { gh, state, published } = fakeGitHub();
+		state.branches.set('release/0.1.37', STAGING_SHA);
+
+		const prod = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37' }, trian);
+		await releases.publish(gh, prod.id, trian);
+
+		const hotfix1 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' }, trian);
+		expect(hotfix1).toMatchObject({ category: 'desk', environment: 'production', tag: 'desk-v0.1.37.hotfix1', previousTag: 'desk-v0.1.37' });
+		await releases.publish(gh, hotfix1.id, trian);
+
+		const hotfix2 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' }, trian);
+		expect(hotfix2).toMatchObject({ tag: 'desk-v0.1.37.hotfix2', previousTag: 'desk-v0.1.37.hotfix1' });
+		await expect(releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37', followUp: 'patch' }, trian)).rejects.toThrow(
+			'desk-v0.1.37.hotfix2 is already drafted from release/0.1.37. Open that draft or delete it first.',
+		);
+		await releases.deleteDraft(hotfix2.id, trian);
+
+		const patch1 = await releases.createDraft(gh, { category: 'desk', branch: 'release/0.1.37', followUp: 'patch' }, trian);
+		expect(patch1).toMatchObject({ tag: 'desk-v0.1.37.patch1', previousTag: 'desk-v0.1.37.hotfix1' });
+
+		expect(published).toEqual([
+			{ tag: 'desk-v0.1.37', environment: 'production', category: 'desk', makeLatest: 'false' },
+			{ tag: 'desk-v0.1.37.hotfix1', environment: 'production', category: 'desk', makeLatest: 'false' },
+		]);
 	});
 });

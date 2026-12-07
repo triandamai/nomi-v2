@@ -8,7 +8,7 @@ source: "https://github.com/alchaincyf/huashu-design @59065698ad63f87ea1532c126c
 
 How huashu sources and generates images: when a picture is content, the order of sources, generated versus real, how to write a generation prompt (concrete, matched to the page, mood not layout), picking the best of several, edits from an official reference and size templates.
 
-`images-visual-briefs` covers the caption inside a canvas placeholder and the brief a person can paste elsewhere; this file is how you yourself decide on, prompt for and choose a generated image (Gemini). On the canvas an image is still a sized, captioned placeholder (`pen-format`); generated images go into decks, videos, covers and the built site.
+`images-visual-briefs` covers fallback placeholder notes and prompts a person can paste elsewhere; this file is how you decide on, prompt for, and choose a generated image via `generate_image` (Gemini). Generated `_images/<file>` assets belong on `.pen` canvases (`type: "image"` fills, see `pen-format`) as well as inside HTML decks, videos, covers, posters, and the built site.
 
 ## Where pictures belong
 
@@ -69,8 +69,8 @@ Combine: [style phrase] + [template] + [the specific content].
 
 Styles whose soul is generated imagery (particles, cinematic volumetric light, ink wash, concept art) are listed in `huashu-design-styles`; offer them only when generation is available for this job.
 
-## Script (run later in Nomi's render worker)
+## Using Nomi's `generate_image` tool
 
-`gen_image.py` generates one image per run into a given file and size, optionally from reference images, and only accepts an image that was really created in this run (an agent without generation ability would otherwise assemble a fake with code). Run it once per candidate, one at a time, then look and choose. In Nomi the generator is Gemini; keys come from the environment, never from the conversation.
+Call `generate_image` directly with a concrete `prompt`, optional `aspect_ratio` (e.g. `16:9`, `4:3`, `1:1`, `9:16`), and optional `source` (`_images/<file>`) when iterating on or editing an existing asset. It saves `_images/<file>` into the workspace and shows you the result so you can visually judge composition, contrast, and fit before placing it into a `.pen` artboard (`type: "image"` fill) or an HTML deck/video (`<img src="_images/...">`).
 
 Adapted from huashu-design (MIT). Changed: translated to English and rewritten for Nomi's canvas, decks and video.
