@@ -287,8 +287,24 @@ fn build_provider(cfg: &SandboxConfig, http_client: &reqwest::Client) -> Arc<dyn
 }
 
 /// Run until the process ends (like the other background workers). The admin switch is read on
-/// every pass, so turning it off stops new work without a restart.
-pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: ProjectStore, settings_key: [u8; 32], shipyard: Option<nomi_shipyard::ShipyardConfig>) {
+/// every pass, so turning it off stops new work without a restart. Wakes immediately on Postgres
+/// `sandbox_events_channel` NOTIFY (with `POLL_INTERVAL` fallback) so Koda's file writes and
+/// `run_command` calls don't sit waiting for the next poll tick.
+pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: ProjectStore, settings_key: [u8; 32], shipyard: Option<nomi_shipyard::ShipyardConfig>, database_url: String) {
+    let mut listener = match sqlx::postgres::PgListener::connect(&database_url).await {
+        Ok(mut listener) => {
+            if let Err(e) = listener.listen(store::SANDBOX_NOTIFY_CHANNEL).await {
+                tracing::warn!(error = %e, "sandbox worker: LISTEN failed; falling back to polling");
+                None
+            } else {
+                Some(listener)
+            }
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "sandbox worker: PgListener connect failed; falling back to polling");
+            None
+        }
+    };
     let mut current: Option<(Signature, SandboxWorker)> = None;
     let mut last_sweep = Instant::now();
     // The first check waits a full interval, so a restart doesn't repeat it.
@@ -351,7 +367,11 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
             tokio::time::sleep(OFF_POLL_INTERVAL).await;
             continue;
         }
-        tokio::time::sleep(POLL_INTERVAL).await;
+        if let Some(l) = listener.as_mut() {
+            let _ = tokio::time::timeout(POLL_INTERVAL, l.recv()).await;
+        } else {
+            tokio::time::sleep(POLL_INTERVAL).await;
+        }
     }
 }
 

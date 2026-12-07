@@ -20,7 +20,7 @@ use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State};
 
 /// How often the row is looked at while waiting for the sandbox to come up.
-const WAKE_POLL: Duration = Duration::from_millis(500);
+const WAKE_POLL: Duration = Duration::from_millis(200);
 /// What is said when the row errored without a recorded reason.
 const UNKNOWN_FAILURE: &str = "no reason was recorded";
 /// The allowance the test config gives: far more minutes than any test uses.

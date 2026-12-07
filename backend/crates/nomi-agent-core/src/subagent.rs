@@ -104,6 +104,12 @@ pub trait SubAgent: Send + Sync {
         None
     }
 
+    /// Optional default reasoning effort when the chat's thinking level is the standard `medium`.
+    /// Explicit user selections (`low`, `high`, `max`) still take precedence.
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        None
+    }
+
     /// When true, a reply that reads as a plan is always saved as a plan draft (`write_plan`)
     /// rather than posted as plain markdown, even if the model forgot to call the tool.
     fn keeps_plans_in_drafts(&self) -> bool {
