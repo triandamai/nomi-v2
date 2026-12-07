@@ -23,12 +23,52 @@ use crate::routes::deploy::{client, internal, require_admin, shipyard_error, Api
 const MAX_ROWS: usize = 500;
 const STATEMENT_TIMEOUT_SECS: u64 = 15;
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum Source {
     #[default]
     Development,
     Production,
+}
+
+/// Short-lived cache for resolved project database owner URLs so multi-query Iris turns don't
+/// repeat S3 reads and Shipyard `list_secrets` + `reveal` HTTP calls on every SQL statement.
+const OWNER_URL_CACHE_TTL: Duration = Duration::from_secs(60);
+
+struct OwnerUrlCache {
+    entries: std::sync::Mutex<std::collections::HashMap<(Uuid, Source), (Instant, String)>>,
+    ttl: Duration,
+}
+
+impl OwnerUrlCache {
+    fn new(ttl: Duration) -> Self {
+        Self { entries: std::sync::Mutex::new(std::collections::HashMap::new()), ttl }
+    }
+
+    fn get(&self, project_id: Uuid, source: Source) -> Option<String> {
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((at, url)) = map.get(&(project_id, source)) {
+            if at.elapsed() < self.ttl {
+                return Some(url.clone());
+            }
+            map.remove(&(project_id, source));
+        }
+        None
+    }
+
+    fn put(&self, project_id: Uuid, source: Source, url: String) {
+        let mut map = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() > 256 {
+            let ttl = self.ttl;
+            map.retain(|_, (at, _)| at.elapsed() < ttl);
+        }
+        map.insert((project_id, source), (Instant::now(), url));
+    }
+}
+
+fn owner_url_cache() -> &'static OwnerUrlCache {
+    static CACHE: std::sync::OnceLock<OwnerUrlCache> = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| OwnerUrlCache::new(OWNER_URL_CACHE_TTL))
 }
 
 #[derive(Deserialize)]
@@ -48,15 +88,33 @@ pub struct DatabaseInfo {
 
 /// The owner login of the chosen database. The development one is created when missing.
 pub(crate) async fn owner_url(state: &impl ShipyardAccess, project_id: Uuid, source: Source) -> Result<String, ApiError> {
+    if let Some(cached) = owner_url_cache().get(project_id, source) {
+        return Ok(cached);
+    }
     let client = client(state)?;
 
-    let mut files = Vec::new();
-    for path in ["drizzle.config.ts", "drizzle.config.js", "package.json"] {
-        let key = nomi_agent_coding::project_file_key(project_id, path);
-        if let Ok(Some(bytes)) = state.project_storage().get_bytes(&key).await {
-            files.push((path.to_string(), bytes));
+    // Check which config files exist in Postgres first so we never issue wasted S3 GETs for missing files,
+    // then fetch only existing ones concurrently.
+    let candidate_paths: [&str; 3] = ["drizzle.config.ts", "drizzle.config.js", "package.json"];
+    let present: Vec<String> = sqlx::query_scalar(
+        "SELECT path FROM project_files WHERE project_id = $1 AND path = ANY($2)",
+    )
+    .bind(project_id)
+    .bind(&candidate_paths[..])
+    .fetch_all(state.pool())
+    .await
+    .unwrap_or_else(|_| candidate_paths.iter().map(|s| s.to_string()).collect());
+
+    let storage = state.project_storage();
+    let fetched = futures_util::future::join_all(present.into_iter().map(|path| async move {
+        let key = nomi_agent_coding::project_file_key(project_id, &path);
+        match storage.get_bytes(&key).await {
+            Ok(Some(bytes)) => Some((path, bytes)),
+            _ => None,
         }
-    }
+    }))
+    .await;
+    let files: Vec<(String, Vec<u8>)> = fetched.into_iter().flatten().collect();
     if !files.is_empty() && manifest::detect_database(&files) == manifest::Database::None {
         return Err((StatusCode::NOT_FOUND, "This project does not use a database.".to_string()));
     }
@@ -64,7 +122,7 @@ pub(crate) async fn owner_url(state: &impl ShipyardAccess, project_id: Uuid, sou
         .await
         .map_err(internal("failed to load project"))?
         .ok_or((StatusCode::NOT_FOUND, "project not found".to_string()))?;
-    match source {
+    let revealed = match source {
         Source::Development => {
             let app = crate::shipyard::ensure_app(state.pool(), &client, &target).await.map_err(|e| match e {
                 crate::shipyard::EnsureError::Shipyard(e) => shipyard_error(e),
@@ -75,7 +133,7 @@ pub(crate) async fn owner_url(state: &impl ShipyardAccess, project_id: Uuid, sou
                 .get("owner_url_ref")
                 .and_then(Value::as_str)
                 .ok_or((StatusCode::BAD_GATEWAY, "Shipyard didn't return the database login".to_string()))?;
-            client.reveal(owner_ref).await.map_err(shipyard_error)
+            client.reveal(owner_ref).await.map_err(shipyard_error)?
         }
         Source::Production => {
             let app = target
@@ -96,9 +154,11 @@ pub(crate) async fn owner_url(state: &impl ShipyardAccess, project_id: Uuid, sou
                 })
                 .and_then(|s| s.get("ref").and_then(Value::as_str))
                 .ok_or((StatusCode::NOT_FOUND, "the published app has no database".to_string()))?;
-            client.reveal(secret_ref).await.map_err(shipyard_error)
+            client.reveal(secret_ref).await.map_err(shipyard_error)?
         }
-    }
+    };
+    owner_url_cache().put(project_id, source, revealed.clone());
+    Ok(revealed)
 }
 
 fn describe(url: &str, source: Source) -> DatabaseInfo {
@@ -468,5 +528,26 @@ mod tests {
         assert_eq!(described[1].schema, "app");
         assert_eq!(described[1].rows_estimate, 12);
         assert_eq!(described[1].primary_key, vec!["id"]);
+    }
+
+    #[test]
+    fn owner_url_cache_caches_per_source_and_expires_after_ttl() {
+        use super::{OwnerUrlCache, Source};
+        use std::time::Duration;
+        use uuid::Uuid;
+
+        let cache = OwnerUrlCache::new(Duration::from_millis(25));
+        let project_id = Uuid::new_v4();
+
+        assert_eq!(cache.get(project_id, Source::Development), None);
+        cache.put(project_id, Source::Development, "postgres://dev".to_string());
+        cache.put(project_id, Source::Production, "postgres://prod".to_string());
+
+        assert_eq!(cache.get(project_id, Source::Development).as_deref(), Some("postgres://dev"));
+        assert_eq!(cache.get(project_id, Source::Production).as_deref(), Some("postgres://prod"));
+
+        std::thread::sleep(Duration::from_millis(35));
+        assert_eq!(cache.get(project_id, Source::Development), None);
+        assert_eq!(cache.get(project_id, Source::Production), None);
     }
 }

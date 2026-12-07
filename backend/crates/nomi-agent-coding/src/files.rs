@@ -181,6 +181,10 @@ async fn bump_files_version_in(conn: &mut PgConnection, project_id: Uuid, reply:
     .fetch_one(&mut *conn)
     .await?;
     record_version(conn, project_id, version, reply.map(|_| VERSION_AGENT), user_id).await?;
+    let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
+        .bind(project_id.to_string())
+        .execute(&mut *conn)
+        .await;
     Ok(version)
 }
 
@@ -224,6 +228,7 @@ async fn record_version(
 /// can be restored whole. Best effort: a file that can't be read stays without, and is tried
 /// again on the next change.
 pub async fn keep_blobs(conn: &mut PgConnection, storage: &ProjectStore, project_id: Uuid) {
+    use futures_util::stream::{self, StreamExt};
     let paths: Vec<String> = match sqlx::query_scalar("SELECT path FROM project_files WHERE project_id = $1 AND blob_sha IS NULL")
         .bind(project_id)
         .fetch_all(&mut *conn)
@@ -235,15 +240,26 @@ pub async fn keep_blobs(conn: &mut PgConnection, storage: &ProjectStore, project
             return;
         }
     };
-    for path in paths {
-        let Ok(Some(bytes)) = storage.get_bytes(&project_file_key(project_id, &path)).await else {
-            continue;
-        };
-        let sha = content_sha(&bytes);
-        if let Err(e) = storage.put_bytes(&version_blob_key(project_id, &sha), bytes, guess_content_type(&path)).await {
-            tracing::warn!(%project_id, %path, error = %e, "couldn't keep a file's content");
-            continue;
-        }
+    if paths.is_empty() {
+        return;
+    }
+    let hashed: Vec<(String, String)> = stream::iter(paths)
+        .map(|path| async move {
+            let Ok(Some(bytes)) = storage.get_bytes(&project_file_key(project_id, &path)).await else {
+                return None;
+            };
+            let sha = content_sha(&bytes);
+            if let Err(e) = storage.put_bytes(&version_blob_key(project_id, &sha), bytes, guess_content_type(&path)).await {
+                tracing::warn!(%project_id, %path, error = %e, "couldn't keep a file's content");
+                return None;
+            }
+            Some((path, sha))
+        })
+        .buffer_unordered(16)
+        .filter_map(|item| async move { item })
+        .collect()
+        .await;
+    for (path, sha) in hashed {
         let _ = sqlx::query("UPDATE project_files SET blob_sha = $3 WHERE project_id = $1 AND path = $2")
             .bind(project_id)
             .bind(&path)
@@ -547,6 +563,9 @@ pub async fn write_files(
     user_id: Uuid,
     input: Value,
 ) -> Result<ToolOutcome, String> {
+    use futures_util::stream::{self, StreamExt};
+    use std::collections::HashSet;
+
     let project_id = owned_project_id(conn, user_id, &input).await?;
     let files = input.get("files").and_then(|v| v.as_array()).ok_or("files is required")?;
     if files.is_empty() {
@@ -555,20 +574,131 @@ pub async fn write_files(
     if files.len() > MAX_BATCH {
         return Err(format!("write at most {MAX_BATCH} files at a time"));
     }
-    // Check every path first, so a bad one doesn't leave the batch half-written.
-    let mut batch = Vec::with_capacity(files.len());
+    // Check every path and size first, so a bad one doesn't leave the batch half-written.
+    let mut batch: Vec<(String, String)> = Vec::with_capacity(files.len());
     for file in files {
         let path = str_field(file, "path")?;
         let content = str_field(file, "content")?;
         validate_path(path).map_err(|e| format!("{path}: {e}"))?;
-        batch.push((path, content));
+        if content.len() > MAX_FILE_BYTES {
+            return Err(format!("{path} is {} KB; files can be at most {} KB", content.len() / 1024, MAX_FILE_BYTES / 1024));
+        }
+        batch.push((path.to_string(), content.to_string()));
     }
-    let mut written: Vec<FileWriteEntry> = Vec::with_capacity(batch.len());
-    for (path, content) in batch {
-        match save_file(conn, storage, project_id, path, content).await {
-            Ok(previous_content) => written.push(FileWriteEntry { path: path.to_string(), content: content.to_string(), previous_content }),
-            Err(e) => {
-                tracing::error!(%project_id, %path, error = %e, "write_files: file save failed");
+
+    // Batch DB existence and file-count checks instead of 3 queries per file.
+    let unique_paths: Vec<String> = {
+        let mut seen = HashSet::new();
+        batch.iter().filter(|(p, _)| seen.insert(p.clone())).map(|(p, _)| p.clone()).collect()
+    };
+    let existing_rows: Vec<String> = sqlx::query_scalar(
+        "SELECT path FROM project_files WHERE project_id = $1 AND path = ANY($2)",
+    )
+    .bind(project_id)
+    .bind(&unique_paths)
+    .fetch_all(&mut **conn)
+    .await
+    .map_err(|e| e.to_string())?;
+    let existing: HashSet<String> = existing_rows.into_iter().collect();
+    let new_count = unique_paths.iter().filter(|p| !existing.contains(p.as_str())).count() as i64;
+    if new_count > 0 {
+        let current_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_files WHERE project_id = $1")
+            .bind(project_id)
+            .fetch_one(&mut **conn)
+            .await
+            .map_err(|e| e.to_string())?;
+        if current_count + new_count > MAX_FILES {
+            return Err(format!("the project already has {MAX_FILES} files, the most it can hold"));
+        }
+    }
+    for (path, content) in &batch {
+        match nomi_usage::entitlements::check_file_write(&mut **conn, project_id, path, content.len() as i64).await {
+            Ok(Ok(())) => {}
+            Ok(Err(hit)) => return Err(hit.message()),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+
+    // Perform all S3 GET (for diffs of existing files) + dual PUT (live + content-addressed blob) concurrently.
+    struct StagedWrite {
+        path: String,
+        content: String,
+        content_type: &'static str,
+        sha: String,
+        previous_content: Option<String>,
+    }
+
+    let existing_ref = &existing;
+    let staged_results: Vec<Result<StagedWrite, (String, String)>> = stream::iter(batch)
+        .map(|(path, content)| async move {
+            let key = project_file_key(project_id, &path);
+            let bytes = content.as_bytes();
+            let content_type = guess_content_type(&path);
+            let sha = content_sha(bytes);
+            let blob_key = version_blob_key(project_id, &sha);
+
+            let prev_fut = async {
+                if existing_ref.contains(&path) {
+                    storage
+                        .get_bytes(&key)
+                        .await
+                        .map(|opt| opt.and_then(as_text))
+                        .map_err(|e| e.to_string())
+                } else {
+                    Ok(None)
+                }
+            };
+            let previous_content = match prev_fut.await {
+                Ok(prev) => prev,
+                Err(e) => {
+                    tracing::error!(%project_id, %path, %key, error = %e, "failed to read existing file from project storage");
+                    return Err((path, e));
+                }
+            };
+            let (live_res, blob_res) = futures_util::future::join(
+                storage.put_bytes(&key, bytes.to_vec(), content_type),
+                storage.put_bytes(&blob_key, bytes.to_vec(), content_type),
+            )
+            .await;
+            if let Err(e) = live_res {
+                tracing::error!(%project_id, %path, %key, error = %e, "failed to save file to project storage");
+                return Err((path.clone(), format!("failed to save {path} to storage: {e}")));
+            }
+            if let Err(e) = blob_res {
+                tracing::error!(%project_id, %path, error = %e, "failed to keep the file's content for its version");
+                return Err((path.clone(), format!("failed to save {path} to storage: {e}")));
+            }
+            Ok(StagedWrite { path, content, content_type, sha, previous_content })
+        })
+        .buffered(16)
+        .collect()
+        .await;
+
+    let mut written: Vec<FileWriteEntry> = Vec::with_capacity(staged_results.len());
+    for res in staged_results {
+        match res {
+            Ok(item) => {
+                if let Err(e) = sqlx::query(
+                    "INSERT INTO project_files (project_id, path, content_type, size_bytes, blob_sha) VALUES ($1, $2, $3, $4, $5) \
+                     ON CONFLICT (project_id, path) DO UPDATE SET content_type = EXCLUDED.content_type, size_bytes = EXCLUDED.size_bytes, \
+                     blob_sha = EXCLUDED.blob_sha, updated_at = now()",
+                )
+                .bind(project_id)
+                .bind(&item.path)
+                .bind(item.content_type)
+                .bind(item.content.len() as i32)
+                .bind(&item.sha)
+                .execute(&mut **conn)
+                .await
+                {
+                    if !written.is_empty() {
+                        let _ = bump_files_version(conn, project_id).await;
+                    }
+                    return Err(format!("wrote {} file(s), then {} failed: {e}", written.len(), item.path));
+                }
+                written.push(FileWriteEntry { path: item.path, content: item.content, previous_content: item.previous_content });
+            }
+            Err((path, e)) => {
                 if !written.is_empty() {
                     bump_files_version(conn, project_id).await.map_err(|e| e.to_string())?;
                 }
@@ -576,6 +706,7 @@ pub async fn write_files(
             }
         }
     }
+    keep_blobs(conn, storage, project_id).await;
     bump_files_version(conn, project_id).await.map_err(|e| e.to_string())?;
     let list = written.iter().map(|f| format!("`{}`", f.path)).collect::<Vec<_>>().join(", ");
     Ok(ToolOutcome {
@@ -682,6 +813,8 @@ pub async fn list_files(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inpu
 }
 
 pub async fn search_files(conn: &mut PoolConnection<Postgres>, storage: &ProjectStore, user_id: Uuid, input: Value) -> Result<String, String> {
+    use futures_util::stream::{self, StreamExt};
+
     let project_id = owned_project_id(conn, user_id, &input).await?;
     let query = str_field(&input, "query")?.to_lowercase();
     if query.trim().is_empty() {
@@ -698,10 +831,18 @@ pub async fn search_files(conn: &mut PoolConnection<Postgres>, storage: &Project
     .fetch_all(&mut **conn)
     .await
     .map_err(|e| e.to_string())?;
+
     let mut matches = Vec::new();
-    'files: for path in paths {
+    let mut bodies = stream::iter(paths)
+        .map(|path| async move {
+            let res = read_body(storage, project_id, &path).await;
+            (path, res)
+        })
+        .buffered(16);
+
+    'files: while let Some((path, res)) = bodies.next().await {
         // Binary files (images, fonts) have no lines to match.
-        let Some(FileBody::Text(content)) = read_body(storage, project_id, &path).await? else {
+        let Some(FileBody::Text(content)) = res? else {
             continue;
         };
         for (n, line) in content.lines().enumerate() {

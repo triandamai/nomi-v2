@@ -426,7 +426,7 @@ async fn run_agent_turn_in_reply(
         "low" => nomi_llm::ReasoningEffort::Low,
         "high" => nomi_llm::ReasoningEffort::High,
         "max" => nomi_llm::ReasoningEffort::Max,
-        _ => nomi_llm::ReasoningEffort::Medium,
+        _ => agent.default_reasoning_effort().unwrap_or(nomi_llm::ReasoningEffort::Medium),
     };
     // Thinking is shown in chat, so keep it to the point rather than a running monologue.
     let system_prompt = format!(

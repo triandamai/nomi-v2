@@ -282,6 +282,11 @@ impl SubAgent for CodingAgent {
         60
     }
 
+    /// Give Koda 16k output tokens per turn so multi-file `write_files` batches don't truncate and retry.
+    fn max_output_tokens(&self) -> Option<u32> {
+        Some(16_384)
+    }
+
     /// The same failing command (or tool error) three times means the fixes aren't working:
     /// stop and say so, rather than spend the rest of the 60 rounds on it.
     fn repeated_failure_limit(&self) -> Option<u32> {
@@ -389,5 +394,11 @@ mod tests {
         let agent = CodingAgent::new(nomi_storage::ProjectStore::at(std::env::temp_dir()));
         let task = format!("Project {}: build a calculator", Uuid::new_v4());
         assert!(agent.validate_delegation_task(&task).is_ok());
+    }
+
+    #[test]
+    fn koda_sets_expanded_max_output_tokens() {
+        let agent = CodingAgent::new(nomi_storage::ProjectStore::at(std::env::temp_dir()));
+        assert_eq!(agent.max_output_tokens(), Some(16_384));
     }
 }
