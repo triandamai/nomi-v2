@@ -42,6 +42,8 @@ def parse_llvm_json_functions(path, files):
             if not filenames or not regions:
                 continue
             sf = filenames[0]
+            if sf not in files:
+                continue
             r0 = regions[0]
             # First region's (start_line, start_col, end_line, end_col) uniquely identifies the
             # function in source across shards regardless of crate/monomorphization hashes.
