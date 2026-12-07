@@ -12,6 +12,7 @@
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { slideSrc } from '$lib/design/deck';
 	import { exportWithToasts, type ExportFormat } from '$lib/design/studioExport';
+	import { approveVersion } from '$lib/design/studioApprove';
 	import type { PageData } from './$types';
 
 	let { data }: { data: Extract<PageData, { kind: 'presentation' }> } = $props();
@@ -34,9 +35,9 @@
 	async function approve() {
 		if (!deck || approving) return;
 		approving = true;
-		const response = await fetch(`/chat/${data.project.session_id}/api/design/approval`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: deck.version }) }).catch(() => null);
+		const kept = await approveVersion(data.project.session_id, deck.version);
 		approving = false;
-		if (response?.ok) approved = deck.version;
+		if (kept) approved = deck.version;
 		else toasts.show({ kind: 'error', title: m.studio_approve_failed() });
 	}
 	const exportAs = (format: ExportFormat) => deck && void exportWithToasts(data.project.session_id, deck.version, format);

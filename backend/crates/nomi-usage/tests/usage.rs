@@ -45,6 +45,13 @@ fn tag(admin_model_id: Option<Uuid>, own_key: bool) -> ModelTag {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_metered_provider_names_its_model_as_the_person_picks_it(pool: PgPool) {
+    let ana = person(&pool, "UTC").await;
+    let provider = MeteredProvider::new(Arc::new(FakeLlmProvider::sequence(vec![])), pool.clone(), ana, tag(None, true));
+    assert_eq!(provider.model_label().as_deref(), Some("Nomi Standard"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn every_call_is_metered_and_priced_by_its_model(pool: PgPool) {
     let ana = person(&pool, "UTC").await;
     let model = priced_model(&pool, ana).await;

@@ -8,6 +8,7 @@ fn a_delta_envelope_round_trips_through_json() {
     let turn_job_id = Uuid::new_v4();
     let envelope = StreamEnvelope::Delta {
         turn_job_id,
+        agent_session_id: Some(Uuid::new_v4()),
         event: StreamEvent::ContentBlockStart { index: 0, block: PartialBlock::Text },
     };
 
@@ -16,6 +17,32 @@ fn a_delta_envelope_round_trips_through_json() {
 
     let round_tripped: StreamEnvelope = serde_json::from_str(&json).unwrap();
     assert_eq!(round_tripped, envelope);
+}
+
+#[test]
+fn a_delta_from_an_older_sender_reads_without_its_agent_session_and_none_is_left_out() {
+    let turn_job_id = Uuid::nil();
+    let json = format!(r#"{{"kind":"Delta","turn_job_id":"{turn_job_id}","event":{{"ContentBlockDone":{{"index":0}}}}}}"#);
+    let envelope: StreamEnvelope = serde_json::from_str(&json).unwrap();
+    assert_eq!(envelope, StreamEnvelope::Delta { turn_job_id, agent_session_id: None, event: StreamEvent::ContentBlockDone { index: 0 } });
+    assert!(!serde_json::to_string(&envelope).unwrap().contains("agent_session_id"));
+}
+
+#[test]
+fn the_thinking_phase_says_the_model_and_other_phases_leave_it_out() {
+    let thinking = StreamEnvelope::AgentPhaseChanged {
+        agent_session_id: Uuid::nil(),
+        phase: "thinking".into(),
+        detail: None,
+        agent_display_name: Some("Sora".into()),
+        subject: None,
+        model: Some("gemini-2.5-pro".into()),
+    };
+    let json = serde_json::to_string(&thinking).unwrap();
+    assert!(json.contains(r#""model":"gemini-2.5-pro""#));
+    assert_eq!(serde_json::from_str::<StreamEnvelope>(&json).unwrap(), thinking);
+    let waiting = StreamEnvelope::AgentPhaseChanged { agent_session_id: Uuid::nil(), phase: "waiting".into(), detail: None, agent_display_name: None, subject: None, model: None };
+    assert!(!serde_json::to_string(&waiting).unwrap().contains("model"));
 }
 
 #[test]
@@ -38,6 +65,7 @@ fn a_turn_failed_envelope_round_trips_through_json() {
 fn a_text_delta_event_carries_its_text_through_json() {
     let envelope = StreamEnvelope::Delta {
         turn_job_id: Uuid::new_v4(),
+        agent_session_id: None,
         event: StreamEvent::Done { stop_reason: StopReason::EndTurn, input_tokens: 3, output_tokens: 2 },
     };
     let json = serde_json::to_string(&envelope).unwrap();

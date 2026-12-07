@@ -1,12 +1,12 @@
-<!-- Rows: a pinned chat, one the crew is working in, and one from earlier. -->
+<!-- Rows: one the crew is working in, one in a project, and one from earlier. -->
 <script lang="ts">
 	import ChatListRow from '$lib/ds/thread/ChatListRow.svelte';
 
-	let pinned = $state(true);
+	const menu = [{ label: 'Pin to top' }, { label: 'Rename', shortcut: 'F2' }, { label: 'Move to a project' }, 'divider' as const, { label: 'Delete chat', danger: true }];
 </script>
 
-<div class="flex w-full max-w-180 flex-col gap-0.5">
-	<ChatListRow href="#bandung" title="Bandung weekend" preview="Tara: Share the itinerary with Sari?" time="10:08" {pinned} onpin={() => (pinned = !pinned)} ondelete={() => {}} />
-	<ChatListRow href="#food" title="Food spending in October" preview="Rp 2,1 jt on food, up 20% from September" time="09:41" working onpin={() => {}} ondelete={() => {}} />
-	<ChatListRow href="#rent" title="Kos rent tracker" preview="Saved. I'll ping you on the 25th." time="Mon 19 Oct" onpin={() => {}} ondelete={() => {}} />
+<div class="flex w-full max-w-220 flex-col">
+	<ChatListRow href="#deck" title="Pitch deck Es Kopi Cekek" time="now" agent="sora" working="Sora is working · 00:42" project={{ name: 'Es Kopi Cekek', kind: 'presentation', href: '#es-kopi' }} more="More for Pitch deck Es Kopi Cekek" {menu} />
+	<ChatListRow href="#menu" title="Menu app Warung Bu Sri" line="Koda: Added the order page and the WhatsApp button." time="11:20" agent="koda" project={{ name: 'warung-bu-sri', kind: 'web', href: '#warung' }} more="More for Menu app Warung Bu Sri" {menu} />
+	<ChatListRow href="#bca" title="Mutasi BCA September" line="Maya: Rp 4.820.000 out, most of it on 3 transfers." time="Mon 19 Oct" agent="maya" more="More for Mutasi BCA September" {menu} />
 </div>

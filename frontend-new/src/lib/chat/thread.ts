@@ -2,6 +2,7 @@ import type { RenderedMessage } from '$lib/adapters/api';
 import { dayKey, dayLabel } from './dates';
 import { failureOf, type Failure } from './failure';
 import { groupReasoning } from './reasoning';
+import { workingFor } from './thinking';
 
 // The thread as it reads, from the chat's messages: a divider at each new day, where the person
 // left off (the NEW divider), each message of theirs, and each reply with the thinking that led
@@ -171,6 +172,5 @@ export function threadEntries(messages: RenderedMessage[], { locale, now, timeZo
 /** How long a reply took after the person asked: "9s", "2m 5s". */
 export function turnDuration(askedAt: string | null, repliedAt: string): string | undefined {
 	if (!askedAt) return undefined;
-	const seconds = Math.max(0, Math.floor((Date.parse(repliedAt) - Date.parse(askedAt)) / 1000));
-	return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+	return workingFor(Date.parse(repliedAt) - Date.parse(askedAt));
 }

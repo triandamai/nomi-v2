@@ -397,9 +397,10 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   and nothing else (the active workspace can't be switched: BACKEND_TODO.md).
 - On a phone (Flow / Mobile Chat — Start & answer, step 1) the tab bar replaces the sidebar and
   Chats is the pen's: the large title, the search pill, the days in mono, phone rows and New chat
-  floating above the tab bar. Each row's avatar is the chat glyph and there are no crew filters
-  (All, Dana, Kala…): both are who last answered, which the chat list doesn't say
-  (BACKEND_TODO.md), so a row's line also has no "Tara:" before it. The pen's sheet for a chat comes
+  floating above the tab bar. Each row's avatar is the crew member who answered last (or works in it
+  now), its line "Tara: …", and the groups are the desktop's (Working now, Pinned, Today, Previous 7
+  days, Earlier) in place of the days. There are no crew filters (All, Dana, Kala…): the desktop's
+  filters are drawn without them, and the phone draws none of its own. The pen's sheet for a chat comes
   from a long press (or More, for the keyboard) with Pin to top and Delete chat, the two things the
   desktop row does; its subtitle is when the chat last moved, not the pen's "14 messages · Dana"
   (the list says neither how many messages nor who answered: BACKEND_TODO.md).
@@ -435,9 +436,9 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   backend takes files and voice notes (`/api/attachments`), but no v2 composer sends them yet, the
   desktop's neither; they come to both at once (UXP-001), as the pen measures them (`PhoneComposer`
   already draws them with their handlers). The chat's sheet counts the messages only once every
-  one is loaded (a long chat's sheet says who answers). A finished reply's reasoning reads "Thought
-  for 8s" when the app timed it live; loaded later it reads "Thinking": the backend doesn't keep
-  how long a reply thought (BACKEND_TODO.md).
+  one is loaded (a long chat's sheet says who answers). A finished reply's thinking reads "Thought
+  for 8s (461)" when the app timed it live; loaded later it reads "Thinking (461)": the backend doesn't
+  keep how long a reply thought (BACKEND_TODO.md).
 - A chat's controls on a phone (Like & dislike `M0VaJC`, Share & delete `yoVD6`, Message controls
   `ctP7Q`): a reply's More (or a long press on it) opens its sheet, the quick tiles (`SheetTiles`:
   Good, Bad, Copy, Share) over Regenerate (its own sheet: "Each result is kept as a version", the
@@ -517,6 +518,23 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   sparkles icon on "Switch to Nomi credits" (Mobile / Error Card) and after "Make the plan" is left
   out: Nomi's UI rules ban sparkles. "Research only" says "Nothing shared." without the research
   steps the pen names (the plan doesn't say which steps research).
+- The Chats page (Flow / Chats — Find a chat `hWIUV`, the Chats page section of Chat responses): every
+  chat of the person's and each project's own chat once someone has written in it (it opens its project),
+  880 wide. A row wears who answered last, or who works in it now with how long ("Sora is working ·
+  00:42", counted from the backend's `working_since`; the list looks again every 15 seconds while one
+  works), and the project it sits in when that project is in the workspace projects come from (a chat in
+  another workspace's project has no tag: its name isn't listed). A project's own chat has no Move or
+  Delete in its menu: it belongs to the project. Rename is in place, as in the chat's top bar (the pen
+  draws only the menu). The loading rows show while Retry reads the list again (the first load comes with
+  the page), with "loading your chats…" under them; the error names "Nomi's server", as Projects' does.
+  A search or filter with nothing in it says so; a filter offers All again.
+- The crew thinking live (Chat responses → Live thinking and Working byline; Flow / Chat — Watch the crew
+  think `w6Uzf`): a working agent's byline reads "{model} · Working for 20s" and `LiveThinking` sits under
+  it, closed, counting what it has thought; each agent working at once has its own byline and row. The
+  count is words, counted in the browser (the backend sends no reasoning tokens). Nomi's model is the
+  chat's; another agent's comes with its thinking phase, and none shows until it does. The open text
+  holds at 240 while it streams (the pen draws it as long as its text), with no fade. A phone (Flow /
+  Mobile Chat — Watch the crew think `cznmK`) uses the same row 12 under its Mobile byline.
 - Images Sora makes (`ChatImages`, her approval card) never show what they cost: the owner's call (2026-12-06),
   which overrides "Cost always visible" for images. The line under them says how many; the approval says
   what's made, in the chat's language, without the provider.
@@ -972,9 +990,13 @@ steps; what isn't there yet is left out, not drawn dead:
   ready with the file's name, size and Download, or what went wrong with Try again. The making toast
   reads "version 4 · you can keep working", not the pen's "slide 5 of 12 · 00:14": the render doesn't
   report its progress, and a toast doesn't change once shown (the store is the old app's twin). The
-  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). Until Video Maker Studio is built, a video opens
-  in its chat with Sora, and its card and panel say so rather than the pen's "Opens in Video Maker
-  Studio".
+  panel's Files row still reads a dash: exports aren't listed (BACKEND_TODO.md). A video opens in
+  Video Maker Studio (Screen / Watch it `j2hkNi`): its scenes down the side, the video (its own page,
+  sandboxed, played by the backend's video runtime, which reports the time and the scene back), the
+  controls, the scene's notes (`data-notes` on its host; its name is `data-name`, else its id written
+  out), Export MP4 with the same toasts, Approve, and Sora's chat. The size and rate read the short
+  side ("1080p · 30 fps" for a 1080 × 1920 video too). On a phone the scenes follow the notes, and
+  Sora's panel is left off as in Presentation Studio.
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

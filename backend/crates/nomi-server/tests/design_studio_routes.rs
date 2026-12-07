@@ -194,6 +194,40 @@ async fn every_preview_serves_the_deck_runtime_beside_its_own_files(pool: PgPool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_videos_page_links_the_video_runtime_which_is_served_beside_it(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let ada = app.person("ada@acme.test").await;
+    let session_id = chat_of(&pool, &ada).await;
+    let root = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080, height=1920\"><title>Promo</title></head><body><div id=\"root\" data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"4\">\
+        <div id=\"intro\" data-composition-id=\"intro\" data-composition-src=\"compositions/intro.html\" data-start=\"0\" data-duration=\"4\"></div></div></body></html>";
+    let scene = "<template><div id=\"root\" data-composition-id=\"intro\"><h1>Es Kopi</h1></div></template>";
+    let video = DesignArtifact::parse(&json!({
+        "direction_id": "video",
+        "kind": "video",
+        "title": "Promo",
+        "files": [{"path": "index.html", "content": root}, {"path": "compositions/intro.html", "content": scene}]
+    }))
+    .unwrap();
+    save(&pool, session_id, &ada, &video).await;
+    save(&pool, session_id, &ada, &preview("editorial", "Fresh at six")).await;
+    let mut conn = pool.acquire().await.unwrap();
+    let listed = design_artifact::list(&mut conn, session_id).await.unwrap();
+    drop(conn);
+    let token_of = |version: i32| listed.iter().find(|v| v.version == version).unwrap().preview_token.clone();
+
+    let (_, _, page) = fetch(&app, &format!("/api/design/preview/{}", token_of(1))).await;
+    assert_eq!(page.matches("<script src=\"_runtime/video/runtime.js\"></script>").count(), 1, "{page}");
+    assert!(page.contains("<template data-nomi-scene=\"compositions/intro.html\"><div id=\"root\" data-composition-id=\"intro\"><h1>Es Kopi</h1></div></template>"), "the scenes come inline: a preview may not fetch");
+    let (_, _, scene_file) = fetch(&app, &format!("/api/design/preview/{}/compositions/intro.html", token_of(1))).await;
+    assert!(!scene_file.contains("_runtime/video/runtime.js"), "a scene file is mounted by the runtime, not given it");
+    let (status, headers, runtime) = fetch(&app, &format!("/api/design/preview/{}/_runtime/video/runtime.js", token_of(1))).await;
+    assert_eq!((status, headers["content-type"].to_str().unwrap()), (StatusCode::OK, "text/javascript; charset=utf-8"));
+    assert!(runtime.contains("__nomiSeek"));
+    let (_, _, plain) = fetch(&app, &format!("/api/design/preview/{}", token_of(2))).await;
+    assert!(!plain.contains("_runtime/video/"), "a page that isn't a video isn't given it");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn a_version_serves_the_images_sora_made_for_its_chat_and_no_others(pool: PgPool) {
     use nomi_agent_core::design_images;
     let app = App::new(pool.clone());
