@@ -366,7 +366,9 @@ cd desk && npm ci && npm run dev           # http://localhost:5180 (portal.nomi.
 ## Branching & Pull Requests
 
 - \`main\` is golden and always releasable. Never push directly to \`main\`, \`staging/**\`, or \`release/**\`.
-- Always cut feature branches from and open PRs against the **newest \`staging/<version>\`** branch using [\`.github/scripts/pr-base.sh\`](https://github.com/triandamai/nomi-v2):
+- Always cut feature branches from and open PRs directly against the **newest \`staging/<version>\`** branch using [\`.github/scripts/pr-base.sh\`](https://github.com/triandamai/nomi-v2) — **never target another feature branch**.
+- **Prefer a single PR:** Keep related work in **one single PR** directly into \`staging/<version>\` whenever possible rather than splitting into stacked feature-branch PRs.
+- **Push = open/update PR + green CI:** When pushing a branch for review, immediately open (or update) the PR and monitor CI checks. If any CI check fails/turns red, inspect the logs, fix the root cause, and re-push until every check is green.
 
 \`\`\`bash
 git fetch origin
@@ -409,11 +411,12 @@ Both **Source Brain** and **Wiki** expose read-only endpoints guarded by Desk se
 curl -H "Authorization: Bearer $DESK_BRAIN_TOKEN" https://portal.nomi.build/api/brain/llms-full.txt
 \`\`\`
 
-## Four rules for high-signal agent runs
+## Five rules for high-signal agent runs
 
 1. **Separate discovery from execution** — Ask the agent to read \`origin/main\` (not stale local branches) and list unknowns before writing code.
 2. **Never accept placeholders** — Ban unfinished markers, dummy filler text, or invented metrics. If a decision is missing, require the agent to confirm with the owner.
 3. **Translate rough prompts into a spec** — Turn goals into a short PRD or contract with *Goal*, *Scope*, *Verified Constraints*, and *Definition of Done* before fanning out parallel subagents.
-4. **Keep git clean** — Zero \`Co-Authored-By\`, \`Generated with\`, or AI session trailers in commits or PR descriptions.`,
+4. **One single PR into active staging & green CI** — Always target \`$(.github/scripts/pr-base.sh)\` (never another feature branch), prefer one single PR over stacked chains, open the PR immediately when asked to push, and fix any failing CI checks until green.
+5. **Keep git clean** — Zero \`Co-Authored-By\`, \`Generated with\`, or AI session trailers in commits or PR descriptions.`,
 	},
 ];
