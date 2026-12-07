@@ -157,5 +157,6 @@ mod tests {
         let catalog: Vec<String> = catalog_tools(&agent).iter().map(|t| t.definition().name).collect();
         let own: Vec<String> = agent.tools().into_iter().map(|t| t.name).collect();
         assert_eq!(catalog, own, "custom agents are granted the same tools the health agent runs");
+        assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
     }
 }
