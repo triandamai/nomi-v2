@@ -8,6 +8,11 @@
 	body {
 		height: 100%;
 	}
+	html:has([data-app-shell]),
+	body:has([data-app-shell]) {
+		height: 100%;
+		overflow: hidden;
+	}
 	input[type='date'],
 	input[type='time'],
 	input[type='number'],

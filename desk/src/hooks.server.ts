@@ -4,7 +4,7 @@ import { ensureReady } from '$lib/server/db';
 import { ensureRotation, sessionUser } from '$lib/server/repo';
 import { SESSION_COOKIE } from '$lib/server/session';
 
-const PUBLIC = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/favicon\.svg$/];
+const PUBLIC = [/^\/login\/?$/, /^\/setup\/?$/, /^\/invite\/[^/]+\/?$/, /^\/health\/?$/, /^\/favicon\.svg$/, /^\/api\/webhooks\/github\/?$/];
 
 let lastRotation = 0;
 
@@ -28,7 +28,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	// JSON writes come only from this site (forms are already checked by SvelteKit).
-	if (path.startsWith('/api/') && event.request.method !== 'GET') {
+	if (path.startsWith('/api/') && !path.startsWith('/api/webhooks/') && event.request.method !== 'GET') {
 		const origin = event.request.headers.get('origin');
 		if (origin && origin !== event.url.origin) error(403, { message: 'Cross-site request blocked.' });
 	}

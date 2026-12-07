@@ -265,19 +265,6 @@
 			</div>
 
 			<div class="ml-auto flex shrink-0 items-center gap-1.5">
-				<button
-					type="button"
-					onclick={toggleDeskTheme}
-					aria-label="Switch color theme"
-					class="inline-flex size-8 items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text"
-				>
-					{#if themeState.current === 'dark'}
-						<Sun size={15} strokeWidth={1.5} />
-					{:else}
-						<Moon size={15} strokeWidth={1.5} />
-					{/if}
-				</button>
-
 				<a href="/wiki" class="rounded-sm px-2.5 py-1.5 text-caption font-medium text-text-2 hover:bg-surface-2 hover:text-text">
 					Team wiki
 				</a>

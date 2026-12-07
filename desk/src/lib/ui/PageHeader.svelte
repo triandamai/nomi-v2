@@ -3,7 +3,7 @@
 	let { title, sub, actions }: { title: string; sub?: string; actions?: Snippet } = $props();
 </script>
 
-<svelte:head><title>{title} · Nomi Desk</title></svelte:head>
+<svelte:head><title>{title} · Nomi Portal</title></svelte:head>
 
 <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
 	<div class="flex min-w-0 flex-col gap-1.5">

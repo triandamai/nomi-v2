@@ -133,3 +133,202 @@ export type BranchInfo = { name: string; kind: 'staging' | 'release'; version: s
 export type CommitSummary = { sha: string; message: string };
 export type BranchOptions = { suggestions: string[]; sources: string[]; defaultSource: string; heads: Record<string, CommitSummary> };
 export type PipelineWithAssets = Pipeline & { assets: ReleaseAsset[] };
+
+export const PROJECT_STATUSES = ['planning', 'in_progress', 'at_risk', 'on_hold', 'completed'] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+export const PROJECT_COLORS = ['mint', 'blue', 'violet', 'amber', 'rose', 'teal', 'slate', 'orange'] as const;
+export type ProjectColor = (typeof PROJECT_COLORS)[number];
+export const PROJECT_ICONS = [
+	'folder-kanban',
+	'rocket',
+	'globe',
+	'smartphone',
+	'layers',
+	'sparkles',
+	'megaphone',
+	'shield',
+	'cpu',
+	'palette',
+	'compass',
+	'terminal',
+] as const;
+export type ProjectIcon = (typeof PROJECT_ICONS)[number];
+
+export const ISSUE_TYPES = ['epic', 'task', 'bug', 'subtask'] as const;
+export type IssueType = (typeof ISSUE_TYPES)[number];
+export const ISSUE_STATUSES = ['idea', 'todo', 'in_progress', 'review', 'blocked', 'done'] as const;
+export type IssueStatus = (typeof ISSUE_STATUSES)[number];
+export const ISSUE_PRIORITIES = ['urgent', 'high', 'medium', 'low', 'none'] as const;
+export type IssuePriority = (typeof ISSUE_PRIORITIES)[number];
+export const SPRINT_STATUSES = ['planned', 'active', 'completed'] as const;
+export type SprintStatus = (typeof SPRINT_STATUSES)[number];
+export const FILE_KINDS = ['gdoc', 'gsheet', 'gslide', 'gfolder', 'pdf', 'image', 'figma', 'github', 'wiki', 'file', 'link'] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
+export const VIEW_TYPES = ['board', 'list', 'table', 'timeline', 'calendar'] as const;
+export type ProjectViewType = (typeof VIEW_TYPES)[number];
+
+export const TEAM_ICONS = ['palette', 'code', 'megaphone', 'target', 'cpu', 'sparkles', 'layers', 'users'] as const;
+export type TeamIcon = (typeof TEAM_ICONS)[number];
+
+export type Team = {
+	id: number;
+	slug: string;
+	name: string;
+	description: string;
+	icon: string;
+	memberIds: number[];
+	position: number;
+	createdAt: string;
+};
+
+export type Project = {
+	id: number;
+	key: string;
+	name: string;
+	description: string;
+	icon: string;
+	color: ProjectColor;
+	status: ProjectStatus;
+	teamId: number | null;
+	leadId: number | null;
+	startDate: string | null;
+	dueDate: string | null;
+	nextIssueNumber: number;
+	isPrivate: boolean;
+	favoritedBy: number[];
+	memberIds: number[];
+	archived: boolean;
+	position: number;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ProjectMilestone = {
+	id: number;
+	projectId: number;
+	name: string;
+	dueDate: string;
+	status: 'open' | 'done';
+	position: number;
+};
+
+export type ProjectSprint = {
+	id: number;
+	projectId: number;
+	name: string;
+	goal: string;
+	status: SprintStatus;
+	startDate: string | null;
+	endDate: string | null;
+	position: number;
+	createdAt: string;
+};
+
+export type Issue = {
+	id: number;
+	projectId: number;
+	number: number;
+	key: string;
+	type: IssueType;
+	parentId: number | null;
+	sprintId: number | null;
+	title: string;
+	description: string;
+	status: IssueStatus;
+	priority: IssuePriority;
+	assigneeId: number | null;
+	reporterId: number | null;
+	startDate: string | null;
+	dueDate: string | null;
+	estimate: string;
+	recur: string;
+	labels: string[];
+	githubBranch: string;
+	githubPrUrl: string;
+	githubPrNumber: number | null;
+	githubPrState: '' | 'draft' | 'open' | 'merged' | 'closed';
+	githubPrTitle: string;
+	wikiSlug: string;
+	releaseTag: string;
+	favoritedBy: number[];
+	blockedByIds: number[];
+	commentCount: number;
+	fileCount: number;
+	archived: boolean;
+	position: number;
+	createdAt: string;
+	updatedAt: string;
+	completedAt: string | null;
+};
+
+export type IssueComment = {
+	id: number;
+	issueId: number;
+	authorId: number | null;
+	body: string;
+	reactions: Record<string, number[]>;
+	createdAt: string;
+	updatedAt: string;
+};
+
+export type ProjectFile = {
+	id: number;
+	projectId: number;
+	issueId: number | null;
+	title: string;
+	url: string;
+	mimeType: string;
+	fileKind: FileKind;
+	sizeBytes: number | null;
+	driveFileId: string | null;
+	driveOwnerUserId: number | null;
+	managedByPortal: boolean;
+	addedBy: number | null;
+	createdAt: string;
+};
+
+export type GoogleConnectionInfo = {
+	connected: boolean;
+	configured: boolean;
+	googleEmail: string | null;
+	connectedAt: string | null;
+};
+
+export type IssueFilters = {
+	q?: string;
+	status?: IssueStatus[];
+	priority?: IssuePriority[];
+	type?: IssueType[];
+	assigneeId?: (number | 'unassigned')[];
+	label?: string[];
+	epicId?: number | null;
+	sprintId?: number | 'backlog' | null;
+	due?: 'overdue' | 'today' | 'week' | 'later' | 'none' | null;
+	showDone?: boolean;
+};
+
+export type SavedView = {
+	id: number;
+	projectId: number | null;
+	name: string;
+	viewType: ProjectViewType;
+	filters: IssueFilters;
+	groupBy: string;
+	sortBy: string;
+	createdBy: number | null;
+	isShared: boolean;
+	createdAt: string;
+};
+
+export type NotificationItem = {
+	id: number;
+	recipientId: number;
+	actorId: number | null;
+	kind: 'mention' | 'assign' | 'comment' | 'status' | 'release';
+	issueId: number | null;
+	title: string;
+	body: string;
+	href: string;
+	readAt: string | null;
+	createdAt: string;
+};

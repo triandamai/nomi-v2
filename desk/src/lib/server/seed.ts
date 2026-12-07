@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 import type { Settings } from '$lib/domain/types';
+import { GTM_PROJECT_SEED, KAN_PROJECT_SEED, KAN_SEED_ISSUES } from '$lib/domain/projects-seed';
 import { WIKI_SEED_CHAPTERS } from '$lib/domain/wiki-seed';
 
 type Sql = ReturnType<typeof postgres>;
@@ -100,6 +101,202 @@ export async function seedWiki(db: Sql) {
 			await db`
 				INSERT INTO wiki_revisions (page_id, title, summary, body, note)
 				VALUES (${page.id}, ${page.title}, ${page.summary}, ${page.body}, 'Initial verified handbook')`;
+		}
+	}
+}
+
+export async function seedProjects(db: Sql) {
+	const [{ count }] = await db`SELECT count(*)::int AS count FROM projects`;
+	if (count > 0) return;
+
+	const members = await db`SELECT id, name FROM members ORDER BY id`;
+	const findMember = (raw: string): number | null => {
+		const lower = raw.trim().toLowerCase();
+		if (!lower) return null;
+		const exact = members.find((m) => (m.name as string).toLowerCase() === lower);
+		if (exact) return exact.id as number;
+		const first = lower.split(/\s+/)[0];
+		const partial = members.find((m) => (m.name as string).toLowerCase().split(/\s+/)[0] === first);
+		return partial ? (partial.id as number) : null;
+	};
+
+	const maxKanNum = Math.max(59, ...KAN_SEED_ISSUES.map((r) => r.number));
+	const trianId = findMember(KAN_PROJECT_SEED.leadName);
+	const [kan] = await db`
+		INSERT INTO projects (key, name, description, icon, color, status, lead_id, due_date, next_issue_number, position)
+		VALUES (
+			${KAN_PROJECT_SEED.key},
+			${KAN_PROJECT_SEED.name},
+			${KAN_PROJECT_SEED.description},
+			${KAN_PROJECT_SEED.icon},
+			${KAN_PROJECT_SEED.color},
+			${KAN_PROJECT_SEED.status},
+			${trianId},
+			${KAN_PROJECT_SEED.dueDate},
+			${maxKanNum + 1},
+			0
+		)
+		RETURNING id`;
+
+	for (const m of members) {
+		await db`
+			INSERT INTO project_members (project_id, member_id, role)
+			VALUES (${kan.id}, ${m.id}, ${m.id === trianId ? 'lead' : 'member'})
+			ON CONFLICT DO NOTHING`;
+	}
+
+	for (const [idx, ms] of KAN_PROJECT_SEED.milestones.entries()) {
+		await db`
+			INSERT INTO project_milestones (project_id, name, due_date, status, position)
+			VALUES (${kan.id}, ${ms.name}, ${ms.dueDate}, ${ms.status}, ${idx})`;
+	}
+
+	const keyToId = new Map<string, number>();
+	for (const [idx, row] of KAN_SEED_ISSUES.entries()) {
+		const [inserted] = await db`
+			INSERT INTO issues (
+				project_id, number, key, type, title, description, status, priority,
+				assignee_id, reporter_id, due_date, labels, position
+			)
+			VALUES (
+				${kan.id},
+				${row.number},
+				${row.key},
+				${row.type},
+				${row.title},
+				${row.description},
+				${row.status},
+				${row.priority},
+				${findMember(row.assigneeName)},
+				${findMember(row.reporterName) ?? trianId},
+				${row.dueDate},
+				${row.labels},
+				${idx}
+			)
+			RETURNING id`;
+		keyToId.set(row.key, inserted.id as number);
+	}
+
+	for (const row of KAN_SEED_ISSUES) {
+		if (!row.parentKey) continue;
+		const id = keyToId.get(row.key);
+		const parentId = keyToId.get(row.parentKey);
+		if (id && parentId) {
+			await db`UPDATE issues SET parent_id = ${parentId} WHERE id = ${id}`;
+		}
+	}
+
+	const kan38Id = keyToId.get('KAN-38') ?? null;
+	await db`
+		INSERT INTO project_files (project_id, issue_id, title, url, file_kind, added_by)
+		VALUES (
+			${kan.id},
+			${kan38Id},
+			'Cost And Plan Strategy Breakdown',
+			'https://nomi-build.atlassian.net/wiki/spaces/PM/pages/229635/Cost+And+Plan+Strategy+Breakdown',
+			'wiki',
+			${trianId}
+		)`;
+
+	await db`
+		INSERT INTO saved_views (project_id, name, view_type, filters, group_by, sort_by, created_by, is_shared)
+		VALUES
+			(${kan.id}, 'PD Tasks', 'list', ${db.json({ label: ['PD'] })}, 'epic', 'key', ${trianId}, true),
+			(${kan.id}, 'SWE Tasks', 'list', ${db.json({ label: ['SWE'] })}, 'epic', 'key', ${trianId}, true)`;
+
+	const marioId = findMember(GTM_PROJECT_SEED.leadName);
+	const legacyItems = await db`SELECT * FROM items ORDER BY position, id`;
+	const [gtm] = await db`
+		INSERT INTO projects (key, name, description, icon, color, status, lead_id, due_date, next_issue_number, position)
+		VALUES (
+			${GTM_PROJECT_SEED.key},
+			${GTM_PROJECT_SEED.name},
+			${GTM_PROJECT_SEED.description},
+			${GTM_PROJECT_SEED.icon},
+			${GTM_PROJECT_SEED.color},
+			${GTM_PROJECT_SEED.status},
+			${marioId},
+			${GTM_PROJECT_SEED.dueDate},
+			${legacyItems.length + 1},
+			1
+		)
+		RETURNING id`;
+
+	for (const m of members) {
+		await db`
+			INSERT INTO project_members (project_id, member_id, role)
+			VALUES (${gtm.id}, ${m.id}, ${m.id === marioId ? 'lead' : 'member'})
+			ON CONFLICT DO NOTHING`;
+	}
+
+	for (const [idx, ms] of GTM_PROJECT_SEED.milestones.entries()) {
+		await db`
+			INSERT INTO project_milestones (project_id, name, due_date, status, position)
+			VALUES (${gtm.id}, ${ms.name}, ${ms.dueDate}, ${ms.status}, ${idx})`;
+	}
+
+	const areaLabel: Record<string, string[]> = {
+		launch: ['GTM'],
+		content: ['GTM'],
+		tools: ['Ops'],
+		ops: ['Ops'],
+	};
+	const mapLegacyStatus = (s: string) => (s === 'doing' ? 'in_progress' : s === 'blocked' ? 'blocked' : s === 'done' ? 'done' : 'todo');
+
+	for (const [idx, it] of legacyItems.entries()) {
+		const num = idx + 1;
+		await db`
+			INSERT INTO issues (
+				project_id, number, key, type, title, description, status, priority,
+				assignee_id, reporter_id, due_date, labels, position
+			)
+			VALUES (
+				${gtm.id},
+				${num},
+				${`GTM-${num}`},
+				'task',
+				${it.title},
+				${it.notes ?? ''},
+				${mapLegacyStatus(it.status as string)},
+				${it.area === 'launch' ? 'high' : 'medium'},
+				${findMember((it.owner as string) ?? '')},
+				${marioId},
+				${it.due ?? null},
+				${areaLabel[it.area as string] ?? ['GTM']},
+				${idx}
+			)`;
+	}
+}
+
+export async function seedTeams(db: Sql) {
+	const [{ count }] = await db`SELECT count(*)::int AS count FROM teams`;
+	if (count > 0) return;
+
+	const members = await db`SELECT id, name FROM members ORDER BY id`;
+	const memberId = (name: string) => members.find((m) => (m.name as string).toLowerCase() === name.toLowerCase())?.id as number | undefined;
+
+	const defaults: { slug: string; name: string; description: string; icon: string; seedMembers: string[]; projectKey?: string }[] = [
+		{ slug: 'design', name: 'Design', description: 'UI/UX design system, Sora visual craft, and studio experience.', icon: 'palette', seedMembers: ['Mario'] },
+		{ slug: 'engineering', name: 'Engineering', description: 'Rust backend, SvelteKit web app, KMP native, and infrastructure.', icon: 'code', seedMembers: ['Trian'], projectKey: 'KAN' },
+		{ slug: 'marketing', name: 'Marketing', description: 'Pre-launch waitlist, founder social cadence, and community growth.', icon: 'megaphone', seedMembers: ['Mario'], projectKey: 'GTM' },
+		{ slug: 'product', name: 'Product', description: 'Roadmap prioritization, PRDs, pricing, and Go Live readiness.', icon: 'target', seedMembers: ['Mario', 'Trian'] },
+	];
+
+	for (const [idx, t] of defaults.entries()) {
+		const [row] = await db`
+			INSERT INTO teams (slug, name, description, icon, position)
+			VALUES (${t.slug}, ${t.name}, ${t.description}, ${t.icon}, ${idx})
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id`;
+		if (!row) continue;
+		for (const nm of t.seedMembers) {
+			const mid = memberId(nm);
+			if (mid) {
+				await db`INSERT INTO team_members (team_id, member_id) VALUES (${row.id}, ${mid}) ON CONFLICT DO NOTHING`;
+			}
+		}
+		if (t.projectKey) {
+			await db`UPDATE projects SET team_id = ${row.id} WHERE key = ${t.projectKey} AND team_id IS NULL`;
 		}
 	}
 }
