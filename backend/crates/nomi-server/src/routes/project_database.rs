@@ -88,28 +88,19 @@ pub struct DatabaseInfo {
 
 /// The owner login of the chosen database. The development one is created when missing.
 pub(crate) async fn owner_url(state: &impl ShipyardAccess, project_id: Uuid, source: Source) -> Result<String, ApiError> {
+    let client = client(state)?;
     if let Some(cached) = owner_url_cache().get(project_id, source) {
         return Ok(cached);
     }
-    let client = client(state)?;
 
-    // Check which config files exist in Postgres first so we never issue wasted S3 GETs for missing files,
-    // then fetch only existing ones concurrently.
+    // Fetch manifest candidate files concurrently (1 RTT instead of 3 sequential S3 GETs) on cache miss.
+    // Reads directly from object storage so storage-only files (including test fixtures) are always observed.
     let candidate_paths: [&str; 3] = ["drizzle.config.ts", "drizzle.config.js", "package.json"];
-    let present: Vec<String> = sqlx::query_scalar(
-        "SELECT path FROM project_files WHERE project_id = $1 AND path = ANY($2)",
-    )
-    .bind(project_id)
-    .bind(&candidate_paths[..])
-    .fetch_all(state.pool())
-    .await
-    .unwrap_or_else(|_| candidate_paths.iter().map(|s| s.to_string()).collect());
-
     let storage = state.project_storage();
-    let fetched = futures_util::future::join_all(present.into_iter().map(|path| async move {
-        let key = nomi_agent_coding::project_file_key(project_id, &path);
+    let fetched = futures_util::future::join_all(candidate_paths.into_iter().map(|path| async move {
+        let key = nomi_agent_coding::project_file_key(project_id, path);
         match storage.get_bytes(&key).await {
-            Ok(Some(bytes)) => Some((path, bytes)),
+            Ok(Some(bytes)) => Some((path.to_string(), bytes)),
             _ => None,
         }
     }))
