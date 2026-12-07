@@ -1,10 +1,12 @@
 export type Version = { major: number; minor: number; patch: number };
 export type ParsedTag = { version: Version; staging: number | null };
+export type ParsedDeskTag = { version: Version; staging: number | null; patch: number };
 export type BranchKind = 'staging' | 'release';
 export type Environment = 'staging' | 'production';
 
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*))?$/;
+const DESK_TAG_PATTERN = /^desk-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.patch([1-9]\d*))?$/;
 const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?(?:-debug)?$/;
 const NATIVE_STARTING_VERSION: Version = { major: 1, minor: 0, patch: 0 };
 const NATIVE_MAX_MINOR = 99;
@@ -28,6 +30,10 @@ export function compareVersions(a: Version, b: Version): number {
 	return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
+export function nextPatchVersion(v: Version): Version {
+	return { major: v.major, minor: v.minor, patch: v.patch + 1 };
+}
+
 export function parseTag(name: string): ParsedTag | null {
 	const match = TAG_PATTERN.exec(name);
 	if (!match) return null;
@@ -35,6 +41,15 @@ export function parseTag(name: string): ParsedTag | null {
 	if (!version) return null;
 	const isStaging = name.includes('-staging');
 	return { version, staging: isStaging ? Number(match[2] || 0) : null };
+}
+
+export function parseDeskTag(name: string): ParsedDeskTag | null {
+	const match = DESK_TAG_PATTERN.exec(name);
+	if (!match) return null;
+	const version = parseVersion(match[1]);
+	if (!version) return null;
+	if (match[2] !== undefined) return { version, staging: Number(match[2] || 0), patch: 0 };
+	return { version, staging: null, patch: match[3] ? Number(match[3]) : 0 };
 }
 
 export function parseNativeTag(name: string): ParsedTag | null {
@@ -87,6 +102,19 @@ export function tagFor(kind: BranchKind, v: Version, tags: string[]): { tag: str
 	return nextTag(kind === 'release', 'v', parseTag, v, tags);
 }
 
+export function deskTagFor(kind: BranchKind, v: Version, tags: string[]): { tag: string; available: boolean } {
+	const sameVersion = tags.flatMap((tag) => parseDeskTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
+	const base = `desk-v${formatVersion(v)}`;
+	if (kind === 'staging') {
+		const highestStaging = Math.max(0, ...sameVersion.filter((tag) => tag.staging !== null).map((tag) => tag.staging!));
+		return { tag: `${base}-staging${highestStaging + 1}`, available: true };
+	}
+	const prod = sameVersion.filter((tag) => tag.staging === null);
+	if (prod.length === 0) return { tag: base, available: true };
+	const highestPatch = Math.max(0, ...prod.map((tag) => tag.patch));
+	return { tag: `${base}.patch${highestPatch + 1}`, available: true };
+}
+
 export function nativeTagFor(
 	env: Environment,
 	v: Version,
@@ -112,6 +140,10 @@ function tagOrder(a: ParsedTag, b: ParsedTag): number {
 	return compareVersions(a.version, b.version) || (a.staging ?? 0) - (b.staging ?? 0);
 }
 
+function deskTagOrder(a: ParsedDeskTag, b: ParsedDeskTag): number {
+	return compareVersions(a.version, b.version) || (a.staging ?? 0) - (b.staging ?? 0) || a.patch - b.patch;
+}
+
 function previousIn(
 	parse: (name: string) => ParsedTag | null,
 	tag: string,
@@ -132,6 +164,20 @@ function previousIn(
 
 export function previousTag(tag: string, tags: string[]): string | null {
 	return previousIn(parseTag, tag, tags);
+}
+
+export function previousDeskTag(tag: string, tags: string[]): string | null {
+	const current = parseDeskTag(tag);
+	if (!current) return null;
+	const sameEnvironment = tags
+		.map((name) => ({ name, parsed: parseDeskTag(name) }))
+		.filter(
+			(entry): entry is { name: string; parsed: ParsedDeskTag } =>
+				entry.parsed !== null && (entry.parsed.staging === null) === (current.staging === null),
+		)
+		.filter((entry) => deskTagOrder(entry.parsed, current) < 0)
+		.sort((a, b) => deskTagOrder(a.parsed, b.parsed));
+	return sameEnvironment.at(-1)?.name ?? null;
 }
 
 export function previousNativeTag(tag: string, tags: string[]): string | null {

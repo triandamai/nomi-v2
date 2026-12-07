@@ -3,10 +3,7 @@ name: Desk
 # Nomi Desk (desk/): the team's internal content and go-to-market workspace. Type check, unit tests,
 # the database tests against a real Postgres, a production build and the Docker image. Runs when the
 # desk, the design system it borrows from frontend-new, or this file changed.
-#
-# Merges to main also ship it: the image goes to the Shipyard registry as desk:main and desk:<sha>,
-# then SHIPYARD_DESK_DEPLOY_HOOK rolls it out. Until that hook (and the registry secrets the release
-# already uses) exist, the deploy steps say so and are skipped, so CI stays green.
+# Built, not pushed: desk-release.yml publishes and deploys it from a desk-v* tag.
 on:
   pull_request:
     paths:
@@ -78,68 +75,3 @@ jobs:
           push: false
           cache-from: type=gha,scope=desk
           cache-to: type=gha,mode=max,scope=desk
-
-  deploy:
-    name: Deploy desk
-    needs: desk
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    concurrency:
-      group: deploy-desk
-      cancel-in-progress: false
-    permissions:
-      contents: read
-    env:
-      REGISTRY: ${{ secrets.SHIPYARD_REGISTRY_HOST }}
-      PREFIX: ${{ secrets.SHIPYARD_IMAGE_PREFIX }}
-      HOOK: ${{ secrets.SHIPYARD_DESK_DEPLOY_HOOK || vars.SHIPYARD_DESK_DEPLOY_HOOK }}
-    steps:
-      - name: Check deploy settings
-        id: cfg
-        run: |
-          if [ -z "$REGISTRY" ] || [ -z "$PREFIX" ] || [ -z "$HOOK" ]; then
-            echo "::notice::Desk deploy skipped: set SHIPYARD_REGISTRY_HOST, SHIPYARD_REGISTRY_KEY, SHIPYARD_IMAGE_PREFIX and SHIPYARD_DESK_DEPLOY_HOOK to ship it."
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v6
-        if: steps.cfg.outputs.ready == 'true'
-
-      - name: Log in to Shipyard registry
-        if: steps.cfg.outputs.ready == 'true'
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ secrets.SHIPYARD_REGISTRY_HOST }}
-          username: ci
-          password: ${{ secrets.SHIPYARD_REGISTRY_KEY }}
-
-      - uses: docker/setup-buildx-action@v4
-        if: steps.cfg.outputs.ready == 'true'
-
-      - name: Build and push desk image
-        if: steps.cfg.outputs.ready == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: desk/Dockerfile
-          push: true
-          tags: |
-            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:main
-            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:${{ github.sha }}
-          cache-from: type=gha,scope=desk
-          cache-to: type=gha,mode=max,scope=desk
-
-      - name: Trigger deployment via webhook
-        if: steps.cfg.outputs.ready == 'true'
-        run: |
-          url="$HOOK$([ "${HOOK#*\?}" != "$HOOK" ] && echo '&' || echo '?')tag=${{ github.sha }}"
-          status=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 60 \
-            -X POST "$url" -H "Content-Type: application/json" \
-            -d '{"ref":"main","sha":"${{ github.sha }}","tag":"${{ github.sha }}"}') || true
-          echo "desk webhook answered HTTP $status"
-          case "$status" in
-            2??) ;;
-            *) echo "::error::desk deploy webhook failed (HTTP $status)"; exit 1 ;;
-          esac

@@ -26,9 +26,11 @@ MAX_BYTES=100000
 case "$ENVIRONMENT" in
   staging) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
   production) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+  desk-staging) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
+  desk-production) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.patch[1-9][0-9]*)?$' ;;
   native-staging) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
   native-production) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+$' ;;
-  *) echo "::error::environment must be staging, production, native-staging or native-production, not '$ENVIRONMENT'"; exit 1 ;;
+  *) echo "::error::environment must be staging, production, desk-staging, desk-production, native-staging or native-production, not '$ENVIRONMENT'"; exit 1 ;;
 esac
 
 # --- 1. The tag's release ---------------------------------------------------------------------
@@ -58,6 +60,8 @@ if [ $? -ne 0 ]; then
   create_args=()
   case "$ENVIRONMENT" in
     staging) latest=false ;;
+    desk-staging) latest=false; create_args+=(--prerelease) ;;
+    desk-production) latest=false ;;
     native-staging) latest=false; create_args+=(--prerelease) ;;
     native-production) latest=false ;;
   esac
@@ -72,7 +76,7 @@ else
   echo "the release for $TAG already has notes; keeping them"
 fi
 
-case "$ENVIRONMENT" in native-*) exit 0 ;; esac
+case "$ENVIRONMENT" in native-*|desk-*) exit 0 ;; esac
 
 # --- 2. The notes the image carries ------------------------------------------------------------
 releases=$(gh api "repos/$REPO/releases?per_page=100" 2>/dev/null) || releases='[]'

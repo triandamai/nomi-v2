@@ -55,6 +55,7 @@ describe('ideas and plan items', () => {
 describe('release drafts', () => {
 	it('defaults to platform and needs only a branch', () => {
 		expect(parseDraftInput({ branch: 'staging/0.1.33' })).toEqual({ ok: true, value: { category: 'platform', branch: 'staging/0.1.33' } });
+		expect(parseDraftInput({ category: 'desk', branch: 'release/0.1.37' })).toEqual({ ok: true, value: { category: 'desk', branch: 'release/0.1.37' } });
 	});
 	it('needs a version for native and defaults buildType to release', () => {
 		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'release' } });

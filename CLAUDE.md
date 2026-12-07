@@ -88,12 +88,18 @@ These override any default commit or PR behaviour of any tool.
 - CI runs on PRs and pushes to `main`, `staging/**` and `release/**`, with the
   same jobs for each.
 - Deploys come from tags created in desk (Releases), not by hand:
-  - a `staging/*` branch gets `vX.Y.Z-stagingN` and deploys staging (`staging.yml`);
-  - a `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`).
-  - a native release (Platform | Native app toggle) tags `native-vX.Y.Z-stagingN`
-    (staging) or `native-vX.Y.Z` (production) and runs `native-release.yml`.
-  Pick the branch, review the generated release notes, then publish. Pipeline
-  progress for every release is visible there.
+  - Nomi (backend, frontend, frontend-new): a `staging/*` branch gets
+    `vX.Y.Z-stagingN` and deploys staging (`staging.yml`); a `release/*` branch
+    gets `vX.Y.Z` and deploys production (`release.yml`), and automatically
+    cuts the next `staging/X.Y.(Z+1)` release candidate branch from that commit
+    (e.g. `0.1.37` creates `staging/0.1.38`).
+  - Desk: tags `desk-vX.Y.Z-stagingN` (staging) or `desk-vX.Y.Z` /
+    `desk-vX.Y.Z.patchN` (production, adding `.patchN` when that version already
+    has a production release) and deploys independently via `desk-release.yml`.
+  - Native app: tags `native-vX.Y.Z-stagingN[-debug]` (staging) or
+    `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`.
+  Pick the app, branch type and branch, review the generated release notes, then
+  publish. Pipeline progress for every release is visible there.
 - A production release needs at least 2 approvals from team members other
   than the person who created it, on the exact commit. Moving the release to a
   newer commit clears its approvals. Staging releases need none.

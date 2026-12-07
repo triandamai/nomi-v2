@@ -54,26 +54,33 @@ and Nomi's changes appear in the activity feed as "Nomi (for <name>)".
 default), and suggests the next version. Cutting a branch deploys nothing. Work reaches these
 branches by pull request, and CI runs on them.
 
-**Releases** tags a branch. A `staging/*` branch gets the next `vX.Y.Z-stagingN` and deploys staging
-(`staging.yml`). A `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`). Desk
-drafts the notes since the previous tag of the same environment, you edit them, then publish creates
-the tag and the GitHub release.
+**Releases** lets you choose the app (`Nomi`, `Desk`, or `Native app`), pick `Staging` or `Release`,
+then pick the branch. Desk drafts the notes since the previous tag of the same app and environment,
+you edit them, then publish creates the tag and the GitHub release:
+
+- **Nomi:** a `staging/*` branch gets the next `vX.Y.Z-stagingN` and deploys staging (`staging.yml`).
+  A `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`), and automatically cuts
+  the next `staging/X.Y.(Z+1)` release candidate branch (for example `0.1.37` creates `staging/0.1.38`).
+- **Desk:** a `staging/*` branch gets `desk-vX.Y.Z-stagingN`, and a `release/*` branch gets
+  `desk-vX.Y.Z` (or `desk-vX.Y.Z.patchN` if that version already has a production Desk release).
+  Those tags trigger `desk-release.yml`, deploying Desk on its own without rebuilding the rest of the
+  stack.
+- **Native app:** picks a `staging/*` or `release/*` branch, a build type (`Release` or `Debug`), and
+  a version (`X.Y.Z`, minor and patch up to 99). Publishing tags `native-vX.Y.Z-stagingN[-debug]`
+  (staging) or `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`, which builds
+  every native app; the finished builds are attached to the GitHub release and listed under Files on
+  the release page. Each environment has its own native secrets in the repo's GitHub environments.
+  Builds on your machine read the backend from `nomi.apiUrl=https://…` in `~/.gradle/gradle.properties`.
 
 Production needs 2 approvals from people other than its creator, on the exact commit. When anyone but
 the founder created the release, one approval must come from the founder or the CTO and the other from
 a co-founder (anyone marked Founder on the Team page; the founder and the CTO count). The founder's own
-releases take any 2 other people. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account
-emails; until both are set, nothing can be published to production. If the branch
-moves, publishing is blocked until someone uses "Use latest commit" to point the release at the new
-head; that clears the approvals, so the new commit needs 2 approvals again. Each release shows its
-pipeline job by job, refreshed every 10 s while it runs and every 30 s otherwise.
-
-**Native app releases.** The Releases page has a Platform | Native app toggle. A native release picks a
-`staging/*` or `release/*` branch plus a version (`X.Y.Z`, minor and patch up to 99), and publishing tags
-`native-vX.Y.Z-stagingN` (staging) or `native-vX.Y.Z` (production). That tag runs `native-release.yml`,
-which builds every native app; the finished builds are attached to the GitHub release and listed under
-Files on the release page. Each environment has its own native secrets in the repo's GitHub environments.
-Builds on your machine read the backend from `nomi.apiUrl=https://…` in `~/.gradle/gradle.properties`.
+releases take any 2 other people. The founder or the CTO can also publish any production release
+without approvals. Set `DESK_FOUNDER_EMAIL` and `DESK_CTO_EMAIL` to their desk account emails; until
+both are set, nothing can be published to production. If the branch moves, publishing is blocked until
+someone uses "Use latest commit" to point the release at the new head; that clears the approvals, so
+the new commit needs 2 approvals again. Each release shows its pipeline job by job, refreshed every
+10 s while it runs and every 30 s otherwise.
 
 Configure with `DESK_GITHUB_TOKEN` and `DESK_GITHUB_REPO`. The token is a fine-grained token for the
 repo with Contents read and write, Actions read, and Checks read (Metadata read is added
@@ -120,13 +127,15 @@ DESK_TEST_DATABASE_URL=postgres://desk:desk@localhost:5433/desk_test npm test   
 
 ## Deploy (Shipyard)
 
-`.github/workflows/desk.yml` runs the checks on every PR that touches the desk or the design system.
-On merge to `main` it pushes `desk:main` and `desk:<sha>` to the Shipyard registry and calls the
-deploy hook. One-time setup on Shipyard:
+`.github/workflows/desk.yml` runs the checks and builds the Docker image on PRs and pushes that touch
+the desk or the design system. Publishing a `desk-v*` tag in Desk runs
+`.github/workflows/desk-release.yml`, which pushes the image to the Shipyard registry and triggers
+the staging or production deploy hook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` or
+`SHIPYARD_DESK_DEPLOY_HOOK`). One-time setup on Shipyard:
 
 1. Create an app from the `desk` image and attach a Postgres database (`DATABASE_URL`).
 2. Set `ORIGIN` (the public address) and `DESK_DEFAULT_PASSWORD` or `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
-3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK`. The registry secrets are the ones the
+3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK` (and `STAGING_SHIPYARD_DESK_DEPLOY_HOOK` for staging). The registry secrets are the ones the
    release already uses.
 
 Health check: `GET /health`.

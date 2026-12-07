@@ -3,16 +3,20 @@ import {
 	branchName,
 	branchSuggestions,
 	compareVersions,
+	deskTagFor,
 	formatVersion,
-	parseBranch,
-	parseTag,
-	parseVersion,
-	previousTag,
 	nativeTagFor,
 	nativeVersionProblem,
 	nativeVersionSuggestions,
+	nextPatchVersion,
+	parseBranch,
+	parseDeskTag,
 	parseNativeTag,
+	parseTag,
+	parseVersion,
+	previousDeskTag,
 	previousNativeTag,
+	previousTag,
 	tagFor,
 } from './semver';
 
@@ -30,6 +34,10 @@ describe('semver', () => {
 		expect(formatVersion({ major: 1, minor: 2, patch: 3 })).toBe('1.2.3');
 		expect(compareVersions(parseVersion('0.1.10')!, parseVersion('0.1.9')!)).toBeGreaterThan(0);
 		expect(compareVersions(parseVersion('0.1.9')!, parseVersion('0.1.9')!)).toBe(0);
+	});
+
+	it('bumps patch version', () => {
+		expect(nextPatchVersion({ major: 0, minor: 1, patch: 37 })).toEqual({ major: 0, minor: 1, patch: 38 });
 	});
 
 	it('parses tags', () => {
@@ -87,6 +95,54 @@ describe('semver', () => {
 		expect(parseBranch('staging/v0.2.0')).toBeNull();
 		expect(parseBranch('main')).toBeNull();
 		expect(branchName('release', parseVersion('0.2.0')!)).toBe('release/0.2.0');
+	});
+});
+
+describe('desk versions', () => {
+	const v = (s: string) => parseVersion(s)!;
+
+	it('parses desk tags and keeps other parsers strict', () => {
+		expect(parseDeskTag('desk-v0.1.37')).toEqual({ version: v('0.1.37'), staging: null, patch: 0 });
+		expect(parseDeskTag('desk-v0.1.37.patch1')).toEqual({ version: v('0.1.37'), staging: null, patch: 1 });
+		expect(parseDeskTag('desk-v0.1.37-staging2')).toEqual({ version: v('0.1.37'), staging: 2, patch: 0 });
+		expect(parseDeskTag('desk-v0.1.37-staging')).toEqual({ version: v('0.1.37'), staging: 0, patch: 0 });
+		expect(parseDeskTag('desk-v0.1.37.patch0')).toBeNull();
+		expect(parseDeskTag('v0.1.37')).toBeNull();
+		expect(parseDeskTag('native-v1.0.0')).toBeNull();
+		expect(parseTag('desk-v0.1.37')).toBeNull();
+		expect(parseNativeTag('desk-v0.1.37')).toBeNull();
+	});
+
+	it('computes desk staging and production tags with patch suffixes', () => {
+		expect(deskTagFor('staging', v('0.1.37'), [])).toEqual({ tag: 'desk-v0.1.37-staging1', available: true });
+		expect(deskTagFor('staging', v('0.1.37'), ['desk-v0.1.37-staging1'])).toEqual({ tag: 'desk-v0.1.37-staging2', available: true });
+		expect(deskTagFor('staging', v('0.1.37'), ['desk-v0.1.37', 'desk-v0.1.37-staging1'])).toEqual({ tag: 'desk-v0.1.37-staging2', available: true });
+		expect(deskTagFor('release', v('0.1.37'), ['desk-v0.1.37-staging1'])).toEqual({ tag: 'desk-v0.1.37', available: true });
+		expect(deskTagFor('release', v('0.1.37'), ['desk-v0.1.37'])).toEqual({ tag: 'desk-v0.1.37.patch1', available: true });
+		expect(deskTagFor('release', v('0.1.37'), ['desk-v0.1.37', 'desk-v0.1.37.patch1'])).toEqual({ tag: 'desk-v0.1.37.patch2', available: true });
+	});
+
+	it('finds the previous desk tag in its environment', () => {
+		const deskTags = [
+			'v0.1.38',
+			'native-v1.0.0',
+			'desk-v0.1.36',
+			'desk-v0.1.37-staging1',
+			'desk-v0.1.37-staging2',
+			'desk-v0.1.37',
+			'desk-v0.1.37.patch1',
+			'desk-v0.1.37.patch2',
+		];
+		expect(previousDeskTag('desk-v0.1.37-staging2', deskTags)).toBe('desk-v0.1.37-staging1');
+		expect(previousDeskTag('desk-v0.1.37', deskTags)).toBe('desk-v0.1.36');
+		expect(previousDeskTag('desk-v0.1.37.patch1', deskTags)).toBe('desk-v0.1.37');
+		expect(previousDeskTag('desk-v0.1.37.patch2', deskTags)).toBe('desk-v0.1.37.patch1');
+		expect(previousDeskTag('desk-v0.1.38', deskTags)).toBe('desk-v0.1.37.patch2');
+		expect(previousDeskTag('desk-v0.1.37-staging1', ['v0.1.37-staging1', 'native-v1.0.0-staging1'])).toBeNull();
+	});
+
+	it('ignores desk tags in platform branch suggestions', () => {
+		expect(branchSuggestions('staging', ['desk-v9.0.0', 'v0.1.37'], [])[0]).toBe('0.1.38');
 	});
 });
 
