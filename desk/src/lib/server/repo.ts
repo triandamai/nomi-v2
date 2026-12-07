@@ -10,7 +10,7 @@ type Row = Record<string, any>;
 const d = (v: unknown) => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : (v as string | null) ?? null);
 const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string));
 
-const member = (r: Row): Member => ({ id: r.id, name: r.name, email: r.email, isFounder: r.is_founder, active: r.active, hasAccount: !!r.has_account });
+const member = (r: Row): Member => ({ id: r.id, name: r.name, email: r.email, isFounder: r.is_founder, active: r.active, hasAccount: !!r.has_account, canEditWiki: !!r.can_edit_wiki });
 const post = (r: Row): Post => ({
 	id: r.id, title: r.title, account: r.account, ownerId: r.owner_id, platform: r.platform, format: r.format, pillar: r.pillar, status: r.status,
 	date: d(r.date), time: r.time, driveUrl: r.drive_url, postUrl: r.post_url, caption: r.caption, refs: r.refs ?? [], stats: r.stats, statsAt: r.stats_at ? ts(r.stats_at) : null,
@@ -199,21 +199,42 @@ export async function setDms(memberId: number, date: string, count: number) {
 
 // ---------- people, accounts, sessions ----------
 const SESSION_DAYS = 30;
-const userRow = (r: Row): User => ({ id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: !!r.must_reset });
+const userRow = (r: Row): User => {
+	const isFounder = !!r.is_founder;
+	const canEditWiki = r.role === 'admin' || isFounder || !!r.member_can_edit_wiki || !!r.can_edit_wiki;
+	return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: !!r.must_reset, isFounder, canEditWiki };
+};
 /** Stored for accounts with no password of their own yet; it matches no password. */
 const NO_PASSWORD = '!';
+
+async function selectUserById(id: number) {
+	const [r] = await sql()`
+		SELECT u.*, m.is_founder, m.can_edit_wiki AS member_can_edit_wiki
+		FROM users u
+		LEFT JOIN members m ON m.id = u.member_id
+		WHERE u.id = ${id}`;
+	return r ? userRow(r) : null;
+}
 
 export async function userCount() {
 	const [r] = await sql()`SELECT count(*)::int AS n FROM users`;
 	return r.n as number;
 }
 export async function findUserForLogin(email: string) {
-	const [r] = await sql()`SELECT * FROM users WHERE email = ${email} AND NOT disabled`;
+	const [r] = await sql()`
+		SELECT u.*, m.is_founder, m.can_edit_wiki AS member_can_edit_wiki
+		FROM users u
+		LEFT JOIN members m ON m.id = u.member_id
+		WHERE u.email = ${email} AND NOT u.disabled`;
 	return r ? { user: userRow(r), hash: r.password_hash as string } : null;
 }
 /** Any account for this address, including turned-off ones. */
 export async function findAccount(email: string) {
-	const [r] = await sql()`SELECT * FROM users WHERE email = ${email}`;
+	const [r] = await sql()`
+		SELECT u.*, m.is_founder, m.can_edit_wiki AS member_can_edit_wiki
+		FROM users u
+		LEFT JOIN members m ON m.id = u.member_id
+		WHERE u.email = ${email}`;
 	return r ? { user: userRow(r), hash: r.password_hash as string, mustReset: !!r.must_reset, disabled: !!r.disabled } : null;
 }
 /**
@@ -233,10 +254,10 @@ export async function claimAccount(email: string) {
 		INSERT INTO users (email, name, password_hash, role, member_id, must_reset)
 		VALUES (${email}, ${m?.name ?? name}, ${NO_PASSWORD},
 		        CASE WHEN EXISTS (SELECT 1 FROM users) THEN 'member' ELSE 'admin' END, ${m?.id ?? null}, true)
-		ON CONFLICT DO NOTHING RETURNING *`;
+		ON CONFLICT DO NOTHING RETURNING id`;
 	if (!r) return null;
 	if (m) await db`UPDATE members SET email = ${email} WHERE id = ${m.id}`;
-	return userRow(r);
+	return await selectUserById(r.id);
 }
 /** An admin sends an account back to the default password; it must choose a new one at next sign-in. */
 export async function resetToDefault(id: number) {
@@ -245,9 +266,9 @@ export async function resetToDefault(id: number) {
 }
 export async function createUser(email: string, name: string, hash: string, role: 'admin' | 'member', memberId: number | null) {
 	const db = sql();
-	const [r] = await db`INSERT INTO users (email, name, password_hash, role, member_id) VALUES (${email}, ${name}, ${hash}, ${role}, ${memberId}) RETURNING *`;
+	const [r] = await db`INSERT INTO users (email, name, password_hash, role, member_id) VALUES (${email}, ${name}, ${hash}, ${role}, ${memberId}) RETURNING id`;
 	if (memberId) await db`UPDATE members SET email = ${email} WHERE id = ${memberId}`;
-	return userRow(r);
+	return (await selectUserById(r.id))!;
 }
 export async function createSession(userId: number) {
 	const token = newToken();
@@ -257,7 +278,12 @@ export async function createSession(userId: number) {
 	return { token, expires };
 }
 export async function sessionUser(token: string) {
-	const [r] = await sql()`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now() AND NOT u.disabled`;
+	const [r] = await sql()`
+		SELECT u.*, m.is_founder, m.can_edit_wiki AS member_can_edit_wiki
+		FROM sessions s
+		JOIN users u ON u.id = s.user_id
+		LEFT JOIN members m ON m.id = u.member_id
+		WHERE s.token_hash = ${hashToken(token)} AND s.expires_at > now() AND NOT u.disabled`;
 	return r ? userRow(r) : null;
 }
 export async function deleteSession(token: string) {
@@ -269,7 +295,12 @@ export async function setPassword(userId: number, hash: string) {
 }
 
 export async function listAccounts() {
-	const rows = await sql()`SELECT id, email, name, role, member_id, disabled, must_reset, last_login_at FROM users ORDER BY id`;
+	const rows = await sql()`
+		SELECT u.id, u.email, u.name, u.role, u.member_id, u.disabled, u.must_reset, u.last_login_at,
+		       u.can_edit_wiki, m.is_founder, m.can_edit_wiki AS member_can_edit_wiki
+		FROM users u
+		LEFT JOIN members m ON m.id = u.member_id
+		ORDER BY u.id`;
 	return rows.map((r) => ({ ...userRow(r), disabled: r.disabled as boolean, lastLoginAt: r.last_login_at ? ts(r.last_login_at) : null }));
 }
 export async function setAccountDisabled(id: number, disabled: boolean) {
@@ -299,11 +330,21 @@ export async function useInvite(token: string) {
 }
 export async function addMember(name: string, isFounder: boolean) {
 	const db = sql();
-	const [r] = await db`INSERT INTO members (name, is_founder) VALUES (${name}, ${isFounder}) RETURNING *`;
+	const [r] = await db`INSERT INTO members (name, is_founder, can_edit_wiki) VALUES (${name}, ${isFounder}, ${isFounder}) RETURNING *`;
 	return member(r);
 }
-export async function updateMember(id: number, patch: { isFounder?: boolean; active?: boolean }) {
+export async function updateMember(id: number, patch: { isFounder?: boolean; active?: boolean; canEditWiki?: boolean }) {
 	const db = sql();
-	if (patch.isFounder !== undefined) await db`UPDATE members SET is_founder = ${patch.isFounder} WHERE id = ${id}`;
+	if (patch.isFounder !== undefined) {
+		await db`UPDATE members SET is_founder = ${patch.isFounder}, can_edit_wiki = CASE WHEN ${patch.isFounder} THEN true ELSE can_edit_wiki END WHERE id = ${id}`;
+	}
 	if (patch.active !== undefined) await db`UPDATE members SET active = ${patch.active} WHERE id = ${id}`;
+	if (patch.canEditWiki !== undefined) await db`UPDATE members SET can_edit_wiki = ${patch.canEditWiki} WHERE id = ${id}`;
+}
+export async function setUserWikiAccess(userId: number, canEditWiki: boolean) {
+	const db = sql();
+	const [u] = await db`UPDATE users SET can_edit_wiki = ${canEditWiki} WHERE id = ${userId} RETURNING member_id`;
+	if (u?.member_id) {
+		await db`UPDATE members SET can_edit_wiki = ${canEditWiki} WHERE id = ${u.member_id}`;
+	}
 }

@@ -1,4 +1,4 @@
-import type { Item, Member } from './types';
+import type { Item, Member, WikiPage } from './types';
 
 export type BrainSectionId =
 	| 'overview'
@@ -99,12 +99,24 @@ export type LiveBrainSnapshot = {
 	origin: string;
 	members: Pick<Member, 'id' | 'name' | 'isFounder' | 'active' | 'email' | 'hasAccount'>[];
 	items: Pick<Item, 'id' | 'title' | 'area' | 'owner' | 'status' | 'due' | 'notes'>[];
+	wikiPages?: Pick<WikiPage, 'slug' | 'space' | 'audience' | 'title' | 'summary' | 'brainTab' | 'updatedAt' | 'body'>[];
+};
+
+export const RELATED_WIKI_BY_TAB: Record<BrainSectionId, string[]> = {
+	overview: ['welcome-to-nomi', 'brand-voice-and-stealth-rules', 'legal-privacy-and-compliance'],
+	crew: ['meet-the-crew'],
+	architecture: ['system-architecture'],
+	design: ['ux-gated-pipeline', 'design-language'],
+	playbook: ['local-dev-and-ci', 'releases-for-non-engineers'],
+	roadmap: ['content-and-daily-cadence', 'releases-for-non-engineers'],
+	onboarding: ['welcome-to-nomi', 'local-dev-and-ci'],
+	agents: ['working-with-ai-agents', 'brand-voice-and-stealth-rules'],
 };
 
 export const BRAIN_BASELINE = {
-	version: 'v0.1.36',
-	stagingBranch: 'staging/0.1.37',
-	commitSha: '614d4526',
+	version: 'v0.1.38',
+	stagingBranch: 'staging/0.1.39',
+	commitSha: '82242ba9',
 	updatedAt: '2026-12-07',
 	portalHost: 'https://portal.nomi.build',
 } as const;
@@ -468,18 +480,18 @@ export const LOCAL_DEV_COMMANDS: CommandStep[] = [
 	{
 		title: 'Open a pull request against current staging',
 		command: 'gh pr create --base "$(.github/scripts/pr-base.sh)"',
-		detail: 'Targets the active release candidate branch (currently staging/0.1.37).',
+		detail: 'Targets the active staging/<version> branch directly (prefer a single PR; never target another feature branch).',
 	},
 ];
 
 export const ENGINEERING_RULES = [
 	{
-		title: 'Branching & PR base',
-		detail: 'main stays golden and releasable. Every PR targets the newest staging/<version> branch printed by .github/scripts/pr-base.sh. Never push directly to staging/** or release/**.',
+		title: 'Branching & single PR to staging',
+		detail: 'main stays golden and releasable. Every PR targets the newest staging/<version> branch printed by .github/scripts/pr-base.sh — never main and never another feature branch. Prefer one single PR over stacked feature chains, open/update the PR immediately when pushing, and never push directly to staging/** or release/**.',
 	},
 	{
 		title: 'Release governance via Desk',
-		detail: 'Deploys only run from tags cut in Desk Releases: vX.Y.Z-stagingN (staging), vX.Y.Z (production), native-vX.Y.Z[-stagingN] (native apps). Production requires 2 approvals on the exact commit (founder/CTO + co-founder); founder or CTO can publish directly.',
+		detail: 'Deploys only run from tags cut in Desk Releases: vX.Y.Z-stagingN (staging), vX.Y.Z (production), desk-vX.Y.Z[-stagingN] (portal/desk), native-vX.Y.Z[-stagingN] (native apps). Production requires 2 approvals on the exact commit (founder/CTO + co-founder); founder or CTO can publish directly.',
 	},
 	{
 		title: 'No AI attribution, ever',
@@ -490,8 +502,8 @@ export const ENGINEERING_RULES = [
 		detail: 'Code explains itself via clear names, types, and structure. Run the no-comments audit (comment-sicko.md) before handoff; only license headers, external platform constraints, public API contracts, or RFC links survive.',
 	},
 	{
-		title: 'CI quality gates',
-		detail: 'Backend enforces Rust 1.99.1 + cargo llvm-cov coverage floors; frontend-new enforces check, unit + Chromium component tests, test:twins, build, Playwright pen-parity, and real-backend E2E; desk enforces check, Postgres DB tests, build, and Docker build.',
+		title: 'CI quality gates (fix red PRs until green)',
+		detail: 'Every failing/red CI check on a PR must be investigated and fixed until green. Backend enforces Rust 1.99.1 + cargo llvm-cov coverage floors; frontend-new enforces check, unit + Chromium component tests, test:twins, build, Playwright pen-parity, and real-backend E2E; desk enforces check, Postgres DB tests, build, and Docker build.',
 	},
 ];
 
@@ -621,7 +633,7 @@ export const AGENT_BRIEFS: AgentBrief[] = [
 		role: 'Master Project Context (Any Agent)',
 		whenToUse: 'Paste at the start of a new Antigravity, Claude Code, Cursor, or Codex session to boot from zero to full Nomi accuracy.',
 		prompt: `You are joining the Nomi engineering & product team (nomi.build).
-Read CLAUDE.md and AGENTS.md on origin/main (baseline v0.1.36 / staging/0.1.37), or fetch https://portal.nomi.build/api/brain/llms-full.txt.
+Read CLAUDE.md and AGENTS.md on origin/main (baseline v0.1.38 / staging/0.1.39), or fetch https://portal.nomi.build/api/brain/llms-full.txt.
 
 Core facts:
 - Product promise: "A serious tool, and your work belongs to you." Positioned like Linear / Vercel / Railway for Indonesian builders, freelancers, UMKM owners, and non-coders.
@@ -629,7 +641,7 @@ Core facts:
 - Crew: Nomi, Supervisor, Rena, Sora (UI previews + decks + HTML videos), Koda, Iris, Maya, Dana, Kala, Tara, Raga, Personality, plus custom Personal/Dynamic crew (soul.md + SKILL.md).
 - Non-negotiable rules:
   1. Never hallucinate or leave placeholders; confirm unknowns explicitly.
-  2. Branch from origin/$(.github/scripts/pr-base.sh) and open PRs targeting that staging/<version> branch — never push to main/staging/release directly.
+  2. Branch from origin/$(.github/scripts/pr-base.sh) and open one single PR targeting that staging/<version> branch directly (never target another feature branch, and never push to main/staging/release directly). When asked to push, open/update the PR and fix any failing CI checks until green.
   3. Zero AI attribution in commits, PRs, tags, or release notes.
   4. No narration comments (follow comment-sicko.md).
   5. Public/legal copy must obey docs/legal/FACTS.md stealth naming rule (never name Shipyard, boat.dev, Relay, or trian.space externally).`,
@@ -640,7 +652,7 @@ Core facts:
 		whenToUse: 'Use when spawning a subagent for backend/, relay/, or desk/ features and bug fixes.',
 		prompt: `Role: Nomi Full-Stack Engineer.
 Repo rules:
-- Base your branch on origin/$(.github/scripts/pr-base.sh).
+- Base your branch on origin/$(.github/scripts/pr-base.sh) and open one single PR targeting that staging/<version> branch (never stack onto another feature branch). Fix any failing PR CI checks until green.
 - Rust toolchain is pinned to 1.99.1 in backend/ and relay/ (sqlx 0.7.4 constraint).
 - Backend API lives in nomi-server; background loops live in nomi-worker; tools live in nomi-tool + nomi-tools-*.
 - Keep code self-documenting with zero narration comments. Write tests first and run the full verification chain before reporting done.
@@ -679,7 +691,7 @@ export type BrainSearchHit = {
 	detail: string;
 };
 
-export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'members' | 'items'>): BrainSearchHit[] {
+export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'members' | 'items' | 'wikiPages'>): BrainSearchHit[] {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return [];
 
@@ -720,6 +732,13 @@ export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'm
 		}
 	}
 
+	if (snapshot?.wikiPages) {
+		for (const wp of snapshot.wikiPages) {
+			const brainTab = (wp.brainTab as BrainSectionId | null) ?? 'overview';
+			pushIf(brainTab, `Wiki · ${wp.space}`, wp.title, `${wp.audience} · /wiki/${wp.slug}`, `${wp.summary} ${wp.body}`);
+		}
+	}
+
 	return hits;
 }
 
@@ -732,12 +751,14 @@ export function renderLlmsTxt(origin: string): string {
 		`> Hosted inside Nomi Desk at ${base}/brain.`,
 		'',
 		'## Machine-Readable Endpoints',
-		`- [Full Source Brain Markdown](${base}/api/brain/llms-full.txt): Complete verified product, crew, architecture, UX gate, release playbook, onboarding, and live portal team/plan snapshot.`,
+		`- [Full Source Brain Markdown](${base}/api/brain/llms-full.txt): Complete verified product, crew, architecture, UX gate, release playbook, live portal team/plan, and live Team Wiki snapshot.`,
+		`- [Team Wiki Markdown Export](${base}/api/wiki/export.md): Complete GitBook-style Team Wiki handbook for non-technical and technical readers.`,
 		`- [Structured Agent Context JSON](${base}/api/brain/context.json): Programmatic JSON feed for subagents and orchestrators.`,
-		`- [Interactive Knowledge Base](${base}/brain): Searchable team UI inside portal.nomi.build.`,
+		`- [Interactive Knowledge Base](${base}/brain): Searchable Source Brain inside portal.nomi.build.`,
+		`- [Team Wiki](${base}/wiki): Editable GitBook-style handbook inside portal.nomi.build.`,
 		'',
 		'## Non-Negotiable Agent Rules',
-		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}); never push directly to main, staging/**, or release/**.`,
+		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}) and prefer one single PR directly into staging/<version> (never another feature branch); fix any failing PR CI checks until green; never push directly to main, staging/**, or release/**.`,
 		'- Zero AI attribution in commits, PRs, tags, or release notes.',
 		'- Follow the no-comments rule (comment-sicko.md) and UX-gated pipeline (Nomi.pen -> flow-registry.md -> 40-ux-contract.md).',
 		`- External Stealth Naming Rule (${PRODUCT_OVERVIEW.stealthRule.source}): never name ${PRODUCT_OVERVIEW.stealthRule.forbiddenNames.join(', ')} in public or legal docs.`,
@@ -829,6 +850,20 @@ export function renderLlmsFull(snapshot: LiveBrainSnapshot): string {
 		'',
 	];
 
+	if (snapshot.wikiPages?.length) {
+		lines.push(
+			'## 10. Live Team Wiki Chapters (from Portal Database)',
+			...snapshot.wikiPages.flatMap((w) => [
+				`### ${w.title} (/wiki/${w.slug})`,
+				`- Space: ${w.space} · Audience: ${w.audience} · Updated: ${w.updatedAt}`,
+				`- Summary: ${w.summary}`,
+				'',
+				w.body.trim(),
+				'',
+			]),
+		);
+	}
+
 	return lines.join('\n');
 }
 
@@ -868,6 +903,16 @@ export function buildAgentContext(snapshot: LiveBrainSnapshot) {
 				status: i.status,
 				due: i.due,
 				notes: i.notes,
+			})),
+			wikiPages: (snapshot.wikiPages ?? []).map((w) => ({
+				slug: w.slug,
+				space: w.space,
+				audience: w.audience,
+				title: w.title,
+				summary: w.summary,
+				brainTab: w.brainTab,
+				updatedAt: w.updatedAt,
+				body: w.body,
 			})),
 		},
 	};
