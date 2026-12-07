@@ -318,9 +318,6 @@ fn check_kind(kind: Kind, files: &[ArtifactFile]) -> Result<(), String> {
             if lower.contains("npx hyperframes") || lower.contains("@hyperframes") {
                 return Err(format!("{ENTRY_PAGE} references external hyperframes packages: write a self-contained HTML composition with window.__nomiSeek(t_ms) (read video-composition)"));
             }
-            if !html.contains("__nomiSeek") && !lower.contains("nomi-video.js") {
-                return Err(format!("{ENTRY_PAGE} must link _runtime/video/nomi-video.js or define window.__nomiSeek(t_ms) so Nomi's video renderer can scrub frames deterministically (read video-composition)"));
-            }
             Ok(())
         }
     }
@@ -824,10 +821,15 @@ mod tests {
         let err = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": gsap_video}]))).unwrap_err();
         assert!(err.contains("GSAP"), "{err}");
 
-        let no_seek = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
-                       <body><div data-composition-id=\"main\" data-duration=\"10\"></div></body></html>";
-        let err = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": no_seek}]))).unwrap_err();
-        assert!(err.contains("__nomiSeek"), "{err}");
+        let hf_video = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
+                        <body><div data-composition-id=\"main\" data-duration=\"10\"></div>\
+                        <script src=\"https://cdn.example/@hyperframes/core.js\"></script></body></html>";
+        let err = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": hf_video}]))).unwrap_err();
+        assert!(err.contains("hyperframes"), "{err}");
+
+        let auto_runtime_video = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
+                                  <body><div data-composition-id=\"main\" data-duration=\"10\"></div></body></html>";
+        assert!(DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": auto_runtime_video}]))).is_ok());
     }
 
     #[test]
