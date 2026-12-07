@@ -1,8 +1,9 @@
 name: Backend
 
-# The Rust backend under backend/: cargo test (with coverage) against Postgres and EMQX, with test and
-# coverage reports in the job summary. Also called by release.yml, which always runs it, so a tagged
-# build never publishes without a green run.
+# The Rust backend under backend/: built once with coverage instrumentation and mold, executed in
+# parallel across 3 sharded runners via cargo-nextest against in-memory Postgres (tmpfs) and EMQX,
+# then aggregated into a single coverage + test report gate. Also called by staging.yml and
+# release.yml so a tagged build never publishes without a green run.
 on:
   pull_request:
     paths:
@@ -10,6 +11,7 @@ on:
       - '.github/workflows/backend.yml'
       - '.github/scripts/cargo-test-summary.py'
       - '.github/scripts/llvm-cov-summary.py'
+      - '.github/scripts/llvm-cov-check.py'
   push:
     branches: [main, 'staging/**', 'release/**']
     paths:
@@ -17,6 +19,7 @@ on:
       - '.github/workflows/backend.yml'
       - '.github/scripts/cargo-test-summary.py'
       - '.github/scripts/llvm-cov-summary.py'
+      - '.github/scripts/llvm-cov-check.py'
   workflow_call:
   workflow_dispatch:
 
@@ -34,9 +37,62 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  backend:
-    name: Backend (cargo test)
+  build:
+    name: Backend (build)
     runs-on: ubuntu-latest
+    outputs:
+      profraw_prefix: ${{ steps.build.outputs.profraw_prefix }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (the never-type inference
+      # change, rust-lang/rust#148922). Back to stable once sqlx is on 0.8.
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: llvm-tools-preview
+
+      - name: Install cargo-llvm-cov, cargo-nextest, and mold
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-nextest,mold
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: backend
+
+      - name: Build instrumented test archive
+        id: build
+        working-directory: backend
+        run: |
+          eval "$(cargo llvm-cov show-env --export-prefix)"
+          prefix="$(basename "${LLVM_PROFILE_FILE}")"
+          prefix="${prefix%%-%*}"
+          echo "profraw_prefix=${prefix}" >> "$GITHUB_OUTPUT"
+          export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-fuse-ld=mold"
+          cargo nextest archive --workspace --archive-file nextest-archive.tar.zst
+          ls -lh nextest-archive.tar.zst
+
+      - name: Upload test archive
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-nextest-archive
+          path: backend/nextest-archive.tar.zst
+          retention-days: 1
+
+  test:
+    name: Backend (test ${{ matrix.shard }}/3)
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -46,11 +102,13 @@ jobs:
           POSTGRES_DB: nomi
         ports:
           - 5432:5432
+        # Ephemeral CI database on tmpfs: eliminates disk fsync waits across 1,300+ sqlx::test DBs.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U nomi"
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
       # nomi-realtime's integration test connects to a real broker on localhost:1883,
       # matching backend/docker-compose.yml's local dev setup — no env override exists,
       # so this service must be reachable at that exact host:port.
@@ -66,28 +124,24 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # The runner's image carries toolchains this job never uses; removing them leaves room for
-      # the build (it ran out of disk linking the test binaries).
-      - name: Free disk space
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      - name: Download test archive
+        uses: actions/download-artifact@v6
+        with:
+          name: backend-nextest-archive
+          path: backend
+
+      - name: Tune ephemeral Postgres for speed
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-
-      # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (the never-type inference
-      # change, rust-lang/rust#148922). Back to stable once sqlx is on 0.8.
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@1.99.1
-        with:
-          components: llvm-tools-preview
-
-      - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@cargo-llvm-cov
-
-      - name: Cache cargo registry and build output
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: backend
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET synchronous_commit = off;" \
+            -c "ALTER SYSTEM SET full_page_writes = off;" \
+            -c "ALTER SYSTEM SET checkpoint_timeout = '1h';" \
+            -c "ALTER SYSTEM SET max_wal_size = '4GB';" \
+            -c "SELECT pg_reload_conf();"
 
       - name: Wait for EMQX
         run: |
@@ -97,19 +151,62 @@ jobs:
           done
           echo "EMQX did not become ready on localhost:1883" && exit 1
 
-      # The workspace's tests, built once with coverage on (a separate plain `cargo test` build
-      # wouldn't fit on the runner's disk next to it). The log feeds the test report below;
-      # pipefail keeps a failing test failing this step.
-      - name: cargo test --workspace (with coverage)
+      - name: Run shard ${{ matrix.shard }}/3
         working-directory: backend
+        env:
+          LLVM_PROFILE_FILE: ${{ github.workspace }}/shard-out/${{ needs.build.outputs.profraw_prefix }}-s${{ matrix.shard }}-%p-%m_%c.profraw
         run: |
-          set -o pipefail
-          cargo llvm-cov --workspace --no-report 2>&1 | tee cargo-test.log
+          mkdir -p "${{ github.workspace }}/shard-out"
+          set +e
+          cargo nextest run \
+            --profile ci \
+            --archive-file nextest-archive.tar.zst \
+            --extract-to target/nextest-run \
+            --workspace-remap . \
+            --partition hash:${{ matrix.shard }}/3
+          status=$?
+          set -e
+          find target/nextest-run -name junit.xml -exec cp {} "${{ github.workspace }}/shard-out/junit.xml" \;
+          exit "$status"
 
-      - name: Coverage report
-        if: ${{ !cancelled() }}
+      - name: Upload shard coverage and JUnit
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-shard-${{ matrix.shard }}
+          path: shard-out
+          retention-days: 1
+
+  backend:
+    name: Backend (cargo test)
+    needs: [build, test]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.99.1
+        with:
+          components: llvm-tools-preview
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+
+      - name: Download test archive and shard outputs
+        uses: actions/download-artifact@v6
+        with:
+          path: artifacts
+
+      - name: Merge coverage and generate reports
         working-directory: backend
         run: |
+          mkdir -p target/llvm-cov-target
+          tar --zstd -xf ../artifacts/backend-nextest-archive/nextest-archive.tar.zst \
+            -C target/llvm-cov-target --strip-components=1 target
+          find ../artifacts/backend-shard-* -name '*.profraw' -exec cp {} target/llvm-cov-target/ \;
           cargo llvm-cov report --json --summary-only --output-path coverage.json
           cargo llvm-cov report --html --output-dir coverage
 
@@ -131,11 +228,17 @@ jobs:
             backend/coverage/html
           retention-days: 14
 
-      # The backend's counterpart to Vitest's report on the frontend job: totals, failures with
-      # their output, tests that ran over 60s, and every test binary's time.
       - name: Test report
         if: always()
         run: |
-          if [ -f backend/cargo-test.log ]; then
-            python3 .github/scripts/cargo-test-summary.py backend/cargo-test.log >> "$GITHUB_STEP_SUMMARY"
+          shopt -s nullglob
+          junits=(artifacts/backend-shard-*/junit.xml)
+          if [ ${#junits[@]} -gt 0 ]; then
+            python3 .github/scripts/cargo-test-summary.py --junit "${junits[@]}" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Verify all test shards passed
+        if: ${{ needs.test.result != 'success' }}
+        run: |
+          echo "One or more backend test shards failed."
+          exit 1

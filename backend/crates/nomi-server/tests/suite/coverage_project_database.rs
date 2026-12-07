@@ -1,8 +1,7 @@
 //! A project's databases for its admins: where they are, the login on request, the tables, and
 //! SQL run as the owner. Shipyard is faked; the "project database" is this test's own database.
 
-mod support;
-
+use crate::support;
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;

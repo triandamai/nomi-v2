@@ -1,8 +1,7 @@
 //! Koda's commands for sandbox projects: run in the sandbox one at a time, finished with the
 //! exit code and output, abandoned ones requeued once.
 
-mod support;
-
+use crate::support;
 use std::sync::Arc;
 use std::time::Duration;
 

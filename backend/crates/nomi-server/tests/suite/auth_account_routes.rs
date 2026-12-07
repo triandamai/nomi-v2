@@ -1,8 +1,7 @@
 //! Signing in (or creating an account) with an emailed code alone, setting a password while
 //! signed in, and switching the active workspace.
 
-mod support;
-
+use crate::support;
 use std::sync::Arc;
 
 use axum::http::StatusCode;

@@ -1,8 +1,7 @@
 //! A crew member's skills (Settings › Crew): typed, uploaded, imported from a link, switched on or
 //! off, edited and removed, for this person only.
 
-mod support;
-
+use crate::support;
 use std::io::Write;
 
 use axum::body::Body;

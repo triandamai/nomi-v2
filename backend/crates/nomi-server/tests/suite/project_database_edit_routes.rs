@@ -2,8 +2,7 @@
 //! key with the columns checked against the table. Shipyard is faked; the "project database" is
 //! this test's own database.
 
-mod support;
-
+use crate::support;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::json;

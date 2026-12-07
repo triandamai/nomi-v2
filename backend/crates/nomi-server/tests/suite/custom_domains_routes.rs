@@ -1,8 +1,7 @@
 //! A project's own domains: adding one gives the records to set, looking them up says which are
 //! found, a verified one can be made primary, and it can be removed. DNS answers are the test's.
 
-mod support;
-
+use crate::support;
 use std::sync::{Arc, LazyLock};
 
 use axum::http::StatusCode;
