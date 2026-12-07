@@ -485,6 +485,14 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 }
             }
 
+            // A design mutation (directions, preview, patch, approval) notifies the studio immediately
+            // so the Design tab updates mid-turn without waiting for the whole turn to finish.
+            if !is_error && matches!(name.as_str(), "propose_directions" | "save_preview" | "patch_preview" | "approve_version") {
+                if let Some((publisher, _)) = mqtt {
+                    let _ = publisher.publish(session_id, &StreamEnvelope::DesignChanged { tool: name.clone() }).await;
+                }
+            }
+
             // A tool that returns a block (a table, a file change, a Connect card) means it to be
             // seen, whether or not the agent narrates the rest of its tool calls.
             let should_post = name.as_str() == crate::views::SHOW_TOOL_NAME

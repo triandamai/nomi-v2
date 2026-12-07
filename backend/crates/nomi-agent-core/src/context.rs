@@ -33,8 +33,7 @@ const TRIM_INPUT_OVER_CHARS: usize = 400;
 /// or waste turns re-reading them.
 const KEPT_WHOLE: &[&str] = &["read_guide", "read_plan", "read_design_skill"];
 
-/// Roughly how much text a conversation carries (files sent as media aren't counted: they're
-/// only ever in the newest message).
+/// Roughly how much text/vision payload a conversation carries.
 pub fn conversation_chars(messages: &[LlmMessage]) -> usize {
     messages
         .iter()
@@ -44,17 +43,17 @@ pub fn conversation_chars(messages: &[LlmMessage]) -> usize {
             ContentBlock::ToolResult { content, .. } => content.len(),
             ContentBlock::ToolUse { input, .. } => input.to_string().len(),
             ContentBlock::Thinking { text, .. } => text.len(),
-            ContentBlock::Media { .. } => 0,
+            ContentBlock::Media { data, .. } => data.len().min(40_000),
         })
         .sum()
 }
 
 /// Trims tool results, and long texts inside tool calls, older than the last `keep_rounds`
-/// rounds once the conversation is over `budget_chars`. Returns how many were trimmed.
+/// rounds once the conversation is over `budget_chars`. Also compacts older tool-produced
+/// `Media` blocks (such as earlier screenshots or generated images) after at most 2 rounds
+/// so vision payloads aren't re-uploaded on every subsequent LLM call, while preserving user
+/// attachments outside tool-result messages. Returns how many blocks were trimmed.
 pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, keep_rounds: usize) -> usize {
-    if conversation_chars(messages) <= budget_chars {
-        return 0;
-    }
     // Where the kept rounds start: the `keep_rounds`-th newest assistant message that called tools.
     let rounds: Vec<usize> = messages
         .iter()
@@ -62,8 +61,32 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
         .filter(|(_, m)| m.role == LlmRole::Assistant && m.content.iter().any(|b| matches!(b, ContentBlock::ToolUse { .. })))
         .map(|(i, _)| i)
         .collect();
+
+    let mut trimmed = 0;
+
+    // Always compact tool-result Media blocks older than the last `keep_rounds.min(2)` rounds
+    // so multi-step visual workflows (like Sora) never re-send old base64 PNGs on every turn.
+    let media_keep = keep_rounds.min(2);
+    if let Some(&media_kept_from) = rounds.len().checked_sub(media_keep).and_then(|i| rounds.get(i)) {
+        for message in &mut messages[..media_kept_from] {
+            let is_tool_result_msg = message.content.iter().any(|b| matches!(b, ContentBlock::ToolResult { .. }));
+            if !is_tool_result_msg {
+                continue;
+            }
+            for block in &mut message.content {
+                if let ContentBlock::Media { name, .. } = block {
+                    *block = ContentBlock::Text { text: format!("[{TRIMMED_MARK} earlier image: {name}]") };
+                    trimmed += 1;
+                }
+            }
+        }
+    }
+
+    if conversation_chars(messages) <= budget_chars {
+        return trimmed;
+    }
     let Some(&kept_from) = rounds.len().checked_sub(keep_rounds).and_then(|i| rounds.get(i)) else {
-        return 0;
+        return trimmed;
     };
     let kept_whole: std::collections::HashSet<String> = messages
         .iter()
@@ -73,7 +96,6 @@ pub fn compact_tool_results(messages: &mut [LlmMessage], budget_chars: usize, ke
             _ => None,
         })
         .collect();
-    let mut trimmed = 0;
     for message in &mut messages[..kept_from] {
         for block in &mut message.content {
             match block {
@@ -246,5 +268,47 @@ mod tests {
         let with_file = format!("{}<attachment id=\"x\"/>", "a".repeat(5_000));
         assert_eq!(clip_older_message(with_file.clone(), 1_000), with_file);
         assert_eq!(clip_older_message("short".into(), 1_000), "short");
+    }
+
+    #[test]
+    fn older_tool_media_is_compacted_while_user_and_recent_media_stay_intact() {
+        let mut messages = vec![LlmMessage {
+            role: LlmRole::User,
+            content: vec![
+                ContentBlock::Text { text: "design this".into() },
+                ContentBlock::Media { media_type: "image/png".into(), data: "user-ref".into(), name: "ref.png".into() },
+            ],
+        }];
+        // Round 0: tool result with generated image (should be compacted once 2 newer rounds exist)
+        messages.push(LlmMessage {
+            role: LlmRole::Assistant,
+            content: vec![ContentBlock::ToolUse { id: "r0".into(), name: "generate_image".into(), input: json!({}), thought_signature: None }],
+        });
+        messages.push(LlmMessage {
+            role: LlmRole::User,
+            content: vec![
+                ContentBlock::ToolResult { tool_use_id: "r0".into(), content: "Generated".into(), is_error: false },
+                ContentBlock::Media { media_type: "image/png".into(), data: "old-gen".into(), name: "hero.png".into() },
+            ],
+        });
+        // Round 1 & Round 2: newer rounds, Round 2 has latest screenshot
+        messages.extend(round("r1", "saved"));
+        messages.push(LlmMessage {
+            role: LlmRole::Assistant,
+            content: vec![ContentBlock::ToolUse { id: "r2".into(), name: "screenshot_preview".into(), input: json!({}), thought_signature: None }],
+        });
+        messages.push(LlmMessage {
+            role: LlmRole::User,
+            content: vec![
+                ContentBlock::ToolResult { tool_use_id: "r2".into(), content: "Shot".into(), is_error: false },
+                ContentBlock::Media { media_type: "image/png".into(), data: "new-shot".into(), name: "shot.png".into() },
+            ],
+        });
+
+        // Even with a huge budget, Round 0's tool-produced Media is compacted.
+        assert_eq!(compact_tool_results(&mut messages, 1_000_000, 4), 1);
+        assert!(matches!(messages[0].content[1], ContentBlock::Media { .. }), "user reference image stays intact");
+        assert!(matches!(&messages[2].content[1], ContentBlock::Text { text } if text.contains("earlier image: hero.png")));
+        assert!(matches!(messages[6].content[1], ContentBlock::Media { .. }), "latest screenshot stays intact");
     }
 }

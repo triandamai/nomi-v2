@@ -102,6 +102,10 @@ impl SubAgent for SupervisorAgent {
         Cow::Borrowed(SUPERVISOR_AGENT_TYPE)
     }
 
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn system_prompt(&self) -> Cow<'static, str> {
         Cow::Borrowed(SUPERVISOR_SYSTEM_PROMPT)
     }

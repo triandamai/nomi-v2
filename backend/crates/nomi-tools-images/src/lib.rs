@@ -270,10 +270,20 @@ fn failure(status: u16, body: &str) -> ImageError {
     ImageError { code, detail }
 }
 
+fn shared_http_client() -> &'static reqwest::Client {
+    static CLIENT: std::sync::OnceLock<reqwest::Client> = std::sync::OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(TIMEOUT_SECS))
+            .build()
+            .expect("image reqwest client")
+    })
+}
+
 /// Sends `body` to the Interactions API at `base_url` and returns the image it made.
 pub async fn generate_at(base_url: &str, key: &str, body: &Value) -> Result<(String, Vec<u8>), ImageError> {
     let other = |e: reqwest::Error| ImageError { code: ImageErrorCode::Other, detail: e.to_string() };
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(TIMEOUT_SECS)).build().map_err(other)?;
+    let client = shared_http_client();
     let response = client
         .post(format!("{}/v1beta/interactions", base_url.trim_end_matches('/')))
         .header("x-goog-api-key", key)

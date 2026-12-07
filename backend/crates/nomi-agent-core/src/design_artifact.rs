@@ -580,14 +580,20 @@ pub async fn save(conn: &mut PgConnection, session_id: Uuid, agent_session_id: U
     .bind(sqlx::types::Json(&artifact.manifest))
     .fetch_one(&mut *tx)
     .await?;
-    for file in &artifact.files {
-        sqlx::query("INSERT INTO design_artifact_files (artifact_id, path, content_type, content) VALUES ($1, $2, $3, $4)")
-            .bind(id)
-            .bind(&file.path)
-            .bind(content_type_of(&file.path).unwrap_or_default())
-            .bind(&file.content)
-            .execute(&mut *tx)
-            .await?;
+    if !artifact.files.is_empty() {
+        let paths: Vec<&str> = artifact.files.iter().map(|f| f.path.as_str()).collect();
+        let content_types: Vec<&str> = artifact.files.iter().map(|f| content_type_of(&f.path).unwrap_or_default()).collect();
+        let contents: Vec<&str> = artifact.files.iter().map(|f| f.content.as_str()).collect();
+        sqlx::query(
+            "INSERT INTO design_artifact_files (artifact_id, path, content_type, content) \
+             SELECT $1, path, content_type, content FROM UNNEST($2::text[], $3::text[], $4::text[]) AS t(path, content_type, content)",
+        )
+        .bind(id)
+        .bind(&paths)
+        .bind(&content_types)
+        .bind(&contents)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(version)

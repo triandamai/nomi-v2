@@ -103,6 +103,10 @@ impl SubAgent for HealthAgent {
         true
     }
 
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn uses_personality(&self) -> bool {
         true
     }

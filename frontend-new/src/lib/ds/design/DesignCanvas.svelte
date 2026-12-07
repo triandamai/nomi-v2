@@ -61,7 +61,7 @@
 		wanted = null,
 		embedded = false,
 		onrefresh,
-		soraActivity: forcedSoraActivity = null,
+		soraActivity: forcedSoraActivity,
 	}: {
 		sessionId: string;
 		directions?: StudioDirectionSet | null;
@@ -82,9 +82,14 @@
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
 
 	let soraTracker = $state(createSoraTracker());
-	const soraActivity = $derived<SoraCanvasActivity | null>(forcedSoraActivity ?? (soraTracker.state.active ? soraTracker.state : null));
+	const soraActivity = $derived<SoraCanvasActivity | null>(
+		forcedSoraActivity !== undefined ? forcedSoraActivity : soraTracker.state.active ? soraTracker.state : null
+	);
 
 	$effect(() => {
+		// When the parent workspace passes `soraActivity` (even as null), it owns the single chat WebSocket
+		// and handles refreshing; avoid opening a duplicate connection here.
+		if (forcedSoraActivity !== undefined) return;
 		const id = sessionId;
 		if (!id || typeof WebSocket === 'undefined') return;
 		return connectChat({
@@ -773,7 +778,7 @@
 		</section>
 	{/if}
 
-	{#if !current && directionList.length === 0}
+	{#if !current && directionList.length === 0 && !soraActivity?.active}
 		<section class="m-auto flex max-w-96 flex-col items-center gap-1.5 p-8 text-center">
 			<h2 class="m-0 text-body font-semibold text-text">{m.studio_empty_title()}</h2>
 			<p class="m-0 text-ui text-text-2">{m.studio_empty_body()}</p>
