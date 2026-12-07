@@ -397,16 +397,29 @@ pub async fn preview_file(State(state): State<AppState>, Path((token, path)): Pa
 #[derive(Deserialize)]
 pub struct ExportQuery {
     pub format: String,
+    #[serde(default)]
+    pub target: Option<String>,
+    #[serde(default)]
+    pub theme: Option<String>,
 }
 
-fn render_kind_for(kind: Kind, format: &str) -> Result<nomi_render::RenderKind, (StatusCode, String)> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExportKind {
+    Render(nomi_render::RenderKind),
+    PenPng,
+    PenPdf,
+}
+
+fn export_kind_for(kind: Kind, format: &str) -> Result<ExportKind, (StatusCode, String)> {
     match (kind, format.trim().to_ascii_lowercase().as_str()) {
-        (Kind::Deck, "pdf") => Ok(nomi_render::RenderKind::DeckPdf),
-        (Kind::Deck, "pptx") => Ok(nomi_render::RenderKind::DeckPptx),
-        (Kind::Video, "mp4") => Ok(nomi_render::RenderKind::VideoMp4),
+        (Kind::Deck, "pdf") => Ok(ExportKind::Render(nomi_render::RenderKind::DeckPdf)),
+        (Kind::Deck, "pptx") => Ok(ExportKind::Render(nomi_render::RenderKind::DeckPptx)),
+        (Kind::Video, "mp4") => Ok(ExportKind::Render(nomi_render::RenderKind::VideoMp4)),
+        (Kind::Design | Kind::Asset, "png") => Ok(ExportKind::PenPng),
+        (Kind::Design | Kind::Asset, "pdf") => Ok(ExportKind::PenPdf),
+        (Kind::Design | Kind::Asset, other) => Err((StatusCode::BAD_REQUEST, format!("designs export as png or pdf, not \"{other}\""))),
         (Kind::Deck, other) => Err((StatusCode::BAD_REQUEST, format!("decks export as pdf or pptx, not \"{other}\""))),
         (Kind::Video, other) => Err((StatusCode::BAD_REQUEST, format!("videos export as mp4, not \"{other}\""))),
-        (_, _) => Err((StatusCode::BAD_REQUEST, "only decks (pdf, pptx) and videos (mp4) can be exported".to_string())),
     }
 }
 
@@ -434,6 +447,19 @@ fn referenced_images(files: &[design_artifact::ArtifactFile]) -> Vec<String> {
     found
 }
 
+fn image_mime_for_name(name: &str) -> &'static str {
+    let lower = name.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".webp") {
+        "image/webp"
+    } else if lower.ends_with(".svg") {
+        "image/svg+xml"
+    } else {
+        "image/jpeg"
+    }
+}
+
 fn export_filename(title: &str, version: i32, ext: &str) -> String {
     let slug: String = title
         .to_ascii_lowercase()
@@ -449,13 +475,50 @@ fn export_filename(title: &str, version: i32, ext: &str) -> String {
     format!("{base}-v{version}.{ext}")
 }
 
-fn export_blob_meta(session_id: Uuid, version: i32, kind: nomi_render::RenderKind) -> (String, &'static str, &'static str) {
+fn clean_cache_tag(raw: Option<&str>) -> Option<String> {
+    let trimmed = raw?.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let slug: String = trimmed
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
+        .collect::<String>()
+        .trim_matches('-')
+        .chars()
+        .take(48)
+        .collect();
+    if slug.is_empty() {
+        None
+    } else {
+        Some(slug)
+    }
+}
+
+fn export_blob_meta(
+    session_id: Uuid,
+    version: i32,
+    kind: ExportKind,
+    target: Option<&str>,
+    theme: Option<&str>,
+) -> (String, &'static str, &'static str) {
     let (ext, content_type) = match kind {
-        nomi_render::RenderKind::DeckPdf => ("pdf", "application/pdf"),
-        nomi_render::RenderKind::DeckPptx => ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
-        nomi_render::RenderKind::VideoMp4 => ("mp4", "video/mp4"),
+        ExportKind::Render(nomi_render::RenderKind::DeckPdf) => ("pdf", "application/pdf"),
+        ExportKind::Render(nomi_render::RenderKind::DeckPptx) => ("pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+        ExportKind::Render(nomi_render::RenderKind::VideoMp4) => ("mp4", "video/mp4"),
+        ExportKind::PenPng => ("png", "image/png"),
+        ExportKind::PenPdf => ("pdf", "application/pdf"),
     };
-    (format!("design-exports/{session_id}/v{version}.{ext}"), content_type, ext)
+    let key = match kind {
+        ExportKind::Render(_) => format!("design-exports/{session_id}/v{version}.{ext}"),
+        ExportKind::PenPng | ExportKind::PenPdf => {
+            let t = clean_cache_tag(target).unwrap_or_else(|| "all".to_string());
+            let th = clean_cache_tag(theme).unwrap_or_else(|| "auto".to_string());
+            format!("design-exports/{session_id}/v{version}.{t}.{th}.{ext}")
+        }
+    };
+    (key, content_type, ext)
 }
 
 fn export_response(bytes: Vec<u8>, content_type: &'static str, filename: &str, cache_hit: bool) -> Response {
@@ -473,9 +536,10 @@ fn export_response(bytes: Vec<u8>, content_type: &'static str, filename: &str, c
     response
 }
 
-/// `GET /api/sessions/:id/design/versions/:version/export?format=pdf|pptx|mp4`:
-/// serves the cached export from S3 when already rendered; otherwise renders on demand via
-/// `nomi-render` (0 MB idle RAM) and persists the file to S3 for future downloads.
+/// `GET /api/sessions/:id/design/versions/:version/export?format=pdf|pptx|mp4|png`:
+/// serves the cached export from S3 when already rendered; otherwise renders on demand
+/// (`.pen` natively via `nomi_agent_design::render`, HTML decks/videos via `nomi-render`)
+/// and persists the file to S3 for future downloads.
 pub async fn export(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
@@ -497,8 +561,14 @@ pub async fn export(
         .await
         .map_err(failed)?
         .ok_or_else(|| (StatusCode::NOT_FOUND, format!("no design version {version}")))?;
-    let render_kind = render_kind_for(manifest.kind, &query.format)?;
-    let (blob_key, content_type, ext) = export_blob_meta(session_id, version, render_kind);
+    let export_kind = export_kind_for(manifest.kind, &query.format)?;
+    let (blob_key, content_type, ext) = export_blob_meta(
+        session_id,
+        version,
+        export_kind,
+        query.target.as_deref(),
+        query.theme.as_deref(),
+    );
     let filename = export_filename(&manifest.title, version, ext);
     let store = nomi_storage::blob::attachment_store();
 
@@ -510,46 +580,94 @@ pub async fn export(
     }
 
     let raw_files = design_artifact::files(&mut conn, session_id, version).await.map_err(failed)?;
-    let bundled = nomi_agent_core::video_runtime::bundle_for(manifest.kind, &raw_files);
 
-    // Stage any `_images/<file>` assets generated by Sora that the deck or video references.
-    let mut binary_files = Vec::new();
-    for img_name in referenced_images(&raw_files) {
-        let key = nomi_agent_core::design_images::key(session_id, &img_name);
-        if let Ok(Some(bytes)) = store.get_bytes(&key).await {
-            binary_files.push(nomi_render::RenderBinaryFile {
-                path: nomi_agent_core::design_images::path_in_version(&img_name),
-                bytes,
-            });
+    let out_bytes: Vec<u8> = match export_kind {
+        ExportKind::PenPng | ExportKind::PenPdf => {
+            use base64::Engine as _;
+            let mut image_map = std::collections::HashMap::new();
+            for img_name in referenced_images(&raw_files) {
+                let key = nomi_agent_core::design_images::key(session_id, &img_name);
+                if let Ok(Some(bytes)) = store.get_bytes(&key).await {
+                    let mime = image_mime_for_name(&img_name);
+                    let path = nomi_agent_core::design_images::path_in_version(&img_name);
+                    let data_uri = format!("data:{mime};base64,{}", base64::engine::general_purpose::STANDARD.encode(&bytes));
+                    image_map.insert(path, data_uri);
+                }
+            }
+            let file_refs: Vec<(&str, &str)> = raw_files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
+            let families = nomi_agent_design::fonts::extract_font_families(&file_refs);
+            let fontdb = nomi_agent_design::fonts::FontCache::global().ensure_loaded(&families).await;
+            let target = query.target.as_deref();
+            let theme = query.theme.as_deref();
+            match export_kind {
+                ExportKind::PenPng => {
+                    let shot = nomi_agent_design::render::render_pen_screenshot_with_assets(
+                        &file_refs,
+                        target,
+                        theme,
+                        &image_map,
+                        fontdb,
+                    )
+                    .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?;
+                    base64::engine::general_purpose::STANDARD
+                        .decode(&shot.png_base64)
+                        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("invalid PNG output: {e}")))?
+                }
+                ExportKind::PenPdf => nomi_agent_design::render::render_pen_pdf_with_assets(
+                    &file_refs,
+                    target,
+                    theme,
+                    &image_map,
+                    fontdb,
+                )
+                .map_err(|e| (StatusCode::UNPROCESSABLE_ENTITY, e))?,
+                ExportKind::Render(_) => unreachable!(),
+            }
         }
-    }
+        ExportKind::Render(render_kind) => {
+            let bundled = nomi_agent_core::video_runtime::bundle_for(manifest.kind, &raw_files);
 
-    let req = nomi_render::RenderRequest {
-        kind: render_kind,
-        title: Some(manifest.title.clone()),
-        files: bundled
-            .into_iter()
-            .map(|f| nomi_render::RenderFile { path: f.path, content: f.content })
-            .collect(),
-        binary_files,
+            // Stage any `_images/<file>` assets generated by Sora that the deck or video references.
+            let mut binary_files = Vec::new();
+            for img_name in referenced_images(&raw_files) {
+                let key = nomi_agent_core::design_images::key(session_id, &img_name);
+                if let Ok(Some(bytes)) = store.get_bytes(&key).await {
+                    binary_files.push(nomi_render::RenderBinaryFile {
+                        path: nomi_agent_core::design_images::path_in_version(&img_name),
+                        bytes,
+                    });
+                }
+            }
+
+            let req = nomi_render::RenderRequest {
+                kind: render_kind,
+                title: Some(manifest.title.clone()),
+                files: bundled
+                    .into_iter()
+                    .map(|f| nomi_render::RenderFile { path: f.path, content: f.content })
+                    .collect(),
+                binary_files,
+            };
+
+            let out = nomi_render::Renderer::shared().render(&req).await.map_err(|e| match e {
+                nomi_render::RenderError::InvalidInput(m) => (StatusCode::BAD_REQUEST, m),
+                nomi_render::RenderError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
+                nomi_render::RenderError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
+                nomi_render::RenderError::Failed(m) => (StatusCode::UNPROCESSABLE_ENTITY, m),
+                nomi_render::RenderError::Internal(m) => {
+                    tracing::error!(error = %m, "design export: internal render error");
+                    (StatusCode::INTERNAL_SERVER_ERROR, "export failed".to_string())
+                }
+            })?;
+            out.bytes
+        }
     };
 
-    let out = nomi_render::Renderer::shared().render(&req).await.map_err(|e| match e {
-        nomi_render::RenderError::InvalidInput(m) => (StatusCode::BAD_REQUEST, m),
-        nomi_render::RenderError::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, m),
-        nomi_render::RenderError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, m),
-        nomi_render::RenderError::Failed(m) => (StatusCode::UNPROCESSABLE_ENTITY, m),
-        nomi_render::RenderError::Internal(m) => {
-            tracing::error!(error = %m, "design export: internal render error");
-            (StatusCode::INTERNAL_SERVER_ERROR, "export failed".to_string())
-        }
-    })?;
-
-    if let Err(e) = store.put_bytes(&blob_key, out.bytes.clone(), out.content_type).await {
+    if let Err(e) = store.put_bytes(&blob_key, out_bytes.clone(), content_type).await {
         tracing::warn!(error = %e, key = %blob_key, "design export: failed to cache rendered file in S3");
     }
 
-    Ok(export_response(out.bytes, out.content_type, &filename, false))
+    Ok(export_response(out_bytes, content_type, &filename, false))
 }
 
 #[cfg(test)]
@@ -619,11 +737,14 @@ mod tests {
 
     #[test]
     fn export_format_matches_kind_and_extracts_images() {
-        assert_eq!(render_kind_for(Kind::Deck, "PDF").unwrap(), nomi_render::RenderKind::DeckPdf);
-        assert_eq!(render_kind_for(Kind::Deck, "pptx").unwrap(), nomi_render::RenderKind::DeckPptx);
-        assert_eq!(render_kind_for(Kind::Video, "mp4").unwrap(), nomi_render::RenderKind::VideoMp4);
-        assert!(render_kind_for(Kind::Deck, "mp4").is_err());
-        assert!(render_kind_for(Kind::Design, "pdf").is_err());
+        assert_eq!(export_kind_for(Kind::Deck, "PDF").unwrap(), ExportKind::Render(nomi_render::RenderKind::DeckPdf));
+        assert_eq!(export_kind_for(Kind::Deck, "pptx").unwrap(), ExportKind::Render(nomi_render::RenderKind::DeckPptx));
+        assert_eq!(export_kind_for(Kind::Video, "mp4").unwrap(), ExportKind::Render(nomi_render::RenderKind::VideoMp4));
+        assert_eq!(export_kind_for(Kind::Design, "PNG").unwrap(), ExportKind::PenPng);
+        assert_eq!(export_kind_for(Kind::Design, "pdf").unwrap(), ExportKind::PenPdf);
+        assert_eq!(export_kind_for(Kind::Asset, "png").unwrap(), ExportKind::PenPng);
+        assert!(export_kind_for(Kind::Deck, "mp4").is_err());
+        assert!(export_kind_for(Kind::Design, "pptx").is_err());
         assert_eq!(export_filename("Roti Pagi Pitch!", 2, "pdf"), "roti-pagi-pitch-v2.pdf");
 
         let files = vec![design_artifact::ArtifactFile {
@@ -634,16 +755,24 @@ mod tests {
 
         let sid = Uuid::nil();
         assert_eq!(
-            export_blob_meta(sid, 3, nomi_render::RenderKind::DeckPdf),
+            export_blob_meta(sid, 3, ExportKind::Render(nomi_render::RenderKind::DeckPdf), None, None),
             (format!("design-exports/{sid}/v3.pdf"), "application/pdf", "pdf")
         );
         assert_eq!(
-            export_blob_meta(sid, 3, nomi_render::RenderKind::DeckPptx).2,
+            export_blob_meta(sid, 3, ExportKind::Render(nomi_render::RenderKind::DeckPptx), None, None).2,
             "pptx"
         );
         assert_eq!(
-            export_blob_meta(sid, 3, nomi_render::RenderKind::VideoMp4),
+            export_blob_meta(sid, 3, ExportKind::Render(nomi_render::RenderKind::VideoMp4), None, None),
             (format!("design-exports/{sid}/v3.mp4"), "video/mp4", "mp4")
+        );
+        assert_eq!(
+            export_blob_meta(sid, 3, ExportKind::PenPng, Some("Checkout Screen"), Some("dark")),
+            (format!("design-exports/{sid}/v3.checkout-screen.dark.png"), "image/png", "png")
+        );
+        assert_eq!(
+            export_blob_meta(sid, 3, ExportKind::PenPdf, None, None),
+            (format!("design-exports/{sid}/v3.all.auto.pdf"), "application/pdf", "pdf")
         );
 
         let hit = export_response(vec![1, 2], "application/pdf", "deck-v3.pdf", true);

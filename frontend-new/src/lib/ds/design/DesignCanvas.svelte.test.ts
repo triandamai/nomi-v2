@@ -224,4 +224,34 @@ describe('DesignCanvas', () => {
 		await expect.element(cursor).toHaveTextContent('Sora');
 		await expect.element(cursor).toHaveTextContent('Drawing hero-section');
 	});
+
+	it('offers PNG and PDF exports for .pen versions and triggers download from the export endpoint', async () => {
+		const pen = JSON.stringify({ version: '1.0', children: [{ id: 'home', type: 'frame', name: 'Home', width: 390, height: 600 }] });
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.endsWith('/canvas.pen')) return new Response(pen, { status: 200 });
+			if (url.includes('/export?format=png')) {
+				return new Response(new Uint8Array([137, 80, 78, 71]), {
+					status: 200,
+					headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="home-v3.png"' },
+				});
+			}
+			return new Response('', { status: 404 });
+		});
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			const penVersion: StudioPreview = { ...previews[1], version: 3, pages: [{ path: 'home', title: 'Home' }], elements: [], pen_files: ['canvas.pen'] };
+			render(DesignCanvas, { sessionId: 's1', directions, previews: [penVersion], feedback: [], approval: null });
+
+			await expect.element(page.getByTestId('openpencil-canvas')).toBeInTheDocument();
+			await page.getByRole('button', { name: 'Export' }).click();
+			await expect.element(page.getByRole('menuitem', { name: 'PNG' })).toBeVisible();
+			await expect.element(page.getByRole('menuitem', { name: 'PDF' })).toBeVisible();
+			await page.getByRole('menuitem', { name: 'PNG' }).click();
+
+			await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalledWith('/chat/s1/api/design/versions/3/export?format=png'));
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });

@@ -35,7 +35,7 @@ async function signedIn(run: () => Promise<Response>): Promise<Response> {
 
 const text = (value: unknown): value is string => typeof value === 'string';
 
-const EXPORT_FORMATS = new Set(['pdf', 'pptx', 'mp4']);
+const EXPORT_FORMATS = new Set(['pdf', 'pptx', 'mp4', 'png']);
 
 async function exportedFile(response: Response): Promise<Response> {
 	if (!response.ok || !response.body) {
@@ -80,9 +80,15 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				return answer(await publishStudioVersion(event, sessionId, body.version));
 			}
 			if (method === 'GET' && path.length === 4 && path[1] === 'versions' && path[3] === 'export') {
-				const format = new URL(request.url).searchParams.get('format') ?? '';
+				const reqUrl = new URL(request.url);
+				const format = reqUrl.searchParams.get('format') ?? '';
 				if (!/^\d+$/.test(path[2]) || !EXPORT_FORMATS.has(format)) return bad();
-				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?format=${format}`));
+				const forward = new URLSearchParams({ format });
+				const target = reqUrl.searchParams.get('target')?.trim();
+				const theme = reqUrl.searchParams.get('theme')?.trim();
+				if (target) forward.set('target', target);
+				if (theme) forward.set('theme', theme);
+				return exportedFile(await apiFetch(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/versions/${path[2]}/export?${forward.toString()}`));
 			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'refine') {
 				const body = await read(request);
