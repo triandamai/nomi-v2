@@ -6,7 +6,13 @@ export type Block =
 	| { type: 'tool_use'; id: string; name: string; input: unknown; thought_signature?: string }
 	| { type: 'tool_result'; tool_use_id: string; content: string; is_error: boolean };
 export type Message = { role: 'user' | 'assistant'; content: Block[] };
-export type TurnRequest = { system: string; messages: Message[]; tools: ReturnType<typeof toolSchema>[]; max_tokens: number };
+export type TurnRequest = {
+	system: string;
+	messages: Message[];
+	tools: ReturnType<typeof toolSchema>[];
+	max_tokens: number;
+	admin_model_id?: string | null;
+};
 export type TurnReply = {
 	content: Block[];
 	stop_reason: 'end_turn' | 'tool_use' | 'max_tokens' | 'other';

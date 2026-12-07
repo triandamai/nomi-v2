@@ -1,9 +1,9 @@
 <script lang="ts">
-	import { X } from '@lucide/svelte';
+	import { Sparkles, X } from '@lucide/svelte';
 	import type { ChatChannelSummary, ChatMessage, GoogleConnectionInfo, Issue, Member } from '$lib/domain/types';
 	import ChatComposer from './ChatComposer.svelte';
 	import ChatMessageItem from './ChatMessageItem.svelte';
-	import { getTypingMemberIds, onChatEvent } from './chat.svelte';
+	import { getBotThinking, getTypingMemberIds, onChatEvent } from './chat.svelte';
 
 	let {
 		channelId,
@@ -44,6 +44,7 @@
 			.map((id) => members.find((m) => m.id === id)?.name)
 			.filter(Boolean) as string[],
 	);
+	const botThinkingName = $derived(getBotThinking(channelId, parentId));
 
 	async function loadThread(scrollBottom = false) {
 		const res = await fetch(`/api/chat/channels/${channelId}/messages?parentId=${parentId}&limit=100`);
@@ -70,7 +71,7 @@
 		const cid = channelId;
 		const pid = parentId;
 		return onChatEvent((ev) => {
-			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update') return;
+			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking') return;
 			if (ev.channelId === cid && (ev.parentId === pid || ev.messageId === pid)) {
 				void loadThread(ev.type === 'message:new');
 			}
@@ -143,7 +144,12 @@
 	</div>
 
 	<div class="shrink-0 border-t border-border p-3">
-		{#if typingNames.length > 0}
+		{#if botThinkingName}
+			<p class="mb-1.5 flex items-center gap-1.5 text-label text-accent">
+				<Sparkles size={11} class="animate-pulse" />
+				<span>{botThinkingName} is thinking…</span>
+			</p>
+		{:else if typingNames.length > 0}
 			<p class="mb-1.5 text-label text-text-3">{typingNames.join(', ')} {typingNames.length === 1 ? 'is' : 'are'} typing…</p>
 		{/if}
 		<ChatComposer
