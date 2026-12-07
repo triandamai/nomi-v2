@@ -620,20 +620,51 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
         out.push_str(&format!("\nScreens: {}", list.join(", ")));
     }
     if shot.diagnostics.is_empty() {
-        out.push_str("\nDiagnostics: none (layout, contrast, hierarchy, and anti-slop checks all passed).");
+        out.push_str(
+            "\nDiagnostics: none (layout, contrast, hierarchy, and anti-slop checks all passed).\n\
+             Inspect the attached PNG critically: if the layout, hierarchy, contrast, and imagery already look sharp and \
+             intentional, present it to the user immediately without making busywork edits. Only if you spot a real visual \
+             flaw, fix it in one surgical patch_preview call (never rewrite the full canvas.pen with save_preview), then present.",
+        );
     } else {
         out.push_str("\nDiagnostics (fix these before presenting):");
         for d in &shot.diagnostics {
             out.push_str(&format!("\n- {d}"));
         }
+        out.push_str(
+            "\nFix the diagnostics above (and any obvious visual flaw in the PNG) in one surgical patch_preview call — \
+             never rewrite the full canvas.pen with save_preview — then take one quick screenshot_preview and present to the user.",
+        );
     }
-    out.push_str(
-        "\nInspect the attached PNG image critically like a senior design director: name 2 concrete visual flaws or \
-         slop reflexes you see (border soup, weak headline/body scale, cramped padding, repetitive cards, generic \
-         placeholders, low contrast) and fix them in one pass with patch_preview (or generate_image + patch_preview \
-         for a signature hero visual), then re-screenshot before presenting to the user.",
-    );
     out
+}
+
+/// Refuses full `.pen` rewrites through `save_preview` once a `.pen` version already exists for the
+/// direction, steering Sora to `patch_preview` unless `replace_all: true` is explicitly passed for
+/// a from-scratch redesign (or a multi-part `finished: false` draft is already underway).
+pub fn check_pen_rewrite_guard(
+    previous_version: Option<i32>,
+    previous: &[ArtifactFile],
+    draft: &[ArtifactFile],
+    sent: &[ArtifactFile],
+    replace_all: bool,
+) -> Result<(), String> {
+    let Some(version) = previous_version else {
+        return Ok(());
+    };
+    if replace_all || !draft.is_empty() {
+        return Ok(());
+    }
+    let had_pen = previous.iter().any(|f| f.path.ends_with(".pen"));
+    let sends_pen = sent.iter().any(|f| f.path.ends_with(".pen"));
+    if had_pen && sends_pen {
+        return Err(format!(
+            "A .pen preview already exists for this direction (version {version}): do not rewrite .pen files with {SAVE_PREVIEW}. \
+             Use {PATCH_PREVIEW} instead — it applies surgical update/remove/insert ops (including parent_id: \"root\" to add or replace top-level screens) \
+             and set_variable in seconds without rewriting {PEN_ENTRY}. Pass replace_all: true to {SAVE_PREVIEW} only when doing a complete from-scratch redesign."
+        ));
+    }
+    Ok(())
 }
 
 /// `save_preview`: checks the files, saves them as the chat's next preview version, and
@@ -648,15 +679,15 @@ impl Tool for SavePreview {
         ToolDefinition {
             name: SAVE_PREVIEW.to_string(),
             description: format!(
-                "Build a preview of one proposed direction as an OpenPencil scene graph ({PEN_ENTRY}): \
-                 do not build raw HTML pages. Include design variables ($color-*, typography, spacing), a design \
-                 system frame (colours, type scale, buttons, form fields, components), and app flow screen frames, \
-                 with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its \
-                 screen/frame, the same across screens that share the element). A preview can be sent in pieces if large: \
-                 send calls with finished false, and the last call with finished true, which saves the preview as a new version \
-                 (describe elements on that last call; what you said about an element before carries over). To change a preview, \
-                 send the updated {PEN_ENTRY} (the rest stay as they were, with the same ids; drop a file with remove), and name in \
-                 resolves the open feedback the new version dealt with."
+                "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph ({PEN_ENTRY}) \
+                 as compact single-line minified JSON (no indentation/newlines) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. \
+                 For {PEN_ENTRY} v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen \
+                 with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across \
+                 screens that share the element) — then append every extra screen (mobile, secondary views) via {PATCH_PREVIEW} (op: \"insert\", parent_id: \"root\"). \
+                 A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. \
+                 Once a .pen preview exists, ALWAYS use {PATCH_PREVIEW} for every fix, polish pass, user feedback change, or extra screen — \
+                 {SAVE_PREVIEW} rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. \
+                 Name in resolves the open feedback the new version dealt with."
             ),
             input_schema: design_artifact::artifact_input_schema(),
         }
@@ -682,6 +713,7 @@ impl Tool for SavePreview {
         let sent = design_artifact::parse_file_list(&input)?;
         let remove = design_artifact::removals(&input)?;
         let finished = input.get("finished").and_then(Value::as_bool).unwrap_or(true);
+        let replace_all = input.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
         let direction_id = input.get("direction_id").and_then(Value::as_str).ok_or("direction_id is required")?.trim().to_lowercase();
         let resolutions = design_feedback::parse_resolutions(&input)?;
         let unsaved = |e: sqlx::Error| {
@@ -694,6 +726,12 @@ impl Tool for SavePreview {
         }
         nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.map_err(unsaved)?.preview_allowed(design)?;
         let draft = design_draft::draft(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
+        let before = design_artifact::latest_of_direction(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
+        let previous = match &before {
+            Some((version, _)) => design_artifact::files(&mut **conn, session_id, *version).await.map_err(unsaved)?,
+            None => Vec::new(),
+        };
+        check_pen_rewrite_guard(before.as_ref().map(|(v, _)| *v), &previous, &draft, &sent, replace_all)?;
         if !finished {
             let mut paths: Vec<&str> = draft.iter().map(|f| f.path.as_str()).collect();
             paths.extend(sent.iter().map(|f| f.path.as_str()).filter(|path| !draft.iter().any(|f| f.path == *path)));
@@ -704,11 +742,6 @@ impl Tool for SavePreview {
             design_draft::stage(&mut **conn, session_id, &direction_id, &sent).await.map_err(unsaved)?;
             return Ok(ToolOutcome::text(message));
         }
-        let before = design_artifact::latest_of_direction(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
-        let previous = match &before {
-            Some((version, _)) => design_artifact::files(&mut **conn, session_id, *version).await.map_err(unsaved)?,
-            None => Vec::new(),
-        };
         let drafted: Vec<String> = draft.iter().map(|f| f.path.clone()).collect();
         let merged = design_draft::merge(previous, draft, sent, &remove);
         let mut artifact = DesignArtifact::from_files(&input, merged).map_err(|e| if drafted.is_empty() { e } else { format!("{e}. {DRAFT_KEPT}") })?;
@@ -878,22 +911,34 @@ pub fn apply_pen_patch(files: &[ArtifactFile], ops: &[Value]) -> Result<Vec<Arti
                 let new_node = op.get("node").filter(|v| v.is_object()).ok_or_else(|| format!("ops[{op_idx}]: node must be an object"))?;
                 let index = op.get("index").and_then(Value::as_u64).map(|i| i as usize);
                 let mut inserted = false;
-                for (_, doc) in &mut pen_docs {
-                    if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
-                        for frame in frames.iter_mut() {
-                            if let Some(sid) = screen_id {
-                                if frame.get("id").and_then(Value::as_str) != Some(sid) {
-                                    continue;
-                                }
-                            }
-                            if insert_node_in(frame, parent_id, new_node, index) {
-                                inserted = true;
-                                break;
-                            }
+                if parent_id == "root" {
+                    let target_idx = pen_docs.iter().position(|(i, _)| updated[*i].path == PEN_ENTRY).unwrap_or(0);
+                    if let Some(doc_obj) = pen_docs[target_idx].1.as_object_mut() {
+                        let entry = doc_obj.entry("children".to_string()).or_insert_with(|| Value::Array(Vec::new()));
+                        if let Some(frames) = entry.as_array_mut() {
+                            let pos = index.map(|i| i.min(frames.len())).unwrap_or(frames.len());
+                            frames.insert(pos, new_node.clone());
+                            inserted = true;
                         }
                     }
-                    if inserted {
-                        break;
+                } else {
+                    for (_, doc) in &mut pen_docs {
+                        if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
+                            for frame in frames.iter_mut() {
+                                if let Some(sid) = screen_id {
+                                    if frame.get("id").and_then(Value::as_str) != Some(sid) {
+                                        continue;
+                                    }
+                                }
+                                if insert_node_in(frame, parent_id, new_node, index) {
+                                    inserted = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if inserted {
+                            break;
+                        }
                     }
                 }
                 if !inserted {
@@ -901,7 +946,12 @@ pub fn apply_pen_patch(files: &[ArtifactFile], ops: &[Value]) -> Result<Vec<Arti
                 }
             }
             "set_variable" => {
-                let name = op.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: name is required for set_variable"))?;
+                let name = op
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().trim_start_matches('$'))
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| format!("ops[{op_idx}]: name is required for set_variable"))?;
                 let value = op.get("value").filter(|v| !v.is_null()).ok_or_else(|| format!("ops[{op_idx}]: value is required for set_variable"))?;
                 let target_idx = pen_docs.iter().position(|(i, _)| updated[*i].path == PEN_ENTRY).unwrap_or(0);
                 let doc_obj = pen_docs[target_idx].1.as_object_mut().ok_or("root .pen document must be an object")?;
@@ -928,9 +978,9 @@ impl Tool for PatchPreview {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: PATCH_PREVIEW.to_string(),
-            description: "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, \
-                          or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. \
-                          Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback."
+            description: "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after screenshot_preview, \
+                          user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens \
+                          with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -947,7 +997,7 @@ impl Tool for PatchPreview {
                                 "id": {"type": "string", "description": "Target node id (for update or remove)"},
                                 "screen_id": {"type": "string", "description": "Optional top-level frame id to scope the edit"},
                                 "props": {"type": "object", "description": "Properties to merge into the node (for update; null removes a key)"},
-                                "parent_id": {"type": "string", "description": "Parent frame id (for insert)"},
+                                "parent_id": {"type": "string", "description": "Parent node id, or \"root\" to insert a new top-level screen/frame (for insert)"},
                                 "node": {"type": "object", "description": "New .pen node to insert (for insert)"},
                                 "index": {"type": "integer", "description": "Optional child index (for insert; appends if omitted)"},
                                 "name": {"type": "string", "description": "Variable name without $ (for set_variable)"},
@@ -1539,5 +1589,59 @@ pub(crate) mod tests {
 
         let err = apply_pen_patch(&files, &[json!({ "op": "update", "id": "missing", "props": { "x": 1 } })]).unwrap_err();
         assert!(err.contains("no node with id \"missing\""), "{err}");
+    }
+
+    #[test]
+    fn patch_preview_inserts_top_level_screens_at_root_and_strips_dollar_from_variables() {
+        let doc = json!({
+            "version": "1.0",
+            "variables": {},
+            "children": [
+                { "type": "frame", "id": "home", "name": "Home", "width": 1440, "children": [] }
+            ]
+        });
+        let files = vec![ArtifactFile { path: "canvas.pen".into(), content: doc.to_string() }];
+        let ops = vec![
+            json!({
+                "op": "insert",
+                "parent_id": "root",
+                "node": { "type": "frame", "id": "mobile", "name": "Mobile", "x": 1560, "width": 390, "children": [] }
+            }),
+            json!({
+                "op": "insert",
+                "parent_id": "root",
+                "index": 0,
+                "node": { "type": "frame", "id": "tokens", "name": "Design System", "x": -480, "width": 360, "children": [] }
+            }),
+            json!({
+                "op": "set_variable",
+                "name": "$color-accent",
+                "value": { "type": "color", "value": "#B5532A" }
+            }),
+        ];
+        let patched = apply_pen_patch(&files, &ops).unwrap();
+        let out: Value = serde_json::from_str(&patched[0].content).unwrap();
+        let ids: Vec<&str> = out["children"].as_array().unwrap().iter().filter_map(|n| n["id"].as_str()).collect();
+        assert_eq!(ids, vec!["tokens", "home", "mobile"]);
+        assert_eq!(out["variables"]["color-accent"]["value"], "#B5532A");
+        assert!(out["variables"].get("$color-accent").is_none());
+    }
+
+    #[test]
+    fn save_preview_refuses_full_pen_rewrite_unless_replace_all_or_first_version() {
+        let pen = vec![ArtifactFile { path: "canvas.pen".into(), content: "{}".into() }];
+        let html = vec![ArtifactFile { path: "index.html".into(), content: "<html></html>".into() }];
+
+        // v1 creation is always allowed.
+        assert!(check_pen_rewrite_guard(None, &[], &[], &pen, false).is_ok());
+        // Updating an existing .pen via save_preview without replace_all is rejected.
+        let err = check_pen_rewrite_guard(Some(1), &pen, &[], &pen, false).unwrap_err();
+        assert!(err.contains("patch_preview") && err.contains("replace_all"), "{err}");
+        // Explicit replace_all: true allows a from-scratch redesign.
+        assert!(check_pen_rewrite_guard(Some(1), &pen, &[], &pen, true).is_ok());
+        // Completing an already-staged multi-part draft is allowed.
+        assert!(check_pen_rewrite_guard(Some(1), &pen, &pen, &pen, false).is_ok());
+        // HTML decks/videos are completely unaffected.
+        assert!(check_pen_rewrite_guard(Some(1), &html, &[], &html, false).is_ok());
     }
 }
