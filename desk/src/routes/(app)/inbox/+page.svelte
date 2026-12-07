@@ -13,13 +13,15 @@
 	const ws = $derived(data.ws);
 	const pm = $derived(data.pm);
 
-	let filter = $state<'all' | 'mention' | 'assign' | 'comment' | 'status'>('all');
+	let filter = $state<'all' | 'chat' | 'mention' | 'assign' | 'comment' | 'status'>('all');
 	let unreadOnly = $state(false);
 	let selectedId = $state<number | null>(null);
 
 	const list = $derived(
 		pm.notifications.filter((n) => {
 			if (unreadOnly && n.readAt) return false;
+			if (filter === 'chat') return n.kind === 'chat_mention' || n.kind === 'chat_dm' || n.kind === 'chat_reply';
+			if (filter === 'mention') return n.kind === 'mention' || n.kind === 'chat_mention';
 			if (filter !== 'all' && n.kind !== filter) return false;
 			return true;
 		}),
@@ -62,6 +64,7 @@
 		<div class="flex items-center gap-1 overflow-x-auto border-b border-border px-3 py-1.5">
 			{#each [
 				['all', 'All'],
+				['chat', 'Chat'],
 				['mention', 'Mentions'],
 				['assign', 'Assigned'],
 				['comment', 'Comments'],

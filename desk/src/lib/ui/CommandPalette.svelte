@@ -6,11 +6,14 @@
 		BookOpen,
 		CalendarDays,
 		FolderKanban,
+		Hash,
 		Inbox,
 		Keyboard,
 		LayoutDashboard,
 		Library,
 		ListChecks,
+		Lock,
+		MessageSquare,
 		Moon,
 		PanelLeft,
 		Plus,
@@ -20,7 +23,10 @@
 		Sun,
 		Users,
 	} from '@lucide/svelte';
+	import { channelDisplayName, messageSnippet } from '$lib/domain/chat';
+	import type { ChatMessage } from '$lib/domain/types';
 	import type { ProjectsWorkspace } from '$lib/server/projects-repo';
+	import { chatUi, getPreferredChatHref } from './chat/chat.svelte';
 	import { openIssue, openNewIssue, openPost, toggleSidebar, ui } from './client.svelte';
 	import { themeState, toggleDeskTheme } from './theme.svelte';
 	import type { Workspace } from './ws';
@@ -34,6 +40,23 @@
 	let q = $state('');
 	let activeIdx = $state(0);
 	let inputEl = $state<HTMLInputElement>();
+	let chatHits = $state<ChatMessage[]>([]);
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+	$effect(() => {
+		const term = q.trim();
+		clearTimeout(searchTimer);
+		if (!ui.palette || term.length < 2) {
+			chatHits = [];
+			return;
+		}
+		searchTimer = setTimeout(() => {
+			void fetch(`/api/chat/search?q=${encodeURIComponent(term)}&limit=6`)
+				.then((r) => (r.ok ? r.json() : { messages: [] }))
+				.then((j: { messages: ChatMessage[] }) => (chatHits = j.messages ?? []))
+				.catch(() => (chatHits = []));
+		}, 180);
+	});
 
 	type PaletteItem = {
 		id: string;
@@ -61,6 +84,8 @@
 		const actions: PaletteItem[] = [
 			{ id: 'act-issue', group: 'Actions', label: 'Create new issue', shortcut: 'N', kind: 'action', icon: Plus, run: () => { close(); openNewIssue({ projectId: pm?.projects[0]?.id }); } },
 			{ id: 'act-project', group: 'Actions', label: 'Create new project', shortcut: 'P', kind: 'action', icon: FolderKanban, run: () => { close(); ui.newProject = true; } },
+			{ id: 'act-channel', group: 'Actions', label: 'Create new chat channel', kind: 'action', icon: Hash, run: () => { close(); chatUi.newChannelModal = true; } },
+			{ id: 'act-dm', group: 'Actions', label: 'New direct message', kind: 'action', icon: MessageSquare, run: () => { close(); chatUi.newDmModal = true; } },
 			{ id: 'act-post', group: 'Actions', label: 'Create new social post', kind: 'action', icon: Plus, run: () => { close(); openPost(null, { ownerId: meId }); } },
 			{ id: 'act-nomi', group: 'Actions', label: 'Ask Nomi AI assistant', meta: 'Plan, draft, analyze', kind: 'action', icon: Sparkles, run: () => { close(); ui.agent = true; } },
 			{ id: 'act-sidebar', group: 'Actions', label: ui.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar', shortcut: '[', kind: 'action', icon: PanelLeft, run: () => { close(); toggleSidebar(); } },
@@ -70,6 +95,7 @@
 
 		const navs: PaletteItem[] = [
 			{ id: 'nav-home', group: 'Go to', label: 'Home', shortcut: 'G H', kind: 'nav', icon: LayoutDashboard, run: () => { close(); goto('/'); } },
+			{ id: 'nav-chat', group: 'Go to', label: 'Team Chat', shortcut: '⌘⇧M', kind: 'nav', icon: MessageSquare, run: () => { close(); goto(getPreferredChatHref()); } },
 			{ id: 'nav-inbox', group: 'Go to', label: 'Inbox', shortcut: 'G I', kind: 'nav', icon: Inbox, run: () => { close(); goto('/inbox'); } },
 			{ id: 'nav-mywork', group: 'Go to', label: 'My Work', shortcut: 'G T', kind: 'nav', icon: ListChecks, run: () => { close(); goto('/my-work'); } },
 			{ id: 'nav-projects', group: 'Go to', label: 'Projects directory', shortcut: 'G P', kind: 'nav', icon: FolderKanban, run: () => { close(); goto('/projects'); } },
@@ -80,6 +106,45 @@
 			{ id: 'nav-team', group: 'Go to', label: 'Team', shortcut: 'G M', kind: 'nav', icon: Users, run: () => { close(); goto('/team'); } },
 			{ id: 'nav-settings', group: 'Go to', label: 'Settings', shortcut: 'G S', kind: 'nav', icon: Settings, run: () => { close(); goto('/settings'); } },
 		];
+
+		const matchingChannels = (chatUi.overview.channels ?? [])
+			.filter((c) => {
+				const name = channelDisplayName(c, ws?.members ?? [], meId).toLowerCase();
+				return !term || name.includes(term) || (c.topic ?? '').toLowerCase().includes(term);
+			})
+			.slice(0, term ? 6 : 4);
+		for (const c of matchingChannels) {
+			const name = channelDisplayName(c, ws?.members ?? [], meId);
+			out.push({
+				id: `chat-ch-${c.id}`,
+				group: 'Chat channels',
+				label: c.kind === 'public' || c.kind === 'private' ? `#${name}` : name,
+				meta: c.unreadCount > 0 ? `${c.unreadCount} unread` : c.topic || undefined,
+				kind: 'nav',
+				icon: c.kind === 'private' ? Lock : c.kind === 'public' ? Hash : MessageSquare,
+				run: () => {
+					close();
+					goto(`/chat/${c.id}`);
+				},
+			});
+		}
+
+		for (const m of chatHits) {
+			const ch = chatUi.overview.channels.find((c) => c.id === m.channelId);
+			const chName = ch ? (ch.kind === 'public' || ch.kind === 'private' ? `#${ch.name}` : channelDisplayName(ch, ws?.members ?? [], meId)) : 'Chat';
+			out.push({
+				id: `chat-msg-${m.id}`,
+				group: 'Chat messages',
+				label: messageSnippet(m.body, m.attachments.length),
+				meta: chName,
+				kind: 'nav',
+				icon: MessageSquare,
+				run: () => {
+					close();
+					goto(`/chat/${m.channelId}${m.parentId ? `?thread=${m.parentId}` : ''}`);
+				},
+			});
+		}
 
 		const matchingProjects = (pm?.projects ?? [])
 			.filter((p) => !p.archived && (!term || `${p.key} ${p.name}`.toLowerCase().includes(term)))
@@ -164,7 +229,7 @@
 				bind:this={inputEl}
 				bind:value={q}
 				onkeydown={onKey}
-				placeholder="Search issues (e.g. KAN-44), projects, or commands…"
+				placeholder="Search issues (KAN-44), channels, messages, or commands…"
 				class="min-w-0 flex-1 bg-transparent text-ui outline-none placeholder:text-text-3"
 			/>
 			<kbd class="rounded-xs border border-border px-1.5 py-0.5 font-mono text-label text-text-3">ESC</kbd>

@@ -25,6 +25,7 @@
 		LogOut,
 		Megaphone,
 		Menu,
+		MessageSquare,
 		Moon,
 		PanelLeftClose,
 		PanelLeftOpen,
@@ -59,6 +60,13 @@
 	import ProjectIcon from '$lib/ui/pm/ProjectIcon.svelte';
 	import TeamIcon from '$lib/ui/pm/TeamIcon.svelte';
 	import TeamModal from '$lib/ui/pm/TeamModal.svelte';
+	import ChatLightbox from '$lib/ui/chat/ChatLightbox.svelte';
+	import ChatSidebarNav from '$lib/ui/chat/ChatSidebarNav.svelte';
+	import MessageToIssueModal from '$lib/ui/chat/MessageToIssueModal.svelte';
+	import NewChannelModal from '$lib/ui/chat/NewChannelModal.svelte';
+	import NewDmModal from '$lib/ui/chat/NewDmModal.svelte';
+	import { chatUi, getPreferredChatHref, initChatRealtime, syncChatOverview } from '$lib/ui/chat/chat.svelte';
+	import { channelDisplayName } from '$lib/domain/chat';
 	import { initTheme, themeState, toggleDeskTheme } from '$lib/ui/theme.svelte';
 	import { memberName, timeAgo } from '$lib/ui/ws';
 
@@ -72,18 +80,30 @@
 
 	const activeProjects = $derived(pm.projects.filter((p) => !p.archived));
 	const unreadCount = $derived(pm.notifications.filter((n) => !n.readAt).length);
+	const chatUnread = $derived(chatUi.overview.totalUnread);
+	const chatMentions = $derived(chatUi.overview.totalMentions);
+	const inChat = $derived(path.startsWith('/chat'));
 	const myOpenIssues = $derived(pm.issues.filter((i) => !i.archived && i.assigneeId === meId && i.status !== 'done' && i.type !== 'epic').length);
 	const ideasOpen = $derived(ws.ideas.filter((i) => i.status === 'open').length);
 
 	const active = (href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 	const fullBleed = $derived(
-		path.startsWith('/projects/') ||
+		path.startsWith('/chat') ||
+			path.startsWith('/projects/') ||
 			path.startsWith('/issues') ||
 			path.startsWith('/inbox') ||
 			path.startsWith('/wiki') ||
 			path.startsWith('/brain') ||
 			path.startsWith('/calendar'),
 	);
+
+	let sidebarMode = $state<'work' | 'chat'>('work');
+	$effect(() => {
+		if (data.chat) syncChatOverview(data.chat);
+	});
+	$effect(() => {
+		sidebarMode = path.startsWith('/chat') ? 'chat' : 'work';
+	});
 
 	let expandedProjects = $state<Record<number, boolean>>({});
 	let contentOpen = $state(true);
@@ -110,6 +130,7 @@
 	onMount(() => {
 		initTheme();
 		initPortalPrefs();
+		const stopChat = initChatRealtime();
 		const refresh = () =>
 			document.visibilityState === 'visible' &&
 			!ui.peek &&
@@ -123,6 +144,7 @@
 		const t = setInterval(refresh, 30_000);
 		document.addEventListener('visibilitychange', refresh);
 		return () => {
+			stopChat();
 			clearInterval(t);
 			document.removeEventListener('visibilitychange', refresh);
 		};
@@ -150,6 +172,22 @@
 
 	const breadcrumbs = $derived.by(() => {
 		if (path === '/') return [{ label: 'Home', href: '/' }];
+		if (path.startsWith('/chat')) {
+			const m = path.match(/^\/chat\/(\d+)/);
+			if (m) {
+				const ch = chatUi.overview.channels.find((c) => c.id === Number(m[1]));
+				const chName = ch ? (ch.kind === 'public' || ch.kind === 'private' ? `#${ch.name}` : channelDisplayName(ch, ws.members, meId)) : 'Channel';
+				return [
+					{ label: 'Chat', href: getPreferredChatHref() },
+					{ label: chName, href: null },
+				];
+			}
+			const view = searchParams.get('view');
+			if (view === 'threads') return [{ label: 'Chat', href: getPreferredChatHref() }, { label: 'Threads', href: null }];
+			if (view === 'unreads') return [{ label: 'Chat', href: getPreferredChatHref() }, { label: 'Unreads', href: null }];
+			if (view === 'saved') return [{ label: 'Chat', href: getPreferredChatHref() }, { label: 'Saved', href: null }];
+			return [{ label: 'Chat', href: '/chat' }];
+		}
 		if (path.startsWith('/teams/')) {
 			const slug = path.split('/')[2];
 			const tm = pm.teams.find((t) => t.slug.toLowerCase() === slug?.toLowerCase());
@@ -230,6 +268,12 @@
 		if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'l') {
 			e.preventDefault();
 			toggleDeskTheme();
+			return;
+		}
+		if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'm') {
+			e.preventDefault();
+			if (inChat) goto('/');
+			else goto(getPreferredChatHref());
 			return;
 		}
 		const t = e.target as HTMLElement | null;
@@ -338,9 +382,86 @@
 			{/if}
 		</div>
 
+		<!-- 2-Tab Mode Switcher (Work | Chat) -->
+		{#if !ui.sidebarCollapsed}
+			<div class="shrink-0 border-b border-border px-2.5 py-2">
+				<div role="tablist" aria-label="Workspace mode" class="grid grid-cols-2 gap-1 rounded-md border border-border bg-bg p-0.5">
+					<button
+						type="button"
+						role="tab"
+						aria-selected={sidebarMode === 'work'}
+						onclick={() => {
+							sidebarMode = 'work';
+							if (inChat) goto('/');
+						}}
+						class={[
+							'flex h-7 items-center justify-center gap-1.5 rounded-sm text-caption font-medium transition-all',
+							sidebarMode === 'work' ? 'bg-surface text-text shadow-xs ring-1 ring-border' : 'text-text-3 hover:text-text',
+						]}
+					>
+						<LayoutDashboard size={13} strokeWidth={1.85} />
+						<span>Work</span>
+					</button>
+					<button
+						type="button"
+						role="tab"
+						aria-selected={sidebarMode === 'chat'}
+						onclick={() => {
+							sidebarMode = 'chat';
+							if (!inChat) goto(getPreferredChatHref());
+						}}
+						class={[
+							'relative flex h-7 items-center justify-center gap-1.5 rounded-sm text-caption font-medium transition-all',
+							sidebarMode === 'chat' ? 'bg-surface text-text shadow-xs ring-1 ring-border' : 'text-text-3 hover:text-text',
+						]}
+					>
+						<MessageSquare size={13} strokeWidth={1.85} />
+						<span>Chat</span>
+						{#if chatMentions > 0}
+							<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{chatMentions}</span>
+						{:else if chatUnread > 0}
+							<span class="size-1.5 rounded-full bg-accent"></span>
+						{/if}
+					</button>
+				</div>
+			</div>
+		{:else}
+			<div class="hidden shrink-0 flex-col items-center gap-1 border-b border-border py-2 md:flex">
+				<button
+					type="button"
+					onclick={() => {
+						sidebarMode = 'work';
+						if (inChat) goto('/');
+					}}
+					title="Work mode"
+					class={['flex size-8 items-center justify-center rounded-sm transition-colors', sidebarMode === 'work' ? 'bg-surface-2 text-text ring-1 ring-border-strong' : 'text-text-3 hover:bg-surface-2 hover:text-text']}
+				>
+					<LayoutDashboard size={15} strokeWidth={1.85} />
+				</button>
+				<button
+					type="button"
+					onclick={() => {
+						sidebarMode = 'chat';
+						if (!inChat) goto(getPreferredChatHref());
+					}}
+					title="Chat mode (⌘⇧M)"
+					class={['relative flex size-8 items-center justify-center rounded-sm transition-colors', sidebarMode === 'chat' ? 'bg-surface-2 text-text ring-1 ring-border-strong' : 'text-text-3 hover:bg-surface-2 hover:text-text']}
+				>
+					<MessageSquare size={15} strokeWidth={1.85} />
+					{#if chatUnread > 0}
+						<span class="absolute top-1 right-1 size-1.5 rounded-full bg-accent"></span>
+					{/if}
+				</button>
+			</div>
+		{/if}
+
 		{#if ui.sidebarCollapsed}
+			{#if sidebarMode === 'chat'}
+				<ChatSidebarNav collapsed={true} members={ws.members} projects={activeProjects} teams={pm.teams} {meId} />
+			{:else}
 			<!-- Collapsed 56px Icon Rail -->
-			<nav class="hidden min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5 md:flex">
+			<nav class="hidden min-h-0 flex-1 overflow-y-auto py-2.5 md:block">
+				<div class="flex min-h-full flex-col items-center gap-1">
 				<button
 					type="button"
 					onclick={toggleSidebar}
@@ -402,10 +523,16 @@
 					</a>
 					<Person name={data.user.name} hideName size="sm" />
 				</div>
+				</div>
 			</nav>
+			{/if}
 		{:else}
+			{#if sidebarMode === 'chat'}
+				<ChatSidebarNav collapsed={false} members={ws.members} projects={activeProjects} teams={pm.teams} {meId} />
+			{:else}
 			<!-- Expanded Sidebar -->
-			<nav class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 py-2.5">
+			<nav class="min-h-0 flex-1 overflow-y-auto px-2 py-2.5">
+				<div class="flex flex-col gap-0.5">
 				<!-- Personal -->
 				<a href="/" class={navRow(active('/'))}>
 					<LayoutDashboard size={15} strokeWidth={1.75} class="shrink-0 text-text-3 group-hover:text-text-2" />
@@ -637,10 +764,12 @@
 						<span class="truncate">Settings</span>
 					</a>
 				{/if}
+				</div>
 			</nav>
+			{/if}
 
 			<!-- User Footer -->
-			<div class="flex items-center gap-2 border-t border-border px-3 py-2.5">
+			<div class="flex shrink-0 items-center gap-2 border-t border-border px-3 py-2.5">
 				<Person name={data.user.name} hideName size="md" />
 				<a href="/settings" class="flex min-w-0 flex-1 flex-col hover:opacity-85">
 					<span class="truncate text-ui font-medium">{data.user.name}</span>
@@ -788,6 +917,26 @@
 							type="button"
 							onclick={() => {
 								newMenuOpen = false;
+								chatUi.newChannelModal = true;
+							}}
+							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+						>
+							<span>New chat channel</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								newMenuOpen = false;
+								chatUi.newDmModal = true;
+							}}
+							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
+						>
+							<span>New direct message</span>
+						</button>
+						<button
+							type="button"
+							onclick={() => {
+								newMenuOpen = false;
 								openPost(null, { ownerId: meId });
 							}}
 							class="flex w-full items-center justify-between rounded-sm px-2.5 py-1.5 text-left text-caption text-text hover:bg-surface-2"
@@ -837,8 +986,9 @@
 			<a href="/" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/') ? 'text-accent' : 'text-text-3']}>
 				<LayoutDashboard size={18} strokeWidth={1.75} /><span>Home</span>
 			</a>
-			<a href="/my-work" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/my-work') ? 'text-accent' : 'text-text-3']}>
-				<ListChecks size={18} strokeWidth={1.75} /><span>My Work</span>
+			<a href={getPreferredChatHref()} class={['relative flex flex-col items-center gap-0.5 text-[11px]', inChat ? 'text-accent' : 'text-text-3']}>
+				<MessageSquare size={18} strokeWidth={1.75} /><span>Chat</span>
+				{#if chatUnread > 0}<span class="absolute top-0 right-0 size-1.5 rounded-full bg-accent"></span>{/if}
 			</a>
 			<a href="/projects" class={['flex flex-col items-center gap-0.5 text-[11px]', active('/projects') ? 'text-accent' : 'text-text-3']}>
 				<FolderKanban size={18} strokeWidth={1.75} /><span>Projects</span>
@@ -860,6 +1010,10 @@
 <NewProjectModal />
 <EditProjectModal />
 <TeamModal />
+<NewChannelModal />
+<NewDmModal />
+<MessageToIssueModal />
+<ChatLightbox />
 <CommandPalette />
 
 {#if projCtx}
