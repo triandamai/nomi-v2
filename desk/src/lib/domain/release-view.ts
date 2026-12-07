@@ -1,4 +1,4 @@
-import { deskTagFor, nativeTagFor, parseVersion, previousDeskTag, type Environment } from './semver';
+import { deskTagFor, hasDeskProdTag, hasProdTag, nativeTagFor, parseVersion, previousDeskTag, previousTag, tagFor, type Environment, type ReleaseFollowUp } from './semver';
 import type { BranchInfo, NativeBuildType, Release, ReleaseCategory } from './types';
 
 const BYTES_PER_UNIT = 1024;
@@ -18,6 +18,11 @@ export const BRANCH_KIND_OPTIONS: { value: BranchInfo['kind']; label: string }[]
 	{ value: 'release', label: 'Release' },
 ];
 
+export const FOLLOW_UP_OPTIONS: { value: ReleaseFollowUp; label: string }[] = [
+	{ value: 'patch', label: 'Patch' },
+	{ value: 'hotfix', label: 'Hotfix' },
+];
+
 export const BUILD_TYPE_OPTIONS: { value: NativeBuildType; label: string }[] = [
 	{ value: 'release', label: 'Release' },
 	{ value: 'debug', label: 'Debug' },
@@ -29,6 +34,8 @@ export const PLATFORM_EMPTY_COPY = 'No Nomi releases yet.';
 
 export const categoryLabel = (category: ReleaseCategory): string =>
 	category === 'native' ? 'Native app' : category === 'desk' ? 'Desk' : 'Nomi';
+
+export const followUpLabel = (followUp: ReleaseFollowUp): string => (followUp === 'hotfix' ? 'Hotfix' : 'Patch');
 
 export const buildTypeLabel = (buildType: NativeBuildType): string => (buildType === 'debug' ? 'Debug' : 'Release');
 
@@ -49,13 +56,30 @@ export const waitingCopy = (release: Pick<Release, 'category' | 'environment' | 
 export const noNativeVersionsCopy = (environment: Environment, suggestions: string[]): string | null =>
 	environment === 'production' && suggestions.length === 0 ? 'No native version is on staging yet. Release one to staging first.' : null;
 
-export function deskTagPreview(kind: BranchInfo['kind'], version: string, tags: string[]): string | null {
+export function needsFollowUpSelection(category: ReleaseCategory, kind: BranchInfo['kind'], version: string, tags: string[]): boolean {
+	if (category === 'native' || kind !== 'release') return false;
 	const parsed = parseVersion(version);
-	return parsed ? deskTagFor(kind, parsed, tags).tag : null;
+	if (!parsed) return false;
+	return category === 'desk' ? hasDeskProdTag(parsed, tags) : hasProdTag(parsed, tags);
 }
 
-export function deskPreviousTagPreview(kind: BranchInfo['kind'], version: string, tags: string[]): string | null {
-	const tag = deskTagPreview(kind, version, tags);
+export function platformTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+	const parsed = parseVersion(version);
+	return parsed ? tagFor(kind, parsed, tags, followUp).tag : null;
+}
+
+export function platformPreviousTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+	const tag = platformTagPreview(kind, version, tags, followUp);
+	return tag ? previousTag(tag, tags) : null;
+}
+
+export function deskTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+	const parsed = parseVersion(version);
+	return parsed ? deskTagFor(kind, parsed, tags, followUp).tag : null;
+}
+
+export function deskPreviousTagPreview(kind: BranchInfo['kind'], version: string, tags: string[], followUp?: ReleaseFollowUp): string | null {
+	const tag = deskTagPreview(kind, version, tags, followUp);
 	return tag ? previousDeskTag(tag, tags) : null;
 }
 

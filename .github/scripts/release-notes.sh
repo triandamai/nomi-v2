@@ -25,9 +25,9 @@ MAX_BYTES=100000
 
 case "$ENVIRONMENT" in
   staging) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
-  production) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+  production) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$' ;;
   desk-staging) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
-  desk-production) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.patch[1-9][0-9]*)?$' ;;
+  desk-production) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$' ;;
   native-staging) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
   native-production) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+$' ;;
   *) echo "::error::environment must be staging, production, desk-staging, desk-production, native-staging or native-production, not '$ENVIRONMENT'"; exit 1 ;;

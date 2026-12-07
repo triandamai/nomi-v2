@@ -25,12 +25,15 @@ pipeline and the working agreements; read it before starting work.
 - Deploys come from tags created in desk (Releases), not by hand:
   - Nomi (backend, frontend, frontend-new): a `staging/*` branch gets
     `vX.Y.Z-stagingN` and deploys staging (`staging.yml`); a `release/*` branch
-    gets `vX.Y.Z` and deploys production (`release.yml`), and automatically
-    cuts the next `staging/X.Y.(Z+1)` release candidate branch from that commit
-    (e.g. `0.1.37` creates `staging/0.1.38`).
+    gets `vX.Y.Z` (or `vX.Y.Z.patchN` / `vX.Y.Z.hotfixN` when choosing Patch or
+    Hotfix after a production release already exists) and deploys production
+    (`release.yml`). Initial production releases automatically cut the next
+    `staging/X.Y.(Z+1)` release candidate branch from that commit (e.g. `0.1.37`
+    creates `staging/0.1.38`).
   - Desk: tags `desk-vX.Y.Z-stagingN` (staging) or `desk-vX.Y.Z` /
-    `desk-vX.Y.Z.patchN` (production, adding `.patchN` when that version already
-    has a production release) and deploys independently via `desk-release.yml`.
+    `desk-vX.Y.Z.patchN` / `desk-vX.Y.Z.hotfixN` (production, choosing Patch or
+    Hotfix when that version already has a production release) and deploys
+    independently via `desk-release.yml`.
   - Native app: tags `native-vX.Y.Z-stagingN[-debug]` (staging) or
     `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`.
   Pick the app, branch type and branch, review the generated release notes, then

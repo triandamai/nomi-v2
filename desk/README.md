@@ -59,12 +59,14 @@ then pick the branch. Desk drafts the notes since the previous tag of the same a
 you edit them, then publish creates the tag and the GitHub release:
 
 - **Nomi:** a `staging/*` branch gets the next `vX.Y.Z-stagingN` and deploys staging (`staging.yml`).
-  A `release/*` branch gets `vX.Y.Z` and deploys production (`release.yml`), and automatically cuts
-  the next `staging/X.Y.(Z+1)` release candidate branch (for example `0.1.37` creates `staging/0.1.38`).
+  A `release/*` branch gets `vX.Y.Z` (or `vX.Y.Z.patchN` / `vX.Y.Z.hotfixN` when choosing Patch or
+  Hotfix after a production release already exists) and deploys production (`release.yml`). Initial
+  production releases automatically cut the next `staging/X.Y.(Z+1)` release candidate branch (for
+  example `0.1.37` creates `staging/0.1.38`).
 - **Desk:** a `staging/*` branch gets `desk-vX.Y.Z-stagingN`, and a `release/*` branch gets
-  `desk-vX.Y.Z` (or `desk-vX.Y.Z.patchN` if that version already has a production Desk release).
-  Those tags trigger `desk-release.yml`, deploying Desk on its own without rebuilding the rest of the
-  stack.
+  `desk-vX.Y.Z` (or `desk-vX.Y.Z.patchN` / `desk-vX.Y.Z.hotfixN` when choosing Patch or Hotfix after
+  a production Desk release already exists). Those tags trigger `desk-release.yml`, deploying Desk
+  on its own without rebuilding the rest of the stack.
 - **Native app:** picks a `staging/*` or `release/*` branch, a build type (`Release` or `Debug`), and
   a version (`X.Y.Z`, minor and patch up to 99). Publishing tags `native-vX.Y.Z-stagingN[-debug]`
   (staging) or `native-vX.Y.Z[-debug]` (production) and runs `native-release.yml`, which builds

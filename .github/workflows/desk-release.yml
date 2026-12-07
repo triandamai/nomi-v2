@@ -22,7 +22,7 @@ jobs:
         run: |
           if [[ "$TAG" =~ ^desk-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$ ]]; then
             echo "environment=staging" >> "$GITHUB_OUTPUT"
-          elif [[ "$TAG" =~ ^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.patch[1-9][0-9]*)?$ ]]; then
+          elif [[ "$TAG" =~ ^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$ ]]; then
             echo "environment=production" >> "$GITHUB_OUTPUT"
           else
             echo "::error::Invalid desk release tag: $TAG"
