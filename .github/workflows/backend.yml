@@ -47,7 +47,7 @@ jobs:
 
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet
 
       # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (the never-type inference
       # change, rust-lang/rust#148922). Back to stable once sqlx is on 0.8.
@@ -83,6 +83,7 @@ jobs:
         with:
           name: backend-nextest-archive
           path: backend/nextest-archive.tar.zst
+          compression-level: 0
           retention-days: 1
 
   test:
@@ -156,7 +157,7 @@ jobs:
         env:
           LLVM_PROFILE_FILE: ${{ github.workspace }}/shard-out/${{ needs.build.outputs.profraw_prefix }}-s${{ matrix.shard }}-%p-%m_%c.profraw
         run: |
-          mkdir -p "${{ github.workspace }}/shard-out"
+          mkdir -p "${{ github.workspace }}/shard-out" target/nextest-run
           set +e
           cargo nextest run \
             --profile ci \
@@ -195,18 +196,25 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
-      - name: Download test archive and shard outputs
+      - name: Download test archive
         uses: actions/download-artifact@v6
         with:
-          path: artifacts
+          name: backend-nextest-archive
+          path: artifacts/archive
+
+      - name: Download shard outputs
+        uses: actions/download-artifact@v6
+        with:
+          pattern: backend-shard-*
+          path: artifacts/shards
 
       - name: Merge coverage and generate reports
         working-directory: backend
         run: |
           mkdir -p target/llvm-cov-target
-          tar --zstd -xf ../artifacts/backend-nextest-archive/nextest-archive.tar.zst \
+          tar --zstd -xf ../artifacts/archive/nextest-archive.tar.zst \
             -C target/llvm-cov-target --strip-components=1 target
-          find ../artifacts/backend-shard-* -name '*.profraw' -exec cp {} target/llvm-cov-target/ \;
+          find ../artifacts/shards -name '*.profraw' -exec cp {} target/llvm-cov-target/ \;
           cargo llvm-cov report --json --summary-only --output-path coverage.json
           cargo llvm-cov report --html --output-dir coverage
 
@@ -232,7 +240,7 @@ jobs:
         if: always()
         run: |
           shopt -s nullglob
-          junits=(artifacts/backend-shard-*/junit.xml)
+          junits=(artifacts/shards/backend-shard-*/junit.xml)
           if [ ${#junits[@]} -gt 0 ]; then
             python3 .github/scripts/cargo-test-summary.py --junit "${junits[@]}" >> "$GITHUB_STEP_SUMMARY"
           fi
