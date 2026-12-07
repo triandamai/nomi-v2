@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import postgres from 'postgres';
 import { closeDb, ensureReady, sql } from './db';
 import {
 	ChatError,
@@ -38,7 +39,12 @@ run('chat-repo against Postgres', () => {
 	let kanProjectId = 0;
 
 	beforeAll(async () => {
+		const admin = postgres(DB_URL!, { onnotice: () => {} });
+		await admin`DROP SCHEMA public CASCADE`;
+		await admin`CREATE SCHEMA public`;
+		await admin.end();
 		process.env.DATABASE_URL = DB_URL!;
+		await closeDb();
 		await ensureReady();
 		const members = await sql()`SELECT id, name FROM members ORDER BY id`;
 		marioId = Number(members.find((m) => String(m.name).toLowerCase() === 'mario')?.id ?? members[0].id);

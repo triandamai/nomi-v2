@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import postgres from 'postgres';
 import { closeDb, ensureReady, sql } from './db';
 import { createHmac } from 'node:crypto';
 import { syncPullRequestToIssues, verifyGitHubWebhookSignature } from './github-pr-sync';
@@ -29,6 +30,10 @@ describe.skipIf(!DB_URL)('projects & drive Postgres integration', () => {
 	let userId = 0;
 
 	beforeAll(async () => {
+		const admin = postgres(DB_URL!, { onnotice: () => {} });
+		await admin`DROP SCHEMA public CASCADE`;
+		await admin`CREATE SCHEMA public`;
+		await admin.end();
 		prevUrl = process.env.DATABASE_URL;
 		process.env.DATABASE_URL = DB_URL;
 		await closeDb();
