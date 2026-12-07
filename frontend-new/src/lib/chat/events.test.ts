@@ -18,6 +18,12 @@ describe('parseChatEvent', () => {
 		expect(parseChatEvent('{"kind":"ChatSettled","outcome":"done","waiting":null,"agent":"Dana"}')).toMatchObject({ kind: 'ChatSettled', outcome: 'done' });
 	});
 
+	it('reads which agent session a delta is from and the model an agent works on', () => {
+		expect(parseChatEvent('{"kind":"Delta","turn_job_id":"t","agent_session_id":"s1","event":{"ThinkingDelta":{"index":0,"text":"Hm"}}}')).toMatchObject({ agent_session_id: 's1' });
+		expect(parseChatEvent('{"kind":"AgentPhaseChanged","agent_session_id":"s1","phase":"thinking","detail":null,"agent_display_name":"Sora","model":"gemini-2.5-pro"}')).toMatchObject({ model: 'gemini-2.5-pro' });
+		expect(parseChatEvent('{"kind":"AgentPhaseChanged","agent_session_id":"s1","phase":"thinking","detail":null,"model":7}')).toBeNull();
+	});
+
 	it('drops anything it can’t read or doesn’t know', () => {
 		expect(parseChatEvent('not json')).toBeNull();
 		expect(parseChatEvent('{"kind":"SomethingNew"}')).toBeNull();

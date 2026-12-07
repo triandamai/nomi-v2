@@ -110,7 +110,7 @@ describe('presentations and videos', () => {
 		expect(deck).toMatchObject({ kind: 'presentation', status: 'live', statusLabel: 'ready', footer: 'presentation · 1 chat · 2d ago', href: '/projects/deck', next: null });
 		expect(deck.detail).toBe('Opens in Presentation Studio');
 		expect(video).toMatchObject({ kind: 'video', footer: 'video · 1 chat · 2d ago' });
-		expect(video.detail).toBe('Opens in its chat with Sora');
+		expect(video.detail).toBe('Opens in Video Maker Studio');
 		expect(making).toMatchObject({ status: 'building', statusLabel: 'Sora is making it', next: null });
 	});
 });

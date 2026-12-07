@@ -118,11 +118,29 @@ describe('the chat on the server', () => {
 		expect(await chat.moveTargets(event)).toEqual([{ id: 'p1', name: 'budget-keluarga', workspace: 'Keluarga' }]);
 	});
 
-	it('lists the chats for the Chats page, and tells a list it could not read from an empty one', async () => {
+	it('reads the Chats page: the chats, and the projects they can sit in with their kind and workspace, at once', async () => {
 		const sessions = [{ id: 's1', title: 'Rent', pinned: false, in_project_id: null, project_id: null, last_message: null, updated_at: '' }];
-		expect(await chat.chatList(eventWith(() => json({ sessions })).event)).toEqual(sessions);
-		expect(await chat.chatList(eventWith(() => json({ sessions: [] })).event)).toEqual([]);
-		expect(await chat.chatList(eventWith(() => new Response('', { status: 502 })).event)).toBeNull();
+		const { backend, event } = eventWith((call) =>
+			call.url.endsWith('/api/sessions')
+				? json({ sessions })
+				: call.url.endsWith('/api/projects')
+					? json({ org_id: 'o2', projects: [{ id: 'p1', name: 'Es Kopi Cekek', kind: 'presentation' }, { id: 'p2', name: 'warung-bu-sri' }] })
+					: json({ orgs: [{ id: 'o2', name: 'Keluarga', members: 3 }] }),
+		);
+		expect(await chat.chatsPage(event)).toEqual({
+			sessions,
+			status: 200,
+			projects: [
+				{ id: 'p1', name: 'Es Kopi Cekek', kind: 'presentation', workspace: 'Keluarga' },
+				{ id: 'p2', name: 'warung-bu-sri', kind: 'web', workspace: 'Keluarga' },
+			],
+		});
+		expect(backend.calls.map((call) => call.url).sort()).toEqual(['http://api.test/api/orgs', 'http://api.test/api/projects', 'http://api.test/api/sessions']);
+	});
+
+	it('tells the Chats page what status its list failed with, keeping the projects out of it', async () => {
+		const { event } = eventWith((call) => (call.url.endsWith('/api/sessions') ? new Response('', { status: 502 }) : new Response('', { status: 500 })));
+		expect(await chat.chatsPage(event)).toEqual({ sessions: null, status: 502, projects: [] });
 	});
 
 	it("reads what Home's Today strip sums up, and has nothing to show when it can't", async () => {
