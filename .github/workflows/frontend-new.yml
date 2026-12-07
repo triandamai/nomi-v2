@@ -222,7 +222,11 @@ jobs:
           E2E_COVERAGE: '1'
           E2E_COVERAGE_DIR: .e2e-coverage/backend
           RUSTFLAGS: -C link-arg=-fuse-ld=lld
-        run: npm run test:e2e:backend -- --shard=${{ matrix.shard }}/2
+        run: |
+          npm run test:e2e:backend -- --project=chromium --shard=${{ matrix.shard }}/2
+          if [ "${{ matrix.shard }}" = "2" ]; then
+            npm run test:e2e:backend -- --project=maintenance --no-deps
+          fi
 
       - name: Convert backend E2E coverage
         if: ${{ !cancelled() && hashFiles('frontend-new/.e2e-coverage/backend/**') != '' }}
