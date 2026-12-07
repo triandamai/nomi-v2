@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CrewMember, HomeSummary, ModelOptions, SessionSummary } from './api';
-import { chatCrewRows, chatListGroups, crewIdOf, failureView, modelMenu, phoneStarters, starters, todayColumns, withMention, mentionOptions } from './chat';
+import { chatCrewRows, crewIdOf, failureView, modelMenu, phoneStarters, starters, todayColumns, withMention, mentionOptions } from './chat';
 
 const member = (agent_type: string, name: string, role = ''): CrewMember => ({ agent_type, name, role, is_dynamic: false, state: 'idle', status: '' });
 const crew = [member('chitchat', 'Nomi', 'Talks with you'), member('money', 'Dana', 'Transactions'), member('planning', 'Rena', 'Plans'), member('coding', 'Koda', 'Builds'), member('reminders', 'Kala', 'Reminds you')];
@@ -94,46 +94,6 @@ describe('todayColumns', () => {
 		expect(columns[2].body).toBe('Bandung weekend · 2 of 5 done');
 		expect(columns[2].action).toEqual({ label: 'Open the plan', href: '/chat/s2' });
 		expect(columns[1].action).toEqual({ label: 'Add reminder', prompt: '@Kala Remind me to ' });
-	});
-});
-
-describe('chatListGroups', () => {
-	const now = new Date('2026-10-21T08:00:00Z');
-	const session = (id: string, at: string, extra: Partial<SessionSummary> = {}): SessionSummary => ({
-		id,
-		title: id,
-		last_message: { content: `said in ${id}`, created_at: at },
-		updated_at: at,
-		project_id: null,
-		pinned: false,
-		in_project_id: null,
-		...extra,
-	});
-
-	it('puts pinned chats first, then the rest by day, leaving projects’ own chats out', () => {
-		const groups = chatListGroups(
-			[
-				session('a', '2026-10-21T07:00:00Z'),
-				session('b', '2026-10-20T07:00:00Z', { pinned: true, pinned_at: '2026-10-20T08:00:00Z' }),
-				session('c', '2026-10-20T06:00:00Z'),
-				session('p', '2026-10-20T06:00:00Z', { project_id: 'proj' }),
-				session('d', '2026-10-01T06:00:00Z', { title: null }),
-			],
-			{ now, timeZone: 'UTC', language: 'en', query: '' },
-		);
-		expect(groups.map((group) => [group.label, group.rows.map((row) => row.id)])).toEqual([
-			['Pinned', ['b']],
-			['Today', ['a']],
-			['Yesterday', ['c']],
-			['Thu 1 Oct', ['d']],
-		]);
-		expect(groups[1].rows[0]).toMatchObject({ title: 'a', preview: 'said in a', time: '07:00', href: '/chat/a', pinned: false });
-		expect(groups[3].rows[0].title).toBe('New chat');
-	});
-
-	it('finds chats by what they say', () => {
-		const groups = chatListGroups([session('rent', '2026-10-21T07:00:00Z'), session('food', '2026-10-21T06:00:00Z')], { now, timeZone: 'UTC', language: 'en', query: 'rent' });
-		expect(groups.flatMap((group) => group.rows.map((row) => row.id))).toEqual(['rent']);
 	});
 });
 

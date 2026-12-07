@@ -126,3 +126,45 @@ async fn the_list_names_who_answered_last_and_the_crew_who_answered(pool: PgPool
     assert!(row["last_message"]["agent_type"].is_null());
     assert_eq!(row["agents"], json!(["coding", "money"]));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_list_names_who_is_working_now_and_since_when(pool: PgPool) {
+    let (router, ana, session) = login_and_project(&pool).await;
+    say(&pool, session, None, "Buatin pitch deck", 60).await;
+    let working = |list: &Value| (mine(list, session)["working_agent"].clone(), mine(list, session)["working_since"].clone());
+    let (_, list) = request(router.clone(), "GET", "/api/sessions", Some(&ana), None).await;
+    assert_eq!(working(&list), (Value::Null, Value::Null));
+
+    let speaker: Uuid = sqlx::query_scalar("SELECT id FROM channel_identities WHERE channel_user_id = 'list-test'").fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO agent_sessions (session_id, sender_channel_identity_id, agent_type, status) VALUES ($1, $2, 'design', 'active')")
+        .bind(session)
+        .bind(speaker)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, list) = request(router.clone(), "GET", "/api/sessions", Some(&ana), None).await;
+    assert_eq!(mine(&list, session)["agent_active"], true);
+    assert_eq!(working(&list), (Value::Null, Value::Null), "an agent that answered and waits for the person isn't working");
+
+    sqlx::query("UPDATE agent_sessions SET current_phase = 'thinking' WHERE session_id = $1").bind(session).execute(&pool).await.unwrap();
+    let (_, list) = request(router.clone(), "GET", "/api/sessions", Some(&ana), None).await;
+    assert_eq!(working(&list), (json!("design"), Value::Null));
+
+    sqlx::query("UPDATE agent_sessions SET state = state || '{\"paused_for_approval\": true}' WHERE session_id = $1").bind(session).execute(&pool).await.unwrap();
+    let (_, list) = request(router.clone(), "GET", "/api/sessions", Some(&ana), None).await;
+    assert_eq!(working(&list).0, Value::Null, "waiting on the person's approval isn't working");
+
+    sqlx::query("UPDATE agent_sessions SET status = 'completed', ended_at = now() WHERE session_id = $1").bind(session).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO turn_jobs (session_id, sender_channel_identity_id, text, status, claimed_at) VALUES ($1, $2, 'Buatin pitch deck', 'processing', now() - interval '42 seconds')")
+        .bind(session)
+        .bind(speaker)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, list) = request(router, "GET", "/api/sessions", Some(&ana), None).await;
+    let (agent, since) = working(&list);
+    assert_eq!(agent, "chitchat", "a turn in progress with no specialist at it is Nomi's");
+    let since: chrono::DateTime<chrono::Utc> = since.as_str().unwrap().parse().unwrap();
+    let ago = (chrono::Utc::now() - since).num_seconds();
+    assert!((40..=50).contains(&ago), "started {ago}s ago");
+}

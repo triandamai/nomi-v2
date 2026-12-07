@@ -25,7 +25,7 @@ pub enum Step {
 
 pub fn required(step: Step) -> &'static [&'static str] {
     match step {
-        Step::Directions => &["taste-core", "styles-index"],
+        Step::Directions => &["taste-core", "taste-color", "taste-type", "styles-index"],
         Step::Preview(Kind::Design) => &["pen-format", "slop-audit"],
         Step::Preview(Kind::Asset) => &["pen-format", "visual-assets", "slop-audit"],
         Step::Preview(Kind::Deck) => &["decks-html-ppt", "decks-runtime-notes"],
@@ -74,7 +74,7 @@ mod tests {
 
     #[test]
     fn each_step_names_the_skills_it_needs() {
-        assert_eq!(required(Step::Directions), ["taste-core", "styles-index"]);
+        assert_eq!(required(Step::Directions), ["taste-core", "taste-color", "taste-type", "styles-index"]);
         assert_eq!(required(Step::Preview(Kind::Design)), ["pen-format", "slop-audit"]);
         assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "visual-assets", "slop-audit"]);
         assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt", "decks-runtime-notes"]);
@@ -104,10 +104,28 @@ mod tests {
     #[test]
     fn a_step_waits_until_its_skills_are_read_and_says_which() {
         let none = missing(Step::Directions, &read(&[])).unwrap();
-        assert!(none.contains("taste-core") && none.contains("styles-index") && none.contains("read_design_skill"), "{none}");
-        let half = missing(Step::Directions, &read(&["taste-core"])).unwrap();
-        assert!(half.contains("styles-index") && !half.contains("taste-core,"), "only what is still unread: {half}");
-        assert_eq!(missing(Step::Directions, &read(&["taste-core", "styles-index", "pen-format"])), None);
+        assert!(
+            none.contains("taste-core")
+                && none.contains("taste-color")
+                && none.contains("taste-type")
+                && none.contains("styles-index")
+                && none.contains("read_design_skill"),
+            "{none}"
+        );
+        let partial = missing(Step::Directions, &read(&["taste-core", "taste-color"])).unwrap();
+        assert!(
+            partial.contains("taste-type")
+                && partial.contains("styles-index")
+                && !partial.contains("taste-core"),
+            "only what is still unread: {partial}"
+        );
+        assert_eq!(
+            missing(
+                Step::Directions,
+                &read(&["taste-core", "taste-color", "taste-type", "styles-index", "pen-format"])
+            ),
+            None
+        );
         assert_eq!(missing(Step::Preview(Kind::Deck), &read(&["decks-html-ppt", "decks-runtime-notes"])), None);
     }
 }

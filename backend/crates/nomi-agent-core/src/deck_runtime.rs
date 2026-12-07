@@ -36,12 +36,19 @@ pub fn artifact_files() -> Vec<ArtifactFile> {
     FILES.iter().map(|(name, text)| ArtifactFile { path: format!("{PREFIX}{name}"), content: text.to_string() }).collect()
 }
 
+/// A version's files as they are published or rendered: a deck takes the runtime (and its licence)
+/// along, and a video its own runtime and scenes inline (`video_runtime::bundle`), so each works
+/// wherever it is opened; anything else is published as it is.
 pub fn publishable_files(kind: crate::design_artifact::Kind, files: &[ArtifactFile]) -> Vec<ArtifactFile> {
-    let mut out = files.to_vec();
-    if kind == crate::design_artifact::Kind::Deck {
-        out.extend(artifact_files());
+    match kind {
+        crate::design_artifact::Kind::Deck => {
+            let mut out = files.to_vec();
+            out.extend(artifact_files());
+            out
+        }
+        crate::design_artifact::Kind::Video => crate::video_runtime::bundle(files),
+        _ => files.to_vec(),
     }
-    out
 }
 
 pub fn themes() -> Vec<&'static str> {
@@ -85,14 +92,17 @@ mod tests {
     }
 
     #[test]
-    fn only_a_deck_is_published_with_the_runtime() {
+    fn a_deck_takes_the_deck_runtime_and_a_video_its_own() {
         use crate::design_artifact::Kind;
         let own = vec![ArtifactFile { path: "index.html".into(), content: "<div class=\"deck\"></div>".into() }];
         let deck = publishable_files(Kind::Deck, &own);
         assert_eq!(deck.len(), own.len() + FILES.len());
         assert_eq!(deck[0], own[0], "the deck's own files come first");
         assert_eq!(publishable_files(Kind::Design, &own), own, "a design is published as it is");
-        assert_eq!(publishable_files(Kind::Video, &own), own);
+        let video = publishable_files(Kind::Video, &own);
+        assert_eq!(video[0], own[0], "a page that isn't a composition stays as it is");
+        assert!(video.iter().any(|f| f.path == "_runtime/video/runtime.js"));
+        assert!(!video.iter().any(|f| f.path.starts_with(PREFIX)));
     }
 
     #[test]

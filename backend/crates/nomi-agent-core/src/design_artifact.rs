@@ -318,8 +318,8 @@ fn check_kind(kind: Kind, files: &[ArtifactFile]) -> Result<(), String> {
             if lower.contains("npx hyperframes") || lower.contains("@hyperframes") {
                 return Err(format!("{ENTRY_PAGE} references external hyperframes packages: write a self-contained HTML composition with window.__nomiSeek(t_ms) (read video-composition)"));
             }
-            if !html.contains("__nomiSeek") {
-                return Err(format!("{ENTRY_PAGE} must define window.__nomiSeek(t_ms) so Nomi's video renderer can scrub frames deterministically (read video-composition)"));
+            if !html.contains("__nomiSeek") && !lower.contains("nomi-video.js") {
+                return Err(format!("{ENTRY_PAGE} must link _runtime/video/nomi-video.js or define window.__nomiSeek(t_ms) so Nomi's video renderer can scrub frames deterministically (read video-composition)"));
             }
             Ok(())
         }

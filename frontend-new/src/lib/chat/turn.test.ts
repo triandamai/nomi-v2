@@ -128,6 +128,68 @@ describe('the live turn', () => {
 	});
 });
 
+describe('each agent’s stream', () => {
+	const started = (id: string, name: string, model?: string): ChatEvent => ({ kind: 'AgentPhaseChanged', agent_session_id: id, phase: 'thinking', detail: null, agent_display_name: name, model });
+	const thinking = (text: string, session?: string, turn = T): ChatEvent => ({ kind: 'Delta', turn_job_id: turn, agent_session_id: session, event: { ThinkingDelta: { index: 0, text } } });
+
+	it('keeps two agents thinking at once apart, each with who and on what model', () => {
+		const state = play([
+			[started('s-nomi', 'Nomi', 'deepseek-flash'), 1000],
+			[started('s-sora', 'Sora', 'gemini-2.5-pro'), 2000],
+			[thinking('Reading the brief.', 's-nomi'), 3000],
+			[thinking('Sketching the cover.', 's-sora'), 4000],
+			[thinking(' Then the menu.', 's-nomi'), 5000],
+		]);
+		expect(state.streams.map((stream) => [stream.agent, stream.model, stream.thinking])).toEqual([
+			['Nomi', 'deepseek-flash', 'Reading the brief. Then the menu.'],
+			['Sora', 'gemini-2.5-pro', 'Sketching the cover.'],
+		]);
+		expect(state.streams[1].startedAt).toBe(2000);
+	});
+
+	it('keeps counting through the tool steps: a posted message doesn’t empty it', () => {
+		const state = play([
+			[thinking('Reading October.'), 1000],
+			[delta({ Done: {} }), 2000],
+			[{ kind: 'MessageCreated', message_id: 'm1' }, 2100],
+			[thinking('Now September.'), 3000],
+		]);
+		expect(state.reply.thinking).toBe('Now September.');
+		expect(state.streams).toHaveLength(1);
+		expect(state.streams[0].thinking).toBe('Reading October.\n\nNow September.');
+	});
+
+	it('times the thinking from its first word to its last', () => {
+		const state = play([
+			[thinking('Reading.'), 1000],
+			[thinking(' Still reading.'), 21_000],
+			[delta({ TextDelta: { index: 1, text: 'Food' } }), 25_000],
+		]);
+		expect(state.streams[0].thoughtFor).toBe(20_000);
+	});
+
+	it('falls back to the turn and the latest agent before the backend names the session', () => {
+		const state = play([
+			[started('s-dana', 'Dana'), 500],
+			[thinking('Checking the records.'), 1000],
+		]);
+		expect(state.streams).toEqual([expect.objectContaining({ key: T, agent: 'Dana', model: null })]);
+	});
+
+	it('names the model once the thinking phase says it, for a stream already going', () => {
+		const state = play([
+			[thinking('Sketching.', 's-sora'), 1000],
+			[started('s-sora', 'Sora', 'gemini-2.5-pro'), 1500],
+		]);
+		expect(state.streams[0]).toMatchObject({ agent: 'Sora', model: 'gemini-2.5-pro' });
+	});
+
+	it('starts clean on the next send', () => {
+		const state = play([[thinking('Reading.'), 1000]]);
+		expect(turnSent(state, 2000).streams).toEqual([]);
+	});
+});
+
 describe('retryInfo', () => {
 	it('counts down to the next attempt from the phase detail', () => {
 		const detail = JSON.stringify({ attempt: 2, max: 10, retry_at: '2026-10-21T08:14:24Z' });

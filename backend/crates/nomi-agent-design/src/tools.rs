@@ -489,20 +489,20 @@ impl Tool for ScreenshotPreview {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: SCREENSHOT_PREVIEW.to_string(),
-            description: "Render a PNG screenshot of your saved .pen preview so you can visually inspect what you designed \
-                          instead of designing blind. Pass target='all' (or omit) for the full canvas overview, a screen id \
-                          or name (e.g. 'menu-phone', 'design-system') to inspect a full screen, or any element id (e.g. \
-                          'hero-section', 'button-primary') to zoom in on a single component or section. Also returns layout \
-                          bounding boxes and automatic visual diagnostics (overlaps, overflows, missing fills, unresolved tokens). \
-                          Always call this after save_preview and fix anything that looks cramped, misaligned, or generic before \
-                          presenting to the user."
+            description: "Render a PNG screenshot of your saved preview (design, asset, HTML deck, or HTML video) so you can \
+                          visually inspect what you designed instead of working blind. Pass target='all' (or omit) for the full \
+                          canvas overview / slide contact sheet / 5-frame video storyboard, a screen/slide/element id (e.g. \
+                          'menu-phone', 'slide-2', 'hero-section') to zoom in, or a video timestamp (e.g. 't=2.5') for a single \
+                          frame. Also returns bounding metadata and automatic visual diagnostics (contrast, surface neutrality, \
+                          border soup, slide overflow, broken images, safe-area & motion checks). Always call this after \
+                          save_preview and fix issues before presenting."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "target": {
                         "type": "string",
-                        "description": "What to screenshot: omit or 'all' for every screen on the canvas, a screen id/name for one artboard, or any element id to zoom in on that component/section"
+                        "description": "What to screenshot: omit or 'all' for overview/contact-sheet, a screen/slide/element id, or a video timestamp like 't=2.5'"
                     },
                     "version": {
                         "type": "integer",
@@ -511,7 +511,7 @@ impl Tool for ScreenshotPreview {
                     "theme": {
                         "type": "string",
                         "enum": ["light", "dark"],
-                        "description": "Optional theme override ('light' or 'dark') to inspect the target in that theme"
+                        "description": "Optional theme override ('light' or 'dark') for .pen previews"
                     }
                 }
             }),
@@ -533,46 +533,39 @@ impl Tool for ScreenshotPreview {
             "the preview couldn't be read right now".to_string()
         };
         let asked = input.get("version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok());
-        let version = match asked {
+        let (version, manifest) = match asked {
             Some(version) => {
-                design_artifact::version(&mut **conn, session_id, version)
+                let manifest = design_artifact::version(&mut **conn, session_id, version)
                     .await
                     .map_err(unread)?
                     .ok_or_else(|| format!("this chat has no preview version {version}"))?;
-                version
+                (version, manifest)
             }
             None => design_artifact::latest(&mut **conn, session_id)
                 .await
                 .map_err(unread)?
-                .map(|(v, _)| v)
                 .ok_or_else(|| format!("there is no preview in this chat yet: build one with {SAVE_PREVIEW}"))?,
         };
         let files = design_artifact::files(&mut **conn, session_id, version).await.map_err(unread)?;
-        let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
         let target = input.get("target").and_then(Value::as_str);
         let theme = input.get("theme").and_then(Value::as_str);
 
-        let mut images = std::collections::HashMap::new();
+        let mut image_bytes = std::collections::HashMap::new();
         let store = nomi_storage::blob::attachment_store();
-        for (_, content) in &file_refs {
-            for path in extract_design_image_paths(content) {
-                if images.contains_key(&path) {
+        for f in &files {
+            for path in extract_design_image_paths(&f.content) {
+                if image_bytes.contains_key(&path) {
                     continue;
                 }
                 if let Some(file) = nomi_agent_core::design_images::file_of(&path) {
                     if let Ok(Some(bytes)) = store.get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await {
-                        let mime = nomi_agent_core::design_images::content_type(file);
-                        let b64 = nomi_tools_images::to_base64(&bytes);
-                        images.insert(path, format!("data:{mime};base64,{b64}"));
+                        let mime = nomi_agent_core::design_images::content_type(file).to_string();
+                        image_bytes.insert(path, (mime, bytes));
                     }
                 }
             }
         }
 
-        let families = crate::fonts::extract_font_families(&file_refs);
-        let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
-        let shot = crate::render::render_pen_screenshot_with_assets(&file_refs, target, theme, &images, fontdb)?;
-        let summary = screenshot_message(version, &shot);
         let slug = target
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -580,11 +573,59 @@ impl Tool for ScreenshotPreview {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' })
             .collect::<String>();
-        Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
-            media_type: "image/png".to_string(),
-            data: shot.png_base64,
-            name: format!("preview-v{version}-{slug}.png"),
-        }]))
+
+        match manifest.kind {
+            design_artifact::Kind::Deck | design_artifact::Kind::Video => {
+                let bundled = nomi_agent_core::video_runtime::bundle_for(manifest.kind, &files);
+                let render_files: Vec<nomi_render::RenderFile> = bundled
+                    .into_iter()
+                    .map(|f| nomi_render::RenderFile { path: f.path, content: f.content })
+                    .collect();
+                let binary_files: Vec<nomi_render::RenderBinaryFile> = image_bytes
+                    .into_iter()
+                    .map(|(path, (_, bytes))| nomi_render::RenderBinaryFile { path, bytes })
+                    .collect();
+                let kind = if manifest.kind == design_artifact::Kind::Deck {
+                    nomi_render::RenderKind::DeckPdf
+                } else {
+                    nomi_render::RenderKind::VideoMp4
+                };
+                let req = nomi_render::RenderRequest {
+                    kind,
+                    title: Some(manifest.title.clone()),
+                    files: render_files,
+                    binary_files,
+                };
+                let shot = if manifest.kind == design_artifact::Kind::Deck {
+                    nomi_render::Renderer::shared().inspect_deck(&req, target).await
+                } else {
+                    nomi_render::Renderer::shared().inspect_video(&req, target).await
+                }
+                .map_err(|e| format!("couldn't screenshot {}: {e}", manifest.kind.name()))?;
+                let summary = html_inspect_message(version, manifest.kind, &shot);
+                Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
+                    media_type: "image/png".to_string(),
+                    data: nomi_tools_images::to_base64(&shot.png),
+                    name: format!("preview-v{version}-{slug}.png"),
+                }]))
+            }
+            design_artifact::Kind::Design | design_artifact::Kind::Asset => {
+                let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
+                let images: std::collections::HashMap<String, String> = image_bytes
+                    .into_iter()
+                    .map(|(path, (mime, bytes))| (path, format!("data:{mime};base64,{}", nomi_tools_images::to_base64(&bytes))))
+                    .collect();
+                let families = crate::fonts::extract_font_families(&file_refs);
+                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
+                let shot = crate::render::render_pen_screenshot_with_assets(&file_refs, target, theme, &images, fontdb)?;
+                let summary = screenshot_message(version, &shot);
+                Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
+                    media_type: "image/png".to_string(),
+                    data: shot.png_base64,
+                    name: format!("preview-v{version}-{slug}.png"),
+                }]))
+            }
+        }
     }
 }
 
@@ -634,6 +675,46 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
         out.push_str(
             "\nFix the diagnostics above (and any obvious visual flaw in the PNG) in one surgical patch_preview call — \
              never rewrite the full canvas.pen with save_preview — then take one quick screenshot_preview and present to the user.",
+        );
+    }
+    out
+}
+
+fn html_inspect_message(
+    version: i32,
+    kind: design_artifact::Kind,
+    shot: &nomi_render::inspect::InspectOutput,
+) -> String {
+    let mut out = format!(
+        "Screenshot of {} preview version {version} — {} ({}, {}×{} px).",
+        kind.name(),
+        shot.target_label,
+        shot.target_kind,
+        shot.width,
+        shot.height
+    );
+    if !shot.items.is_empty() {
+        let heading = if kind == design_artifact::Kind::Deck { "Slides" } else { "Keyframes" };
+        let list: Vec<String> = shot
+            .items
+            .iter()
+            .map(|it| format!("`{}` ({}, {}×{})", it.id, it.label, it.width, it.height))
+            .collect();
+        out.push_str(&format!("\n{heading}: {}", list.join(", ")));
+    }
+    if shot.diagnostics.is_empty() {
+        out.push_str(
+            "\nDiagnostics: none (bounds, images, safe zones, and motion checks passed).\n\
+             Inspect the attached PNG critically: if hierarchy, spacing, visuals, and pacing look sharp, present it \
+             to the user immediately without busywork edits. Only if you spot a real visual flaw, fix it with save_preview and re-screenshot.",
+        );
+    } else {
+        out.push_str("\nDiagnostics (fix these before presenting):");
+        for d in &shot.diagnostics {
+            out.push_str(&format!("\n- {d}"));
+        }
+        out.push_str(
+            "\nFix the diagnostics above (and any obvious visual flaw in the PNG) with save_preview and re-screenshot before presenting to the user.",
         );
     }
     out
@@ -761,7 +842,7 @@ impl Tool for SavePreview {
 
         // A .pen preview is a canvas for the Design Studio, not a website: only HTML pages are published.
         let published = if artifact.files.iter().any(|f| f.path.ends_with(".html")) {
-            let files = nomi_agent_core::deck_runtime::publishable_files(artifact.manifest.kind, &artifact.files);
+            let files = nomi_agent_core::video_runtime::bundle_for(artifact.manifest.kind, &artifact.files);
             let request = PublishRequest { user_id, session_id, version, title: &artifact.manifest.title, files: &files };
             Some(static_publish::publish_and_record(&mut **conn, self.publisher.as_ref(), &request).await)
         } else {

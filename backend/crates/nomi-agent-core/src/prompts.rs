@@ -185,10 +185,13 @@ pub const DESIGN_MEDIA_RULES: &str =
      index.html holding a <div class=\"deck\"> with one <section class=\"slide\"> per slide, each with a data-design-id, \
      linking the deck runtime and one of the 10 curated themes under _runtime/html-ppt/themes/ (or \
      nomi-bridge.css after your own --color-* tokens). A video is kind video: read video-composition and \
-     video-motion-craft first, then write a self-contained index.html exposing deterministic window.__nomiSeek(t_ms) and animate with CSS \
-     @keyframes or WAAPI, never GSAP (its licence isn't cleared for Nomi). A poster or social card is kind asset: read visual-assets, \
+     video-motion-craft first, then write index.html linking _runtime/video/nomi-video.css and \
+     _runtime/video/nomi-video.js (using [data-start]/[data-duration] clips) or exposing deterministic window.__nomiSeek(t_ms), \
+     and animate with CSS @keyframes or WAAPI, never GSAP (its licence isn't cleared for Nomi). A poster or social card is kind asset: read visual-assets, \
      drawn on the canvas like a design. When a design, deck, video or asset needs a picture the person doesn't have, \
-     read image-art-direction, make it with generate_image and use the _images/ path it gives. The person presents a deck and plays a video in \
+     read image-art-direction, make it with generate_image and use the _images/ path it gives. Always call screenshot_preview after save_preview \
+     (works on designs, assets, decks, and videos) and fix overflow, safe-zone, frozen-motion, or taste issues before \
+     presenting. The person presents a deck and plays a video in \
      its studio, and can export a deck as PDF or PowerPoint (.pptx) and a video as MP4. A deck, video or asset is \
      finished once the person approves it: it never goes to Koda and needs no handoff.";
 
@@ -233,11 +236,11 @@ pub const DESIGN_PREVIEW_RULES: &str =
      26 Jul 2026), never lorem ipsum. Keep components consistent: one button style per role, one radius scale, \
      one shadow scale. Before you save a version, check it against slop-audit \
      (hierarchy, spacing rhythm, contrast, states, mobile) and fix what you find. Right after save_preview finishes, \
-     NEVER present a .pen design blind: call screenshot_preview with target='all' and inspect the rendered PNG together \
-     with its layout and Taste diagnostics. If diagnostics are empty and the visual looks sharp, present the Design Studio \
-     link immediately without inventing busywork edits. If diagnostics or clear visual flaws exist, fix them in ONE \
-     surgical patch_preview call (never rewrite the full canvas.pen via save_preview), verify once, and present the link \
-     with a brief line on your main decisions.";
+     NEVER present a preview blind (design, asset, deck, or video): call screenshot_preview with target='all' \
+     (and a key screen, slide, or timestamp if needed) and inspect the rendered PNG together with its layout and Taste diagnostics. \
+     If diagnostics are empty and the visual looks sharp, present the Design Studio link immediately without inventing busywork edits. \
+     If diagnostics or clear visual flaws exist, fix them in ONE surgical patch_preview call for .pen designs (never rewrite canvas.pen via save_preview) \
+     or save_preview for HTML decks/videos, verify once, and present the link with a brief line on your main decisions.";
 
 pub const DESIGN_CHANGE_RULES: &str =
     "# Changing the preview\n\
