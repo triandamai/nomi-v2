@@ -1,65 +1,57 @@
 #!/usr/bin/env python3
-"""Merges one or more LCOV files (from sharded `cargo llvm-cov --lcov` runs) into the JSON
-summary format produced by `cargo llvm-cov report --json --summary-only`, so `llvm-cov-summary.py`
-and `llvm-cov-check.py` work identically across sharded runs.
+"""Merges sharded `cargo llvm-cov` outputs (`lcov.info` for exact line coverage + gzipped
+`cargo llvm-cov report --json` for exact LLVM function coverage) into the JSON summary format
+produced by `cargo llvm-cov report --json --summary-only`, so `llvm-cov-summary.py` and
+`llvm-cov-check.py` match single-runner `cargo llvm-cov` exactly.
 
-Usage: lcov-merge-to-json.py <output.json> <shard1.lcov> [<shard2.lcov> ...]
+Usage: lcov-merge-to-json.py <output.json> <shards-dir>
 """
 
+import glob
+import gzip
 import json
-import re
+import os
 import sys
 from collections import defaultdict
 
-# Strip per-crate / monomorphization hashes from Rust mangled symbols (both legacy `17h<16hex>E`
-# and v0 `Cs<base62>_` disambiguators) so the same function compiled in different shards merges
-# cleanly while distinct functions/closures/derives on the same line remain separate.
-LEGACY_HASH = re.compile(r"17h[0-9a-f]{16}E$")
-V0_CRATE_HASH = re.compile(r"Cs[0-9a-zA-Z]+_")
 
-
-def normalize_fn_name(name):
-    name = LEGACY_HASH.sub("", name)
-    name = V0_CRATE_HASH.sub("Cs_", name)
-    return name
-
-
-def parse_lcov(path, files):
+def parse_lcov_lines(path, files):
     current = None
-    name_to_key = {}
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
             line = raw.strip()
             if line.startswith("SF:"):
-                sf = line[3:]
-                current = files[sf]
-                name_to_key = {}
+                current = files[line[3:]]
             elif line == "end_of_record":
                 current = None
-                name_to_key = {}
-            elif current is None:
-                continue
-            elif line.startswith("DA:"):
+            elif current is not None and line.startswith("DA:"):
                 parts = line[3:].split(",")
                 if len(parts) >= 2:
                     lineno = int(parts[0])
                     hits = int(parts[1])
                     current["lines"][lineno] = current["lines"].get(lineno, 0) + hits
-            elif line.startswith("FN:"):
-                parts = line[3:].split(",", 1)
-                if len(parts) == 2:
-                    lineno = int(parts[0])
-                    fn_name = parts[1]
-                    key = (lineno, normalize_fn_name(fn_name))
-                    name_to_key[fn_name] = key
-                    current["functions"].setdefault(key, 0)
-            elif line.startswith("FNDA:"):
-                parts = line[5:].split(",", 1)
-                if len(parts) == 2:
-                    hits = int(parts[0])
-                    fn_name = parts[1]
-                    key = name_to_key.get(fn_name, (0, normalize_fn_name(fn_name)))
-                    current["functions"][key] = current["functions"].get(key, 0) + hits
+
+
+def parse_llvm_json_functions(path, files):
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        doc = json.load(f)
+    for data in doc.get("data", []):
+        for fn in data.get("functions", []):
+            filenames = fn.get("filenames") or []
+            regions = fn.get("regions") or []
+            if not filenames or not regions:
+                continue
+            sf = filenames[0]
+            r0 = regions[0]
+            # First region's (start_line, start_col, end_line, end_col) uniquely identifies the
+            # function in source across shards regardless of crate/monomorphization hashes.
+            span = (r0[0], r0[1], r0[2], r0[3])
+            count = fn.get("count", 0)
+            prev = files[sf]["functions"].get(span, 0)
+            if count > prev:
+                files[sf]["functions"][span] = count
+            elif span not in files[sf]["functions"]:
+                files[sf]["functions"][span] = 0
 
 
 def metric(covered, count):
@@ -71,15 +63,17 @@ def metric(covered, count):
 
 
 def main():
-    if len(sys.argv) < 3:
-        print("Usage: lcov-merge-to-json.py <output.json> <lcov1> [<lcov2> ...]", file=sys.stderr)
+    if len(sys.argv) != 3:
+        print("Usage: lcov-merge-to-json.py <output.json> <shards-dir>", file=sys.stderr)
         sys.exit(2)
 
-    out_path = sys.argv[1]
-    lcov_paths = sys.argv[2:]
+    out_path, shards_dir = sys.argv[1], sys.argv[2]
     files = defaultdict(lambda: {"lines": {}, "functions": {}})
-    for p in lcov_paths:
-        parse_lcov(p, files)
+
+    for p in sorted(glob.glob(os.path.join(shards_dir, "**", "lcov.info"), recursive=True)):
+        parse_lcov_lines(p, files)
+    for p in sorted(glob.glob(os.path.join(shards_dir, "**", "coverage.json.gz"), recursive=True)):
+        parse_llvm_json_functions(p, files)
 
     file_entries = []
     tot_lines_cov = tot_lines_cnt = 0

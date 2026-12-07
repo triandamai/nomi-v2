@@ -122,7 +122,7 @@ jobs:
           set -o pipefail
           case "${{ matrix.shard }}" in
             server-suite)
-              cargo llvm-cov -p nomi-server --test suite --no-report 2>&1 | tee cargo-test.log
+              cargo llvm-cov -p nomi-server --test suite --no-report -- --test-threads=3 2>&1 | tee cargo-test.log
               ;;
             server-rest)
               args=(--lib --bins)
@@ -132,18 +132,20 @@ jobs:
                   args+=(--test "$name")
                 fi
               done
-              cargo llvm-cov -p nomi-server "${args[@]}" --no-report 2>&1 | tee cargo-test.log
+              cargo llvm-cov -p nomi-server "${args[@]}" --no-report -- --test-threads=3 2>&1 | tee cargo-test.log
               ;;
             workspace)
               cargo llvm-cov --workspace --exclude nomi-server --no-report 2>&1 | tee cargo-test.log
               ;;
           esac
 
-      - name: Export shard LCOV
+      - name: Export shard coverage
         if: ${{ !cancelled() }}
         working-directory: backend
         run: |
           cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --json --output-path coverage.json
+          gzip -1 coverage.json
 
       - name: Upload shard outputs
         if: always()
@@ -152,6 +154,7 @@ jobs:
           name: backend-shard-${{ matrix.shard }}
           path: |
             backend/lcov.info
+            backend/coverage.json.gz
             backend/cargo-test.log
           retention-days: 1
 
@@ -171,13 +174,9 @@ jobs:
 
       - name: Merge coverage and enforce floors
         run: |
-          shopt -s nullglob
-          lcovs=(artifacts/backend-shard-*/lcov.info)
-          if [ ${#lcovs[@]} -gt 0 ]; then
-            python3 .github/scripts/lcov-merge-to-json.py backend/coverage.json "${lcovs[@]}"
-            python3 .github/scripts/llvm-cov-summary.py backend/coverage.json backend >> "$GITHUB_STEP_SUMMARY"
-            python3 .github/scripts/llvm-cov-check.py backend/coverage.json backend/coverage-floors.json backend
-          fi
+          python3 .github/scripts/lcov-merge-to-json.py backend/coverage.json artifacts
+          python3 .github/scripts/llvm-cov-summary.py backend/coverage.json backend >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/llvm-cov-check.py backend/coverage.json backend/coverage-floors.json backend
 
       - name: Upload coverage report
         if: ${{ !cancelled() && hashFiles('backend/coverage.json') != '' }}
