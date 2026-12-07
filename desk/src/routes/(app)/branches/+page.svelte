@@ -6,6 +6,7 @@
 	import BranchPanel from '$lib/ui/BranchPanel.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Pill, { type Tone } from '$lib/ui/Pill.svelte';
+	import ReleaseStrategyButton from '$lib/ui/ReleaseStrategyButton.svelte';
 
 	let { data } = $props();
 	let panelOpen = $state(false);
@@ -38,6 +39,7 @@
 
 <PageHeader title="Branches" sub="Every staging and release branch, with the state of its latest commit.">
 	{#snippet actions()}
+		<ReleaseStrategyButton />
 		{#if data.connected}<Button label="New branch" iconStart={Plus} onclick={() => (panelOpen = true)} />{/if}
 	{/snippet}
 </PageHeader>

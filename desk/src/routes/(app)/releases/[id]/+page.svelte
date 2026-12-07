@@ -137,8 +137,8 @@
 
 <div class="-mt-5 mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 text-caption text-text-2">
 	<Pill tone={STATUS[release.status].tone} label={STATUS[release.status].label} />
+	<Pill tone="info" label={categoryLabel(release.category)} />
 	{#if release.category === 'native'}
-		<Pill tone="info" label={categoryLabel(release.category)} />
 		<Pill tone={release.buildType === 'debug' ? 'warn' : 'muted'} label={buildTypeLabel(release.buildType)} />
 	{/if}
 	<span>{ENVIRONMENT[release.environment]}</span>

@@ -16,7 +16,7 @@ These pieces follow their own template logic, not Taste's one-section-per-screen
 - **Handles.** A mock post shows the person's own handle (`@kopi.senja.jogja`) or an obvious stand-in (`@namatokokamu`). Never a real stranger's or a celebrity's.
 - **Platform chrome is drawn generically.** Recreate the layout (avatar, name, actions row) with your own `path` icons; don't draw a platform's logo as if the post were official. A small platform glyph is fine on a quote card that says "ikuti kami di …".
 - **Phone-read type.** These are read on a phone at about a third of their pixel size. At 1080 wide: body never under 36 px, labels 28 px, headlines 72–140 px. One idea per card.
-- **Photos** are placeholder frames at their final size with a caption inside: `Photo · es kopi susu gula aren di meja kayu, cahaya pagi dari kiri`. Gradients, grain, blobs and textures from the templates become one solid token colour; note the intent for Koda if it matters.
+- **Photos & surfaces:** generate real photography with `generate_image` (`_images/<file>`, placed via `type: "image"` fill); use a captioned placeholder (`Photo · …`) only as fallback when photography is unavailable. Linear gradients (`type: "linear"`) are supported; convert messy mesh blobs or film grain textures into clean linear ramps or solid token colours.
 - **No motion.** A source "loop" or animated bar becomes a still plus a note (`Note · versi video: bar progres bergerak`).
 
 ## Sizes
@@ -106,7 +106,7 @@ Xiaohongshu is the Instagram-carousel equivalent: 3:4 cards (1080 x 1440), cover
 ## Before you save
 
 - Each card or slide readable alone at phone size; one idea each.
-- Every colour, space and radius a token; no gradients, no textures.
+- Every colour, space, radius, and linear gradient uses tokens (`no messy textures or blobs`); hero visuals use `_images/<file>` (`generate_image`) or a captioned fallback placeholder.
 - Handle strip, counter and dots are `ref`s in the same place on every slide.
 - No invented numbers, reviews, followers, verified ticks or logos; handles real or clearly stand-in.
 - Element count under 300 across the preview.

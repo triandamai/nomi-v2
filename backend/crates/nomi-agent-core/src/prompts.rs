@@ -185,10 +185,13 @@ pub const DESIGN_MEDIA_RULES: &str =
      index.html holding a <div class=\"deck\"> with one <section class=\"slide\"> per slide, each with a data-design-id, \
      linking the deck runtime and a theme under _runtime/html-ppt/ exactly as decks-runtime-notes says (or \
      nomi-bridge.css after your own --color-* tokens). A video is kind video: read video-hyperframes and \
-     video-hyperframes-composition first, then write the root index.html and its scenes; animate with CSS \
+     video-hyperframes-composition first, then write index.html linking _runtime/video/nomi-video.css and \
+     _runtime/video/nomi-video.js (using [data-start]/[data-duration] clips); animate with CSS \
      @keyframes or WAAPI, never GSAP (its licence isn't cleared for Nomi). A poster or social card is kind asset, \
      drawn on the canvas like a design. When a design, deck, video or asset needs a picture the person doesn't have, \
-     make it with generate_image and use the _images/ path it gives. The person presents a deck and plays a video in \
+     make it with generate_image and use the _images/ path it gives. Always call screenshot_preview after save_preview \
+     (works on designs, assets, decks, and videos) and fix overflow, safe-zone, frozen-motion, or taste issues before \
+     presenting. The person presents a deck and plays a video in \
      its studio, and can export a deck as PDF or PowerPoint (.pptx) and a video as MP4. A deck, video or asset is \
      finished once the person approves it: it never goes to Koda and needs no handoff.";
 
@@ -238,10 +241,10 @@ pub const DESIGN_PREVIEW_RULES: &str =
      26 Jul 2026), never lorem ipsum. Keep components consistent: one button style per role, one radius scale, \
      one shadow scale. Before you save a version, check it against taste-check and slop-audit \
      (hierarchy, spacing rhythm, contrast, states, mobile) and fix what you find. Right after save_preview finishes, \
-     NEVER present a .pen design blind: call screenshot_preview with target='all' (and 1 key screen if the overview is \
-     dense) and inspect the rendered PNG together with its layout and Taste diagnostics. Do a deliberate \
+     NEVER present a preview blind (design, asset, deck, or video): call screenshot_preview with target='all' \
+     (and a key screen, slide, or timestamp if needed) and inspect the rendered PNG together with its layout and Taste diagnostics. Do a deliberate \
      critique-and-subtract pass: name 2 concrete visual flaws or slop reflexes (border soup, weak display-to-body \
-     contrast, flat placeholder boxes, tinted/neon chrome, cramped rhythm, or low contrast), fix them with patch_preview (and \
+     contrast, flat placeholder boxes, tinted/neon chrome, cramped rhythm, clipped slides, static keyframes, or low contrast), fix them with patch_preview or save_preview (and \
      generate_image if hero imagery is missing), then do one quick screenshot_preview verification and give the \
      Design Studio link to the person. When you present it, say in a line or two the main decisions and why.";
 
