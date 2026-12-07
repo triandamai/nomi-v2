@@ -122,7 +122,7 @@ pub async fn app_context_for(conn: &mut PgConnection, session_id: Uuid, _user_id
     }
     let cards: Vec<Value> = sqlx::query_scalar(
         "SELECT content_blocks FROM messages \
-         WHERE session_id = $1 AND role = 'assistant' AND content_blocks IS NOT NULL \
+         WHERE session_id = $1 AND content_blocks IS NOT NULL \
            AND content_blocks @> '[{\"kind\":\"questions\"}]'::jsonb \
          ORDER BY created_at, id",
     )
