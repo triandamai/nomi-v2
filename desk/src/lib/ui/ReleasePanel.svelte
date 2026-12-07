@@ -2,15 +2,32 @@
 	import { goto } from '$app/navigation';
 	import Button from '$ds/actions/Button.svelte';
 	import FilterTabs from '$ds/projects/FilterTabs.svelte';
-	import { BUILD_TYPE_OPTIONS, buildTypeLabel, CATEGORY_OPTIONS, environmentOf, nativeTagPreview, nativeVersionsUrl, noNativeVersionsCopy } from '$lib/domain/release-view';
-	import type { BranchInfo, NativeBuildType, Release, ReleaseCategory } from '$lib/domain/types';
+	import {
+		BRANCH_KIND_OPTIONS,
+		BUILD_TYPE_OPTIONS,
+		CATEGORY_OPTIONS,
+		FOLLOW_UP_OPTIONS,
+		buildTypeLabel,
+		categoryLabel,
+		deskPreviousTagPreview,
+		deskTagPreview,
+		environmentOf,
+		followUpLabel,
+		nativeTagPreview,
+		nativeVersionsUrl,
+		needsFollowUpSelection,
+		noNativeVersionsCopy,
+		platformPreviousTagPreview,
+		platformTagPreview,
+	} from '$lib/domain/release-view';
+	import type { BranchInfo, NativeBuildType, Release, ReleaseCategory, ReleaseFollowUp } from '$lib/domain/types';
 	import Peek from './Peek.svelte';
 	import Select from './Select.svelte';
 
 	type ReleasableBranch = BranchInfo & { previousTag: string | null };
 	type Loaded = { list: ReleasableBranch[]; tags: string[]; error: string | null };
-	type Props = { open: boolean; branches: Promise<Loaded> | null; picked: string | null; onretry: () => void; onclose: () => void };
-	let { open, branches, picked, onretry, onclose }: Props = $props();
+	type Props = { open: boolean; branches: Promise<Loaded> | null; picked: string | null; initialCategory?: ReleaseCategory; onretry: () => void; onclose: () => void };
+	let { open, branches, picked, initialCategory = 'platform', onretry, onclose }: Props = $props();
 
 	const SHA_LENGTH = 7;
 	const ENVIRONMENT: Record<BranchInfo['kind'], string> = { staging: 'Staging', release: 'Production' };
@@ -18,6 +35,8 @@
 	let list = $state<ReleasableBranch[]>([]);
 	let tags = $state<string[]>([]);
 	let pickedCategory = $state<string>('platform');
+	let pickedBranchKind = $state<string>('staging');
+	let pickedFollowUp = $state<string>('patch');
 	let pickedBuildType = $state<string>('release');
 	let version = $state('');
 	let suggestions = $state<string[]>([]);
@@ -29,17 +48,32 @@
 	let branch = $state('');
 	let message = $state('');
 	let creating = $state(false);
+	let wasOpen = false;
 
-	const chosen = $derived(list.find((b) => b.name === branch) ?? null);
-	const options = $derived(list.map((b) => ({ value: b.name, label: b.name })));
-	const category = $derived<ReleaseCategory>(pickedCategory === 'native' ? 'native' : 'platform');
+	const category = $derived<ReleaseCategory>(pickedCategory === 'native' ? 'native' : pickedCategory === 'desk' ? 'desk' : 'platform');
+	const branchKind = $derived<BranchInfo['kind']>(pickedBranchKind === 'release' ? 'release' : 'staging');
+	const followUp = $derived<ReleaseFollowUp>(pickedFollowUp === 'hotfix' ? 'hotfix' : 'patch');
 	const buildType = $derived<NativeBuildType>(pickedBuildType === 'debug' ? 'debug' : 'release');
+	const desk = $derived(category === 'desk');
 	const native = $derived(category === 'native');
+	const filteredBranches = $derived(list.filter((b) => b.kind === branchKind));
+	const options = $derived(filteredBranches.map((b) => ({ value: b.name, label: b.name })));
+	const chosen = $derived(filteredBranches.find((b) => b.name === branch) ?? null);
 	const environment = $derived(chosen ? environmentOf(chosen.kind) : null);
 	const versionOptions = $derived(suggestions.map((s) => ({ value: s, label: s })));
 	const noVersionsCopy = $derived(native && environment ? noNativeVersionsCopy(environment, suggestions) : null);
+	const needsFollowUp = $derived(chosen ? needsFollowUpSelection(category, chosen.kind, chosen.version, tags) : false);
+	const platformTag = $derived(category === 'platform' && chosen ? platformTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
+	const platformPreviousTag = $derived(category === 'platform' && chosen ? platformPreviousTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
+	const deskTag = $derived(desk && chosen ? deskTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
+	const deskPreviousTag = $derived(desk && chosen ? deskPreviousTagPreview(chosen.kind, chosen.version, tags, needsFollowUp ? followUp : undefined) : null);
 	const nativeTag = $derived(native && environment && version ? nativeTagPreview(environment, version, tags, buildType) : null);
-	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : chosen?.nextTag.available === true);
+	const ready = $derived(native ? Boolean(version) && !versionsLoading && !versionsError : desk ? Boolean(deskTag) : needsFollowUp ? Boolean(platformTag) : chosen?.nextTag.available === true);
+
+	$effect(() => {
+		if (open && !wasOpen) pickedCategory = initialCategory;
+		wasOpen = open;
+	});
 
 	$effect(() => {
 		if (!native || !environment) return;
@@ -80,8 +114,27 @@
 				list = result.list;
 				tags = result.tags;
 				loadError = result.error;
-				const wanted = picked && result.list.some((b) => b.name === picked) ? picked : result.list[0]?.name;
-				if (!result.list.some((b) => b.name === branch)) branch = wanted ?? '';
+				const pickedBranch = picked ? result.list.find((b) => b.name === picked) : null;
+				if (pickedBranch) {
+					pickedBranchKind = pickedBranch.kind;
+					branch = pickedBranch.name;
+					return;
+				}
+				const current = result.list.find((b) => b.name === branch);
+				if (current) {
+					pickedBranchKind = current.kind;
+					return;
+				}
+				const kind: BranchInfo['kind'] = pickedBranchKind === 'release' ? 'release' : 'staging';
+				const firstForKind = result.list.find((b) => b.kind === kind);
+				if (firstForKind) {
+					branch = firstForKind.name;
+				} else if (result.list[0]) {
+					pickedBranchKind = result.list[0].kind;
+					branch = result.list[0].name;
+				} else {
+					branch = '';
+				}
 			})
 			.catch(() => {
 				if (!cancelled) loadError = 'Couldn’t load branches. Try again.';
@@ -94,14 +147,22 @@
 		};
 	});
 
+	$effect(() => {
+		if (loading) return;
+		if (!filteredBranches.some((b) => b.name === branch)) {
+			branch = filteredBranches[0]?.name ?? '';
+		}
+	});
+
 	async function draft() {
 		creating = true;
 		message = '';
 		try {
-			const res = await fetch('/api/releases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(native ? { category, branch, version, buildType } : { category, branch }) });
+			const payload = native ? { category, branch, version, buildType } : needsFollowUp ? { category, branch, followUp } : { category, branch };
+			const res = await fetch('/api/releases', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
 			const json = await res.json().catch(() => ({}));
 			if (res.status === 422) {
-				message = json.errors?.branch ?? json.errors?.version ?? json.errors?.buildType ?? Object.values<string>(json.errors ?? {})[0] ?? 'Pick a branch.';
+				message = json.errors?.branch ?? json.errors?.followUp ?? json.errors?.version ?? json.errors?.buildType ?? Object.values<string>(json.errors ?? {})[0] ?? 'Pick a branch.';
 				return;
 			}
 			if (!res.ok) {
@@ -137,10 +198,24 @@
 				<div class="mt-4 flex justify-center"><Button variant="secondary" label="Go to Branches" href="/branches" /></div>
 			</div>
 		{:else}
-			<FilterTabs label="Kind of release" options={CATEGORY_OPTIONS} bind:value={pickedCategory} />
-			<Select label="Branch" bind:value={branch} {options} disabled={creating} />
-			{#if native}
-				<FilterTabs label="Release type" options={BUILD_TYPE_OPTIONS} bind:value={pickedBuildType} />
+			<FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={pickedCategory} />
+			<FilterTabs label="Branch type" options={BRANCH_KIND_OPTIONS} bind:value={pickedBranchKind} />
+			{#if filteredBranches.length}
+				<Select label="Branch" bind:value={branch} {options} disabled={creating} />
+			{:else}
+				<div class="rounded-md border border-dashed border-border-strong px-4 py-4 text-center">
+					<p class="text-ui text-text-2">No {branchKind} branches yet. Cut one on Branches first.</p>
+					<div class="mt-3 flex justify-center"><Button variant="secondary" label="Go to Branches" href="/branches" /></div>
+				</div>
+			{/if}
+			{#if needsFollowUp && chosen}
+				<div class="flex flex-col gap-2">
+					<p class="text-caption text-text-2">{desk ? `desk-v${chosen.version}` : `v${chosen.version}`} is already released in production. Choose patch or hotfix.</p>
+					<FilterTabs label="Follow-up release" options={FOLLOW_UP_OPTIONS} bind:value={pickedFollowUp} />
+				</div>
+			{/if}
+			{#if native && chosen}
+				<FilterTabs label="Build type" options={BUILD_TYPE_OPTIONS} bind:value={pickedBuildType} />
 				{#if versionsLoading}
 					<div class="flex flex-col gap-1.5" aria-busy="true" aria-label="Loading versions">
 						<div class="h-4 w-16 animate-pulse rounded-sm bg-surface-2 motion-reduce:animate-none"></div>
@@ -159,14 +234,20 @@
 			{/if}
 			{#if chosen}
 				<dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2.5 rounded-md border border-border bg-surface-2 p-3.5 text-caption">
+					<dt class="text-text-3">App</dt>
+					<dd class="text-text">{categoryLabel(category)}</dd>
 					<dt class="text-text-3">Environment</dt>
 					<dd class="text-text">{ENVIRONMENT[chosen.kind]}</dd>
+					{#if needsFollowUp}
+						<dt class="text-text-3">Follow-up</dt>
+						<dd class="text-text">{followUpLabel(followUp)}</dd>
+					{/if}
 					{#if native}
-						<dt class="text-text-3">Release type</dt>
+						<dt class="text-text-3">Build type</dt>
 						<dd class="text-text">{buildTypeLabel(buildType)}</dd>
 					{/if}
 					<dt class="text-text-3">Tag</dt>
-					<dd class="font-mono text-text">{native ? (nativeTag ?? 'Pick a version') : chosen.nextTag.tag}</dd>
+					<dd class="font-mono text-text">{native ? (nativeTag ?? 'Pick a version') : desk ? (deskTag ?? '—') : (platformTag ?? chosen.nextTag.tag)}</dd>
 					<dt class="text-text-3">Head</dt>
 					<dd class="flex min-w-0 items-baseline gap-2">
 						<span class="shrink-0 font-mono text-text-2">{chosen.sha.slice(0, SHA_LENGTH)}</span>
@@ -174,10 +255,10 @@
 					</dd>
 					{#if !native}
 						<dt class="text-text-3">Previous tag</dt>
-						<dd class="font-mono text-text-2">{chosen.previousTag ?? 'None yet'}</dd>
+						<dd class="font-mono text-text-2">{desk ? (deskPreviousTag ?? 'None yet') : (platformPreviousTag ?? chosen.previousTag ?? 'None yet')}</dd>
 					{/if}
 				</dl>
-				{#if !native && !chosen.nextTag.available}<p class="text-caption text-text-2">v{chosen.version} is already released.</p>{/if}
+				{#if category === 'platform' && !needsFollowUp && !chosen.nextTag.available}<p class="text-caption text-text-2">v{chosen.version} is already released.</p>{/if}
 			{/if}
 			<p class="text-caption text-text-3">Drafting generates the notes from GitHub and saves them here. Nothing is created on GitHub until you publish.</p>
 		{/if}

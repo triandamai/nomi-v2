@@ -69,7 +69,7 @@ pub async fn render_video_mp4(
     if !index.is_file() {
         return Err(RenderError::InvalidInput("a video composition needs an index.html entry file".into()));
     }
-    let url = format!("file://{}", index.display());
+    let url = format!("file://{}?render=1", index.display());
 
     // Launch at default size first to inspect data-width / data-height / data-duration / data-fps.
     let mut page = CdpPage::launch(chromium, work_dir, DEFAULT_WIDTH, DEFAULT_HEIGHT, false).await?;
@@ -142,8 +142,8 @@ pub async fn render_video_mp4(
         for frame in 0..total_frames {
             let t_ms = (f64::from(frame) * 1000.0) / f64::from(fps);
             page.eval_json(&format!(
-                "(() => {{ if (typeof window.__nomiSeek === 'function') window.__nomiSeek({t_ms:.3}); \
-                 if (document.getAnimations) {{ for (const a of document.getAnimations()) {{ a.pause(); a.currentTime = {t_ms:.3}; }} }} \
+                "(() => {{ if (typeof window.__nomiSeek === 'function') {{ window.__nomiSeek({t_ms:.3}); }} \
+                 else if (document.getAnimations) {{ for (const a of document.getAnimations()) {{ a.pause(); a.currentTime = {t_ms:.3}; }} }} \
                  return true; }})()"
             ))
             .await?;

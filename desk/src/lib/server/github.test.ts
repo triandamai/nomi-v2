@@ -53,6 +53,12 @@ describe('github client', () => {
 		expect(calls[0].body).toMatchObject({ prerelease: false, make_latest: 'false' });
 	});
 
+	it('upsertRelease never marks a desk production release as latest', async () => {
+		const { gh, calls } = fake(json(201, { html_url: 'https://github.com/o/r/releases/tag/desk-v0.1.37' }));
+		await gh.upsertRelease('desk-v0.1.37', 'notes', 'production', 'desk');
+		expect(calls[0].body).toMatchObject({ prerelease: false, make_latest: 'false' });
+	});
+
 	it('releaseAssets maps downloads and returns nothing on 404', async () => {
 		const { gh } = fake(json(200, { assets: [{ name: 'a.apk', size: 10, browser_download_url: 'https://x.test/a.apk' }] }), json(404, { message: 'Not Found' }));
 		expect(await gh.releaseAssets('native-v1.0.1')).toEqual([{ name: 'a.apk', size: 10, url: 'https://x.test/a.apk' }]);

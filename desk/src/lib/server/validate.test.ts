@@ -55,6 +55,11 @@ describe('ideas and plan items', () => {
 describe('release drafts', () => {
 	it('defaults to platform and needs only a branch', () => {
 		expect(parseDraftInput({ branch: 'staging/0.1.33' })).toEqual({ ok: true, value: { category: 'platform', branch: 'staging/0.1.33' } });
+		expect(parseDraftInput({ category: 'desk', branch: 'release/0.1.37' })).toEqual({ ok: true, value: { category: 'desk', branch: 'release/0.1.37' } });
+		expect(parseDraftInput({ category: 'platform', branch: 'release/0.1.37', followUp: 'patch' })).toEqual({ ok: true, value: { category: 'platform', branch: 'release/0.1.37', followUp: 'patch' } });
+		expect(parseDraftInput({ category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' })).toEqual({ ok: true, value: { category: 'desk', branch: 'release/0.1.37', followUp: 'hotfix' } });
+		const badFollowUp = parseDraftInput({ category: 'platform', branch: 'release/0.1.37', followUp: 'minor' });
+		expect(!badFollowUp.ok && badFollowUp.errors.followUp).toBe('Pick patch or hotfix.');
 	});
 	it('needs a version for native and defaults buildType to release', () => {
 		expect(parseDraftInput({ category: 'native', branch: 'staging/0.1.33', version: '1.0.1' })).toEqual({ ok: true, value: { category: 'native', branch: 'staging/0.1.33', version: '1.0.1', buildType: 'release' } });

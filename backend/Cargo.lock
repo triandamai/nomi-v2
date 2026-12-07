@@ -3399,6 +3399,7 @@ dependencies = [
  "chrono",
  "nomi-agent-core",
  "nomi-llm",
+ "nomi-render",
  "nomi-storage",
  "nomi-test-support",
  "nomi-tools-attachments",
@@ -3768,12 +3769,14 @@ dependencies = [
  "base64 0.22.1",
  "futures-util",
  "nomi-agent-core",
+ "reqwest",
  "serde",
  "serde_json",
  "tempfile",
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "wiremock",
  "zip 2.4.2",
 ]
 

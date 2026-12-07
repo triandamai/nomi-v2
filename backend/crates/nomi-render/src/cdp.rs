@@ -257,13 +257,18 @@ impl CdpPage {
 
     /// Captures a PNG screenshot of the viewport `(0, 0, width, height)`.
     pub async fn screenshot_png(&mut self, width: u32, height: u32) -> Result<Vec<u8>, RenderError> {
+        self.screenshot_png_scaled(width, height, 1.0).await
+    }
+
+    /// Captures a PNG screenshot of `(0, 0, width, height)` scaled by `scale`.
+    pub async fn screenshot_png_scaled(&mut self, width: u32, height: u32, scale: f64) -> Result<Vec<u8>, RenderError> {
         use base64::Engine as _;
         let res = self
             .send(
                 "Page.captureScreenshot",
                 json!({
                     "format": "png",
-                    "clip": { "x": 0, "y": 0, "width": width, "height": height, "scale": 1 }
+                    "clip": { "x": 0, "y": 0, "width": width, "height": height, "scale": scale }
                 }),
             )
             .await?;
