@@ -3855,15 +3855,15 @@
       }
     },
     "screenshot_preview": {
-      "description": "Render a PNG screenshot of your saved .pen preview so you can visually inspect what you designed instead of designing blind. Pass target='all' (or omit) for the full canvas overview, a screen id or name (e.g. 'menu-phone', 'design-system') to inspect a full screen, or any element id (e.g. 'hero-section', 'button-primary') to zoom in on a single component or section. Also returns layout bounding boxes and automatic visual diagnostics (overlaps, overflows, missing fills, unresolved tokens). Always call this after save_preview and fix anything that looks cramped, misaligned, or generic before presenting to the user.",
+      "description": "Render a PNG screenshot of your saved preview (design, asset, HTML deck, or HTML video) so you can visually inspect what you designed instead of working blind. Pass target='all' (or omit) for the full canvas overview / slide contact sheet / 5-frame video storyboard, a screen/slide/element id (e.g. 'menu-phone', 'slide-2', 'hero-section') to zoom in, or a video timestamp (e.g. 't=2.5') for a single frame. Also returns bounding metadata and automatic visual diagnostics (contrast, surface neutrality, border soup, slide overflow, broken images, safe-area & motion checks). Always call this after save_preview and fix issues before presenting.",
       "input_schema": {
         "properties": {
           "target": {
-            "description": "What to screenshot: omit or 'all' for every screen on the canvas, a screen id/name for one artboard, or any element id to zoom in on that component/section",
+            "description": "What to screenshot: omit or 'all' for overview/contact-sheet, a screen/slide/element id, or a video timestamp like 't=2.5'",
             "type": "string"
           },
           "theme": {
-            "description": "Optional theme override ('light' or 'dark') to inspect the target in that theme",
+            "description": "Optional theme override ('light' or 'dark') for .pen previews",
             "enum": [
               "light",
               "dark"

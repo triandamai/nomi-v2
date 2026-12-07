@@ -11,11 +11,12 @@
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import Pill, { type Tone } from '$lib/ui/Pill.svelte';
 	import ReleasePanel from '$lib/ui/ReleasePanel.svelte';
+	import ReleaseStrategyButton from '$lib/ui/ReleaseStrategyButton.svelte';
 
 	let { data } = $props();
 	let panelOpen = $state(false);
 	let shown = $state<string>('platform');
-	const category = $derived<ReleaseCategory>(shown === 'native' ? 'native' : 'platform');
+	const category = $derived<ReleaseCategory>(shown === 'native' ? 'native' : shown === 'desk' ? 'desk' : 'platform');
 
 	const STATUS: Record<Release['status'], { tone: Tone; label: string }> = {
 		draft: { tone: 'info', label: 'Draft' },
@@ -58,6 +59,7 @@
 
 <PageHeader title="Releases" sub="Draft the notes, collect approvals, publish the tag, and watch the pipeline.">
 	{#snippet actions()}
+		<ReleaseStrategyButton />
 		{#if data.connected}<Button label="New release" iconStart={Plus} onclick={() => (panelOpen = true)} />{/if}
 	{/snippet}
 </PageHeader>
@@ -68,7 +70,7 @@
 	</div>
 {/if}
 
-<div class="mb-5"><FilterTabs label="Kind of release" options={CATEGORY_OPTIONS} bind:value={shown} /></div>
+<div class="mb-5"><FilterTabs label="App" options={CATEGORY_OPTIONS} bind:value={shown} /></div>
 
 {#if groups.length}
 	<div class="flex flex-col gap-6">
@@ -84,8 +86,10 @@
 									<div class="flex flex-wrap items-center gap-2">
 										<span class="font-mono text-ui font-medium break-all">{r.tag}</span>
 										<Pill tone={STATUS[r.status].tone} label={STATUS[r.status].label} />
-										{#if r.category === 'native'}
+										{#if r.category !== 'platform'}
 											<Pill tone="info" label={categoryLabel(r.category)} />
+										{/if}
+										{#if r.category === 'native'}
 											<Pill tone={r.buildType === 'debug' ? 'warn' : 'muted'} label={buildTypeLabel(r.buildType)} />
 										{/if}
 										{#if run}<Pill tone={run.tone} label={run.label} />{/if}
@@ -108,4 +112,4 @@
 	</div>
 {/if}
 
-<ReleasePanel open={panelOpen} branches={data.branches} picked={data.picked} onretry={() => invalidate('desk:releases')} onclose={closePanel} />
+<ReleasePanel open={panelOpen} branches={data.branches} picked={data.picked} initialCategory={category} onretry={() => invalidate('desk:releases')} onclose={closePanel} />

@@ -127,7 +127,7 @@ export function createGitHub(opts: { token: string; repo: string; fetch?: typeof
 				name: tag,
 				body: notes,
 				prerelease: staging,
-				make_latest: staging || category === 'native' ? 'false' : 'true',
+				make_latest: staging || category !== 'platform' ? 'false' : 'true',
 			});
 			if (res.ok) return { url: ((await res.json()) as { html_url: string }).html_url };
 			const payload = (await res.clone().json().catch(() => null)) as { errors?: { code?: string }[] } | null;

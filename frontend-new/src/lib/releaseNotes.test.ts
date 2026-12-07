@@ -10,6 +10,10 @@ describe('environmentOf', () => {
 		expect(environmentOf('v0.1.7-staging')).toBe('staging');
 		expect(environmentOf('0.1.6')).toBe('production');
 		expect(environmentOf('v0.1.6')).toBe('production');
+		expect(environmentOf('v0.1.6.patch1')).toBe('production');
+		expect(environmentOf('0.1.6.hotfix1')).toBe('production');
+		expect(environmentOf('v0.1.6.hotfix2')).toBe('production');
+		expect(environmentOf('0.1.6.patch0')).toBeNull();
 		expect(environmentOf('0.1.6-12-g419e492')).toBeNull();
 		expect(environmentOf('dev')).toBeNull();
 	});

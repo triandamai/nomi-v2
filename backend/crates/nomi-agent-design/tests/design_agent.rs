@@ -138,8 +138,9 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 13] = [
-    "taste-core", "styles-index", "pen-format", "components-kit", "slop-audit", "decks-html-ppt", "decks-runtime-notes",
+const EVERY_REQUIRED_SKILL: [&str; 16] = [
+    "taste-core", "taste-color", "taste-type", "styles-index", "pen-format", "components-kit", "slop-audit",
+    "templates-posters", "decks-html-ppt", "decks-runtime-notes",
     "video-hyperframes", "video-hyperframes-composition", "components-handoff", "systems-schema",
     "huashu-image-briefs", "images-visual-briefs",
 ];
@@ -170,7 +171,14 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
     let sora = DesignAgent::new();
 
     let early = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
-    assert!(early.contains("taste-core") && early.contains("styles-index") && early.contains("read_design_skill"), "{early}");
+    assert!(
+        early.contains("taste-core")
+            && early.contains("taste-color")
+            && early.contains("taste-type")
+            && early.contains("styles-index")
+            && early.contains("read_design_skill"),
+        "{early}"
+    );
 
     // A read that failed, or one made in another chat, doesn't count.
     sqlx::query("INSERT INTO agent_events (session_id, agent_type, event_type, payload) VALUES ($1, 'design', 'ToolCalled', $2)")
@@ -181,11 +189,14 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
         .unwrap();
     let (elsewhere, _) = chat(&pool).await;
     assert_ne!(elsewhere, session_id);
-    read_skills(&pool, session_id, &["Taste-Core"]).await;
+    read_skills(&pool, session_id, &["Taste-Core", "Taste-Color"]).await;
     let half = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
-    assert!(half.contains("styles-index") && !half.contains("taste-core"), "only what's still unread, any case: {half}");
+    assert!(
+        half.contains("taste-type") && half.contains("styles-index") && !half.contains("taste-core"),
+        "only what's still unread, any case: {half}"
+    );
 
-    read_skills(&pool, session_id, &["styles-index"]).await;
+    read_skills(&pool, session_id, &["taste-type", "styles-index"]).await;
     sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
 }
 

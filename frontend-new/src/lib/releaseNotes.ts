@@ -11,7 +11,7 @@ export type ReleaseNotes = { environment: ReleaseEnvironment; releases: Release[
 export const BAKED_RELEASE_NOTES: ReleaseNotes | null = typeof __RELEASE_NOTES__ === 'undefined' ? null : __RELEASE_NOTES__;
 
 const STAGING = /-staging\d*$/;
-const PRODUCTION = /^\d+\.\d+\.\d+$/;
+const PRODUCTION = /^\d+\.\d+\.\d+(?:\.(?:patch|hotfix)[1-9]\d*)?$/;
 
 /** Where a version was released: staging, production, or neither (a dev build's `git describe`). */
 export function environmentOf(version: string): ReleaseEnvironment | null {

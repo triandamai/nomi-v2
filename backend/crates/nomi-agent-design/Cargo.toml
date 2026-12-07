@@ -6,6 +6,7 @@ edition = "2021"
 [dependencies]
 nomi-agent-core = { path = "../nomi-agent-core" }
 nomi-llm = { path = "../nomi-llm" }
+nomi-render = { path = "../nomi-render" }
 nomi-storage = { path = "../nomi-storage" }
 nomi-tools-images = { path = "../nomi-tools-images" }
 nomi-tools-attachments = { path = "../nomi-tools-attachments" }

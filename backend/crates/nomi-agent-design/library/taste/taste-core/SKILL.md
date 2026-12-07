@@ -16,8 +16,8 @@ Design the site a good company would ship: it says plainly what is sold, shows t
 
 ## The nine house rules (they win over everything else)
 
-1. **No caption or description under any image or visual** on the page. Your `Photo · …` text inside a photo placeholder is a canvas note for Koda, never page copy (`taste-photos-motion`).
-2. **Every visual is drawn, never an empty ground**, at 390, 768 and 1440: a photo placeholder at its final size, tone and note; UI drawn as real UI with real data; never a blank or grey box.
+1. **No caption or description under any image or visual** on the page. Reserve `generate_image` (`_images/<file>`) for real hero photography, and if a fallback `Photo · …` note is ever used, keep it strictly as an internal canvas cue for Koda, never page copy (`taste-photos-motion`).
+2. **Every visual is drawn, never an empty ground**, at 390, 768 and 1440: real generated images (`_images/...`) or real drawn UI with real data (never an unstyled blank or grey box).
 3. **One section per screen:** the hero alone on the first screen; every section exactly one or two screens tall (900 or 1800 at 1440x900); no second heading peeking in. One exception: a `photo-chapters` moment section, three or four screens.
 4. **Equal left and right content edges:** every block on the content edges or the 12-column grid.
 5. **Hover micro-interactions** (Koda builds them; you design for them and annotate): a linked card lifts 2px, a photo in a link zooms 1.02-1.03 inside its frame, buttons step up 1px on hover and press on click, underlines draw. No tilt, carousels or timed tabs. Every hero enters once on load; every page has one dealt moment, two on a long page.
@@ -80,7 +80,7 @@ Clean is the floor, not the ceiling. A design that avoids errors can still look 
 - **One trade-authentic visual signature:** Commit to one deliberate signature that belongs to this business — an oversized tight-tracked serif headline, a stark monochrome hairline ledger, a full-bleed photographic chapter, or a crisp dark technical product stage. Never "clean but forgettable".
 - **Negative space as a material:** Target 35–45% open breathing room per viewport. When a screen feels crowded or lifeless, subtract a border, eyebrow, badge or secondary box and widen the margins before adding decoration.
 - **Scale contrast and asymmetry:** Pair one dominant element (display headline or large visual stage) with quiet, compact supporting text. Vary section rhythm down the page so no two neighbouring screens share the same grid.
-- **Art-directed depth on flat fills:** Because the `.pen` canvas draws solid fills, create richness through 3-step tonal grounds, hue-tinted photo placeholders, crisp low-alpha hairlines, and real local data inside UI mockups — never flat grey wireframes.
+- **Art-directed depth with restrained surfaces:** Create richness through 3-step tonal grounds, subtle `linear` gradients where appropriate, real `generate_image` hero visuals (`_images/...`), crisp low-alpha hairlines, and real local data inside UI mockups — never flat grey wireframes.
 
 ## Anti-slop principles
 

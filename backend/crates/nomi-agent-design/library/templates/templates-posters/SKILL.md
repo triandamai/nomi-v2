@@ -6,9 +6,9 @@ source: "https://github.com/nexu-io/open-design/tree/5fdcc3d/design-templates/im
 ---
 # Posters and image deliverables
 
-How you lay out a single-image piece (a poster, a product image, a mockup, a sticker sheet) so it reads in two seconds, with the picture drawn as a placeholder and briefed precisely.
+How you lay out a single-image piece (a poster, a product image, a mockup, a sticker sheet) so it reads in two seconds, anchored by generated photography or purposeful graphic art.
 
-These are marketing pieces: they may follow their own logic rather than Taste's website rules. They still use tokens, the person's real offer, prices and dates, their language, and no invented reviews, follower counts or logos. You can't make the photo or illustration yourself: you draw its frame at its final size and write the note (see `../../images/images-visual-briefs/SKILL.md`). Social carousels and post cards are in `../templates-social-cards/SKILL.md`.
+These are marketing pieces: they may follow their own logic rather than Taste's website rules. They still use tokens, the person's real offer, prices and dates, their language, and no invented reviews, follower counts or logos. Generate the hero photo or illustration directly with `generate_image` (`_images/<file>`) and reference it with an `image` fill (`pen-format`); only draw a sized, captioned placeholder frame (`../../images/images-visual-briefs/SKILL.md`) when real photography cannot be supplied. Social carousels and post cards are in `../templates-social-cards/SKILL.md`.
 
 ## Sizes
 
@@ -27,7 +27,7 @@ These are marketing pieces: they may follow their own logic rather than Taste's 
 **For:** a promo, an event, a new menu, an opening, "Open PO", a Ramadan or 11.11 sale.
 
 **Structure, top to bottom:**
-1. **Picture zone, top ~35-45%:** the product or place as a photo placeholder, or one bold shape if there is no photo. Never a big emoji.
+1. **Picture zone, top ~35-45%:** the product or place via a real `generate_image` asset (`_images/<file>`), one bold shape if there is no photo, or a captioned placeholder only as fallback. Never a big emoji.
 2. **Headline, the visual centre:** the offer in 4-7 words at 120-160 px, heavy weight ("Diskon 20% semua kue kering").
 3. **One-line subhead:** who, what, until when ("Khusus pesanan sampai 30 Maret").
 4. **Key points:** 3-5 short lines with small `path` icons (date, place, price, how to order).
@@ -35,7 +35,7 @@ These are marketing pieces: they may follow their own logic rather than Taste's 
 
 **Type and colour:** one heavy display face for the headline, one sans for the rest. Bold colour is fine on a poster: one brand colour as the ground or a big block, text in white or ink, one contrast colour for the price or date only. Check contrast at a glance from 2 metres.
 
-**Taste override:** the template's mesh gradients, violet-fuchsia blends and floating decorations become one flat brand colour and the real product photo. No fake "Best seller" badges unless true.
+**Taste override:** replace chaotic mesh gradients, violet-fuchsia blends and floating decorations with a clean token solid or subtle `linear` gradient and the real product photo. No fake "Best seller" badges unless true.
 
 ## 2. Editorial poster (type-led)
 
@@ -100,7 +100,7 @@ Example note: `Photo · es kopi susu gula aren di meja kayu, gelas berembun, cah
 ## Before you hand over
 
 - The headline or the picture is clearly the one centre; readable at thumbnail size.
-- Every picture is a placeholder at its final ratio with a full note; no blank boxes.
+- Every picture uses a real `_images/<file>` fill (`generate_image`) at its final ratio, or a fully noted fallback placeholder when real photography cannot be supplied; no blank boxes.
 - Real offer, real dates and prices; no invented badges, ratings or follower counts.
 - Text clear of safe areas (story chrome, print trim).
 - Effects, tilt and animation written as build notes.
