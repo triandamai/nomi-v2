@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowUpRight, FolderKanban, Plus, Sparkles } from '@lucide/svelte';
+	import { ArrowUpRight, FolderKanban, Hash, Lock, MessageSquare, Plus, Sparkles } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { addDays, fmtDate, weekStart } from '$lib/domain/dates';
 	import { PROJECT_STATUS_META, projectHealth } from '$lib/domain/projects';
@@ -12,6 +12,7 @@
 	import Section from '$lib/ui/Section.svelte';
 	import { agent, ask } from '$lib/ui/agent.svelte';
 	import { api, openIssue, openNewIssue, openPost, ui } from '$lib/ui/client.svelte';
+	import { chatUi, getPreferredChatHref } from '$lib/ui/chat/chat.svelte';
 	import PriorityIcon from '$lib/ui/pm/PriorityIcon.svelte';
 	import ProjectIcon from '$lib/ui/pm/ProjectIcon.svelte';
 	import StatusIcon from '$lib/ui/pm/StatusIcon.svelte';
@@ -234,6 +235,73 @@
 
 	<!-- Right Rail -->
 	<div class="flex min-w-0 flex-col gap-8">
+		<!-- Team Chat Shortcut & Pulse Card -->
+		<section class="overflow-hidden rounded-md border border-border bg-surface">
+			<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+				<div class="flex items-center gap-2">
+					<MessageSquare size={14} strokeWidth={1.85} class="text-accent" />
+					<h2 class="text-ui font-semibold">Team chat</h2>
+					{#if chatUi.overview.totalMentions > 0}
+						<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">
+							@{chatUi.overview.totalMentions}
+						</span>
+					{:else if chatUi.overview.totalUnread > 0}
+						<span class="rounded-full bg-surface-2 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-text">
+							{chatUi.overview.totalUnread} unread
+						</span>
+					{/if}
+				</div>
+				<div class="flex items-center gap-2">
+					<button
+						type="button"
+						onclick={() => (chatUi.newDmModal = true)}
+						title="New direct message"
+						class="inline-flex size-6 items-center justify-center rounded-xs text-text-3 hover:bg-surface-2 hover:text-text"
+					>
+						<Plus size={13} />
+					</button>
+					<a href={getPreferredChatHref()} class="text-caption text-text-3 hover:text-text">Open chat →</a>
+				</div>
+			</div>
+			<div class="divide-y divide-border">
+				{#each chatUi.overview.recentPreview as msg (msg.channelId)}
+					{@const author = msg.botName ?? (msg.authorId ? memberName(ws, msg.authorId) : 'Team')}
+					<a href="/chat/{msg.channelId}" class="flex items-start gap-2.5 px-4 py-2.5 transition-colors hover:bg-surface-2/40">
+						<span class="mt-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-xs bg-surface-2 text-text-2">
+							{#if msg.channelKind === 'private'}
+								<Lock size={12} />
+							{:else if msg.channelKind === 'public'}
+								<Hash size={12} />
+							{:else}
+								<span class="font-mono text-[10px] font-semibold">{msg.channelName.slice(0, 1).toUpperCase()}</span>
+							{/if}
+						</span>
+						<div class="min-w-0 flex-1">
+							<div class="flex items-center gap-1.5">
+								<span class={['truncate text-caption', msg.unreadCount > 0 ? 'font-semibold text-text' : 'font-medium text-text-2']}>
+									{msg.channelKind === 'public' || msg.channelKind === 'private' ? `#${msg.channelName}` : msg.channelName}
+								</span>
+								<span class="shrink-0 font-mono text-label text-text-3">{timeAgo(msg.createdAt)}</span>
+							</div>
+							<p class="truncate text-label text-text-3">
+								<span class="text-text-2">{author}:</span> {msg.body}
+							</p>
+						</div>
+						{#if msg.mentionCount > 0}
+							<span class="mt-1 shrink-0 rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{msg.mentionCount}</span>
+						{:else if msg.unreadCount > 0}
+							<span class="mt-1.5 size-2 shrink-0 rounded-full bg-accent"></span>
+						{/if}
+					</a>
+				{:else}
+					<div class="px-4 py-5 text-center">
+						<p class="text-caption text-text-3">No messages yet — kick off a thread with the team.</p>
+						<a href={getPreferredChatHref()} class="mt-1.5 inline-block text-caption font-medium text-accent hover:underline">Go to #general →</a>
+					</div>
+				{/each}
+			</div>
+		</section>
+
 		{#if me?.isFounder}
 			{@const n = weekNeeds(ws.posts, me.id, ws0, ws.settings.targets)}
 			<section class="grid grid-cols-2 gap-px overflow-hidden rounded-md border border-border bg-border">

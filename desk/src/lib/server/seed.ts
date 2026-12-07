@@ -300,3 +300,94 @@ export async function seedTeams(db: Sql) {
 		}
 	}
 }
+
+export async function seedChat(db: Sql) {
+	const [{ count }] = await db`SELECT count(*)::int AS count FROM chat_channels`;
+	if (count > 0) return;
+
+	const members = await db`SELECT id, name FROM members WHERE active = true ORDER BY id`;
+	const memberIds = members.map((m) => m.id as number);
+	const marioId = (members.find((m) => (m.name as string).toLowerCase() === 'mario')?.id as number | undefined) ?? memberIds[0] ?? null;
+	const trianId = (members.find((m) => (m.name as string).toLowerCase() === 'trian')?.id as number | undefined) ?? marioId;
+
+	const enrollAll = async (channelId: number) => {
+		for (const mid of memberIds) {
+			await db`
+				INSERT INTO chat_channel_members (channel_id, member_id, role)
+				VALUES (${channelId}, ${mid}, ${mid === marioId ? 'owner' : 'member'})
+				ON CONFLICT DO NOTHING`;
+		}
+	};
+
+	const baseChannels: { slug: string; name: string; topic: string; description: string; isDefault: boolean }[] = [
+		{ slug: 'general', name: 'general', topic: 'Company-wide announcements, decisions, and daily sync', description: 'Main Nomi team channel replacing scattered WhatsApp groups.', isDefault: true },
+		{ slug: 'ship-log', name: 'ship-log', topic: 'PRs merged, staging previews, and production releases', description: 'Everything shipped across backend, web, native, and portal.', isDefault: true },
+		{ slug: 'random', name: 'random', topic: 'Watercooler, wins, memes, and inspiration', description: 'Non-work banter and cool finds.', isDefault: true },
+	];
+
+	const createdIds: Record<string, number> = {};
+	for (const ch of baseChannels) {
+		const [row] = await db`
+			INSERT INTO chat_channels (slug, name, topic, description, kind, is_default, created_by)
+			VALUES (${ch.slug}, ${ch.name}, ${ch.topic}, ${ch.description}, 'public', ${ch.isDefault}, ${marioId})
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id`;
+		if (row) {
+			createdIds[ch.slug] = row.id as number;
+			await enrollAll(row.id as number);
+		}
+	}
+
+	const projects = await db`SELECT id, key, name, description FROM projects WHERE archived = false ORDER BY position, id`;
+	for (const p of projects) {
+		const slug = `${(p.key as string).toLowerCase()}-${(p.name as string).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`.slice(0, 48);
+		const [row] = await db`
+			INSERT INTO chat_channels (slug, name, topic, description, kind, project_id, is_default, created_by)
+			VALUES (${slug}, ${slug}, ${`Project channel for ${p.key} · ${p.name}`}, ${(p.description as string) || ''}, 'public', ${p.id}, true, ${marioId})
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id`;
+		if (row) {
+			createdIds[p.key as string] = row.id as number;
+			await enrollAll(row.id as number);
+		}
+	}
+
+	const teams = await db`SELECT id, slug, name, description FROM teams ORDER BY position, id`;
+	for (const t of teams) {
+		const slug = `team-${t.slug as string}`.slice(0, 48);
+		const name = (t.slug as string).slice(0, 48);
+		const [row] = await db`
+			INSERT INTO chat_channels (slug, name, topic, description, kind, team_id, is_default, created_by)
+			VALUES (${slug}, ${name}, ${(t.description as string) || `${t.name} team discussions`}, ${(t.description as string) || ''}, 'public', ${t.id}, true, ${marioId})
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id`;
+		if (row) {
+			createdIds[slug] = row.id as number;
+			await enrollAll(row.id as number);
+		}
+	}
+
+	if (createdIds.general && marioId) {
+		await db`
+			INSERT INTO chat_messages (channel_id, author_id, body, metadata, pinned_at, pinned_by)
+			VALUES (
+				${createdIds.general},
+				${marioId},
+				${'Welcome to **Nomi Chat**! All project discussions, design reviews, and launch decisions now live right next to our tasks.\n\n- Mention any issue key like `KAN-44` or `GTM-1` to get a live clickable chip.\n- Paste screenshots (`⌘V`) for automatic WhatsApp-style compressed uploads, or attach Google Drive docs.\n- Hover any message to reply in a thread or turn it straight into a tracked issue.'},
+				${db.json({ issueKeys: ['KAN-44', 'GTM-1'] })},
+				now(),
+				${marioId}
+			)`;
+	}
+
+	if (createdIds.KAN && trianId) {
+		await db`
+			INSERT INTO chat_messages (channel_id, author_id, body, metadata)
+			VALUES (
+				${createdIds.KAN},
+				${trianId},
+				${'Project channel for **KAN · Nomi Build** is live. Drop updates for KAN-13 and KAN-44 here or check the **Issues** tab above to triage.'},
+				${db.json({ issueKeys: ['KAN-13', 'KAN-44'] })}
+			)`;
+	}
+}

@@ -173,6 +173,8 @@ const mapNotification = (r: Row): NotificationItem => ({
 	actorId: r.actor_id ?? null,
 	kind: r.kind,
 	issueId: r.issue_id ?? null,
+	channelId: r.channel_id ? Number(r.channel_id) : null,
+	messageId: r.message_id ? Number(r.message_id) : null,
 	title: r.title,
 	body: r.body ?? '',
 	href: r.href ?? '',

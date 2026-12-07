@@ -324,11 +324,109 @@ export type NotificationItem = {
 	id: number;
 	recipientId: number;
 	actorId: number | null;
-	kind: 'mention' | 'assign' | 'comment' | 'status' | 'release';
+	kind: 'mention' | 'assign' | 'comment' | 'status' | 'release' | 'chat_mention' | 'chat_dm' | 'chat_reply';
 	issueId: number | null;
+	channelId?: number | null;
+	messageId?: number | null;
 	title: string;
 	body: string;
 	href: string;
 	readAt: string | null;
 	createdAt: string;
+};
+
+export type ChatChannelKind = 'public' | 'private' | 'dm' | 'group_dm';
+export type ChatNotifyLevel = 'all' | 'mentions' | 'muted';
+
+export type ChatChannelSummary = {
+	id: number;
+	slug: string | null;
+	name: string;
+	topic: string;
+	description: string;
+	kind: ChatChannelKind;
+	projectId: number | null;
+	teamId: number | null;
+	isDefault: boolean;
+	archivedAt: string | null;
+	memberIds: number[];
+	isMember: boolean;
+	starred: boolean;
+	notifyLevel: ChatNotifyLevel;
+	lastReadMessageId: number;
+	unreadCount: number;
+	mentionCount: number;
+	lastMessageId: number | null;
+	lastMessageBody: string;
+	lastMessageAuthorId: number | null;
+	lastMessageBotName: string | null;
+	lastMessageAt: string | null;
+	createdAt: string;
+};
+
+export type ChatAttachment = {
+	id: number;
+	messageId: number;
+	channelId: number;
+	mediaId: number | null;
+	projectFileId: number | null;
+	title: string;
+	url: string;
+	mimeType: string;
+	fileKind: FileKind;
+	sizeBytes: number | null;
+	width: number | null;
+	height: number | null;
+	driveFileId: string | null;
+	createdAt: string;
+};
+
+export type ChatMessageMetadata = {
+	issueKeys?: string[];
+	createdIssueId?: number;
+	createdIssueKey?: string;
+	createdIssueTitle?: string;
+	mentionedMemberIds?: number[];
+	mentionChannel?: boolean;
+};
+
+export type ChatMessage = {
+	id: number;
+	channelId: number;
+	authorId: number | null;
+	botName: string | null;
+	parentId: number | null;
+	alsoSentToChannel: boolean;
+	replyCount: number;
+	lastReplyAt: string | null;
+	replyAuthorIds: number[];
+	body: string;
+	metadata: ChatMessageMetadata;
+	reactions: Record<string, number[]>;
+	attachments: ChatAttachment[];
+	pinnedAt: string | null;
+	pinnedBy: number | null;
+	saved: boolean;
+	editedAt: string | null;
+	deletedAt: string | null;
+	createdAt: string;
+};
+
+export type ChatOverview = {
+	channels: ChatChannelSummary[];
+	totalUnread: number;
+	totalMentions: number;
+	onlineMemberIds: number[];
+	recentPreview: {
+		channelId: number;
+		channelName: string;
+		channelKind: ChatChannelKind;
+		messageId: number;
+		authorId: number | null;
+		botName: string | null;
+		body: string;
+		unreadCount: number;
+		mentionCount: number;
+		createdAt: string;
+	}[];
 };

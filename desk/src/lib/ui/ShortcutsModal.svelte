@@ -5,6 +5,7 @@
 
 	const GLOBAL = [
 		['⌘K', 'Open Command Palette'],
+		['⌘⇧M', 'Switch Work / Chat mode'],
 		['[', 'Toggle collapsible sidebar'],
 		['⌘⇧L', 'Switch Light / Dark theme'],
 		['N', 'Create new issue'],
