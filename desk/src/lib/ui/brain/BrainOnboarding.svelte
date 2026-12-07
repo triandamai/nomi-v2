@@ -59,7 +59,9 @@
 
 <div class="flex flex-col gap-6">
 	<div class="flex flex-wrap items-center justify-between gap-3">
-		<FilterTabs label="Onboarding track" options={ROLE_OPTIONS} bind:value={role} />
+		<div class="max-w-full overflow-x-auto">
+			<FilterTabs label="Onboarding track" options={ROLE_OPTIONS} bind:value={role} />
+		</div>
 		<div class="flex items-center gap-3">
 			<span class="font-mono text-caption text-text-2">{doneInView} / {filtered.length} done</span>
 			{#if completed.length}

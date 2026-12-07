@@ -1,5 +1,6 @@
 import type postgres from 'postgres';
 import type { Settings } from '$lib/domain/types';
+import { WIKI_SEED_CHAPTERS } from '$lib/domain/wiki-seed';
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -59,7 +60,7 @@ export async function seed(db: Sql) {
 
 	const ids: Record<string, number> = {};
 	for (const m of TEAM) {
-		const [row] = await db`INSERT INTO members (name, is_founder) VALUES (${m.name}, ${m.founder}) RETURNING id`;
+		const [row] = await db`INSERT INTO members (name, is_founder, can_edit_wiki) VALUES (${m.name}, ${m.founder}, ${m.founder}) RETURNING id`;
 		ids[m.name] = row.id;
 	}
 	const settings: Settings = {
@@ -83,4 +84,22 @@ export async function seed(db: Sql) {
 		await db`INSERT INTO channels (account, platform, focus, actions, best, notes, position) VALUES (${account}, ${platform}, ${focus}, ${actions}, ${best}, ${notes}, ${i})`;
 	for (const [i, [item, forWho, qty, unit, currency, period, paidBy, notes]] of BUDGET.entries())
 		await db`INSERT INTO budget_lines (item, for_who, qty, unit, currency, period, paid_by, notes, position) VALUES (${item}, ${forWho}, ${qty}, ${unit}, ${currency}, ${period}, ${paidBy}, ${notes}, ${i})`;
+}
+
+export async function seedWiki(db: Sql) {
+	const [{ count }] = await db`SELECT count(*)::int AS count FROM wiki_pages`;
+	if (count > 0) return;
+
+	for (const chapter of WIKI_SEED_CHAPTERS) {
+		const [page] = await db`
+			INSERT INTO wiki_pages (slug, space, audience, title, summary, body, brain_tab, position)
+			VALUES (${chapter.slug}, ${chapter.space}, ${chapter.audience}, ${chapter.title}, ${chapter.summary}, ${chapter.body}, ${chapter.brainTab}, ${chapter.position})
+			ON CONFLICT (slug) DO NOTHING
+			RETURNING id, title, summary, body`;
+		if (page) {
+			await db`
+				INSERT INTO wiki_revisions (page_id, title, summary, body, note)
+				VALUES (${page.id}, ${page.title}, ${page.summary}, ${page.body}, 'Initial verified handbook')`;
+		}
+	}
 }

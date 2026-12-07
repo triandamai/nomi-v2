@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { invalidate } from '$app/navigation';
 	import { page } from '$app/state';
-	import { BookOpen, CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
+	import { BookOpen, CalendarCheck, CalendarDays, ChartColumn, Clapperboard, GitBranch, LayoutDashboard, Library, Lightbulb, ListChecks, LogOut, Megaphone, Menu, Plus, Rocket, Sparkles, Users, Wallet, X } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
 	import NavGroupLabel from '$ds/navigation/NavGroupLabel.svelte';
@@ -33,6 +33,7 @@
 	});
 	const ideasOpen = $derived(ws.ideas.filter((i) => i.status === 'open').length);
 	const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
+	const fullBleed = $derived(path.startsWith('/wiki') || path.startsWith('/brain'));
 
 	// Everyone sees each other's changes: refresh when the tab comes back and every 30 seconds while it's open.
 	onMount(() => {
@@ -121,6 +122,7 @@
 			<NavItem href="/channels" icon={Megaphone} label="Channels" active={active('/channels')} />
 			<NavItem href="/budget" icon={Wallet} label="Budget" active={active('/budget')} />
 			<NavGroupLabel label="Workspace" />
+			<NavItem href="/wiki" icon={Library} label="Wiki" active={active('/wiki')} />
 			<NavItem href="/brain" icon={BookOpen} label="Source brain" active={active('/brain')} />
 			<NavItem href="/team" icon={Users} label="Team" active={active('/team')} />
 		</nav>
@@ -141,12 +143,20 @@
 			<IconButton icon={Menu} label="Open menu" variant="ghost" onclick={() => (ui.navOpen = true)} />
 			<span class="text-ui font-semibold tracking-wordmark">nomi</span><span class="text-ui text-text-3">desk</span>
 			<span class="flex-1"></span>
-			<Button label="New" iconStart={Plus} variant="secondary" onclick={() => openPost(null, { ownerId: meId })} />
+			{#if !fullBleed}
+				<Button label="New" iconStart={Plus} variant="secondary" onclick={() => openPost(null, { ownerId: meId })} />
+			{/if}
 		</div>
-		<main class="min-h-0 flex-1 overflow-y-auto">
-			<div class="mx-auto w-full max-w-280 px-4 pt-6 pb-16 md:px-10 md:pt-10">
-				{@render children()}
-			</div>
+		<main class={['min-h-0 flex-1', fullBleed ? 'overflow-hidden' : 'overflow-y-auto']}>
+			{#if fullBleed}
+				<div class="h-full min-h-0 w-full">
+					{@render children()}
+				</div>
+			{:else}
+				<div class="mx-auto w-full max-w-280 px-4 pt-6 pb-16 md:px-10 md:pt-10">
+					{@render children()}
+				</div>
+			{/if}
 		</main>
 	</div>
 </div>
