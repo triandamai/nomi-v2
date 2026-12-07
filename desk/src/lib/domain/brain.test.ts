@@ -27,6 +27,18 @@ const SAMPLE_SNAPSHOT: LiveBrainSnapshot = {
 		{ id: 11, title: 'Ship T&C and Privacy Policy to production', area: 'ops', owner: 'Trian', status: 'blocked', due: null, notes: 'Waiting on production PR.' },
 		{ id: 12, title: 'Seed portal', area: 'ops', owner: 'Trian', status: 'done', due: null, notes: '' },
 	],
+	wikiPages: [
+		{
+			slug: 'welcome-to-nomi',
+			space: 'company',
+			audience: 'everyone',
+			title: 'Welcome to Nomi',
+			summary: 'Product promise and surfaces.',
+			brainTab: 'overview',
+			updatedAt: '2026-12-07T00:00:00.000Z',
+			body: '# Welcome to Nomi\n\nLive handbook chapter.',
+		},
+	],
 };
 
 describe('Nomi Source Brain domain catalog', () => {
@@ -69,10 +81,13 @@ describe('Nomi Source Brain domain catalog', () => {
 		expect(full).toContain('[DOING] (launch) Get DOKU payment gateway verified');
 		expect(full).toContain('[BLOCKED] (ops) Ship T&C and Privacy Policy to production');
 		expect(full).toContain('Completed plan items: 1');
+		expect(full).toContain('Live Team Wiki Chapters');
+		expect(full).toContain('Welcome to Nomi (/wiki/welcome-to-nomi)');
 
 		const ctx = buildAgentContext(SAMPLE_SNAPSHOT);
 		expect(ctx.live.members).toHaveLength(3);
 		expect(ctx.live.planItems).toHaveLength(3);
+		expect(ctx.live.wikiPages).toHaveLength(1);
 	});
 
 	it('searches across crew, workspaces, rules, commands, onboarding, and live snapshot', () => {

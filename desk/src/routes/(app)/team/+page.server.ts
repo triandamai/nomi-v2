@@ -6,11 +6,22 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals }) => {
 	const admin = locals.user?.role === 'admin';
-	return { admin, domain: emailDomain(), canReset: admin && !!defaultPassword(), accounts: admin ? await listAccounts() : [], invites: admin ? await listInvites() : [] };
+	const canManageWiki = admin || Boolean(locals.user?.isFounder);
+	return {
+		admin,
+		canManageWiki,
+		domain: emailDomain(),
+		canReset: admin && !!defaultPassword(),
+		accounts: admin ? await listAccounts() : [],
+		invites: admin ? await listInvites() : [],
+	};
 };
 
 const adminOnly = (locals: App.Locals) => {
 	if (locals.user?.role !== 'admin') error(403, { message: 'Only admins can manage the team.' });
+};
+const wikiManagerOnly = (locals: App.Locals) => {
+	if (locals.user?.role !== 'admin' && !locals.user?.isFounder) error(403, { message: 'Only founders or admins can manage Wiki edit access.' });
 };
 
 export const actions: Actions = {
@@ -60,11 +71,17 @@ export const actions: Actions = {
 		return { ok: true };
 	},
 	toggle: async ({ request, locals }) => {
-		adminOnly(locals);
 		const f = await request.formData();
 		const id = Number(f.get('id'));
-		if (f.has('founder')) await updateMember(id, { isFounder: f.get('founder') === 'true' });
-		if (f.has('active')) await updateMember(id, { active: f.get('active') === 'true' });
+		if (f.has('founder') || f.has('active')) {
+			adminOnly(locals);
+			if (f.has('founder')) await updateMember(id, { isFounder: f.get('founder') === 'true' });
+			if (f.has('active')) await updateMember(id, { active: f.get('active') === 'true' });
+		}
+		if (f.has('wiki')) {
+			wikiManagerOnly(locals);
+			await updateMember(id, { canEditWiki: f.get('wiki') === 'true' });
+		}
 		return { ok: true };
 	},
 };
