@@ -4197,5 +4197,10 @@
 	"thinking_words_so_far": "{count} kata sejauh ini",
 	"thinking_words": "{count} kata",
 	"chat_working_for": "Bekerja {time}",
-	"reasoning_thought_for_time": "Berpikir {time}"
+	"reasoning_thought_for_time": "Berpikir {time}",
+	"studio_phone_approve": "Setujui",
+	"studio_ask_sora": "Minta Sora mengubah sesuatu…",
+	"studio_export_pick": "Pilih jenis file",
+	"studio_export_pdf_pages": "1 slide per halaman",
+	"studio_message_sora": "Kirim pesan ke Sora"
 }

@@ -995,8 +995,18 @@ steps; what isn't there yet is left out, not drawn dead:
   sandboxed, played by the backend's video runtime, which reports the time and the scene back), the
   controls, the scene's notes (`data-notes` on its host; its name is `data-name`, else its id written
   out), Export MP4 with the same toasts, Approve, and Sora's chat. The size and rate read the short
-  side ("1080p · 30 fps" for a 1080 × 1920 video too). On a phone the scenes follow the notes, and
-  Sora's panel is left off as in Presentation Studio.
+  side ("1080p · 30 fps" for a 1080 × 1920 video too).
+  On a phone each studio is the pen's own screen, not the desktop's squeezed (Flow / Mobile Presentation
+  Studio `kchOv`, `PhonePresentationStudio`; Flow / Mobile Video Maker Studio `skj4u`, VideoStudio's phone
+  branch): back to Projects with no tab bar, the title at 22 and what it is, the slide or video the
+  screen's width, then for a deck the arrows (or a swipe), the strip of slides and the notes, for a video
+  its controls, the scenes and the scene's notes; at the foot Present · Export · Approve (a video's Export
+  MP4 · Approve) and Sora's ask bar, which opens the chat under its own nav bar, "Message Sora" in its
+  composer (back returns to the studio). A deck's Export is the pen's sheet. Approved reads "Approved" in
+  Approve's place, dimmed (the pen draws no approved state). Left out: the back bar's ⋯ (the pen draws
+  nothing behind it), and, while Sora makes it, the pen's "Writing slide 7 of 12 · 01:12" or "Making
+  scene 2 of 3" with its live step and the scenes still to come (the backend doesn't say which): it says
+  Sora is making it, and the ask bar stays.
 - The chat is 520 wide as the flow draws it, dragged between 360 and 720 by the resize handle:
   `ProjectWorkspace` lays it out. The shells' `WorkspaceShell` (440, fixed) is a twin of the old
   app's and stays as it is.

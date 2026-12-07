@@ -494,8 +494,8 @@ export default [
 	},
 	{
 		file: 'projects/PhoneAskBar.svelte',
-		summary: 'The bar floating over a phone’s preview: Koda and “Ask Koda for a change…”, one tap to the chat with the composer ready.',
-		use: ['The Preview tab of the workspace on a phone.'],
+		summary: 'The bar floating over a phone’s preview: Koda and “Ask Koda for a change…”, one tap to the chat with the composer ready. In a studio it’s Sora’s.',
+		use: ['The Preview tab of the workspace on a phone.', 'Under a deck in Presentation Studio on a phone, with `agent="sora"`: it opens the deck’s chat.'],
 		donts: ['Say it’s about “this screen”: the preview is sandboxed, Koda can’t read it.'],
 		accessibility: ['One button named by its words.'],
 		related: ['mobile/AskBar.svelte'],

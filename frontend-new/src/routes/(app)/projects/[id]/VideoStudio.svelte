@@ -8,6 +8,11 @@
 	import StudioSceneRow from '$lib/ds/studio/StudioSceneRow.svelte';
 	import StudioPlayerControls from '$lib/ds/studio/StudioPlayerControls.svelte';
 	import StudioNotes from '$lib/ds/studio/StudioNotes.svelte';
+	import PhoneBackBar from '$lib/ds/chrome/PhoneBackBar.svelte';
+	import NavBar from '$lib/ds/mobile/NavBar.svelte';
+	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
+	import PhoneAskBar from '$lib/ds/projects/PhoneAskBar.svelte';
+	import { phoneScreen } from '$lib/ds/shells/phoneScreen.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { clock, readVideoState, sceneLength, videoLength, videoSpec, videoSrc, type VideoState } from '$lib/design/video';
 	import { exportWithToasts } from '$lib/design/studioExport';
@@ -19,7 +24,10 @@
 	// header (Export MP4, Approve), the scenes down the side (220), the video (the version's own page,
 	// sandboxed, played by the video runtime), its controls and the scene's notes, and Sora's chat
 	// beside it (360). The runtime reports where the video is; until it does, the page's own outline
-	// (read on the server) fills the scenes and the length.
+	// (read on the server) fills the scenes and the length. On a phone it's the pen's own screen (Flow /
+	// Mobile Video Maker Studio skj4u, Screen / Watch it vTVlA): back to Projects, the title at 22, the
+	// video the screen's width, its controls, the scenes, the scene's notes, Export MP4 · Approve and
+	// Sora's ask bar, which opens the video's chat under its own nav bar (Ask for a change iGdVU).
 	let { data }: { data: Extract<PageData, { kind: 'video' }> } = $props();
 
 	const video = $derived(data.studio.video);
@@ -38,7 +46,13 @@
 	const phone = phoneView(guess());
 	// The frame fills the player's width, and on a desktop also fits its height above the controls
 	// and notes; on a phone the page scrolls, so only the width counts.
-	const frameWidth = $derived(Math.max(0, phone.current ? width - 48 : Math.min(width - 48, Math.max(160, height - 48 - 14 - below) * aspect)));
+	const frameWidth = $derived(Math.max(0, phone.current ? Math.min(width, 400 * aspect) : Math.min(width - 48, Math.max(160, height - 48 - 14 - below) * aspect)));
+	let asking = $state(false);
+	const screen = phoneScreen();
+	$effect(() => {
+		screen.inside = phone.current;
+		return () => (screen.inside = false);
+	});
 	const columnWidth = $derived(Math.min(width - 48, Math.max(frameWidth, 480)));
 
 	function send(action: 'play' | 'pause' | 'seek' | 'state', ms?: number) {
@@ -81,6 +95,79 @@
 <svelte:head><title>{data.project.name} · {m.app_name()}</title></svelte:head>
 <svelte:window {onmessage} />
 
+{#if phone.current && asking}
+	<div class="flex h-full min-h-0 flex-col bg-bg">
+		<NavBar title={data.project.name} who={{ agent: 'sora', name: 'Sora' }} onback={() => (asking = false)} />
+		<div class="flex min-h-0 flex-1 flex-col"><ChatView {data} pane placeholder={m.studio_message_sora()} /></div>
+	</div>
+{:else if phone.current}
+	<section aria-label={m.studio_video()} class="flex h-full min-h-0 flex-col bg-bg">
+		<PhoneBackBar label={m.nav_projects()} href="/projects" />
+		<div class="flex flex-col gap-1 px-5 pt-1 pb-3.5">
+			<h1 class="text-phone-display font-semibold tracking-phone-display text-text">{data.project.name}</h1>
+			<p class="font-mono text-label text-text-3">{sub}</p>
+		</div>
+		{#if video && shown}
+			<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">
+				<div class="px-4">
+					<div bind:clientWidth={width} class="flex justify-center">
+					{#if width > 0}
+						<iframe
+							bind:this={frame}
+							title={m.studio_video_frame({ title: data.project.name })}
+							sandbox="allow-scripts"
+							src={videoSrc(video.preview_token)}
+							onload={() => send('state')}
+							style="width: {frameWidth}px; height: {Math.round(frameWidth / aspect)}px"
+							class="shrink-0 rounded-md border-0 bg-surface-2"
+						></iframe>
+					{/if}
+					</div>
+				</div>
+				<div class="px-4 py-2">
+					<StudioPlayerControls
+						time={shown.time}
+						duration={shown.duration}
+						playing={shown.playing}
+						{scenes}
+						spec={videoSpec(shown.width, shown.height, shown.fps)}
+						onplay={() => send('play')}
+						onpause={() => send('pause')}
+						onrestart={restart}
+						onseek={seek}
+						onfullscreen={() => void frame?.requestFullscreen?.()}
+					/>
+				</div>
+				<nav aria-label={m.studio_scenes()} class="flex flex-col gap-0.5 px-4">
+					{#each scenes as item, index (item.id || index)}
+						<StudioSceneRow number={index + 1} at={clock(item.start)} name={item.name} length={sceneLength(item.duration)} current={index === current} onpick={() => seek(item.start)} />
+					{/each}
+				</nav>
+				{#if scene}
+					<div class="px-4 py-2.5">
+						<StudioNotes label={m.studio_scene_notes({ number: String(current + 1), name: scene.name, length: sceneLength(scene.duration) })} none={m.studio_scene_notes_none()} notes={scene.notes} />
+					</div>
+				{/if}
+				<div class="flex-1"></div>
+			</div>
+			<div class="flex gap-2 px-4 py-2">
+				<PhoneButton variant="secondary" label={m.studio_export_mp4()} icon={Download} onclick={() => void exportWithToasts(data.project.session_id, video.version, 'mp4')} />
+				{#if approvedVersion === video.version}
+					<PhoneButton variant="secondary" label={m.studio_approved()} icon={Check} disabled />
+				{:else}
+					<PhoneButton label={m.studio_phone_approve()} icon={Check} disabled={approving} onclick={approve} />
+				{/if}
+			</div>
+		{:else}
+			<div role="status" class="m-auto flex max-w-80 flex-col items-center gap-2 p-8 text-center">
+				<Mascot agent="sora" size={32} live />
+				<p class="text-phone font-medium text-text">{m.studio_video_empty_title()}</p>
+				<p class="text-phone-sm text-text-2">{m.studio_video_empty_body()}</p>
+			</div>
+		{/if}
+		<div class="px-4 pt-1 pb-2"><PhoneAskBar agent="sora" label={m.studio_ask_sora()} onask={() => (asking = true)} /></div>
+	</section>
+{:else}
 <div class="flex h-full min-h-0">
 	<section aria-label={m.studio_video()} class="flex min-w-0 flex-1 flex-col">
 		<StudioHeader title={data.project.name} {sub}>
@@ -96,14 +183,14 @@
 			{/snippet}
 		</StudioHeader>
 		{#if video && shown}
-			<div class="flex min-h-0 flex-1 max-md:flex-col max-md:overflow-y-auto">
-				<nav aria-label={m.studio_scenes()} class="flex w-55 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border py-3 pr-1.75 pl-2 max-md:order-last max-md:w-full max-md:border-t max-md:border-r-0 max-md:pr-2">
+			<div class="flex min-h-0 flex-1">
+				<nav aria-label={m.studio_scenes()} class="flex w-55 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-border py-3 pr-1.75 pl-2">
 					<h2 class="px-2.5 pt-1 pb-1.5 font-mono text-label tracking-label text-text-3 uppercase">{m.studio_scenes()}</h2>
 					{#each scenes as item, index (item.id || index)}
 						<StudioSceneRow number={index + 1} at={clock(item.start)} name={item.name} length={sceneLength(item.duration)} current={index === current} onpick={() => seek(item.start)} />
 					{/each}
 				</nav>
-				<div bind:clientWidth={width} bind:clientHeight={height} class="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-3.5 overflow-y-auto p-6 max-md:flex-none max-md:overflow-visible">
+				<div bind:clientWidth={width} bind:clientHeight={height} class="flex min-h-0 min-w-0 flex-1 flex-col items-center gap-3.5 overflow-y-auto p-6">
 					{#if width > 0}
 						<iframe
 							bind:this={frame}
@@ -155,3 +242,4 @@
 		<div class="flex min-h-0 flex-1 flex-col"><ChatView {data} pane /></div>
 	</aside>
 </div>
+{/if}
