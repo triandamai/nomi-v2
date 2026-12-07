@@ -1,14 +1,13 @@
 name: Release
 
 # Deploy: only version tags trigger a build+push+deploy — PRs and merges to main only
-# run the Backend, Frontend, Frontend (new) and Desk checks (backend.yml, frontend.yml,
-# frontend-new.yml, desk.yml), each when its own folder changed. Here all of them always run first.
+# run the Backend, Frontend and Frontend (new) checks (backend.yml, frontend.yml,
+# frontend-new.yml), each when its own folder changed. Here all of them always run first.
 # Publish a release (or push a tag) like v1.2.3 to publish images, then roll out the backend first
 # (it runs the database migrations) and the frontends after it, each through its deploy webhook
 # (SHIPYARD_BACKEND_DEPLOY_HOOK, SHIPYARD_FRONTEND_DEPLOY_HOOK, SHIPYARD_FRONTEND_NEW_DEPLOY_HOOK).
-# The new frontend and Desk build and deploy on their own tracks (SHIPYARD_DESK_DEPLOY_HOOK), so a
-# failure there never holds up the others. So do the design-system docs: a static bundle in the
-# Shipyard registry, redeployed through SHIPYARD_DOCS_DEPLOY_HOOK.
+# The new frontend builds and deploys on its own track, so a failure there never holds up the
+# others. Desk deploys separately from desk-v* tags via desk-release.yml.
 #
 # Staging tags (v1.2.3-staging, v1.2.3-staging4) match v*.*.* too, so they're excluded here:
 # they belong to staging.yml alone and must never deploy to production.
@@ -30,10 +29,6 @@ jobs:
   frontend-new:
     name: Frontend (new)
     uses: ./.github/workflows/frontend-new.yml
-
-  desk:
-    name: Desk
-    uses: ./.github/workflows/desk.yml
 
   # The tag's GitHub release (made with generated notes when it has none: release-notes.sh), and
   # the production release notes frontend-new's image carries, so its What's new needs no call to
@@ -327,63 +322,4 @@ jobs:
           case "$status" in
             2??) ;;
             *) echo "::error::frontend-new deploy webhook failed (HTTP $status)"; exit 1 ;;
-          esac
-
-  build-and-push-desk:
-    name: Build and push desk image
-    needs: desk
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Log in to Shipyard registry
-        uses: docker/login-action@v4
-        with:
-          registry: ${{ secrets.SHIPYARD_REGISTRY_HOST }}
-          username: ci
-          password: ${{ secrets.SHIPYARD_REGISTRY_KEY }}
-
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Build and push desk image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: desk/Dockerfile
-          push: true
-          tags: |
-            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:${{ github.ref_name }}
-            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:latest
-          cache-from: type=gha,scope=desk
-          cache-to: type=gha,mode=max,scope=desk
-
-  # Desk owns its own Postgres database and runs migrations on first request, so it rolls out on its own track.
-  deploy-desk:
-    name: Deploy Desk
-    runs-on: ubuntu-latest
-    needs: build-and-push-desk
-    concurrency:
-      group: deploy-desk
-      cancel-in-progress: false
-    steps:
-      - name: Trigger deployment via webhook
-        env:
-          # A repository secret, or a repository variable with the same name.
-          WEBHOOK_URL: ${{ secrets.SHIPYARD_DESK_DEPLOY_HOOK || vars.SHIPYARD_DESK_DEPLOY_HOOK }}
-        run: |
-          if [ -z "$WEBHOOK_URL" ]; then
-            echo "::error::SHIPYARD_DESK_DEPLOY_HOOK is empty. Add it under Settings > Secrets and variables > Actions as a repository secret (or variable)."
-            exit 1
-          fi
-          url="$WEBHOOK_URL$([ "${WEBHOOK_URL#*\?}" != "$WEBHOOK_URL" ] && echo '&' || echo '?')tag=${{ github.ref_name }}"
-          status=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 60 \
-            -X POST "$url" \
-            -H "Content-Type: application/json" \
-            -d '{"ref":"${{ github.ref_name }}","sha":"${{ github.sha }}","tag":"${{ github.ref_name }}"}') || true
-          echo "desk webhook answered HTTP $status"
-          case "$status" in
-            2??) ;;
-            *) echo "::error::desk deploy webhook failed (HTTP $status)"; exit 1 ;;
           esac

@@ -6,6 +6,8 @@
 
 pub mod cdp;
 pub mod deck;
+pub mod fonts;
+pub mod inspect;
 pub mod pptx;
 pub mod video;
 
@@ -170,6 +172,7 @@ impl Renderer {
 
         stage_files(tmp.path(), &req.files).await?;
         stage_binary_files(tmp.path(), &req.binary_files).await?;
+        let _ = fonts::stage_local_fonts(tmp.path(), &req.files).await?;
 
         let timeout = match req.kind {
             RenderKind::DeckPdf | RenderKind::DeckPptx => self.config.deck_timeout,
@@ -187,6 +190,64 @@ impl Renderer {
         tokio::time::timeout(timeout, work)
             .await
             .map_err(|_| RenderError::Timeout(format!("{} exceeded {:?}", req.kind.as_str(), timeout)))?
+    }
+
+    /// Captures a contact-sheet (or single-slide) PNG + DOM diagnostics for an HTML deck.
+    pub async fn inspect_deck(
+        &self,
+        req: &RenderRequest,
+        target: Option<&str>,
+    ) -> Result<inspect::InspectOutput, RenderError> {
+        if req.files.is_empty() {
+            return Err(RenderError::InvalidInput("files cannot be empty".into()));
+        }
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-inspect-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        stage_files(tmp.path(), &req.files).await?;
+        stage_binary_files(tmp.path(), &req.binary_files).await?;
+        let _ = fonts::stage_local_fonts(tmp.path(), &req.files).await?;
+        let timeout = self.config.deck_timeout;
+        tokio::time::timeout(timeout, inspect::inspect_deck(&chromium, tmp.path(), target))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("deck inspect exceeded {timeout:?}")))?
+    }
+
+    /// Captures a 5-frame contact-sheet (or single-timestamp) PNG + motion/safe-zone diagnostics for an HTML video.
+    pub async fn inspect_video(
+        &self,
+        req: &RenderRequest,
+        target: Option<&str>,
+    ) -> Result<inspect::InspectOutput, RenderError> {
+        if req.files.is_empty() {
+            return Err(RenderError::InvalidInput("files cannot be empty".into()));
+        }
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-inspect-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        stage_files(tmp.path(), &req.files).await?;
+        stage_binary_files(tmp.path(), &req.binary_files).await?;
+        let _ = fonts::stage_local_fonts(tmp.path(), &req.files).await?;
+        let timeout = self.config.video_timeout;
+        tokio::time::timeout(timeout, inspect::inspect_video(&chromium, tmp.path(), target))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("video inspect exceeded {timeout:?}")))?
     }
 }
 
@@ -560,6 +621,157 @@ mod tests {
             .await
             .unwrap_err();
         assert!(matches!(err, RenderError::Timeout(_)));
+    }
+
+    #[tokio::test]
+    async fn inspects_deck_contact_sheet_and_flags_overflow_and_broken_images() {
+        let _guard = chrome_test_lock().lock().await;
+        let renderer = Renderer::new(RenderConfig::default());
+        if !renderer.is_available() {
+            return;
+        }
+        let html = r#"<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="_runtime/html-ppt/base.css">
+</head>
+<body>
+  <div class="deck">
+    <section class="slide" data-design-id="cover" data-title="Cover">
+      <h1 style="font-size:88px;">Roti Pagi</h1>
+    </section>
+    <section class="slide" data-design-id="broken" data-title="Overflow & Image">
+      <div style="width:2400px;height:1400px;font-size:12px;">Too wide box with tiny text</div>
+      <img src="_images/missing.png" alt="missing" style="width:200px;height:200px;">
+    </section>
+  </div>
+  <script src="_runtime/html-ppt/runtime.js"></script>
+</body>
+</html>"#;
+        let mut files: Vec<RenderFile> = nomi_agent_core::deck_runtime::artifact_files()
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+        files.insert(0, RenderFile { path: "index.html".into(), content: html.into() });
+
+        let overview = renderer
+            .inspect_deck(
+                &RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: Some("Deck".into()),
+                    files: files.clone(),
+                    binary_files: vec![],
+                },
+                Some("all"),
+            )
+            .await
+            .unwrap();
+        assert!(overview.png.starts_with(b"\x89PNG"));
+        assert_eq!(overview.items.len(), 2);
+        assert!(overview.diagnostics.iter().any(|d| d.contains("Deck overflow")), "{:?}", overview.diagnostics);
+        assert!(overview.diagnostics.iter().any(|d| d.contains("Deck type floor")), "{:?}", overview.diagnostics);
+        assert!(overview.diagnostics.iter().any(|d| d.contains("Broken image")), "{:?}", overview.diagnostics);
+
+        let single = renderer
+            .inspect_deck(
+                &RenderRequest {
+                    kind: RenderKind::DeckPdf,
+                    title: Some("Deck".into()),
+                    files,
+                    binary_files: vec![],
+                },
+                Some("cover"),
+            )
+            .await
+            .unwrap();
+        assert!(single.png.starts_with(b"\x89PNG"));
+        assert_eq!(single.target_kind, "slide");
+    }
+
+    #[tokio::test]
+    async fn inspects_video_keyframes_with_nomi_video_runtime_and_detects_motion_vs_frozen() {
+        let _guard = chrome_test_lock().lock().await;
+        let renderer = Renderer::new(RenderConfig::default());
+        if !renderer.is_available() {
+            return;
+        }
+        let animated_html = r#"<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="_runtime/video/nomi-video.css">
+  <style>
+    .scene { inset: 0; padding: 300px 96px; background: #18181B; color: #FAFAFA; font-family: sans-serif; }
+    .badge { padding: 16px 24px; background: #1F6F5C; font-size: 48px; animation: slideIn 2s linear 0s both; }
+    @keyframes slideIn { from { transform: translateY(120px); opacity: 0.2; } to { transform: translateY(0); opacity: 1; } }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="reel" data-start="0" data-duration="4" data-width="720" data-height="1280" data-fps="30">
+    <section id="s1" class="clip scene" data-start="0" data-duration="2"><div class="badge">Scene One</div></section>
+    <section id="s2" class="clip scene" data-start="2" data-duration="2"><div style="font-size:56px;color:#F59E0B;">Scene Two</div></section>
+  </div>
+  <script src="_runtime/video/nomi-video.js"></script>
+</body>
+</html>"#;
+
+        let mut anim_files: Vec<RenderFile> = nomi_agent_core::video_runtime::artifact_files()
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+        anim_files.insert(0, RenderFile { path: "index.html".into(), content: animated_html.into() });
+
+        let animated = renderer
+            .inspect_video(
+                &RenderRequest {
+                    kind: RenderKind::VideoMp4,
+                    title: Some("Animated".into()),
+                    files: anim_files,
+                    binary_files: vec![],
+                },
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(animated.png.starts_with(b"\x89PNG"));
+        assert_eq!(animated.items.len(), 5);
+        assert!(
+            !animated.diagnostics.iter().any(|d| d.contains("Video motion")),
+            "animated video should not be flagged as frozen: {:?}",
+            animated.diagnostics
+        );
+
+        let frozen_html = r#"<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="_runtime/video/nomi-video.css"></head>
+<body>
+  <div id="root" data-composition-id="still" data-start="0" data-duration="4" data-width="720" data-height="1280">
+    <div style="padding:40px;color:#fff;font-size:48px;">Static frame stuck at top</div>
+  </div>
+  <script src="_runtime/video/nomi-video.js"></script>
+</body>
+</html>"#;
+        let mut frozen_files: Vec<RenderFile> = nomi_agent_core::video_runtime::artifact_files()
+            .into_iter()
+            .map(|f| RenderFile { path: f.path, content: f.content })
+            .collect();
+        frozen_files.insert(0, RenderFile { path: "index.html".into(), content: frozen_html.into() });
+
+        let frozen = renderer
+            .inspect_video(
+                &RenderRequest {
+                    kind: RenderKind::VideoMp4,
+                    title: Some("Frozen".into()),
+                    files: frozen_files,
+                    binary_files: vec![],
+                },
+                Some("all"),
+            )
+            .await
+            .unwrap();
+        assert!(frozen.diagnostics.iter().any(|d| d.contains("Video motion")), "{:?}", frozen.diagnostics);
+        assert!(frozen.diagnostics.iter().any(|d| d.contains("Video safe zone")), "{:?}", frozen.diagnostics);
     }
 }
 

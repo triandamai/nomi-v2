@@ -7,6 +7,7 @@ description = "In-process Rust export renderer for Sora's decks (PDF, PPTX) and 
 [dependencies]
 base64 = "0.22"
 futures-util = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
@@ -17,3 +18,4 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 nomi-agent-core = { path = "../nomi-agent-core" }
+wiremock = "0.6"

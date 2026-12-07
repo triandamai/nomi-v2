@@ -1,10 +1,13 @@
 export type Version = { major: number; minor: number; patch: number };
-export type ParsedTag = { version: Version; staging: number | null };
+export type ReleaseFollowUp = 'patch' | 'hotfix';
+export type TagFollowUp = { kind: ReleaseFollowUp; number: number };
+export type ParsedTag = { version: Version; staging: number | null; followUp?: TagFollowUp };
 export type BranchKind = 'staging' | 'release';
 export type Environment = 'staging' | 'production';
 
 const VERSION_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
-const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*))?$/;
+const TAG_PATTERN = /^v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/;
+const DESK_TAG_PATTERN = /^desk-v(\d+\.\d+\.\d+)(?:-staging(\d*)|\.(patch|hotfix)([1-9]\d*))?$/;
 const NATIVE_TAG_PATTERN = /^native-v(\d+\.\d+\.\d+)(?:-staging(\d+))?(?:-debug)?$/;
 const NATIVE_STARTING_VERSION: Version = { major: 1, minor: 0, patch: 0 };
 const NATIVE_MAX_MINOR = 99;
@@ -28,13 +31,26 @@ export function compareVersions(a: Version, b: Version): number {
 	return a.major - b.major || a.minor - b.minor || a.patch - b.patch;
 }
 
-export function parseTag(name: string): ParsedTag | null {
-	const match = TAG_PATTERN.exec(name);
+export function nextPatchVersion(v: Version): Version {
+	return { major: v.major, minor: v.minor, patch: v.patch + 1 };
+}
+
+function parseVersionedTag(pattern: RegExp, name: string): ParsedTag | null {
+	const match = pattern.exec(name);
 	if (!match) return null;
 	const version = parseVersion(match[1]);
 	if (!version) return null;
-	const isStaging = name.includes('-staging');
-	return { version, staging: isStaging ? Number(match[2] || 0) : null };
+	if (match[2] !== undefined) return { version, staging: Number(match[2] || 0) };
+	if (match[3] && match[4]) return { version, staging: null, followUp: { kind: match[3] as ReleaseFollowUp, number: Number(match[4]) } };
+	return { version, staging: null };
+}
+
+export function parseTag(name: string): ParsedTag | null {
+	return parseVersionedTag(TAG_PATTERN, name);
+}
+
+export function parseDeskTag(name: string): ParsedTag | null {
+	return parseVersionedTag(DESK_TAG_PATTERN, name);
 }
 
 export function parseNativeTag(name: string): ParsedTag | null {
@@ -83,8 +99,47 @@ function nextTag(
 	return { tag: `${release}-staging${highestStaging + 1}`, available: !released };
 }
 
-export function tagFor(kind: BranchKind, v: Version, tags: string[]): { tag: string; available: boolean } {
-	return nextTag(kind === 'release', 'v', parseTag, v, tags);
+export function hasProdTag(v: Version, tags: string[]): boolean {
+	return tags.some((tag) => {
+		const parsed = parseTag(tag);
+		return parsed !== null && parsed.staging === null && compareVersions(parsed.version, v) === 0;
+	});
+}
+
+export function hasDeskProdTag(v: Version, tags: string[]): boolean {
+	return tags.some((tag) => {
+		const parsed = parseDeskTag(tag);
+		return parsed !== null && parsed.staging === null && compareVersions(parsed.version, v) === 0;
+	});
+}
+
+export function tagFor(kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } {
+	const sameVersion = tags.flatMap((tag) => parseTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
+	const prod = sameVersion.filter((tag) => tag.staging === null);
+	const released = prod.length > 0;
+	const base = `v${formatVersion(v)}`;
+	if (kind === 'staging') {
+		const highestStaging = Math.max(0, ...sameVersion.filter((tag) => tag.staging !== null).map((tag) => tag.staging!));
+		return { tag: `${base}-staging${highestStaging + 1}`, available: !released };
+	}
+	if (!released) return { tag: base, available: true };
+	if (!followUp) return { tag: base, available: false };
+	const highest = Math.max(0, ...prod.filter((tag) => tag.followUp?.kind === followUp).map((tag) => tag.followUp!.number));
+	return { tag: `${base}.${followUp}${highest + 1}`, available: true };
+}
+
+export function deskTagFor(kind: BranchKind, v: Version, tags: string[], followUp?: ReleaseFollowUp): { tag: string; available: boolean } {
+	const sameVersion = tags.flatMap((tag) => parseDeskTag(tag) ?? []).filter((tag) => compareVersions(tag.version, v) === 0);
+	const base = `desk-v${formatVersion(v)}`;
+	if (kind === 'staging') {
+		const highestStaging = Math.max(0, ...sameVersion.filter((tag) => tag.staging !== null).map((tag) => tag.staging!));
+		return { tag: `${base}-staging${highestStaging + 1}`, available: true };
+	}
+	const prod = sameVersion.filter((tag) => tag.staging === null);
+	if (prod.length === 0) return { tag: base, available: true };
+	const suffixKind = followUp ?? 'patch';
+	const highest = Math.max(0, ...prod.filter((tag) => tag.followUp?.kind === suffixKind).map((tag) => tag.followUp!.number));
+	return { tag: `${base}.${suffixKind}${highest + 1}`, available: true };
 }
 
 export function nativeTagFor(
@@ -108,8 +163,15 @@ export function nativeTagFor(
 	return { tag: debugTag, available: !releaseTags.some((t) => { const p = parseNativeTag(t); return p && p.staging === null && compareVersions(p.version, v) === 0; }) };
 }
 
-function tagOrder(a: ParsedTag, b: ParsedTag): number {
-	return compareVersions(a.version, b.version) || (a.staging ?? 0) - (b.staging ?? 0);
+const followUpRank = (followUp?: TagFollowUp): number => (!followUp ? 0 : followUp.kind === 'hotfix' ? 1 : 2);
+
+export function compareParsedTags(a: ParsedTag, b: ParsedTag): number {
+	return (
+		compareVersions(a.version, b.version) ||
+		(a.staging ?? 0) - (b.staging ?? 0) ||
+		followUpRank(a.followUp) - followUpRank(b.followUp) ||
+		(a.followUp?.number ?? 0) - (b.followUp?.number ?? 0)
+	);
 }
 
 function previousIn(
@@ -125,13 +187,17 @@ function previousIn(
 			(entry): entry is { name: string; parsed: ParsedTag } =>
 				entry.parsed !== null && (entry.parsed.staging === null) === (current.staging === null),
 		)
-		.filter((entry) => tagOrder(entry.parsed, current) < 0)
-		.sort((a, b) => tagOrder(a.parsed, b.parsed));
+		.filter((entry) => compareParsedTags(entry.parsed, current) < 0)
+		.sort((a, b) => compareParsedTags(a.parsed, b.parsed));
 	return sameEnvironment.at(-1)?.name ?? null;
 }
 
 export function previousTag(tag: string, tags: string[]): string | null {
 	return previousIn(parseTag, tag, tags);
+}
+
+export function previousDeskTag(tag: string, tags: string[]): string | null {
+	return previousIn(parseDeskTag, tag, tags);
 }
 
 export function previousNativeTag(tag: string, tags: string[]): string | null {
