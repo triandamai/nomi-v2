@@ -66,7 +66,7 @@ pub(super) async fn update_agent_phase(
     phase: &str,
     detail: Option<&str>,
 ) {
-    update_agent_phase_about(conn, mqtt, session_id, agent_session_id, phase, detail, None).await;
+    update_agent_phase_about(conn, mqtt, session_id, agent_session_id, phase, detail, None, None).await;
 }
 
 /// The longest subject a phase carries; past it the start of the text stands for the rest.
@@ -90,6 +90,7 @@ pub(super) async fn update_agent_phase_about(
     phase: &str,
     detail: Option<&str>,
     subject: Option<String>,
+    model: Option<String>,
 ) {
     let updated: Result<Option<(String, Option<String>)>, _> = sqlx::query_as(&format!(
         "UPDATE agent_sessions a SET current_phase = $1, current_phase_detail = $2 WHERE a.id = $3 RETURNING {}",
@@ -108,6 +109,7 @@ pub(super) async fn update_agent_phase_about(
             detail: detail.map(|d| d.to_string()),
             agent_display_name: Some(crate::crew::session_agent_name(&agent_type, dynamic_name)),
             subject,
+            model,
         };
         let _ = publisher.publish(session_id, &envelope).await;
     }

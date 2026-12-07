@@ -33,23 +33,32 @@
 	<Section title="Members" sub="Owners of posts and the @nomibuild rotation">
 		<div class="overflow-x-auto rounded-md border border-border bg-surface">
 			<table class="w-full min-w-140 text-ui">
-				<thead><tr class="text-left font-mono text-label tracking-label text-text-3 uppercase"><th class="px-3 py-2 font-normal">Name</th><th class="px-3 py-2 font-normal">Sign-in</th><th class="px-3 py-2 font-normal">Role</th>{#if data.admin}<th class="px-3 py-2 font-normal"></th>{/if}</tr></thead>
+				<thead><tr class="text-left font-mono text-label tracking-label text-text-3 uppercase"><th class="px-3 py-2 font-normal">Name</th><th class="px-3 py-2 font-normal">Sign-in</th><th class="px-3 py-2 font-normal">Role</th><th class="px-3 py-2 font-normal">Wiki</th>{#if data.admin || data.canManageWiki}<th class="px-3 py-2 font-normal"></th>{/if}</tr></thead>
 				<tbody>
 					{#each ws.members as m (m.id)}
 						<tr class={['border-t border-border', !m.active && 'opacity-60']}>
 							<td class="px-3 py-2.5"><Person name={m.name} /></td>
 							<td class="px-3 py-2.5 text-caption">{#if m.hasAccount}<span class="text-text-2">{m.email}</span>{:else}<span class="text-text-3">No account yet</span>{/if}</td>
 							<td class="px-3 py-2.5"><Pill tone={m.isFounder ? 'info' : 'muted'} label={m.isFounder ? 'Founder' : 'Content team'} /></td>
-							{#if data.admin}
+							<td class="px-3 py-2.5"><Pill tone={m.canEditWiki ? 'go' : 'muted'} label={m.canEditWiki ? 'Can edit' : 'Read only'} /></td>
+							{#if data.admin || data.canManageWiki}
 								<td class="px-3 py-2.5 text-right whitespace-nowrap">
-									<form method="POST" action="?/toggle" use:enhance class="inline">
-										<input type="hidden" name="id" value={m.id} /><input type="hidden" name="founder" value={String(!m.isFounder)} />
-										<button class="text-caption text-text-3 hover:text-text">{m.isFounder ? 'Not a founder' : 'Make founder'}</button>
-									</form>
-									<form method="POST" action="?/toggle" use:enhance class="ml-3 inline">
-										<input type="hidden" name="id" value={m.id} /><input type="hidden" name="active" value={String(!m.active)} />
-										<button class="text-caption text-text-3 hover:text-text">{m.active ? 'Deactivate' : 'Reactivate'}</button>
-									</form>
+									{#if data.canManageWiki}
+										<form method="POST" action="?/toggle" use:enhance class="inline">
+											<input type="hidden" name="id" value={m.id} /><input type="hidden" name="wiki" value={String(!m.canEditWiki)} />
+											<button class="text-caption text-text-3 hover:text-text">{m.canEditWiki ? 'Revoke wiki edit' : 'Grant wiki edit'}</button>
+										</form>
+									{/if}
+									{#if data.admin}
+										<form method="POST" action="?/toggle" use:enhance class="ml-3 inline">
+											<input type="hidden" name="id" value={m.id} /><input type="hidden" name="founder" value={String(!m.isFounder)} />
+											<button class="text-caption text-text-3 hover:text-text">{m.isFounder ? 'Not a founder' : 'Make founder'}</button>
+										</form>
+										<form method="POST" action="?/toggle" use:enhance class="ml-3 inline">
+											<input type="hidden" name="id" value={m.id} /><input type="hidden" name="active" value={String(!m.active)} />
+											<button class="text-caption text-text-3 hover:text-text">{m.active ? 'Deactivate' : 'Reactivate'}</button>
+										</form>
+									{/if}
 								</td>
 							{/if}
 						</tr>

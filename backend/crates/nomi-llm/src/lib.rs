@@ -22,6 +22,11 @@ use std::collections::BTreeMap;
 #[async_trait]
 pub trait LlmProvider: Send + Sync {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError>;
+
+    /// The model's name as the person picks it, where the provider knows it.
+    fn model_label(&self) -> Option<String> {
+        None
+    }
 }
 
 /// Wraps a complete (non-streaming) LlmResponse as a single-shot LlmEventStream.

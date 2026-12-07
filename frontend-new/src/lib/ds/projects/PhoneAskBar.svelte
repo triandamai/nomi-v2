@@ -3,18 +3,22 @@
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '../foundations/Icon.svelte';
 	import Mascot from '../agents/Mascot.svelte';
+	import type { CrewId } from '../agents/crew';
 
 	// Mobile / Ask Bar:
 	// 1. Over the workspace preview (Flow / Mobile Build, xWDVb): tapping it goes to chat (onask).
 	// 2. At the foot of a project's detail screen (Flow / Mobile Projects, kB2Dt): typing and sending (onsend).
+	// 3. Under a deck in Presentation Studio on a phone (w9p0w): Sora's, opening the deck's chat (onask).
 	type Props = {
 		placeholder?: string;
 		label?: string;
 		value?: string;
 		onsend?: (text: string) => void;
 		onask?: () => void;
+		/** Who it asks: Koda in a web app, Sora in a studio. */
+		agent?: CrewId;
 	};
-	let { placeholder, label, value = $bindable(''), onsend, onask }: Props = $props();
+	let { placeholder, label, value = $bindable(''), onsend, onask, agent = 'koda' }: Props = $props();
 
 	function send(event?: SubmitEvent) {
 		event?.preventDefault();
@@ -28,7 +32,7 @@
 {#if onsend}
 	<form class="border-t border-border bg-bg px-4 pt-2.25 pb-1" onsubmit={send}>
 		<div class="flex h-13 items-center gap-2.5 rounded-full bg-surface pr-1.5 pl-3.5 shadow-float outline -outline-offset-1 outline-border-strong">
-			<Mascot agent="koda" size={20} />
+			<Mascot {agent} size={20} />
 			<input
 				bind:value
 				placeholder={placeholder ?? label ?? ''}
@@ -46,7 +50,7 @@
 	</form>
 {:else}
 	<button type="button" class="flex h-13 w-full cursor-pointer items-center gap-2.5 rounded-full bg-surface px-3.5 text-left shadow-float outline -outline-offset-1 outline-border-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus" onclick={onask}>
-		<Mascot agent="koda" size={20} />
+		<Mascot {agent} size={20} />
 		<span class="min-w-0 flex-1 truncate text-body text-text-3">{label ?? placeholder ?? m.pb_ask_bar()}</span>
 	</button>
 {/if}

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Check, ChevronDown, FileText, Play, Presentation } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import ChatView from '$lib/chat/ChatView.svelte';
@@ -12,9 +13,14 @@
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import { slideSrc } from '$lib/design/deck';
 	import { exportWithToasts, type ExportFormat } from '$lib/design/studioExport';
+	import { approveVersion } from '$lib/design/studioApprove';
+	import { phoneView } from '$lib/phone.svelte';
+	import PhonePresentationStudio from './PhonePresentationStudio.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: Extract<PageData, { kind: 'presentation' }> } = $props();
+
+	const phone = phoneView(untrack(() => Boolean(data.phone)));
 
 	const deck = $derived(data.studio.deck);
 	const slides = $derived(data.studio.slides);
@@ -34,9 +40,9 @@
 	async function approve() {
 		if (!deck || approving) return;
 		approving = true;
-		const response = await fetch(`/chat/${data.project.session_id}/api/design/approval`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ version: deck.version }) }).catch(() => null);
+		const kept = await approveVersion(data.project.session_id, deck.version);
 		approving = false;
-		if (response?.ok) approved = deck.version;
+		if (kept) approved = deck.version;
 		else toasts.show({ kind: 'error', title: m.studio_approve_failed() });
 	}
 	const exportAs = (format: ExportFormat) => deck && void exportWithToasts(data.project.session_id, deck.version, format);
@@ -49,6 +55,9 @@
 
 <svelte:head><title>{data.project.name} · {m.app_name()}</title></svelte:head>
 
+{#if phone.current}
+	<PhonePresentationStudio {data} approved={!!deck && approvedVersion === deck.version} {approving} onapprove={approve} onexport={(format) => exportAs(format)} />
+{:else}
 <div class="flex h-full min-h-0">
 	<section aria-label={m.studio_presentation()} class="flex min-w-0 flex-1 flex-col">
 		{#if deck}
@@ -107,3 +116,4 @@
 		<div class="flex min-h-0 flex-1 flex-col"><ChatView {data} pane /></div>
 	</aside>
 </div>
+{/if}

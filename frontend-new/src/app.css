@@ -176,6 +176,8 @@
 	--tracking-stat: -0.6px;
 	/* A phone tab's large title ("Chats", Mobile Chat — Start & answer). */
 	--tracking-phone-large: -0.6px;
+	/* A studio's title on a phone (Mobile Presentation Studio → Head: 22 / 600 at −0.3). */
+	--tracking-phone-display: -0.3px;
 
 	--radius-*: initial;
 	--radius-sm: var(--nm-radius-sm);

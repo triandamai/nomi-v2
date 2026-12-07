@@ -104,6 +104,10 @@ impl LlmProvider for MeteredProvider {
             }
         }))
     }
+
+    fn model_label(&self) -> Option<String> {
+        Some(self.tag.label.clone())
+    }
 }
 
 /// Keeps on the call's connection what its answer said about the key, when it said anything.

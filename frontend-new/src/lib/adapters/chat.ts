@@ -1,11 +1,9 @@
 import { m } from '$lib/paraglide/messages';
 import { CREW, type CrewId } from '$lib/ds/agents/crew';
 import type { MentionOption } from '$lib/ds/chat/mention';
-import { clock, dayKey, dayLabel } from '$lib/chat/dates';
+import { clock } from '$lib/chat/dates';
 import type { FailureKind } from '$lib/chat/failure';
-import { pinnedFirst, searchChats } from '$lib/chat/sessionOrder';
-import type { HomeSummary, ModelOptions, SessionSummary } from './api';
-import { chatHref } from './shell';
+import type { HomeSummary, ModelOptions } from './api';
 
 // The chat's data, turned from the API's shapes into the design system's props: who a message is
 // from, the starters on a blank chat, the mention picker's crew, Home's Today strip, the chats
@@ -126,49 +124,6 @@ export function todayColumns(summary: HomeSummary, timeZone?: string): TodayColu
 			action: plan ? { label: m.today_plans_open(), href: `/chat/${plan.session_id}` } : { label: m.today_plans_action(), prompt: withMention(m.today_plans_prompt(), 'Rena') },
 		},
 	];
-}
-
-export type ChatListRow = { id: string; href: string; title: string; preview: string; time: string; pinned: boolean; working: boolean };
-export type ChatListGroup = { key: string; label: string; rows: ChatListRow[] };
-
-/** What a chat's last message says, in one line (the crew's thinking and file tags left out). */
-function preview(text: string | undefined): string {
-	return (text ?? '').replace(/^🧠\s*/, '').replace(/\s+/g, ' ').trim();
-}
-
-/**
- * The Chats page: the person's chats (not the projects' own), pinned first, then by the day they
- * last moved, each with its last line and time; narrowed to `query` when there's one.
- */
-export function chatListGroups(sessions: SessionSummary[], options: { now: Date; timeZone?: string; language: string; query: string }): ChatListGroup[] {
-	const chats = searchChats(
-		sessions.filter((session) => !session.project_id),
-		options.query,
-	);
-	const row = (session: SessionSummary): ChatListRow => {
-		const at = session.last_message?.created_at ?? session.updated_at;
-		const today = dayKey(at, options.timeZone) === dayKey(options.now, options.timeZone);
-		return {
-			id: session.id,
-			href: chatHref(session),
-			title: session.title?.trim() || m.recents_untitled(),
-			preview: preview(session.last_message?.content),
-			time: today ? clock(at, options.timeZone) : dayLabel(at, options.language, options.now, options.timeZone),
-			pinned: Boolean(session.pinned || session.pinned_at),
-			working: Boolean(session.agent_active),
-		};
-	};
-	const ordered = pinnedFirst(chats);
-	const pinned = ordered.filter((session) => session.pinned || session.pinned_at);
-	const groups: ChatListGroup[] = pinned.length ? [{ key: 'pinned', label: m.chats_pinned(), rows: pinned.map(row) }] : [];
-	for (const session of ordered.filter((one) => !(one.pinned || one.pinned_at))) {
-		const at = session.last_message?.created_at ?? session.updated_at;
-		const key = dayKey(at, options.timeZone);
-		let group = groups.find((one) => one.key === key);
-		if (!group) groups.push((group = { key, label: dayLabel(at, options.language, options.now, options.timeZone), rows: [] }));
-		group.rows.push(row(session));
-	}
-	return groups;
 }
 
 export type FailureAction = 'retry' | 'credits' | 'models' | 'own_key' | 'upgrade' | 'new_chat';
