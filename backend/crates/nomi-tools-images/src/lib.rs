@@ -25,6 +25,10 @@ pub const ENV_BASE_URL: &str = "GEMINI_BASE_URL";
 pub const DEFAULT_MODEL: &str = "gemini-nano-banana-2.1";
 /// The sizes asked for; 1K is about 1024 px on the long side.
 pub const IMAGE_SIZES: [&str; 3] = ["1K", "2K", "4K"];
+/// Tool-level sizes exposed to Sora so 4K admin-only settings aren't inadvertently triggered.
+pub const TOOL_IMAGE_SIZES: [&str; 2] = ["1K", "2K"];
+/// Output container formats supported by `generate_image`.
+pub const IMAGE_FORMATS: [&str; 2] = ["jpeg", "png"];
 /// The shapes Sora may ask for.
 pub const ASPECT_RATIOS: [&str; 10] = ["1:1", "4:5", "5:4", "3:4", "4:3", "2:3", "3:2", "9:16", "16:9", "21:9"];
 /// What a generated image is asked to come back as.
@@ -93,20 +97,51 @@ pub fn aspect_ratio(asked: Option<&str>) -> &'static str {
     ASPECT_RATIOS.iter().find(|r| **r == asked).copied().unwrap_or("1:1")
 }
 
-/// The Interactions API request: a prompt, or a prompt with the image to change.
-pub fn interaction_body(settings: &ImageSettings, prompt: &str, aspect: &str, source: Option<(&str, &[u8])>) -> Value {
-    let input = match source {
-        None => json!(prompt),
-        Some((mime, bytes)) => json!([
-            {"type": "text", "text": prompt},
-            {"type": "image", "mime_type": mime, "data": BASE64.encode(bytes)}
-        ]),
+/// Maps requested `format` (`"jpeg"` | `"png"`) to its MIME type, defaulting to `image/jpeg`.
+pub fn output_mime(format: Option<&str>) -> &'static str {
+    match format.map(|s| s.trim().to_ascii_lowercase()).as_deref() {
+        Some("png" | "image/png") => "image/png",
+        _ => OUTPUT_MIME,
+    }
+}
+
+/// Resolves requested `image_size` (`"1K"` | `"2K"`), falling back to admin setting when omitted.
+pub fn image_size<'a>(asked: Option<&str>, fallback: &'a str) -> &'a str {
+    match asked.map(str::trim) {
+        Some(s) if TOOL_IMAGE_SIZES.contains(&s) => TOOL_IMAGE_SIZES.iter().copied().find(|v| *v == s).unwrap_or(fallback),
+        _ => fallback,
+    }
+}
+
+/// The Interactions API request with explicit image size, output MIME type, and 0..=4 reference images.
+pub fn interaction_body_with_options(
+    settings: &ImageSettings,
+    prompt: &str,
+    aspect: &str,
+    size: &str,
+    mime: &str,
+    sources: &[(&str, &[u8])],
+) -> Value {
+    let input = if sources.is_empty() {
+        json!(prompt)
+    } else {
+        let mut parts = vec![json!({"type": "text", "text": prompt})];
+        for (src_mime, bytes) in sources.iter().take(4) {
+            parts.push(json!({"type": "image", "mime_type": src_mime, "data": BASE64.encode(bytes)}));
+        }
+        Value::Array(parts)
     };
     json!({
         "model": settings.model,
         "input": input,
-        "response_format": {"type": "image", "aspect_ratio": aspect, "image_size": settings.image_size, "mime_type": OUTPUT_MIME}
+        "response_format": {"type": "image", "aspect_ratio": aspect, "image_size": size, "mime_type": mime}
     })
+}
+
+/// The Interactions API request: a prompt, or a prompt with the image to change.
+pub fn interaction_body(settings: &ImageSettings, prompt: &str, aspect: &str, source: Option<(&str, &[u8])>) -> Value {
+    let list: Vec<(&str, &[u8])> = source.into_iter().collect();
+    interaction_body_with_options(settings, prompt, aspect, &settings.image_size, OUTPUT_MIME, &list)
 }
 
 /// What went wrong, for the agent.
@@ -352,5 +387,46 @@ mod tests {
             assert_eq!(err.code, code, "{status}");
             assert!(err.to_string().contains("nope from google"), "{err}");
         }
+    }
+
+    #[test]
+    fn output_mime_image_size_and_interaction_body_with_options_support_multi_source_and_format() {
+        assert_eq!(output_mime(None), "image/jpeg");
+        assert_eq!(output_mime(Some("jpeg")), "image/jpeg");
+        assert_eq!(output_mime(Some("PNG")), "image/png");
+        assert_eq!(output_mime(Some("image/png")), "image/png");
+
+        assert_eq!(image_size(None, "1K"), "1K");
+        assert_eq!(image_size(Some("2K"), "1K"), "2K");
+        assert_eq!(image_size(Some("4K"), "1K"), "1K");
+
+        let settings = ImageSettings::default();
+        let src1 = b"img1".as_slice();
+        let src2 = b"img2".as_slice();
+        let src3 = b"img3".as_slice();
+        let src4 = b"img4".as_slice();
+        let src5 = b"img5".as_slice();
+        let body = interaction_body_with_options(
+            &settings,
+            "Combine references",
+            "16:9",
+            "2K",
+            "image/png",
+            &[("image/png", src1), ("image/jpeg", src2), ("image/png", src3), ("image/jpeg", src4), ("image/png", src5)],
+        );
+        assert_eq!(
+            body["response_format"],
+            json!({
+                "type": "image",
+                "aspect_ratio": "16:9",
+                "image_size": "2K",
+                "mime_type": "image/png",
+            })
+        );
+        let parts = body["input"].as_array().unwrap();
+        assert_eq!(parts.len(), 5, "1 text + up to 4 reference images");
+        assert_eq!(parts[0], json!({"type": "text", "text": "Combine references"}));
+        assert_eq!(parts[1]["mime_type"], "image/png");
+        assert_eq!(parts[4]["mime_type"], "image/jpeg");
     }
 }

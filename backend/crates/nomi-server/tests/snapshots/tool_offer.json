@@ -2102,18 +2102,47 @@
             ],
             "type": "string"
           },
-          "prompt": {
-            "description": "What the image shows, or what to change in the source",
+          "format": {
+            "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)",
+            "enum": [
+              "jpeg",
+              "png"
+            ],
             "type": "string"
           },
-          "source": {
-            "description": "The image to change: _images/<file> from this chat, or an attachment id",
+          "image_size": {
+            "description": "Resolution tier: 1K (default, cards/thumbnails) or 2K (hero illustrations or slides)",
+            "enum": [
+              "1K",
+              "2K"
+            ],
             "type": "string"
+          },
+          "prompt": {
+            "description": "What the image shows, or what to change in the source (omit only when using prompts for batch generation)",
+            "type": "string"
+          },
+          "prompts": {
+            "description": "Up to 4 independent image briefs generated in parallel in one turn (shares aspect_ratio, sources, format, and image_size)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "source": {
+            "description": "Single reference image to edit or match: _images/<file> from this chat, or an attachment id",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Up to 4 reference images (style transfer, mascot consistency, multi-image compositing): _images/<file> or attachment ids",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
           }
         },
-        "required": [
-          "prompt"
-        ],
         "type": "object"
       }
     },

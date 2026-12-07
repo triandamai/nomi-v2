@@ -39,9 +39,10 @@ Every node has `"type"` and `"id"`, and may have `"name"`, `x`, `y`, `width`, `h
 | `"ellipse"` | A circle or oval (an avatar, a status dot) | `fill`, `stroke` |
 | `"text"` | Text | `content`, `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `textAlign`, `textAlignVertical`, `textGrowth`, `fill` (its colour) |
 | `"path"` | A vector drawn from an SVG path, scaled to its `width`/`height` (icons, logos, marks) | `geometry` (SVG path data), `fill`, `stroke` |
+| `"icon"` | Built-in 24×24 Lucide stroke icon (`arrow-right`, `check`, `search`, `menu`, `shopping-bag`, `star`, `clock`, `sparkles`, …) | `icon`, `fill`/`stroke`, `strokeWidth` |
 | `"ref"` | A placed copy (instance) of a reusable frame | `ref`, `descendants`, plus anything you override |
 
-`icon_font` exists too, but the Studio doesn't load icon fonts, so it shows the icon's name as words. Draw icons as `path` nodes instead (below).
+Standard Lucide names also work on `icon_font`; unknown icon names still need a raw `"path"` node.
 
 ### Layout (frames)
 
@@ -61,10 +62,10 @@ Every node has `"type"` and `"id"`, and may have `"name"`, `x`, `y`, `width`, `h
 
 ### Paint
 
-- `fill`: a solid colour (`"#1F6F5C"`, `"#1F6F5C80"` with alpha, or a `"$color-…"` token), a **linear gradient** (`{ "type": "linear", "angle": 165, "stops": [{ "offset": 0, "color": "$color-background" }, { "offset": 1, "color": "$color-card" }] }`), an **image fill** (`{ "type": "image", "src": "_images/hero.png" }`), or a list of these painted bottom to top (e.g. an image fill under a dark bottom gradient scrim so white text stays readable).
+- `fill`: a solid colour (`"#1F6F5C"`, `"#1F6F5C80"` with alpha, or a `"$color-…"` token), a **linear gradient** (`{ "type": "linear", "angle": 165, "stops": [...] }`), a **radial gradient** (`{ "type": "radial", "cx": 0.5, "cy": 0.5, "r": 0.6, "stops": [...] }`), an **image fill** (`{ "type": "image", "src": "_images/hero.png" }`), or a list painted bottom to top (e.g. an image under a dark scrim).
 - `stroke`: `{ "align": "inside", "thickness": 1, "fill": "$color-border" }`. `align` is `"inside"`, `"center"` or `"outside"`. `thickness` can be per side: `{ "bottom": 1 }` for a hairline divider. A stroke without a `fill` draws nothing. Prefer tonal surface contrast and whitespace over borders; never nest a stroked card inside another stroked card.
 - `cornerRadius`: `12`, a `$token`, or `[12, 12, 0, 0]` (top-left, top-right, bottom-right, bottom-left).
-- `effect`: shadows only. `{ "type": "shadow", "color": "#0000001F", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }`, with `"shadowType": "inner"` for an inner one. A list for several.
+- `effect`: shadows only. `{ "type": "shadow", "color": "#0000001F", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }`, with `"shadowType": "inner"` for an inner shadow, or an array for layered shadows.
 
 ### Text
 
@@ -74,12 +75,12 @@ Every node has `"type"` and `"id"`, and may have `"name"`, `x`, `y`, `width`, `h
 - `lineHeight`: below 5 it is a multiple of the size (`1.1` for display, `1.5` for body), otherwise px (`24`).
 - `letterSpacing` in px (`-1.2` for 48 px display, `0` for body, `0.8` for uppercase 11 px labels).
 - `textAlign`: `"left"`, `"center"`, `"right"`, `"justified"`.
-- Text is one line that grows sideways unless you set `"textGrowth": "fixed-width"` with a `width` (a number or `"fill_container"`): then it wraps. Set it on every paragraph.
+- `textGrowth`: `"fixed-width"` wraps inside `width`; add `textOverflow: "ellipsis" | "clip"` + `maxLines` to clamp titles; set `tabularNums: true` on prices, metrics, and counters.
 - Colour is the text's `fill`.
 
 ### Icons and marks
 
-Draw an icon as a `path`: `{ "type": "path", "id": "icon-cart", "width": 20, "height": 20, "geometry": "M3 3h2l2.4 12.2a2 2 0 0 0 2 1.6h7.7a2 2 0 0 0 2-1.6L21 7H6", "stroke": { "align": "center", "thickness": 1.75, "fill": "$color-foreground", "cap": "round", "join": "round" } }`. Outline icons are stroked with no `fill`. Keep one stroke width and one icon size per role.
+Use `{ "type": "icon", "id": "icon-cart", "icon": "shopping-bag", "width": 20, "height": 20, "fill": "$color-foreground" }` for common Lucide icons, or `"type": "path"` with custom SVG `geometry` (scaled from 24×24). Keep one stroke width (`1.75`) and one icon size per role.
 
 ### Photos and pictures
 

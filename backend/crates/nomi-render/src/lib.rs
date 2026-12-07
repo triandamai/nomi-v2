@@ -445,6 +445,34 @@ mod tests {
             .await
             .unwrap();
         assert!(pptx.bytes.starts_with(b"PK\x03\x04"));
+
+        // Verify simple HTML slides emit editable OOXML text boxes rather than full-bleed raster PNGs.
+        {
+            use std::io::{Cursor, Read};
+            let mut zip = zip::ZipArchive::new(Cursor::new(&pptx.bytes)).unwrap();
+            assert!(zip.by_name("ppt/media/slide1.png").is_err(), "expected native OOXML without slide1.png raster");
+            let mut s1 = String::new();
+            zip.by_name("ppt/slides/slide1.xml").unwrap().read_to_string(&mut s1).unwrap();
+            assert!(s1.contains(r#"txBox="1""#), "expected native txBox in slide1.xml: {s1}");
+            assert!(s1.contains("Roti Pagi"), "expected slide heading text in slide1.xml");
+        }
+
+        // Verify a slide containing complex <svg> graphics cleanly falls back to a full-bleed PNG.
+        let svg_html = r#"<!doctype html><html><body><div class="deck"><section class="slide"><h1>Chart</h1><svg width="120" height="120"><circle cx="60" cy="60" r="40" fill="red"/></svg></section></div></body></html>"#;
+        let svg_pptx = renderer
+            .render(&RenderRequest {
+                kind: RenderKind::DeckPptx,
+                title: Some("Chart Fallback".into()),
+                files: vec![RenderFile { path: "index.html".into(), content: svg_html.into() }],
+                binary_files: vec![],
+            })
+            .await
+            .unwrap();
+        {
+            use std::io::Cursor;
+            let mut zip = zip::ZipArchive::new(Cursor::new(&svg_pptx.bytes)).unwrap();
+            assert!(zip.by_name("ppt/media/slide1.png").is_ok(), "expected full-bleed PNG fallback for SVG slide");
+        }
     }
 
     #[test]

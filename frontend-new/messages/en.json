@@ -4141,9 +4141,12 @@
 	"studio_export": "Export",
 	"studio_export_title": "Export version {version}",
 	"studio_export_pdf": "PDF",
+	"studio_export_png": "PNG",
+	"studio_export_mp4": "MP4",
 	"studio_export_pptx": "PowerPoint",
 	"studio_export_notes_kept": "notes kept",
 	"studio_export_kind_pdf": "PDF",
+	"studio_export_kind_png": "PNG",
 	"studio_export_kind_pptx": "PowerPoint file",
 	"studio_export_kind_mp4": "MP4",
 	"studio_export_making": "Making the {kind}",
@@ -4152,5 +4155,14 @@
 	"studio_export_download": "Download",
 	"studio_export_failed": "Couldn’t make the {kind}",
 	"studio_export_nothing_charged": "Nothing was charged.",
-	"studio_export_try_again": "Try again"
+	"studio_export_try_again": "Try again",
+	"studio_video": "Video Studio",
+	"studio_video_sub": "{duration} · {fps} fps · version {version}",
+	"studio_video_making": "Sora is still crafting the video…",
+	"studio_video_empty_title": "Your video will appear here",
+	"studio_video_empty_body": "Ask Sora in the panel on the right to storyboard and animate your scenes.",
+	"studio_video_play": "Play",
+	"studio_video_pause": "Pause",
+	"studio_video_safe_zone": "Safe zone",
+	"studio_video_version_pick": "Version {version}"
 }

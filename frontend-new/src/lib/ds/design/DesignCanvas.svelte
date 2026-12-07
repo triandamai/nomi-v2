@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { ArrowLeft, BadgeCheck, Hand, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, PanelRight, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import { ArrowLeft, BadgeCheck, ChevronDown, FileText, Hand, Image, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, PanelRight, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Menu from '$lib/ds/overlays/Menu.svelte';
 	import OpenPencilViewer, { type CanvasPin } from '$lib/ds/design/OpenPencilViewer.svelte';
 	import { buildStudioSceneModel, type StudioHitResult } from '$lib/design/openPencilCanvas';
+	import { exportWithToasts } from '$lib/design/studioExport';
 	import { connectChat } from '$lib/chat/events';
 	import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 	import {
@@ -709,6 +711,24 @@
 							</button>
 						{/each}
 					</div>
+				{/if}
+				{#if current && isPenPreview(current)}
+					{@const exportPenItems = [
+						{ label: m.studio_export_png(), icon: Image, onselect: () => void exportWithToasts(data.sessionId, current.version, 'png', fetch, { theme: themeOverride }) },
+						{ label: m.studio_export_pdf(), icon: FileText, onselect: () => void exportWithToasts(data.sessionId, current.version, 'pdf', fetch, { theme: themeOverride }) },
+					]}
+					<Menu items={exportPenItems} title={m.studio_export_title({ version: String(current.version) })} align="end">
+						{#snippet trigger(props)}
+							<button
+								type="button"
+								class="inline-flex cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 px-2.5 py-1.5 text-caption font-medium text-text outline -outline-offset-1 outline-border hover:outline-border-strong"
+								{...props}
+							>
+								<span>{m.studio_export()}</span>
+								<Icon icon={ChevronDown} size={14} />
+							</button>
+						{/snippet}
+					</Menu>
 				{/if}
 				{#if approval?.version === current.version}
 					<span class="inline-flex items-center gap-1.5 rounded-sm bg-accent-bg px-2.5 py-1 text-caption font-medium text-accent">

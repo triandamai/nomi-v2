@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	type WorkspaceData = Exclude<PageData, { kind: 'presentation' }>;
+	type WorkspaceData = Exclude<PageData, { kind: 'presentation' | 'video' }>;
 	import { untrack } from 'svelte';
 	import { Activity, ArrowDownUp, SquareKanban, ChevronLeft, ChevronRight, Coins, Cpu, Database, Download, Globe, History, Hourglass, KeyRound, Link, Lock, MemoryStick, MonitorX, Palette, Pencil, RefreshCw, Rocket, Settings, Trash2, UserMinus, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';

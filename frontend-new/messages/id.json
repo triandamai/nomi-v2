@@ -4141,9 +4141,12 @@
 	"studio_export": "Ekspor",
 	"studio_export_title": "Ekspor versi {version}",
 	"studio_export_pdf": "PDF",
+	"studio_export_png": "PNG",
+	"studio_export_mp4": "MP4",
 	"studio_export_pptx": "PowerPoint",
 	"studio_export_notes_kept": "catatan ikut",
 	"studio_export_kind_pdf": "PDF",
+	"studio_export_kind_png": "PNG",
 	"studio_export_kind_pptx": "file PowerPoint",
 	"studio_export_kind_mp4": "MP4",
 	"studio_export_making": "Membuat {kind}",
@@ -4152,5 +4155,14 @@
 	"studio_export_download": "Unduh",
 	"studio_export_failed": "Gagal membuat {kind}",
 	"studio_export_nothing_charged": "Tidak ada biaya yang dipotong.",
-	"studio_export_try_again": "Coba lagi"
+	"studio_export_try_again": "Coba lagi",
+	"studio_video": "Video Studio",
+	"studio_video_sub": "{duration} · {fps} fps · versi {version}",
+	"studio_video_making": "Sora sedang menyusun video…",
+	"studio_video_empty_title": "Videomu akan muncul di sini",
+	"studio_video_empty_body": "Minta Sora di panel kanan untuk membuat storyboard dan menganimasikan adeganmu.",
+	"studio_video_play": "Putar",
+	"studio_video_pause": "Jeda",
+	"studio_video_safe_zone": "Zona aman",
+	"studio_video_version_pick": "Versi {version}"
 }

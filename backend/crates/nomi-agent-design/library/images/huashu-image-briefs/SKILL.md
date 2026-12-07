@@ -71,6 +71,6 @@ Styles whose soul is generated imagery (particles, cinematic volumetric light, i
 
 ## Using Nomi's `generate_image` tool
 
-Call `generate_image` directly with a concrete `prompt`, optional `aspect_ratio` (e.g. `16:9`, `4:3`, `1:1`, `9:16`), and optional `source` (`_images/<file>`) when iterating on or editing an existing asset. It saves `_images/<file>` into the workspace and shows you the result so you can visually judge composition, contrast, and fit before placing it into a `.pen` artboard (`type: "image"` fill) or an HTML deck/video (`<img src="_images/...">`).
+Call `generate_image` directly with a concrete `prompt` (or `prompts`: up to 4 independent briefs generated in parallel in one turn), optional `aspect_ratio` (`16:9`, `4:3`, `1:1`, `9:16`, etc.), optional `format` (`"jpeg"` default for photography, `"png"` for crisp illustrations or clean flat fills), optional `image_size` (`"1K"` default for UI cards/thumbnails, `"2K"` for signature hero visuals or wide deck slides), and optional `source` or `sources` (up to 4 `_images/<file>` or attachment ids for iterative edits, style transfer, and character/mascot consistency across screens). It saves `_images/<file>` into the workspace and shows you the results so you can visually judge composition, contrast, and fit before placing them into a `.pen` artboard (`type: "image"` fill) or an HTML deck/video (`<img src="_images/...">`).
 
 Adapted from huashu-design (MIT). Changed: translated to English and rewritten for Nomi's canvas, decks and video.

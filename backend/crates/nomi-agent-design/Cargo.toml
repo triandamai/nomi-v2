@@ -13,9 +13,12 @@ nomi-tools-attachments = { path = "../nomi-tools-attachments" }
 nomi-usage = { path = "../nomi-usage" }
 async-trait = "0.1"
 base64 = "0.22"
+flate2 = "1"
+futures = "0.3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 resvg = { version = "0.45", default-features = false, features = ["text", "system-fonts"] }
 tracing = "0.1"
+ttf-parser = "0.25"
 serde_json = "1"
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }
 uuid = { version = "1", features = ["v4", "serde"] }
