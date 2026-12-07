@@ -94,7 +94,7 @@ suite('releases', () => {
 			INSERT INTO users (email, name, password_hash, role, member_id)
 			VALUES (${`${name.toLowerCase()}@nomi.build`}, ${name}, '!', ${role}, (SELECT id FROM members WHERE name = ${name}))
 			RETURNING *`;
-		return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: false };
+		return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: false, isFounder: name !== 'Alfi', canEditWiki: role === 'admin' || name !== 'Alfi' };
 	}
 
 	beforeAll(async () => {

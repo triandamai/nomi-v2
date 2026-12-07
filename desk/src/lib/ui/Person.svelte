@@ -5,7 +5,7 @@
 	const initials = $derived(nomi ? 'N' : label.split(/\s+/).slice(0, 2).map((p) => p[0]?.toUpperCase() ?? '').join('') || '?');
 </script>
 
-<span class="inline-flex min-w-0 items-center gap-1.5" title={nomi ? `@nomibuild · ${label}` : label}>
+<span class="relative inline-flex min-w-0 items-center gap-1.5" title={nomi ? `@nomibuild · ${label}` : label}>
 	<span
 		aria-hidden="true"
 		class={[
