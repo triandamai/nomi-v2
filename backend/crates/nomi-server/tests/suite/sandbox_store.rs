@@ -1,7 +1,6 @@
 //! The per-project sandbox rows the reconciler works from.
 
-mod support;
-
+use crate::support;
 use chrono::{Duration, Utc};
 use nomi_server::sandbox_store::{self as store, Desired, State};
 use sqlx::PgPool;

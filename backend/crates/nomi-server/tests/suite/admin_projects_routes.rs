@@ -1,8 +1,7 @@
 //! Admin → Projects and Sandboxes: every project with its sandbox and issues at a glance, every
 //! sandbox record in every state, and a project's issues for an admin who isn't in it.
 
-mod support;
-
+use crate::support;
 use axum::http::StatusCode;
 use sqlx::PgPool;
 use support::App;

@@ -1,8 +1,7 @@
 //! Admin → Integrations → Shipyard beyond what admin_integrations_routes covers: the apps on
 //! Shipyard and linking them to projects, webhook tests and deliveries, environments and secrets.
 
-mod support;
-
+use crate::support;
 use axum::http::StatusCode;
 use serde_json::json;
 use sqlx::PgPool;

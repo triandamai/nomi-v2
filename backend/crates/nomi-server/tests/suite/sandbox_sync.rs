@@ -1,7 +1,6 @@
 //! Copying a project's files from Nomi's storage into its sandbox.
 
-mod support;
-
+use crate::support;
 use std::io::Read;
 use std::sync::Arc;
 
