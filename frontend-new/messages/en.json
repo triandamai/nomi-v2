@@ -4197,5 +4197,10 @@
 	"thinking_words_so_far": "{count} words so far",
 	"thinking_words": "{count} words",
 	"chat_working_for": "Working for {time}",
-	"reasoning_thought_for_time": "Thought for {time}"
+	"reasoning_thought_for_time": "Thought for {time}",
+	"studio_phone_approve": "Approve",
+	"studio_ask_sora": "Ask Sora for a change…",
+	"studio_export_pick": "Pick a file type",
+	"studio_export_pdf_pages": "1 slide a page",
+	"studio_message_sora": "Message Sora"
 }

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { Check, ChevronDown, FileText, Play, Presentation } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import ChatView from '$lib/chat/ChatView.svelte';
@@ -13,9 +14,13 @@
 	import { slideSrc } from '$lib/design/deck';
 	import { exportWithToasts, type ExportFormat } from '$lib/design/studioExport';
 	import { approveVersion } from '$lib/design/studioApprove';
+	import { phoneView } from '$lib/phone.svelte';
+	import PhonePresentationStudio from './PhonePresentationStudio.svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: Extract<PageData, { kind: 'presentation' }> } = $props();
+
+	const phone = phoneView(untrack(() => Boolean(data.phone)));
 
 	const deck = $derived(data.studio.deck);
 	const slides = $derived(data.studio.slides);
@@ -50,6 +55,9 @@
 
 <svelte:head><title>{data.project.name} · {m.app_name()}</title></svelte:head>
 
+{#if phone.current}
+	<PhonePresentationStudio {data} approved={!!deck && approvedVersion === deck.version} {approving} onapprove={approve} onexport={(format) => exportAs(format)} />
+{:else}
 <div class="flex h-full min-h-0">
 	<section aria-label={m.studio_presentation()} class="flex min-w-0 flex-1 flex-col">
 		{#if deck}
@@ -108,3 +116,4 @@
 		<div class="flex min-h-0 flex-1 flex-col"><ChatView {data} pane /></div>
 	</aside>
 </div>
+{/if}

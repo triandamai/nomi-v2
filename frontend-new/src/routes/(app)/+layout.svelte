@@ -189,7 +189,7 @@
 			// Home, the Inbox and You draw their own large titles (Flow / Mobile — Home, Inbox & You);
 			// You holds Settings' pages and Log out, so it needs no drawer: a settings page has a back link
 			// to it instead.
-			return isChats || isHome || inThread || isProjects || isInbox || isYou || ownSettingsTop;
+			return isChats || isHome || inThread || isProjects || isInbox || isYou || ownSettingsTop || isStudio;
 		},
 	});
 	// What the chat page says about itself as it changes (renamed, pinned, moved, deleted).
