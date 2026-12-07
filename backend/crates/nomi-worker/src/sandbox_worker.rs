@@ -323,6 +323,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         };
         let sig = signature(&cfg);
         if current.as_ref().map(|(s, _)| s) != Some(&sig) {
+            tracing::info!(provider = cfg.backend.name(), mode = ?mode, "sandbox worker: configured");
             let provider = build_provider(&cfg, &http_client);
             let steps = Arc::new(ServerSteps::new(pool.clone(), project_storage.clone(), provider.clone()).with_relay_access(Some(settings_key), http_client.clone()).with_shipyard(shipyard.clone()));
             let manager = Arc::new(SandboxManager::new(provider, steps.clone(), pool.clone(), cfg.clone()));
