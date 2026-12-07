@@ -4193,5 +4193,9 @@
 	"chats_load_error_reason": "{status} dari server Nomi · {time}",
 	"chats_filter_none_title": "Tidak ada obrolan di sini",
 	"chats_filter_none_body": "Kembali ke Semua untuk melihat semua obrolan.",
-	"chats_project_tag": "Di {project}"
+	"chats_project_tag": "Di {project}",
+	"thinking_words_so_far": "{count} kata sejauh ini",
+	"thinking_words": "{count} kata",
+	"chat_working_for": "Bekerja {time}",
+	"reasoning_thought_for_time": "Berpikir {time}"
 }

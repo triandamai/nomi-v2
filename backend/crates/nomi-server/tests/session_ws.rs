@@ -209,19 +209,32 @@ fn expected_frames_for(turn_job_id: Uuid, reply_text: &str) -> Vec<StreamEnvelop
     vec![
         StreamEnvelope::Delta {
             turn_job_id,
+            agent_session_id: None,
             event: StreamEvent::ContentBlockStart { index: 0, block: PartialBlock::Text },
         },
         StreamEnvelope::Delta {
             turn_job_id,
+            agent_session_id: None,
             event: StreamEvent::TextDelta { index: 0, text: reply_text.to_string() },
         },
-        StreamEnvelope::Delta { turn_job_id, event: StreamEvent::ContentBlockDone { index: 0 } },
+        StreamEnvelope::Delta { turn_job_id, agent_session_id: None, event: StreamEvent::ContentBlockDone { index: 0 } },
         StreamEnvelope::Delta {
             turn_job_id,
+            agent_session_id: None,
             event: StreamEvent::Done { stop_reason: StopReason::EndTurn, input_tokens: 10, output_tokens: 5 },
         },
         StreamEnvelope::TurnCompleted { turn_job_id, message_id: Uuid::nil() },
     ]
+}
+
+fn without_agent_sessions(frames: Vec<StreamEnvelope>) -> Vec<StreamEnvelope> {
+    frames
+        .into_iter()
+        .map(|frame| match frame {
+            StreamEnvelope::Delta { turn_job_id, event, .. } => StreamEnvelope::Delta { turn_job_id, agent_session_id: None, event },
+            other => other,
+        })
+        .collect()
 }
 
 async fn recv_n_frames(
@@ -262,7 +275,9 @@ async fn relays_delta_and_turn_completed_events_for_a_single_turn(pool: PgPool) 
     let turn_job_id = run_one_claimed_turn(&pool, "hi there").await;
 
     let received = recv_n_frames(&mut ws, 5).await;
-    assert_eq!(received, expected_frames_for(turn_job_id, "hi there"));
+    let sessions: Vec<Option<Uuid>> = received.iter().filter_map(|frame| match frame { StreamEnvelope::Delta { agent_session_id, .. } => Some(*agent_session_id), _ => None }).collect();
+    assert!(sessions.iter().all(|session| session.is_some() && *session == sessions[0]), "every delta names the agent session streaming it: {sessions:?}");
+    assert_eq!(without_agent_sessions(received), expected_frames_for(turn_job_id, "hi there"));
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -283,7 +298,7 @@ async fn relays_events_across_two_turns_without_reconnecting(pool: PgPool) {
         .unwrap();
     let first_turn_job_id = run_one_claimed_turn(&pool, "first reply").await;
     let first_received = recv_n_frames(&mut ws, 5).await;
-    assert_eq!(first_received, expected_frames_for(first_turn_job_id, "first reply"));
+    assert_eq!(without_agent_sessions(first_received), expected_frames_for(first_turn_job_id, "first reply"));
 
     client
         .post(format!("{http_base}/api/sessions/{session_id}/messages"))
@@ -294,7 +309,7 @@ async fn relays_events_across_two_turns_without_reconnecting(pool: PgPool) {
         .unwrap();
     let second_turn_job_id = run_one_claimed_turn(&pool, "second reply").await;
     let second_received = recv_n_frames(&mut ws, 5).await;
-    assert_eq!(second_received, expected_frames_for(second_turn_job_id, "second reply"));
+    assert_eq!(without_agent_sessions(second_received), expected_frames_for(second_turn_job_id, "second reply"));
 
     assert_ne!(first_turn_job_id, second_turn_job_id);
 }

@@ -4193,5 +4193,9 @@
 	"chats_load_error_reason": "{status} from Nomi’s server · {time}",
 	"chats_filter_none_title": "No chats here",
 	"chats_filter_none_body": "Switch back to All to see every chat.",
-	"chats_project_tag": "In {project}"
+	"chats_project_tag": "In {project}",
+	"thinking_words_so_far": "{count} words so far",
+	"thinking_words": "{count} words",
+	"chat_working_for": "Working for {time}",
+	"reasoning_thought_for_time": "Thought for {time}"
 }

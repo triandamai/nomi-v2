@@ -236,6 +236,10 @@ impl LlmProvider for MediaRouter {
             _ => self.primary.complete_stream(request).await,
         }
     }
+
+    fn model_label(&self) -> Option<String> {
+        self.primary.model_label()
+    }
 }
 
 #[cfg(test)]

@@ -338,3 +338,36 @@ test('a chat’s controls on a phone: your message’s sheet and editing, a repl
 	await ask.getByRole('button', { name: 'Cancel' }).click();
 	await expect(page).toHaveURL(new RegExp(`/chat/${id}$`));
 });
+
+test('a reply’s thinking on a phone sits under its Mobile byline, counted, and opens in place (Watch the crew think, phone)', async ({ page, context }) => {
+	const account = await createAccount();
+	const id = await startChat(account, 'Belanja makan Oktober');
+	await signInAs(context, account);
+	await page.goto(`/chat/${id}`, { waitUntil: 'networkidle' });
+	const replies = page.getByRole('article', { name: 'Nomi' });
+	await expect(replies.getByText('This is a fake response for local development and testing.')).toHaveCount(1);
+
+	await page.getByRole('textbox', { name: 'Message' }).fill('Satu lagi, ya');
+	await page.getByRole('button', { name: 'Send' }).click();
+	await expect(replies.getByText('This is a fake response for local development and testing.')).toHaveCount(2);
+	const reply = replies.last();
+	const thought = reply.getByRole('button', { name: /^(Thought for \d+s|Thinking) 10 words$/ });
+	await expect(thought).toHaveAttribute('aria-expanded', 'false');
+	await expect(thought).toContainText('(10)');
+
+	const name = reply.getByText('Nomi', { exact: true }).first();
+	const [row, byline] = [(await thought.boundingBox())!, (await name.boundingBox())!];
+	expect(row.y).toBeGreaterThan(byline.y + byline.height);
+	expect(row.x).toBeLessThan(byline.x);
+	expect(row.x).toBeGreaterThanOrEqual(16);
+
+	await thought.click();
+	await expect(thought).toHaveAttribute('aria-expanded', 'true');
+	const body = reply.getByText('Thinking through a fake response for local development and testing.');
+	await expect(body).toBeVisible();
+	const text = (await body.boundingBox())!;
+	expect(text.x + text.width).toBeLessThanOrEqual(390 - 16 + 1);
+	await thought.click();
+	await expect(thought).toHaveAttribute('aria-expanded', 'false');
+	await expect(body).toHaveCount(0);
+});
