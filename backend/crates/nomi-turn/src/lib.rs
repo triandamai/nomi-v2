@@ -1193,6 +1193,7 @@ async fn settle_agent_phases(conn: &mut PoolConnection<Postgres>, mqtt: Option<&
             detail: None,
             agent_display_name: Some(nomi_agent_core::crew::session_agent_name(&agent_type, dynamic_name)),
             subject: None,
+            model: None,
         };
         let _ = mqtt.publish(session_id, &envelope).await;
     }

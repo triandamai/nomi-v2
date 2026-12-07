@@ -199,3 +199,20 @@ test('a chat that isn’t there, or is someone else’s, says so', async ({ page
 		await expect(page.getByRole('complementary', { name: 'Your crew' })).toHaveCount(0);
 	}
 });
+
+test('a reply that thought first folds its thinking, counted in words, and opens to it', async ({ page, context }) => {
+	const account = await createAccount();
+	const id = await chatWith(account, 'Halo Nomi');
+	await signInAs(context, account);
+	await open(page, `/chat/${id}`);
+
+	await expect(thread(page).getByText(REPLY)).toHaveCount(1);
+	await send(page, 'Satu lagi, ya');
+	await expect(thread(page).getByText(REPLY)).toHaveCount(2);
+	const thought = thread(page).getByRole('button', { name: /^(Thought for \d+s|Thinking) 10 words$/ }).last();
+	await expect(thought).toHaveAttribute('aria-expanded', 'false');
+	await expect(thought).toContainText('(10)');
+	await thought.click();
+	await expect(thought).toHaveAttribute('aria-expanded', 'true');
+	await expect(thread(page).getByText('Thinking through a fake response for local development and testing.').last()).toBeVisible();
+});

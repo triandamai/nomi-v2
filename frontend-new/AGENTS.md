@@ -435,9 +435,9 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   backend takes files and voice notes (`/api/attachments`), but no v2 composer sends them yet, the
   desktop's neither; they come to both at once (UXP-001), as the pen measures them (`PhoneComposer`
   already draws them with their handlers). The chat's sheet counts the messages only once every
-  one is loaded (a long chat's sheet says who answers). A finished reply's reasoning reads "Thought
-  for 8s" when the app timed it live; loaded later it reads "Thinking": the backend doesn't keep
-  how long a reply thought (BACKEND_TODO.md).
+  one is loaded (a long chat's sheet says who answers). A finished reply's thinking reads "Thought
+  for 8s (461)" when the app timed it live; loaded later it reads "Thinking (461)": the backend doesn't
+  keep how long a reply thought (BACKEND_TODO.md).
 - A chat's controls on a phone (Like & dislike `M0VaJC`, Share & delete `yoVD6`, Message controls
   `ctP7Q`): a reply's More (or a long press on it) opens its sheet, the quick tiles (`SheetTiles`:
   Good, Bad, Copy, Share) over Regenerate (its own sheet: "Each result is kept as a version", the
@@ -517,6 +517,13 @@ leaves out what v2 or the backend can't do yet, rather than draw it dead:
   sparkles icon on "Switch to Nomi credits" (Mobile / Error Card) and after "Make the plan" is left
   out: Nomi's UI rules ban sparkles. "Research only" says "Nothing shared." without the research
   steps the pen names (the plan doesn't say which steps research).
+- The crew thinking live (Chat responses → Live thinking and Working byline; Flow / Chat — Watch the crew
+  think `w6Uzf`): a working agent's byline reads "{model} · Working for 20s" and `LiveThinking` sits under
+  it, closed, counting what it has thought; each agent working at once has its own byline and row. The
+  count is words, counted in the browser (the backend sends no reasoning tokens). Nomi's model is the
+  chat's; another agent's comes with its thinking phase, and none shows until it does. The open text
+  holds at 240 while it streams (the pen draws it as long as its text), with no fade. A phone (Flow /
+  Mobile Chat — Watch the crew think `cznmK`) uses the same row 12 under its Mobile byline.
 - Images Sora makes (`ChatImages`, her approval card) never show what they cost: the owner's call (2026-12-06),
   which overrides "Cost always visible" for images. The line under them says how many; the approval says
   what's made, in the chat's language, without the provider.

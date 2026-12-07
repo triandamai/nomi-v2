@@ -331,6 +331,17 @@ export default [
 		related: ['thread/PhotoViewer.svelte', 'thread/SentFiles.svelte'],
 	},
 	{
+		file: 'thread/LiveThinking.svelte',
+		summary: 'An agent’s thinking, live or done: one row (the spinner while it works, the brain once done, “Thinking” or “Thought for 20s”, how many words in mono) that opens to the thinking itself. While it streams, the open text holds at 240 and follows its newest line.',
+		use: ['Under a working agent’s byline (“deepseek-flash · Working for 20s”), one per agent working at once.', 'Folded on a finished reply that thought first.'],
+		avoid: ['Steps with tools and targets: ThoughtSteps or LiveStep.', 'A single line the agent says aside: Thought.'],
+		dos: ['Count words, as the browser counts them, and say so to a screen reader (“214 words so far”).', 'Give each agent working at once its own byline and row.', 'Start closed: the person opens it.'],
+		donts: ['Fade, blur or animate the text in: it shows as it arrives.', 'Pull the person back to the newest line once they scrolled up to read.'],
+		content: ['“Thinking (89)”; “Thought for 20s (461)”; “Thought for 1m 5s”; without a time, “Thinking (461)”.'],
+		accessibility: ['The row is a button with `aria-expanded` that controls the text; the count is read as words; the spinner stops with reduced motion.'],
+		related: ['chat/Reasoning.svelte', 'identity/AgentByline.svelte', 'thread/AgentReply.svelte'],
+	},
+	{
 		file: 'thread/PhoneClarifySheet.svelte',
 		summary: 'The crew’s questions before a plan, on a phone: one at a time in a sheet (“Before I plan”, the chat and how far along), the options as big rows, “Something else…” for your own words, checkboxes for many of many, Skip, and the review before Make the plan.',
 		use: ['A reply with a `questions` block, on a phone.'],

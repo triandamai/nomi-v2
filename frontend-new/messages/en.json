@@ -4170,5 +4170,9 @@
 	"studio_video_empty_title": "No video yet",
 	"studio_video_empty_body": "Sora is making the video. It plays here as soon as she saves it.",
 	"studio_video_frame": "Video: {title}",
-	"studio_export_mp4": "Export MP4"
+	"studio_export_mp4": "Export MP4",
+	"thinking_words_so_far": "{count} words so far",
+	"thinking_words": "{count} words",
+	"chat_working_for": "Working for {time}",
+	"reasoning_thought_for_time": "Thought for {time}"
 }
