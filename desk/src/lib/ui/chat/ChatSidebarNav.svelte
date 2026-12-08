@@ -317,7 +317,7 @@
 					class="flex h-8 items-center gap-2 rounded-sm px-2.5 text-left text-ui text-text-3 hover:bg-surface-2/60 hover:text-text"
 				>
 					<span class="relative inline-flex size-5 shrink-0 items-center justify-center rounded-xs bg-surface-2 font-mono text-[10px] font-semibold text-text-2">
-						{initialsFor(m.name)}
+						{#if m.avatarUrl}<img src={m.avatarUrl} alt="" class="size-5 rounded-xs object-cover" />{:else}{initialsFor(m.name)}{/if}
 						{#if onlineSet.has(m.id)}
 							<span class="absolute -right-0.5 -bottom-0.5 size-2 rounded-full border border-surface bg-accent"></span>
 						{/if}

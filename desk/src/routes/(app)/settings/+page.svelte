@@ -22,6 +22,7 @@
 	import type { ChatNotificationScope, ChatSoundPreset, PortalAiSettings } from '$lib/domain/types';
 	import AgentSettings from '$lib/ui/AgentSettings.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
+	import ProfileSettings from '$lib/ui/ProfileSettings.svelte';
 	import { chatUi, loadNotifyPrefs, saveNotifyPrefs } from '$lib/ui/chat/chat.svelte';
 	import { playNotificationSound } from '$lib/ui/chat/notify-sound';
 	import {
@@ -694,19 +695,7 @@
 	</div>
 {:else}
 	<div class="flex max-w-2xl flex-col gap-5">
-		<section class="rounded-md border border-border bg-surface p-5">
-			<h2 class="text-ui font-semibold">Account</h2>
-			<dl class="mt-3 grid grid-cols-[120px_minmax(0,1fr)] gap-y-2 text-caption">
-				<dt class="text-text-3">Name</dt>
-				<dd class="font-medium text-text">{user.name}</dd>
-				<dt class="text-text-3">Email</dt>
-				<dd class="font-mono text-text-2">{user.email}</dd>
-				<dt class="text-text-3">Role</dt>
-				<dd class="text-text-2">{user.role}{user.isFounder ? ' · Founder' : ''}</dd>
-				<dt class="text-text-3">Wiki editing</dt>
-				<dd class="text-text-2">{user.canEditWiki ? 'Enabled' : 'Read-only'}</dd>
-			</dl>
-		</section>
+		<ProfileSettings {user} />
 
 		<section class="flex items-center justify-between rounded-md border border-border bg-surface p-5">
 			<div>
