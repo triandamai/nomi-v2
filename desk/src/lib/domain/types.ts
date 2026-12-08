@@ -14,7 +14,7 @@ export type Day = (typeof DAYS)[number];
 export type PostStatus = 'draft' | 'scheduled' | 'posted';
 export type Stats = { views?: number; likes?: number; comments?: number; shares?: number; saves?: number };
 
-export type Member = { id: number; name: string; email: string | null; isFounder: boolean; active: boolean; hasAccount: boolean; canEditWiki: boolean };
+export type Member = { id: number; name: string; email: string | null; isFounder: boolean; active: boolean; hasAccount: boolean; canEditWiki: boolean; avatarUrl?: string | null };
 export type User = { id: number; email: string; name: string; role: 'admin' | 'member'; memberId: number | null; mustReset: boolean; isFounder: boolean; canEditWiki: boolean };
 
 export type WikiSpace = 'company' | 'gtm' | 'design' | 'engineering';
