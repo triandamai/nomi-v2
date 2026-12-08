@@ -291,14 +291,15 @@
 		<PhoneTerminal label={m.pb_log_title()} lines={failure.tail.length ? failure.tail.map((text) => ({ kind: 'out' as const, text })) : [{ kind: 'out', text: m.sandbox_terminal_empty() }]} />
 	{:else if screen === 'design'}
 		<NavBar title={m.workspace_design()} who={{ agent: 'sora', name: m.pb_read_only() }} onback={() => (screen = null)} />
-		{#if ws.hasDesign && data.design}
+		{#if ws.hasDesign || ws.soraActivity?.active}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
 				<DesignCanvas
 					sessionId={ws.project.session_id}
-					directions={data.design.directions ?? null}
-					previews={data.design.previews}
-					feedback={data.design.feedback}
-					approval={data.design.approval}
+					directions={data.design?.directions ?? null}
+					previews={data.design?.previews ?? []}
+					feedback={data.design?.feedback ?? []}
+					approval={data.design?.approval ?? null}
+					soraActivity={ws.soraActivity}
 					embedded
 					onrefresh={async () => {
 						await invalidate('app:workspace-project');
@@ -323,7 +324,7 @@
 		<!-- The chat stays put under the preview (its live link, draft and place in the thread), so
 		     switching tabs never reconnects it; only the tab on show is visible. -->
 		<div class={['min-h-0 flex-1 overflow-hidden', tab !== 'chat' ? 'hidden' : 'flex flex-col']}>
-			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} after={together} />
+			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 		</div>
 		{#if tab === 'preview'}
 			<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">

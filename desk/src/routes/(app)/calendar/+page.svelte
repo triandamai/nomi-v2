@@ -8,7 +8,8 @@
 	import { postState } from '$lib/domain/schedule';
 	import { PLATFORM_SHORT, type Issue, type Post, type ProjectMilestone } from '$lib/domain/types';
 	import Person from '$lib/ui/Person.svelte';
-	import { api, openIssue, openNewIssue, openPost } from '$lib/ui/client.svelte';
+	import { PROJECT_COLOR_STYLES, STATUS_META, STATUS_TONE } from '$lib/domain/projects';
+	import { api, openIssue, openNewIssue, openPost, ui } from '$lib/ui/client.svelte';
 	import StatusIcon from '$lib/ui/pm/StatusIcon.svelte';
 	import { isTbd, memberName } from '$lib/ui/ws';
 
@@ -78,6 +79,9 @@
 	const filters = $derived([['all', 'Everyone'], ['nomi', '@nomibuild'], ...ws.members.filter((m) => m.active).map((m) => [String(m.id), m.name])]);
 
 	const projectKeyById = (id: number) => pm.projects.find((p) => p.id === id)?.key ?? 'KAN';
+	const msTone = (projectId: number) => PROJECT_COLOR_STYLES[pm.projects.find((p) => p.id === projectId)?.color ?? 'mint'];
+	const PLATFORM_DOT: Record<string, string> = { Instagram: 'bg-crew-raga', TikTok: 'bg-crew-rena', X: 'bg-text-2', LinkedIn: 'bg-crew-tara' };
+	const LEGEND_STATUSES = ['todo', 'in_progress', 'review', 'blocked', 'done'] as const;
 
 	async function dropIssueOnDay(date: string) {
 		const id = dragIssueId;
@@ -138,6 +142,20 @@
 		</div>
 	</div>
 
+	<ul class="mb-3 hidden flex-wrap items-center gap-x-4 gap-y-1 text-label text-text-2 md:flex" aria-label="Colour key">
+		{#if layer !== 'posts'}
+			<li class="inline-flex items-center gap-1.5"><Diamond size={11} class="text-accent" /> Milestone (project colour)</li>
+			{#each LEGEND_STATUSES as st (st)}
+				<li class="inline-flex items-center gap-1.5"><span class={['size-2 rounded-full', STATUS_TONE[st].stripe]}></span>{STATUS_META[st].label}</li>
+			{/each}
+		{/if}
+		{#if layer !== 'issues'}
+			{#each Object.entries(PLATFORM_DOT) as [pl, dot] (pl)}
+				<li class="inline-flex items-center gap-1.5"><span class={['size-2 rounded-full', dot]}></span>{pl}</li>
+			{/each}
+		{/if}
+	</ul>
+
 	<!-- Month grid -->
 	<div class="hidden overflow-hidden rounded-md border border-border bg-border md:grid md:grid-cols-7 md:gap-px">
 		{#each ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as d (d)}
@@ -156,7 +174,7 @@
 					e.preventDefault();
 					dropIssueOnDay(d);
 				}}
-				class={['group flex min-h-32 min-w-0 flex-col gap-1 p-1.5', out ? 'bg-bg' : 'bg-surface']}
+				class={['group flex min-h-32 min-w-0 flex-col gap-1 p-1.5', out ? 'bg-bg' : d === t ? 'bg-accent-bg/40' : 'bg-surface']}
 			>
 				<div class="flex items-center justify-between">
 					<span class={['inline-flex size-5.5 items-center justify-center rounded-full font-mono text-caption', d === t ? 'bg-accent text-accent-ink font-semibold' : out ? 'text-text-3' : 'text-text-2']}>
@@ -173,14 +191,16 @@
 				</div>
 
 				{#each mList as ms (ms.id)}
-					<a
-						href="/projects/{projectKeyById(ms.projectId)}?tab=timeline"
-						title="{projectKeyById(ms.projectId)} Milestone · {ms.name}"
-						class="flex items-center gap-1 rounded-xs bg-accent-bg px-1.5 py-0.5 text-[11px] font-medium text-accent transition-opacity hover:opacity-85"
+					<button
+						type="button"
+						onclick={() => (ui.milestone = { projectId: ms.projectId, milestone: ms })}
+						title="{projectKeyById(ms.projectId)} milestone · {ms.name}"
+						class={['flex w-full min-w-0 items-center gap-1 rounded-xs px-1.5 py-0.5 text-left text-[11px] font-medium transition-[filter] hover:brightness-110', ms.status === 'done' ? 'bg-surface-2 text-text-3 line-through' : [msTone(ms.projectId).bg, msTone(ms.projectId).text]]}
 					>
 						<Diamond size={10} class="shrink-0" />
+						<span class="shrink-0 font-mono text-[10px] opacity-75">{projectKeyById(ms.projectId)}</span>
 						<span class="truncate">{ms.name}</span>
-					</a>
+					</button>
 				{/each}
 
 				{#each iList as iss (iss.id)}
@@ -189,10 +209,12 @@
 						draggable="true"
 						ondragstart={() => (dragIssueId = iss.id)}
 						onclick={() => openIssue(iss.id)}
-						class="flex w-full min-w-0 items-center gap-1 rounded-xs border border-border-strong bg-bg px-1.5 py-0.5 text-left text-[11px] text-text hover:border-accent"
+						title="{iss.key} · {iss.title} ({STATUS_META[iss.status].label})"
+						class={['flex w-full min-w-0 items-center gap-1 overflow-hidden rounded-xs border py-0.5 pr-1.5 text-left text-[11px] transition-[filter] hover:brightness-110', STATUS_TONE[iss.status].chip]}
 					>
+						<span class={['-my-0.5 w-0.5 self-stretch shrink-0', STATUS_TONE[iss.status].stripe]} aria-hidden="true"></span>
 						<StatusIcon status={iss.status} size={11} />
-						<span class="shrink-0 font-mono text-[10px] text-text-3">{iss.key}</span>
+						<span class="shrink-0 font-mono text-[10px] opacity-70">{iss.key}</span>
 						<span class="min-w-0 flex-1 truncate">{iss.title}</span>
 					</button>
 				{/each}
@@ -206,6 +228,7 @@
 						class={['flex w-full min-w-0 items-center gap-1 rounded-xs border bg-surface px-1 py-0.5 text-left text-[11px] hover:border-border-strong', chipCls[st]]}
 					>
 						<Person name={memberName(ws, p.ownerId)} nomi={p.account === 'nomi'} hideName />
+						<span class={['size-1.5 shrink-0 rounded-full', PLATFORM_DOT[p.platform] ?? 'bg-text-3']} aria-hidden="true"></span>
 						<span class="font-mono text-[10px] text-text-3">{PLATFORM_SHORT[p.platform]}</span>
 						<span class={['min-w-0 flex-1 truncate', isTbd(p) && 'text-text-3 italic']}>{isTbd(p) ? `${memberName(ws, p.ownerId) ?? 'Slot'} · topic?` : p.title}</span>
 					</button>
@@ -232,9 +255,13 @@
 				<div class={['text-caption font-medium', d === t ? 'text-accent' : 'text-text-2']}>{fmtDate(d, { weekday: 'short', day: 'numeric', month: 'short' })}{d === t ? ' · Today' : ''}</div>
 				<div class="overflow-hidden rounded-md border border-border bg-surface">
 					{#each milestonesByDate.get(d) ?? [] as ms (ms.id)}
-						<a href="/projects/{projectKeyById(ms.projectId)}?tab=timeline" class="flex items-center gap-2 border-t border-border bg-accent-bg/30 px-3 py-2 text-caption font-medium text-accent first:border-t-0 hover:bg-accent-bg/50">
-							<Diamond size={12} /> {ms.name}
-						</a>
+						<button
+							type="button"
+							onclick={() => (ui.milestone = { projectId: ms.projectId, milestone: ms })}
+							class={['flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-caption font-medium first:border-t-0', ms.status === 'done' ? 'text-text-3 line-through' : [msTone(ms.projectId).bg, msTone(ms.projectId).text]]}
+						>
+							<Diamond size={12} /> <span class="font-mono text-label opacity-75">{projectKeyById(ms.projectId)}</span> {ms.name}
+						</button>
 					{/each}
 					{#each issuesByDate.get(d) ?? [] as iss (iss.id)}
 						<button type="button" onclick={() => openIssue(iss.id)} class="flex w-full items-center gap-2 border-t border-border px-3 py-2.5 text-left text-ui first:border-t-0">

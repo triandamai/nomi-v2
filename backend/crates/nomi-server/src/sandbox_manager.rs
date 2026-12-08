@@ -441,6 +441,14 @@ impl SandboxManager {
         let at = retry_time(Self::wait_after(row.attempts, Some(&err)));
         let why = err.to_string();
         if err.is_retryable() {
+            tracing::warn!(
+                project_id = %row.project_id,
+                provider = self.cfg.backend.name(),
+                provider_error_kind = error_kind(&err),
+                retry_at = %at,
+                why = %self.redact(&why),
+                "sandbox: provider call deferred"
+            );
             return self.defer(row.project_id, at).await;
         }
         // The state, the reason and the retry time are saved together, and the pages told only
@@ -480,7 +488,16 @@ impl SandboxManager {
         let verdict = self.limiter.lock().unwrap_or_else(|e| e.into_inner()).try_acquire(Instant::now());
         match verdict {
             Ok(()) => Ok(()),
-            Err(wait) => Err(self.defer(row.project_id, retry_time(wait)).await),
+            Err(wait) => {
+                let at = retry_time(wait);
+                tracing::info!(
+                    project_id = %row.project_id,
+                    provider = self.cfg.backend.name(),
+                    retry_at = %at,
+                    "sandbox: start rate-limited, deferring"
+                );
+                Err(self.defer(row.project_id, at).await)
+            }
         }
     }
 

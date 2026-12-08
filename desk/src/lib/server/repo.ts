@@ -3,14 +3,25 @@ import { DEFAULT_VOICE } from '$lib/domain/voice';
 import { rotationDates, rotationOwner } from '$lib/domain/rotation';
 import type { Activity, AgentRun, AgentStep, BudgetLine, Channel, DmLog, Idea, Item, Member, Post, Settings, User } from '$lib/domain/types';
 import { hashToken, nameFromEmail, newToken } from './auth';
+import { createHash } from 'node:crypto';
 import { sql } from './db';
+import { detectImageMime } from './image-mime';
 import type { BudgetInput, IdeaInput, ItemInput, PostInput } from './validate';
 
 type Row = Record<string, any>;
 const d = (v: unknown) => (v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, '0')}-${String(v.getDate()).padStart(2, '0')}` : (v as string | null) ?? null);
 const ts = (v: unknown) => (v instanceof Date ? v.toISOString() : (v as string));
 
-const member = (r: Row): Member => ({ id: r.id, name: r.name, email: r.email, isFounder: r.is_founder, active: r.active, hasAccount: !!r.has_account, canEditWiki: !!r.can_edit_wiki });
+const member = (r: Row): Member => ({
+	id: r.id,
+	name: r.name,
+	email: r.email,
+	isFounder: r.is_founder,
+	active: r.active,
+	hasAccount: !!r.has_account,
+	canEditWiki: !!r.can_edit_wiki,
+	avatarUrl: r.avatar_sha ? `/api/avatars/${r.id}?v=${String(r.avatar_sha).slice(0, 10)}` : null,
+});
 const post = (r: Row): Post => ({
 	id: r.id, title: r.title, account: r.account, ownerId: r.owner_id, platform: r.platform, format: r.format, pillar: r.pillar, status: r.status,
 	date: d(r.date), time: r.time, driveUrl: r.drive_url, postUrl: r.post_url, caption: r.caption, refs: r.refs ?? [], stats: r.stats, statsAt: r.stats_at ? ts(r.stats_at) : null,
@@ -36,7 +47,7 @@ export async function updateSettings(patch: Partial<Settings>) {
 export async function loadWorkspace(day = jakartaToday()) {
 	const db = sql();
 	const [members, posts, ideas, items, budgetLines, channels, dms, activity, settings] = await Promise.all([
-		db`SELECT m.*, EXISTS (SELECT 1 FROM users u WHERE u.member_id = m.id AND NOT u.disabled) AS has_account FROM members m ORDER BY m.id`,
+		db`SELECT m.*, EXISTS (SELECT 1 FROM users u WHERE u.member_id = m.id AND NOT u.disabled) AS has_account, a.sha256 AS avatar_sha FROM members m LEFT JOIN member_avatars a ON a.member_id = m.id ORDER BY m.id`,
 		db`SELECT * FROM posts ORDER BY date NULLS LAST, time, id`,
 		db`SELECT * FROM ideas ORDER BY created_at DESC`,
 		db`SELECT * FROM items ORDER BY position, id`,
@@ -199,7 +210,7 @@ export async function setDms(memberId: number, date: string, count: number) {
 
 // ---------- people, accounts, sessions ----------
 const SESSION_DAYS = 30;
-const userRow = (r: Row): User => {
+export const userRow = (r: Row): User => {
 	const isFounder = !!r.is_founder;
 	const canEditWiki = r.role === 'admin' || isFounder || !!r.member_can_edit_wiki || !!r.can_edit_wiki;
 	return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: !!r.must_reset, isFounder, canEditWiki };
@@ -347,4 +358,52 @@ export async function setUserWikiAccess(userId: number, canEditWiki: boolean) {
 	if (u?.member_id) {
 		await db`UPDATE members SET can_edit_wiki = ${canEditWiki} WHERE id = ${u.member_id}`;
 	}
+}
+
+export class ProfileError extends Error {
+	constructor(
+		public field: 'name' | 'avatar',
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
+
+export async function updateProfileName(userId: number, memberId: number | null, raw: string) {
+	const name = raw.trim().replace(/\s+/g, ' ');
+	if (name.length < 2) throw new ProfileError('name', 'Use at least 2 characters.');
+	if (name.length > 60) throw new ProfileError('name', 'Keep your name under 60 characters.');
+	if (memberId) {
+		const [taken] = await sql()`SELECT 1 FROM members WHERE lower(name) = lower(${name}) AND id <> ${memberId}`;
+		if (taken) throw new ProfileError('name', 'Someone on the team already uses that name.');
+	}
+	await sql().begin(async (tx) => {
+		await tx`UPDATE users SET name = ${name} WHERE id = ${userId}`;
+		if (memberId) await tx`UPDATE members SET name = ${name} WHERE id = ${memberId}`;
+	});
+	return name;
+}
+
+export async function setMemberAvatar(memberId: number, bytes: Uint8Array) {
+	if (!bytes.byteLength) throw new ProfileError('avatar', 'That file is empty.');
+	if (bytes.byteLength > MAX_AVATAR_BYTES) throw new ProfileError('avatar', 'Use a picture under 2 MB.');
+	const mimeType = detectImageMime(bytes);
+	if (!mimeType) throw new ProfileError('avatar', 'Use a JPG, PNG, WebP or GIF picture.');
+	const sha256 = createHash('sha256').update(bytes).digest('hex');
+	await sql()`
+		INSERT INTO member_avatars (member_id, mime_type, sha256, data)
+		VALUES (${memberId}, ${mimeType}, ${sha256}, ${Buffer.from(bytes)})
+		ON CONFLICT (member_id) DO UPDATE SET mime_type = EXCLUDED.mime_type, sha256 = EXCLUDED.sha256, data = EXCLUDED.data, updated_at = now()`;
+	return `/api/avatars/${memberId}?v=${sha256.slice(0, 10)}`;
+}
+
+export async function removeMemberAvatar(memberId: number) {
+	await sql()`DELETE FROM member_avatars WHERE member_id = ${memberId}`;
+}
+
+export async function getMemberAvatar(memberId: number): Promise<{ data: Uint8Array; mimeType: string; sha256: string } | null> {
+	const [r] = await sql()`SELECT mime_type, sha256, data FROM member_avatars WHERE member_id = ${memberId}`;
+	return r ? { data: r.data as Uint8Array, mimeType: String(r.mime_type), sha256: String(r.sha256) } : null;
 }

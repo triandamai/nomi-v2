@@ -368,6 +368,10 @@ impl SubAgent for InspectorAgent {
         }
         Some(text)
     }
+
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
 }
 
 fn access_phrase(permission: &str) -> &'static str {
@@ -438,5 +442,11 @@ mod tests {
         assert!(agent.tool_needs_approval(REQUEST_ACCESS));
         assert!(!agent.tool_needs_approval(QUERY_DATABASE));
         assert!(!agent.tool_needs_approval(READ_LOGS_TOOL));
+    }
+
+    #[test]
+    fn iris_defaults_to_low_reasoning_effort() {
+        let agent = InspectorAgent::new();
+        assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
     }
 }

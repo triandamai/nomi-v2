@@ -23,26 +23,23 @@ pub enum Step {
     Image,
 }
 
-/// The skills `step` follows.
 pub fn required(step: Step) -> &'static [&'static str] {
     match step {
         Step::Directions => &["taste-core", "taste-color", "taste-type", "styles-index"],
         Step::Preview(Kind::Design) => &["pen-format", "slop-audit"],
-        Step::Preview(Kind::Asset) => &["pen-format", "templates-posters", "slop-audit"],
+        Step::Preview(Kind::Asset) => &["pen-format", "visual-assets", "slop-audit"],
         Step::Preview(Kind::Deck) => &["decks-html-ppt", "decks-runtime-notes"],
-        Step::Preview(Kind::Video) => &["video-hyperframes", "video-hyperframes-composition"],
-        Step::Handoff => &["components-handoff", "systems-schema"],
-        Step::Image => &["huashu-image-briefs", "images-visual-briefs"],
+        Step::Preview(Kind::Video) => &["video-composition", "video-motion-craft"],
+        Step::Handoff => &["components-handoff", "starter-systems"],
+        Step::Image => &["image-art-direction"],
     }
 }
 
-/// Why `step` must wait, given the skills already `read`; `None` once they're all read.
 pub fn missing(step: Step, read: &HashSet<String>) -> Option<String> {
     let unread: Vec<&str> = required(step).iter().copied().filter(|name| !read.contains(*name)).collect();
     (!unread.is_empty()).then(|| DESIGN_READ_FIRST.replace("{skills}", &unread.join(", ")))
 }
 
-/// The skills Sora read in this chat (successful `read_design_skill` calls), by lowercase name.
 pub async fn read_in(conn: &mut PgConnection, session_id: Uuid) -> Result<HashSet<String>, sqlx::Error> {
     let topics: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT lower(trim(payload->'input'->>'topic')) FROM agent_events \
@@ -55,7 +52,6 @@ pub async fn read_in(conn: &mut PgConnection, session_id: Uuid) -> Result<HashSe
     Ok(topics.into_iter().collect())
 }
 
-/// Refuses `step` until its skills are read; a failure to look is no reason to block her.
 pub async fn check(conn: &mut PgConnection, session_id: Uuid, step: Step) -> Result<(), String> {
     match read_in(conn, session_id).await {
         Ok(read) => missing(step, &read).map_or(Ok(()), Err),
@@ -80,11 +76,11 @@ mod tests {
     fn each_step_names_the_skills_it_needs() {
         assert_eq!(required(Step::Directions), ["taste-core", "taste-color", "taste-type", "styles-index"]);
         assert_eq!(required(Step::Preview(Kind::Design)), ["pen-format", "slop-audit"]);
-        assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "templates-posters", "slop-audit"]);
+        assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "visual-assets", "slop-audit"]);
         assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt", "decks-runtime-notes"]);
-        assert_eq!(required(Step::Preview(Kind::Video)), ["video-hyperframes", "video-hyperframes-composition"]);
-        assert_eq!(required(Step::Handoff), ["components-handoff", "systems-schema"]);
-        assert_eq!(required(Step::Image), ["huashu-image-briefs", "images-visual-briefs"]);
+        assert_eq!(required(Step::Preview(Kind::Video)), ["video-composition", "video-motion-craft"]);
+        assert_eq!(required(Step::Handoff), ["components-handoff", "starter-systems"]);
+        assert_eq!(required(Step::Image), ["image-art-direction"]);
     }
 
     #[test]

@@ -18,9 +18,13 @@ if [ -n "$pr_base" ]; then
 else
   echo "PR rule: branch from and open PRs into the newest staging branch. Run .github/scripts/pr-base.sh to find it."
 fi
-if [ -n "$active" ]; then
-  status="$(grep -m1 -E '^status:' "docs/ux/work/$active/40-ux-contract.md" 2>/dev/null | awk '{print $2}' || true)"
-  echo "Active UX work item: $active (contract status: ${status:-none})."
-else
-  echo "No active UX work item. Start user-facing work with /ship."
+ux_gate=""
+[ -f .claude/ux-gate ] && ux_gate="$(tr -d '[:space:]' < .claude/ux-gate)"
+if [ "$ux_gate" != "off" ]; then
+  if [ -n "$active" ]; then
+    status="$(grep -m1 -E '^status:' "docs/ux/work/$active/40-ux-contract.md" 2>/dev/null | awk '{print $2}' || true)"
+    echo "Active UX work item: $active (contract status: ${status:-none})."
+  else
+    echo "No active UX work item. Start user-facing work with /ship."
+  fi
 fi

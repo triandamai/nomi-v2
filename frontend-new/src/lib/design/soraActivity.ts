@@ -25,6 +25,7 @@ export interface SoraActivityTracker {
 
 const DESIGN_TOOLS = new Set([
 	'save_preview',
+	'patch_preview',
 	'screenshot_preview',
 	'propose_directions',
 	'read_preview',
@@ -33,7 +34,7 @@ const DESIGN_TOOLS = new Set([
 	'create_handoff',
 ]);
 
-const MUTATING_TOOLS = new Set(['save_preview', 'propose_directions', 'approve_version']);
+const MUTATING_TOOLS = new Set(['save_preview', 'patch_preview', 'propose_directions', 'approve_version']);
 
 export function createSoraTracker(): SoraActivityTracker {
 	return {
@@ -48,6 +49,8 @@ function labelForTool(tool: string, target: string | null): string {
 	switch (tool) {
 		case 'save_preview':
 			return target ? `Drawing ${target}` : 'Drawing canvas…';
+		case 'patch_preview':
+			return target ? `Updating ${target}` : 'Updating canvas…';
 		case 'screenshot_preview':
 			return target ? `Inspecting ${target}` : 'Inspecting preview…';
 		case 'propose_directions':
@@ -75,7 +78,7 @@ export function extractStreamTarget(tool: string | null, buffer: string): string
 		const matches = [...buffer.matchAll(/"name"\s*:\s*"([^"\\]{1,64})"/g)];
 		return matches.at(-1)?.[1]?.trim() ?? null;
 	}
-	if (tool === 'save_preview') {
+	if (tool === 'save_preview' || tool === 'patch_preview') {
 		// Inside canvas.pen JSON strings (often escaped as \"id\": \"hero-section\"), match both raw and escaped quotes.
 		const idMatches = [...buffer.matchAll(/\\?"id\\?"\s*:\s*\\?"([a-z0-9][a-z0-9-]{1,48})\\?"/g)];
 		const lastId = idMatches.at(-1)?.[1];
@@ -108,6 +111,15 @@ export function applyChatEventToSora(tracker: SoraActivityTracker, event: ChatEv
 			}
 			return next;
 		}
+		case 'DesignChanged': {
+			// Mid-turn refresh as soon as save_preview / patch_preview / propose_directions commits.
+			next.shouldRefresh = true;
+			next.mutatedDesign = false;
+			if (tracker.state.active) {
+				next.state = { ...tracker.state, tick: tracker.state.tick + 1 };
+			}
+			return next;
+		}
 		case 'AgentPhaseChanged': {
 			const sora = isSoraName(event.agent_display_name) || (event.detail ? DESIGN_TOOLS.has(event.detail) : false) || tracker.state.active;
 			if (!sora) return next;
@@ -129,8 +141,10 @@ export function applyChatEventToSora(tracker: SoraActivityTracker, event: ChatEv
 		case 'Delta': {
 			const raw = event.event as Record<string, unknown> | null;
 			if (!raw || typeof raw !== 'object') return next;
-			// Handle StreamEvent::ContentBlockStart { block: { ToolUse: { name } } } or tagged { type: "tool_use", name }
-			const block = (raw.block ?? raw.ContentBlockStart) as Record<string, unknown> | undefined;
+			// Handle StreamEvent::ContentBlockStart { index, block: { ToolUse: { name } } },
+			// flat { block: { ToolUse: { name } } }, or tagged { type: "tool_use", name }.
+			const contentBlockStart = raw.ContentBlockStart as Record<string, unknown> | undefined;
+			const block = (raw.block ?? contentBlockStart?.block ?? contentBlockStart) as Record<string, unknown> | undefined;
 			const toolUse = (block?.ToolUse ?? (raw.type === 'tool_use' ? raw : undefined)) as Record<string, unknown> | undefined;
 			if (toolUse && typeof toolUse.name === 'string' && DESIGN_TOOLS.has(toolUse.name)) {
 				const tool = toolUse.name;

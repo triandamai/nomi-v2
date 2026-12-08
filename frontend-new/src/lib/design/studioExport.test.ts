@@ -13,6 +13,18 @@ describe('exporting a version', () => {
 		expect(made.ok && made.blob.type).toBe('application/pdf');
 	});
 
+	it('passes target and theme options for .pen PNG/PDF exports', async () => {
+		const fetcher = vi.fn(
+			async () =>
+				new Response(new Uint8Array([137, 80, 78, 71]), {
+					headers: { 'content-type': 'image/png', 'content-disposition': 'attachment; filename="checkout-v3.png"' },
+				}),
+		);
+		const made = await exportVersion('s1', 3, 'png', fetcher as unknown as typeof fetch, { target: 'checkout', theme: 'dark' });
+		expect(fetcher).toHaveBeenCalledWith('/chat/s1/api/design/versions/3/export?format=png&target=checkout&theme=dark');
+		expect(made).toMatchObject({ ok: true, name: 'checkout-v3.png', size: 4 });
+	});
+
 	it('names the file after the version when the answer doesn’t', async () => {
 		const fetcher = async () => new Response(new Uint8Array(3), { headers: { 'content-type': 'video/mp4' } });
 		expect(await exportVersion('s1', 2, 'mp4', fetcher as typeof fetch)).toMatchObject({ ok: true, name: 'version-2.mp4' });

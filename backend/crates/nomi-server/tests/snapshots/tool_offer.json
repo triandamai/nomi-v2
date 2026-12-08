@@ -2083,7 +2083,7 @@
       }
     },
     "generate_image": {
-      "description": "Make one image with Gemini, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). It costs money, so the person approves each one: make the image the work needs, not variations to choose from. Write the prompt the way huashu-image-briefs says (subject, setting, light, framing, style, what to leave out). The tool names the image _images/<file>: use exactly that path in a deck, video or asset of this chat.",
+      "description": "Make one image with Gemini, or change one: an image you made in this chat (source _images/<file>, as this tool named it) or a picture the person attached (source: its attachment id). Batch read_design_skill(topic=\"image-art-direction\") in your first turn whenever you plan to generate visuals, then batch ALL 1–3 generate_image calls in ONE single turn (never split across multiple turns). It costs money and time, so keep to 1–3 signature hero/featured visuals per preview (never a separate image per list/menu row or QR code, and no variations to choose from). Write the prompt the way image-art-direction says (subject, lighting, lens/framing, palette matching the UI, clean negative space). The tool names the image _images/<file>: use exactly that path in a design, deck, video or asset of this chat.",
       "input_schema": {
         "properties": {
           "aspect_ratio": {
@@ -2102,18 +2102,47 @@
             ],
             "type": "string"
           },
-          "prompt": {
-            "description": "What the image shows, or what to change in the source",
+          "format": {
+            "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)",
+            "enum": [
+              "jpeg",
+              "png"
+            ],
             "type": "string"
           },
-          "source": {
-            "description": "The image to change: _images/<file> from this chat, or an attachment id",
+          "image_size": {
+            "description": "Resolution tier: 1K (default, cards/thumbnails) or 2K (hero illustrations or slides)",
+            "enum": [
+              "1K",
+              "2K"
+            ],
             "type": "string"
+          },
+          "prompt": {
+            "description": "What the image shows, or what to change in the source (omit only when using prompts for batch generation)",
+            "type": "string"
+          },
+          "prompts": {
+            "description": "Up to 4 independent image briefs generated in parallel in one turn (shares aspect_ratio, sources, format, and image_size)",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
+          "source": {
+            "description": "Single reference image to edit or match: _images/<file> from this chat, or an attachment id",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Up to 4 reference images (style transfer, mascot consistency, multi-image compositing): _images/<file> or attachment ids",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
           }
         },
-        "required": [
-          "prompt"
-        ],
         "type": "object"
       }
     },
@@ -3143,7 +3172,7 @@
       }
     },
     "patch_preview": {
-      "description": "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback.",
+      "description": "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after screenshot_preview, user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen.",
       "input_schema": {
         "properties": {
           "ops": {
@@ -3176,7 +3205,7 @@
                   "type": "string"
                 },
                 "parent_id": {
-                  "description": "Parent frame id (for insert)",
+                  "description": "Parent node id, or \"root\" to insert a new top-level screen/frame (for insert)",
                   "type": "string"
                 },
                 "props": {
@@ -3418,7 +3447,7 @@
       }
     },
     "read_design_skill": {
-      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills):\ndesign (8): the canvas format and how you work\ntaste (10): Taste Skill, your rulebook: house rules, layout, sections, copy, colour, type, checks\nstyles (21): the anti-slop audit, the design loop and named styles to offer as directions\nsystems (5): complete design systems to learn from and start a direction with\nux (10): states, UX laws, accessibility, motion timing, references, critique, brand extraction\ncraft (16): visual modes, polish, motion design and charts\npractice (28): design practice: briefs, reviews, copywriting, platforms, conversion\ncomponents (4): the shadcn-svelte component kit Koda builds from\ndecks (5): slide decks: layouts, themes and how a deck tells a story\nvideo (11): motion graphics and video compositions\nimages (3): images: briefs for generated pictures and how to use them\ntemplates (5): marketing pieces: posters, social cards, documents\nreferences (2): patterns learned from other libraries and how to use references\n\nStart with:\n- taste-core: Read this first: Taste Skill is your design rulebook, and this file gives its nine house rules, the page kinds and what each may carry, the order you work in, the benchmark and the anti-slop principles.\n- styles-index: The named visual styles you can offer as directions, one line each (style → suits → look), plus how to pick 2–4 that are clearly different for a brief; read this before proposing directions, then read the chosen style files.\n- pen-format: Exactly how to write the OpenPencil scene graph the Design Studio draws: the document, every node type and property it understands, tokens and themes, components, the gotchas, and Nomi's rules for ids and size.\n- components-kit: How you build the design system frame the shadcn way: semantic `$token` variables with light and dark values, a radius scale, reusable component frames named `<Component> / <Variant> / <State>`, a pinned state matrix, and instances placed with `ref`.\n- taste-check: The checklist you run on your own canvas before saving each version: first screen, screens and sections, edges, pictures, the right things for the kind, system, contrast, copy, contacts and the phone, each line a thing you can see in the frames.\n- slop-audit: What makes a design read as AI-made, and the audit you run on your own canvas before you save a version: name each suspect element, ask what job it does, delete what has none, and fix the rest with the system you already chose.\n- design-loop: How you work before and between versions: turn the brief into a written spec, lock one system and vary one thing at a time, score each version against a rubric and a target before saving, and borrow principles from references without copying them.",
+      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills):\ntaste (5): Nomi house rules: hierarchy, color, unified typography, layout rhythm, and copy\nstyles (2): eight curated 2026 directions and contrast-checked light/dark token systems\ncanvas (4): OpenPencil .pen schema with gold exemplars, slop audit, UX states, and brand extraction\ncomponents (2): compact shadcn-svelte design system strip and Koda handoff with motion notes\ndecks (3): studio-grade HTML slide decks, storytelling arcs, and curated 10-theme runtime contract\nvideo (3): Nomi video composition contract (window.__nomiSeek + WAAPI), motion craft, and safe zones\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (3): screen and document architecture for apps/POS, websites, and Indonesian business docs\n\nStart with:\n- taste-core: Read first: Nomi's nine house design rules covering hierarchy, neutral surfaces, single accent CTA, real Indonesian content, imagery, states, and forced principle attribution.\n- styles-index: Curated menu of eight 2026 visual direction archetypes with concrete hex palettes, font pairings, and surface recipes for proposing 2-4 genuinely distinct directions.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- components-kit: Compact shadcn-svelte design system strip anatomy for canvas.pen: reusable buttons, inputs, tabs, badges, cards, dialogs, and table rows aligned with Koda.\n- slop-audit: Unified pre-save and post-screenshot critique-and-subtract audit for Sora: catches AI slop, aligns with render.rs Taste diagnostics, and requires citing two concrete visual fixes.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
       "input_schema": {
         "properties": {
           "reference": {
@@ -3726,7 +3755,7 @@
       }
     },
     "save_preview": {
-      "description": "Build a preview of one proposed direction as an OpenPencil scene graph (canvas.pen): do not build raw HTML pages. Include design variables ($color-*, typography, spacing), a design system frame (colours, type scale, buttons, form fields, components), and app flow screen frames, with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element). A preview can be sent in pieces if large: send calls with finished false, and the last call with finished true, which saves the preview as a new version (describe elements on that last call; what you said about an element before carries over). To change a preview, send the updated canvas.pen (the rest stay as they were, with the same ids; drop a file with remove), and name in resolves the open feedback the new version dealt with.",
+      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as compact single-line minified JSON (no indentation/newlines) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
       "input_schema": {
         "properties": {
           "direction_id": {
@@ -3800,6 +3829,10 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "replace_all": {
+            "description": "For an existing .pen preview: set true ONLY when doing a complete from-scratch redesign. Leave false/omitted for all normal edits, polish, new screens, and feedback fixes — use patch_preview instead.",
+            "type": "boolean"
           },
           "resolves": {
             "description": "The open feedback this version dealt with: each one's number and, in a sentence, what you changed for it. Leave out feedback you didn't act on",

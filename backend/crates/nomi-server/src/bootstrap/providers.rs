@@ -55,6 +55,25 @@ pub async fn build_llm_provider_for_user(
     build_llm_provider_for(pool, user_id, settings_key, http_client, ModelPurpose::Chat).await
 }
 
+pub async fn build_llm_provider_for_admin_model(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    settings_key: &[u8; 32],
+    http_client: reqwest::Client,
+    admin_model_id: uuid::Uuid,
+) -> Option<(ModelConfig, Arc<dyn LlmProvider>)> {
+    let model = settings::llm_models::get_admin_llm_model(pool, admin_model_id).await.ok()??;
+    if !model.enabled {
+        return None;
+    }
+    let (id, label, connection) = (model.id, model.label.clone(), admin_connection(&model));
+    let config = admin_model_config(pool, settings_key, model).await?;
+    let tag = tag_for(&config, Some(id), false, label, connection);
+    let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(config.clone(), http_client));
+    let metered: Arc<dyn LlmProvider> = Arc::new(MeteredProvider::new(provider, pool.clone(), user_id, tag));
+    Some((config, metered))
+}
+
 pub async fn build_llm_provider_for(
     pool: &PgPool,
     user_id: uuid::Uuid,

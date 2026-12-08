@@ -28,25 +28,18 @@ include!(concat!(env!("OUT_DIR"), "/library.rs"));
 /// The longest a SKILL.md or a reference may be: a read puts the whole of it in front of Sora.
 pub const MAX_SKILL_BYTES: usize = 16_000;
 
-/// The library's areas, in the order Sora sees them, with what each holds.
 pub const AREAS: &[(&str, &str)] = &[
-    ("design", "the canvas format and how you work"),
-    ("taste", "Taste Skill, your rulebook: house rules, layout, sections, copy, colour, type, checks"),
-    ("styles", "the anti-slop audit, the design loop and named styles to offer as directions"),
-    ("systems", "complete design systems to learn from and start a direction with"),
-    ("ux", "states, UX laws, accessibility, motion timing, references, critique, brand extraction"),
-    ("craft", "visual modes, polish, motion design and charts"),
-    ("practice", "design practice: briefs, reviews, copywriting, platforms, conversion"),
-    ("components", "the shadcn-svelte component kit Koda builds from"),
-    ("decks", "slide decks: layouts, themes and how a deck tells a story"),
-    ("video", "motion graphics and video compositions"),
-    ("images", "images: briefs for generated pictures and how to use them"),
-    ("templates", "marketing pieces: posters, social cards, documents"),
-    ("references", "patterns learned from other libraries and how to use references"),
+    ("taste", "Nomi house rules: hierarchy, color, unified typography, layout rhythm, and copy"),
+    ("styles", "eight curated 2026 directions and contrast-checked light/dark token systems"),
+    ("canvas", "OpenPencil .pen schema with gold exemplars, slop audit, UX states, and brand extraction"),
+    ("components", "compact shadcn-svelte design system strip and Koda handoff with motion notes"),
+    ("decks", "studio-grade HTML slide decks, storytelling arcs, and curated 10-theme runtime contract"),
+    ("video", "Nomi video composition contract (window.__nomiSeek + WAAPI), motion craft, and safe zones"),
+    ("images", "Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets"),
+    ("templates", "screen and document architecture for apps/POS, websites, and Indonesian business docs"),
 ];
 
-/// The skills listed whole in the tool, the ones most steps start from.
-pub const START_HERE: &[&str] = &["taste-core", "styles-index", "pen-format", "components-kit", "taste-check", "slop-audit", "design-loop"];
+pub const START_HERE: &[&str] = &["taste-core", "styles-index", "pen-format", "components-kit", "slop-audit", "image-art-direction"];
 
 /// A skill's frontmatter.
 #[derive(Debug, Clone, PartialEq)]
@@ -186,7 +179,7 @@ mod tests {
         let mut listed: Vec<(String, String)> = LIBRARY.iter().map(|s| (s.area.to_string(), s.name.to_string())).collect();
         listed.sort();
         assert_eq!(listed, skill_folders());
-        assert!(LIBRARY.len() >= 38, "the skills from the first library are all here");
+        assert_eq!(LIBRARY.len(), 24, "expected 24 consolidated Nomi core skills, got {}", LIBRARY.len());
     }
 
     #[test]
@@ -229,16 +222,57 @@ mod tests {
                 total += reference.text.len();
             }
         }
-        assert!(total <= 2_500_000, "the library is {total} bytes");
+        assert!(total <= 250_000, "the pruned library grew past 250 KB: {total} bytes");
+    }
+
+    #[test]
+    fn no_stale_or_contradictory_weeds_in_library() {
+        let banned = [
+            "fills are solid",
+            "solid fills only",
+            "no gradients",
+            "tone-filled placeholder",
+            "can't make the photo",
+            "cannot make the photo",
+            "doesn't draw images",
+            "gen_image.py",
+            "cannot run yourself",
+            "npx hyperframes",
+            "data-composition-src",
+            "__timelines",
+            "fx-runtime.js",
+            "editable pptx",
+            "swiftui",
+            "apple hig",
+            "remotion",
+        ];
+        for skill in LIBRARY {
+            let mut texts = vec![(skill.name.to_string(), skill.text)];
+            for reference in skill.references {
+                texts.push((format!("{}/{}", skill.name, reference.name), reference.text));
+            }
+            for (label, text) in texts {
+                let lower = text.to_ascii_lowercase();
+                for weed in banned {
+                    assert!(!lower.contains(weed), "{label} contains banned stale weed {weed:?}");
+                }
+            }
+            if skill.area == "video" {
+                assert!(skill.text.contains("window.__nomiSeek"), "video skill {} must document window.__nomiSeek", skill.name);
+            }
+        }
     }
 
     #[test]
     fn reading_a_skill_gives_its_body_and_names_its_references() {
-        let pen = LIBRARY.iter().find(|s| s.name == "pen-format").expect("the canvas format is in the library");
-        let read = read_design_skill(&json!({"topic": " Pen-Format "})).unwrap();
+        let taste = LIBRARY.iter().find(|s| s.name == "taste-core").expect("taste-core is in the library");
+        let read = read_design_skill(&json!({"topic": " Taste-Core "})).unwrap();
         assert!(read.starts_with("# "), "the frontmatter isn't read out: {}", &read[..40]);
-        assert_eq!(read.trim(), frontmatter(pen.text).unwrap().1.trim(), "no references, so only the body");
-        let with_refs = Skill { area: "design", name: "demo", text: "---\nname: demo\ndescription: A demo skill for the test here.\nlicense: MIT\nsource: Nomi\n---\n# Demo\n\nBody", references: &[Reference { name: "palettes", text: "# Palettes\n\nRows" }] };
+        assert_eq!(read.trim(), frontmatter(taste.text).unwrap().1.trim(), "no references, so only the body");
+        let pen_read = read_design_skill(&json!({"topic": " Pen-Format "})).unwrap();
+        assert!(pen_read.contains("More in this skill (read_design_skill with reference):"), "{pen_read}");
+        assert!(read_design_skill(&json!({"topic": "pen-format", "reference": "app-pos-light"})).unwrap().starts_with("# Gold Exemplar"));
+        let with_refs = Skill { area: "canvas", name: "demo", text: "---\nname: demo\ndescription: A demo skill for the test here.\nlicense: MIT\nsource: Nomi\n---\n# Demo\n\nBody", references: &[Reference { name: "palettes", text: "# Palettes\n\nRows" }] };
         let read = read_skill(&with_refs, None).unwrap();
         assert!(read.ends_with("More in this skill (read_design_skill with reference): palettes"), "{read}");
         assert_eq!(read_skill(&with_refs, Some("Palettes")).unwrap(), "# Palettes\n\nRows");

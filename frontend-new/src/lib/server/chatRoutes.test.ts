@@ -194,6 +194,10 @@ describe('exporting a version of what Sora made', () => {
 		expect(response.headers.get('content-disposition')).toBe('attachment; filename="pitch-deck-v4.pdf"');
 		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([37, 80, 68, 70]));
 		expect(backend.calls.map((call) => `${call.method} ${call.url}`)).toEqual(['GET http://api.test/api/sessions/s1/design/versions/4/export?format=pdf']);
+
+		const pngRes = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/chat/s1/api/design/versions/4/export?format=png&target=home&theme=dark'));
+		expect(pngRes.status).toBe(200);
+		expect(backend.calls[1].url).toBe('http://api.test/api/sessions/s1/design/versions/4/export?format=png&target=home&theme=dark');
 	});
 
 	it('refuses a format or version it doesn’t know without asking the backend', async () => {

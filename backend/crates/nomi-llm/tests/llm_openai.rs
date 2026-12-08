@@ -149,7 +149,7 @@ async fn enabling_reasoning_on_a_non_reasoning_model_never_sends_reasoning_effor
 }
 
 #[tokio::test]
-async fn reasoning_token_usage_surfaces_as_a_synthetic_thinking_note() {
+async fn reasoning_tokens_alone_make_no_thinking_block() {
     let server = MockServer::start().await;
     let sse_body = concat!(
         "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"},\"finish_reason\":null}]}\n\n",
@@ -171,16 +171,7 @@ async fn reasoning_token_usage_surfaces_as_a_synthetic_thinking_note() {
     let stream = provider.complete_stream(request).await.unwrap();
     let response = collect_stream(stream).await.unwrap();
 
-    assert_eq!(
-        response.content,
-        vec![
-            ContentBlock::Text { text: "hi".to_string() },
-            ContentBlock::Thinking {
-                text: "(OpenAI used internal reasoning — its API doesn't expose the trace; ~40 reasoning tokens spent)".to_string(),
-                signature: None,
-            },
-        ]
-    );
+    assert_eq!(response.content, vec![ContentBlock::Text { text: "hi".to_string() }]);
 }
 
 #[tokio::test]

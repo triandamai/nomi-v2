@@ -50,23 +50,34 @@ impl Google<'_> {
         let mut list_url = url(&self.config.gmail_base, &["gmail", "v1", "users", "me", "messages"])?;
         list_url.query_pairs_mut().append_pair("q", query).append_pair("maxResults", &max.to_string());
         let list = self.send(self.http.get(list_url)).await?;
-        let mut found = Vec::new();
-        for id in list.get("messages").and_then(|m| m.as_array()).into_iter().flatten().filter_map(|m| m.get("id").and_then(|i| i.as_str())) {
-            let mut get_url = url(&self.config.gmail_base, &["gmail", "v1", "users", "me", "messages", id])?;
-            get_url
-                .query_pairs_mut()
-                .append_pair("format", "metadata")
-                .append_pair("metadataHeaders", "From")
-                .append_pair("metadataHeaders", "Subject")
-                .append_pair("metadataHeaders", "Date");
-            let message = self.send(self.http.get(get_url)).await?;
-            found.push(json!({
-                "id": id,
-                "from": header(&message, "From"),
-                "subject": header(&message, "Subject"),
-                "date": header(&message, "Date"),
-                "snippet": message.get("snippet").cloned().unwrap_or(Value::Null),
-            }));
+        let ids: Vec<String> = list
+            .get("messages")
+            .and_then(|m| m.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|m| m.get("id").and_then(|i| i.as_str()).map(str::to_string))
+            .collect();
+        let mut found = Vec::with_capacity(ids.len());
+        for chunk in ids.chunks(8) {
+            let batch = futures_util::future::try_join_all(chunk.iter().map(|id| async move {
+                let mut get_url = url(&self.config.gmail_base, &["gmail", "v1", "users", "me", "messages", id])?;
+                get_url
+                    .query_pairs_mut()
+                    .append_pair("format", "metadata")
+                    .append_pair("metadataHeaders", "From")
+                    .append_pair("metadataHeaders", "Subject")
+                    .append_pair("metadataHeaders", "Date");
+                let message = self.send(self.http.get(get_url)).await?;
+                Ok::<Value, GoogleError>(json!({
+                    "id": id,
+                    "from": header(&message, "From"),
+                    "subject": header(&message, "Subject"),
+                    "date": header(&message, "Date"),
+                    "snippet": message.get("snippet").cloned().unwrap_or(Value::Null),
+                }))
+            }))
+            .await?;
+            found.extend(batch);
         }
         Ok(json!({ "messages": found }))
     }
