@@ -8,6 +8,7 @@
 		Lock,
 		MessageSquare,
 		MessageSquareText,
+		Phone,
 		Plus,
 		Search,
 		Star,
@@ -43,6 +44,7 @@
 
 	const channels = $derived(chatUi.overview.channels);
 	const onlineSet = $derived(new Set(chatUi.overview.onlineMemberIds));
+	const callCounts = $derived(new Map((chatUi.overview.calls ?? []).map((c) => [c.channelId, c.participantIds.length])));
 
 	const starred = $derived(channels.filter((c) => c.starred));
 	const projectChannels = $derived(channels.filter((c) => c.projectId !== null && (c.kind === 'public' || c.kind === 'private')));
@@ -91,6 +93,15 @@
 					: 'text-text-2 hover:bg-surface-2/60 hover:text-text',
 		].join(' ');
 </script>
+
+{#snippet callBadge(channelId: number)}
+	{#if callCounts.has(channelId)}
+		<span class="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent" title="Call in progress · {callCounts.get(channelId)} in call">
+			<Phone size={9} strokeWidth={2.25} />{callCounts.get(channelId)}
+		</span>
+	{/if}
+{/snippet}
+
 
 {#if collapsed}
 	<div class="hidden min-h-0 flex-1 overflow-y-auto py-2 md:block">
@@ -187,6 +198,7 @@
 				<a href="/chat/{ch.id}" class={rowClass(activeChannelId === ch.id, ch.unreadCount > 0)}>
 					<Star size={12} class="shrink-0 text-warning" fill="currentColor" />
 					<span class="min-w-0 flex-1 truncate">{ch.kind === 'public' || ch.kind === 'private' ? `#${label}` : label}</span>
+					{@render callBadge(ch.id)}
 					{#if ch.mentionCount > 0}
 						<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{ch.mentionCount}</span>
 					{:else if ch.unreadCount > 0}
@@ -210,6 +222,7 @@
 						<Hash size={13} strokeWidth={1.75} class="shrink-0 text-text-3" />
 					{/if}
 					<span class="min-w-0 flex-1 truncate">{ch.name}</span>
+					{@render callBadge(ch.id)}
 					{#if ch.mentionCount > 0}
 						<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{ch.mentionCount}</span>
 					{:else if ch.unreadCount > 0}
@@ -233,6 +246,7 @@
 						<Hash size={13} strokeWidth={1.75} class="shrink-0 text-text-3" />
 					{/if}
 					<span class="min-w-0 flex-1 truncate">{ch.name}</span>
+					{@render callBadge(ch.id)}
 					{#if ch.mentionCount > 0}
 						<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{ch.mentionCount}</span>
 					{:else if ch.unreadCount > 0}
@@ -262,6 +276,7 @@
 					<Hash size={13} strokeWidth={1.75} class="shrink-0 text-text-3" />
 				{/if}
 				<span class="min-w-0 flex-1 truncate">{ch.name}</span>
+				{@render callBadge(ch.id)}
 				{#if ch.mentionCount > 0}
 					<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{ch.mentionCount}</span>
 				{:else if ch.unreadCount > 0}
@@ -305,6 +320,7 @@
 					{/if}
 				</span>
 				<span class="min-w-0 flex-1 truncate">{label}</span>
+				{@render callBadge(ch.id)}
 				{#if ch.unreadCount > 0}
 					<span class="rounded-full bg-accent px-1.5 py-0.5 font-mono text-[10px] leading-none font-semibold text-accent-ink">{ch.unreadCount}</span>
 				{/if}

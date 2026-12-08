@@ -22,9 +22,11 @@ import type {
 	Issue,
 } from '$lib/domain/types';
 import { runNomiChatMention } from './agent/chat-agent';
+import { liveCallsIn } from './calls-read';
 import { getOnlineMemberIds, publishChatEvent } from './chat-events';
 import { sql } from './db';
 import { detectImageMime } from './image-mime';
+import { meetConfigured } from './meet';
 import { createIssue, createProjectFile, getIssueById } from './projects-repo';
 import { dispatchChatPush } from './push';
 
@@ -236,6 +238,8 @@ export async function loadChatOverview(memberId: number): Promise<ChatOverview> 
 		totalUnread,
 		totalMentions,
 		onlineMemberIds: getOnlineMemberIds(),
+		calls: await liveCallsIn(channels.map((c) => c.id)),
+		callsEnabled: meetConfigured(),
 		recentPreview,
 	};
 }

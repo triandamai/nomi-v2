@@ -71,7 +71,7 @@
 		const cid = channelId;
 		const pid = parentId;
 		return onChatEvent((ev) => {
-			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking') return;
+			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking' || ev.type === 'call:update') return;
 			if (ev.channelId === cid && (ev.parentId === pid || ev.messageId === pid)) {
 				void loadThread(ev.type === 'message:new');
 			}

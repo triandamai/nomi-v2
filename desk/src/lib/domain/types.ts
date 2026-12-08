@@ -417,7 +417,12 @@ export type ChatMessageMetadata = {
 	createdIssueTitle?: string;
 	mentionedMemberIds?: number[];
 	mentionChannel?: boolean;
+	call?: ChatCallRecord;
 };
+
+export type ChatCallRecord = { id: number; startedAt: string; endedAt?: string; durationSec?: number; participantIds?: number[] };
+
+export type ChatCall = { id: number; channelId: number; startedAt: string; startedBy: number | null; participantIds: number[]; url: string };
 
 export type ChatMessage = {
 	id: number;
@@ -446,6 +451,8 @@ export type ChatOverview = {
 	totalUnread: number;
 	totalMentions: number;
 	onlineMemberIds: number[];
+	calls: ChatCall[];
+	callsEnabled: boolean;
 	recentPreview: {
 		channelId: number;
 		channelName: string;
