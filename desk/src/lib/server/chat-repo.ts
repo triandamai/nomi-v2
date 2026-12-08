@@ -9,6 +9,7 @@ import {
 	parseChatSearchQuery,
 	slugifyChannel,
 } from '$lib/domain/chat';
+import { hasNomiMention } from '$lib/domain/notify';
 import type {
 	ChatAttachment,
 	ChatChannelKind,
@@ -20,9 +21,11 @@ import type {
 	FileKind,
 	Issue,
 } from '$lib/domain/types';
+import { runNomiChatMention } from './agent/chat-agent';
 import { getOnlineMemberIds, publishChatEvent } from './chat-events';
 import { sql } from './db';
 import { createIssue, createProjectFile, getIssueById } from './projects-repo';
+import { dispatchChatPush } from './push';
 
 type Row = Record<string, unknown>;
 
@@ -666,26 +669,33 @@ export async function createMessage(
 			WHERE channel_id = ${channelId} AND member_id = ${authorId}`;
 	}
 
-	// Send Portal notifications for @mentions, DMs, and thread replies
+	const [chRow] = ch
+		? [null]
+		: await db`SELECT id, kind, name, topic FROM chat_channels WHERE id = ${channelId}`;
+	const resolvedKind: ChatChannelKind = ch?.kind ?? (chRow?.kind as ChatChannelKind) ?? 'public';
+	const resolvedName: string = ch?.name ?? String(chRow?.name ?? '');
+	const resolvedTopic: string = chRow ? String(chRow.topic ?? '') : '';
+
 	const channelMembers = await db`SELECT member_id, notify_level FROM chat_channel_members WHERE channel_id = ${channelId}`;
 	const unmuted = new Set(channelMembers.filter((m) => m.notify_level !== 'muted').map((m) => num(m.member_id)));
 	const senderName = input.botName ?? memberList.find((m) => m.id === authorId)?.name ?? 'Teammate';
-	const chLabel = ch && (ch.kind === 'public' || ch.kind === 'private') ? `#${ch.name}` : 'Direct message';
+	const chLabel = resolvedKind === 'public' || resolvedKind === 'private' ? `#${resolvedName}` : 'Direct message';
 	const snippet = messageSnippet(input.body, input.attachments?.length ?? 0);
 	const href = input.parentId ? `/chat/${channelId}?thread=${input.parentId}` : `/chat/${channelId}`;
 
 	const notified = new Set<number>();
-	const mentionTargets = mentions.mentionChannel
-		? channelMembers.map((m) => num(m.member_id))
-		: mentions.memberIds;
+	const mentionSet = new Set<number>(
+		mentions.mentionChannel ? channelMembers.map((m) => num(m.member_id)) : mentions.memberIds,
+	);
+	const threadParticipantSet = new Set<number>();
 
-	for (const rid of mentionTargets) {
+	for (const rid of mentionSet) {
 		if (rid === authorId || !unmuted.has(rid)) continue;
 		notified.add(rid);
 		await notifyChat(rid, authorId, 'chat_mention', channelId, messageId, `${senderName} mentioned you in ${chLabel}`, snippet, href);
 	}
 
-	if (ch && (ch.kind === 'dm' || ch.kind === 'group_dm')) {
+	if (resolvedKind === 'dm' || resolvedKind === 'group_dm') {
 		for (const cm of channelMembers) {
 			const rid = num(cm.member_id);
 			if (rid === authorId || notified.has(rid) || !unmuted.has(rid)) continue;
@@ -700,6 +710,7 @@ export async function createMessage(
 			WHERE (id = ${input.parentId} OR parent_id = ${input.parentId}) AND author_id IS NOT NULL`;
 		for (const tp of threadParticipants) {
 			const rid = num(tp.author_id);
+			threadParticipantSet.add(rid);
 			if (rid === authorId || notified.has(rid) || !unmuted.has(rid)) continue;
 			notified.add(rid);
 			await notifyChat(rid, authorId, 'chat_reply', channelId, messageId, `${senderName} replied in ${chLabel}`, snippet, href);
@@ -712,8 +723,54 @@ export async function createMessage(
 		messageId,
 		parentId: input.parentId ?? null,
 		authorId,
+		botName: input.botName ?? null,
+		senderName,
+		channelName: resolvedName,
+		channelKind: resolvedKind,
+		snippet,
+		mentionedMemberIds: mentions.memberIds,
+		mentionChannel: mentions.mentionChannel,
 		clientId: input.clientId,
 	});
+
+	void dispatchChatPush({
+		channelId,
+		channelKind: resolvedKind,
+		messageId,
+		authorId,
+		title: resolvedKind === 'public' || resolvedKind === 'private' ? `${senderName} in #${resolvedName}` : senderName,
+		body: snippet || 'Sent an attachment',
+		url: href,
+		recipients: channelMembers.map((cm) => {
+			const mid = num(cm.member_id);
+			return {
+				memberId: mid,
+				notifyLevel: (cm.notify_level as ChatNotifyLevel) ?? 'all',
+				isMentioned: mentionSet.has(mid),
+				isThreadReply: threadParticipantSet.has(mid),
+			};
+		}),
+	}).catch(() => {});
+
+	if (authorId && !input.botName && hasNomiMention(input.body)) {
+		void runNomiChatMention({
+			channelId,
+			channelName: chLabel,
+			channelTopic: resolvedTopic,
+			parentId: input.parentId ?? null,
+			triggerMessageId: messageId,
+			actorMemberId: authorId,
+			actorName: senderName,
+			postReply: async (replyBody, replyParentId) => {
+				await createMessage(channelId, null, {
+					parentId: replyParentId,
+					alsoSentToChannel: !input.parentId,
+					botName: 'Nomi',
+					body: replyBody,
+				});
+			},
+		}).catch(() => {});
+	}
 
 	const [hydrated] = await hydrateMessages([row], authorId ?? 0);
 	return hydrated;

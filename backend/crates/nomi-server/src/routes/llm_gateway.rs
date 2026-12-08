@@ -77,6 +77,23 @@ pub struct TurnRequest {
     pub tools: Vec<WireTool>,
     #[serde(default)]
     pub max_tokens: Option<u32>,
+    #[serde(default)]
+    pub admin_model_id: Option<uuid::Uuid>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GatewayModelOption {
+    pub id: uuid::Uuid,
+    pub label: String,
+    pub provider: String,
+    pub model_id: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ModelsResponse {
+    pub default_model: ModelInfo,
+    pub models: Vec<GatewayModelOption>,
 }
 
 #[derive(Debug, Serialize)]
@@ -179,6 +196,31 @@ pub fn build_request(req: TurnRequest) -> Result<LlmRequest, ApiError> {
     })
 }
 
+/// `GET /api/support/v1/llm/models` (support key in `Authorization: Bearer nsk_...`).
+pub async fn models(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<ModelsResponse>, ApiError> {
+    let (_key_id, _product, owner) = crate::routes::support::key_from_headers(&state.pool, &headers).await?;
+    let default_cfg = crate::bootstrap::resolve_llm_model_config_for(&state.pool, owner, &state.settings_key, crate::bootstrap::ModelPurpose::Chat).await;
+    let rows = nomi_settings::llm_models::list_admin_llm_models(&state.pool).await.map_err(|e| {
+        tracing::warn!(error = %e, "failed to list admin llm models for gateway");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load configured models".to_string())
+    })?;
+    let models = rows
+        .into_iter()
+        .filter(|m| m.enabled)
+        .map(|m| GatewayModelOption {
+            id: m.id,
+            label: m.label,
+            provider: m.provider,
+            model_id: m.model_id,
+            is_default: m.is_default,
+        })
+        .collect();
+    Ok(Json(ModelsResponse {
+        default_model: ModelInfo { provider: default_cfg.provider.as_str().to_string(), model_id: default_cfg.model_id },
+        models,
+    }))
+}
+
 /// `POST /api/support/v1/llm/turn` (support key in `Authorization: Bearer nsk_...`).
 pub async fn turn(State(state): State<AppState>, headers: HeaderMap, body: axum::body::Bytes) -> Result<Json<TurnResponse>, ApiError> {
     // The key first: nothing about the request is looked at for an unknown caller.
@@ -187,11 +229,22 @@ pub async fn turn(State(state): State<AppState>, headers: HeaderMap, body: axum:
         return Err((StatusCode::PAYLOAD_TOO_LARGE, format!("a turn is at most {MAX_REQUEST_BYTES} bytes")));
     }
     let req: TurnRequest = serde_json::from_slice(&body).map_err(|e| bad(format!("invalid request: {e}")))?;
+    let override_model_id = req.admin_model_id;
     let request = build_request(req)?;
 
-    let config = crate::bootstrap::resolve_llm_model_config_for(&state.pool, owner, &state.settings_key, crate::bootstrap::ModelPurpose::Chat).await;
-    let model = ModelInfo { provider: config.provider.as_str().to_string(), model_id: config.model_id.clone() };
-    let provider = crate::bootstrap::build_llm_provider_for(&state.pool, owner, &state.settings_key, state.http_client.clone(), crate::bootstrap::ModelPurpose::Chat).await;
+    let (model, provider) = if let Some(admin_model_id) = override_model_id {
+        let Some((config, provider)) =
+            crate::bootstrap::build_llm_provider_for_admin_model(&state.pool, owner, &state.settings_key, state.http_client.clone(), admin_model_id).await
+        else {
+            return Err(bad("selected admin_model_id is not available or disabled"));
+        };
+        (ModelInfo { provider: config.provider.as_str().to_string(), model_id: config.model_id }, provider)
+    } else {
+        let config = crate::bootstrap::resolve_llm_model_config_for(&state.pool, owner, &state.settings_key, crate::bootstrap::ModelPurpose::Chat).await;
+        let model = ModelInfo { provider: config.provider.as_str().to_string(), model_id: config.model_id.clone() };
+        let provider = crate::bootstrap::build_llm_provider_for(&state.pool, owner, &state.settings_key, state.http_client.clone(), crate::bootstrap::ModelPurpose::Chat).await;
+        (model, provider)
+    };
 
     let response = nomi_llm::complete(provider.as_ref(), request).await.map_err(|e| {
         tracing::warn!(error = %e, "llm gateway turn failed");

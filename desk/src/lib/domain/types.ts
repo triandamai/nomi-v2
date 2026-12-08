@@ -79,6 +79,12 @@ export type DmLog = { memberId: number; date: string; count: number };
 
 export type Slot = { day: Day; time: string };
 export type Targets = { reels: number; x: number; days: number; dm: number };
+export type PortalAiSettings = {
+	adminModelId: string | null;
+	modelLabel: string;
+	chatEnabled: boolean;
+};
+
 export type Settings = {
 	slots: Slot[];
 	anchor: string;
@@ -90,6 +96,7 @@ export type Settings = {
 	meetingUrl: string | null;
 	/** How the team sounds. Nomi (the agent) writes every script and caption in this voice. */
 	voice?: string;
+	portalAi?: PortalAiSettings;
 };
 
 export type AgentStep = { tool: string; label: string; ok: boolean; href?: string | null };
@@ -338,6 +345,17 @@ export type NotificationItem = {
 
 export type ChatChannelKind = 'public' | 'private' | 'dm' | 'group_dm';
 export type ChatNotifyLevel = 'all' | 'mentions' | 'muted';
+export type ChatSoundPreset = 'knock' | 'chime' | 'pop' | 'off';
+export type ChatNotificationScope = 'all' | 'mentions_dms' | 'nothing';
+
+export type ChatNotificationPrefs = {
+	soundEnabled: boolean;
+	soundPreset: ChatSoundPreset;
+	notifyScope: ChatNotificationScope;
+	muteActiveChannel: boolean;
+	dndStart: string | null;
+	dndEnd: string | null;
+};
 
 export type ChatChannelSummary = {
 	id: number;

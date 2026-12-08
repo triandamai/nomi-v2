@@ -1,0 +1,18 @@
+{
+	"name": "Nomi Portal",
+	"short_name": "Nomi",
+	"description": "Nomi internal portal for projects, team chat, wiki, and releases.",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#0e100f",
+	"theme_color": "#0e100f",
+	"icons": [
+		{
+			"src": "/favicon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml",
+			"purpose": "any maskable"
+		}
+	]
+}
