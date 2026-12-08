@@ -40,4 +40,16 @@ describe('messages', () => {
 			expect(placeholders(id[key] ?? ''), key).toEqual(placeholders(text));
 		}
 	});
+
+	it('avoids lorem ipsum and banned marketing hype words in UI copy', () => {
+		const banned = /lorem\s+ipsum|dolor\s+sit\s+amet|\b(magic|magical|effortless|ai-powered)\b/i;
+		for (const [locale, messages] of [
+			['en', en],
+			['id', id],
+		] as const) {
+			for (const [key, text] of Object.entries(messages)) {
+				expect(banned.test(text), `${locale}.${key}: "${text}"`).toBe(false);
+			}
+		}
+	});
 });

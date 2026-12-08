@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ArrowUpRight, FolderKanban, Hash, Lock, MessageSquare, Plus, Sparkles } from '@lucide/svelte';
+	import { ArrowUpRight, Bot, FolderKanban, Hash, Lock, MessageSquare, Plus, Sparkles } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { addDays, fmtDate, weekStart } from '$lib/domain/dates';
 	import { PROJECT_STATUS_META, projectHealth } from '$lib/domain/projects';
@@ -13,6 +13,8 @@
 	import { agent, ask } from '$lib/ui/agent.svelte';
 	import { api, openIssue, openNewIssue, openPost, ui } from '$lib/ui/client.svelte';
 	import { chatUi, getPreferredChatHref } from '$lib/ui/chat/chat.svelte';
+	import { isAgentLive } from '$lib/domain/agent-work';
+	import AgentPill from '$lib/ui/pm/AgentPill.svelte';
 	import PriorityIcon from '$lib/ui/pm/PriorityIcon.svelte';
 	import ProjectIcon from '$lib/ui/pm/ProjectIcon.svelte';
 	import StatusIcon from '$lib/ui/pm/StatusIcon.svelte';
@@ -51,6 +53,12 @@
 		if (myTab === 'overdue') return myTasksAll.filter((i) => i.status !== 'done' && i.dueDate && i.dueDate < t).slice(0, 6);
 		return myTasksAll.filter((i) => i.status !== 'done').slice(0, 6);
 	});
+
+	const agentWork = $derived(
+		openTasks
+			.filter((i) => isAgentLive(i) || (i.agentState === 'blocked' && i.agentName))
+			.sort((a, b) => (b.agentUpdatedAt ?? '').localeCompare(a.agentUpdatedAt ?? '')),
+	);
 
 	const upcomingDeadlines = $derived(
 		openTasks
@@ -160,6 +168,35 @@
 					<div class="px-4 py-8 text-center text-caption text-text-3">
 						No issues assigned to you yet — pick PICs inside <a href="/projects/KAN" class="text-accent hover:underline">KAN · Nomi Build</a>.
 					</div>
+				{/each}
+			</div>
+		</section>
+
+		<section class="overflow-hidden rounded-md border border-border bg-surface" aria-labelledby="agent-work-title">
+			<div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+				<h2 id="agent-work-title" class="inline-flex items-center gap-1.5 text-ui font-semibold"><Bot size={14} class="text-text-3" /> Active agent work</h2>
+				<span class="font-mono text-label text-text-3">{agentWork.length} live</span>
+			</div>
+			<div class="divide-y divide-border">
+				{#each agentWork as issue (issue.id)}
+					<div class="flex flex-col gap-1 px-4 py-2.5 hover:bg-surface-2/40">
+						<div class="flex items-center gap-2.5">
+							<StatusIcon status={issue.status} size={14} />
+							<span class="shrink-0 font-mono text-label whitespace-nowrap text-text-3">{issue.key}</span>
+							<button type="button" onclick={() => openIssue(issue.id)} class="min-w-0 flex-1 truncate text-left text-ui text-text hover:underline">{issue.title}</button>
+							<AgentPill {issue} />
+							{#if issue.assigneeId}<Person name={memberName(ws, issue.assigneeId)} hideName />{/if}
+						</div>
+						<div class="flex min-w-0 items-center gap-2 pl-6 text-label text-text-3">
+							{#if issue.githubBranch}<span class="truncate font-mono">{issue.githubBranch}</span>{/if}
+							{#if issue.agentNote}<span class="min-w-0 truncate">· {issue.agentNote}</span>{/if}
+							{#if issue.agentUpdatedAt}<span class="ml-auto shrink-0 font-mono">{timeAgo(issue.agentUpdatedAt)}</span>{/if}
+						</div>
+					</div>
+				{:else}
+					<p class="px-4 py-6 text-center text-caption text-text-3">
+						No coding agent is on a card right now. Connect one in <a href="/settings?tab=agents" class="text-accent hover:underline">Settings → Agents &amp; MCP</a>.
+					</p>
 				{/each}
 			</div>
 		</section>

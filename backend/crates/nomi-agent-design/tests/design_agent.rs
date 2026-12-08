@@ -138,11 +138,10 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 16] = [
+const EVERY_REQUIRED_SKILL: [&str; 15] = [
     "taste-core", "taste-color", "taste-type", "styles-index", "pen-format", "components-kit", "slop-audit",
-    "templates-posters", "decks-html-ppt", "decks-runtime-notes",
-    "video-hyperframes", "video-hyperframes-composition", "components-handoff", "systems-schema",
-    "huashu-image-briefs", "images-visual-briefs",
+    "visual-assets", "decks-html-ppt", "decks-runtime-notes", "video-composition", "video-motion-craft",
+    "components-handoff", "starter-systems", "image-art-direction",
 ];
 
 /// Sora read `topics` with read_design_skill in this chat, as the engine logs it.
@@ -729,7 +728,7 @@ fn video(title: &str) -> serde_json::Value {
     let root = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080, height=1920\"><title>Promo</title></head>\
                 <body><div id=\"root\" data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"12\">\
                 <div id=\"intro\" data-composition-id=\"intro\" data-composition-src=\"compositions/intro.html\" data-start=\"0\" data-duration=\"4\"></div>\
-                </div></body></html>";
+                </div><script>window.__nomiSeek = function(t){};</script></body></html>";
     let scene = "<template id=\"intro-template\"><div data-composition-id=\"intro\" data-width=\"1080\" data-height=\"1920\"><h1 data-design-id=\"title\">Es Kopi Cekek</h1></div></template>";
     json!({"kind": "video", "title": title, "files": [{"path": "index.html", "content": root}, {"path": "compositions/intro.html", "content": scene}]})
 }

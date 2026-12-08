@@ -96,65 +96,7 @@ pub fn render_pen_screenshot_with_assets(
     images: &HashMap<String, String>,
     fontdb: Arc<usvg::fontdb::Database>,
 ) -> Result<RenderedScreenshot, String> {
-    let doc = MergedPen::parse(files)?;
-    let mut diagnostics = Vec::new();
-
-    // Lay out every top-level frame, carrying theme forward as OpenPencil does.
-    let mut active_theme = "light".to_string();
-    let mut laid_out_screens: Vec<LaidOutScreen> = Vec::new();
-    for raw_screen in &doc.children {
-        if raw_screen.get("enabled").and_then(Value::as_bool) == Some(false) {
-            continue;
-        }
-        if let Some(t) = extract_theme(raw_screen) {
-            active_theme = t;
-        }
-        let screen_theme = theme_override.unwrap_or(&active_theme).to_string();
-        let ctx = ResolveCtx {
-            vars: &doc.variables,
-            components: &doc.components,
-            theme: &screen_theme,
-            images,
-        };
-
-        let id = node_str(raw_screen, "id").unwrap_or("screen").to_string();
-        let name = node_str(raw_screen, "name").unwrap_or(&id).to_string();
-        if raw_screen.get("fill").is_none() {
-            diagnostics.push(format!("Screen `{id}` has no `fill`; Studio will paint its default background."));
-        }
-
-        let expanded = expand_node(raw_screen, &ctx, 0, &mut diagnostics);
-        let screen_x = resolve_number(expanded.get("x"), &ctx, &mut diagnostics).unwrap_or(0.0);
-        let screen_y = resolve_number(expanded.get("y"), &ctx, &mut diagnostics).unwrap_or(0.0);
-        let node = layout_node(&expanded, &ctx, None, None, &mut diagnostics);
-
-        laid_out_screens.push(LaidOutScreen {
-            id,
-            name,
-            x: screen_x,
-            y: screen_y,
-            theme: screen_theme,
-            node,
-        });
-    }
-
-    if laid_out_screens.is_empty() {
-        return Err("the .pen canvas has no visible top-level frames to screenshot".to_string());
-    }
-
-    // Check for overlapping top-level screens.
-    for i in 0..laid_out_screens.len() {
-        for j in (i + 1)..laid_out_screens.len() {
-            let a = &laid_out_screens[i];
-            let b = &laid_out_screens[j];
-            if rects_overlap(a.x, a.y, a.node.w, a.node.h, b.x, b.y, b.node.w, b.node.h) {
-                diagnostics.push(format!(
-                    "Top-level frames `{}` and `{}` overlap on the canvas; separate them by at least 120px.",
-                    a.id, b.id
-                ));
-            }
-        }
-    }
+    let (laid_out_screens, mut diagnostics) = layout_pen_screens(files, theme_override, images, &fontdb)?;
 
     // Automated taste & anti-slop checks (contrast, type hierarchy, border soup, slop colors, placeholders).
     audit_taste_diagnostics(&laid_out_screens, &mut diagnostics);
@@ -207,6 +149,215 @@ pub fn render_pen_screenshot_with_assets(
         elements,
         diagnostics,
     })
+}
+
+/// Renders visible `.pen` screens (or a single named `target` screen/element) as a PDF 1.4 document,
+/// embedding compressed RGB page rasters with resolved `_images/<file>` assets and `fontdb` typography.
+pub fn render_pen_pdf_with_assets(
+    files: &[(&str, &str)],
+    target: Option<&str>,
+    theme_override: Option<&str>,
+    images: &HashMap<String, String>,
+    fontdb: Arc<usvg::fontdb::Database>,
+) -> Result<Vec<u8>, String> {
+    use flate2::write::ZlibEncoder;
+    use flate2::Compression;
+    use std::io::Write as _;
+
+    let (laid_out_screens, _) = layout_pen_screens(files, theme_override, images, &fontdb)?;
+    let requested = target.map(str::trim).filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("all"));
+    let svgs: Vec<(String, f64, f64)> = match requested {
+        None => laid_out_screens
+            .iter()
+            .map(|screen| {
+                let (svg, w, h, _, _, _, _) = render_screen_svg(screen);
+                (svg, w, h)
+            })
+            .collect(),
+        Some(query) => {
+            if let Some(screen) = find_screen(&laid_out_screens, query) {
+                let (svg, w, h, _, _, _, _) = render_screen_svg(screen);
+                vec![(svg, w, h)]
+            } else if let Some((screen, elem, abs_x, abs_y)) = find_element(&laid_out_screens, query) {
+                let (svg, w, h, _, _, _, _) = render_element_svg(screen, elem, abs_x, abs_y);
+                vec![(svg, w, h)]
+            } else {
+                let available: Vec<String> = laid_out_screens.iter().map(|s| format!("`{}` ({})", s.id, s.name)).collect();
+                return Err(format!(
+                    "no screen or element `{query}` found in the preview. Available screens: {}",
+                    available.join(", ")
+                ));
+            }
+        }
+    };
+
+    let mut pages = Vec::with_capacity(svgs.len());
+    for (svg, logical_w, logical_h) in svgs {
+        let (pixmap, px_w, px_h) = rasterize_pixmap(&svg, logical_w, logical_h, Arc::clone(&fontdb))?;
+        let raw = pixmap.data();
+        let mut rgb = Vec::with_capacity(raw.len() / 4 * 3);
+        for px in raw.chunks_exact(4) {
+            // Premultiplied RGBA composited over opaque white canvas.
+            let inv_a = 255u8.saturating_sub(px[3]);
+            rgb.push(px[0].saturating_add(inv_a));
+            rgb.push(px[1].saturating_add(inv_a));
+            rgb.push(px[2].saturating_add(inv_a));
+        }
+        let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+        encoder.write_all(&rgb).map_err(|e| format!("PDF compression failed: {e}"))?;
+        let compressed = encoder.finish().map_err(|e| format!("PDF compression failed: {e}"))?;
+        pages.push(PdfPageImage {
+            logical_w: logical_w.max(1.0),
+            logical_h: logical_h.max(1.0),
+            px_w,
+            px_h,
+            compressed_rgb: compressed,
+        });
+    }
+
+    Ok(build_rgb_pdf(&pages))
+}
+
+struct PdfPageImage {
+    logical_w: f64,
+    logical_h: f64,
+    px_w: u32,
+    px_h: u32,
+    compressed_rgb: Vec<u8>,
+}
+
+fn build_rgb_pdf(pages: &[PdfPageImage]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(b"%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+    let mut offsets = vec![0usize]; // object 0 is always free
+
+    let page_kids: Vec<String> = (0..pages.len()).map(|i| format!("{} 0 R", 3 + i * 3)).collect();
+
+    // 1: Catalog
+    offsets.push(out.len());
+    out.extend_from_slice(b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+
+    // 2: Pages
+    offsets.push(out.len());
+    let pages_obj = format!("2 0 obj\n<< /Type /Pages /Kids [ {} ] /Count {} >>\nendobj\n", page_kids.join(" "), pages.len());
+    out.extend_from_slice(pages_obj.as_bytes());
+
+    for (i, page) in pages.iter().enumerate() {
+        let page_id = 3 + i * 3;
+        let content_id = page_id + 1;
+        let image_id = page_id + 2;
+
+        // Page object
+        offsets.push(out.len());
+        let page_dict = format!(
+            "{page_id} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {:.2} {:.2}] /Resources << /XObject << /Im0 {image_id} 0 R >> >> /Contents {content_id} 0 R >>\nendobj\n",
+            page.logical_w, page.logical_h
+        );
+        out.extend_from_slice(page_dict.as_bytes());
+
+        // Content stream
+        offsets.push(out.len());
+        let stream = format!("q\n{:.2} 0 0 {:.2} 0 0 cm\n/Im0 Do\nQ\n", page.logical_w, page.logical_h);
+        let content_obj = format!(
+            "{content_id} 0 obj\n<< /Length {} >>\nstream\n{stream}endstream\nendobj\n",
+            stream.len()
+        );
+        out.extend_from_slice(content_obj.as_bytes());
+
+        // RGB Image XObject
+        offsets.push(out.len());
+        let img_header = format!(
+            "{image_id} 0 obj\n<< /Type /XObject /Subtype /Image /Width {} /Height {} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length {} >>\nstream\n",
+            page.px_w,
+            page.px_h,
+            page.compressed_rgb.len()
+        );
+        out.extend_from_slice(img_header.as_bytes());
+        out.extend_from_slice(&page.compressed_rgb);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+    }
+
+    let xref_offset = out.len();
+    let total_objs = offsets.len();
+    out.extend_from_slice(format!("xref\n0 {total_objs}\n").as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f \n");
+    for offset in &offsets[1..] {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {total_objs} /Root 1 0 R >>\nstartxref\n{xref_offset}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+fn layout_pen_screens(
+    files: &[(&str, &str)],
+    theme_override: Option<&str>,
+    images: &HashMap<String, String>,
+    fontdb: &Arc<usvg::fontdb::Database>,
+) -> Result<(Vec<LaidOutScreen>, Vec<String>), String> {
+    let doc = MergedPen::parse(files)?;
+    let mut diagnostics = Vec::new();
+
+    // Lay out every top-level frame, carrying theme forward as OpenPencil does.
+    let mut active_theme = "light".to_string();
+    let mut laid_out_screens: Vec<LaidOutScreen> = Vec::new();
+    for raw_screen in &doc.children {
+        if raw_screen.get("enabled").and_then(Value::as_bool) == Some(false) {
+            continue;
+        }
+        if let Some(t) = extract_theme(raw_screen) {
+            active_theme = t;
+        }
+        let screen_theme = theme_override.unwrap_or(&active_theme).to_string();
+        let ctx = ResolveCtx {
+            vars: &doc.variables,
+            components: &doc.components,
+            theme: &screen_theme,
+            images,
+            fontdb: fontdb.as_ref(),
+        };
+
+        let id = node_str(raw_screen, "id").unwrap_or("screen").to_string();
+        let name = node_str(raw_screen, "name").unwrap_or(&id).to_string();
+        if raw_screen.get("fill").is_none() {
+            diagnostics.push(format!("Screen `{id}` has no `fill`; Studio will paint its default background."));
+        }
+
+        let expanded = expand_node(raw_screen, &ctx, 0, &mut diagnostics);
+        let screen_x = resolve_number(expanded.get("x"), &ctx, &mut diagnostics).unwrap_or(0.0);
+        let screen_y = resolve_number(expanded.get("y"), &ctx, &mut diagnostics).unwrap_or(0.0);
+        let node = layout_node(&expanded, &ctx, None, None, &mut diagnostics);
+
+        laid_out_screens.push(LaidOutScreen {
+            id,
+            name,
+            x: screen_x,
+            y: screen_y,
+            theme: screen_theme,
+            node,
+        });
+    }
+
+    if laid_out_screens.is_empty() {
+        return Err("the .pen canvas has no visible top-level frames to screenshot".to_string());
+    }
+
+    // Check for overlapping top-level screens.
+    for i in 0..laid_out_screens.len() {
+        for j in (i + 1)..laid_out_screens.len() {
+            let a = &laid_out_screens[i];
+            let b = &laid_out_screens[j];
+            if rects_overlap(a.x, a.y, a.node.w, a.node.h, b.x, b.y, b.node.w, b.node.h) {
+                diagnostics.push(format!(
+                    "Top-level frames `{}` and `{}` overlap on the canvas; separate them by at least 120px.",
+                    a.id, b.id
+                ));
+            }
+        }
+    }
+
+    Ok((laid_out_screens, diagnostics))
 }
 
 fn find_screen<'a>(screens: &'a [LaidOutScreen], query: &str) -> Option<&'a LaidOutScreen> {
@@ -380,12 +531,12 @@ fn wrap_svg(w: f64, h: f64, defs: &str, body: &str) -> String {
     )
 }
 
-fn rasterize_svg(
+fn rasterize_pixmap(
     svg: &str,
     logical_w: f64,
     logical_h: f64,
     fontdb: Arc<usvg::fontdb::Database>,
-) -> Result<(Vec<u8>, u32, u32), String> {
+) -> Result<(tiny_skia::Pixmap, u32, u32), String> {
     let mut opt = usvg::Options {
         fontdb,
         font_family: "DejaVu Sans".to_string(),
@@ -412,6 +563,16 @@ fn rasterize_svg(
     let mut pixmap = tiny_skia::Pixmap::new(px_w, px_h).ok_or("rendered image size was invalid")?;
 
     resvg::render(&tree, tiny_skia::Transform::from_scale(scale as f32, scale as f32), &mut pixmap.as_mut());
+    Ok((pixmap, px_w, px_h))
+}
+
+fn rasterize_svg(
+    svg: &str,
+    logical_w: f64,
+    logical_h: f64,
+    fontdb: Arc<usvg::fontdb::Database>,
+) -> Result<(Vec<u8>, u32, u32), String> {
+    let (pixmap, px_w, px_h) = rasterize_pixmap(svg, logical_w, logical_h, fontdb)?;
     let png = pixmap.encode_png().map_err(|e| format!("failed to encode PNG: {e}"))?;
     Ok((png, px_w, px_h))
 }
@@ -475,6 +636,7 @@ struct ResolveCtx<'a> {
     components: &'a HashMap<String, Value>,
     theme: &'a str,
     images: &'a HashMap<String, String>,
+    fontdb: &'a usvg::fontdb::Database,
 }
 
 fn extract_theme(node: &Value) -> Option<String> {
@@ -575,6 +737,12 @@ enum ResolvedFill {
         angle_deg: f64,
         stops: Vec<(f64, String)>,
     },
+    RadialGradient {
+        cx: f64,
+        cy: f64,
+        r: f64,
+        stops: Vec<(f64, String)>,
+    },
     Image {
         data_uri: Option<String>,
     },
@@ -589,6 +757,44 @@ impl ResolvedFill {
     }
 }
 
+fn parse_gradient_stops(
+    obj: &serde_json::Map<String, Value>,
+    ctx: &ResolveCtx<'_>,
+    diagnostics: &mut Vec<String>,
+) -> Option<Vec<(f64, String)>> {
+    let raw_stops = obj
+        .get("stops")
+        .or_else(|| obj.get("colors"))
+        .and_then(Value::as_array)?;
+    let n = raw_stops.len();
+    if n == 0 {
+        return None;
+    }
+    let mut stops = Vec::with_capacity(n);
+    for (i, stop) in raw_stops.iter().enumerate() {
+        let default_pos = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
+        if let Some(so) = stop.as_object() {
+            let Some(color) = resolve_color(so.get("color").or_else(|| so.get("fill")), ctx, diagnostics) else {
+                continue;
+            };
+            let raw_pos = so
+                .get("position")
+                .or_else(|| so.get("offset"))
+                .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+                .unwrap_or(default_pos);
+            let pos = if raw_pos > 1.0 {
+                (raw_pos / 100.0).clamp(0.0, 1.0)
+            } else {
+                raw_pos.clamp(0.0, 1.0)
+            };
+            stops.push((pos, color));
+        } else if let Some(color) = resolve_color(Some(stop), ctx, diagnostics) {
+            stops.push((default_pos, color));
+        }
+    }
+    if stops.is_empty() { None } else { Some(stops) }
+}
+
 fn resolve_single_fill(val: &Value, ctx: &ResolveCtx<'_>, diagnostics: &mut Vec<String>) -> Option<ResolvedFill> {
     match val {
         Value::String(_) => resolve_color(Some(val), ctx, diagnostics).map(ResolvedFill::Solid),
@@ -597,6 +803,31 @@ fn resolve_single_fill(val: &Value, ctx: &ResolveCtx<'_>, diagnostics: &mut Vec<
                 .get("type")
                 .and_then(Value::as_str)
                 .map(|s| s.trim().to_ascii_lowercase());
+            if matches!(kind.as_deref(), Some("radial" | "radial-gradient")) {
+                let norm01 = |raw: f64| -> f64 {
+                    if raw > 1.0 {
+                        (raw / 100.0).clamp(0.0, 1.0)
+                    } else {
+                        raw.clamp(0.0, 1.0)
+                    }
+                };
+                let raw_cx = obj.get("center").and_then(|c| c.get("x")).or_else(|| obj.get("cx"));
+                let cx = resolve_number(raw_cx, ctx, diagnostics).map(norm01).unwrap_or(0.5);
+                let raw_cy = obj.get("center").and_then(|c| c.get("y")).or_else(|| obj.get("cy"));
+                let cy = resolve_number(raw_cy, ctx, diagnostics).map(norm01).unwrap_or(0.5);
+                let raw_r = obj
+                    .get("r")
+                    .or_else(|| obj.get("radius"))
+                    .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+                    .unwrap_or(0.5);
+                let r = if raw_r > 2.0 {
+                    (raw_r / 100.0).clamp(0.05, 2.0)
+                } else {
+                    raw_r.clamp(0.05, 2.0)
+                };
+                let stops = parse_gradient_stops(obj, ctx, diagnostics)?;
+                return Some(ResolvedFill::RadialGradient { cx, cy, r, stops });
+            }
             if matches!(kind.as_deref(), Some("linear" | "gradient" | "linear-gradient"))
                 || obj.contains_key("stops")
             {
@@ -605,36 +836,7 @@ fn resolve_single_fill(val: &Value, ctx: &ResolveCtx<'_>, diagnostics: &mut Vec<
                     .or_else(|| obj.get("rotation"))
                     .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
                     .unwrap_or(180.0);
-                let raw_stops = obj
-                    .get("stops")
-                    .or_else(|| obj.get("colors"))
-                    .and_then(Value::as_array)?;
-                let n = raw_stops.len();
-                if n == 0 {
-                    return None;
-                }
-                let mut stops = Vec::with_capacity(n);
-                for (i, stop) in raw_stops.iter().enumerate() {
-                    let default_pos = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.0 };
-                    if let Some(so) = stop.as_object() {
-                        let Some(color) = resolve_color(so.get("color").or_else(|| so.get("fill")), ctx, diagnostics)
-                        else {
-                            continue;
-                        };
-                        let raw_pos = so
-                            .get("position")
-                            .or_else(|| so.get("offset"))
-                            .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
-                            .unwrap_or(default_pos);
-                        let pos = if raw_pos > 1.0 { (raw_pos / 100.0).clamp(0.0, 1.0) } else { raw_pos.clamp(0.0, 1.0) };
-                        stops.push((pos, color));
-                    } else if let Some(color) = resolve_color(Some(stop), ctx, diagnostics) {
-                        stops.push((default_pos, color));
-                    }
-                }
-                if stops.is_empty() {
-                    return None;
-                }
+                let stops = parse_gradient_stops(obj, ctx, diagnostics)?;
                 return Some(ResolvedFill::LinearGradient { angle_deg, stops });
             }
             if matches!(kind.as_deref(), Some("image"))
@@ -834,10 +1036,12 @@ fn parse_stroke(val: Option<&Value>, ctx: &ResolveCtx<'_>, diagnostics: &mut Vec
 
 #[derive(Debug, Clone)]
 struct ShadowSpec {
+    inner: bool,
     color: String,
     dx: f64,
     dy: f64,
     blur: f64,
+    spread: f64,
 }
 
 fn parse_shadows(val: Option<&Value>, ctx: &ResolveCtx<'_>, diagnostics: &mut Vec<String>) -> Vec<ShadowSpec> {
@@ -850,17 +1054,37 @@ fn parse_shadows(val: Option<&Value>, ctx: &ResolveCtx<'_>, diagnostics: &mut Ve
     let mut out = Vec::new();
     for item in items {
         let Some(obj) = item.as_object() else { continue };
-        if obj.get("type").and_then(Value::as_str) != Some("shadow") {
+        if obj.get("enabled").and_then(Value::as_bool) == Some(false) {
             continue;
         }
-        if obj.get("shadowType").and_then(Value::as_str) == Some("inner") {
+        let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kind, "shadow" | "inner-shadow" | "drop-shadow") {
             continue;
         }
+        let inner = kind == "inner-shadow" || obj.get("shadowType").and_then(Value::as_str) == Some("inner");
         let color = resolve_color(obj.get("color"), ctx, diagnostics).unwrap_or_else(|| "#00000026".to_string());
-        let dx = obj.get("offset").and_then(|o| o.get("x")).and_then(Value::as_f64).unwrap_or(0.0);
-        let dy = obj.get("offset").and_then(|o| o.get("y")).and_then(Value::as_f64).unwrap_or(4.0);
-        let blur = obj.get("blur").and_then(Value::as_f64).unwrap_or(12.0);
-        out.push(ShadowSpec { color, dx, dy, blur });
+        let dx = obj
+            .get("offset")
+            .and_then(|o| o.get("x"))
+            .or_else(|| obj.get("x"))
+            .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+            .unwrap_or(0.0);
+        let dy = obj
+            .get("offset")
+            .and_then(|o| o.get("y"))
+            .or_else(|| obj.get("y"))
+            .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+            .unwrap_or(4.0);
+        let blur = obj
+            .get("blur")
+            .or_else(|| obj.get("radius"))
+            .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+            .unwrap_or(12.0);
+        let spread = obj
+            .get("spread")
+            .and_then(|v| resolve_number(Some(v), ctx, diagnostics))
+            .unwrap_or(0.0);
+        out.push(ShadowSpec { inner, color, dx, dy, blur, spread });
     }
     out
 }
@@ -874,6 +1098,8 @@ struct TextData {
     line_height_px: f64,
     letter_spacing: f64,
     align: String,
+    overflow: Option<String>,
+    tabular_nums: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -922,16 +1148,85 @@ fn layout_node(
     let stroke = parse_stroke(raw.get("stroke"), ctx, diagnostics);
     let shadows = parse_shadows(raw.get("effect"), ctx, diagnostics);
 
-    if kind == "icon_font" {
-        diagnostics.push(format!("Node `{id}` uses `icon_font`, which Studio doesn't render as an icon; draw a `path` node instead."));
-    }
-
     let w_spec = parse_size(raw.get("width"), ctx, diagnostics);
     let h_spec = parse_size(raw.get("height"), ctx, diagnostics);
 
+    let icon_match = if kind == "icon" || kind == "icon_font" {
+        ["icon", "iconName", "iconFontName", "content", "name"]
+            .iter()
+            .find_map(|key| {
+                let candidate = resolve_string(raw.get(*key), ctx)?;
+                crate::icons::lucide_path(&candidate)
+            })
+    } else {
+        None
+    };
+
+    if let Some(icon_d) = icon_match {
+        let w = match w_spec {
+            SizeSpec::Fixed(n) => n,
+            SizeSpec::Fill(fb) => avail_w.or(fb).unwrap_or(20.0),
+            SizeSpec::Fit(fb) => fb.unwrap_or(20.0),
+        };
+        let h = match h_spec {
+            SizeSpec::Fixed(n) => n,
+            SizeSpec::Fill(fb) => avail_h.or(fb).unwrap_or(20.0),
+            SizeSpec::Fit(fb) => fb.unwrap_or(20.0),
+        };
+        let icon_stroke = stroke.unwrap_or_else(|| {
+            let mut color_diag = Vec::new();
+            let color = fills
+                .last()
+                .and_then(ResolvedFill::solid_hex)
+                .map(str::to_string)
+                .or_else(|| resolve_color(raw.get("color").or_else(|| raw.get("fill")), ctx, &mut color_diag))
+                .or_else(|| lookup_var("$color-foreground", ctx).and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_else(|| "#111111".to_string());
+            let thickness = resolve_number(raw.get("strokeWidth"), ctx, diagnostics).unwrap_or(1.75);
+            StrokeSpec {
+                color,
+                top: thickness,
+                right: thickness,
+                bottom: thickness,
+                left: thickness,
+                uniform: true,
+                align: "center".into(),
+                cap: Some("round".into()),
+                join: Some("round".into()),
+            }
+        });
+        return LaidOutNode {
+            id,
+            kind: "path".into(),
+            x: 0.0,
+            y: 0.0,
+            w,
+            h,
+            opacity,
+            rotation,
+            clip,
+            fills: Vec::new(),
+            radii,
+            stroke: Some(icon_stroke),
+            shadows,
+            text: None,
+            geometry: Some(icon_d.to_string()),
+            children: Vec::new(),
+        };
+    }
+
+    if kind == "icon_font" {
+        diagnostics.push(format!("Node `{id}` uses `icon_font`, which Studio doesn't render as an icon; draw a `path` node instead."));
+    } else if kind == "icon" {
+        diagnostics.push(format!("Icon node `{id}` names an unknown icon; draw a `path` node or use a standard Lucide name."));
+    }
+
     match kind.as_str() {
-        "text" | "icon_font" => {
-            let content = node_str(raw, "content").or_else(|| node_str(raw, "iconFontName")).unwrap_or("");
+        "text" | "icon_font" | "icon" => {
+            let content = node_str(raw, "content")
+                .or_else(|| node_str(raw, "icon"))
+                .or_else(|| node_str(raw, "iconFontName"))
+                .unwrap_or("");
             let font_family = map_font_family(resolve_string(raw.get("fontFamily"), ctx).as_deref());
             let font_size = resolve_number(raw.get("fontSize"), ctx, diagnostics).unwrap_or(16.0).max(6.0);
             let font_weight = parse_font_weight(raw.get("fontWeight"));
@@ -940,24 +1235,70 @@ fn layout_node(
             let letter_spacing = resolve_number(raw.get("letterSpacing"), ctx, diagnostics).unwrap_or(0.0);
             let align = node_str(raw, "textAlign").unwrap_or("left").to_string();
             let fixed_width = node_str(raw, "textGrowth") == Some("fixed-width");
+            let overflow = node_str(raw, "textOverflow").and_then(|s| match s.trim().to_ascii_lowercase().as_str() {
+                "ellipsis" => Some("ellipsis".to_string()),
+                "clip" => Some("clip".to_string()),
+                _ => None,
+            });
+            let max_lines = raw.get("maxLines").and_then(Value::as_u64).map(|n| n.clamp(1, 200) as usize);
+            let tabular_nums = raw.get("tabularNums").and_then(Value::as_bool).unwrap_or(false)
+                || node_str(raw, "fontVariantNumeric").is_some_and(|v| v.eq_ignore_ascii_case("tabular-nums"));
 
-            let char_w = estimate_char_width(font_size, font_weight, &font_family) + letter_spacing.max(0.0) * 0.5;
+            let measure = |sample: &str| {
+                measure_text_width(
+                    sample,
+                    &font_family,
+                    font_size,
+                    font_weight,
+                    letter_spacing,
+                    tabular_nums,
+                    ctx.fontdb,
+                )
+            };
+
             let constrained_w = match w_spec {
                 SizeSpec::Fixed(n) => Some(n),
                 SizeSpec::Fill(fb) => avail_w.or(fb),
                 SizeSpec::Fit(fb) => if fixed_width { avail_w.or(fb) } else { None },
             };
 
-            let lines = if let Some(max_w) = constrained_w {
-                wrap_text(content, max_w, char_w)
+            let mut lines = if let Some(max_w) = constrained_w {
+                wrap_text_measured(content, max_w, &measure)
             } else {
                 content.lines().map(str::to_string).collect::<Vec<_>>()
             };
-            let lines = if lines.is_empty() { vec![String::new()] } else { lines };
+            if lines.is_empty() {
+                lines.push(String::new());
+            }
+
+            if overflow.as_deref() == Some("ellipsis") {
+                let effective_max_lines = max_lines.or_else(|| match h_spec {
+                    SizeSpec::Fixed(fh) => Some(((fh / line_height_px.max(1.0)).floor().max(1.0)) as usize),
+                    _ if !fixed_width => Some(1),
+                    _ => None,
+                });
+                if let Some(limit) = effective_max_lines {
+                    if lines.len() > limit {
+                        lines.truncate(limit);
+                        if let Some(last) = lines.last_mut() {
+                            if let Some(max_w) = constrained_w {
+                                *last = truncate_with_ellipsis(last, max_w, &measure);
+                            } else {
+                                let trimmed = last.trim_end();
+                                *last = format!("{trimmed}…");
+                            }
+                        }
+                    } else if let (Some(max_w), Some(last)) = (constrained_w, lines.last_mut()) {
+                        if measure(last) > max_w {
+                            *last = truncate_with_ellipsis(last, max_w, &measure);
+                        }
+                    }
+                }
+            }
 
             let measured_w = lines
                 .iter()
-                .map(|line| (line.chars().count() as f64) * char_w)
+                .map(|line| measure(line))
                 .fold(0.0_f64, f64::max)
                 .ceil();
             let measured_h = (lines.len() as f64 * line_height_px).ceil();
@@ -995,6 +1336,8 @@ fn layout_node(
                     line_height_px,
                     letter_spacing,
                     align,
+                    overflow,
+                    tabular_nums,
                 }),
                 geometry: None,
                 children: Vec::new(),
@@ -1270,17 +1613,38 @@ fn emit_node_svg(
         let cy = oy + node.h / 2.0;
         let _ = write!(group_attrs, r#" transform="rotate({:.2} {cx:.1} {cy:.1})""#, node.rotation);
     }
-    if !node.shadows.is_empty() {
+    let outer_shadows: Vec<&ShadowSpec> = node.shadows.iter().filter(|s| !s.inner).collect();
+    let inner_shadows: Vec<&ShadowSpec> = node.shadows.iter().filter(|s| s.inner).collect();
+
+    if !outer_shadows.is_empty() {
         *id_counter += 1;
         let fid = format!("sh{}", *id_counter);
-        let s = &node.shadows[0];
-        let (hex, alpha) = split_hex_alpha(&s.color);
-        let std_dev = (s.blur / 2.0).max(0.5);
-        let _ = writeln!(
+        let _ = write!(
             defs,
-            r#"<filter id="{fid}" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="{:.1}" dy="{:.1}" stdDeviation="{std_dev:.1}" flood-color="{hex}" flood-opacity="{alpha:.3}"/></filter>"#,
-            s.dx, s.dy
+            r#"<filter id="{fid}" x="-50%" y="-50%" width="200%" height="200%">"#
         );
+        let mut merge_nodes = String::new();
+        for (idx, s) in outer_shadows.iter().enumerate() {
+            let (hex, alpha) = split_hex_alpha(&s.color);
+            let std_dev = (s.blur / 2.0).max(0.5);
+            let alpha_src = if s.spread > 0.1 {
+                let _ = write!(
+                    defs,
+                    r#"<feMorphology in="SourceAlpha" operator="dilate" radius="{:.2}" result="mor{idx}"/>"#,
+                    s.spread
+                );
+                format!("mor{idx}")
+            } else {
+                "SourceAlpha".to_string()
+            };
+            let _ = write!(
+                defs,
+                r#"<feGaussianBlur in="{alpha_src}" stdDeviation="{std_dev:.2}" result="blur{idx}"/><feOffset in="blur{idx}" dx="{:.1}" dy="{:.1}" result="off{idx}"/><feFlood flood-color="{hex}" flood-opacity="{alpha:.3}" result="col{idx}"/><feComposite in="col{idx}" in2="off{idx}" operator="in" result="sh{idx}"/>"#,
+                s.dx, s.dy
+            );
+            let _ = write!(merge_nodes, r#"<feMergeNode in="sh{idx}"/>"#);
+        }
+        let _ = writeln!(defs, r#"<feMerge>{merge_nodes}<feMergeNode in="SourceGraphic"/></feMerge></filter>"#);
         let _ = write!(group_attrs, r#" filter="url(#{fid})""#);
     }
 
@@ -1305,6 +1669,10 @@ fn emit_node_svg(
                         let gid = emit_linear_gradient_def(*angle_deg, stops, defs, id_counter);
                         let _ = writeln!(body, r#"<path d="{shape_path}" fill="url(#{gid})"/>"#);
                     }
+                    ResolvedFill::RadialGradient { cx, cy, r, stops } => {
+                        let gid = emit_radial_gradient_def(*cx, *cy, *r, stops, defs, id_counter);
+                        let _ = writeln!(body, r#"<path d="{shape_path}" fill="url(#{gid})"/>"#);
+                    }
                     ResolvedFill::Image { data_uri: Some(uri), .. } => {
                         *id_counter += 1;
                         let cid = format!("imgcp{}", *id_counter);
@@ -1324,6 +1692,41 @@ fn emit_node_svg(
                         );
                     }
                 }
+            }
+            if !inner_shadows.is_empty() && node.w > 0.0 && node.h > 0.0 {
+                *id_counter += 1;
+                let clip_id = format!("incp{}", *id_counter);
+                let _ = writeln!(defs, r#"<clipPath id="{clip_id}"><path d="{shape_path}"/></clipPath>"#);
+                let _ = writeln!(body, r#"<g clip-path="url(#{clip_id})">"#);
+                for s in &inner_shadows {
+                    *id_counter += 1;
+                    let fid = format!("ish{}", *id_counter);
+                    let (hex, alpha) = split_hex_alpha(&s.color);
+                    let std_dev = (s.blur / 2.0).max(0.5);
+                    let pad = (s.blur * 2.0 + s.dx.abs() + s.dy.abs() + 24.0).max(32.0);
+                    let _ = writeln!(
+                        defs,
+                        r#"<filter id="{fid}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="{std_dev:.2}"/></filter>"#
+                    );
+                    let outer = format!(
+                        "M {:.1} {:.1} H {:.1} V {:.1} H {:.1} Z ",
+                        ox - pad,
+                        oy - pad,
+                        ox + node.w + pad,
+                        oy + node.h + pad,
+                        ox - pad
+                    );
+                    let inset_w = (node.w - s.spread * 2.0).max(0.5);
+                    let inset_h = (node.h - s.spread * 2.0).max(0.5);
+                    let inset_radii = node.radii.map(|rad| (rad - s.spread).max(0.0));
+                    let cut_path = rounded_rect_path(ox + s.spread, oy + s.spread, inset_w, inset_h, inset_radii);
+                    let _ = writeln!(
+                        body,
+                        r#"<path d="{outer}{cut_path}" fill-rule="evenodd" transform="translate({:.1},{:.1})" fill="{hex}" fill-opacity="{alpha:.3}" filter="url(#{fid})"/>"#,
+                        s.dx, s.dy
+                    );
+                }
+                let _ = writeln!(body, "</g>");
             }
             if let Some(stroke) = &node.stroke {
                 emit_stroke_svg(body, ox, oy, node.w, node.h, node.radii, stroke);
@@ -1357,6 +1760,10 @@ fn emit_node_svg(
                     let gid = emit_linear_gradient_def(*angle_deg, stops, defs, id_counter);
                     format!(r#"fill="url(#{gid})""#)
                 }
+                Some(ResolvedFill::RadialGradient { cx, cy, r, stops }) => {
+                    let gid = emit_radial_gradient_def(*cx, *cy, *r, stops, defs, id_counter);
+                    format!(r#"fill="url(#{gid})""#)
+                }
                 _ => r#"fill="none" fill-opacity="0.000""#.to_string(),
             };
             let stroke_attr = match &node.stroke {
@@ -1370,6 +1777,39 @@ fn emit_node_svg(
                 body,
                 r#"<ellipse cx="{cx:.1}" cy="{cy:.1}" rx="{rx:.1}" ry="{ry:.1}" {fill_attr}{stroke_attr}/>"#
             );
+            if !inner_shadows.is_empty() && node.w > 0.0 && node.h > 0.0 {
+                *id_counter += 1;
+                let clip_id = format!("incp{}", *id_counter);
+                let _ = writeln!(
+                    defs,
+                    r#"<clipPath id="{clip_id}"><ellipse cx="{cx:.1}" cy="{cy:.1}" rx="{rx:.1}" ry="{ry:.1}"/></clipPath>"#
+                );
+                let _ = writeln!(body, r#"<g clip-path="url(#{clip_id})">"#);
+                for s in &inner_shadows {
+                    *id_counter += 1;
+                    let fid = format!("ish{}", *id_counter);
+                    let (hex, alpha) = split_hex_alpha(&s.color);
+                    let std_dev = (s.blur / 2.0).max(0.5);
+                    let pad = (s.blur * 2.0 + s.dx.abs() + s.dy.abs() + 24.0).max(32.0);
+                    let _ = writeln!(
+                        defs,
+                        r#"<filter id="{fid}" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="{std_dev:.2}"/></filter>"#
+                    );
+                    let irx = (rx - s.spread).max(0.5);
+                    let iry = (ry - s.spread).max(0.5);
+                    let outer = format!(
+                        "M {:.1} {:.1} H {:.1} V {:.1} H {:.1} Z M {:.1} {:.1} A {irx:.1} {iry:.1} 0 1 0 {:.1} {:.1} A {irx:.1} {iry:.1} 0 1 0 {:.1} {:.1} Z",
+                        ox - pad, oy - pad, ox + node.w + pad, oy + node.h + pad, ox - pad,
+                        cx - irx, cy, cx + irx, cy, cx - irx, cy
+                    );
+                    let _ = writeln!(
+                        body,
+                        r#"<path d="{outer}" fill-rule="evenodd" transform="translate({:.1},{:.1})" fill="{hex}" fill-opacity="{alpha:.3}" filter="url(#{fid})"/>"#,
+                        s.dx, s.dy
+                    );
+                }
+                let _ = writeln!(body, "</g>");
+            }
             if let Some(ResolvedFill::Image { data_uri: Some(uri), .. }) = node.fills.last() {
                 *id_counter += 1;
                 let cid = format!("imgcp{}", *id_counter);
@@ -1395,6 +1835,10 @@ fn emit_node_svg(
                     }
                     Some(ResolvedFill::LinearGradient { angle_deg, stops }) => {
                         let gid = emit_linear_gradient_def(*angle_deg, stops, defs, id_counter);
+                        format!(r#"fill="url(#{gid})""#)
+                    }
+                    Some(ResolvedFill::RadialGradient { cx, cy, r, stops }) => {
+                        let gid = emit_radial_gradient_def(*cx, *cy, *r, stops, defs, id_counter);
                         format!(r#"fill="url(#{gid})""#)
                     }
                     _ => r#"fill="none""#.to_string(),
@@ -1439,17 +1883,36 @@ fn emit_node_svg(
                 } else {
                     String::new()
                 };
+                let tab_attr = if td.tabular_nums {
+                    r#" font-variant-numeric="tabular-nums""#
+                } else {
+                    ""
+                };
+                let clipped = td.overflow.as_deref() == Some("clip") && node.w > 0.0 && node.h > 0.0;
+                if clipped {
+                    *id_counter += 1;
+                    let cid = format!("txtcp{}", *id_counter);
+                    let _ = writeln!(
+                        defs,
+                        r#"<clipPath id="{cid}"><rect x="{ox:.1}" y="{oy:.1}" width="{:.1}" height="{:.1}"/></clipPath>"#,
+                        node.w, node.h
+                    );
+                    let _ = writeln!(body, r#"<g clip-path="url(#{cid})">"#);
+                }
                 let baseline_offset = td.font_size * 0.85;
                 for (i, line) in td.lines.iter().enumerate() {
                     let ty = oy + baseline_offset + (i as f64) * td.line_height_px;
                     let _ = writeln!(
                         body,
-                        r#"<text x="{tx:.1}" y="{ty:.1}" font-family="{}" font-size="{:.1}" font-weight="{}" text-anchor="{anchor}" fill="{hex}" fill-opacity="{alpha:.3}"{ls_attr}>{}</text>"#,
+                        r#"<text x="{tx:.1}" y="{ty:.1}" font-family="{}" font-size="{:.1}" font-weight="{}" text-anchor="{anchor}" fill="{hex}" fill-opacity="{alpha:.3}"{ls_attr}{tab_attr}>{}</text>"#,
                         escape_xml(&td.font_family),
                         td.font_size,
                         td.font_weight,
                         escape_xml(line)
                     );
+                }
+                if clipped {
+                    let _ = writeln!(body, "</g>");
                 }
             }
         }
@@ -1489,6 +1952,35 @@ fn emit_linear_gradient_def(
         );
     }
     let _ = writeln!(defs, "</linearGradient>");
+    gid
+}
+
+fn emit_radial_gradient_def(
+    cx: f64,
+    cy: f64,
+    r: f64,
+    stops: &[(f64, String)],
+    defs: &mut String,
+    id_counter: &mut usize,
+) -> String {
+    *id_counter += 1;
+    let gid = format!("rg{}", *id_counter);
+    let _ = write!(
+        defs,
+        r#"<radialGradient id="{gid}" cx="{:.1}%" cy="{:.1}%" r="{:.1}%">"#,
+        cx * 100.0,
+        cy * 100.0,
+        r * 100.0
+    );
+    for (pos, raw_color) in stops {
+        let (hex, alpha) = split_hex_alpha(raw_color);
+        let _ = write!(
+            defs,
+            r#"<stop offset="{:.1}%" stop-color="{hex}" stop-opacity="{alpha:.3}"/>"#,
+            pos * 100.0
+        );
+    }
+    let _ = writeln!(defs, "</radialGradient>");
     gid
 }
 
@@ -1597,8 +2089,87 @@ fn estimate_char_width(font_size: f64, font_weight: u16, font_family: &str) -> f
     font_size * base
 }
 
-fn wrap_text(text: &str, max_width: f64, char_w: f64) -> Vec<String> {
-    let max_chars = (max_width / char_w.max(1.0)).floor().max(1.0) as usize;
+fn measure_text_width(
+    text: &str,
+    font_family: &str,
+    font_size: f64,
+    font_weight: u16,
+    letter_spacing: f64,
+    tabular_nums: bool,
+    fontdb: &usvg::fontdb::Database,
+) -> f64 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    let names: Vec<String> = font_family
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').trim_matches('\'').to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut families: Vec<usvg::fontdb::Family<'_>> = Vec::with_capacity(names.len() + 1);
+    for name in &names {
+        let lower = name.to_ascii_lowercase();
+        match lower.as_str() {
+            "serif" => families.push(usvg::fontdb::Family::Serif),
+            "sans-serif" => families.push(usvg::fontdb::Family::SansSerif),
+            "monospace" => families.push(usvg::fontdb::Family::Monospace),
+            _ => families.push(usvg::fontdb::Family::Name(name.as_str())),
+        }
+    }
+    if families.is_empty() {
+        families.push(usvg::fontdb::Family::SansSerif);
+    }
+    let query = usvg::fontdb::Query {
+        families: &families,
+        weight: usvg::fontdb::Weight(font_weight),
+        stretch: usvg::fontdb::Stretch::Normal,
+        style: usvg::fontdb::Style::Normal,
+    };
+
+    let char_count = text.chars().count();
+    let tracking = (char_count.saturating_sub(1) as f64) * letter_spacing;
+
+    if let Some(face_id) = fontdb.query(&query) {
+        if let Some(Some(width)) = fontdb.with_face_data(face_id, |data, face_index| {
+            let face = ttf_parser::Face::parse(data, face_index).ok()?;
+            let upem = f64::from(face.units_per_em());
+            if upem <= 0.0 {
+                return None;
+            }
+            let scale = font_size / upem;
+            let fallback_adv = (upem * 0.55) as u16;
+            let tabular_digit_adv = if tabular_nums {
+                ('0'..='9')
+                    .filter_map(|d| face.glyph_index(d).and_then(|g| face.glyph_hor_advance(g)))
+                    .max()
+            } else {
+                None
+            };
+            let mut sum = 0.0_f64;
+            for ch in text.chars() {
+                let adv = if tabular_nums && ch.is_ascii_digit() {
+                    tabular_digit_adv.unwrap_or(fallback_adv)
+                } else {
+                    face.glyph_index(ch)
+                        .and_then(|gid| face.glyph_hor_advance(gid))
+                        .unwrap_or(fallback_adv)
+                };
+                sum += f64::from(adv) * scale;
+            }
+            Some((sum + tracking).max(0.0))
+        }) {
+            return width;
+        }
+    }
+
+    let fallback_char = estimate_char_width(font_size, font_weight, font_family);
+    ((char_count as f64) * fallback_char + tracking).max(0.0)
+}
+
+fn wrap_text_measured<F>(text: &str, max_width: f64, measure: &F) -> Vec<String>
+where
+    F: Fn(&str) -> f64,
+{
     let mut lines = Vec::new();
     for para in text.split('\n') {
         if para.is_empty() {
@@ -1607,15 +2178,16 @@ fn wrap_text(text: &str, max_width: f64, char_w: f64) -> Vec<String> {
         }
         let mut current = String::new();
         for word in para.split_whitespace() {
-            let word_len = word.chars().count();
             if current.is_empty() {
                 current.push_str(word);
-            } else if current.chars().count() + 1 + word_len <= max_chars {
-                current.push(' ');
-                current.push_str(word);
             } else {
-                lines.push(current);
-                current = word.to_string();
+                let candidate = format!("{current} {word}");
+                if measure(&candidate) <= max_width {
+                    current = candidate;
+                } else {
+                    lines.push(current);
+                    current = word.to_string();
+                }
             }
         }
         if !current.is_empty() {
@@ -1623,6 +2195,27 @@ fn wrap_text(text: &str, max_width: f64, char_w: f64) -> Vec<String> {
         }
     }
     lines
+}
+
+fn truncate_with_ellipsis<F>(line: &str, max_width: f64, measure: &F) -> String
+where
+    F: Fn(&str) -> f64,
+{
+    let trimmed = line.trim_end();
+    let with_ellipsis = format!("{trimmed}…");
+    if measure(&with_ellipsis) <= max_width {
+        return with_ellipsis;
+    }
+    let mut chars: Vec<char> = trimmed.chars().collect();
+    while !chars.is_empty() {
+        chars.pop();
+        let candidate: String = chars.iter().collect();
+        let candidate = format!("{}…", candidate.trim_end());
+        if measure(&candidate) <= max_width {
+            return candidate;
+        }
+    }
+    "…".to_string()
 }
 
 fn split_hex_alpha(color: &str) -> (String, f64) {
@@ -1858,7 +2451,8 @@ fn walk_taste(
                     }
                 }
             }
-            ResolvedFill::LinearGradient { stops, .. } => {
+            ResolvedFill::LinearGradient { stops, .. }
+            | ResolvedFill::RadialGradient { stops, .. } => {
                 if let Some((_, first_hex)) = stops.first() {
                     if let Some((rgb, alpha)) = parse_rgb_alpha(first_hex) {
                         effective_bg = blend_rgb(rgb, alpha * node.opacity, effective_bg);
@@ -2551,5 +3145,193 @@ mod tests {
             let taste_warnings: Vec<_> = shot.diagnostics.iter().filter(|d| d.starts_with("Taste (")).collect();
             assert!(taste_warnings.is_empty(), "{target} unexpected taste diagnostics: {taste_warnings:?}");
         }
+    }
+
+    #[test]
+    fn renders_lucide_icons_radial_gradients_multi_and_inner_shadows() {
+        let pen = r##"{
+            "version": "1.0",
+            "variables": {
+                "color-foreground": { "type": "color", "value": "#111827" }
+            },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "primitives-screen",
+                    "name": "Primitives",
+                    "x": 0,
+                    "y": 0,
+                    "width": 600,
+                    "height": 400,
+                    "layout": "vertical",
+                    "gap": 16,
+                    "padding": 24,
+                    "fill": {
+                        "type": "radial",
+                        "cx": 0.5,
+                        "cy": 0.3,
+                        "r": 0.75,
+                        "stops": [
+                            { "offset": 0, "color": "#FFFFFF" },
+                            { "offset": 1, "color": "#EDE9E2" }
+                        ]
+                    },
+                    "children": [
+                        {
+                            "type": "frame",
+                            "id": "elevated-card",
+                            "width": 260,
+                            "height": 88,
+                            "padding": 16,
+                            "gap": 12,
+                            "layout": "horizontal",
+                            "alignItems": "center",
+                            "cornerRadius": 12,
+                            "fill": "#FAF8F5",
+                            "effect": [
+                                { "type": "shadow", "color": "#0000001A", "offset": { "x": 0, "y": 4 }, "blur": 12 },
+                                { "type": "shadow", "color": "#0000000F", "offset": { "x": 0, "y": 14 }, "blur": 28 },
+                                { "type": "shadow", "shadowType": "inner", "color": "#FFFFFF80", "offset": { "x": 0, "y": 1 }, "blur": 2 }
+                            ],
+                            "children": [
+                                { "type": "icon", "id": "ico-arrow", "icon": "arrow-right", "width": 20, "height": 20, "fill": "$color-foreground" },
+                                { "type": "icon_font", "id": "ico-bag", "iconFontName": "shopping-bag", "width": 20, "height": 20 }
+                            ]
+                        }
+                    ]
+                }
+            ]
+        }"##;
+
+        let shot = render_pen_screenshot(&[("canvas.pen", pen)], Some("primitives-screen"), None).unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(&shot.png_base64).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG"));
+        assert!(
+            !shot.diagnostics.iter().any(|d| d.contains("icon_font")),
+            "matched Lucide icon_font should not emit fallback warning: {:?}",
+            shot.diagnostics
+        );
+
+        let doc = MergedPen::parse(&[("canvas.pen", pen)]).unwrap();
+        let db = crate::fonts::FontCache::global().current_db();
+        let empty = HashMap::new();
+        let ctx = ResolveCtx { vars: &doc.variables, components: &doc.components, theme: "light", images: &empty, fontdb: db.as_ref() };
+        let mut diag = Vec::new();
+        let node = layout_node(&doc.children[0], &ctx, None, None, &mut diag);
+        let screen = LaidOutScreen { id: "primitives-screen".into(), name: "Primitives".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
+        let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
+        assert!(svg.contains("<radialGradient"), "expected <radialGradient> in {svg}");
+        assert!(svg.contains("<feMerge>"), "expected <feMerge> for multi-layer shadows in {svg}");
+        assert!(svg.contains(r#"fill-rule="evenodd""#), "expected evenodd inner shadow path in {svg}");
+    }
+
+    #[test]
+    fn measures_glyph_widths_via_fontdb_and_applies_ellipsis_and_tabular_nums() {
+        let db = crate::fonts::FontCache::global().current_db();
+        let w_i = measure_text_width("iiiiii", "DejaVu Sans, sans-serif", 20.0, 400, 0.0, false, &db);
+        let w_m = measure_text_width("MMMMMM", "DejaVu Sans, sans-serif", 20.0, 400, 0.0, false, &db);
+        assert!(w_i < w_m, "expected narrow 'iiiiii' ({w_i}) < wide 'MMMMMM' ({w_m})");
+
+        let pen = r##"{
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "type-screen",
+                    "name": "Typography",
+                    "x": 0,
+                    "y": 0,
+                    "width": 400,
+                    "height": 200,
+                    "layout": "vertical",
+                    "padding": 24,
+                    "gap": 12,
+                    "fill": "#FAF8F5",
+                    "children": [
+                        {
+                            "type": "text",
+                            "id": "ellipsis-lbl",
+                            "width": 140,
+                            "textGrowth": "fixed-width",
+                            "textOverflow": "ellipsis",
+                            "maxLines": 1,
+                            "content": "Single line headline that definitely exceeds 140 pixels",
+                            "fontSize": 16,
+                            "fill": "#111827"
+                        },
+                        {
+                            "type": "text",
+                            "id": "tabular-val",
+                            "content": "Rp 124.800",
+                            "fontSize": 22,
+                            "fontWeight": 600,
+                            "tabularNums": true,
+                            "fill": "#111827"
+                        }
+                    ]
+                }
+            ]
+        }"##;
+
+        let doc = MergedPen::parse(&[("canvas.pen", pen)]).unwrap();
+        let empty = HashMap::new();
+        let ctx = ResolveCtx { vars: &doc.variables, components: &doc.components, theme: "light", images: &empty, fontdb: db.as_ref() };
+        let mut diag = Vec::new();
+        let node = layout_node(&doc.children[0], &ctx, None, None, &mut diag);
+        let ellipsis_node = node.children[0].text.as_ref().unwrap();
+        assert_eq!(ellipsis_node.lines.len(), 1);
+        assert!(ellipsis_node.lines[0].ends_with('…'), "expected ellipsis in {:?}", ellipsis_node.lines);
+        let screen = LaidOutScreen { id: "type-screen".into(), name: "Typography".into(), x: 0.0, y: 0.0, theme: "light".into(), node };
+        let (svg, _, _, _, _, _, _) = render_screen_svg(&screen);
+        assert!(svg.contains(r#"font-variant-numeric="tabular-nums""#), "expected tabular-nums in {svg}");
+    }
+
+    #[test]
+    fn renders_multi_page_pdf_for_pen_screens_and_single_target() {
+        let pen = r##"{
+            "version": "1.0",
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "home",
+                    "name": "Home",
+                    "x": 0,
+                    "y": 0,
+                    "width": 200,
+                    "height": 320,
+                    "fill": "#FAF8F5",
+                    "children": [
+                        { "type": "text", "id": "h1", "x": 16, "y": 24, "content": "Hello", "fontSize": 20, "fill": "#111827" }
+                    ]
+                },
+                {
+                    "type": "frame",
+                    "id": "detail",
+                    "name": "Detail",
+                    "x": 360,
+                    "y": 0,
+                    "width": 200,
+                    "height": 320,
+                    "fill": "#FFFFFF",
+                    "children": [
+                        { "type": "text", "id": "d1", "x": 16, "y": 24, "content": "Details", "fontSize": 20, "fill": "#111827" }
+                    ]
+                }
+            ]
+        }"##;
+        let db = crate::fonts::FontCache::global().current_db();
+        let empty = HashMap::new();
+        let all_pdf = render_pen_pdf_with_assets(&[("canvas.pen", pen)], None, Some("light"), &empty, Arc::clone(&db)).unwrap();
+        let all_text = String::from_utf8_lossy(&all_pdf);
+        assert!(all_pdf.starts_with(b"%PDF-1.4\n"), "expected %PDF-1.4 header");
+        assert!(all_text.contains("/Count 2"), "expected 2 pages in multi-screen PDF");
+        assert!(all_text.ends_with("%%EOF\n"), "expected PDF %%EOF trailer");
+
+        let single_pdf = render_pen_pdf_with_assets(&[("canvas.pen", pen)], Some("detail"), Some("light"), &empty, Arc::clone(&db)).unwrap();
+        let single_text = String::from_utf8_lossy(&single_pdf);
+        assert!(single_text.contains("/Count 1"), "expected 1 page when targeting a single screen");
+
+        let missing = render_pen_pdf_with_assets(&[("canvas.pen", pen)], Some("nonexistent"), None, &empty, db).unwrap_err();
+        assert!(missing.contains("no screen or element `nonexistent`"), "{missing}");
     }
 }

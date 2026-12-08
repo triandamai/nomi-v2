@@ -3,6 +3,7 @@
 	import {
 		Archive,
 		BookOpen,
+		Bot,
 		Check,
 		Cloud,
 		Copy,
@@ -22,14 +23,17 @@
 	} from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import IconButton from '$ds/actions/IconButton.svelte';
+	import { startWithAgentPrompt } from '$lib/domain/agent-work';
 	import { parseMarkdown } from '$lib/domain/markdown';
 	import { childIssues, DEFAULT_LABELS, labelDotClass, PRIORITY_META, STATUS_META, subtaskStats, suggestGitBranch, TYPE_META } from '$lib/domain/projects';
 	import { ISSUE_PRIORITIES, ISSUE_STATUSES, ISSUE_TYPES, type IssueComment } from '$lib/domain/types';
+	import type { AgentEvent } from '$lib/server/agent-tasks';
 	import type { ProjectsWorkspace } from '$lib/server/projects-repo';
 	import Person from '$lib/ui/Person.svelte';
 	import { api, apiFormData, openIssue, toast, ui } from '$lib/ui/client.svelte';
 	import MarkdownDoc from '$lib/ui/wiki/MarkdownDoc.svelte';
 	import { memberName, timeAgo, type Workspace } from '$lib/ui/ws';
+	import AgentPill from './AgentPill.svelte';
 	import FileKindIcon from './FileKindIcon.svelte';
 	import PrBadge from './PrBadge.svelte';
 	import PriorityIcon from './PriorityIcon.svelte';
@@ -58,6 +62,15 @@
 	let newSubtask = $state('');
 	let comments = $state<IssueComment[]>([]);
 	let loadingComments = $state(false);
+	let agentEvents = $state<AgentEvent[]>([]);
+	const AGENT_EVENT_TEXT: Record<AgentEvent['event'], string> = {
+		started: 'started',
+		updated: 'updated',
+		pr_linked: 'linked a PR',
+		completed: 'finished',
+		blocked: 'is blocked',
+		auto_created: 'created this card',
+	};
 	let commentDraft = $state('');
 	let showAttach = $state(false);
 	let attachTitle = $state('');
@@ -72,6 +85,7 @@
 		const cur = issue;
 		if (!cur) {
 			comments = [];
+			agentEvents = [];
 			return;
 		}
 		editingTitle = cur.title;
@@ -80,6 +94,13 @@
 		confirmDelete = false;
 		showAttach = false;
 		loadingComments = true;
+		agentEvents = [];
+		fetch(`/api/issues/${cur.id}/agent-events`)
+			.then((r) => (r.ok ? r.json() : { events: [] }))
+			.then((j) => {
+				if (ui.issueId === cur.id) agentEvents = j.events ?? [];
+			})
+			.catch(() => {});
 		fetch(`/api/issues/${cur.id}/comments`)
 			.then((r) => (r.ok ? r.json() : { comments: [] }))
 			.then((j) => {
@@ -467,6 +488,20 @@
 							>
 								<Copy size={10} /> Copy git branch
 							</button>
+							{#if issue.status === 'idea' || issue.status === 'todo'}
+								<button
+									type="button"
+									onclick={() => {
+										navigator.clipboard?.writeText(startWithAgentPrompt(issue));
+										toast(`Copied a prompt for ${issue.key}. Paste it into your coding agent.`);
+									}}
+									class="inline-flex h-6.5 items-center gap-1 rounded-xs border border-border bg-bg px-2 font-mono text-[10px] text-text-2 hover:border-accent hover:text-text"
+									title="Copies a prompt that makes any coding agent connected to Portal pick up {issue.key}"
+								>
+									<Bot size={10} /> Start with agent
+								</button>
+							{/if}
+							<AgentPill {issue} />
 						</div>
 						<div class="grid grid-cols-2 gap-1.5">
 							<input
@@ -647,6 +682,29 @@
 						{/each}
 					</div>
 				</section>
+
+				{#if agentEvents.length}
+					<section class="mt-5 border-b border-border pb-5">
+						<h3 class="mb-3 inline-flex items-center gap-1.5 font-mono text-label tracking-label text-text-3 uppercase"><Bot size={12} /> Agent activity</h3>
+						<ol class="flex flex-col gap-2">
+							{#each agentEvents as ev (ev.id)}
+								<li class="flex items-start gap-2 text-caption">
+									<span class="mt-1.5 size-1.5 shrink-0 rounded-full {ev.event === 'blocked' ? 'bg-danger' : ev.event === 'completed' ? 'bg-crew-iris' : 'bg-accent'}" aria-hidden="true"></span>
+									<div class="min-w-0 flex-1">
+										<p class="text-text">
+											<span class="font-medium">{ev.agentName}</span>
+											<span class="text-text-2">{AGENT_EVENT_TEXT[ev.event]}</span>
+											{#if ev.memberName}<span class="text-text-3">· for {ev.memberName}</span>{/if}
+										</p>
+										{#if ev.summary}<p class="truncate text-label text-text-3">{ev.summary}</p>{/if}
+									</div>
+									{#if ev.prUrl}<a href={ev.prUrl} target="_blank" rel="noopener" class="shrink-0 text-text-3 hover:text-text" aria-label="Open pull request"><ExternalLink size={12} /></a>{/if}
+									<span class="shrink-0 font-mono text-label text-text-3">{timeAgo(ev.createdAt)}</span>
+								</li>
+							{/each}
+						</ol>
+					</section>
+				{/if}
 
 				<!-- Comments -->
 				<section class="mt-5">

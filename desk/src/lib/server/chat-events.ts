@@ -1,12 +1,27 @@
 import { sql } from './db';
 
 export type ChatStreamEvent =
-	| { type: 'message:new'; channelId: number; messageId: number; parentId: number | null; authorId: number | null; clientId?: string }
+	| {
+			type: 'message:new';
+			channelId: number;
+			messageId: number;
+			parentId: number | null;
+			authorId: number | null;
+			botName?: string | null;
+			senderName?: string;
+			channelName?: string;
+			channelKind?: 'public' | 'private' | 'dm' | 'group_dm';
+			snippet?: string;
+			mentionedMemberIds?: number[];
+			mentionChannel?: boolean;
+			clientId?: string;
+	  }
 	| { type: 'message:update'; channelId: number; messageId: number; parentId: number | null }
 	| { type: 'message:delete'; channelId: number; messageId: number; parentId: number | null }
 	| { type: 'reaction'; channelId: number; messageId: number; parentId: number | null }
 	| { type: 'channel:update'; channelId: number }
 	| { type: 'typing'; channelId: number; parentId: number | null; memberId: number }
+	| { type: 'bot:thinking'; channelId: number; parentId: number | null; botName: string; active: boolean }
 	| { type: 'presence'; onlineMemberIds: number[] };
 
 type Subscriber = {

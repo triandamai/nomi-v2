@@ -140,20 +140,6 @@ fn wants_media(file: &StoredFile) -> bool {
     }
 }
 
-async fn media_block(file: &StoredFile, budget: &mut usize) -> Option<ContentBlock> {
-    let store = nomi_storage::blob::attachment_store();
-    let (key, media_type) = match (&file.preview_key, file.kind()) {
-        (Some(preview), Kind::Image) => (preview.as_str(), "image/jpeg".to_string()),
-        _ => (file.storage_key.as_str(), file.mime.clone()),
-    };
-    let bytes = store.get_bytes(key).await.ok().flatten()?;
-    if bytes.len() > *budget {
-        return None;
-    }
-    *budget -= bytes.len();
-    Some(ContentBlock::Media { media_type, data: base64::engine::general_purpose::STANDARD.encode(bytes), name: file.name.clone() })
-}
-
 /// Waits (a while) for the background reader to finish the videos in `ids`.
 async fn wait_for_videos(conn: &mut PoolConnection<Postgres>, user_id: Uuid, ids: &[Uuid]) {
     let deadline = tokio::time::Instant::now() + VIDEO_WAIT;
@@ -214,13 +200,45 @@ pub async fn expand_messages(conn: &mut PoolConnection<Postgres>, user_id: Uuid,
         let is_latest = index == latest;
         let mut media = Vec::new();
         if is_latest {
-            for id in &latest_ids {
-                let Some(file) = files.iter().find(|f| f.id == *id) else { continue };
-                if wants_media(file) {
-                    if let Some(block) = media_block(file, &mut budget).await {
-                        media.push((file.id, block));
+            use futures_util::stream::{self, StreamExt};
+            let candidates: Vec<(Uuid, String, String, String)> = latest_ids
+                .iter()
+                .filter_map(|id| files.iter().find(|f| f.id == *id))
+                .filter(|file| wants_media(file))
+                .map(|file| {
+                    let (key, media_type) = match (&file.preview_key, file.kind()) {
+                        (Some(preview), Kind::Image) => (preview.clone(), "image/jpeg".to_string()),
+                        _ => (file.storage_key.clone(), file.mime.clone()),
+                    };
+                    (file.id, key, media_type, file.name.clone())
+                })
+                .collect();
+            let store = nomi_storage::blob::attachment_store();
+            let fetched: Vec<(Uuid, String, String, Option<Vec<u8>>)> = stream::iter(candidates)
+                .map(|(id, key, media_type, name)| {
+                    let store = store.clone();
+                    async move {
+                        let bytes = store.get_bytes(&key).await.ok().flatten();
+                        (id, media_type, name, bytes)
                     }
+                })
+                .buffered(8)
+                .collect()
+                .await;
+            for (id, media_type, name, bytes) in fetched {
+                let Some(bytes) = bytes else { continue };
+                if bytes.len() > budget {
+                    continue;
                 }
+                budget -= bytes.len();
+                media.push((
+                    id,
+                    ContentBlock::Media {
+                        media_type,
+                        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                        name,
+                    },
+                ));
             }
         }
         for block in &mut message.content {

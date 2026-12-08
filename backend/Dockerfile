@@ -2,18 +2,25 @@
 
 # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (rust-lang/rust#148922).
 FROM rust:1.99-bookworm AS builder
+RUN apt-get update \
+	&& apt-get install -y --no-install-recommends lld \
+	&& rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY migrations ./migrations
-RUN cargo build --release --bin nomi-orchestrator
+RUN --mount=type=cache,id=nomi-cargo-registry,target=/usr/local/cargo/registry \
+	--mount=type=cache,id=nomi-cargo-git,target=/usr/local/cargo/git \
+	--mount=type=cache,id=nomi-backend-target,target=/app/target \
+	RUSTFLAGS="-C link-arg=-fuse-ld=lld" cargo build --release --bin nomi-orchestrator \
+	&& cp /app/target/release/nomi-orchestrator /usr/local/bin/nomi-orchestrator
 
 FROM debian:bookworm-slim AS runtime
 RUN apt-get update \
 	&& apt-get install -y --no-install-recommends ca-certificates fonts-dejavu-core chromium ffmpeg \
 	&& rm -rf /var/lib/apt/lists/*
 ENV CHROMIUM_PATH=/usr/bin/chromium FFMPEG_PATH=/usr/bin/ffmpeg
-COPY --from=builder /app/target/release/nomi-orchestrator /usr/local/bin/nomi-orchestrator
+COPY --from=builder /usr/local/bin/nomi-orchestrator /usr/local/bin/nomi-orchestrator
 
 # Runtime configuration (DATABASE_URL, JWT_SECRET, SETTINGS_ENCRYPTION_KEY,
 # MQTT_BROKER_HOST, MQTT_BROKER_PORT, RUN_WORKER_INLINE) is supplied by the

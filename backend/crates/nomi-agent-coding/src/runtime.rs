@@ -27,7 +27,16 @@ pub const RUNNER_FRESH_SECS: i64 = 30;
 pub const RUNNER_TOUCH_EVERY_SECS: i64 = 10;
 pub const DEFAULT_TIMEOUT_SECS: u64 = 180;
 const MAX_TIMEOUT_SECS: u64 = 600;
-const POLL_EVERY: Duration = Duration::from_millis(750);
+/// Adaptive poll delay for waiting on `project_runs`: starts fast (100ms) for quick checks
+/// (`npm run check`) and backs off to 500ms for longer installs/builds.
+pub(crate) fn poll_delay(attempt: u32) -> Duration {
+    match attempt {
+        0 => Duration::from_millis(100),
+        1..=3 => Duration::from_millis(200),
+        4..=7 => Duration::from_millis(350),
+        _ => Duration::from_millis(500),
+    }
+}
 /// Most output kept per run, and how much of it Koda sees.
 pub const OUTPUT_KEPT: usize = 64 * 1024;
 const OUTPUT_SHOWN: usize = 12 * 1024;
@@ -161,9 +170,18 @@ pub async fn run_command_with(conn: &mut PoolConnection<Postgres>, sandbox: &dyn
         .await
         .map_err(|e| e.to_string())?;
 
+    if in_sandbox {
+        let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
+            .bind(project_id.to_string())
+            .execute(&mut **conn)
+            .await;
+    }
+
     let started = Instant::now();
+    let mut attempt: u32 = 0;
     loop {
-        tokio::time::sleep(POLL_EVERY).await;
+        tokio::time::sleep(poll_delay(attempt)).await;
+        attempt = attempt.saturating_add(1);
         // The page's check-in decides whether a browser project is online; a sandbox project is
         // online while its sandbox runs, so a closed tab doesn't end a command there.
         let (status, exit_code, output, online): (String, Option<i32>, Option<String>, bool) = sqlx::query_as(
@@ -522,5 +540,16 @@ mod tests {
         assert_eq!(out, NOT_OPEN);
         assert!(ops.woken.lock().unwrap().is_empty(), "a browser project never wakes a sandbox");
         assert_eq!(run_command(&mut conn, user_id, input(project_id)).await.unwrap(), NOT_OPEN);
+    }
+
+    #[test]
+    fn poll_delay_ramps_from_fast_to_capped_backoff() {
+        assert_eq!(poll_delay(0), Duration::from_millis(100));
+        assert_eq!(poll_delay(1), Duration::from_millis(200));
+        assert_eq!(poll_delay(3), Duration::from_millis(200));
+        assert_eq!(poll_delay(4), Duration::from_millis(350));
+        assert_eq!(poll_delay(7), Duration::from_millis(350));
+        assert_eq!(poll_delay(8), Duration::from_millis(500));
+        assert_eq!(poll_delay(100), Duration::from_millis(500));
     }
 }

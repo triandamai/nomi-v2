@@ -1,0 +1,263 @@
+import { renderLlmsFull } from '$lib/domain/brain';
+import { ISSUE_STATUSES } from '$lib/domain/types';
+import { activeBoard, AgentTaskError, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from './agent-tasks';
+import { ChatError, createMessage } from './chat-repo';
+import { sql } from './db';
+import { loadWorkspace } from './repo';
+import { getWikiPage, listWikiPages } from './wiki-repo';
+
+export const MCP_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
+const SERVER_INFO = { name: 'nomi-portal', title: 'Nomi Portal', version: '1.0.0' };
+
+const INSTRUCTIONS = `Nomi Portal is the team's board. Track every non-trivial task on it:
+1. Before writing code, call nomi_start_task with a short title (and the branch if one exists). Portal picks up the matching existing card itself; it creates one only when nothing matches. If it answers needsChoice, call again with the right issueKey, or createNew: true.
+2. Use the branch it returns and put "Closes <KEY>" in the PR body.
+3. Right after opening the PR, call nomi_link_pr. The card moves to Review; the GitHub webhook moves it to Done on merge.
+4. For work with no PR, call nomi_complete_task when it is done.`;
+
+type Json = Record<string, unknown>;
+type RpcRequest = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Json };
+type RpcResponse = { jsonrpc: '2.0'; id: string | number | null; result?: unknown; error?: { code: number; message: string } };
+
+const str = { type: 'string' } as const;
+const STATUS_ENUM = { type: 'string', enum: [...ISSUE_STATUSES] } as const;
+const agentNameProp = { agentName: { type: 'string', description: 'Your name as a coding agent, e.g. "Claude Code", "Antigravity", "Cursor", "Codex". Defaults to the token name.' } };
+
+export const TOOLS = [
+	{
+		name: 'nomi_find_tasks',
+		title: 'Find board cards',
+		description: 'Search open cards on the Nomi Portal board (To Do and Idea first). Filter by text, project key, status, or only cards assigned to you.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				query: { ...str, description: 'Words from the title or description, or a card key like KAN-62.' },
+				projectKey: { ...str, description: 'Project key, e.g. KAN or GTM.' },
+				status: STATUS_ENUM,
+				mineOnly: { type: 'boolean', description: 'Only cards assigned to the token owner.' },
+				limit: { type: 'integer', minimum: 1, maximum: 50 },
+			},
+		},
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: 'nomi_start_task',
+		title: 'Start a task',
+		description:
+			'Call before starting any non-trivial task. Picks up the existing card automatically (issueKey, a key in branch or title, or one clear title match on an open card), moves it to In Progress and assigns it to you. Creates a card only when nothing matches. If several cards could be this work it creates nothing and returns needsChoice with candidates: call again with issueKey, or createNew: true.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				title: { ...str, description: 'Short task title, e.g. "Retry button for failed checkout payments".' },
+				description: str,
+				issueKey: { ...str, description: 'Card to pick up, e.g. KAN-62. Skips matching.' },
+				branch: { ...str, description: 'Current git branch, if any. A card key in it picks up that card.' },
+				projectKey: { ...str, description: 'Project for matching and for a new card. Defaults to the board default (KAN).' },
+				createNew: { type: 'boolean', description: 'Skip matching and create a new card.' },
+				note: { ...str, description: 'One line on what you are doing now.' },
+				...agentNameProp,
+			},
+			required: ['title'],
+		},
+	},
+	{
+		name: 'nomi_update_task',
+		title: 'Update a task',
+		description: 'Move a card (in_progress, review, blocked, done), set the one-line live note, or add a progress or blocker comment.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				issueKey: str,
+				status: { type: 'string', enum: ['in_progress', 'review', 'blocked', 'done'] },
+				note: { ...str, description: 'One line, shown live on the card.' },
+				comment: { ...str, description: 'A comment on the card (markdown).' },
+				...agentNameProp,
+			},
+			required: ['issueKey'],
+		},
+	},
+	{
+		name: 'nomi_link_pr',
+		title: 'Link a pull request',
+		description: 'Attach a GitHub PR to a card right after opening it. An open PR moves the card to Review; merged moves it to Done.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				issueKey: str,
+				prUrl: { ...str, description: 'https://github.com/owner/repo/pull/123' },
+				prNumber: { type: 'integer' },
+				branch: str,
+				prState: { type: 'string', enum: ['draft', 'open', 'merged'] },
+				prTitle: str,
+				...agentNameProp,
+			},
+			required: ['issueKey', 'prUrl'],
+		},
+	},
+	{
+		name: 'nomi_complete_task',
+		title: 'Complete a task',
+		description: 'Mark a card Done with a short summary. For work without a PR (design, research, GTM, ops).',
+		inputSchema: { type: 'object', properties: { issueKey: str, summary: str, ...agentNameProp }, required: ['issueKey'] },
+	},
+	{
+		name: 'nomi_read_context',
+		title: 'Read team context',
+		description: 'Read the live Nomi Source Brain (llms-full.txt), or a Team Wiki page by slug. Without a slug, source "wiki" lists the pages.',
+		inputSchema: { type: 'object', properties: { source: { type: 'string', enum: ['brain', 'wiki'] }, slug: str }, required: ['source'] },
+		annotations: { readOnlyHint: true },
+	},
+	{
+		name: 'nomi_post_chat',
+		title: 'Post to team chat',
+		description: 'Post a short milestone, blocker or ship note to a Portal Chat channel, e.g. ship-log.',
+		inputSchema: { type: 'object', properties: { channel: { ...str, description: 'Channel slug or name, e.g. ship-log.' }, body: str }, required: ['channel', 'body'] },
+	},
+] as const;
+
+const RESOURCES = [
+	{ uri: 'nomi://brain/llms-full.txt', name: 'Nomi Source Brain', mimeType: 'text/plain', description: 'Everything the team knows, in one file.' },
+	{ uri: 'nomi://board/active', name: 'Active board', mimeType: 'application/json', description: 'In Progress and Review cards across the team.' },
+];
+
+class RpcError extends Error {
+	constructor(
+		public code: number,
+		message: string,
+	) {
+		super(message);
+	}
+}
+
+const s = (v: unknown) => (typeof v === 'string' ? v : undefined);
+const b = (v: unknown) => (typeof v === 'boolean' ? v : undefined);
+const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+function need(args: Json, key: string): string {
+	const v = s(args[key])?.trim();
+	if (!v) throw new AgentTaskError(400, `${key} is required.`);
+	return v;
+}
+
+async function brainText(origin: string) {
+	const [ws, wikiPages] = await Promise.all([loadWorkspace(), listWikiPages()]);
+	return renderLlmsFull({ origin, members: ws.members, items: ws.items, wikiPages });
+}
+
+async function callTool(name: string, args: Json, base: AgentCaller): Promise<unknown> {
+	const caller = { ...base, agentName: s(args.agentName)?.trim().slice(0, 60) || base.agentName };
+	switch (name) {
+		case 'nomi_find_tasks':
+			return {
+				tasks: await findTasks(caller, {
+					query: s(args.query),
+					projectKey: s(args.projectKey),
+					status: ISSUE_STATUSES.find((x) => x === args.status),
+					mineOnly: b(args.mineOnly),
+					limit: n(args.limit),
+				}),
+			};
+		case 'nomi_start_task':
+			return startTask(caller, {
+				title: s(args.title) ?? '',
+				description: s(args.description),
+				issueKey: s(args.issueKey),
+				branch: s(args.branch),
+				projectKey: s(args.projectKey),
+				createNew: b(args.createNew),
+				note: s(args.note),
+			});
+		case 'nomi_update_task': {
+			const status = (['in_progress', 'review', 'blocked', 'done'] as const).find((x) => x === args.status);
+			if (args.status !== undefined && !status) throw new AgentTaskError(400, 'status must be in_progress, review, blocked or done.');
+			return updateTask(caller, { issueKey: need(args, 'issueKey'), status, note: s(args.note), comment: s(args.comment) });
+		}
+		case 'nomi_link_pr': {
+			const prState = (['draft', 'open', 'merged'] as const).find((x) => x === args.prState);
+			return linkPr(caller, {
+				issueKey: need(args, 'issueKey'),
+				prUrl: need(args, 'prUrl'),
+				prNumber: n(args.prNumber),
+				branch: s(args.branch),
+				prState,
+				prTitle: s(args.prTitle),
+			});
+		}
+		case 'nomi_complete_task':
+			return completeTask(caller, { issueKey: need(args, 'issueKey'), summary: s(args.summary) });
+		case 'nomi_read_context': {
+			if (args.source === 'brain') return { text: await brainText(caller.origin) };
+			const slug = s(args.slug)?.trim();
+			if (!slug) return { pages: (await listWikiPages()).map((p) => ({ slug: p.slug, title: p.title, summary: p.summary })) };
+			const page = await getWikiPage(slug);
+			if (!page) throw new AgentTaskError(404, `No wiki page "${slug}". Call nomi_read_context with source "wiki" and no slug to list them.`);
+			return { slug: page.slug, title: page.title, body: page.body };
+		}
+		case 'nomi_post_chat': {
+			const memberId = caller.user.memberId;
+			if (!memberId) throw new AgentTaskError(403, 'This account has no team member profile to post as.');
+			const ref = need(args, 'channel').replace(/^#/, '').toLowerCase();
+			const [ch] = await sql()`
+				SELECT id, slug FROM chat_channels
+				WHERE (slug = ${ref} OR lower(name) = ${ref}) AND kind IN ('public', 'private') AND archived_at IS NULL
+				LIMIT 1`;
+			if (!ch) throw new AgentTaskError(404, `No channel "${ref}".`);
+			const msg = await createMessage(ch.id, memberId, { body: need(args, 'body').slice(0, 4000) });
+			return { posted: true, channel: ch.slug, messageId: msg.id };
+		}
+		default:
+			throw new RpcError(-32602, `Unknown tool: ${name}`);
+	}
+}
+
+async function dispatch(req: RpcRequest, caller: AgentCaller): Promise<unknown> {
+	const params = (req.params ?? {}) as Json;
+	switch (req.method) {
+		case 'initialize': {
+			const asked = s(params.protocolVersion);
+			const protocolVersion = MCP_PROTOCOL_VERSIONS.find((v) => v === asked) ?? MCP_PROTOCOL_VERSIONS[0];
+			return { protocolVersion, capabilities: { tools: { listChanged: false }, resources: { listChanged: false } }, serverInfo: SERVER_INFO, instructions: INSTRUCTIONS };
+		}
+		case 'ping':
+			return {};
+		case 'tools/list':
+			return { tools: TOOLS };
+		case 'tools/call': {
+			const name = s(params.name) ?? '';
+			try {
+				const result = await callTool(name, (params.arguments ?? {}) as Json, caller);
+				return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }], structuredContent: result };
+			} catch (e) {
+				if (e instanceof RpcError) throw e;
+				if (e instanceof AgentTaskError || e instanceof ChatError) {
+					return { content: [{ type: 'text', text: e.message }], isError: true };
+				}
+				throw e;
+			}
+		}
+		case 'resources/list':
+			return { resources: RESOURCES };
+		case 'resources/read': {
+			const uri = s(params.uri);
+			if (uri === 'nomi://brain/llms-full.txt') return { contents: [{ uri, mimeType: 'text/plain', text: await brainText(caller.origin) }] };
+			if (uri === 'nomi://board/active') return { contents: [{ uri, mimeType: 'application/json', text: JSON.stringify({ tasks: await activeBoard(caller) }, null, 2) }] };
+			throw new RpcError(-32002, `Resource not found: ${uri}`);
+		}
+		default:
+			throw new RpcError(-32601, `Method not found: ${req.method}`);
+	}
+}
+
+export async function handleMcpMessage(req: RpcRequest, caller: AgentCaller): Promise<RpcResponse | null> {
+	const isNotification = req.id === undefined || req.id === null;
+	if (req.jsonrpc !== '2.0' || typeof req.method !== 'string') {
+		return isNotification ? null : { jsonrpc: '2.0', id: req.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
+	}
+	if (isNotification) return null;
+	try {
+		return { jsonrpc: '2.0', id: req.id!, result: await dispatch(req, caller) };
+	} catch (e) {
+		if (e instanceof RpcError) return { jsonrpc: '2.0', id: req.id!, error: { code: e.code, message: e.message } };
+		console.error('mcp', e);
+		return { jsonrpc: '2.0', id: req.id!, error: { code: -32603, message: 'Internal error' } };
+	}
+}

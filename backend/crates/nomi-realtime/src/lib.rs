@@ -101,6 +101,9 @@ pub enum StreamEnvelope {
     /// Making the file didn't finish.
     #[serde(rename = "file_failed")]
     FileFailed { file_id: Uuid, code: FileFailCode },
+    /// Sora created or updated a design artifact (directions, preview, patch, or approval), so
+    /// the Design Studio refreshes immediately mid-turn instead of waiting for the turn to end.
+    DesignChanged { tool: String },
 }
 
 /// Why a file the crew was making didn't get made.

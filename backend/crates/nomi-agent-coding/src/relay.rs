@@ -102,12 +102,15 @@ async fn deploy_to_dev(conn: &mut PoolConnection<Postgres>, storage: &ProjectSto
 }
 
 async fn read_files(storage: &ProjectStore, project_id: Uuid, paths: Vec<String>) -> Result<Vec<ProjectFile>, String> {
-    let mut files = Vec::with_capacity(paths.len());
-    for path in paths {
-        let content = storage.get_object(&project_file_key(project_id, &path)).await.map_err(|e| e.to_string())?.unwrap_or_default();
-        files.push(ProjectFile { path, content });
-    }
-    Ok(files)
+    use futures_util::stream::{self, StreamExt, TryStreamExt};
+    stream::iter(paths)
+        .map(|path| async move {
+            let content = storage.get_object(&project_file_key(project_id, &path)).await.map_err(|e| e.to_string())?.unwrap_or_default();
+            Ok::<ProjectFile, String>(ProjectFile { path, content })
+        })
+        .buffered(16)
+        .try_collect()
+        .await
 }
 
 /// Applies the project's migrations to dev and, when they applied, rewrites the types file.

@@ -27,5 +27,6 @@ export function backendEnv(): Record<string, string> {
 		MQTT_BROKER_HOST: process.env.E2E_MQTT_HOST ?? '127.0.0.1',
 		MQTT_BROKER_PORT: process.env.E2E_MQTT_PORT ?? '1883',
 		RUST_LOG: process.env.RUST_LOG ?? 'warn',
+		...(process.env.RUSTFLAGS ? { RUSTFLAGS: process.env.RUSTFLAGS } : {}),
 	};
 }

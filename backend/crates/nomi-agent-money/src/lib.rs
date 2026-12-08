@@ -28,6 +28,10 @@ impl SubAgent for MoneyAgent {
         true
     }
 
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(MONEY_AGENT_TYPE)
     }

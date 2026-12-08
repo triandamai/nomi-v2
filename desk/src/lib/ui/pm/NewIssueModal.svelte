@@ -26,6 +26,12 @@
 	let labels = $state<string[]>([]);
 	let customLabel = $state('');
 	let errors = $state<Record<string, string>>({});
+	const otherErrors = $derived(
+		Object.entries(errors)
+			.filter(([k]) => k !== 'title')
+			.map(([, v]) => v)
+			.join(' '),
+	);
 	let saving = $state(false);
 	const availableLabels = $derived([...new Set([...DEFAULT_LABELS, ...(pm?.issues ?? []).flatMap((i) => i.labels), ...labels])]);
 
@@ -258,6 +264,7 @@
 			<div class="flex items-center justify-between border-t border-border px-4 py-3">
 				<span class="font-mono text-label text-text-3">⌘↵ to create</span>
 				<div class="flex items-center gap-2">
+					{#if otherErrors}<p class="mr-auto text-caption text-danger" role="alert">{otherErrors}</p>{/if}
 					<Button variant="ghost" label="Cancel" onclick={close} />
 					<Button type="submit" label={saving ? 'Creating…' : 'Create issue'} disabled={saving} />
 				</div>

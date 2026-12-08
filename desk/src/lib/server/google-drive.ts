@@ -49,7 +49,7 @@ export function buildGoogleAuthUrl(origin: string, state: string): string {
 	const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
 	if (!clientId) throw new GoogleDriveError(503, 'Google Drive OAuth is not configured on this server yet.');
 	const redirectUri = `${origin.replace(/\/$/, '')}/api/auth/google/callback`;
-	const domain = process.env.DESK_EMAIL_DOMAIN?.trim() || 'nomi.build';
+	const optionalHd = process.env.GOOGLE_OAUTH_HD?.trim();
 	const params = new URLSearchParams({
 		client_id: clientId,
 		redirect_uri: redirectUri,
@@ -58,7 +58,7 @@ export function buildGoogleAuthUrl(origin: string, state: string): string {
 		access_type: 'offline',
 		prompt: 'consent',
 		include_granted_scopes: 'true',
-		hd: domain,
+		...(optionalHd ? { hd: optionalHd } : {}),
 		state,
 	});
 	return `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`;
@@ -209,12 +209,11 @@ async function ensureProjectFolder(userId: number, token: string, cachedRoot: st
 	return ensureFolder(token, `${projectKey} - ${projectName}`, rootId);
 }
 
-async function shareWithTeamDomain(token: string, fileId: string) {
-	const domain = process.env.DESK_EMAIL_DOMAIN?.trim() || 'nomi.build';
+async function shareFileWithLink(token: string, fileId: string, role: 'reader' | 'writer' = 'writer') {
 	await fetch(`${GOOGLE_DRIVE_API}/files/${encodeURIComponent(fileId)}/permissions`, {
 		method: 'POST',
 		headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-		body: JSON.stringify({ type: 'domain', role: 'writer', domain }),
+		body: JSON.stringify({ type: 'anyone', role }),
 	}).catch(() => {});
 }
 
@@ -245,7 +244,7 @@ export async function createGoogleWorkspaceFile(opts: {
 	if (!res.ok || !json.id || !json.webViewLink) {
 		throw new GoogleDriveError(502, json.error?.message || 'Google Drive refused creating the document.');
 	}
-	if (opts.shareWithTeam !== false) await shareWithTeamDomain(token, json.id);
+	if (opts.shareWithTeam !== false) await shareFileWithLink(token, json.id, 'writer');
 	return { driveFileId: json.id, url: json.webViewLink, mimeType: json.mimeType ?? mimeType, fileKind: opts.kind };
 }
 
@@ -290,7 +289,7 @@ export async function uploadBufferToDrive(opts: {
 	if (!res.ok || !json.id || !json.webViewLink) {
 		throw new GoogleDriveError(502, json.error?.message || 'Could not upload file to Google Drive.');
 	}
-	if (opts.shareWithTeam !== false) await shareWithTeamDomain(token, json.id);
+	if (opts.shareWithTeam !== false) await shareFileWithLink(token, json.id, 'reader');
 	return {
 		driveFileId: json.id,
 		url: json.webViewLink,

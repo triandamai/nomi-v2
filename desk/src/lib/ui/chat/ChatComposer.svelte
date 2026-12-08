@@ -127,10 +127,16 @@
 		const trig = activeTrigger;
 		if (!trig) return [];
 		if (trig.kind === 'mention') {
-			const list: Suggestion[] = members
-				.filter((m) => m.active && m.name.toLowerCase().includes(trig.query))
-				.slice(0, 6)
-				.map((m) => ({ kind: 'mention', label: `@${m.name}`, sub: m.isFounder ? 'Founder' : 'Member', insert: `@${m.name.split(/\s+/)[0]} ` }));
+			const list: Suggestion[] = [];
+			if ('nomi'.includes(trig.query)) {
+				list.push({ kind: 'mention', label: '@nomi', sub: 'AI teammate — summarize, tasks, Wiki & Brain', insert: '@nomi ' });
+			}
+			list.push(
+				...members
+					.filter((m) => m.active && m.name.toLowerCase().includes(trig.query))
+					.slice(0, 6)
+					.map((m) => ({ kind: 'mention' as const, label: `@${m.name}`, sub: m.isFounder ? 'Founder' : 'Member', insert: `@${m.name.split(/\s+/)[0]} ` })),
+			);
 			if ('channel'.includes(trig.query)) {
 				list.push({ kind: 'mention', label: '@channel', sub: 'Notify everyone in channel', insert: '@channel ' });
 			}
@@ -538,7 +544,7 @@
 		bind:this={textareaEl}
 		bind:value={body}
 		rows={parentId ? 2 : 2}
-		placeholder={parentId ? 'Reply in thread…' : `Message ${channelLabel} — paste screenshots (⌘V), mention @name or KAN-44`}
+		placeholder={parentId ? 'Reply in thread… (mention @nomi for AI help)' : `Message ${channelLabel} — paste screenshots (⌘V), mention @nomi, @name, or KAN-44`}
 		oninput={() => {
 			persistDraft(body);
 			notifyTyping(channelId, parentId);

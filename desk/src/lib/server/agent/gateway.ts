@@ -14,13 +14,42 @@ export class GatewayError extends Error {
 	}
 }
 
+export type GatewayModelOption = {
+	id: string;
+	label: string;
+	provider: string;
+	model_id: string;
+	is_default: boolean;
+};
+
+export type GatewayModelsResponse = {
+	default_model: { provider: string; model_id: string };
+	models: GatewayModelOption[];
+};
+
+export async function fetchGatewayModels(signal?: AbortSignal): Promise<GatewayModelsResponse | null> {
+	if (!gatewayConfigured()) return null;
+	try {
+		const res = await fetch(`${gatewayUrl()}/api/support/v1/llm/models`, {
+			method: 'GET',
+			headers: { authorization: `Bearer ${gatewayKey()}` },
+			signal: signal ?? AbortSignal.timeout(15_000),
+		});
+		if (!res.ok) return null;
+		return (await res.json()) as GatewayModelsResponse;
+	} catch {
+		return null;
+	}
+}
+
 export async function callGateway(req: TurnRequest, signal?: AbortSignal): Promise<TurnReply> {
 	let res: Response;
+	const payload = req.admin_model_id ? req : { system: req.system, messages: req.messages, tools: req.tools, max_tokens: req.max_tokens };
 	try {
 		res = await fetch(`${gatewayUrl()}/api/support/v1/llm/turn`, {
 			method: 'POST',
 			headers: { 'content-type': 'application/json', authorization: `Bearer ${gatewayKey()}` },
-			body: JSON.stringify(req),
+			body: JSON.stringify(payload),
 			signal: signal ?? AbortSignal.timeout(180_000),
 		});
 	} catch {

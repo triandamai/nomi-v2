@@ -3335,6 +3335,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures-util",
  "nomi-agent-core",
  "nomi-llm",
  "nomi-settings",
@@ -3397,6 +3398,8 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "flate2",
+ "futures",
  "nomi-agent-core",
  "nomi-llm",
  "nomi-render",
@@ -3411,6 +3414,7 @@ dependencies = [
  "sqlx",
  "tokio",
  "tracing",
+ "ttf-parser",
  "uuid",
  "wiremock",
 ]
@@ -3987,6 +3991,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures-util",
  "nomi-llm",
  "nomi-settings",
  "nomi-test-support",
@@ -4140,6 +4145,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "futures-util",
  "hex",
  "nomi-i18n",
  "nomi-llm",
