@@ -4,7 +4,7 @@ import { loadProjectsWorkspace } from '$lib/server/projects-repo';
 import { loadWorkspace } from '$lib/server/repo';
 import type { LayoutServerLoad } from './$types';
 
-const EMPTY_CHAT: ChatOverview = { channels: [], totalUnread: 0, totalMentions: 0, onlineMemberIds: [], recentPreview: [] };
+const EMPTY_CHAT: ChatOverview = { channels: [], totalUnread: 0, totalMentions: 0, onlineMemberIds: [], calls: [], callsEnabled: false, recentPreview: [] };
 
 export const load: LayoutServerLoad = async ({ locals, depends }) => {
 	depends('desk:workspace');

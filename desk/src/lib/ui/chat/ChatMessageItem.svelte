@@ -17,6 +17,7 @@
 	import PriorityIcon from '$lib/ui/pm/PriorityIcon.svelte';
 	import StatusIcon from '$lib/ui/pm/StatusIcon.svelte';
 	import { timeAgo } from '$lib/ui/ws';
+	import CallCard from './CallCard.svelte';
 	import { chatUi } from './chat.svelte';
 	import { formatBytes } from './image-compress';
 
@@ -256,7 +257,11 @@
 			{#if message.botName}
 				<Sparkles size={15} class="text-accent" />
 			{:else}
-				{initials(authorName)}
+				{#if author?.avatarUrl}
+					<img src={author.avatarUrl} alt="" class="size-9 rounded-sm object-cover" />
+				{:else}
+					{initials(authorName)}
+				{/if}
 				{#if isOnline}
 					<span class="absolute -right-0.5 -bottom-0.5 size-2.5 rounded-full border-2 border-bg bg-accent"></span>
 				{/if}
@@ -306,6 +311,8 @@
 					</button>
 				</div>
 			</div>
+		{:else if message.metadata.call}
+			<CallCard channelId={message.channelId} record={message.metadata.call} {members} />
 		{:else if message.body}
 			<div class="space-y-1.5 text-ui leading-relaxed text-text break-words">
 				{#each blocks as blk, bi (bi)}
@@ -466,9 +473,13 @@
 				<span class="flex -space-x-1">
 					{#each message.replyAuthorIds.slice(0, 3) as rid (rid)}
 						{@const rm = members.find((m) => m.id === rid)}
-						<span class="inline-flex size-5 items-center justify-center rounded-xs border border-bg bg-surface-2 font-mono text-[9px] font-semibold text-text-2">
-							{initials(rm?.name ?? '?')}
-						</span>
+						{#if rm?.avatarUrl}
+							<img src={rm.avatarUrl} alt="" class="size-5 rounded-xs border border-bg object-cover" />
+						{:else}
+							<span class="inline-flex size-5 items-center justify-center rounded-xs border border-bg bg-surface-2 font-mono text-[9px] font-semibold text-text-2">
+								{initials(rm?.name ?? '?')}
+							</span>
+						{/if}
 					{/each}
 				</span>
 				<span class="font-medium text-accent hover:underline">

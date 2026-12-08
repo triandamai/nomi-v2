@@ -1,0 +1,79 @@
+name: nomi-meet
+
+services:
+  backend:
+    image: lasuite/meet-backend:${MEET_VERSION:-v1.39.0}
+    restart: unless-stopped
+    user: ${DOCKER_USER:-1000}
+    env_file: [.env, env.d/common, env.d/postgresql]
+    healthcheck:
+      test: ["CMD", "python", "manage.py", "check"]
+      interval: 15s
+      timeout: 30s
+      retries: 20
+      start_period: 10s
+    depends_on:
+      postgresql: { condition: service_healthy }
+      redis: { condition: service_started }
+      livekit: { condition: service_started }
+    networks: [internal]
+
+  frontend:
+    image: lasuite/meet-frontend:${MEET_VERSION:-v1.39.0}
+    restart: unless-stopped
+    entrypoint: [/docker-entrypoint.sh]
+    command: ["nginx", "-g", "daemon off;"]
+    env_file: [.env, env.d/common]
+    volumes:
+      - ./nginx-routing.conf:/etc/nginx/conf.d/routing.conf:ro
+    ports:
+      - "127.0.0.1:${MEET_HTTP_PORT:-8083}:8083"
+    depends_on:
+      backend: { condition: service_healthy }
+    networks: [internal]
+
+  celery:
+    image: lasuite/meet-backend:${MEET_VERSION:-v1.39.0}
+    restart: unless-stopped
+    user: ${DOCKER_USER:-1000}
+    command: ["celery", "-A", "meet.celery_app", "worker", "-l", "INFO"]
+    env_file: [.env, env.d/common, env.d/postgresql]
+    depends_on: [backend]
+    networks: [internal]
+
+  postgresql:
+    image: postgres:16
+    restart: unless-stopped
+    env_file: [env.d/postgresql]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -d meet -U meet"]
+      interval: 1s
+      timeout: 2s
+      retries: 300
+    volumes:
+      - meet_db:/var/lib/postgresql/data
+    networks: [internal]
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    networks: [internal]
+
+  livekit:
+    image: livekit/livekit-server:${LIVEKIT_VERSION:-v1.13.11}
+    restart: unless-stopped
+    command: --config /config.yaml
+    ports:
+      - "127.0.0.1:${LIVEKIT_HTTP_PORT:-7880}:7880"
+      - "7881:7881/tcp"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit-server.yaml:/config.yaml:ro
+    depends_on: [redis]
+    networks: [internal]
+
+volumes:
+  meet_db:
+
+networks:
+  internal:

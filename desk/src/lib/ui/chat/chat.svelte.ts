@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { DEFAULT_NOTIFY_PREFS, evaluateMessageAlert } from '$lib/domain/notify';
-import type { ChatChannelKind, ChatMessage, ChatNotificationPrefs, ChatOverview } from '$lib/domain/types';
+import type { ChatCall, ChatChannelKind, ChatMessage, ChatNotificationPrefs, ChatOverview } from '$lib/domain/types';
 import { installAudioUnlock, playNotificationSound } from './notify-sound';
 import { registerPortalSw, updateAppBadge } from './push-client';
 
@@ -28,7 +28,8 @@ export type IncomingChatEvent =
 	| { type: 'channel:update'; channelId: number }
 	| { type: 'typing'; channelId: number; parentId: number | null; memberId: number }
 	| { type: 'bot:thinking'; channelId: number; parentId: number | null; botName: string; active: boolean }
-	| { type: 'presence'; onlineMemberIds: number[] };
+	| { type: 'presence'; onlineMemberIds: number[] }
+	| { type: 'call:update'; channelId: number; call: ChatCall | null };
 
 export type ChatToastData = {
 	id: number;
@@ -49,6 +50,8 @@ export const chatUi = $state({
 		totalUnread: 0,
 		totalMentions: 0,
 		onlineMemberIds: [],
+		calls: [],
+		callsEnabled: false,
 		recentPreview: [],
 	} as ChatOverview,
 	connected: false,
@@ -281,6 +284,9 @@ export function initChatRealtime(meId?: number | null) {
 						...chatUi.typing,
 						[key]: { ...(chatUi.typing[key] ?? {}), [ev.memberId]: Date.now() + 3500 },
 					};
+				} else if (ev.type === 'call:update') {
+					const rest = (chatUi.overview.calls ?? []).filter((c) => c.channelId !== ev.channelId);
+					chatUi.overview = { ...chatUi.overview, calls: ev.call ? [...rest, ev.call] : rest };
 				} else if (ev.type === 'bot:thinking') {
 					const key = `${ev.channelId}:${ev.parentId ?? 0}`;
 					if (ev.active) {

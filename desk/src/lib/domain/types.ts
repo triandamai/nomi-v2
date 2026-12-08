@@ -14,7 +14,7 @@ export type Day = (typeof DAYS)[number];
 export type PostStatus = 'draft' | 'scheduled' | 'posted';
 export type Stats = { views?: number; likes?: number; comments?: number; shares?: number; saves?: number };
 
-export type Member = { id: number; name: string; email: string | null; isFounder: boolean; active: boolean; hasAccount: boolean; canEditWiki: boolean };
+export type Member = { id: number; name: string; email: string | null; isFounder: boolean; active: boolean; hasAccount: boolean; canEditWiki: boolean; avatarUrl?: string | null };
 export type User = { id: number; email: string; name: string; role: 'admin' | 'member'; memberId: number | null; mustReset: boolean; isFounder: boolean; canEditWiki: boolean };
 
 export type WikiSpace = 'company' | 'gtm' | 'design' | 'engineering';
@@ -417,7 +417,12 @@ export type ChatMessageMetadata = {
 	createdIssueTitle?: string;
 	mentionedMemberIds?: number[];
 	mentionChannel?: boolean;
+	call?: ChatCallRecord;
 };
+
+export type ChatCallRecord = { id: number; startedAt: string; endedAt?: string; durationSec?: number; participantIds?: number[] };
+
+export type ChatCall = { id: number; channelId: number; startedAt: string; startedBy: number | null; participantIds: number[]; url: string };
 
 export type ChatMessage = {
 	id: number;
@@ -446,6 +451,8 @@ export type ChatOverview = {
 	totalUnread: number;
 	totalMentions: number;
 	onlineMemberIds: number[];
+	calls: ChatCall[];
+	callsEnabled: boolean;
 	recentPreview: {
 		channelId: number;
 		channelName: string;

@@ -1,10 +1,11 @@
 <script lang="ts">
-	import { CalendarPlus, Crosshair, Diamond } from '@lucide/svelte';
+	import { CalendarPlus, Crosshair, Diamond, Plus } from '@lucide/svelte';
 	import { addDays, fmtDate } from '$lib/domain/dates';
-	import { STATUS_META } from '$lib/domain/projects';
+	import { ISSUE_STATUSES } from '$lib/domain/types';
+	import { PROJECT_COLOR_STYLES, STATUS_META, STATUS_TONE } from '$lib/domain/projects';
 	import type { Issue, Member, Project, ProjectMilestone } from '$lib/domain/types';
 	import Person from '$lib/ui/Person.svelte';
-	import { api, openIssue } from '$lib/ui/client.svelte';
+	import { api, openIssue, ui } from '$lib/ui/client.svelte';
 	import StatusIcon from './StatusIcon.svelte';
 
 	let {
@@ -22,6 +23,7 @@
 	} = $props();
 
 	let zoom = $state<'weeks' | 'months'>('weeks');
+	const msTone = $derived(PROJECT_COLOR_STYLES[project.color]);
 	let scroller = $state<HTMLDivElement>();
 
 	const dayPx = $derived(zoom === 'weeks' ? 32 : 12);
@@ -152,7 +154,19 @@
 		>
 			<Crosshair size={13} /> Today
 		</button>
+		<ul class="hidden items-center gap-3 lg:flex" aria-label="Status colours">
+			{#each ISSUE_STATUSES as st (st)}
+				<li class="inline-flex items-center gap-1.5 text-label text-text-2"><span class={['size-2 rounded-full', STATUS_TONE[st].stripe]}></span>{STATUS_META[st].label}</li>
+			{/each}
+		</ul>
 		<span class="flex-1"></span>
+		<button
+			type="button"
+			onclick={() => (ui.milestone = { projectId: project.id, milestone: null })}
+			class="inline-flex h-7 items-center gap-1.5 rounded-sm border border-border bg-surface px-2.5 text-caption text-text-2 hover:border-border-strong hover:text-text"
+		>
+			<Diamond size={13} class={msTone.text} /> Add milestone
+		</button>
 		<span class="font-mono text-label text-text-3">{issues.filter((i) => i.startDate || i.dueDate).length}/{issues.length} scheduled · {milestones.length} milestones</span>
 	</div>
 
@@ -165,9 +179,18 @@
 			</div>
 			<!-- Milestones Label Row -->
 			<div class="flex items-center gap-2 border-b border-border bg-surface/60 px-3 text-caption font-medium text-text-2" style="height: {MS_H}px">
-				<Diamond size={12} class="text-accent" />
+				<Diamond size={12} class={msTone.text} />
 				<span>Milestones</span>
 				<span class="font-mono text-label text-text-3">{milestones.length}</span>
+				<button
+					type="button"
+					onclick={() => (ui.milestone = { projectId: project.id, milestone: null })}
+					class="ml-auto inline-flex size-6 items-center justify-center rounded-xs text-text-3 hover:bg-surface-2 hover:text-text"
+					aria-label="Add milestone"
+					title="Add milestone"
+				>
+					<Plus size={14} />
+				</button>
 			</div>
 			{#each issues as issue (issue.id)}
 				{@const assignee = members.find((m) => m.id === issue.assigneeId)}
@@ -232,14 +255,30 @@
 
 				<!-- Milestones Diamond Lane -->
 				<div class="relative border-b border-border bg-surface/20" style="height: {MS_H}px">
+					<button
+						type="button"
+						class="absolute inset-0 cursor-copy"
+						aria-label="Add a milestone on a date"
+						title="Click a day to add a milestone"
+						onclick={(e) => {
+							const x = e.clientX - (e.currentTarget as HTMLElement).getBoundingClientRect().left;
+							ui.milestone = { projectId: project.id, milestone: null, dueDate: addDays(range.start, Math.floor(x / dayPx)) };
+						}}
+					></button>
 					{#each milestones as ms (ms.id)}
 						{@const left = daysBetween(range.start, ms.dueDate) * dayPx}
 						{#if left >= 0 && left <= totalWidth}
-							<div class="absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap" style="left: {left}px">
-								<span class={['size-2.5 rotate-45 border', ms.status === 'done' ? 'border-accent bg-accent' : 'border-text bg-bg']}></span>
-								<span class="rounded-xs bg-bg/90 px-1.5 py-0.5 text-caption font-medium text-text">{ms.name}</span>
+							<button
+								type="button"
+								onclick={() => (ui.milestone = { projectId: project.id, milestone: ms })}
+								title="Edit milestone {ms.name}"
+								class="group/ms absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap"
+								style="left: {left + dayPx / 2 - 5}px"
+							>
+								<span class={['size-2.5 rotate-45 border', ms.status === 'done' ? 'border-accent bg-accent' : [msTone.dot, 'border-transparent']]}></span>
+								<span class={['rounded-xs px-1.5 py-0.5 text-caption font-medium group-hover/ms:underline', ms.status === 'done' ? 'bg-accent-bg text-text-2 line-through' : [msTone.bg, msTone.text]]}>{ms.name}</span>
 								<span class="font-mono text-[10px] text-text-3">{fmtDate(ms.dueDate, { day: 'numeric', month: 'short' })}</span>
-							</div>
+							</button>
 						{/if}
 					{/each}
 				</div>
@@ -273,16 +312,13 @@
 								onclick={() => openIssue(issue.id)}
 								title="{issue.key} · {issue.title} ({STATUS_META[issue.status].label})"
 								class={[
-									'absolute top-1.5 z-10 flex h-6.5 items-center gap-1.5 overflow-hidden rounded-sm border px-2 text-left text-caption transition-colors',
-									issue.status === 'done'
-										? 'border-accent/50 bg-accent-bg text-text'
-										: issue.status === 'blocked'
-											? 'border-danger/60 bg-danger-bg text-danger'
-											: 'border-border-strong bg-surface text-text hover:border-accent',
+									'absolute top-1.5 z-10 flex h-6.5 items-center gap-1.5 overflow-hidden rounded-sm border pr-2 pl-0 text-left text-caption transition-[filter] hover:brightness-110',
+									STATUS_TONE[issue.status].chip,
 								]}
 								style="left: {bar.left}px; width: {bar.width}px"
 							>
-								{#if assignee}<span class="shrink-0 font-mono text-[10px] text-text-3">{assignee.name.slice(0, 2).toUpperCase()}</span>{/if}
+								<span class={['h-full w-1 shrink-0', STATUS_TONE[issue.status].stripe]} aria-hidden="true"></span>
+								{#if assignee}<span class="shrink-0 font-mono text-[10px] opacity-70">{assignee.name.slice(0, 2).toUpperCase()}</span>{/if}
 								<span class="truncate font-medium">{issue.title}</span>
 							</button>
 						{/if}

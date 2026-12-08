@@ -54,6 +54,7 @@
 	import ShortcutsModal from '$lib/ui/ShortcutsModal.svelte';
 	import { api, initPortalPrefs, openIssue, openNewIssue, openPost, toggleSidebar, ui } from '$lib/ui/client.svelte';
 	import EditProjectModal from '$lib/ui/pm/EditProjectModal.svelte';
+	import MilestoneModal from '$lib/ui/pm/MilestoneModal.svelte';
 	import IssueDrawer from '$lib/ui/pm/IssueDrawer.svelte';
 	import NewIssueModal from '$lib/ui/pm/NewIssueModal.svelte';
 	import NewProjectModal from '$lib/ui/pm/NewProjectModal.svelte';
@@ -63,6 +64,8 @@
 	import ChatLightbox from '$lib/ui/chat/ChatLightbox.svelte';
 	import ChatSidebarNav from '$lib/ui/chat/ChatSidebarNav.svelte';
 	import ChatToast from '$lib/ui/chat/ChatToast.svelte';
+	import CallDock from '$lib/ui/chat/CallDock.svelte';
+	import { initCalls } from '$lib/ui/chat/call.svelte';
 	import MessageToIssueModal from '$lib/ui/chat/MessageToIssueModal.svelte';
 	import NewChannelModal from '$lib/ui/chat/NewChannelModal.svelte';
 	import NewDmModal from '$lib/ui/chat/NewDmModal.svelte';
@@ -128,6 +131,8 @@
 		}
 	});
 
+	$effect(() => initCalls(meId, ws.members));
+
 	onMount(() => {
 		initTheme();
 		initPortalPrefs();
@@ -140,6 +145,7 @@
 			!ui.issueId &&
 			!ui.newIssue &&
 			!ui.newProject &&
+			!ui.milestone &&
 			!ui.agent &&
 			invalidate('desk:workspace');
 		const t = setInterval(refresh, 30_000);
@@ -1010,12 +1016,14 @@
 <NewIssueModal />
 <NewProjectModal />
 <EditProjectModal />
+<MilestoneModal />
 <TeamModal />
 <NewChannelModal />
 <NewDmModal />
 <MessageToIssueModal />
 <ChatLightbox />
 <ChatToast />
+<CallDock members={ws.members} />
 <CommandPalette />
 
 {#if projCtx}

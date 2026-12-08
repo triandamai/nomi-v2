@@ -2,10 +2,10 @@
 	import { Check, Flag, Plus, Trash2, Upload } from '@lucide/svelte';
 	import Button from '$ds/actions/Button.svelte';
 	import { fmtDate } from '$lib/domain/dates';
-	import { projectHealth, STATUS_META, subtaskStats } from '$lib/domain/projects';
+	import { PROJECT_COLOR_STYLES, STATUS_META, projectHealth, subtaskStats } from '$lib/domain/projects';
 	import type { Issue, Member, Project, ProjectMilestone } from '$lib/domain/types';
 	import Person from '$lib/ui/Person.svelte';
-	import { api, openIssue, openNewIssue } from '$lib/ui/client.svelte';
+	import { api, openIssue, openNewIssue, ui } from '$lib/ui/client.svelte';
 	import StatusIcon from './StatusIcon.svelte';
 
 	let {
@@ -55,18 +55,6 @@
 		return rows;
 	});
 
-	let msName = $state('');
-	let msDue = $state('');
-	let addingMs = $state(false);
-
-	async function addMilestone(e: SubmitEvent) {
-		e.preventDefault();
-		if (!msName.trim() || !msDue) return;
-		await api('POST', `/api/projects/${project.id}/milestones`, { name: msName.trim(), dueDate: msDue, status: 'open' }, 'Milestone added');
-		msName = '';
-		msDue = '';
-		addingMs = false;
-	}
 </script>
 
 <div class="mx-auto flex w-full max-w-[1200px] flex-col gap-6 p-5 md:p-6">
@@ -161,19 +149,10 @@
 			<section class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
 				<div class="flex items-center justify-between">
 					<h2 class="text-ui font-semibold">Milestones</h2>
-					<button type="button" onclick={() => (addingMs = !addingMs)} class="inline-flex items-center gap-1 text-caption text-text-2 hover:text-text">
+					<button type="button" onclick={() => (ui.milestone = { projectId: project.id, milestone: null })} class="inline-flex items-center gap-1 text-caption text-text-2 hover:text-text">
 						<Plus size={13} /> Add
 					</button>
 				</div>
-				{#if addingMs}
-					<form onsubmit={addMilestone} class="flex flex-col gap-2 rounded-sm border border-border bg-bg p-3">
-						<input bind:value={msName} placeholder="Milestone name" class="h-8 rounded-xs border border-border bg-surface px-2.5 text-caption outline-none focus:border-accent" />
-						<div class="flex items-center gap-2">
-							<input type="date" bind:value={msDue} class="h-8 flex-1 rounded-xs border border-border bg-surface px-2.5 text-caption outline-none focus:border-accent" />
-							<Button type="submit" label="Save" />
-						</div>
-					</form>
-				{/if}
 				<ul class="flex flex-col gap-1.5">
 					{#each milestones as ms (ms.id)}
 						<li class="group flex items-center gap-2.5 rounded-sm border border-border bg-bg px-3 py-2">
@@ -188,14 +167,21 @@
 							>
 								<Check size={11} strokeWidth={2.5} />
 							</button>
-							<Flag size={13} class="shrink-0 text-text-3" />
-							<span class={['min-w-0 flex-1 truncate text-caption', ms.status === 'done' ? 'text-text-3 line-through' : 'text-text']}>{ms.name}</span>
-							<span class="shrink-0 font-mono text-label text-text-3">{fmtDate(ms.dueDate, { day: 'numeric', month: 'short', year: '2-digit' })}</span>
+							<Flag size={13} class={['shrink-0', ms.status === 'done' ? 'text-text-3' : PROJECT_COLOR_STYLES[project.color].text]} />
+							<button
+								type="button"
+								onclick={() => (ui.milestone = { projectId: project.id, milestone: ms })}
+								title="Edit milestone"
+								class={['min-w-0 flex-1 truncate text-left text-caption hover:underline', ms.status === 'done' ? 'text-text-3 line-through' : 'text-text']}
+							>
+								{ms.name}
+							</button>
+							<span class={['shrink-0 font-mono text-label', ms.status !== 'done' && ms.dueDate < today ? 'text-danger' : 'text-text-3']}>{fmtDate(ms.dueDate, { day: 'numeric', month: 'short', year: '2-digit' })}</span>
 							<button
 								type="button"
 								onclick={() => api('DELETE', `/api/projects/${project.id}/milestones/${ms.id}`, undefined, 'Milestone removed')}
-								class="opacity-0 text-text-3 hover:text-danger group-hover:opacity-100"
-								aria-label="Delete milestone"
+								class="text-text-3 opacity-0 group-hover:opacity-100 hover:text-danger focus-visible:opacity-100"
+								aria-label="Delete milestone {ms.name}"
 							>
 								<Trash2 size={12} />
 							</button>

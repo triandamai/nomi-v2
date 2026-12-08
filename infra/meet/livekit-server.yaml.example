@@ -1,0 +1,13 @@
+port: 7880
+redis:
+  address: redis:6379
+keys:
+  meet: <LIVEKIT_API_SECRET from env.d/common>
+rtc:
+  udp_port: 7882
+  tcp_port: 7881
+  use_external_ip: true
+webhook:
+  api_key: meet
+  urls:
+    - https://<MEET_HOST>/api/v1.0/rooms/webhooks-livekit/
