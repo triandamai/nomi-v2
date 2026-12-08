@@ -11,5 +11,5 @@
 {#if label}
 	<Glyph {size} strokeWidth={1.5} role="img" aria-label={label} />
 {:else}
-	<Glyph {size} strokeWidth={1.5} />
+	<Glyph {size} strokeWidth={1.5} aria-hidden="true" />
 {/if}

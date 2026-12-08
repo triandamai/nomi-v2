@@ -57,6 +57,7 @@ export function findClassProblems(source: string, isKnown: (name: string) => boo
 		const utility = name.split(':').pop() ?? name;
 		if (HEX.test(name)) problems.push(`raw colour: ${name}`);
 		else if (name.startsWith('dark:') || name.includes(':dark:')) problems.push(`dark: variant: ${name}`);
+		else if (/^bg-(gradient|linear|radial|conic)-/.test(utility)) problems.push(`gradient background: ${name}`);
 		else if (/^-?(inset-)?shadow-/.test(utility) && !ALLOWED_SHADOWS.has(utility)) problems.push(`shadow on a flat element: ${name}`);
 		else if (name.includes('[')) problems.push(`arbitrary value: ${name}`);
 		else if (!isKnown(name)) problems.push(`unknown class: ${name}`);
