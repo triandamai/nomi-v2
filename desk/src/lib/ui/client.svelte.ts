@@ -1,6 +1,6 @@
 import { browser } from '$app/environment';
 import { invalidateAll } from '$app/navigation';
-import type { Idea, IssueStatus, IssueType, Item, Post, Project, Team } from '$lib/domain/types';
+import type { Idea, IssueStatus, IssueType, Item, Post, Project, ProjectMilestone, Team } from '$lib/domain/types';
 
 const SIDEBAR_KEY = 'nomi-portal-sidebar';
 const DENSITY_KEY = 'nomi-portal-density';
@@ -21,6 +21,7 @@ export const ui = $state({
 	newProject: false,
 	editProject: null as Project | null,
 	teamModal: null as null | { team: Team | null },
+	milestone: null as null | { projectId: number; milestone: ProjectMilestone | null; dueDate?: string },
 	palette: false,
 	shortcuts: false,
 	sidebarCollapsed: false,

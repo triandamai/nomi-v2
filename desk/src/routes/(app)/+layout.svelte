@@ -54,6 +54,7 @@
 	import ShortcutsModal from '$lib/ui/ShortcutsModal.svelte';
 	import { api, initPortalPrefs, openIssue, openNewIssue, openPost, toggleSidebar, ui } from '$lib/ui/client.svelte';
 	import EditProjectModal from '$lib/ui/pm/EditProjectModal.svelte';
+	import MilestoneModal from '$lib/ui/pm/MilestoneModal.svelte';
 	import IssueDrawer from '$lib/ui/pm/IssueDrawer.svelte';
 	import NewIssueModal from '$lib/ui/pm/NewIssueModal.svelte';
 	import NewProjectModal from '$lib/ui/pm/NewProjectModal.svelte';
@@ -140,6 +141,7 @@
 			!ui.issueId &&
 			!ui.newIssue &&
 			!ui.newProject &&
+			!ui.milestone &&
 			!ui.agent &&
 			invalidate('desk:workspace');
 		const t = setInterval(refresh, 30_000);
@@ -1010,6 +1012,7 @@
 <NewIssueModal />
 <NewProjectModal />
 <EditProjectModal />
+<MilestoneModal />
 <TeamModal />
 <NewChannelModal />
 <NewDmModal />
