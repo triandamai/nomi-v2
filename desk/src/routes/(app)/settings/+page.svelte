@@ -20,6 +20,7 @@
 	import Button from '$ds/actions/Button.svelte';
 	import { SOUND_PRESETS } from '$lib/domain/notify';
 	import type { ChatNotificationScope, ChatSoundPreset, PortalAiSettings } from '$lib/domain/types';
+	import AgentSettings from '$lib/ui/AgentSettings.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import { chatUi, loadNotifyPrefs, saveNotifyPrefs } from '$lib/ui/chat/chat.svelte';
 	import { playNotificationSound } from '$lib/ui/chat/notify-sound';
@@ -32,7 +33,7 @@
 	import { api, setDensity, toast, toggleSidebar, ui } from '$lib/ui/client.svelte';
 	import { applyDeskTheme, themeState } from '$lib/ui/theme.svelte';
 
-	type TabKey = 'notifications' | 'ai' | 'integrations' | 'appearance' | 'general';
+	type TabKey = 'notifications' | 'ai' | 'agents' | 'integrations' | 'appearance' | 'general';
 
 	let { data } = $props();
 	const pm = $derived(data.pm);
@@ -68,7 +69,7 @@
 
 	$effect(() => {
 		const t = page.url.searchParams.get('tab') as TabKey | null;
-		if (t && ['notifications', 'ai', 'integrations', 'appearance', 'general'].includes(t)) {
+		if (t && ['notifications', 'ai', 'agents', 'integrations', 'appearance', 'general'].includes(t)) {
 			tab = t;
 		}
 		const g = page.url.searchParams.get('google');
@@ -275,12 +276,13 @@
 	}
 </script>
 
-<PageHeader title="Settings" sub="Manage notifications, Portal AI model, Google Drive, appearance, and account preferences." />
+<PageHeader title="Settings" sub="Manage notifications, Portal AI model, coding agents, Google Drive, appearance, and account preferences." />
 
 <div class="mb-6 flex items-center gap-1 overflow-x-auto border-b border-border">
 	{#each [
 		['notifications', 'Notifications & Sound'],
 		['ai', 'Nomi AI Model'],
+		['agents', 'Agents & MCP'],
 		['integrations', 'Google Drive & GitHub'],
 		['appearance', 'Appearance & Layout'],
 		['general', 'Profile & Shortcuts'],
@@ -540,6 +542,8 @@
 			{/if}
 		</section>
 	</div>
+{:else if tab === 'agents'}
+	<AgentSettings {isAdmin} projects={pm.projects} />
 {:else if tab === 'integrations'}
 	<div class="flex max-w-2xl flex-col gap-5">
 		<section class="rounded-md border border-border bg-surface p-5">

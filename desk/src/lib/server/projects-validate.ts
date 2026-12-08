@@ -13,14 +13,15 @@ import {
 import { normalizeProjectKey, slugifyTeam } from '$lib/domain/projects';
 
 const optDate = z
-	.union([z.string(), z.null(), z.undefined()])
+	.string()
+	.nullish()
 	.transform((v) => {
 		const s = (v ?? '').trim();
 		return s || null;
 	})
 	.refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Use YYYY-MM-DD');
 
-const optInt = z.union([z.number().int().positive(), z.null(), z.undefined()]).transform((v) => (typeof v === 'number' ? v : null));
+const optInt = z.number().int().positive().nullish().transform((v) => v ?? null);
 
 const safeUrl = z
 	.string()
@@ -48,7 +49,14 @@ const projectSchema = z.object({
 	memberIds: z.array(z.number().int().positive()).max(100).optional(),
 });
 
-const projectPatchSchema = projectSchema.partial().extend({
+function editable<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+	const shape = Object.fromEntries(
+		Object.entries(schema.shape).map(([k, v]) => [k, z.optional((v instanceof z.ZodDefault ? v.unwrap() : v) as z.ZodType)]),
+	) as unknown as { [K in keyof S]: z.ZodOptional<S[K] extends z.ZodDefault<infer I> ? I : S[K]> };
+	return z.object(shape);
+}
+
+const projectPatchSchema = editable(projectSchema).extend({
 	archived: z.boolean().optional(),
 	favorite: z.boolean().optional(),
 });
@@ -89,7 +97,7 @@ const issueCreateSchema = z.object({
 	blockedByIds: z.array(z.number().int().positive()).max(30).optional(),
 });
 
-const issuePatchSchema = issueCreateSchema.omit({ projectId: true }).partial().extend({
+const issuePatchSchema = editable(issueCreateSchema.omit({ projectId: true })).extend({
 	projectId: z.number().int().positive().optional(),
 	position: z.number().int().min(0).optional(),
 	archived: z.boolean().optional(),
@@ -146,7 +154,7 @@ const teamCreateSchema = z.object({
 	memberIds: z.array(z.number().int().positive()).max(100).default([]),
 });
 
-const teamPatchSchema = teamCreateSchema.partial();
+const teamPatchSchema = editable(teamCreateSchema);
 
 function formatResult<T>(res: z.ZodSafeParseResult<T>): { ok: true; data: T } | { ok: false; errors: Record<string, string> } {
 	if (res.success) return { ok: true, data: res.data };
@@ -161,8 +169,9 @@ function formatResult<T>(res: z.ZodSafeParseResult<T>): { ok: true; data: T } | 
 export const parseProjectCreate = (input: unknown) => formatResult(projectSchema.safeParse(input));
 export const parseProjectPatch = (input: unknown) => formatResult(projectPatchSchema.safeParse(input));
 export const parseMilestone = (input: unknown) => formatResult(milestoneSchema.safeParse(input));
+export const parseMilestonePatch = (input: unknown) => formatResult(editable(milestoneSchema).safeParse(input));
 export const parseSprint = (input: unknown) => formatResult(sprintSchema.safeParse(input));
-export const parseSprintPatch = (input: unknown) => formatResult(sprintSchema.partial().safeParse(input));
+export const parseSprintPatch = (input: unknown) => formatResult(editable(sprintSchema).safeParse(input));
 export const parseIssueCreate = (input: unknown) => formatResult(issueCreateSchema.safeParse(input));
 export const parseIssuePatch = (input: unknown) => formatResult(issuePatchSchema.safeParse(input));
 export const parseIssueBulk = (input: unknown) => formatResult(issueBulkSchema.safeParse(input));

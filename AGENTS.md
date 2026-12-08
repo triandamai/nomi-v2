@@ -5,3 +5,14 @@
 - **Green CI:** Diagnose and fix every failing CI check at its root cause and watch until green.
 - **No AI attribution:** Write Conventional Commits as a human author. Never credit an AI tool or model in commits, PRs, comments, tags, or release notes.
 - **Test-first:** Write or update a failing test first, implement the minimal fix, and never report a check as passing without running it.
+
+## Portal board tracking (mandatory)
+
+Every non-trivial task is a card on the Nomi Portal board (MCP server `nomi-portal`, `<portal>/api/mcp`; setup in Portal → Settings → Agents & MCP).
+
+1. **Before writing code**, call `nomi_start_task` with a short title and the current branch. Portal picks up the matching card itself, so don't create one by hand. If it answers `needsChoice`, call it again with the right `issueKey`, or with `createNew: true` for genuinely new work.
+2. **Branch and PR:** use the branch it returns (`feat/kan-62-…`) and put `Closes KAN-62` in the PR body.
+3. **After opening the PR**, call `nomi_link_pr`; the card moves to Review. On merge, the GitHub webhook moves it to Done.
+4. **Work without a PR** is closed with `nomi_complete_task`.
+
+No MCP client? Use `scripts/nomi-task.sh` with `NOMI_PORTAL_URL` and `NOMI_PORTAL_TOKEN`.

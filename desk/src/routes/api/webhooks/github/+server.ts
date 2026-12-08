@@ -1,5 +1,5 @@
 import { error, json } from '@sveltejs/kit';
-import { normalizePrSnapshot, syncPullRequestToIssues, verifyGitHubWebhookSignature } from '$lib/server/github-pr-sync';
+import { normalizePrSnapshot, syncPullRequestToIssues, trackUntrackedPr, verifyGitHubWebhookSignature } from '$lib/server/github-pr-sync';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request }) => {
@@ -21,5 +21,7 @@ export const POST: RequestHandler = async ({ request }) => {
 	if (!snap) return json({ ok: true, matchedKeys: [], updatedCount: 0 });
 
 	const result = await syncPullRequestToIssues(snap);
-	return json({ ok: true, ...result });
+	if (result.matchedKeys.length) return json({ ok: true, ...result });
+	const untracked = await trackUntrackedPr(snap);
+	return json({ ok: true, ...result, untracked });
 };

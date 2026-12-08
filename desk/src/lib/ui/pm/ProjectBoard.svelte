@@ -5,6 +5,7 @@
 	import { ISSUE_STATUSES, type Issue, type IssueStatus, type Member, type Project } from '$lib/domain/types';
 	import Person from '$lib/ui/Person.svelte';
 	import { api, openIssue, openNewIssue } from '$lib/ui/client.svelte';
+	import AgentPill from './AgentPill.svelte';
 	import PrBadge from './PrBadge.svelte';
 	import PriorityIcon from './PriorityIcon.svelte';
 	import StatusIcon from './StatusIcon.svelte';
@@ -178,6 +179,7 @@
 								<span class="shrink-0 font-mono whitespace-nowrap text-text-3">{issue.key}</span>
 								<PriorityIcon priority={issue.priority} size={13} />
 								<PrBadge {issue} compact />
+								<AgentPill {issue} />
 								{#if issue.dueDate}
 									<span class={['inline-flex shrink-0 items-center gap-1 whitespace-nowrap', late ? 'text-danger' : isToday ? 'text-warning' : 'text-text-3']}>
 										<Calendar size={11} />

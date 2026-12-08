@@ -1,4 +1,5 @@
 import { error, redirect, type Handle } from '@sveltejs/kit';
+import { agentBearer, isAgentApiPath, userForAgentToken } from '$lib/server/agent-auth';
 import { hasBrainBearerToken, isBrainReadRequest } from '$lib/server/brain-auth';
 import { ensureReady } from '$lib/server/db';
 import { ensureRotation, sessionUser } from '$lib/server/repo';
@@ -11,9 +12,18 @@ let lastRotation = 0;
 export const handle: Handle = async ({ event, resolve }) => {
 	await ensureReady();
 
-	const token = event.cookies.get(SESSION_COOKIE);
-	event.locals.user = token ? await sessionUser(token) : null;
 	const path = event.url.pathname;
+	const agentToken = isAgentApiPath(path) ? agentBearer(event.request) : null;
+	if (agentToken) {
+		const agent = await userForAgentToken(agentToken);
+		if (!agent) error(401, { message: 'This Nomi Portal agent token is unknown or revoked. Create a new one in Settings → Agents & MCP.' });
+		event.locals.user = agent.user;
+		event.locals.agentTokenId = agent.tokenId;
+		event.locals.agentTokenName = agent.tokenName;
+	} else {
+		const token = event.cookies.get(SESSION_COOKIE);
+		event.locals.user = token ? await sessionUser(token) : null;
+	}
 	const brainTokenAllowed = isBrainReadRequest(path, event.request.method) && hasBrainBearerToken(event.request);
 
 	if (!event.locals.user && !brainTokenAllowed && !PUBLIC.some((p) => p.test(path))) {
@@ -28,7 +38,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	// JSON writes come only from this site (forms are already checked by SvelteKit).
-	if (path.startsWith('/api/') && !path.startsWith('/api/webhooks/') && event.request.method !== 'GET') {
+	if (path.startsWith('/api/') && !path.startsWith('/api/webhooks/') && !agentToken && event.request.method !== 'GET') {
 		const origin = event.request.headers.get('origin');
 		if (origin && origin !== event.url.origin) error(403, { message: 'Cross-site request blocked.' });
 	}
