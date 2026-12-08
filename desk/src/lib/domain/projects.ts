@@ -54,6 +54,15 @@ export const PROJECT_COLOR_STYLES: Record<ProjectColor, { bg: string; text: stri
 	orange: { bg: 'bg-crew-dana-bg', text: 'text-crew-dana-ink', dot: 'bg-crew-dana' },
 };
 
+export const STATUS_TONE: Record<IssueStatus, { chip: string; stripe: string }> = {
+	idea: { chip: 'border-text-3/50 bg-text-3/15 text-text-2', stripe: 'bg-text-3' },
+	todo: { chip: 'border-crew-tara/60 bg-crew-tara/20 text-text', stripe: 'bg-crew-tara' },
+	in_progress: { chip: 'border-warning/60 bg-warning/20 text-text', stripe: 'bg-warning' },
+	review: { chip: 'border-crew-iris/60 bg-crew-iris/20 text-text', stripe: 'bg-crew-iris' },
+	blocked: { chip: 'border-danger/60 bg-danger/20 text-text', stripe: 'bg-danger' },
+	done: { chip: 'border-accent/60 bg-accent/20 text-text', stripe: 'bg-accent' },
+};
+
 export const DEFAULT_LABELS = ['DEV', 'PD', 'SWE', 'GTM', 'Infra', 'Finance', 'Ops', 'Design', 'Bug', 'QA'] as const;
 
 export const LABEL_DOT: Record<string, string> = {
