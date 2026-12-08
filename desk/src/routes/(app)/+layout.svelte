@@ -64,6 +64,8 @@
 	import ChatLightbox from '$lib/ui/chat/ChatLightbox.svelte';
 	import ChatSidebarNav from '$lib/ui/chat/ChatSidebarNav.svelte';
 	import ChatToast from '$lib/ui/chat/ChatToast.svelte';
+	import CallDock from '$lib/ui/chat/CallDock.svelte';
+	import { initCalls } from '$lib/ui/chat/call.svelte';
 	import MessageToIssueModal from '$lib/ui/chat/MessageToIssueModal.svelte';
 	import NewChannelModal from '$lib/ui/chat/NewChannelModal.svelte';
 	import NewDmModal from '$lib/ui/chat/NewDmModal.svelte';
@@ -128,6 +130,8 @@
 			expandedProjects = { [activeProjects[0].id]: true };
 		}
 	});
+
+	$effect(() => initCalls(meId, ws.members));
 
 	onMount(() => {
 		initTheme();
@@ -1019,6 +1023,7 @@
 <MessageToIssueModal />
 <ChatLightbox />
 <ChatToast />
+<CallDock members={ws.members} />
 <CommandPalette />
 
 {#if projCtx}

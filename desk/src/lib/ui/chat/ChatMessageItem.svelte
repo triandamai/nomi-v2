@@ -17,6 +17,7 @@
 	import PriorityIcon from '$lib/ui/pm/PriorityIcon.svelte';
 	import StatusIcon from '$lib/ui/pm/StatusIcon.svelte';
 	import { timeAgo } from '$lib/ui/ws';
+	import CallCard from './CallCard.svelte';
 	import { chatUi } from './chat.svelte';
 	import { formatBytes } from './image-compress';
 
@@ -310,6 +311,8 @@
 					</button>
 				</div>
 			</div>
+		{:else if message.metadata.call}
+			<CallCard channelId={message.channelId} record={message.metadata.call} {members} />
 		{:else if message.body}
 			<div class="space-y-1.5 text-ui leading-relaxed text-text break-words">
 				{#each blocks as blk, bi (bi)}

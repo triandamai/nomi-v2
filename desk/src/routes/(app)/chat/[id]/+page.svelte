@@ -32,6 +32,7 @@
 	import ChatComposer from '$lib/ui/chat/ChatComposer.svelte';
 	import ChatMessageItem from '$lib/ui/chat/ChatMessageItem.svelte';
 	import ChatThreadPanel from '$lib/ui/chat/ChatThreadPanel.svelte';
+	import CallButton from '$lib/ui/chat/CallButton.svelte';
 	import {
 		chatUi,
 		getBotThinking,
@@ -240,7 +241,7 @@
 	$effect(() => {
 		const cid = channelId;
 		return onChatEvent((ev) => {
-			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking') return;
+			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking' || ev.type === 'call:update') return;
 			if (ev.channelId !== cid) return;
 			const nearBottom = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140 : true;
 			void loadMessages({ scrollBottom: ev.type === 'message:new' && nearBottom });
@@ -392,7 +393,7 @@
 
 					<span class="flex-1"></span>
 
-					<!-- Right Header Controls -->
+					<CallButton channelId={channel.id} members={ws.members} />
 					<button
 						type="button"
 						onclick={() => (rightPanel = rightPanel?.kind === 'info' ? null : { kind: 'info' })}

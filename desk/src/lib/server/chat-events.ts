@@ -1,3 +1,4 @@
+import type { ChatCall } from '$lib/domain/types';
 import { sql } from './db';
 
 export type ChatStreamEvent =
@@ -22,7 +23,8 @@ export type ChatStreamEvent =
 	| { type: 'channel:update'; channelId: number }
 	| { type: 'typing'; channelId: number; parentId: number | null; memberId: number }
 	| { type: 'bot:thinking'; channelId: number; parentId: number | null; botName: string; active: boolean }
-	| { type: 'presence'; onlineMemberIds: number[] };
+	| { type: 'presence'; onlineMemberIds: number[] }
+	| { type: 'call:update'; channelId: number; call: ChatCall | null };
 
 type Subscriber = {
 	memberId: number;

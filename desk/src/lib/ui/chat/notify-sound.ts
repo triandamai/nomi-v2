@@ -86,3 +86,19 @@ export function playNotificationSound(preset: ChatSoundPreset, opts: { force?: b
 		return false;
 	}
 }
+
+export function playRingTone(): boolean {
+	if (!browser) return false;
+	const ac = getAudioContext();
+	if (!ac) return false;
+	if (ac.state === 'suspended') void ac.resume().catch(() => {});
+	try {
+		for (const at of [0, 0.42]) {
+			tone(ac, 660, at, 0.16, 0.18, 'sine');
+			tone(ac, 880, at + 0.17, 0.2, 0.18, 'sine');
+		}
+		return true;
+	} catch {
+		return false;
+	}
+}

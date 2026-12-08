@@ -1,0 +1,9 @@
+DB_HOST=postgresql
+DB_NAME=meet
+DB_USER=meet
+DB_PASSWORD=<generate: openssl rand -hex 24>
+DB_PORT=5432
+
+POSTGRES_DB=meet
+POSTGRES_USER=meet
+POSTGRES_PASSWORD=${DB_PASSWORD}

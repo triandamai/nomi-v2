@@ -23,6 +23,7 @@
 	import AgentSettings from '$lib/ui/AgentSettings.svelte';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import ProfileSettings from '$lib/ui/ProfileSettings.svelte';
+	import CallsSettings from '$lib/ui/CallsSettings.svelte';
 	import { chatUi, loadNotifyPrefs, saveNotifyPrefs } from '$lib/ui/chat/chat.svelte';
 	import { playNotificationSound } from '$lib/ui/chat/notify-sound';
 	import {
@@ -284,7 +285,7 @@
 		['notifications', 'Notifications & Sound'],
 		['ai', 'Nomi AI Model'],
 		['agents', 'Agents & MCP'],
-		['integrations', 'Google Drive & GitHub'],
+		['integrations', 'Integrations'],
 		['appearance', 'Appearance & Layout'],
 		['general', 'Profile & Shortcuts'],
 	] as [k, l] (k)}
@@ -547,6 +548,7 @@
 	<AgentSettings {isAdmin} projects={pm.projects} />
 {:else if tab === 'integrations'}
 	<div class="flex max-w-2xl flex-col gap-5">
+		{#if isAdmin}<CallsSettings />{/if}
 		<section class="rounded-md border border-border bg-surface p-5">
 			<div class="flex flex-wrap items-start justify-between gap-4">
 				<div class="flex items-start gap-3">
