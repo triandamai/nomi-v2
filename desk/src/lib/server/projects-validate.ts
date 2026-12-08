@@ -13,14 +13,15 @@ import {
 import { normalizeProjectKey, slugifyTeam } from '$lib/domain/projects';
 
 const optDate = z
-	.union([z.string(), z.null(), z.undefined()])
+	.string()
+	.nullish()
 	.transform((v) => {
 		const s = (v ?? '').trim();
 		return s || null;
 	})
 	.refine((v) => v === null || /^\d{4}-\d{2}-\d{2}$/.test(v), 'Use YYYY-MM-DD');
 
-const optInt = z.union([z.number().int().positive(), z.null(), z.undefined()]).transform((v) => (typeof v === 'number' ? v : null));
+const optInt = z.number().int().positive().nullish().transform((v) => v ?? null);
 
 const safeUrl = z
 	.string()
