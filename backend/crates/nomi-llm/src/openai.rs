@@ -222,7 +222,6 @@ impl LlmProvider for OpenAiProvider {
             let mut input_tokens: u32 = 0;
             let mut cached_input_tokens: u32 = 0;
             let mut output_tokens: u32 = 0;
-            let mut reasoning_tokens: u32 = 0;
 
             loop {
                 let event = match events.next().await {
@@ -231,20 +230,6 @@ impl LlmProvider for OpenAiProvider {
                 };
 
                 if event.data == "[DONE]" {
-                    // Chat Completions never exposes the actual reasoning trace for o-series
-                    // models — only a token count — so this is the most honest thing to surface:
-                    // a note that reasoning happened, not fabricated reasoning text.
-                    if reasoning_tokens > 0 {
-                        let index = next_index;
-                        yield StreamEvent::ContentBlockStart { index, block: PartialBlock::Thinking };
-                        yield StreamEvent::ThinkingDelta {
-                            index,
-                            text: format!(
-                                "(OpenAI used internal reasoning — its API doesn't expose the trace; ~{reasoning_tokens} reasoning tokens spent)"
-                            ),
-                        };
-                        yield StreamEvent::ContentBlockDone { index };
-                    }
                     if cached_input_tokens > 0 {
                         yield StreamEvent::CacheUsage { cached_input_tokens };
                     }
@@ -260,11 +245,6 @@ impl LlmProvider for OpenAiProvider {
                         input_tokens = usage.get("prompt_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                         cached_input_tokens = usage.pointer("/prompt_tokens_details/cached_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
                         output_tokens = usage.get("completion_tokens").and_then(|v| v.as_u64()).unwrap_or(0) as u32;
-                        reasoning_tokens = usage
-                            .get("completion_tokens_details")
-                            .and_then(|d| d.get("reasoning_tokens"))
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or(0) as u32;
                     }
                 }
 

@@ -73,7 +73,7 @@ describe('project & drive helpers', () => {
 			id: 1, projectId: 1, number: 1, key: 'KAN-1', type: 'task', parentId: null, sprintId: null,
 			title: 'Waitlist UI', description: '', status: 'todo', priority: 'low', assigneeId: 1, reporterId: 1,
 			startDate: null, dueDate: '2026-12-10', estimate: '', recur: '', labels: ['PD'],
-			githubBranch: '', githubPrUrl: '', githubPrNumber: null, githubPrState: '', githubPrTitle: '', wikiSlug: '', releaseTag: '', favoritedBy: [],
+			githubBranch: '', githubPrUrl: '', githubPrNumber: null, githubPrState: '', githubPrTitle: '', agentName: '', agentState: '', agentNote: '', agentUpdatedAt: null, wikiSlug: '', releaseTag: '', favoritedBy: [],
 			blockedByIds: [], commentCount: 0, fileCount: 0, archived: false, position: 0,
 			createdAt: '2026-12-01T00:00:00Z', updatedAt: '2026-12-01T00:00:00Z', completedAt: null,
 		};

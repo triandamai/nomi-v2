@@ -103,6 +103,10 @@ impl SubAgent for HealthAgent {
         true
     }
 
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn uses_personality(&self) -> bool {
         true
     }
@@ -153,5 +157,6 @@ mod tests {
         let catalog: Vec<String> = catalog_tools(&agent).iter().map(|t| t.definition().name).collect();
         let own: Vec<String> = agent.tools().into_iter().map(|t| t.name).collect();
         assert_eq!(catalog, own, "custom agents are granted the same tools the health agent runs");
+        assert_eq!(agent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
     }
 }

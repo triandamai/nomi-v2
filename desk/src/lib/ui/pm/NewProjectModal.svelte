@@ -27,6 +27,12 @@
 	let dueDate = $state('');
 	let isPrivate = $state(false);
 	let errors = $state<Record<string, string>>({});
+	const otherErrors = $derived(
+		Object.entries(errors)
+			.filter(([k]) => k !== 'name' && k !== 'key')
+			.map(([, v]) => v)
+			.join(' '),
+	);
 	let saving = $state(false);
 
 	$effect.pre(() => {
@@ -227,6 +233,7 @@
 			</div>
 
 			<div class="flex items-center justify-end gap-2 border-t border-border px-4 py-3">
+				{#if otherErrors}<p class="mr-auto text-caption text-danger" role="alert">{otherErrors}</p>{/if}
 				<Button variant="ghost" label="Cancel" onclick={close} />
 				<Button type="submit" label={saving ? 'Creating…' : 'Create project'} disabled={saving} />
 			</div>

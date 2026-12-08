@@ -45,7 +45,7 @@ def main():
         "",
         "| Metric | Coverage |",
         "| --- | --- |",
-        *[f"| {m.capitalize()} | {cell(report['totals'][m])} |" for m in METRICS],
+        *[f"| {m.capitalize()} | {cell(report['totals'][m])} |" for m in METRICS if report["totals"][m]["count"] > 0],
         "",
     ]
 

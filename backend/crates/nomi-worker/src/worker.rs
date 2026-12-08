@@ -48,16 +48,15 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
     }
 
     let catalog = nomi_server::build_tool_catalog(project_storage.clone());
-    let registry = nomi_server::build_agent_registry(&pool, project_storage.clone(), catalog.clone());
     let turn_registry = nomi_server::build_agent_registry(&pool, project_storage, catalog.clone());
     let turns = std::sync::Arc::new(Turns {
         pool: pool.clone(),
-        mqtt: mqtt.clone(),
-        s3: s3.clone(),
+        mqtt,
+        s3,
         settings_key,
-        http_client: http_client.clone(),
+        http_client,
         registry: turn_registry,
-        catalog: catalog.clone(),
+        catalog,
     });
     let slots = Slots::default();
     let finished = std::sync::Arc::new(tokio::sync::Notify::new());
@@ -135,6 +134,9 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
         }
 
         loop {
+            let Some(slot) = slots.try_take(turn_concurrency().await) else {
+                break; // every slot busy: a finishing turn or resume wakes the loop again
+            };
             let claimed = match nomi_turn::approval::claim_next(&pool).await {
                 Ok(Some(job)) => job,
                 Ok(None) => break,
@@ -144,90 +146,120 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
                 }
             };
 
-            let session_id: Result<Uuid, sqlx::Error> = sqlx::query_scalar("SELECT session_id FROM messages WHERE id = $1")
-                .bind(claimed.message_id)
-                .fetch_one(&pool)
-                .await;
-            let session_id = match session_id {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve session_id for approval resume");
-                    let _ = nomi_turn::approval::mark_failed(&pool, claimed.id, &e.to_string()).await;
-                    continue;
-                }
-            };
-            let user_id: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
-                "SELECT ci.user_id FROM agent_sessions ags JOIN channel_identities ci ON ci.id = ags.sender_channel_identity_id \
-                 WHERE ags.state->>'pending_approval_message_id' = $1",
-            )
-            .bind(claimed.message_id.to_string())
-            .fetch_one(&pool)
-            .await;
-            let user_id = match user_id {
-                Ok(id) => id,
-                Err(e) => {
-                    tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve user_id for approval resume");
-                    let _ = nomi_turn::approval::mark_failed(&pool, claimed.id, &e.to_string()).await;
-                    continue;
-                }
-            };
-
-            let handle = std::panic::AssertUnwindSafe(async {
-                let provider = nomi_server::bootstrap::build_llm_provider_in_session(&pool, user_id, session_id, &settings_key, http_client.clone(), nomi_server::bootstrap::ModelPurpose::Chat).await;
-                let embedding_provider = build_embedding_provider_from_settings_or_env(&pool, &settings_key, http_client.clone(), Some(user_id)).await;
-
-                nomi_turn::resume_paused_turn_with(
-                    &pool, &mqtt, s3.as_ref(), provider.as_ref(), embedding_provider.as_ref(), &registry, &catalog,
-                    claimed.message_id, &claimed.decision, claimed.remember, &claimed.extras,
-                )
-                .await
+            let turns = turns.clone();
+            let finished = finished.clone();
+            tokio::spawn(async move {
+                let _slot = slot;
+                run_approval_resume(&turns, claimed).await;
+                finished.notify_one();
             });
+        }
+    }
+}
 
-            match handle.catch_unwind().await {
-                Ok(Ok(outcome)) => {
-                    let _ = nomi_turn::approval::mark_completed(&pool, claimed.id).await;
-                    let _ = mqtt
-                        .publish(
-                            outcome.session_id,
-                            &StreamEnvelope::TurnCompleted { turn_job_id: Uuid::nil(), message_id: outcome.message_id.unwrap_or(Uuid::nil()) },
-                        )
-                        .await;
-                    if let Some(message_id) = outcome.message_id {
-                        nomi_server::user_events::announce_chat_reply(&pool, &mqtt, user_id, outcome.session_id, message_id, &outcome.reply);
-                    }
-                    nomi_turn::activity::announce(&pool, &mqtt, outcome.session_id, user_id, nomi_turn::activity::Ended::Completed).await;
-                    tracing::info!(resume_id = %claimed.id, "worker: approval resume completed");
-                }
-                Ok(Err(e)) => {
-                    let _ = nomi_turn::approval::mark_failed(&pool, claimed.id, &e.to_string()).await;
-                    nomi_turn::activity::announce(&pool, &mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
-                    let _ = mqtt
-                        .publish(
-                            session_id,
-                            &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: e.to_string() },
-                        )
-                        .await;
-                    tracing::warn!(resume_id = %claimed.id, error = %e, "worker: approval resume failed");
-                }
-                Err(panic_err) => {
-                    let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
-                        (*s).to_string()
-                    } else if let Some(s) = panic_err.downcast_ref::<String>() {
-                        s.clone()
-                    } else {
-                        "Internal error in approval resume".to_string()
-                    };
-                    tracing::error!(resume_id = %claimed.id, panic = %msg, "worker: approval resume panicked");
-                    let _ = nomi_turn::approval::mark_failed(&pool, claimed.id, &msg).await;
-                    nomi_turn::activity::announce(&pool, &mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
-                    let _ = mqtt
-                        .publish(
-                            session_id,
-                            &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: format!("Approval resume error: {}", msg) },
-                        )
-                        .await;
-                }
+async fn run_approval_resume(turns: &Turns, claimed: nomi_turn::approval::ClaimedApprovalResume) {
+    let session_id: Result<Uuid, sqlx::Error> = sqlx::query_scalar("SELECT session_id FROM messages WHERE id = $1")
+        .bind(claimed.message_id)
+        .fetch_one(&turns.pool)
+        .await;
+    let session_id = match session_id {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve session_id for approval resume");
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            return;
+        }
+    };
+    let user_id: Result<Uuid, sqlx::Error> = sqlx::query_scalar(
+        "SELECT ci.user_id FROM agent_sessions ags JOIN channel_identities ci ON ci.id = ags.sender_channel_identity_id \
+         WHERE ags.state->>'pending_approval_message_id' = $1",
+    )
+    .bind(claimed.message_id.to_string())
+    .fetch_one(&turns.pool)
+    .await;
+    let user_id = match user_id {
+        Ok(id) => id,
+        Err(e) => {
+            tracing::error!(error = %e, resume_id = %claimed.id, "worker: failed to resolve user_id for approval resume");
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            return;
+        }
+    };
+
+    let handle = std::panic::AssertUnwindSafe(async {
+        let provider = nomi_server::bootstrap::build_llm_provider_in_session(
+            &turns.pool,
+            user_id,
+            session_id,
+            &turns.settings_key,
+            turns.http_client.clone(),
+            nomi_server::bootstrap::ModelPurpose::Chat,
+        )
+        .await;
+        let embedding_provider = build_embedding_provider_from_settings_or_env(&turns.pool, &turns.settings_key, turns.http_client.clone(), Some(user_id)).await;
+
+        nomi_turn::resume_paused_turn_with(
+            &turns.pool,
+            &turns.mqtt,
+            turns.s3.as_ref(),
+            provider.as_ref(),
+            embedding_provider.as_ref(),
+            &turns.registry,
+            &turns.catalog,
+            claimed.message_id,
+            &claimed.decision,
+            claimed.remember,
+            &claimed.extras,
+        )
+        .await
+    });
+
+    match handle.catch_unwind().await {
+        Ok(Ok(outcome)) => {
+            let _ = nomi_turn::approval::mark_completed(&turns.pool, claimed.id).await;
+            let _ = turns
+                .mqtt
+                .publish(
+                    outcome.session_id,
+                    &StreamEnvelope::TurnCompleted { turn_job_id: Uuid::nil(), message_id: outcome.message_id.unwrap_or(Uuid::nil()) },
+                )
+                .await;
+            if let Some(message_id) = outcome.message_id {
+                nomi_server::user_events::announce_chat_reply(&turns.pool, &turns.mqtt, user_id, outcome.session_id, message_id, &outcome.reply);
             }
+            nomi_turn::activity::announce(&turns.pool, &turns.mqtt, outcome.session_id, user_id, nomi_turn::activity::Ended::Completed).await;
+            tracing::info!(resume_id = %claimed.id, "worker: approval resume completed");
+        }
+        Ok(Err(e)) => {
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &e.to_string()).await;
+            nomi_turn::activity::announce(&turns.pool, &turns.mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
+            let _ = turns
+                .mqtt
+                .publish(
+                    session_id,
+                    &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: e.to_string() },
+                )
+                .await;
+            tracing::warn!(resume_id = %claimed.id, error = %e, "worker: approval resume failed");
+        }
+        Err(panic_err) => {
+            let msg = if let Some(s) = panic_err.downcast_ref::<&str>() {
+                (*s).to_string()
+            } else if let Some(s) = panic_err.downcast_ref::<String>() {
+                s.clone()
+            } else {
+                "Internal error in approval resume".to_string()
+            };
+            tracing::error!(resume_id = %claimed.id, panic = %msg, "worker: approval resume panicked");
+            let _ = nomi_turn::approval::mark_failed(&turns.pool, claimed.id, &msg).await;
+            nomi_turn::activity::announce(&turns.pool, &turns.mqtt, session_id, user_id, nomi_turn::activity::Ended::Failed).await;
+            let _ = turns
+                .mqtt
+                .publish(
+                    session_id,
+                    &StreamEnvelope::TurnFailed { turn_job_id: Uuid::nil(), error: format!("Approval resume error: {}", msg) },
+                )
+                .await;
         }
     }
 }

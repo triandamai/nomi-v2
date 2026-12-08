@@ -4,6 +4,7 @@
 import type { ContentBlock } from '$lib/adapters/api';
 
 const LEGACY_PREFIX = '🧠 ';
+const OPENAI_HIDDEN_REASONING_NOTE = /^\(OpenAI used internal reasoning — its API doesn't expose the trace; ~\d+ reasoning tokens spent\)$/;
 
 export type Groupable = {
 	id: string;
@@ -41,6 +42,7 @@ export function groupReasoning<T extends Groupable>(messages: T[]): ThreadItem<T
 
 	for (const message of messages) {
 		const text = reasoningText(message);
+		if (text !== null && OPENAI_HIDDEN_REASONING_NOTE.test(text.trim())) continue;
 		const agent = message.agent_display_name ?? null;
 		if (text !== null) {
 			const waiting = pending.get(agent);

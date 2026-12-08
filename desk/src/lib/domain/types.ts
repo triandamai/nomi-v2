@@ -79,6 +79,17 @@ export type DmLog = { memberId: number; date: string; count: number };
 
 export type Slot = { day: Day; time: string };
 export type Targets = { reels: number; x: number; days: number; dm: number };
+export type PortalAiSettings = {
+	adminModelId: string | null;
+	modelLabel: string;
+	chatEnabled: boolean;
+};
+export type BoardAutomationSettings = {
+	autoCreateUntrackedPr: boolean;
+	defaultProjectKey: string;
+	postShipLogOnMerge: boolean;
+};
+
 export type Settings = {
 	slots: Slot[];
 	anchor: string;
@@ -90,6 +101,8 @@ export type Settings = {
 	meetingUrl: string | null;
 	/** How the team sounds. Nomi (the agent) writes every script and caption in this voice. */
 	voice?: string;
+	portalAi?: PortalAiSettings;
+	boardAutomation?: BoardAutomationSettings;
 };
 
 export type AgentStep = { tool: string; label: string; ok: boolean; href?: string | null };
@@ -249,6 +262,10 @@ export type Issue = {
 	githubPrNumber: number | null;
 	githubPrState: '' | 'draft' | 'open' | 'merged' | 'closed';
 	githubPrTitle: string;
+	agentName: string;
+	agentState: '' | 'working' | 'review' | 'blocked';
+	agentNote: string;
+	agentUpdatedAt: string | null;
 	wikiSlug: string;
 	releaseTag: string;
 	favoritedBy: number[];
@@ -338,6 +355,17 @@ export type NotificationItem = {
 
 export type ChatChannelKind = 'public' | 'private' | 'dm' | 'group_dm';
 export type ChatNotifyLevel = 'all' | 'mentions' | 'muted';
+export type ChatSoundPreset = 'knock' | 'chime' | 'pop' | 'off';
+export type ChatNotificationScope = 'all' | 'mentions_dms' | 'nothing';
+
+export type ChatNotificationPrefs = {
+	soundEnabled: boolean;
+	soundPreset: ChatSoundPreset;
+	notifyScope: ChatNotificationScope;
+	muteActiveChannel: boolean;
+	dndStart: string | null;
+	dndEnd: string | null;
+};
 
 export type ChatChannelSummary = {
 	id: number;

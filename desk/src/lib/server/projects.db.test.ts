@@ -187,6 +187,8 @@ Build Login Screen,MOB-2,Task,To Do,MOB,Medium,MOB-1`;
 			body: 'Closes KAN-44',
 			htmlUrl: 'https://github.com/triandamai/nomi-v2/pull/481',
 			branch: 'feat/kan-44-prune-skills',
+			base: 'staging/0.1.40',
+			author: 'marioprasetyo',
 			state: 'open',
 		});
 		expect(openSync.matchedKeys).toContain('KAN-44');
@@ -203,6 +205,8 @@ Build Login Screen,MOB-2,Task,To Do,MOB,Medium,MOB-1`;
 			body: 'Closes KAN-44',
 			htmlUrl: 'https://github.com/triandamai/nomi-v2/pull/481',
 			branch: 'feat/kan-44-prune-skills',
+			base: 'staging/0.1.40',
+			author: 'marioprasetyo',
 			state: 'merged',
 		});
 		const afterMerge = (await loadProjectsWorkspace(userId, marioId, true)).issues.find((i) => i.key === 'KAN-44')!;

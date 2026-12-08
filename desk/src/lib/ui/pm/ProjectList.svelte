@@ -5,6 +5,7 @@
 	import { ISSUE_PRIORITIES, ISSUE_STATUSES, type Issue, type IssuePriority, type IssueStatus, type Member, type Project, type ProjectSprint } from '$lib/domain/types';
 	import Person from '$lib/ui/Person.svelte';
 	import { api, openIssue, ui } from '$lib/ui/client.svelte';
+	import AgentPill from './AgentPill.svelte';
 	import PrBadge from './PrBadge.svelte';
 	import PriorityIcon from './PriorityIcon.svelte';
 	import StatusIcon from './StatusIcon.svelte';
@@ -215,6 +216,7 @@
 								</button>
 
 								<PrBadge {issue} compact />
+								<AgentPill {issue} />
 
 								<!-- Labels -->
 								<div class="hidden shrink-0 items-center gap-1 lg:flex">
