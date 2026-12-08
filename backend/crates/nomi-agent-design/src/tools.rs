@@ -671,21 +671,39 @@ impl Tool for ScreenshotPreview {
         let target = input.get("target").and_then(Value::as_str);
         let theme = input.get("theme").and_then(Value::as_str);
 
-        let mut image_bytes = std::collections::HashMap::new();
-        let store = nomi_storage::blob::attachment_store();
+        let mut unique_paths = std::collections::BTreeSet::new();
         for f in &files {
             for path in extract_design_image_paths(&f.content) {
-                if image_bytes.contains_key(&path) {
-                    continue;
-                }
-                if let Some(file) = nomi_agent_core::design_images::file_of(&path) {
-                    if let Ok(Some(bytes)) = store.get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await {
-                        let mime = nomi_agent_core::design_images::content_type(file).to_string();
-                        image_bytes.insert(path, (mime, bytes));
-                    }
-                }
+                unique_paths.insert(path);
             }
         }
+        let store = nomi_storage::blob::attachment_store();
+        let fetched_images: Vec<(String, (String, Vec<u8>))> = {
+            use futures::stream::{self, StreamExt};
+            stream::iter(unique_paths.into_iter().filter_map(|path| {
+                let (key, mime) = nomi_agent_core::design_images::file_of(&path).map(|file| {
+                    (
+                        nomi_agent_core::design_images::key(session_id, file),
+                        nomi_agent_core::design_images::content_type(file).to_string(),
+                    )
+                })?;
+                Some((path, key, mime))
+            }))
+            .map(|(path, key, mime)| {
+                let store = store.clone();
+                async move {
+                    match store.get_bytes(&key).await {
+                        Ok(Some(bytes)) => Some((path, (mime, bytes))),
+                        _ => None,
+                    }
+                }
+            })
+            .buffer_unordered(16)
+            .filter_map(|item| async move { item })
+            .collect()
+            .await
+        };
+        let image_bytes: std::collections::HashMap<String, (String, Vec<u8>)> = fetched_images.into_iter().collect();
 
         let slug = target
             .map(str::trim)
@@ -732,13 +750,21 @@ impl Tool for ScreenshotPreview {
             }
             design_artifact::Kind::Design | design_artifact::Kind::Asset => {
                 let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
+                let families = crate::fonts::extract_font_families(&file_refs);
+                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
                 let images: std::collections::HashMap<String, String> = image_bytes
                     .into_iter()
                     .map(|(path, (mime, bytes))| (path, format!("data:{mime};base64,{}", nomi_tools_images::to_base64(&bytes))))
                     .collect();
-                let families = crate::fonts::extract_font_families(&file_refs);
-                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
-                let shot = crate::render::render_pen_screenshot_with_assets(&file_refs, target, theme, &images, fontdb)?;
+                let owned_files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.content)).collect();
+                let owned_target = target.map(str::to_string);
+                let owned_theme = theme.map(str::to_string);
+                let shot = tokio::task::spawn_blocking(move || {
+                    let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+                    crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb)
+                })
+                .await
+                .map_err(|e| format!("screenshot worker failed: {e}"))??;
                 let summary = screenshot_message(version, &shot);
                 Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
                     media_type: "image/png".to_string(),

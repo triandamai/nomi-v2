@@ -3991,6 +3991,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "chrono",
+ "futures-util",
  "nomi-llm",
  "nomi-settings",
  "nomi-test-support",
@@ -4144,6 +4145,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "chrono",
+ "futures-util",
  "hex",
  "nomi-i18n",
  "nomi-llm",

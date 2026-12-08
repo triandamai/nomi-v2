@@ -114,12 +114,14 @@
 		 * workspace reads its line of asks again (Invite & build together TnwQT, step 9).
 		 */
 		onactivity?: () => void;
+		/** Optional raw chat-event observer so parent workspaces can react without opening a duplicate socket. */
+		onevent?: (event: ChatEvent) => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 	};
-	let { data, pane = false, quote = null, onunquote, onactivity, after, placeholder }: Props = $props();
+	let { data, pane = false, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -367,6 +369,7 @@
 	function onEvent(event: ChatEvent) {
 		const before = turn;
 		turn = applyChatEvent(turn, event, Date.now());
+		onevent?.(event);
 		if (ACTIVITY.has(event.kind)) onactivity?.();
 		switch (event.kind) {
 			case 'AgentSessionStarted':
