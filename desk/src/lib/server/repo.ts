@@ -199,7 +199,7 @@ export async function setDms(memberId: number, date: string, count: number) {
 
 // ---------- people, accounts, sessions ----------
 const SESSION_DAYS = 30;
-const userRow = (r: Row): User => {
+export const userRow = (r: Row): User => {
 	const isFounder = !!r.is_founder;
 	const canEditWiki = r.role === 'admin' || isFounder || !!r.member_can_edit_wiki || !!r.can_edit_wiki;
 	return { id: r.id, email: r.email, name: r.name, role: r.role, memberId: r.member_id, mustReset: !!r.must_reset, isFounder, canEditWiki };
