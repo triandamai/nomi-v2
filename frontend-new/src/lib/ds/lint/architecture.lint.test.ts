@@ -80,4 +80,9 @@ describe('frontend-new architecture & code rules', () => {
 			.map((file) => relative(src, file));
 		expect(violations).toEqual([]);
 	});
+
+	it('marks unlabeled decorative Icon.svelte glyphs as aria-hidden="true"', () => {
+		const iconSource = readFileSync(join(dsDir, 'foundations', 'Icon.svelte'), 'utf8');
+		expect(iconSource).toMatch(/aria-hidden="true"/);
+	});
 });
