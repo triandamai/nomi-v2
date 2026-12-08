@@ -146,11 +146,32 @@ impl Tool for GenerateImage {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "prompt": {"type": "string", "description": "What the image shows, or what to change in the source"},
+                    "prompt": {"type": "string", "description": "What the image shows, or what to change in the source (omit only when using prompts for batch generation)"},
+                    "prompts": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 4,
+                        "description": "Up to 4 independent image briefs generated in parallel in one turn (shares aspect_ratio, sources, format, and image_size)"
+                    },
                     "aspect_ratio": {"type": "string", "enum": nomi_tools_images::ASPECT_RATIOS, "description": "Its shape; 1:1 when left out"},
-                    "source": {"type": "string", "description": "The image to change: _images/<file> from this chat, or an attachment id"}
-                },
-                "required": ["prompt"]
+                    "source": {"type": "string", "description": "Single reference image to edit or match: _images/<file> from this chat, or an attachment id"},
+                    "sources": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 4,
+                        "description": "Up to 4 reference images (style transfer, mascot consistency, multi-image compositing): _images/<file> or attachment ids"
+                    },
+                    "format": {
+                        "type": "string",
+                        "enum": nomi_tools_images::IMAGE_FORMATS,
+                        "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)"
+                    },
+                    "image_size": {
+                        "type": "string",
+                        "enum": nomi_tools_images::TOOL_IMAGE_SIZES,
+                        "description": "Resolution tier: 1K (default, cards/thumbnails) or 2K (hero illustrations or slides)"
+                    }
+                }
             }),
         }
     }
@@ -168,10 +189,7 @@ impl Tool for GenerateImage {
         use nomi_agent_core::prompts::{DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
         let (session_id, user_id) = (ctx.session_id, ctx.user_id);
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Image).await?;
-        let prompt = input.get("prompt").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).ok_or("prompt is required")?;
-        if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
-            return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
-        }
+        let prompts_list = parse_image_prompts(&input)?;
         let (settings, secrets) = nomi_tools_images::settings(&mut **conn).await;
         let (base_url, key) = match &self.config {
             Some(config) => (config.base_url.clone(), config.key.clone()),
@@ -181,31 +199,134 @@ impl Tool for GenerateImage {
         if nomi_usage::allowance_used_up_in(&mut **conn, user_id).await.unwrap_or(false) {
             return Err(DESIGN_IMAGES_ALLOWANCE.to_string());
         }
-        let source = match input.get("source").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            Some(source) => Some(image_source(conn, session_id, user_id, source).await?),
-            None => None,
-        };
-        let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
-        let body = nomi_tools_images::interaction_body(&settings, prompt, aspect, source.as_ref().map(|(mime, bytes)| (mime.as_str(), bytes.as_slice())));
-        let (mime, bytes) = nomi_tools_images::generate_at(&base_url, &key, &body).await.map_err(|e| format!("{e}. {CARRY_ON}"))?;
-        let file = design_images::new_file_name(&mime);
-        let seen = ToolMedia { media_type: mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
-        nomi_storage::blob::attachment_store()
-            .put_bytes(&design_images::key(session_id, &file), bytes, &mime)
-            .await
-            .map_err(|e| format!("couldn't keep the image: {e}"))?;
-        let cost = nomi_tools_images::cost(&settings.model, &settings.image_size);
-        if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
-            tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
+        let source_names = parse_image_sources(&input)?;
+        let mut loaded_sources: Vec<(String, Vec<u8>)> = Vec::with_capacity(source_names.len());
+        for src in &source_names {
+            loaded_sources.push(image_source(conn, session_id, user_id, src).await?);
         }
-        let path = design_images::path_in_version(&file);
-        let shown = ContentBlock::Image { url: design_images::url(session_id, &file), aspect: aspect.to_string(), size: settings.image_size.clone(), model: settings.model.clone(), usd: cost.usd };
-        Ok(ToolOutcome {
-            display_text: DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect),
-            block: Some(shown),
-            media: vec![seen],
-        })
+        let source_refs: Vec<(&str, &[u8])> = loaded_sources.iter().map(|(m, b)| (m.as_str(), b.as_slice())).collect();
+
+        let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
+        let req_size = nomi_tools_images::image_size(input.get("image_size").and_then(Value::as_str), &settings.image_size);
+        let req_mime = nomi_tools_images::output_mime(input.get("format").and_then(Value::as_str));
+
+        let bodies: Vec<Value> = prompts_list
+            .iter()
+            .map(|prompt| nomi_tools_images::interaction_body_with_options(&settings, prompt, aspect, req_size, req_mime, &source_refs))
+            .collect();
+        let results = futures::future::join_all(bodies.iter().map(|body| nomi_tools_images::generate_at(&base_url, &key, body))).await;
+
+        let is_batch = prompts_list.len() > 1;
+        let cost = nomi_tools_images::cost(&settings.model, req_size);
+        let mut media = Vec::new();
+        let mut saved_paths = Vec::new();
+        let mut first_block = None;
+        let mut errors = Vec::new();
+
+        for (idx, res) in results.into_iter().enumerate() {
+            match res {
+                Ok((out_mime, bytes)) => {
+                    let file = design_images::new_file_name(&out_mime);
+                    let seen = ToolMedia { media_type: out_mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
+                    nomi_storage::blob::attachment_store()
+                        .put_bytes(&design_images::key(session_id, &file), bytes, &out_mime)
+                        .await
+                        .map_err(|e| format!("couldn't keep the image: {e}"))?;
+                    if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
+                        tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
+                    }
+                    let path = design_images::path_in_version(&file);
+                    if first_block.is_none() {
+                        first_block = Some(ContentBlock::Image {
+                            url: design_images::url(session_id, &file),
+                            aspect: aspect.to_string(),
+                            size: req_size.to_string(),
+                            model: settings.model.clone(),
+                            usd: cost.usd,
+                        });
+                    }
+                    saved_paths.push(path);
+                    media.push(seen);
+                }
+                Err(e) => {
+                    if !is_batch {
+                        return Err(format!("{e}. {CARRY_ON}"));
+                    }
+                    errors.push(format!("#{} ({e})", idx + 1));
+                }
+            }
+        }
+
+        if saved_paths.is_empty() {
+            let reason = errors.first().cloned().unwrap_or_else(|| "no images were returned".to_string());
+            return Err(format!("{reason}. {CARRY_ON}"));
+        }
+
+        if !is_batch && errors.is_empty() {
+            return Ok(ToolOutcome {
+                display_text: DESIGN_IMAGE_MADE.replace("{path}", &saved_paths[0]).replace("{aspect}", aspect),
+                block: first_block,
+                media,
+            });
+        }
+
+        let mut display_text = format!(
+            "Generated {} image{} ({aspect}, {req_size}, place with `type: \"image\"` or `<img src=\"...\">`): {}",
+            saved_paths.len(),
+            if saved_paths.len() == 1 { "" } else { "s" },
+            saved_paths.join(", ")
+        );
+        if !errors.is_empty() {
+            display_text.push_str(&format!(" — {} failed: {}", errors.len(), errors.join("; ")));
+        }
+        Ok(ToolOutcome { display_text, block: first_block, media })
     }
+}
+
+fn parse_image_prompts(input: &Value) -> Result<Vec<String>, String> {
+    if let Some(arr) = input.get("prompts").and_then(Value::as_array) {
+        let mut prompts = Vec::new();
+        for raw in arr {
+            if let Some(trimmed) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if trimmed.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+                    return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
+                }
+                prompts.push(trimmed.to_string());
+            }
+        }
+        if prompts.is_empty() {
+            return Err("prompt is required".to_string());
+        }
+        if prompts.len() > 4 {
+            return Err("at most 4 prompts per batch call".to_string());
+        }
+        return Ok(prompts);
+    }
+    let prompt = input.get("prompt").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).ok_or("prompt is required")?;
+    if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+        return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
+    }
+    Ok(vec![prompt.to_string()])
+}
+
+fn parse_image_sources(input: &Value) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(single) = input.get("source").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        out.push(single.to_string());
+    }
+    if let Some(arr) = input.get("sources").and_then(Value::as_array) {
+        for raw in arr {
+            if let Some(trimmed) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if !out.iter().any(|existing| existing == trimmed) {
+                    out.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+    if out.len() > 4 {
+        return Err("at most 4 reference images in sources".to_string());
+    }
+    Ok(out)
 }
 
 /// `list_connected_tools`.
@@ -550,21 +671,39 @@ impl Tool for ScreenshotPreview {
         let target = input.get("target").and_then(Value::as_str);
         let theme = input.get("theme").and_then(Value::as_str);
 
-        let mut image_bytes = std::collections::HashMap::new();
-        let store = nomi_storage::blob::attachment_store();
+        let mut unique_paths = std::collections::BTreeSet::new();
         for f in &files {
             for path in extract_design_image_paths(&f.content) {
-                if image_bytes.contains_key(&path) {
-                    continue;
-                }
-                if let Some(file) = nomi_agent_core::design_images::file_of(&path) {
-                    if let Ok(Some(bytes)) = store.get_bytes(&nomi_agent_core::design_images::key(session_id, file)).await {
-                        let mime = nomi_agent_core::design_images::content_type(file).to_string();
-                        image_bytes.insert(path, (mime, bytes));
-                    }
-                }
+                unique_paths.insert(path);
             }
         }
+        let store = nomi_storage::blob::attachment_store();
+        let fetched_images: Vec<(String, (String, Vec<u8>))> = {
+            use futures::stream::{self, StreamExt};
+            stream::iter(unique_paths.into_iter().filter_map(|path| {
+                let (key, mime) = nomi_agent_core::design_images::file_of(&path).map(|file| {
+                    (
+                        nomi_agent_core::design_images::key(session_id, file),
+                        nomi_agent_core::design_images::content_type(file).to_string(),
+                    )
+                })?;
+                Some((path, key, mime))
+            }))
+            .map(|(path, key, mime)| {
+                let store = store.clone();
+                async move {
+                    match store.get_bytes(&key).await {
+                        Ok(Some(bytes)) => Some((path, (mime, bytes))),
+                        _ => None,
+                    }
+                }
+            })
+            .buffer_unordered(16)
+            .filter_map(|item| async move { item })
+            .collect()
+            .await
+        };
+        let image_bytes: std::collections::HashMap<String, (String, Vec<u8>)> = fetched_images.into_iter().collect();
 
         let slug = target
             .map(str::trim)
@@ -611,13 +750,21 @@ impl Tool for ScreenshotPreview {
             }
             design_artifact::Kind::Design | design_artifact::Kind::Asset => {
                 let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
+                let families = crate::fonts::extract_font_families(&file_refs);
+                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
                 let images: std::collections::HashMap<String, String> = image_bytes
                     .into_iter()
                     .map(|(path, (mime, bytes))| (path, format!("data:{mime};base64,{}", nomi_tools_images::to_base64(&bytes))))
                     .collect();
-                let families = crate::fonts::extract_font_families(&file_refs);
-                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
-                let shot = crate::render::render_pen_screenshot_with_assets(&file_refs, target, theme, &images, fontdb)?;
+                let owned_files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.content)).collect();
+                let owned_target = target.map(str::to_string);
+                let owned_theme = theme.map(str::to_string);
+                let shot = tokio::task::spawn_blocking(move || {
+                    let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+                    crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb)
+                })
+                .await
+                .map_err(|e| format!("screenshot worker failed: {e}"))??;
                 let summary = screenshot_message(version, &shot);
                 Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
                     media_type: "image/png".to_string(),
@@ -1670,6 +1817,27 @@ pub(crate) mod tests {
 
         let err = apply_pen_patch(&files, &[json!({ "op": "update", "id": "missing", "props": { "x": 1 } })]).unwrap_err();
         assert!(err.contains("no node with id \"missing\""), "{err}");
+    }
+
+    #[test]
+    fn generate_image_schema_and_batch_parsers_enforce_limits() {
+        let def = GenerateImage { config: None }.definition();
+        let props = def.input_schema["properties"].as_object().unwrap();
+        for key in ["prompt", "prompts", "aspect_ratio", "source", "sources", "format", "image_size"] {
+            assert!(props.contains_key(key), "missing schema property {key}");
+        }
+        assert!(def.input_schema.get("required").is_none());
+
+        assert_eq!(parse_image_prompts(&json!({"prompt": " warm batik "})).unwrap(), vec!["warm batik"]);
+        assert_eq!(parse_image_prompts(&json!({"prompts": [" a ", " b "]})).unwrap(), vec!["a", "b"]);
+        assert!(parse_image_prompts(&json!({"prompts": ["1", "2", "3", "4", "5"]})).is_err());
+        assert!(parse_image_prompts(&json!({})).is_err());
+
+        assert_eq!(
+            parse_image_sources(&json!({"source": "_images/a.png", "sources": ["_images/a.png", "_images/b.jpg"]})).unwrap(),
+            vec!["_images/a.png", "_images/b.jpg"]
+        );
+        assert!(parse_image_sources(&json!({"sources": ["1", "2", "3", "4", "5"]})).is_err());
     }
 
     #[test]

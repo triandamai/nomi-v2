@@ -62,6 +62,7 @@
 	import TeamModal from '$lib/ui/pm/TeamModal.svelte';
 	import ChatLightbox from '$lib/ui/chat/ChatLightbox.svelte';
 	import ChatSidebarNav from '$lib/ui/chat/ChatSidebarNav.svelte';
+	import ChatToast from '$lib/ui/chat/ChatToast.svelte';
 	import MessageToIssueModal from '$lib/ui/chat/MessageToIssueModal.svelte';
 	import NewChannelModal from '$lib/ui/chat/NewChannelModal.svelte';
 	import NewDmModal from '$lib/ui/chat/NewDmModal.svelte';
@@ -130,7 +131,7 @@
 	onMount(() => {
 		initTheme();
 		initPortalPrefs();
-		const stopChat = initChatRealtime();
+		const stopChat = initChatRealtime(meId);
 		const refresh = () =>
 			document.visibilityState === 'visible' &&
 			!ui.peek &&
@@ -1014,6 +1015,7 @@
 <NewDmModal />
 <MessageToIssueModal />
 <ChatLightbox />
+<ChatToast />
 <CommandPalette />
 
 {#if projCtx}

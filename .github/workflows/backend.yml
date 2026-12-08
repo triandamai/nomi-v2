@@ -1,8 +1,8 @@
 name: Backend
 
-# The Rust backend under backend/: cargo test (with coverage) against Postgres and EMQX, with test and
-# coverage reports in the job summary. Also called by release.yml, which always runs it, so a tagged
-# build never publishes without a green run.
+# The Rust backend under backend/: 3 parallel crate-sharded `cargo llvm-cov` runners using lld and
+# in-memory Postgres (tmpfs) + EMQX, merged into a single coverage + test report gate. Also called
+# by staging.yml and release.yml so a tagged build never publishes without a green run.
 on:
   pull_request:
     paths:
@@ -10,6 +10,8 @@ on:
       - '.github/workflows/backend.yml'
       - '.github/scripts/cargo-test-summary.py'
       - '.github/scripts/llvm-cov-summary.py'
+      - '.github/scripts/llvm-cov-check.py'
+      - '.github/scripts/lcov-merge-to-json.py'
   push:
     branches: [main, 'staging/**', 'release/**']
     paths:
@@ -17,6 +19,8 @@ on:
       - '.github/workflows/backend.yml'
       - '.github/scripts/cargo-test-summary.py'
       - '.github/scripts/llvm-cov-summary.py'
+      - '.github/scripts/llvm-cov-check.py'
+      - '.github/scripts/lcov-merge-to-json.py'
   workflow_call:
   workflow_dispatch:
 
@@ -34,9 +38,13 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
-  backend:
-    name: Backend (cargo test)
+  test:
+    name: Backend (${{ matrix.shard }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [server-suite, server-rest, workspace]
     services:
       postgres:
         image: pgvector/pgvector:pg16
@@ -46,11 +54,13 @@ jobs:
           POSTGRES_DB: nomi
         ports:
           - 5432:5432
+        # Ephemeral CI database on tmpfs: eliminates disk fsync waits across 1,300+ sqlx::test DBs.
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U nomi"
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
       # nomi-realtime's integration test connects to a real broker on localhost:1883,
       # matching backend/docker-compose.yml's local dev setup — no env override exists,
       # so this service must be reachable at that exact host:port.
@@ -66,13 +76,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # The runner's image carries toolchains this job never uses; removing them leaves room for
-      # the build (it ran out of disk linking the test binaries).
-      - name: Free disk space
+      - name: Free disk space and install lld
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+          sudo rm -rf /usr/local/lib/android &
+          sudo apt-get update -qq && sudo apt-get install -y -qq lld
+          wait
 
       # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (the never-type inference
       # change, rust-lang/rust#148922). Back to stable once sqlx is on 0.8.
@@ -88,6 +96,15 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
+          key: ${{ matrix.shard }}
+
+      - name: Tune ephemeral Postgres for speed
+        run: |
+          psql "$DATABASE_URL" -c "ALTER SYSTEM SET synchronous_commit = off;" \
+            -c "ALTER SYSTEM SET full_page_writes = off;" \
+            -c "ALTER SYSTEM SET checkpoint_timeout = '1h';" \
+            -c "ALTER SYSTEM SET max_wal_size = '4GB';" \
+            -c "SELECT pg_reload_conf();"
 
       - name: Wait for EMQX
         run: |
@@ -97,45 +114,90 @@ jobs:
           done
           echo "EMQX did not become ready on localhost:1883" && exit 1
 
-      # The workspace's tests, built once with coverage on (a separate plain `cargo test` build
-      # wouldn't fit on the runner's disk next to it). The log feeds the test report below;
-      # pipefail keeps a failing test failing this step.
-      - name: cargo test --workspace (with coverage)
+      - name: Run shard ${{ matrix.shard }} (with coverage)
         working-directory: backend
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: |
           set -o pipefail
-          cargo llvm-cov --workspace --no-report 2>&1 | tee cargo-test.log
+          case "${{ matrix.shard }}" in
+            server-suite)
+              cargo llvm-cov -p nomi-server --test suite --no-report -- --test-threads=3 2>&1 | tee cargo-test.log
+              ;;
+            server-rest)
+              args=(--lib --bins)
+              for f in crates/nomi-server/tests/*.rs; do
+                name="$(basename "$f" .rs)"
+                if [ "$name" != "suite" ]; then
+                  args+=(--test "$name")
+                fi
+              done
+              cargo llvm-cov -p nomi-server "${args[@]}" --no-report -- --test-threads=3 2>&1 | tee cargo-test.log
+              ;;
+            workspace)
+              cargo llvm-cov --workspace --exclude nomi-server --no-report 2>&1 | tee cargo-test.log
+              ;;
+          esac
 
-      - name: Coverage report
+      - name: Export shard coverage
         if: ${{ !cancelled() }}
         working-directory: backend
         run: |
-          cargo llvm-cov report --json --summary-only --output-path coverage.json
-          cargo llvm-cov report --html --output-dir coverage
+          cargo llvm-cov report --lcov --output-path lcov.info
+          cargo llvm-cov report --json --output-path coverage.json
+          gzip -1 coverage.json
 
-      - name: Coverage summary
-        if: ${{ !cancelled() && hashFiles('backend/coverage.json') != '' }}
-        run: python3 .github/scripts/llvm-cov-summary.py backend/coverage.json backend >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload shard outputs
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: backend-shard-${{ matrix.shard }}
+          path: |
+            backend/lcov.info
+            backend/coverage.json.gz
+            backend/cargo-test.log
+          retention-days: 1
 
-      - name: Coverage floors
-        if: ${{ !cancelled() && hashFiles('backend/coverage.json') != '' }}
-        run: python3 .github/scripts/llvm-cov-check.py backend/coverage.json backend/coverage-floors.json backend
+  backend:
+    name: Backend (cargo test)
+    needs: [test]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download shard outputs
+        uses: actions/download-artifact@v6
+        with:
+          pattern: backend-shard-*
+          path: artifacts
+
+      - name: Merge coverage and enforce floors
+        run: |
+          python3 .github/scripts/lcov-merge-to-json.py backend/coverage.json artifacts
+          python3 .github/scripts/llvm-cov-summary.py backend/coverage.json backend >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/llvm-cov-check.py backend/coverage.json backend/coverage-floors.json backend
 
       - name: Upload coverage report
         if: ${{ !cancelled() && hashFiles('backend/coverage.json') != '' }}
         uses: actions/upload-artifact@v6
         with:
           name: backend-coverage
-          path: |
-            backend/coverage.json
-            backend/coverage/html
+          path: backend/coverage.json
           retention-days: 14
 
-      # The backend's counterpart to Vitest's report on the frontend job: totals, failures with
-      # their output, tests that ran over 60s, and every test binary's time.
       - name: Test report
         if: always()
         run: |
-          if [ -f backend/cargo-test.log ]; then
+          shopt -s nullglob
+          logs=(artifacts/backend-shard-*/cargo-test.log)
+          if [ ${#logs[@]} -gt 0 ]; then
+            cat "${logs[@]}" > backend/cargo-test.log
             python3 .github/scripts/cargo-test-summary.py backend/cargo-test.log >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      - name: Verify all test shards passed
+        if: ${{ needs.test.result != 'success' }}
+        run: |
+          echo "One or more backend test shards failed."
+          exit 1

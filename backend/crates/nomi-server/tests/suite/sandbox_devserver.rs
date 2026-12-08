@@ -1,7 +1,6 @@
 //! Starting a project's dev server inside its sandbox: install, start, wait, expose.
 
-mod support;
-
+use crate::support;
 use std::sync::Arc;
 use std::time::Duration;
 

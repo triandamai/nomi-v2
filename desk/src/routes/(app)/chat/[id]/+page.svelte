@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import {
@@ -16,6 +16,7 @@
 		Pin,
 		Plus,
 		Search,
+		Sparkles,
 		Star,
 		Users,
 		X,
@@ -33,11 +34,14 @@
 	import ChatThreadPanel from '$lib/ui/chat/ChatThreadPanel.svelte';
 	import {
 		chatUi,
+		getBotThinking,
 		getTypingMemberIds,
 		onChatEvent,
 		refreshChatOverview,
 		rememberLastChannel,
 	} from '$lib/ui/chat/chat.svelte';
+	import { enableBrowserAndPushNotifications, getNotificationPermission } from '$lib/ui/chat/push-client';
+	import { playNotificationSound } from '$lib/ui/chat/notify-sound';
 	import { formatBytes } from '$lib/ui/chat/image-compress';
 	import FileKindIcon from '$lib/ui/pm/FileKindIcon.svelte';
 	import PriorityIcon from '$lib/ui/pm/PriorityIcon.svelte';
@@ -100,6 +104,45 @@
 			.map((id) => ws.members.find((m) => m.id === id)?.name)
 			.filter(Boolean) as string[],
 	);
+	const botThinkingName = $derived(getBotThinking(channelId, null));
+
+	let showNotifBanner = $state(false);
+	let enablingNotif = $state(false);
+
+	onMount(() => {
+		try {
+			const dismissed = localStorage.getItem('nomi-chat-notif-banner-dismissed') === '1';
+			if (!dismissed && getNotificationPermission() === 'default') {
+				showNotifBanner = true;
+			}
+		} catch {}
+	});
+
+	async function enableNotifsFromBanner() {
+		enablingNotif = true;
+		try {
+			const cfg = await fetch('/api/push/config')
+				.then((r) => (r.ok ? r.json() : { vapidPublicKey: null }))
+				.catch(() => ({ vapidPublicKey: null }));
+			const res = await enableBrowserAndPushNotifications(cfg.vapidPublicKey ?? null);
+			if (res.permission === 'granted') {
+				showNotifBanner = false;
+				playNotificationSound(chatUi.notifyPrefs.soundPreset, { force: true });
+				toast(res.subscribed ? 'Push notifications & sound enabled' : 'Desktop notifications & sound enabled');
+			} else if (res.error) {
+				toast(res.error);
+			}
+		} finally {
+			enablingNotif = false;
+		}
+	}
+
+	function dismissNotifBanner() {
+		showNotifBanner = false;
+		try {
+			localStorage.setItem('nomi-chat-notif-banner-dismissed', '1');
+		} catch {}
+	}
 
 	// Respect ?thread=<id> URL param
 	$effect(() => {
@@ -197,7 +240,7 @@
 	$effect(() => {
 		const cid = channelId;
 		return onChatEvent((ev) => {
-			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update') return;
+			if (ev.type === 'typing' || ev.type === 'presence' || ev.type === 'channel:update' || ev.type === 'bot:thinking') return;
 			if (ev.channelId !== cid) return;
 			const nearBottom = scroller ? scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 140 : true;
 			void loadMessages({ scrollBottom: ev.type === 'message:new' && nearBottom });
@@ -424,6 +467,26 @@
 				</div>
 			</header>
 
+			{#if showNotifBanner}
+				<div class="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-accent-bg/20 px-4 py-2 text-caption">
+					<div class="flex items-center gap-2 text-text">
+						<Bell size={13} class="shrink-0 text-accent" />
+						<span>Turn on Slack-style sound &amp; push notifications so you never miss DMs or <span class="font-mono">@mentions</span>.</span>
+					</div>
+					<div class="flex items-center gap-2">
+						<button
+							type="button"
+							disabled={enablingNotif}
+							onclick={enableNotifsFromBanner}
+							class="rounded-xs bg-accent px-2.5 py-1 font-medium text-accent-ink hover:opacity-90"
+						>
+							{enablingNotif ? 'Enabling…' : 'Enable'}
+						</button>
+						<button type="button" onclick={dismissNotifBanner} class="text-text-3 hover:text-text">Not now</button>
+					</div>
+				</div>
+			{/if}
+
 			{#if editingTopic}
 				<form
 					onsubmit={(e) => {
@@ -533,7 +596,12 @@
 				<!-- Typing Indicator + Composer -->
 				<div class="shrink-0 px-4 pt-1 pb-3">
 					<div class="h-4 pb-0.5 text-label text-text-3">
-						{#if typingNames.length > 0}
+						{#if botThinkingName}
+							<span class="inline-flex items-center gap-1.5 text-accent">
+								<Sparkles size={11} class="animate-pulse" />
+								<span>{botThinkingName} is thinking…</span>
+							</span>
+						{:else if typingNames.length > 0}
 							<span>{typingNames.join(', ')} {typingNames.length === 1 ? 'is' : 'are'} typing…</span>
 						{/if}
 					</div>

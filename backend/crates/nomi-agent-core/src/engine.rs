@@ -310,8 +310,12 @@ async fn run_agent_turn_in_reply(
                 _ => None,
             }))
             .unwrap_or_default();
-        let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text).await;
-        memory::within_budget(found, memory_settings.memory_budget)
+        if should_retrieve_memories(&last_user_text) {
+            let found = memory::try_retrieve_memories(conn, embedding_provider, user_id, &last_user_text).await;
+            memory::within_budget(found, memory_settings.memory_budget)
+        } else {
+            Vec::new()
+        }
     } else {
         Vec::new()
     };
@@ -426,7 +430,7 @@ async fn run_agent_turn_in_reply(
         "low" => nomi_llm::ReasoningEffort::Low,
         "high" => nomi_llm::ReasoningEffort::High,
         "max" => nomi_llm::ReasoningEffort::Max,
-        _ => nomi_llm::ReasoningEffort::Medium,
+        _ => agent.default_reasoning_effort().unwrap_or(nomi_llm::ReasoningEffort::Medium),
     };
     // Thinking is shown in chat, so keep it to the point rather than a running monologue.
     let system_prompt = format!(
@@ -846,4 +850,32 @@ mod background_engine_tests {
         assert!(!is_gateable(registry.tool_catalog().map(|c| c.as_ref()), LIST_BACKGROUND_TASKS_TOOL_NAME));
         assert!(!is_gateable(registry.tool_catalog().map(|c| c.as_ref()), CANCEL_BACKGROUND_TASK_TOOL_NAME));
     }
+
+    #[test]
+    fn trivial_confirmations_skip_semantic_memory_retrieval() {
+        assert!(!should_retrieve_memories(""));
+        assert!(!should_retrieve_memories("ok"));
+        assert!(!should_retrieve_memories("yes"));
+        assert!(!should_retrieve_memories("looks good"));
+        assert!(!should_retrieve_memories("approve"));
+        assert!(!should_retrieve_memories("continue"));
+        assert!(should_retrieve_memories("why?"));
+        assert!(should_retrieve_memories("what did we decide?"));
+        assert!(should_retrieve_memories("build a landing page for my bakery"));
+    }
+}
+
+/// Short acknowledgements/confirmations ("ok", "yes", "looks good", "approve", "continue")
+/// carry no query signal for semantic memory search; skipping the external embedding HTTP
+/// round-trip trims 150-600ms from time-to-first-token on those turns.
+pub(crate) fn should_retrieve_memories(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.contains('?') {
+        return true;
+    }
+    let words = trimmed.split_whitespace().count();
+    !(trimmed.chars().count() <= 16 && words <= 2)
 }

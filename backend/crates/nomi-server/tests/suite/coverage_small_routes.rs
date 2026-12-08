@@ -2,8 +2,7 @@
 //! default provider, Xendit and DOKU), and
 //! trying a failed run again.
 
-mod support;
-
+use crate::support;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 use sqlx::PgPool;

@@ -6,7 +6,7 @@ source: "Nomi Design Library"
 ---
 # Nomi House Art Direction (`generate_image`)
 
-Read this before calling `generate_image`. Generated pictures are saved under `_images/<file>` and rendered directly on `.pen` canvases (`{"type": "image", "src": "_images/<file>"}`), HTML decks (`<img src="_images/<file>">`), and HTML videos.
+Read this before calling `generate_image`. Call `generate_image` with `prompt` (or `prompts`: up to 4 independent briefs in parallel), optional `aspect_ratio` (`16:9`, `4:3`, `1:1`, `9:16`, etc.), optional `format` (`"jpeg"` default for photography, `"png"` for crisp illustrations or flat fills), optional `image_size` (`"1K"` default for UI cards/thumbnails, `"2K"` for hero visuals or wide deck slides), and optional `source`/`sources` (up to 4 `_images/<file>` or attachment ids for iterative edits and style/character consistency). Generated pictures are saved under `_images/<file>` and rendered directly on `.pen` canvases (`{"type": "image", "src": "_images/<file>"}`), HTML decks (`<img src="_images/<file>">`), and HTML videos.
 
 ## Prompt Formula (MUST Follow)
 Write concise, concrete 2-3 sentence art-direction briefs:

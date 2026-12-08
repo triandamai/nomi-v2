@@ -1,7 +1,6 @@
 //! The reconciler that moves one project's sandbox toward what the project wants.
 
-mod support;
-
+use crate::support;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 

@@ -1,8 +1,7 @@
 //! Every sandbox a project has had: a record per provider sandbox, kept by the database from the
 //! project's one live sandbox row, so the worker needs no change and can't forget it.
 
-mod support;
-
+use crate::support;
 use sqlx::PgPool;
 use support::App;
 use uuid::Uuid;

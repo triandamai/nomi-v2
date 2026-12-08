@@ -21,7 +21,9 @@ export type ChatEvent =
 	| { kind: 'AgentDelegationUpdated'; delegation_id: string }
 	| { kind: 'PersonalityChanged' }
 	/** The chat's line of asks changed: one started running or was moved up. */
-	| { kind: 'QueueChanged' };
+	| { kind: 'QueueChanged' }
+	/** Sora created or updated a design artifact (directions, preview, patch, or approval). */
+	| { kind: 'DesignChanged'; tool: string };
 
 type Raw = Record<string, unknown>;
 const text = (value: unknown): value is string => typeof value === 'string';
@@ -44,6 +46,7 @@ const SHAPES: Record<ChatEvent['kind'], (raw: Raw) => boolean> = {
 	AgentDelegationUpdated: () => true,
 	PersonalityChanged: () => true,
 	QueueChanged: () => true,
+	DesignChanged: (raw) => text(raw.tool),
 };
 
 /** One envelope from the feed, or null when it isn't one this build knows. */

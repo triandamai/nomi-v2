@@ -19,6 +19,7 @@ import {
 	type StudioPreview,
 	isPenPreview
 } from './designStudio';
+import { lucideIconPath } from './lucideIcons';
 
 export interface StudioCanvasFrame {
 	id: string;
@@ -64,9 +65,37 @@ export type StudioCustomFill =
 			stops: Array<{ offset: number; color: string }>;
 	  }
 	| {
+			type: 'radial';
+			cx: number;
+			cy: number;
+			r: number;
+			stops: Array<{ offset: number; color: string }>;
+	  }
+	| {
 			type: 'image';
 			src: string;
 	  };
+
+export interface StudioCustomIcon {
+	d: string;
+	color: string;
+	strokeWidth: number;
+}
+
+export interface StudioCustomShadow {
+	inner: boolean;
+	color: string;
+	blur: number;
+	dx: number;
+	dy: number;
+	spread: number;
+}
+
+export interface StudioTextMeta {
+	textOverflow?: 'ellipsis' | 'clip';
+	maxLines?: number;
+	tabularNums?: boolean;
+}
 
 export interface StudioSceneModel {
 	penDocument: PenDocument;
@@ -80,8 +109,14 @@ export interface StudioSceneModel {
 	pageNodeIds: Map<string, string>;
 	variables: StudioTokenVariable[];
 	lintIssues: StudioLintIssue[];
-	/** Linear gradients and image fills preserved per node id for Canvas2D painting. */
+	/** Linear/radial gradients and image fills preserved per node id for Canvas2D painting. */
 	customFills: Map<string, StudioCustomFill[]>;
+	/** Lucide 24x24 stroke icons preserved per node id. */
+	customIcons?: Map<string, StudioCustomIcon>;
+	/** Multi-layer drop & inner shadows preserved per node id. */
+	customShadows?: Map<string, StudioCustomShadow[]>;
+	/** Text overflow, maxLines, and tabularNums metadata preserved per node id. */
+	customTextMeta?: Map<string, StudioTextMeta>;
 	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
 	fontFamilies: string[];
 	/** Theme mode names declared by the `.pen` document (e.g. `['light', 'dark']`). */
@@ -848,7 +883,10 @@ function normalizeRawPenDocument(
 	device: Device = 'desktop',
 	customFills?: Map<string, StudioCustomFill[]>,
 	frameThemes?: Map<string, string>,
-	themeOverride: string | null = null
+	themeOverride: string | null = null,
+	customIcons?: Map<string, StudioCustomIcon>,
+	customShadows?: Map<string, StudioCustomShadow[]>,
+	customTextMeta?: Map<string, StudioTextMeta>
 ): void {
 	if (doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)) {
 		const cleanThemes: Record<string, string[]> = {};
@@ -947,6 +985,33 @@ function normalizeRawPenDocument(
 		return trimmed;
 	}
 
+	function parseStopsFromObj(
+		obj: Record<string, unknown>,
+		activeTheme?: string
+	): Array<{ offset: number; color: string }> {
+		const rawStops = Array.isArray(obj.stops) ? obj.stops : Array.isArray(obj.colors) ? obj.colors : [];
+		const stops: Array<{ offset: number; color: string }> = [];
+		rawStops.forEach((s, idx) => {
+			const fallbackOffset = rawStops.length > 1 ? idx / (rawStops.length - 1) : 0;
+			if (typeof s === 'string') {
+				stops.push({ offset: fallbackOffset, color: resolveVarColor(s, activeTheme) });
+			} else if (s && typeof s === 'object') {
+				const so = s as Record<string, unknown>;
+				const col = typeof so.color === 'string' ? so.color : typeof so.fill === 'string' ? so.fill : null;
+				if (!col) return;
+				const rawPos =
+					typeof so.offset === 'number'
+						? so.offset
+						: typeof so.position === 'number'
+							? so.position
+							: fallbackOffset;
+				const offset = rawPos > 1 ? Math.min(1, Math.max(0, rawPos / 100)) : Math.min(1, Math.max(0, rawPos));
+				stops.push({ offset, color: resolveVarColor(col, activeTheme) });
+			}
+		});
+		return stops;
+	}
+
 	function extractCustomFillsFromRaw(raw: unknown, activeTheme?: string): StudioCustomFill[] {
 		if (!raw || typeof raw !== 'object') return [];
 		if (Array.isArray(raw)) {
@@ -954,22 +1019,36 @@ function normalizeRawPenDocument(
 		}
 		const obj = raw as Record<string, unknown>;
 		const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+		if (kind === 'radial' || kind === 'radial-gradient') {
+			const stops = parseStopsFromObj(obj, activeTheme);
+			if (stops.length > 0) {
+				const centerObj = obj.center && typeof obj.center === 'object' ? (obj.center as Record<string, unknown>) : null;
+				const rawCx =
+					typeof centerObj?.x === 'number'
+						? centerObj.x
+						: typeof obj.cx === 'number'
+							? obj.cx
+							: 0.5;
+				const rawCy =
+					typeof centerObj?.y === 'number'
+						? centerObj.y
+						: typeof obj.cy === 'number'
+							? obj.cy
+							: 0.5;
+				const rawR =
+					typeof obj.r === 'number'
+						? obj.r
+						: typeof obj.radius === 'number'
+							? obj.radius
+							: 0.5;
+				const cx = rawCx > 1 ? Math.min(1, Math.max(0, rawCx / 100)) : Math.min(1, Math.max(0, rawCx));
+				const cy = rawCy > 1 ? Math.min(1, Math.max(0, rawCy / 100)) : Math.min(1, Math.max(0, rawCy));
+				const r = rawR > 2 ? Math.min(2, Math.max(0.05, rawR / 100)) : Math.min(2, Math.max(0.05, rawR));
+				return [{ type: 'radial', cx, cy, r, stops }];
+			}
+		}
 		if (kind === 'linear' || kind === 'gradient' || kind === 'linear-gradient' || Array.isArray(obj.stops)) {
-			const rawStops = Array.isArray(obj.stops) ? obj.stops : Array.isArray(obj.colors) ? obj.colors : [];
-			const stops: Array<{ offset: number; color: string }> = [];
-			rawStops.forEach((s, idx) => {
-				const fallbackOffset = rawStops.length > 1 ? idx / (rawStops.length - 1) : 0;
-				if (typeof s === 'string') {
-					stops.push({ offset: fallbackOffset, color: resolveVarColor(s, activeTheme) });
-				} else if (s && typeof s === 'object') {
-					const so = s as Record<string, unknown>;
-					const col = typeof so.color === 'string' ? so.color : typeof so.fill === 'string' ? so.fill : null;
-					if (!col) return;
-					const rawPos = typeof so.offset === 'number' ? so.offset : typeof so.position === 'number' ? so.position : fallbackOffset;
-					const offset = rawPos > 1 ? Math.min(1, Math.max(0, rawPos / 100)) : Math.min(1, Math.max(0, rawPos));
-					stops.push({ offset, color: resolveVarColor(col, activeTheme) });
-				}
-			});
+			const stops = parseStopsFromObj(obj, activeTheme);
 			if (stops.length > 0) {
 				const angle =
 					typeof obj.angle === 'number' && Number.isFinite(obj.angle)
@@ -985,6 +1064,31 @@ function normalizeRawPenDocument(
 			if (src.trim()) return [{ type: 'image', src: src.trim() }];
 		}
 		return [];
+	}
+
+	function extractShadowsFromRaw(raw: unknown, activeTheme?: string): StudioCustomShadow[] {
+		if (!raw || typeof raw !== 'object') return [];
+		const list = Array.isArray(raw) ? raw : [raw];
+		const shadows: StudioCustomShadow[] = [];
+		for (const item of list) {
+			if (!item || typeof item !== 'object') continue;
+			const obj = item as Record<string, unknown>;
+			if (obj.enabled === false) continue;
+			const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+			if (kind !== 'shadow' && kind !== 'inner-shadow' && kind !== 'drop-shadow') continue;
+			const inner =
+				kind === 'inner-shadow' ||
+				(typeof obj.shadowType === 'string' && obj.shadowType.trim().toLowerCase() === 'inner');
+			const rawCol = typeof obj.color === 'string' ? obj.color : '#00000026';
+			const color = resolveVarColor(rawCol, activeTheme);
+			const off = obj.offset && typeof obj.offset === 'object' ? (obj.offset as Record<string, unknown>) : null;
+			const dx = typeof off?.x === 'number' ? off.x : typeof obj.x === 'number' ? obj.x : 0;
+			const dy = typeof off?.y === 'number' ? off.y : typeof obj.y === 'number' ? obj.y : 4;
+			const blur = typeof obj.blur === 'number' ? obj.blur : typeof obj.radius === 'number' ? obj.radius : 12;
+			const spread = typeof obj.spread === 'number' ? obj.spread : 0;
+			shadows.push({ inner, color, blur, dx, dy, spread });
+		}
+		return shadows;
 	}
 
 	function sanitizeFill(raw: unknown): unknown {
@@ -1155,8 +1259,87 @@ function normalizeRawPenDocument(
 			}
 		}
 
-		// 2. Normalize text content
-		if (node.type === 'text' || node.type === 'icon_font') {
+		// Normalize theme first so gradient fills, icons, shadows, and frameThemes see this node's theme.
+		if (node.theme !== undefined) {
+			if (typeof node.theme === 'string' && node.theme.length > 0) {
+				node.theme = { theme: node.theme };
+			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
+				delete node.theme;
+			}
+		}
+		const ownTheme = extractThemeName(node.theme);
+		const nodeTheme = ownTheme ?? inheritedTheme;
+		if (frameThemes && typeof node.id === 'string' && node.id && (isTopLevel || ownTheme)) {
+			frameThemes.set(node.id, nodeTheme);
+		}
+		const effectiveTheme = themeOverride ?? nodeTheme;
+
+		// 1b. Resolve Lucide `icon` / `icon_font` nodes into customIcons (falls back to text only if unmatched)
+		let matchedIcon = false;
+		if (rawType === 'icon' || rawType === 'icon_font') {
+			const iconCandidates = [node.icon, node.iconName, node.iconFontName, node.content, node.name];
+			let resolvedPath: string | null = null;
+			for (const c of iconCandidates) {
+				if (typeof c === 'string' && c.trim()) {
+					const found = lucideIconPath(c);
+					if (found) {
+						resolvedPath = found;
+						break;
+					}
+				}
+			}
+			if (resolvedPath) {
+				matchedIcon = true;
+				const strokeObj =
+					node.stroke && typeof node.stroke === 'object' && !Array.isArray(node.stroke)
+						? (node.stroke as Record<string, unknown>)
+						: null;
+				const fillObj =
+					node.fill && typeof node.fill === 'object' && !Array.isArray(node.fill)
+						? (node.fill as Record<string, unknown>)
+						: null;
+				const rawCol =
+					(typeof strokeObj?.fill === 'string' && strokeObj.fill) ||
+					(typeof strokeObj?.color === 'string' && strokeObj.color) ||
+					(typeof node.fill === 'string' && node.fill) ||
+					(typeof fillObj?.color === 'string' && fillObj.color) ||
+					(typeof node.color === 'string' && node.color) ||
+					null;
+				let iconColor = rawCol ? resolveVarColor(rawCol, effectiveTheme) : '';
+				if (!iconColor || iconColor.startsWith('$')) {
+					const fg = resolveVarColor('$color-foreground', effectiveTheme);
+					const tx = resolveVarColor('$color-text', effectiveTheme);
+					iconColor =
+						!fg.startsWith('$')
+							? fg
+							: !tx.startsWith('$')
+								? tx
+								: effectiveTheme.toLowerCase() === 'dark'
+									? '#F4F4F5'
+									: '#18181B';
+				}
+				const strokeWidth =
+					typeof node.strokeWidth === 'number' && Number.isFinite(node.strokeWidth)
+						? node.strokeWidth
+						: typeof strokeObj?.thickness === 'number' && Number.isFinite(strokeObj.thickness)
+							? strokeObj.thickness
+							: 1.75;
+				if (customIcons && typeof node.id === 'string' && node.id) {
+					customIcons.set(node.id, { d: resolvedPath, color: iconColor, strokeWidth });
+				}
+				node.type = 'rectangle';
+				if (node.width === undefined || node.width === null) node.width = 20;
+				if (node.height === undefined || node.height === null) node.height = 20;
+				delete node.fill;
+				delete node.stroke;
+				delete node.content;
+			} else if (rawType === 'icon') {
+				node.type = 'text';
+			}
+		}
+
+		// 2. Normalize text content and text metadata
+		if (!matchedIcon && (node.type === 'text' || node.type === 'icon_font')) {
 			const textCandidate =
 				node.content ??
 				node.text ??
@@ -1176,25 +1359,25 @@ function normalizeRawPenDocument(
 				else if (v === 'end') node.textAlignVertical = 'bottom';
 				else node.textAlignVertical = v;
 			}
-		}
-
-		// Normalize theme first so gradient fills and frameThemes see this node's theme.
-		if (node.theme !== undefined) {
-			if (typeof node.theme === 'string' && node.theme.length > 0) {
-				node.theme = { theme: node.theme };
-			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
-				delete node.theme;
+			if (customTextMeta && typeof node.id === 'string' && node.id) {
+				const ovRaw = typeof node.textOverflow === 'string' ? node.textOverflow.trim().toLowerCase() : '';
+				const textOverflow = ovRaw === 'ellipsis' || ovRaw === 'clip' ? ovRaw : undefined;
+				const maxLines =
+					typeof node.maxLines === 'number' && Number.isFinite(node.maxLines) && node.maxLines >= 1
+						? Math.floor(node.maxLines)
+						: undefined;
+				const tabularNums =
+					node.tabularNums === true ||
+					(typeof node.fontVariantNumeric === 'string' &&
+						node.fontVariantNumeric.trim().toLowerCase() === 'tabular-nums');
+				if (textOverflow || maxLines !== undefined || tabularNums) {
+					customTextMeta.set(node.id, { textOverflow, maxLines, tabularNums });
+				}
 			}
 		}
-		const ownTheme = extractThemeName(node.theme);
-		const nodeTheme = ownTheme ?? inheritedTheme;
-		if (frameThemes && typeof node.id === 'string' && node.id && (isTopLevel || ownTheme)) {
-			frameThemes.set(node.id, nodeTheme);
-		}
-		const effectiveTheme = themeOverride ?? nodeTheme;
 
 		// 3. Normalize background / fill property aliases and sanitize paint/layout fields
-		if (node.fill === undefined) {
+		if (!matchedIcon && node.fill === undefined) {
 			const altFill =
 				node.background ??
 				node.backgroundColor ??
@@ -1204,7 +1387,7 @@ function normalizeRawPenDocument(
 				node.fill = altFill;
 			}
 		}
-		if (node.fill !== undefined) {
+		if (!matchedIcon && node.fill !== undefined) {
 			if (customFills && typeof node.id === 'string' && node.id) {
 				const extracted = extractCustomFillsFromRaw(node.fill, effectiveTheme);
 				if (extracted.length > 0) {
@@ -1215,12 +1398,18 @@ function normalizeRawPenDocument(
 			if (cleanFill === undefined) delete node.fill;
 			else node.fill = cleanFill;
 		}
-		if (node.stroke !== undefined) {
+		if (!matchedIcon && node.stroke !== undefined) {
 			const cleanStroke = sanitizeStroke(node.stroke);
 			if (cleanStroke === undefined) delete node.stroke;
 			else node.stroke = cleanStroke;
 		}
 		if (node.effect !== undefined) {
+			if (customShadows && typeof node.id === 'string' && node.id) {
+				const extracted = extractShadowsFromRaw(node.effect, effectiveTheme);
+				if (extracted.length > 0) {
+					customShadows.set(node.id, extracted);
+				}
+			}
 			const cleanEffect = sanitizeEffect(node.effect);
 			if (cleanEffect === undefined) delete node.effect;
 			else node.effect = cleanEffect;
@@ -1366,6 +1555,9 @@ export function buildStudioSceneModel(options: {
 	let normalizedPenJson = JSON.stringify(built.doc);
 	let penUnreadable = false;
 	const customFills = new Map<string, StudioCustomFill[]>();
+	const customIcons = new Map<string, StudioCustomIcon>();
+	const customShadows = new Map<string, StudioCustomShadow[]>();
+	const customTextMeta = new Map<string, StudioTextMeta>();
 	const frameThemes = new Map<string, string>();
 	const themeOverride = options.themeOverride ?? null;
 
@@ -1379,7 +1571,10 @@ export function buildStudioSceneModel(options: {
 				options.device ?? 'desktop',
 				customFills,
 				frameThemes,
-				themeOverride
+				themeOverride,
+				customIcons,
+				customShadows,
+				customTextMeta
 			);
 			const json = JSON.stringify(parsed);
 			graph = parsePenFile(json);
@@ -1563,6 +1758,9 @@ export function buildStudioSceneModel(options: {
 		variables,
 		lintIssues,
 		customFills,
+		customIcons,
+		customShadows,
+		customTextMeta,
 		fontFamilies,
 		themes,
 		frameThemes,
@@ -2047,20 +2245,24 @@ function traceVectorNetwork(
 	return true;
 }
 
-function firstDropShadow(
-	node: SceneNode
-): { color: string; blur: number; dx: number; dy: number } | null {
-	if (!Array.isArray(node.effects)) return null;
+function nodeShadows(model: StudioSceneModel, node: SceneNode): StudioCustomShadow[] {
+	const custom = model.customShadows?.get(node.id);
+	if (custom && custom.length > 0) return custom;
+	if (!Array.isArray(node.effects)) return [];
+	const out: StudioCustomShadow[] = [];
 	for (const eff of node.effects) {
-		if (!eff || eff.visible === false || eff.type !== 'DROP_SHADOW') continue;
-		return {
+		if (!eff || eff.visible === false) continue;
+		if (eff.type !== 'DROP_SHADOW' && eff.type !== 'INNER_SHADOW') continue;
+		out.push({
+			inner: eff.type === 'INNER_SHADOW',
 			color: eff.color ? colorToCSS(eff.color) : 'rgba(0, 0, 0, 0.14)',
 			blur: eff.radius || 0,
 			dx: eff.offset?.x || 0,
-			dy: eff.offset?.y || 0
-		};
+			dy: eff.offset?.y || 0,
+			spread: (eff as unknown as { spread?: number }).spread || 0
+		});
 	}
-	return null;
+	return out;
 }
 
 export function resolveDesignImageUrl(src: string, sessionId?: string): string | null {
@@ -2121,6 +2323,53 @@ function buildLinearCanvasGradient(
 		}
 	}
 	return grad;
+}
+
+function buildRadialCanvasGradient(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	cx: number,
+	cy: number,
+	r: number,
+	stops: Array<{ offset: number; color: string }>
+): CanvasGradient | string {
+	if (typeof ctx.createRadialGradient !== 'function' || stops.length === 0) {
+		return stops[0]?.color ?? '#1A1917';
+	}
+	const gx = x + cx * w;
+	const gy = y + cy * h;
+	const gr = Math.max(1, r * Math.max(w, h));
+	const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+	for (const s of stops) {
+		try {
+			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+		} catch {
+			// Ignore malformed stop colors so the rest of the gradient still paints.
+		}
+	}
+	return grad;
+}
+
+function truncateCanvasLineWithEllipsis(
+	ctx: CanvasRenderingContext2D,
+	line: string,
+	maxW: number
+): string {
+	const trimmed = line.trimEnd();
+	if (ctx.measureText(`${trimmed}…`).width <= maxW) {
+		return `${trimmed}…`;
+	}
+	let out = trimmed;
+	while (out.length > 0) {
+		out = out.slice(0, -1).trimEnd();
+		if (ctx.measureText(`${out}…`).width <= maxW) {
+			return `${out}…`;
+		}
+	}
+	return '…';
 }
 
 function drawImageCover(
@@ -2229,6 +2478,22 @@ export function paintOpenPencilSceneCanvas(
 				);
 				ctx.fill();
 				ctx.restore();
+			} else if (fill.type === 'radial') {
+				ctx.save();
+				traceShape();
+				ctx.fillStyle = buildRadialCanvasGradient(
+					ctx,
+					bounds.x,
+					bounds.y,
+					bounds.width,
+					bounds.height,
+					fill.cx,
+					fill.cy,
+					fill.r,
+					fill.stops
+				);
+				ctx.fill();
+				ctx.restore();
 			} else if (fill.type === 'image') {
 				const url = resolveDesignImageUrl(fill.src, view.sessionId);
 				if (!url) continue;
@@ -2249,6 +2514,51 @@ export function paintOpenPencilSceneCanvas(
 					ctx.restore();
 				}
 			}
+		}
+	}
+
+	function paintInnerShadowLayers(
+		shadows: StudioCustomShadow[],
+		bounds: { x: number; y: number; width: number; height: number },
+		radii: number | [number, number, number, number],
+		isEllipse: boolean,
+		traceShape: () => void
+	): void {
+		if (shadows.length === 0 || bounds.width <= 0 || bounds.height <= 0) return;
+		for (const sh of shadows) {
+			ctx.save();
+			traceShape();
+			ctx.clip();
+			const pad = Math.max(32, sh.blur * 2 + Math.abs(sh.dx) + Math.abs(sh.dy) + 16);
+			ctx.shadowColor = sh.color;
+			ctx.shadowBlur = sh.blur;
+			ctx.shadowOffsetX = sh.dx;
+			ctx.shadowOffsetY = sh.dy;
+			ctx.fillStyle = sh.color;
+			ctx.beginPath();
+			ctx.rect(bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2);
+			if (isEllipse && typeof ctx.ellipse === 'function') {
+				const cx = bounds.x + bounds.width / 2;
+				const cy = bounds.y + bounds.height / 2;
+				const rx = Math.max(0.5, bounds.width / 2 - sh.spread);
+				const ry = Math.max(0.5, bounds.height / 2 - sh.spread);
+				ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+			} else if (typeof ctx.roundRect === 'function') {
+				const ir = Array.isArray(radii)
+					? radii.map((v) => Math.max(0, v - sh.spread))
+					: Math.max(0, radii - sh.spread);
+				ctx.roundRect(
+					bounds.x + sh.spread,
+					bounds.y + sh.spread,
+					Math.max(0.5, bounds.width - sh.spread * 2),
+					Math.max(0.5, bounds.height - sh.spread * 2),
+					ir
+				);
+			} else {
+				ctx.rect(bounds.x + sh.spread, bounds.y + sh.spread, bounds.width, bounds.height);
+			}
+			ctx.fill('evenodd');
+			ctx.restore();
 		}
 	}
 
@@ -2323,6 +2633,7 @@ export function paintOpenPencilSceneCanvas(
 				(node as unknown as { value?: string }).value ||
 				(node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '') ||
 				'';
+			const textMeta = model.customTextMeta?.get(node.id);
 			const bgLum = cssColorLuminance(currentBg);
 			let textColor = fillsCss[fillsCss.length - 1] ?? null;
 			if (!textColor) {
@@ -2337,6 +2648,9 @@ export function paintOpenPencilSceneCanvas(
 			ctx.font = `${weight} ${size}px ${family}`;
 			ctx.fillStyle = textColor;
 			ctx.textBaseline = 'top';
+			if (textMeta?.tabularNums && 'fontVariantNumeric' in ctx) {
+				(ctx as CanvasRenderingContext2D & { fontVariantNumeric?: string }).fontVariantNumeric = 'tabular-nums';
+			}
 			if (node.letterSpacing && Math.abs(node.letterSpacing) > 0.01 && 'letterSpacing' in ctx) {
 				(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${node.letterSpacing}px`;
 			}
@@ -2354,9 +2668,11 @@ export function paintOpenPencilSceneCanvas(
 			const rawLh = node.lineHeight;
 			const lineHeight = rawLh ? (rawLh < 5 ? Math.round(size * rawLh) : rawLh) : Math.round(size * 1.38);
 			const wrappedLines: string[] = [];
+			let constrainW = Infinity;
 			for (const para of rawText.split('\n')) {
 				const measuredW = ctx.measureText(para).width;
 				const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
+				if (bounds.width > 0) constrainW = maxW;
 				const words = para.split(/\s+/);
 				let line = '';
 				for (const word of words) {
@@ -2372,6 +2688,23 @@ export function paintOpenPencilSceneCanvas(
 					wrappedLines.push(line);
 				}
 			}
+			if (textMeta?.textOverflow === 'ellipsis' && wrappedLines.length > 0) {
+				const maxLines =
+					textMeta.maxLines ?? (bounds.height > 0 ? Math.max(1, Math.floor(bounds.height / lineHeight)) : 1);
+				if (wrappedLines.length > maxLines) {
+					wrappedLines.length = maxLines;
+					const lastIdx = maxLines - 1;
+					wrappedLines[lastIdx] =
+						Number.isFinite(constrainW)
+							? truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW)
+							: `${wrappedLines[lastIdx].trimEnd()}…`;
+				} else if (Number.isFinite(constrainW)) {
+					const lastIdx = wrappedLines.length - 1;
+					if (ctx.measureText(wrappedLines[lastIdx]).width > constrainW) {
+						wrappedLines[lastIdx] = truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW);
+					}
+				}
+			}
 			if (wrappedLines.length > 0 && rawText.length > 0) {
 				const totalTextH = (wrappedLines.length - 1) * lineHeight + size;
 				let startY = bounds.y + Math.max(0, (lineHeight - size) / 2);
@@ -2381,26 +2714,51 @@ export function paintOpenPencilSceneCanvas(
 					startY = bounds.y + bounds.height - totalTextH;
 				}
 				const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
+				const clipped = textMeta?.textOverflow === 'clip' && bounds.width > 0 && bounds.height > 0;
+				if (clipped) {
+					ctx.save();
+					ctx.beginPath();
+					ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+					ctx.clip();
+				}
 				let lineY = startY;
 				for (const line of wrappedLines) {
 					if (lineY > maxBottom) break;
 					if (line) ctx.fillText(line, tx, lineY);
 					lineY += lineHeight;
 				}
+				if (clipped) {
+					ctx.restore();
+				}
 			}
 		} else if (node.type === 'ELLIPSE') {
 			if (fillsCss.length > 0) currentBg = fillsCss[fillsCss.length - 1];
-			const shadow = firstDropShadow(node);
+			const shadows = nodeShadows(model, node);
+			const outerShadows = shadows.filter((s) => !s.inner);
+			const innerShadows = shadows.filter((s) => s.inner);
 			for (let i = 0; i < fillsCss.length; i++) {
 				ctx.save();
-				if (i === 0 && shadow) {
-					ctx.shadowColor = shadow.color;
-					ctx.shadowBlur = shadow.blur;
-					ctx.shadowOffsetX = shadow.dx;
-					ctx.shadowOffsetY = shadow.dy;
+				if (i === 0 && outerShadows.length > 0) {
+					const sh = outerShadows[0];
+					ctx.shadowColor = sh.color;
+					ctx.shadowBlur = sh.blur;
+					ctx.shadowOffsetX = sh.dx;
+					ctx.shadowOffsetY = sh.dy;
 				}
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
 				ctx.fillStyle = fillsCss[i];
+				ctx.fill();
+				ctx.restore();
+			}
+			for (let i = 1; i < outerShadows.length; i++) {
+				const sh = outerShadows[i];
+				ctx.save();
+				ctx.shadowColor = sh.color;
+				ctx.shadowBlur = sh.blur;
+				ctx.shadowOffsetX = sh.dx;
+				ctx.shadowOffsetY = sh.dy;
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.fillStyle = fillsCss[0] ?? 'rgba(0, 0, 0, 1)';
 				ctx.fill();
 				ctx.restore();
 			}
@@ -2409,6 +2767,9 @@ export function paintOpenPencilSceneCanvas(
 					traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
 				);
 			}
+			paintInnerShadowLayers(innerShadows, bounds, 0, true, () =>
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
+			);
 			if (stroke) {
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
 				ctx.strokeStyle = stroke.css;
@@ -2430,6 +2791,23 @@ export function paintOpenPencilSceneCanvas(
 				ctx.lineJoin = 'round';
 				ctx.stroke();
 			}
+		} else if (model.customIcons?.get(node.id)) {
+			const iconSpec = model.customIcons.get(node.id)!;
+			ctx.save();
+			ctx.strokeStyle = iconSpec.color;
+			ctx.lineWidth = iconSpec.strokeWidth;
+			ctx.lineCap = 'round';
+			ctx.lineJoin = 'round';
+			if (typeof Path2D !== 'undefined') {
+				ctx.translate(bounds.x, bounds.y);
+				ctx.scale(Math.max(0.1, bounds.width / 24), Math.max(0.1, bounds.height / 24));
+				ctx.stroke(new Path2D(iconSpec.d));
+			} else {
+				ctx.beginPath();
+				ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.stroke();
+			}
+			ctx.restore();
 		} else {
 			let activeFills = fillsCss;
 			let activeStroke = stroke;
@@ -2448,24 +2826,45 @@ export function paintOpenPencilSceneCanvas(
 				}
 			}
 			if (activeFills.length > 0) currentBg = activeFills[activeFills.length - 1];
-			const shadow = !isTopLevel ? firstDropShadow(node) : null;
+			const shadows = !isTopLevel ? nodeShadows(model, node) : [];
+			const outerShadows = shadows.filter((s) => !s.inner);
+			const innerShadows = shadows.filter((s) => s.inner);
 			if (!filled) {
 				for (let i = 0; i < activeFills.length; i++) {
 					ctx.save();
-					if (i === 0 && shadow) {
-						ctx.shadowColor = shadow.color;
-						ctx.shadowBlur = shadow.blur;
-						ctx.shadowOffsetX = shadow.dx;
-						ctx.shadowOffsetY = shadow.dy;
+					if (i === 0 && outerShadows.length > 0) {
+						const sh = outerShadows[0];
+						ctx.shadowColor = sh.color;
+						ctx.shadowBlur = sh.blur;
+						ctx.shadowOffsetX = sh.dx;
+						ctx.shadowOffsetY = sh.dy;
 					}
 					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
 					ctx.fillStyle = activeFills[i];
 					ctx.fill();
 					ctx.restore();
 				}
+				const extraStart = activeFills.length > 0 ? 1 : 0;
+				for (let i = extraStart; i < outerShadows.length; i++) {
+					const sh = outerShadows[i];
+					ctx.save();
+					ctx.shadowColor = sh.color;
+					ctx.shadowBlur = sh.blur;
+					ctx.shadowOffsetX = sh.dx;
+					ctx.shadowOffsetY = sh.dy;
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
+					ctx.fillStyle = activeFills[0] ?? 'rgba(0, 0, 0, 1)';
+					ctx.fill();
+					ctx.restore();
+				}
 			}
 			if (!filled && customNodeFills && customNodeFills.length > 0) {
 				paintCustomFills(customNodeFills, bounds, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
+				);
+			}
+			if (!filled) {
+				paintInnerShadowLayers(innerShadows, bounds, activeRadius, false, () =>
 					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
 				);
 			}

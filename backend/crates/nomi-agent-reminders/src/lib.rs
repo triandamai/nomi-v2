@@ -41,6 +41,10 @@ impl SubAgent for RemindersAgent {
         true
     }
 
+    fn default_reasoning_effort(&self) -> Option<nomi_llm::ReasoningEffort> {
+        Some(nomi_llm::ReasoningEffort::Low)
+    }
+
     fn agent_type(&self) -> Cow<'static, str> {
         Cow::Borrowed(REMINDERS_AGENT_TYPE)
     }
@@ -86,5 +90,15 @@ impl SubAgent for RemindersAgent {
     // Its tools only touch the user's own reminders in this agent's own table.
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
         !TOOL_NAMES.contains(&tool_name)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reminders_defaults_to_low_reasoning_effort() {
+        assert_eq!(RemindersAgent.default_reasoning_effort(), Some(nomi_llm::ReasoningEffort::Low));
     }
 }

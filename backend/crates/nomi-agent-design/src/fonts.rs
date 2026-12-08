@@ -284,90 +284,134 @@ impl FontCache {
             list
         };
 
+        let fetched: Vec<(String, Vec<Vec<u8>>)> = {
+            use futures::stream::{self, StreamExt};
+            let cache_dir = self.cache_dir.clone();
+            let http = self.http.clone();
+            let base_url = self.base_url.clone();
+            stream::iter(missing)
+                .map(|family| {
+                    let cache_dir = cache_dir.clone();
+                    let http = http.clone();
+                    let base_url = base_url.clone();
+                    async move {
+                        let slug = family_slug(&family);
+                        let fam_dir = cache_dir.join(&slug);
+                        let mut blobs = Vec::new();
+                        load_dir_fonts(&fam_dir, &mut blobs);
+                        if blobs.is_empty() {
+                            blobs = fetch_google_font_with(&http, &base_url, &family, &fam_dir).await;
+                        }
+                        (family.to_ascii_lowercase(), blobs)
+                    }
+                })
+                .buffer_unordered(8)
+                .collect()
+                .await
+        };
+
         let mut newly_loaded: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
         let mut newly_failed: Vec<String> = Vec::new();
-
-        for family in missing {
-            let slug = family_slug(&family);
-            let fam_dir = self.cache_dir.join(&slug);
-            let mut blobs = Vec::new();
-            load_dir_fonts(&fam_dir, &mut blobs);
-
+        for (key, blobs) in fetched {
             if blobs.is_empty() {
-                blobs = self.fetch_google_font(&family, &fam_dir).await;
-            }
-
-            if blobs.is_empty() {
-                newly_failed.push(family.to_ascii_lowercase());
+                newly_failed.push(key);
             } else {
-                newly_loaded.push((family.to_ascii_lowercase(), blobs));
+                newly_loaded.push((key, blobs));
             }
         }
 
-        let mut guard = match self.state.write() {
-            Ok(g) => g,
-            Err(e) => e.into_inner(),
-        };
-        let now = Instant::now();
-        for key in newly_failed {
-            guard.failed.insert(key, now);
-        }
-        if !newly_loaded.is_empty() {
+        let blobs_to_build: Option<Vec<Vec<u8>>> = {
+            let mut guard = match self.state.write() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            let now = Instant::now();
+            for key in newly_failed {
+                guard.failed.insert(key, now);
+            }
+            if newly_loaded.is_empty() {
+                return Arc::clone(&guard.db);
+            }
             for (key, blobs) in newly_loaded {
                 guard.failed.remove(&key);
                 guard.extra_blobs.extend(blobs);
                 guard.loaded_families.insert(key);
             }
-            let (db, loaded_from_db) = build_database(&guard.extra_blobs);
-            guard.db = db;
-            guard.loaded_families.extend(loaded_from_db);
+            Some(guard.extra_blobs.clone())
+        };
+
+        if let Some(extra_blobs) = blobs_to_build {
+            let built = tokio::task::spawn_blocking(move || build_database(&extra_blobs)).await;
+            let mut guard = match self.state.write() {
+                Ok(g) => g,
+                Err(e) => e.into_inner(),
+            };
+            if let Ok((db, loaded_from_db)) = built {
+                guard.db = db;
+                guard.loaded_families.extend(loaded_from_db);
+            }
+            return Arc::clone(&guard.db);
         }
+
+        let guard = match self.state.read() {
+            Ok(g) => g,
+            Err(e) => e.into_inner(),
+        };
         Arc::clone(&guard.db)
     }
 
-    async fn fetch_google_font(&self, family: &str, fam_dir: &Path) -> Vec<Vec<u8>> {
-        let encoded = encode_family_query(family);
-        let css_url = format!("{}/css2?family={encoded}:wght@400;500;600;700", self.base_url);
-        let resp = match self.http.get(&css_url).send().await {
-            Ok(r) if r.status().is_success() => r,
-            Ok(r) => {
-                tracing::debug!(family, status = %r.status(), "google fonts css2 request did not succeed");
-                return Vec::new();
-            }
-            Err(err) => {
-                tracing::debug!(family, error = %err, "google fonts css2 request failed");
-                return Vec::new();
-            }
-        };
-        let Ok(css) = resp.text().await else {
-            return Vec::new();
-        };
-        let urls = parse_font_urls_from_css(&css);
-        if urls.is_empty() {
-            return Vec::new();
-        }
+}
 
-        let _ = std::fs::create_dir_all(fam_dir);
-        let mut blobs = Vec::new();
-        for (idx, url) in urls.into_iter().enumerate() {
-            let Ok(r) = self.http.get(&url).send().await else {
-                continue;
-            };
-            if !r.status().is_success() {
-                continue;
-            }
-            let Ok(bytes) = r.bytes().await else {
-                continue;
-            };
-            if bytes.is_empty() || bytes.len() > MAX_FONT_FILE_BYTES {
-                continue;
-            }
-            let ext = if url.to_ascii_lowercase().ends_with(".otf") { "otf" } else { "ttf" };
-            let _ = std::fs::write(fam_dir.join(format!("w{idx}.{ext}")), &bytes);
-            blobs.push(bytes.to_vec());
+async fn fetch_google_font_with(http: &reqwest::Client, base_url: &str, family: &str, fam_dir: &Path) -> Vec<Vec<u8>> {
+    let encoded = encode_family_query(family);
+    let css_url = format!("{base_url}/css2?family={encoded}:wght@400;500;600;700");
+    let resp = match http.get(&css_url).send().await {
+        Ok(r) if r.status().is_success() => r,
+        Ok(r) => {
+            tracing::debug!(family, status = %r.status(), "google fonts css2 request did not succeed");
+            return Vec::new();
         }
-        blobs
+        Err(err) => {
+            tracing::debug!(family, error = %err, "google fonts css2 request failed");
+            return Vec::new();
+        }
+    };
+    let Ok(css) = resp.text().await else {
+        return Vec::new();
+    };
+    let urls = parse_font_urls_from_css(&css);
+    if urls.is_empty() {
+        return Vec::new();
     }
+
+    let _ = std::fs::create_dir_all(fam_dir);
+    use futures::stream::{self, StreamExt};
+    stream::iter(urls.into_iter().enumerate())
+        .map(|(idx, url)| {
+            let http = http.clone();
+            let fam_dir = fam_dir.to_path_buf();
+            async move {
+                let Ok(r) = http.get(&url).send().await else {
+                    return None;
+                };
+                if !r.status().is_success() {
+                    return None;
+                }
+                let Ok(bytes) = r.bytes().await else {
+                    return None;
+                };
+                if bytes.is_empty() || bytes.len() > MAX_FONT_FILE_BYTES {
+                    return None;
+                }
+                let ext = if url.to_ascii_lowercase().ends_with(".otf") { "otf" } else { "ttf" };
+                let _ = std::fs::write(fam_dir.join(format!("w{idx}.{ext}")), &bytes);
+                Some(bytes.to_vec())
+            }
+        })
+        .buffer_unordered(4)
+        .filter_map(|b| async move { b })
+        .collect()
+        .await
 }
 
 fn load_dir_fonts(dir: &Path, out: &mut Vec<Vec<u8>>) {

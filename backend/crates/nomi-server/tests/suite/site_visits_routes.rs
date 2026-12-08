@@ -1,8 +1,7 @@
 //! A site's Monitor beyond Shipyard's traffic: where visits came from and the forms sent (as the
 //! published site reports them), and uptime (as Nomi's own look at the address finds it).
 
-mod support;
-
+use crate::support;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::json;

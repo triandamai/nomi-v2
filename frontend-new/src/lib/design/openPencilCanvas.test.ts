@@ -1126,4 +1126,109 @@ describe('a .pen version the canvas could not read', () => {
 		expect(labelCall!.y).toBeGreaterThan(4);
 		expect(labelCall!.font).toContain('"Plus Jakarta Sans"');
 	});
+
+	it('extracts and paints radial fills, Lucide icons, multi/inner shadows, and textOverflow/tabularNums', () => {
+		const rawPen = JSON.stringify({
+			version: '1.0',
+			variables: {
+				'color-foreground': { type: 'color', value: '#111827' }
+			},
+			children: [
+				{
+					type: 'frame',
+					id: 'prim-screen',
+					x: 0,
+					y: 0,
+					width: 480,
+					height: 360,
+					layout: 'vertical',
+					fill: {
+						type: 'radial',
+						cx: 0.5,
+						cy: 0.25,
+						r: 0.8,
+						stops: [
+							{ offset: 0, color: '#FFFFFF' },
+							{ offset: 1, color: '#E8E3DA' }
+						]
+					},
+					children: [
+						{
+							type: 'frame',
+							id: 'shadow-card',
+							width: 240,
+							height: 120,
+							fill: '#FAF8F5',
+							effect: [
+								{ type: 'shadow', color: '#0000001A', offset: { x: 0, y: 4 }, blur: 12 },
+								{ type: 'shadow', color: '#0000000D', offset: { x: 0, y: 12 }, blur: 24 },
+								{ type: 'shadow', shadowType: 'inner', color: '#FFFFFF99', offset: { x: 0, y: 1 }, blur: 2 }
+							],
+							children: [
+								{ type: 'icon', id: 'ico-arrow', icon: 'ArrowRight', width: 20, height: 20, fill: '$color-foreground' },
+								{
+									type: 'text',
+									id: 'clip-txt',
+									width: 110,
+									height: 24,
+									textOverflow: 'ellipsis',
+									maxLines: 1,
+									tabularNums: true,
+									content: 'Very long revenue headline value 123456',
+									fontSize: 16,
+									fill: '#111827'
+								}
+							]
+						}
+					]
+				}
+			]
+		});
+
+		const model = buildStudioSceneModel({ directions, preview, activeDirection: directions[0], rawPenJson: rawPen });
+		expect(model.customFills.get('prim-screen')?.[0]).toMatchObject({ type: 'radial', cx: 0.5, cy: 0.25, r: 0.8 });
+		expect(model.customIcons?.get('ico-arrow')).toMatchObject({ color: '#111827', strokeWidth: 1.75 });
+		expect(model.customIcons?.get('ico-arrow')?.d).toContain('M5 12h14');
+		expect(model.customShadows?.get('shadow-card')).toHaveLength(3);
+		expect(model.customTextMeta?.get('clip-txt')).toEqual({ textOverflow: 'ellipsis', maxLines: 1, tabularNums: true });
+
+		const paintedTexts: string[] = [];
+		const shadowBlurs: number[] = [];
+		let radialCalled = 0;
+		const dummyCtx: any = {
+			measureText: (t: string) => ({ width: t.length * 8 }),
+			createRadialGradient: () => {
+				radialCalled++;
+				return { addColorStop: () => {} };
+			},
+			save: () => {},
+			restore: () => {},
+			scale: () => {},
+			translate: () => {},
+			clearRect: () => {},
+			beginPath: () => {},
+			rect: () => {},
+			roundRect: () => {},
+			fill: () => shadowBlurs.push(dummyCtx.shadowBlur ?? 0),
+			stroke: () => {},
+			fillText: (text: string) => paintedTexts.push(text),
+			fillRect: () => {},
+			strokeRect: () => {},
+			clip: () => {}
+		};
+
+		paintOpenPencilSceneCanvas({ clientWidth: 600, clientHeight: 400, getContext: () => dummyCtx } as any, model, {
+			panX: 0,
+			panY: 0,
+			zoom: 1,
+			hoveredNodeId: null,
+			selectedNodeId: null
+		});
+
+		expect(radialCalled).toBe(1);
+		expect(shadowBlurs).toContain(12);
+		expect(shadowBlurs).toContain(24);
+		expect(shadowBlurs).toContain(2);
+		expect(paintedTexts.some((t) => t.endsWith('…'))).toBe(true);
+	});
 });

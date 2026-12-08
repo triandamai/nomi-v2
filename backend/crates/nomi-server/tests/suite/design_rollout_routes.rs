@@ -1,8 +1,7 @@
 //! Sora is in everyone's crew unless an admin switches her off in Admin → Agents; a member that
 //! is off is in nobody's crew, and the rest of the crew is as it was.
 
-mod support;
-
+use crate::support;
 use axum::http::StatusCode;
 use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
 use nomi_agent_core::personal_crew;

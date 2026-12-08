@@ -1,8 +1,7 @@
 //! Projects past listing: starting one, its files and preview, importing code (an archive or a
 //! batch), exporting it, and moving it to another organization.
 
-mod support;
-
+use crate::support;
 use std::io::Write;
 
 use axum::body::Body;

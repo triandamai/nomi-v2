@@ -25,6 +25,18 @@ describe('reasoningText', () => {
 });
 
 describe('groupReasoning', () => {
+	it('drops the note the backend once saved for OpenAI’s hidden reasoning: it isn’t thinking', () => {
+		const note = '(OpenAI used internal reasoning — its API doesn’t expose the trace; ~779 reasoning tokens spent)'.replace('’', "'");
+		const user = msg({ sender: 'user', content: 'buatin pitch deck' });
+		const step = msg({ content: `🧠 ${note}`, content_blocks: [{ kind: 'reasoning', text: note }], agent_display_name: 'Sora' });
+		const legacy = msg({ content: `🧠 ${note}`, agent_display_name: 'Sora' });
+		const reply = msg({ content: 'Siap, aku buatkan.', agent_display_name: 'Sora' });
+		const items = groupReasoning([user, step, legacy, reply]);
+		expect(items.map((i) => i.message.id)).toEqual([user.id, reply.id]);
+		expect(items[1].reasoning).toEqual([]);
+		expect(groupReasoning([user, step]).map((i) => i.message.id)).toEqual([user.id]);
+	});
+
 	it("folds thinking into the same agent's next reply", () => {
 		const user = msg({ sender: 'user', content: 'plan my trip' });
 		const t1 = msg({ content: '🧠 first', agent_display_name: 'Planning' });

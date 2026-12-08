@@ -3,6 +3,7 @@ import { fmtDate, today } from '$lib/domain/dates';
 import { finishRun, startRun } from '../repo';
 import { callGateway, gatewayConfigured, GatewayError } from './gateway';
 import { agentLoop, type Message } from './loop';
+import { getPortalAiSettings } from './portal-ai';
 import { SYSTEM_PROMPT } from './prompt';
 import { deskTools } from './tools';
 
@@ -50,7 +51,14 @@ export async function runAgent(opts: { prompt: string; history: History; userId:
 	}, []);
 
 	try {
-		const r = await agentLoop({ call: (req) => callGateway(req), system: SYSTEM_PROMPT, tools, messages: merged, onProgress: (text) => opts.emit({ type: 'text', text }) });
+		const aiSettings = await getPortalAiSettings();
+		const r = await agentLoop({
+			call: (req) => callGateway({ ...req, admin_model_id: aiSettings.adminModelId ?? undefined }),
+			system: SYSTEM_PROMPT,
+			tools,
+			messages: merged,
+			onProgress: (text) => opts.emit({ type: 'text', text }),
+		});
 		lastModel = r.model || lastModel;
 		const reply = r.stoppedEarly ? `${r.reply ? r.reply + '\n\n' : ''}I stopped after ${r.turns} steps. Everything listed above was saved; ask me to carry on if there’s more.` : r.reply || (steps.length ? 'Done.' : 'I had nothing to change.');
 		await finishRun(runId, { reply, steps, status: 'done', inputTokens: r.usage.input, outputTokens: r.usage.output, costUsd: 0, model: r.model });

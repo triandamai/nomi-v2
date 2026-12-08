@@ -34,9 +34,10 @@ Every node requires `"type"` and `"id"` (unique lowercase letters, digits, dashe
 | `"ellipse"` | Circle or oval (avatar, status dot) | `fill`, `stroke` |
 | `"text"` | Text run or paragraph | `content`, `fontFamily`, `fontSize`, `fontWeight`, `lineHeight`, `letterSpacing`, `textAlign`, `textAlignVertical`, `textGrowth`, `fill` |
 | `"path"` | Vector SVG icon or logo mark | `geometry` (SVG path string), `fill`, `stroke` |
+| `"icon"` | Built-in 24×24 Lucide stroke icon (`arrow-right`, `check`, `search`, `menu`, `shopping-bag`, `star`, `clock`, `sparkles`, …) | `icon`, `fill`/`stroke`, `strokeWidth` |
 | `"ref"` | Instance of a `reusable: true` component frame | `ref` (component id), `descendants` (child overrides) |
 
-Never use `icon_font`; draw crisp outline icons with `"type": "path"` (`stroke` with `cap: "round"`, `join: "round"`, no `fill`).
+Standard Lucide names also work on `icon_font`; unknown icon names still need a raw `"path"` node (`stroke` with `cap: "round"`, `join: "round"`, no `fill`).
 
 ## Layout & Sizing
 - `layout`: `"vertical"`, `"horizontal"`, or `"none"`. **Default without `layout` is horizontal**; always specify `"vertical"` for columns.
@@ -50,14 +51,15 @@ Never use `icon_font`; draw crisp outline icons with `"type": "path"` (`stroke` 
 - `fill`:
   - solid color (`"#09090B"`, `"#09090B80"`, `"$color-background"`)
   - linear gradient (`{ "type": "linear", "angle": 180, "stops": [{ "offset": 0, "color": "#00000000" }, { "offset": 1, "color": "#000000B8" }] }`)
+  - radial gradient (`{ "type": "radial", "cx": 0.5, "cy": 0.5, "r": 0.6, "stops": [...] }`)
   - image fill (`{ "type": "image", "src": "_images/hero.jpg" }`)
   - array of fills painted bottom-to-top (e.g. image fill + dark gradient scrim)
 - `stroke`: `{ "align": "inside", "thickness": 1, "fill": "$color-border" }`. Single-edge hairlines use `thickness: { "bottom": 1 }` or `{ "left": 1 }`. Never omit `fill`.
 - `cornerRadius`: number, `$token`, or `[tl, tr, br, bl]`.
-- `effect`: `{ "type": "shadow", "color": "#00000014", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }` (optional `"shadowType": "inner"`).
+- `effect`: `{ "type": "shadow", "color": "#00000014", "offset": { "x": 0, "y": 8 }, "blur": 24, "spread": 0 }` (optional `"shadowType": "inner"`, or an array for layered shadows).
 
 ## Text
-- Set `"textGrowth": "fixed-width"` and explicit `width` (`"fill_container"` or px) on every paragraph so text wraps cleanly.
+- Set `"textGrowth": "fixed-width"` and explicit `width` (`"fill_container"` or px) on every paragraph so text wraps cleanly; add `textOverflow: "ellipsis" | "clip"` + `maxLines` to clamp titles; set `tabularNums: true` on prices, metrics, and counters.
 - `fontFamily`: Google Font name or `"$font-…"`.
 - `lineHeight`: `< 5` is a multiplier (`1.1` display, `1.5` body); `>= 5` is px.
 - `fill` sets the text color.
