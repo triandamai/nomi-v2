@@ -610,11 +610,25 @@ pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid)
     Ok(())
 }
 
-/// Where a new project for `user_id` runs (`"sandbox"` when the sandbox switch is on, a key is
-/// configured, and the rollout includes them; `"browser"` otherwise).
+/// Where a new project for `user_id` runs (`"sandbox"` when the sandbox switch is on, the active
+/// provider is enabled and configured, and the rollout includes them; `"browser"` otherwise).
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {
     let section = current(&SANDBOX).await;
-    if section.get("enabled").as_deref() == Some("on") && section.get("api_key").is_some() && Rollout::from_section(&section).includes(user_id) {
+    runtime_for_section(&section, user_id)
+}
+
+fn runtime_for_section(section: &Section, user_id: Uuid) -> &'static str {
+    if section.get("enabled").as_deref() != Some("on") {
+        return RUNTIME_BROWSER;
+    }
+    let provider_ready = if section.get("provider").as_deref() == Some("nirvana") {
+        section.get("nirvana_enabled").as_deref() != Some("off")
+            && section.get("nirvana_api_key").is_some()
+            && section.get("nirvana_vm_id").is_some_and(|id| !id.trim().is_empty())
+    } else {
+        section.get("boat_enabled").as_deref() != Some("off") && section.get("api_key").is_some()
+    };
+    if provider_ready && Rollout::from_section(section).includes(user_id) {
         RUNTIME_SANDBOX
     } else {
         RUNTIME_BROWSER
@@ -692,5 +706,52 @@ mod tests {
         }
         .with_env(|_| None);
         assert_eq!(Rollout::from_section(&off), Rollout::Off);
+    }
+
+    #[test]
+    fn new_project_runtime_supports_nirvana_and_per_provider_switches() {
+        let user = Uuid::new_v4();
+
+        let nirvana_only = Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("nirvana_enabled", "on"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        assert_eq!(runtime_for_section(&nirvana_only, user), RUNTIME_SANDBOX);
+
+        let nirvana_missing_vm = Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("nirvana_enabled", "on"),
+            ("nirvana_api_key", "nirvana-key"),
+        ]);
+        assert_eq!(runtime_for_section(&nirvana_missing_vm, user), RUNTIME_BROWSER);
+
+        let nirvana_off = Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("nirvana_enabled", "off"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        assert_eq!(runtime_for_section(&nirvana_off, user), RUNTIME_BROWSER);
+
+        let boat_off = Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "off"),
+            ("api_key", "boat-key"),
+        ]);
+        assert_eq!(runtime_for_section(&boat_off, user), RUNTIME_BROWSER);
+
+        let boat_on = Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "on"),
+            ("api_key", "boat-key"),
+        ]);
+        assert_eq!(runtime_for_section(&boat_on, user), RUNTIME_SANDBOX);
     }
 }
