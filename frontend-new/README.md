@@ -28,6 +28,6 @@ npm run check && npm run test:unit && npm run test:components && npm run build &
 `npm run build`, then `node server.js` with `API_URL` (and `ORIGIN` behind a proxy) set; see
 [.env.example](.env.example). Or the Docker image: `docker build -t nomi-frontend-new .`
 
-How to work in this folder (design rules, tests, i18n, boundaries): see [CLAUDE.md](CLAUDE.md).
-What the backend would need to add for some designed flows: see
-[BACKEND_TODO.md](BACKEND_TODO.md).
+How to work in this folder (rules for every agent): see [../AGENTS.md](../AGENTS.md), which also
+holds the backend boundary: what the API lacks goes in [BACKEND_TODO.md](BACKEND_TODO.md), never
+into `backend/` from here.
