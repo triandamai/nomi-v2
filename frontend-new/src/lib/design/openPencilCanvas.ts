@@ -8,7 +8,7 @@ import {
 } from '@open-pencil/core';
 import { parsePenFile, type PenDocument, type PenNode, type PenVariable } from '@open-pencil/pen';
 import { colorToCSS, parseColor } from '@open-pencil/scene-graph/color';
-import type { Color, SceneGraph, SceneNode } from '@open-pencil/scene-graph';
+import type { Color, SceneGraph, SceneNode, VariableValue } from '@open-pencil/scene-graph';
 import {
 	CANVAS_ARTBOARD_WIDTHS,
 	type Device,
@@ -19,6 +19,7 @@ import {
 	type StudioPreview,
 	isPenPreview
 } from './designStudio';
+import { lucideIconPath } from './lucideIcons';
 
 export interface StudioCanvasFrame {
 	id: string;
@@ -57,6 +58,45 @@ export interface StudioLintIssue {
 	nodeId: string;
 }
 
+export type StudioCustomFill =
+	| {
+			type: 'linear';
+			angle: number;
+			stops: Array<{ offset: number; color: string }>;
+	  }
+	| {
+			type: 'radial';
+			cx: number;
+			cy: number;
+			r: number;
+			stops: Array<{ offset: number; color: string }>;
+	  }
+	| {
+			type: 'image';
+			src: string;
+	  };
+
+export interface StudioCustomIcon {
+	d: string;
+	color: string;
+	strokeWidth: number;
+}
+
+export interface StudioCustomShadow {
+	inner: boolean;
+	color: string;
+	blur: number;
+	dx: number;
+	dy: number;
+	spread: number;
+}
+
+export interface StudioTextMeta {
+	textOverflow?: 'ellipsis' | 'clip';
+	maxLines?: number;
+	tabularNums?: boolean;
+}
+
 export interface StudioSceneModel {
 	penDocument: PenDocument;
 	penJson: string;
@@ -69,6 +109,22 @@ export interface StudioSceneModel {
 	pageNodeIds: Map<string, string>;
 	variables: StudioTokenVariable[];
 	lintIssues: StudioLintIssue[];
+	/** Linear/radial gradients and image fills preserved per node id for Canvas2D painting. */
+	customFills: Map<string, StudioCustomFill[]>;
+	/** Lucide 24x24 stroke icons preserved per node id. */
+	customIcons?: Map<string, StudioCustomIcon>;
+	/** Multi-layer drop & inner shadows preserved per node id. */
+	customShadows?: Map<string, StudioCustomShadow[]>;
+	/** Text overflow, maxLines, and tabularNums metadata preserved per node id. */
+	customTextMeta?: Map<string, StudioTextMeta>;
+	/** Unique non-system font families referenced by text nodes (for dynamic Google Fonts loading). */
+	fontFamilies: string[];
+	/** Theme mode names declared by the `.pen` document (e.g. `['light', 'dark']`). */
+	themes: string[];
+	/** Resolved theme mode per node id (top-level carry-forward + explicit node overrides). */
+	frameThemes: Map<string, string>;
+	/** Active preview theme override, or `null` when each frame uses its declared theme. */
+	themeOverride: string | null;
 	/** The version's `.pen` file arrived but couldn't be read, so nothing of it is drawn. */
 	penUnreadable: boolean;
 }
@@ -824,7 +880,13 @@ function normalizeRawPenDocument(
 	doc: Record<string, unknown>,
 	builtVariables: Record<string, PenVariable> | undefined,
 	dir: StudioDirection | null,
-	device: Device = 'desktop'
+	device: Device = 'desktop',
+	customFills?: Map<string, StudioCustomFill[]>,
+	frameThemes?: Map<string, string>,
+	themeOverride: string | null = null,
+	customIcons?: Map<string, StudioCustomIcon>,
+	customShadows?: Map<string, StudioCustomShadow[]>,
+	customTextMeta?: Map<string, StudioTextMeta>
 ): void {
 	if (doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)) {
 		const cleanThemes: Record<string, string[]> = {};
@@ -870,6 +932,165 @@ function normalizeRawPenDocument(
 	}
 	doc.variables = normalizedVars;
 
+	const primaryThemes =
+		doc.themes && typeof doc.themes === 'object' && !Array.isArray(doc.themes)
+			? (Object.values(doc.themes as Record<string, string[]>)[0] ?? [])
+			: [];
+	const defaultTheme = primaryThemes[0] ?? 'light';
+
+	function extractThemeName(rawTheme: unknown): string | null {
+		if (typeof rawTheme === 'string' && rawTheme.trim()) return rawTheme.trim();
+		if (rawTheme && typeof rawTheme === 'object' && !Array.isArray(rawTheme)) {
+			for (const val of Object.values(rawTheme as Record<string, unknown>)) {
+				if (typeof val === 'string' && val.trim()) return val.trim();
+			}
+		}
+		return null;
+	}
+
+	function resolveVarColor(raw: string, activeTheme?: string): string {
+		const trimmed = raw.trim();
+		if (!trimmed.startsWith('$')) return trimmed;
+		const key = trimmed.replace(/^\$(?:--)?/, '');
+		const entry = normalizedVars[key] ?? normalizedVars[`--${key}`];
+		if (!entry) return trimmed;
+		const val = entry.value;
+		if (typeof val === 'string') return val;
+		if (Array.isArray(val) && val.length > 0) {
+			const target = activeTheme?.trim().toLowerCase();
+			if (target) {
+				const themedMatch = val.find((item) => {
+					if (!item || typeof item !== 'object') return false;
+					const t = (item as { theme?: unknown }).theme;
+					if (!t || typeof t !== 'object') return false;
+					return Object.values(t as Record<string, unknown>).some(
+						(v) => typeof v === 'string' && v.trim().toLowerCase() === target
+					);
+				});
+				if (themedMatch && typeof (themedMatch as { value?: unknown }).value === 'string') {
+					return (themedMatch as { value: string }).value;
+				}
+			}
+			const fallback =
+				val.find((item) => {
+					if (!item || typeof item !== 'object') return false;
+					const t = (item as { theme?: unknown }).theme;
+					return !t || (typeof t === 'object' && Object.keys(t as Record<string, unknown>).length === 0);
+				}) ?? val[0];
+			if (typeof fallback === 'string') return fallback;
+			if (fallback && typeof fallback === 'object' && typeof (fallback as { value?: unknown }).value === 'string') {
+				return (fallback as { value: string }).value;
+			}
+		}
+		return trimmed;
+	}
+
+	function parseStopsFromObj(
+		obj: Record<string, unknown>,
+		activeTheme?: string
+	): Array<{ offset: number; color: string }> {
+		const rawStops = Array.isArray(obj.stops) ? obj.stops : Array.isArray(obj.colors) ? obj.colors : [];
+		const stops: Array<{ offset: number; color: string }> = [];
+		rawStops.forEach((s, idx) => {
+			const fallbackOffset = rawStops.length > 1 ? idx / (rawStops.length - 1) : 0;
+			if (typeof s === 'string') {
+				stops.push({ offset: fallbackOffset, color: resolveVarColor(s, activeTheme) });
+			} else if (s && typeof s === 'object') {
+				const so = s as Record<string, unknown>;
+				const col = typeof so.color === 'string' ? so.color : typeof so.fill === 'string' ? so.fill : null;
+				if (!col) return;
+				const rawPos =
+					typeof so.offset === 'number'
+						? so.offset
+						: typeof so.position === 'number'
+							? so.position
+							: fallbackOffset;
+				const offset = rawPos > 1 ? Math.min(1, Math.max(0, rawPos / 100)) : Math.min(1, Math.max(0, rawPos));
+				stops.push({ offset, color: resolveVarColor(col, activeTheme) });
+			}
+		});
+		return stops;
+	}
+
+	function extractCustomFillsFromRaw(raw: unknown, activeTheme?: string): StudioCustomFill[] {
+		if (!raw || typeof raw !== 'object') return [];
+		if (Array.isArray(raw)) {
+			return raw.flatMap((item) => extractCustomFillsFromRaw(item, activeTheme));
+		}
+		const obj = raw as Record<string, unknown>;
+		const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+		if (kind === 'radial' || kind === 'radial-gradient') {
+			const stops = parseStopsFromObj(obj, activeTheme);
+			if (stops.length > 0) {
+				const centerObj = obj.center && typeof obj.center === 'object' ? (obj.center as Record<string, unknown>) : null;
+				const rawCx =
+					typeof centerObj?.x === 'number'
+						? centerObj.x
+						: typeof obj.cx === 'number'
+							? obj.cx
+							: 0.5;
+				const rawCy =
+					typeof centerObj?.y === 'number'
+						? centerObj.y
+						: typeof obj.cy === 'number'
+							? obj.cy
+							: 0.5;
+				const rawR =
+					typeof obj.r === 'number'
+						? obj.r
+						: typeof obj.radius === 'number'
+							? obj.radius
+							: 0.5;
+				const cx = rawCx > 1 ? Math.min(1, Math.max(0, rawCx / 100)) : Math.min(1, Math.max(0, rawCx));
+				const cy = rawCy > 1 ? Math.min(1, Math.max(0, rawCy / 100)) : Math.min(1, Math.max(0, rawCy));
+				const r = rawR > 2 ? Math.min(2, Math.max(0.05, rawR / 100)) : Math.min(2, Math.max(0.05, rawR));
+				return [{ type: 'radial', cx, cy, r, stops }];
+			}
+		}
+		if (kind === 'linear' || kind === 'gradient' || kind === 'linear-gradient' || Array.isArray(obj.stops)) {
+			const stops = parseStopsFromObj(obj, activeTheme);
+			if (stops.length > 0) {
+				const angle =
+					typeof obj.angle === 'number' && Number.isFinite(obj.angle)
+						? obj.angle
+						: typeof obj.rotation === 'number' && Number.isFinite(obj.rotation)
+							? obj.rotation
+							: 180;
+				return [{ type: 'linear', angle, stops }];
+			}
+		}
+		if (kind === 'image' || typeof obj.src === 'string' || typeof obj.url === 'string') {
+			const src = typeof obj.src === 'string' ? obj.src : typeof obj.url === 'string' ? obj.url : '';
+			if (src.trim()) return [{ type: 'image', src: src.trim() }];
+		}
+		return [];
+	}
+
+	function extractShadowsFromRaw(raw: unknown, activeTheme?: string): StudioCustomShadow[] {
+		if (!raw || typeof raw !== 'object') return [];
+		const list = Array.isArray(raw) ? raw : [raw];
+		const shadows: StudioCustomShadow[] = [];
+		for (const item of list) {
+			if (!item || typeof item !== 'object') continue;
+			const obj = item as Record<string, unknown>;
+			if (obj.enabled === false) continue;
+			const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+			if (kind !== 'shadow' && kind !== 'inner-shadow' && kind !== 'drop-shadow') continue;
+			const inner =
+				kind === 'inner-shadow' ||
+				(typeof obj.shadowType === 'string' && obj.shadowType.trim().toLowerCase() === 'inner');
+			const rawCol = typeof obj.color === 'string' ? obj.color : '#00000026';
+			const color = resolveVarColor(rawCol, activeTheme);
+			const off = obj.offset && typeof obj.offset === 'object' ? (obj.offset as Record<string, unknown>) : null;
+			const dx = typeof off?.x === 'number' ? off.x : typeof obj.x === 'number' ? obj.x : 0;
+			const dy = typeof off?.y === 'number' ? off.y : typeof obj.y === 'number' ? obj.y : 4;
+			const blur = typeof obj.blur === 'number' ? obj.blur : typeof obj.radius === 'number' ? obj.radius : 12;
+			const spread = typeof obj.spread === 'number' ? obj.spread : 0;
+			shadows.push({ inner, color, blur, dx, dy, spread });
+		}
+		return shadows;
+	}
+
 	function sanitizeFill(raw: unknown): unknown {
 		if (raw === null || raw === undefined) return undefined;
 		if (typeof raw === 'string') return raw;
@@ -881,11 +1102,22 @@ function normalizeRawPenDocument(
 			const obj = raw as Record<string, unknown>;
 			if (typeof obj.color === 'string') return obj;
 			if (typeof obj.value === 'string') return { ...obj, color: obj.value };
+			if (Array.isArray(obj.stops)) {
+				const first = obj.stops[0] as unknown;
+				if (typeof first === 'string') return first;
+				if (first && typeof first === 'object' && typeof (first as { color?: unknown }).color === 'string') {
+					return (first as { color: string }).color;
+				}
+			}
 			if (Array.isArray(obj.colors)) {
 				const first = obj.colors.find((stop) => stop && typeof stop === 'object' && typeof (stop as { color?: unknown }).color === 'string') as
 					| { color: string }
 					| undefined;
 				if (first) return first.color;
+			}
+			const kind = typeof obj.type === 'string' ? obj.type.trim().toLowerCase() : '';
+			if (kind === 'image' || typeof obj.src === 'string' || typeof obj.url === 'string') {
+				return '#2A292729';
 			}
 			return undefined;
 		}
@@ -980,7 +1212,12 @@ function normalizeRawPenDocument(
 		return undefined;
 	}
 
-	function normalizeNode(node: Record<string, unknown>, depth: number, isTopLevel: boolean): void {
+	function normalizeNode(
+		node: Record<string, unknown>,
+		depth: number,
+		isTopLevel: boolean,
+		inheritedTheme = defaultTheme
+	): void {
 		if (!node || typeof node !== 'object') return;
 
 		// 1. Normalize node types
@@ -1022,8 +1259,87 @@ function normalizeRawPenDocument(
 			}
 		}
 
-		// 2. Normalize text content
-		if (node.type === 'text' || node.type === 'icon_font') {
+		// Normalize theme first so gradient fills, icons, shadows, and frameThemes see this node's theme.
+		if (node.theme !== undefined) {
+			if (typeof node.theme === 'string' && node.theme.length > 0) {
+				node.theme = { theme: node.theme };
+			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
+				delete node.theme;
+			}
+		}
+		const ownTheme = extractThemeName(node.theme);
+		const nodeTheme = ownTheme ?? inheritedTheme;
+		if (frameThemes && typeof node.id === 'string' && node.id && (isTopLevel || ownTheme)) {
+			frameThemes.set(node.id, nodeTheme);
+		}
+		const effectiveTheme = themeOverride ?? nodeTheme;
+
+		// 1b. Resolve Lucide `icon` / `icon_font` nodes into customIcons (falls back to text only if unmatched)
+		let matchedIcon = false;
+		if (rawType === 'icon' || rawType === 'icon_font') {
+			const iconCandidates = [node.icon, node.iconName, node.iconFontName, node.content, node.name];
+			let resolvedPath: string | null = null;
+			for (const c of iconCandidates) {
+				if (typeof c === 'string' && c.trim()) {
+					const found = lucideIconPath(c);
+					if (found) {
+						resolvedPath = found;
+						break;
+					}
+				}
+			}
+			if (resolvedPath) {
+				matchedIcon = true;
+				const strokeObj =
+					node.stroke && typeof node.stroke === 'object' && !Array.isArray(node.stroke)
+						? (node.stroke as Record<string, unknown>)
+						: null;
+				const fillObj =
+					node.fill && typeof node.fill === 'object' && !Array.isArray(node.fill)
+						? (node.fill as Record<string, unknown>)
+						: null;
+				const rawCol =
+					(typeof strokeObj?.fill === 'string' && strokeObj.fill) ||
+					(typeof strokeObj?.color === 'string' && strokeObj.color) ||
+					(typeof node.fill === 'string' && node.fill) ||
+					(typeof fillObj?.color === 'string' && fillObj.color) ||
+					(typeof node.color === 'string' && node.color) ||
+					null;
+				let iconColor = rawCol ? resolveVarColor(rawCol, effectiveTheme) : '';
+				if (!iconColor || iconColor.startsWith('$')) {
+					const fg = resolveVarColor('$color-foreground', effectiveTheme);
+					const tx = resolveVarColor('$color-text', effectiveTheme);
+					iconColor =
+						!fg.startsWith('$')
+							? fg
+							: !tx.startsWith('$')
+								? tx
+								: effectiveTheme.toLowerCase() === 'dark'
+									? '#F4F4F5'
+									: '#18181B';
+				}
+				const strokeWidth =
+					typeof node.strokeWidth === 'number' && Number.isFinite(node.strokeWidth)
+						? node.strokeWidth
+						: typeof strokeObj?.thickness === 'number' && Number.isFinite(strokeObj.thickness)
+							? strokeObj.thickness
+							: 1.75;
+				if (customIcons && typeof node.id === 'string' && node.id) {
+					customIcons.set(node.id, { d: resolvedPath, color: iconColor, strokeWidth });
+				}
+				node.type = 'rectangle';
+				if (node.width === undefined || node.width === null) node.width = 20;
+				if (node.height === undefined || node.height === null) node.height = 20;
+				delete node.fill;
+				delete node.stroke;
+				delete node.content;
+			} else if (rawType === 'icon') {
+				node.type = 'text';
+			}
+		}
+
+		// 2. Normalize text content and text metadata
+		if (!matchedIcon && (node.type === 'text' || node.type === 'icon_font')) {
 			const textCandidate =
 				node.content ??
 				node.text ??
@@ -1036,10 +1352,32 @@ function normalizeRawPenDocument(
 			node.content = String(textCandidate ?? '');
 			if (node.fontSize === undefined || node.fontSize === null) node.fontSize = 14;
 			if (node.fontFamily === undefined || node.fontFamily === null) node.fontFamily = 'Inter';
+			if (typeof node.textAlignVertical === 'string') {
+				const v = node.textAlignVertical.trim().toLowerCase();
+				if (v === 'middle') node.textAlignVertical = 'center';
+				else if (v === 'start') node.textAlignVertical = 'top';
+				else if (v === 'end') node.textAlignVertical = 'bottom';
+				else node.textAlignVertical = v;
+			}
+			if (customTextMeta && typeof node.id === 'string' && node.id) {
+				const ovRaw = typeof node.textOverflow === 'string' ? node.textOverflow.trim().toLowerCase() : '';
+				const textOverflow = ovRaw === 'ellipsis' || ovRaw === 'clip' ? ovRaw : undefined;
+				const maxLines =
+					typeof node.maxLines === 'number' && Number.isFinite(node.maxLines) && node.maxLines >= 1
+						? Math.floor(node.maxLines)
+						: undefined;
+				const tabularNums =
+					node.tabularNums === true ||
+					(typeof node.fontVariantNumeric === 'string' &&
+						node.fontVariantNumeric.trim().toLowerCase() === 'tabular-nums');
+				if (textOverflow || maxLines !== undefined || tabularNums) {
+					customTextMeta.set(node.id, { textOverflow, maxLines, tabularNums });
+				}
+			}
 		}
 
 		// 3. Normalize background / fill property aliases and sanitize paint/layout fields
-		if (node.fill === undefined) {
+		if (!matchedIcon && node.fill === undefined) {
 			const altFill =
 				node.background ??
 				node.backgroundColor ??
@@ -1049,17 +1387,29 @@ function normalizeRawPenDocument(
 				node.fill = altFill;
 			}
 		}
-		if (node.fill !== undefined) {
+		if (!matchedIcon && node.fill !== undefined) {
+			if (customFills && typeof node.id === 'string' && node.id) {
+				const extracted = extractCustomFillsFromRaw(node.fill, effectiveTheme);
+				if (extracted.length > 0) {
+					customFills.set(node.id, extracted);
+				}
+			}
 			const cleanFill = sanitizeFill(node.fill);
 			if (cleanFill === undefined) delete node.fill;
 			else node.fill = cleanFill;
 		}
-		if (node.stroke !== undefined) {
+		if (!matchedIcon && node.stroke !== undefined) {
 			const cleanStroke = sanitizeStroke(node.stroke);
 			if (cleanStroke === undefined) delete node.stroke;
 			else node.stroke = cleanStroke;
 		}
 		if (node.effect !== undefined) {
+			if (customShadows && typeof node.id === 'string' && node.id) {
+				const extracted = extractShadowsFromRaw(node.effect, effectiveTheme);
+				if (extracted.length > 0) {
+					customShadows.set(node.id, extracted);
+				}
+			}
 			const cleanEffect = sanitizeEffect(node.effect);
 			if (cleanEffect === undefined) delete node.effect;
 			else node.effect = cleanEffect;
@@ -1088,13 +1438,6 @@ function normalizeRawPenDocument(
 			const cleanPadding = sanitizePadding(node.padding);
 			if (cleanPadding === undefined) delete node.padding;
 			else node.padding = cleanPadding;
-		}
-		if (node.theme !== undefined) {
-			if (typeof node.theme === 'string' && node.theme.length > 0) {
-				node.theme = { theme: node.theme };
-			} else if (!node.theme || typeof node.theme !== 'object' || Array.isArray(node.theme) || Object.keys(node.theme as Record<string, unknown>).length === 0) {
-				delete node.theme;
-			}
 		}
 
 		// 4. A top-level artboard without a fill gets the page background, so the screen reads as
@@ -1138,7 +1481,7 @@ function normalizeRawPenDocument(
 						if (Array.isArray(copy.children)) {
 							copy.children = copy.children.filter((c): c is Record<string, unknown> => c !== null && typeof c === 'object');
 							for (const child of copy.children as Array<Record<string, unknown>>) {
-								normalizeNode(child, depth + 1, false);
+								normalizeNode(child, depth + 1, false, nodeTheme);
 							}
 						}
 						cleanDescendants[key] = copy;
@@ -1156,7 +1499,7 @@ function normalizeRawPenDocument(
 			);
 			node.children = validChildren;
 			for (const child of validChildren) {
-				normalizeNode(child, depth + 1, false);
+				normalizeNode(child, depth + 1, false, nodeTheme);
 			}
 		}
 	}
@@ -1166,8 +1509,11 @@ function normalizeRawPenDocument(
 			(child): child is Record<string, unknown> => child !== null && typeof child === 'object'
 		);
 		doc.children = validTop;
+		let carryTheme = defaultTheme;
 		for (const node of validTop) {
-			normalizeNode(node, 0, true);
+			const explicit = extractThemeName(node.theme);
+			if (explicit) carryTheme = explicit;
+			normalizeNode(node, 0, true, carryTheme);
 		}
 		const topFrames = validTop.filter((c) => c.type === 'frame' || c.type === 'COMPONENT');
 		// Auto-arrange top-level frames if all stacked at 0
@@ -1197,6 +1543,7 @@ export function buildStudioSceneModel(options: {
 	activeDirection: StudioDirection | null;
 	device?: Device;
 	rawPenJson?: string | null;
+	themeOverride?: string | null;
 }): StudioSceneModel {
 	// A .pen version is drawn only from its own file. Until that file is here, or when it can't be
 	// read, the canvas holds nothing of the version rather than boxes standing in for its parts.
@@ -1207,11 +1554,28 @@ export function buildStudioSceneModel(options: {
 	let penDocument: PenDocument = built.doc;
 	let normalizedPenJson = JSON.stringify(built.doc);
 	let penUnreadable = false;
+	const customFills = new Map<string, StudioCustomFill[]>();
+	const customIcons = new Map<string, StudioCustomIcon>();
+	const customShadows = new Map<string, StudioCustomShadow[]>();
+	const customTextMeta = new Map<string, StudioTextMeta>();
+	const frameThemes = new Map<string, string>();
+	const themeOverride = options.themeOverride ?? null;
 
 	if (raw) {
 		try {
 			const parsed = JSON.parse(raw) as Record<string, unknown>;
-			normalizeRawPenDocument(parsed, built.doc.variables, options.activeDirection, options.device ?? 'desktop');
+			normalizeRawPenDocument(
+				parsed,
+				built.doc.variables,
+				options.activeDirection,
+				options.device ?? 'desktop',
+				customFills,
+				frameThemes,
+				themeOverride,
+				customIcons,
+				customShadows,
+				customTextMeta
+			);
 			const json = JSON.stringify(parsed);
 			graph = parsePenFile(json);
 			normalizedPenJson = json;
@@ -1224,8 +1588,20 @@ export function buildStudioSceneModel(options: {
 	graph ??= parsePenFile(normalizedPenJson);
 	const fromRaw = raw !== null && !penUnreadable;
 
+	const firstCollection = graph.variableCollections.values().next().value;
+	const docThemesObj = (penDocument as { themes?: Record<string, string[]> }).themes;
+	const docThemeValues = docThemesObj ? Object.values(docThemesObj)[0] : undefined;
+	const themes: string[] =
+		Array.isArray(docThemeValues) && docThemeValues.length > 0
+			? docThemeValues
+			: firstCollection && firstCollection.modes.length > 1
+				? firstCollection.modes.map((m) => m.name)
+				: [];
+	const defaultTheme = themes[0] || firstCollection?.modes[0]?.name || 'light';
+
 	const pages = graph.getPages(false);
 	const pageId = pages[0]?.id ?? graph.rootId;
+	syncGraphThemeBindings(graph, pageId, frameThemes, themeOverride, defaultTheme);
 	computeAllLayouts(graph, pageId);
 
 	const editor = createEditor({ graph });
@@ -1293,18 +1669,18 @@ export function buildStudioSceneModel(options: {
 		};
 	});
 
+	const inspectModeId = modeIdForThemeName(graph, themeOverride ?? defaultTheme);
 	const variables: StudioTokenVariable[] = [];
 	for (const variable of graph.variables.values()) {
+		const val = resolveVariableForMode(graph, variable.id, inspectModeId);
 		if (variable.type === 'COLOR') {
-			const resolved = graph.resolveColorVariable(variable.id);
 			variables.push({
 				id: variable.id,
 				name: variable.name,
 				type: 'COLOR',
-				cssValue: resolved ? colorToCSS(resolved) : '#000000'
+				cssValue: isColorVariableValue(val) ? colorToCSS(val) : '#000000'
 			});
 		} else {
-			const val = graph.resolveVariable(variable.id);
 			variables.push({
 				id: variable.id,
 				name: variable.name,
@@ -1328,6 +1704,47 @@ export function buildStudioSceneModel(options: {
 		lintIssues = [];
 	}
 
+	const SYSTEM_FONTS = new Set([
+		'sans-serif',
+		'serif',
+		'monospace',
+		'system-ui',
+		'-apple-system',
+		'arial',
+		'helvetica',
+		'georgia',
+		'times new roman',
+		'courier new',
+		'ui-sans-serif',
+		'ui-serif',
+		'ui-monospace'
+	]);
+	const fontSet = new Set<string>();
+	for (const topFrame of topFrames) {
+		const frameModeId = modeIdForThemeName(graph, themeOverride ?? frameThemes.get(topFrame.id) ?? defaultTheme);
+		for (const entry of graph.flattenTree(topFrame.id)) {
+			if (entry.node.type !== 'TEXT') continue;
+			const boundFontId = entry.node.boundVariables['fontFamily'];
+			const resolvedFont = boundFontId ? resolveVariableForMode(graph, boundFontId, frameModeId) : undefined;
+			const rawFamily =
+				(typeof resolvedFont === 'string' && resolvedFont.trim()) || entry.node.fontFamily?.trim();
+			if (!rawFamily || rawFamily.startsWith('$')) continue;
+			const primary = rawFamily.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
+				fontSet.add(primary);
+			}
+		}
+	}
+	for (const v of variables) {
+		if (v.type === 'STRING' && /font/i.test(v.name)) {
+			const primary = v.cssValue.split(',')[0]?.trim().replace(/^["']|["']$/g, '');
+			if (primary && !SYSTEM_FONTS.has(primary.toLowerCase())) {
+				fontSet.add(primary);
+			}
+		}
+	}
+	const fontFamilies = [...fontSet];
+
 	return {
 		penDocument,
 		penJson: normalizedPenJson,
@@ -1340,6 +1757,14 @@ export function buildStudioSceneModel(options: {
 		pageNodeIds,
 		variables,
 		lintIssues,
+		customFills,
+		customIcons,
+		customShadows,
+		customTextMeta,
+		fontFamilies,
+		themes,
+		frameThemes,
+		themeOverride,
 		penUnreadable
 	};
 }
@@ -1426,7 +1851,129 @@ export function exportStudioSceneToSVG(model: StudioSceneModel, nodeIds?: string
 	return renderNodesToSVG(model.graph, model.pageId, ids, { xmlDeclaration: false });
 }
 
-function resolveNodeFillCss(graph: SceneGraph, node: SceneNode): string | null {
+type IndependentStrokeWeights = { top: number; right: number; bottom: number; left: number };
+
+interface ResolvedStroke {
+	css: string;
+	weight: number;
+	align: 'INSIDE' | 'CENTER' | 'OUTSIDE';
+	independent: IndependentStrokeWeights | null;
+}
+
+function isColorVariableValue(val: VariableValue | undefined): val is Color {
+	return typeof val === 'object' && val !== null && 'r' in val && 'g' in val && 'b' in val;
+}
+
+function modeIdForThemeName(graph: SceneGraph, themeName: string | null | undefined): string | null {
+	const collection = graph.variableCollections.values().next().value;
+	if (!collection || collection.modes.length === 0) return null;
+	if (themeName) {
+		const target = themeName.trim().toLowerCase();
+		const match = collection.modes.find((m) => m.name.trim().toLowerCase() === target);
+		if (match) return match.modeId;
+	}
+	return collection.defaultModeId ?? collection.modes[0]?.modeId ?? null;
+}
+
+function resolveVariableForMode(
+	graph: SceneGraph,
+	varId: string,
+	modeId: string | null
+): VariableValue | undefined {
+	const variable = graph.variables.get(varId);
+	if (!variable) return undefined;
+	if (modeId && modeId in variable.valuesByMode) {
+		return variable.valuesByMode[modeId];
+	}
+	const collection = graph.variableCollections.get(variable.collectionId);
+	if (collection && collection.defaultModeId in variable.valuesByMode) {
+		return variable.valuesByMode[collection.defaultModeId];
+	}
+	return Object.values(variable.valuesByMode)[0];
+}
+
+function syncGraphThemeBindings(
+	graph: SceneGraph,
+	pageId: string,
+	frameThemes: Map<string, string>,
+	themeOverride: string | null,
+	defaultTheme: string
+): void {
+	function walk(nodeId: string, inheritedTheme: string): void {
+		const node = graph.getNode(nodeId);
+		if (!node) return;
+		const nodeTheme = frameThemes.get(node.id) ?? inheritedTheme;
+		const activeTheme = themeOverride ?? nodeTheme;
+		const modeId = modeIdForThemeName(graph, activeTheme);
+
+		for (const [key, varId] of Object.entries(node.boundVariables)) {
+			const val = resolveVariableForMode(graph, varId, modeId);
+			if (val === undefined) continue;
+			if ((key.startsWith('fills[') || key === 'fill') && isColorVariableValue(val)) {
+				const idx = key === 'fill' ? 0 : Number.parseInt(key.match(/\d+/)?.[0] ?? '0', 10);
+				if (node.fills[idx]) {
+					node.fills[idx] = { ...node.fills[idx], color: val, opacity: val.a };
+				}
+			} else if ((key.startsWith('strokes[') || key === 'stroke') && isColorVariableValue(val)) {
+				const idx = key === 'stroke' ? 0 : Number.parseInt(key.match(/\d+/)?.[0] ?? '0', 10);
+				if (node.strokes[idx]) {
+					node.strokes[idx] = { ...node.strokes[idx], color: val, opacity: val.a };
+				}
+			} else if (key === 'fontFamily' && typeof val === 'string' && val.trim()) {
+				node.fontFamily = val.trim();
+			}
+		}
+
+		for (const childId of node.childIds) {
+			walk(childId, nodeTheme);
+		}
+	}
+
+	for (const topNode of graph.getChildren(pageId)) {
+		walk(topNode.id, defaultTheme);
+	}
+
+	const collection = graph.variableCollections.values().next().value;
+	if (collection) {
+		const resetModeId = modeIdForThemeName(graph, themeOverride ?? defaultTheme);
+		if (resetModeId) {
+			graph.activeMode.set(collection.id, resetModeId);
+		}
+	}
+}
+
+function resolveNodeFontFamily(graph: SceneGraph, node: SceneNode, modeId: string | null): string | undefined {
+	const boundVarId = node.boundVariables['fontFamily'];
+	if (boundVarId) {
+		const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+		if (typeof resolved === 'string' && resolved.trim()) {
+			return resolved.trim();
+		}
+	}
+	return node.fontFamily;
+}
+
+function formatCanvasFontFamily(raw: string | undefined): string {
+	const GENERICS = new Set(['sans-serif', 'serif', 'monospace', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace']);
+	const parts = (raw?.trim() || 'Inter')
+		.split(',')
+		.map((part) => part.trim().replace(/^["']|["']$/g, ''))
+		.filter(Boolean)
+		.map((part) => (GENERICS.has(part.toLowerCase()) ? part : /\s/.test(part) ? `"${part}"` : part));
+	if (!parts.some((p) => GENERICS.has(p.toLowerCase()))) {
+		parts.push('sans-serif');
+	}
+	return parts.join(', ');
+}
+
+function resolvePaintAlpha(color: Color, paintOpacity: number | undefined, bound: boolean): number {
+	if (bound) return color.a;
+	// @open-pencil/pen stores alpha in both color.a and fill.opacity; avoid squaring alpha.
+	return color.a < 0.999 ? color.a : (paintOpacity ?? 1);
+}
+
+function resolveNodeFillsCss(graph: SceneGraph, node: SceneNode, modeId: string | null): string[] {
+	const out: string[] = [];
 	for (let i = 0; i < node.fills.length; i++) {
 		const fill = node.fills[i];
 		if (!fill || fill.visible === false || fill.type !== 'SOLID') continue;
@@ -1435,19 +1982,24 @@ function resolveNodeFillCss(graph: SceneGraph, node: SceneNode): string | null {
 			node.boundVariables[`fills[${i}].color`] ??
 			node.boundVariables['fill'];
 		let color: Color = fill.color;
+		let bound = false;
 		if (boundVarId) {
-			const resolved = graph.resolveColorVariable(boundVarId);
-			if (resolved) color = resolved;
+			const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+			if (isColorVariableValue(resolved)) {
+				color = resolved;
+				bound = true;
+			}
 		}
-		return colorToCSS({ ...color, a: color.a * (fill.opacity ?? 1) });
+		out.push(colorToCSS({ ...color, a: resolvePaintAlpha(color, fill.opacity, bound) }));
 	}
-	return null;
+	return out;
 }
 
 function resolveNodeStrokeCss(
 	graph: SceneGraph,
-	node: SceneNode
-): { css: string; weight: number } | null {
+	node: SceneNode,
+	modeId: string | null
+): ResolvedStroke | null {
 	for (let i = 0; i < node.strokes.length; i++) {
 		const stroke = node.strokes[i];
 		if (!stroke || stroke.visible === false) continue;
@@ -1456,16 +2008,113 @@ function resolveNodeStrokeCss(
 			node.boundVariables[`strokes[${i}].color`] ??
 			node.boundVariables['stroke'];
 		let color: Color = stroke.color;
+		let bound = false;
 		if (boundVarId) {
-			const resolved = graph.resolveColorVariable(boundVarId);
-			if (resolved) color = resolved;
+			const resolved = resolveVariableForMode(graph, boundVarId, modeId);
+			if (isColorVariableValue(resolved)) {
+				color = resolved;
+				bound = true;
+			}
+		}
+		let independent: IndependentStrokeWeights | null = null;
+		if (node.independentStrokeWeights) {
+			const weights: IndependentStrokeWeights = {
+				top: node.borderTopWeight || 0,
+				right: node.borderRightWeight || 0,
+				bottom: node.borderBottomWeight || 0,
+				left: node.borderLeftWeight || 0
+			};
+			const values = Object.values(weights);
+			if (values.some((v) => v <= 0) && values.some((v) => v > 0)) {
+				independent = weights;
+			}
 		}
 		return {
-			css: colorToCSS({ ...color, a: color.a * (stroke.opacity ?? 1) }),
-			weight: stroke.weight || 1
+			css: colorToCSS({ ...color, a: resolvePaintAlpha(color, stroke.opacity, bound) }),
+			weight: stroke.weight || 1,
+			align: stroke.align || 'CENTER',
+			independent
 		};
 	}
 	return null;
+}
+
+function strokeNodeBox(
+	ctx: CanvasRenderingContext2D,
+	bounds: { x: number; y: number; width: number; height: number },
+	radius: number | [number, number, number, number],
+	stroke: ResolvedStroke
+): void {
+	if (stroke.independent && typeof ctx.moveTo === 'function' && typeof ctx.lineTo === 'function') {
+		const { top, right, bottom, left } = stroke.independent;
+		ctx.save();
+		ctx.strokeStyle = stroke.css;
+		if (top > 0) {
+			const y = stroke.align === 'INSIDE' ? bounds.y + top / 2 : stroke.align === 'OUTSIDE' ? bounds.y - top / 2 : bounds.y;
+			ctx.lineWidth = top;
+			ctx.beginPath();
+			ctx.moveTo(bounds.x, y);
+			ctx.lineTo(bounds.x + bounds.width, y);
+			ctx.stroke();
+		}
+		if (right > 0) {
+			const x =
+				stroke.align === 'INSIDE'
+					? bounds.x + bounds.width - right / 2
+					: stroke.align === 'OUTSIDE'
+						? bounds.x + bounds.width + right / 2
+						: bounds.x + bounds.width;
+			ctx.lineWidth = right;
+			ctx.beginPath();
+			ctx.moveTo(x, bounds.y);
+			ctx.lineTo(x, bounds.y + bounds.height);
+			ctx.stroke();
+		}
+		if (bottom > 0) {
+			const y =
+				stroke.align === 'INSIDE'
+					? bounds.y + bounds.height - bottom / 2
+					: stroke.align === 'OUTSIDE'
+						? bounds.y + bounds.height + bottom / 2
+						: bounds.y + bounds.height;
+			ctx.lineWidth = bottom;
+			ctx.beginPath();
+			ctx.moveTo(bounds.x, y);
+			ctx.lineTo(bounds.x + bounds.width, y);
+			ctx.stroke();
+		}
+		if (left > 0) {
+			const x = stroke.align === 'INSIDE' ? bounds.x + left / 2 : stroke.align === 'OUTSIDE' ? bounds.x - left / 2 : bounds.x;
+			ctx.lineWidth = left;
+			ctx.beginPath();
+			ctx.moveTo(x, bounds.y);
+			ctx.lineTo(x, bounds.y + bounds.height);
+			ctx.stroke();
+		}
+		ctx.restore();
+		return;
+	}
+
+	const w = stroke.weight;
+	const delta = stroke.align === 'INSIDE' ? w / 2 : stroke.align === 'OUTSIDE' ? -w / 2 : 0;
+	const sx = bounds.x + delta;
+	const sy = bounds.y + delta;
+	const sw = Math.max(0.5, bounds.width - delta * 2);
+	const sh = Math.max(0.5, bounds.height - delta * 2);
+	const sr: number | [number, number, number, number] = Array.isArray(radius)
+		? [
+				Math.max(0, radius[0] - delta),
+				Math.max(0, radius[1] - delta),
+				Math.max(0, radius[2] - delta),
+				Math.max(0, radius[3] - delta)
+			]
+		: Math.max(0, radius - delta);
+	ctx.save();
+	roundedRectPath(ctx, sx, sy, sw, sh, sr);
+	ctx.strokeStyle = stroke.css;
+	ctx.lineWidth = w;
+	ctx.stroke();
+	ctx.restore();
 }
 
 function cssColorLuminance(css: string | null): number {
@@ -1596,20 +2245,159 @@ function traceVectorNetwork(
 	return true;
 }
 
-function firstDropShadow(
-	node: SceneNode
-): { color: string; blur: number; dx: number; dy: number } | null {
-	if (!Array.isArray(node.effects)) return null;
+function nodeShadows(model: StudioSceneModel, node: SceneNode): StudioCustomShadow[] {
+	const custom = model.customShadows?.get(node.id);
+	if (custom && custom.length > 0) return custom;
+	if (!Array.isArray(node.effects)) return [];
+	const out: StudioCustomShadow[] = [];
 	for (const eff of node.effects) {
-		if (!eff || eff.visible === false || eff.type !== 'DROP_SHADOW') continue;
-		return {
+		if (!eff || eff.visible === false) continue;
+		if (eff.type !== 'DROP_SHADOW' && eff.type !== 'INNER_SHADOW') continue;
+		out.push({
+			inner: eff.type === 'INNER_SHADOW',
 			color: eff.color ? colorToCSS(eff.color) : 'rgba(0, 0, 0, 0.14)',
 			blur: eff.radius || 0,
 			dx: eff.offset?.x || 0,
-			dy: eff.offset?.y || 0
-		};
+			dy: eff.offset?.y || 0,
+			spread: (eff as unknown as { spread?: number }).spread || 0
+		});
+	}
+	return out;
+}
+
+export function resolveDesignImageUrl(src: string, sessionId?: string): string | null {
+	const trimmed = src.trim();
+	if (!trimmed) return null;
+	if (
+		trimmed.startsWith('data:image/') ||
+		trimmed.startsWith('/design-images/') ||
+		trimmed.startsWith('http://') ||
+		trimmed.startsWith('https://')
+	) {
+		return trimmed;
+	}
+	const match = trimmed.match(/^(?:\.\/|\/)?_images\/([^/\\]+)$/);
+	if (match && sessionId) {
+		return `/design-images/${encodeURIComponent(sessionId)}/${encodeURIComponent(match[1])}`;
 	}
 	return null;
+}
+
+export function googleFontsHref(families: string[]): string | null {
+	const cleaned = families
+		.map((f) => f.trim())
+		.filter((f) => f.length > 0 && /^[A-Za-z0-9\s-]+$/.test(f));
+	if (cleaned.length === 0) return null;
+	const params = cleaned
+		.slice(0, 8)
+		.map((f) => `family=${encodeURIComponent(f).replace(/%20/g, '+')}:wght@300;400;500;600;700;800`)
+		.join('&');
+	return `https://fonts.googleapis.com/css2?${params}&display=swap`;
+}
+
+function buildLinearCanvasGradient(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	angleDeg: number,
+	stops: Array<{ offset: number; color: string }>
+): CanvasGradient | string {
+	if (typeof ctx.createLinearGradient !== 'function' || stops.length === 0) {
+		return stops[0]?.color ?? '#1A1917';
+	}
+	const rad = (angleDeg * Math.PI) / 180;
+	const dx = Math.sin(rad);
+	const dy = -Math.cos(rad);
+	const x1 = x + (0.5 - dx * 0.5) * w;
+	const y1 = y + (0.5 - dy * 0.5) * h;
+	const x2 = x + (0.5 + dx * 0.5) * w;
+	const y2 = y + (0.5 + dy * 0.5) * h;
+	const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+	for (const s of stops) {
+		try {
+			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+		} catch {
+			// Ignore malformed stop colors so the rest of the gradient still paints.
+		}
+	}
+	return grad;
+}
+
+function buildRadialCanvasGradient(
+	ctx: CanvasRenderingContext2D,
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	cx: number,
+	cy: number,
+	r: number,
+	stops: Array<{ offset: number; color: string }>
+): CanvasGradient | string {
+	if (typeof ctx.createRadialGradient !== 'function' || stops.length === 0) {
+		return stops[0]?.color ?? '#1A1917';
+	}
+	const gx = x + cx * w;
+	const gy = y + cy * h;
+	const gr = Math.max(1, r * Math.max(w, h));
+	const grad = ctx.createRadialGradient(gx, gy, 0, gx, gy, gr);
+	for (const s of stops) {
+		try {
+			grad.addColorStop(Math.min(1, Math.max(0, s.offset)), s.color);
+		} catch {
+			// Ignore malformed stop colors so the rest of the gradient still paints.
+		}
+	}
+	return grad;
+}
+
+function truncateCanvasLineWithEllipsis(
+	ctx: CanvasRenderingContext2D,
+	line: string,
+	maxW: number
+): string {
+	const trimmed = line.trimEnd();
+	if (ctx.measureText(`${trimmed}…`).width <= maxW) {
+		return `${trimmed}…`;
+	}
+	let out = trimmed;
+	while (out.length > 0) {
+		out = out.slice(0, -1).trimEnd();
+		if (ctx.measureText(`${out}…`).width <= maxW) {
+			return `${out}…`;
+		}
+	}
+	return '…';
+}
+
+function drawImageCover(
+	ctx: CanvasRenderingContext2D,
+	img: HTMLImageElement,
+	x: number,
+	y: number,
+	w: number,
+	h: number
+): void {
+	if (typeof ctx.drawImage !== 'function' || w <= 0 || h <= 0) return;
+	const iw = img.naturalWidth || img.width;
+	const ih = img.naturalHeight || img.height;
+	if (!iw || !ih) return;
+	const imgAspect = iw / ih;
+	const boxAspect = w / h;
+	let sx = 0;
+	let sy = 0;
+	let sw = iw;
+	let sh = ih;
+	if (imgAspect > boxAspect) {
+		sw = ih * boxAspect;
+		sx = (iw - sw) / 2;
+	} else {
+		sh = iw / boxAspect;
+		sy = (ih - sh) / 2;
+	}
+	ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
 /**
@@ -1628,6 +2416,9 @@ export function paintOpenPencilSceneCanvas(
 		canvasBgCss?: string;
 		accentCss?: string;
 		componentCss?: string;
+		sessionId?: string;
+		imageCache?: Map<string, HTMLImageElement>;
+		onImageLoad?: () => void;
 	}
 ): void {
 	const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -1667,13 +2458,127 @@ export function paintOpenPencilSceneCanvas(
 	const accentCss = view.accentCss || '#2563EB';
 	const componentCss = view.componentCss || '#8B5CF6';
 
-	const topNodes = model.graph.getChildren(model.pageId);
+	function paintCustomFills(
+		fills: StudioCustomFill[],
+		bounds: { x: number; y: number; width: number; height: number },
+		traceShape: () => void
+	): void {
+		for (const fill of fills) {
+			if (fill.type === 'linear') {
+				ctx.save();
+				traceShape();
+				ctx.fillStyle = buildLinearCanvasGradient(
+					ctx,
+					bounds.x,
+					bounds.y,
+					bounds.width,
+					bounds.height,
+					fill.angle,
+					fill.stops
+				);
+				ctx.fill();
+				ctx.restore();
+			} else if (fill.type === 'radial') {
+				ctx.save();
+				traceShape();
+				ctx.fillStyle = buildRadialCanvasGradient(
+					ctx,
+					bounds.x,
+					bounds.y,
+					bounds.width,
+					bounds.height,
+					fill.cx,
+					fill.cy,
+					fill.r,
+					fill.stops
+				);
+				ctx.fill();
+				ctx.restore();
+			} else if (fill.type === 'image') {
+				const url = resolveDesignImageUrl(fill.src, view.sessionId);
+				if (!url) continue;
+				const cache = view.imageCache;
+				let img = cache?.get(url);
+				if (!img && typeof Image !== 'undefined') {
+					img = new Image();
+					img.crossOrigin = 'anonymous';
+					img.onload = () => view.onImageLoad?.();
+					img.src = url;
+					cache?.set(url, img);
+				}
+				if (img && img.complete && img.naturalWidth > 0) {
+					ctx.save();
+					traceShape();
+					ctx.clip();
+					drawImageCover(ctx, img, bounds.x, bounds.y, bounds.width, bounds.height);
+					ctx.restore();
+				}
+			}
+		}
+	}
 
-	function drawSceneSubtree(node: SceneNode, isTopLevel = false, inheritedBg: string | null = null): void {
+	function paintInnerShadowLayers(
+		shadows: StudioCustomShadow[],
+		bounds: { x: number; y: number; width: number; height: number },
+		radii: number | [number, number, number, number],
+		isEllipse: boolean,
+		traceShape: () => void
+	): void {
+		if (shadows.length === 0 || bounds.width <= 0 || bounds.height <= 0) return;
+		for (const sh of shadows) {
+			ctx.save();
+			traceShape();
+			ctx.clip();
+			const pad = Math.max(32, sh.blur * 2 + Math.abs(sh.dx) + Math.abs(sh.dy) + 16);
+			ctx.shadowColor = sh.color;
+			ctx.shadowBlur = sh.blur;
+			ctx.shadowOffsetX = sh.dx;
+			ctx.shadowOffsetY = sh.dy;
+			ctx.fillStyle = sh.color;
+			ctx.beginPath();
+			ctx.rect(bounds.x - pad, bounds.y - pad, bounds.width + pad * 2, bounds.height + pad * 2);
+			if (isEllipse && typeof ctx.ellipse === 'function') {
+				const cx = bounds.x + bounds.width / 2;
+				const cy = bounds.y + bounds.height / 2;
+				const rx = Math.max(0.5, bounds.width / 2 - sh.spread);
+				const ry = Math.max(0.5, bounds.height / 2 - sh.spread);
+				ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+			} else if (typeof ctx.roundRect === 'function') {
+				const ir = Array.isArray(radii)
+					? radii.map((v) => Math.max(0, v - sh.spread))
+					: Math.max(0, radii - sh.spread);
+				ctx.roundRect(
+					bounds.x + sh.spread,
+					bounds.y + sh.spread,
+					Math.max(0.5, bounds.width - sh.spread * 2),
+					Math.max(0.5, bounds.height - sh.spread * 2),
+					ir
+				);
+			} else {
+				ctx.rect(bounds.x + sh.spread, bounds.y + sh.spread, bounds.width, bounds.height);
+			}
+			ctx.fill('evenodd');
+			ctx.restore();
+		}
+	}
+
+	const topNodes = model.graph.getChildren(model.pageId);
+	const defaultTheme = model.themes[0] || 'light';
+
+	function drawSceneSubtree(
+		node: SceneNode,
+		isTopLevel = false,
+		inheritedBg: string | null = null,
+		inheritedTheme = defaultTheme
+	): void {
 		if (!node.visible) return;
 		const bounds = model.graph.getAbsoluteBounds(node.id);
-		let fillCss = resolveNodeFillCss(model.graph, node);
-		let stroke = resolveNodeStrokeCss(model.graph, node);
+		const nodeTheme = model.frameThemes?.get(node.id) ?? inheritedTheme;
+		const activeTheme = model.themeOverride ?? nodeTheme;
+		const modeId = modeIdForThemeName(model.graph, activeTheme);
+		let fillsCss = resolveNodeFillsCss(model.graph, node, modeId);
+		const customNodeFills = model.customFills?.get(node.id);
+		let stroke = resolveNodeStrokeCss(model.graph, node, modeId);
 		const radius = nodeRadii(node);
 
 		ctx.save();
@@ -1691,23 +2596,32 @@ export function paintOpenPencilSceneCanvas(
 		let currentBg = inheritedBg;
 		let filled = false;
 		if (isTopLevel && (node.type === 'FRAME' || node.type === 'COMPONENT')) {
-			if (!fillCss) {
-				const bgVar = model.variables.find((v) => v.name === 'color-bg');
-				fillCss = bgVar?.cssValue || '#FAF8F5';
+			if (fillsCss.length === 0) {
+				const bgVar = model.variables.find((v) => v.name === 'color-bg' || v.name === 'color-background');
+				fillsCss = [bgVar?.cssValue || (activeTheme.toLowerCase() === 'dark' ? '#141416' : '#FAF8F5')];
 			}
-			currentBg = fillCss;
+			currentBg = fillsCss[fillsCss.length - 1];
 			if (!stroke) {
-				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1 };
+				stroke = { css: 'rgba(0, 0, 0, 0.08)', weight: 1, align: 'INSIDE', independent: null };
 			}
 			// Subtle card drop shadow for artboards so they stand out from the canvas
-			ctx.save();
-			ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
-			ctx.shadowBlur = 12 / view.zoom;
-			ctx.shadowOffsetY = 4 / view.zoom;
-			roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4);
-			ctx.fillStyle = fillCss;
-			ctx.fill();
-			ctx.restore();
+			for (let i = 0; i < fillsCss.length; i++) {
+				ctx.save();
+				if (i === 0) {
+					ctx.shadowColor = 'rgba(0, 0, 0, 0.06)';
+					ctx.shadowBlur = 12 / view.zoom;
+					ctx.shadowOffsetY = 4 / view.zoom;
+				}
+				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4);
+				ctx.fillStyle = fillsCss[i];
+				ctx.fill();
+				ctx.restore();
+			}
+			if (customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, radius || 4)
+				);
+			}
 			filled = true;
 		}
 
@@ -1719,8 +2633,9 @@ export function paintOpenPencilSceneCanvas(
 				(node as unknown as { value?: string }).value ||
 				(node.name && !/^text-?|^node-?/i.test(node.name) ? node.name : '') ||
 				'';
+			const textMeta = model.customTextMeta?.get(node.id);
 			const bgLum = cssColorLuminance(currentBg);
-			let textColor = fillCss;
+			let textColor = fillsCss[fillsCss.length - 1] ?? null;
 			if (!textColor) {
 				textColor = bgLum < 0.45 ? '#F5F5F4' : '#1A1917';
 			} else if (isNearWhiteCss(textColor) && bgLum > 0.72) {
@@ -1729,10 +2644,13 @@ export function paintOpenPencilSceneCanvas(
 			}
 			const weight = node.fontWeight || 400;
 			const size = node.fontSize || 14;
-			const family = node.fontFamily ? `${node.fontFamily}, sans-serif` : 'Inter, sans-serif';
+			const family = formatCanvasFontFamily(resolveNodeFontFamily(model.graph, node, modeId));
 			ctx.font = `${weight} ${size}px ${family}`;
 			ctx.fillStyle = textColor;
 			ctx.textBaseline = 'top';
+			if (textMeta?.tabularNums && 'fontVariantNumeric' in ctx) {
+				(ctx as CanvasRenderingContext2D & { fontVariantNumeric?: string }).fontVariantNumeric = 'tabular-nums';
+			}
 			if (node.letterSpacing && Math.abs(node.letterSpacing) > 0.01 && 'letterSpacing' in ctx) {
 				(ctx as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${node.letterSpacing}px`;
 			}
@@ -1749,46 +2667,109 @@ export function paintOpenPencilSceneCanvas(
 			}
 			const rawLh = node.lineHeight;
 			const lineHeight = rawLh ? (rawLh < 5 ? Math.round(size * rawLh) : rawLh) : Math.round(size * 1.38);
-			const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
-			let lineY = bounds.y + 2;
+			const wrappedLines: string[] = [];
+			let constrainW = Infinity;
 			for (const para of rawText.split('\n')) {
-				if (lineY > maxBottom) break;
 				const measuredW = ctx.measureText(para).width;
 				const maxW = bounds.width > 0 ? bounds.width : measuredW + 8;
+				if (bounds.width > 0) constrainW = maxW;
 				const words = para.split(/\s+/);
 				let line = '';
 				for (const word of words) {
 					const testLine = line ? `${line} ${word}` : word;
 					if (ctx.measureText(testLine).width > maxW && line) {
-						ctx.fillText(line, tx, lineY);
+						wrappedLines.push(line);
 						line = word;
-						lineY += lineHeight;
-						if (lineY > maxBottom) break;
 					} else {
 						line = testLine;
 					}
 				}
-				if (line && lineY <= maxBottom) {
-					ctx.fillText(line, tx, lineY);
+				if (line || para === '') {
+					wrappedLines.push(line);
+				}
+			}
+			if (textMeta?.textOverflow === 'ellipsis' && wrappedLines.length > 0) {
+				const maxLines =
+					textMeta.maxLines ?? (bounds.height > 0 ? Math.max(1, Math.floor(bounds.height / lineHeight)) : 1);
+				if (wrappedLines.length > maxLines) {
+					wrappedLines.length = maxLines;
+					const lastIdx = maxLines - 1;
+					wrappedLines[lastIdx] =
+						Number.isFinite(constrainW)
+							? truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW)
+							: `${wrappedLines[lastIdx].trimEnd()}…`;
+				} else if (Number.isFinite(constrainW)) {
+					const lastIdx = wrappedLines.length - 1;
+					if (ctx.measureText(wrappedLines[lastIdx]).width > constrainW) {
+						wrappedLines[lastIdx] = truncateCanvasLineWithEllipsis(ctx, wrappedLines[lastIdx], constrainW);
+					}
+				}
+			}
+			if (wrappedLines.length > 0 && rawText.length > 0) {
+				const totalTextH = (wrappedLines.length - 1) * lineHeight + size;
+				let startY = bounds.y + Math.max(0, (lineHeight - size) / 2);
+				if (node.textAlignVertical === 'CENTER' && bounds.height > totalTextH) {
+					startY = bounds.y + (bounds.height - totalTextH) / 2;
+				} else if (node.textAlignVertical === 'BOTTOM' && bounds.height > totalTextH) {
+					startY = bounds.y + bounds.height - totalTextH;
+				}
+				const maxBottom = bounds.height > 0 ? bounds.y + bounds.height + lineHeight : Infinity;
+				const clipped = textMeta?.textOverflow === 'clip' && bounds.width > 0 && bounds.height > 0;
+				if (clipped) {
+					ctx.save();
+					ctx.beginPath();
+					ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+					ctx.clip();
+				}
+				let lineY = startY;
+				for (const line of wrappedLines) {
+					if (lineY > maxBottom) break;
+					if (line) ctx.fillText(line, tx, lineY);
 					lineY += lineHeight;
+				}
+				if (clipped) {
+					ctx.restore();
 				}
 			}
 		} else if (node.type === 'ELLIPSE') {
-			if (fillCss) currentBg = fillCss;
-			const shadow = firstDropShadow(node);
-			if (fillCss) {
+			if (fillsCss.length > 0) currentBg = fillsCss[fillsCss.length - 1];
+			const shadows = nodeShadows(model, node);
+			const outerShadows = shadows.filter((s) => !s.inner);
+			const innerShadows = shadows.filter((s) => s.inner);
+			for (let i = 0; i < fillsCss.length; i++) {
 				ctx.save();
-				if (shadow) {
-					ctx.shadowColor = shadow.color;
-					ctx.shadowBlur = shadow.blur;
-					ctx.shadowOffsetX = shadow.dx;
-					ctx.shadowOffsetY = shadow.dy;
+				if (i === 0 && outerShadows.length > 0) {
+					const sh = outerShadows[0];
+					ctx.shadowColor = sh.color;
+					ctx.shadowBlur = sh.blur;
+					ctx.shadowOffsetX = sh.dx;
+					ctx.shadowOffsetY = sh.dy;
 				}
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
-				ctx.fillStyle = fillCss;
+				ctx.fillStyle = fillsCss[i];
 				ctx.fill();
 				ctx.restore();
 			}
+			for (let i = 1; i < outerShadows.length; i++) {
+				const sh = outerShadows[i];
+				ctx.save();
+				ctx.shadowColor = sh.color;
+				ctx.shadowBlur = sh.blur;
+				ctx.shadowOffsetX = sh.dx;
+				ctx.shadowOffsetY = sh.dy;
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.fillStyle = fillsCss[0] ?? 'rgba(0, 0, 0, 1)';
+				ctx.fill();
+				ctx.restore();
+			}
+			if (customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
+				);
+			}
+			paintInnerShadowLayers(innerShadows, bounds, 0, true, () =>
+				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height)
+			);
 			if (stroke) {
 				traceEllipsePath(ctx, bounds.x, bounds.y, bounds.width, bounds.height);
 				ctx.strokeStyle = stroke.css;
@@ -1796,10 +2777,12 @@ export function paintOpenPencilSceneCanvas(
 				ctx.stroke();
 			}
 		} else if (node.type === 'VECTOR' && node.vectorNetwork && traceVectorNetwork(ctx, bounds.x, bounds.y, node.vectorNetwork)) {
-			if (fillCss) {
-				ctx.fillStyle = fillCss;
+			if (fillsCss.length > 0) {
 				const rule = node.vectorNetwork.regions?.[0]?.windingRule === 'EVENODD' ? 'evenodd' : 'nonzero';
-				ctx.fill(rule);
+				for (const css of fillsCss) {
+					ctx.fillStyle = css;
+					ctx.fill(rule);
+				}
 			}
 			if (stroke) {
 				ctx.strokeStyle = stroke.css;
@@ -1808,8 +2791,25 @@ export function paintOpenPencilSceneCanvas(
 				ctx.lineJoin = 'round';
 				ctx.stroke();
 			}
+		} else if (model.customIcons?.get(node.id)) {
+			const iconSpec = model.customIcons.get(node.id)!;
+			ctx.save();
+			ctx.strokeStyle = iconSpec.color;
+			ctx.lineWidth = iconSpec.strokeWidth;
+			ctx.lineCap = 'round';
+			ctx.lineJoin = 'round';
+			if (typeof Path2D !== 'undefined') {
+				ctx.translate(bounds.x, bounds.y);
+				ctx.scale(Math.max(0.1, bounds.width / 24), Math.max(0.1, bounds.height / 24));
+				ctx.stroke(new Path2D(iconSpec.d));
+			} else {
+				ctx.beginPath();
+				ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+				ctx.stroke();
+			}
+			ctx.restore();
 		} else {
-			let activeFill = fillCss;
+			let activeFills = fillsCss;
 			let activeStroke = stroke;
 			let activeRadius = radius;
 			if (node.type === 'INSTANCE') {
@@ -1817,34 +2817,59 @@ export function paintOpenPencilSceneCanvas(
 				if (compId) {
 					const comp = model.graph.getNode(compId);
 					if (comp) {
-						if (!activeFill) activeFill = resolveNodeFillCss(model.graph, comp);
-						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp);
+						if (activeFills.length === 0) activeFills = resolveNodeFillsCss(model.graph, comp, modeId);
+						if (!activeStroke) activeStroke = resolveNodeStrokeCss(model.graph, comp, modeId);
 						if (!activeRadius || (Array.isArray(activeRadius) && activeRadius.every((v) => v === 0))) {
 							activeRadius = nodeRadii(comp);
 						}
 					}
 				}
 			}
-			if (activeFill) currentBg = activeFill;
-			const shadow = !isTopLevel ? firstDropShadow(node) : null;
-			if (!filled && activeFill) {
-				ctx.save();
-				if (shadow) {
-					ctx.shadowColor = shadow.color;
-					ctx.shadowBlur = shadow.blur;
-					ctx.shadowOffsetX = shadow.dx;
-					ctx.shadowOffsetY = shadow.dy;
+			if (activeFills.length > 0) currentBg = activeFills[activeFills.length - 1];
+			const shadows = !isTopLevel ? nodeShadows(model, node) : [];
+			const outerShadows = shadows.filter((s) => !s.inner);
+			const innerShadows = shadows.filter((s) => s.inner);
+			if (!filled) {
+				for (let i = 0; i < activeFills.length; i++) {
+					ctx.save();
+					if (i === 0 && outerShadows.length > 0) {
+						const sh = outerShadows[0];
+						ctx.shadowColor = sh.color;
+						ctx.shadowBlur = sh.blur;
+						ctx.shadowOffsetX = sh.dx;
+						ctx.shadowOffsetY = sh.dy;
+					}
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
+					ctx.fillStyle = activeFills[i];
+					ctx.fill();
+					ctx.restore();
 				}
-				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-				ctx.fillStyle = activeFill;
-				ctx.fill();
-				ctx.restore();
+				const extraStart = activeFills.length > 0 ? 1 : 0;
+				for (let i = extraStart; i < outerShadows.length; i++) {
+					const sh = outerShadows[i];
+					ctx.save();
+					ctx.shadowColor = sh.color;
+					ctx.shadowBlur = sh.blur;
+					ctx.shadowOffsetX = sh.dx;
+					ctx.shadowOffsetY = sh.dy;
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
+					ctx.fillStyle = activeFills[0] ?? 'rgba(0, 0, 0, 1)';
+					ctx.fill();
+					ctx.restore();
+				}
+			}
+			if (!filled && customNodeFills && customNodeFills.length > 0) {
+				paintCustomFills(customNodeFills, bounds, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
+				);
+			}
+			if (!filled) {
+				paintInnerShadowLayers(innerShadows, bounds, activeRadius, false, () =>
+					roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius)
+				);
 			}
 			if (activeStroke) {
-				roundedRectPath(ctx, bounds.x, bounds.y, bounds.width, bounds.height, activeRadius);
-				ctx.strokeStyle = activeStroke.css;
-				ctx.lineWidth = activeStroke.weight;
-				ctx.stroke();
+				strokeNodeBox(ctx, bounds, activeRadius, activeStroke);
 			}
 		}
 
@@ -1853,7 +2878,7 @@ export function paintOpenPencilSceneCanvas(
 			ctx.clip();
 		}
 
-		// If this is an INSTANCE with no explicit child nodes, render master component children
+		// If this is an INSTANCE with no explicit child nodes, render master component children in the instance's theme
 		if (node.type === 'INSTANCE' && node.childIds.length === 0) {
 			const compId = (node as unknown as { componentId?: string }).componentId;
 			if (compId) {
@@ -1864,7 +2889,7 @@ export function paintOpenPencilSceneCanvas(
 					ctx.translate(bounds.x - compBounds.x, bounds.y - compBounds.y);
 					for (const childId of comp.childIds) {
 						const child = model.graph.getNode(childId);
-						if (child) drawSceneSubtree(child, false, currentBg);
+						if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
 					}
 					ctx.restore();
 				}
@@ -1873,13 +2898,13 @@ export function paintOpenPencilSceneCanvas(
 
 		for (const childId of node.childIds) {
 			const child = model.graph.getNode(childId);
-			if (child) drawSceneSubtree(child, false, currentBg);
+			if (child) drawSceneSubtree(child, false, currentBg, nodeTheme);
 		}
 		ctx.restore();
 	}
 
 	for (const topNode of topNodes) {
-		drawSceneSubtree(topNode, true, null);
+		drawSceneSubtree(topNode, true, null, defaultTheme);
 	}
 
 	// 2. Draw hover and selection outlines in OpenPencil / Figma style

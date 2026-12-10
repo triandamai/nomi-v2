@@ -48,6 +48,16 @@ describe('the chat page’s own endpoints', () => {
 		expect((await chatRequest(event, 's1', ['agent-plans', 'a1', 'p1', 'items', 'x'], request('PUT', { done: true }))).status).toBe(400);
 	});
 
+	it('runs a proposed plan, or researches only, as the backend’s run route', async () => {
+		const { backend, event } = eventWith(() => json({ user_message_id: 'm9', turn_job_id: 't9' }, 202));
+		const ran = await chatRequest(event, 's1', ['agent-plans', 'a1', 'run'], request('POST', { mode: 'research' }));
+		expect(ran.status).toBe(202);
+		expect(await ran.json()).toEqual({ user_message_id: 'm9', turn_job_id: 't9' });
+		expect(backend.calls.map((call) => [call.method, call.url, call.body])).toEqual([['POST', 'http://api.test/api/sessions/s1/agent-plans/a1/run', { mode: 'research' }]]);
+		expect((await chatRequest(event, 's1', ['agent-plans', 'a1', 'run'], request('POST', { mode: 'later' }))).status).toBe(400);
+		expect(backend.calls).toHaveLength(1);
+	});
+
 	it('says who of the crew is working in the chat now', async () => {
 		const { backend, event } = eventWith(() => json({ agent_session_id: 'a1', agent_type: 'money', current_phase: 'working', current_phase_detail: null }));
 		const status = await chatRequest(event, 's1', ['agent-status'], request('GET'));
@@ -167,6 +177,42 @@ describe('the chat page’s own endpoints', () => {
 			'POST /design/publish',
 			'POST /messages',
 		]);
+	});
+});
+
+describe('exporting a version of what Sora made', () => {
+	it('passes the rendered file through with its name, and asks for the format given', async () => {
+		const { backend, event } = eventWith(
+			() =>
+				new Response(new Uint8Array([37, 80, 68, 70]), {
+					headers: { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="pitch-deck-v4.pdf"' },
+				}),
+		);
+		const response = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/chat/s1/api/design/versions/4/export?format=pdf'));
+		expect(response.status).toBe(200);
+		expect(response.headers.get('content-type')).toBe('application/pdf');
+		expect(response.headers.get('content-disposition')).toBe('attachment; filename="pitch-deck-v4.pdf"');
+		expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([37, 80, 68, 70]));
+		expect(backend.calls.map((call) => `${call.method} ${call.url}`)).toEqual(['GET http://api.test/api/sessions/s1/design/versions/4/export?format=pdf']);
+
+		const pngRes = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/chat/s1/api/design/versions/4/export?format=png&target=home&theme=dark'));
+		expect(pngRes.status).toBe(200);
+		expect(backend.calls[1].url).toBe('http://api.test/api/sessions/s1/design/versions/4/export?format=png&target=home&theme=dark');
+	});
+
+	it('refuses a format or version it doesn’t know without asking the backend', async () => {
+		const { backend, event } = eventWith(() => json({}));
+		const at = (version: string, format: string) => chatRequest(event, 's1', ['design', 'versions', version, 'export'], request('GET', undefined, `http://localhost/x?format=${format}`));
+		expect((await at('4', 'docx')).status).toBe(400);
+		expect((await at('four', 'pdf')).status).toBe(400);
+		expect(backend.calls).toEqual([]);
+	});
+
+	it('says why the backend couldn’t make it', async () => {
+		const { event } = eventWith(() => new Response('chromium is not available', { status: 503 }));
+		const response = await chatRequest(event, 's1', ['design', 'versions', '4', 'export'], request('GET', undefined, 'http://localhost/x?format=pptx'));
+		expect(response.status).toBe(503);
+		expect(await response.json()).toEqual({ error: 'chromium is not available' });
 	});
 });
 

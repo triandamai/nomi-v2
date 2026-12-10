@@ -7,6 +7,7 @@ import type {
 	ModelChoice,
 	ModelOptions,
 	OrgList,
+	ProjectKind,
 	ProjectList,
 	RenderedMessage,
 	RerunResult,
@@ -94,13 +95,6 @@ export async function listSessions(event: ApiEvent): Promise<SessionSummary[]> {
 	const response = await call(event, '/api/sessions');
 	if (!response.ok) return [];
 	return ((await response.json()) as { sessions: SessionSummary[] }).sessions;
-}
-
-/** The Chats page's list; null when the backend couldn't give it (not the same as no chats). */
-export async function chatList(event: ApiEvent): Promise<SessionSummary[] | null> {
-	const response = await call(event, '/api/sessions');
-	if (!response.ok) return null;
-	return ((await response.json().catch(() => null)) as { sessions?: SessionSummary[] } | null)?.sessions ?? null;
 }
 
 /** A chat's name, pin and project: there's no single-chat endpoint, so from the list. */
@@ -252,6 +246,17 @@ export async function moveTargets(event: ApiEvent): Promise<MoveTarget[]> {
 	return list.projects.map(({ id, name }) => ({ id, name, workspace }));
 }
 
+export type ChatsProject = MoveTarget & { kind: ProjectKind };
+
+export async function chatsPage(event: ApiEvent): Promise<{ sessions: SessionSummary[] | null; status: number; projects: ChatsProject[] }> {
+	const [list, projects, orgs] = await Promise.all([call(event, '/api/sessions'), call(event, '/api/projects'), call(event, '/api/orgs')]);
+	const sessions = list.ok ? (((await list.json().catch(() => null)) as { sessions?: SessionSummary[] } | null)?.sessions ?? null) : null;
+	if (!projects.ok) return { sessions, status: list.status, projects: [] };
+	const found = (await projects.json()) as ProjectList;
+	const workspace = orgs.ok ? (((await orgs.json()) as OrgList).orgs.find((org) => org.id === found.org_id)?.name ?? '') : '';
+	return { sessions, status: list.status, projects: found.projects.map(({ id, name, kind }) => ({ id, name, kind: kind ?? 'web', workspace })) };
+}
+
 /** A link to the whole chat (a seam until the share dialog lands): masked, open to anyone, 7 days. */
 /** How a link shares: the whole chat or one reply, masked or not, for anyone or signed-in people, for 1, 7 or 30 days or for good. */
 export type ShareSettings = { scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_in_days: 1 | 7 | 30 | null };
@@ -304,6 +309,11 @@ export async function resolveApproval(event: ApiEvent, sessionId: string, messag
 /** A crew member's plan in this chat, each version newest last, and its build when it has one. */
 export async function agentPlans(event: ApiEvent, sessionId: string, agentSessionId: string): Promise<Outcome<unknown>> {
 	return outcome(await call(event, `/api/sessions/${sessionId}/agent-plans/${agentSessionId}`), (response) => response.json());
+}
+
+/** A proposed plan sent to run, or to research only. */
+export async function runPlan(event: ApiEvent, sessionId: string, agentSessionId: string, mode: 'run' | 'research'): Promise<Outcome<{ user_message_id: string; turn_job_id: string }>> {
+	return outcome(await call(event, `/api/sessions/${sessionId}/agent-plans/${agentSessionId}/run`, { method: 'POST', body: body({ mode }) }), (response) => response.json());
 }
 
 /** Who of the crew is working in a chat now (the latest active session), or null. */

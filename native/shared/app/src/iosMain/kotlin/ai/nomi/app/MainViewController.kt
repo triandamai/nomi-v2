@@ -6,6 +6,7 @@ import ai.nomi.network.ApiConfig
 import ai.nomi.network.HOSTED_API_URL
 import ai.nomi.network.IosTokenStore
 import ai.nomi.network.TokenStore
+import ai.nomi.network.requireBackendUrl
 import ai.nomi.sdk.DeviceInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,7 +49,7 @@ actual fun rememberShareText(): ((String) -> Unit)? = null
 
 fun iosPlatformModule(): Module = module {
     val apiUrl = (NSBundle.mainBundle.objectForInfoDictionaryKey(API_URL_PLIST_KEY) as? String)?.takeIf { it.isNotBlank() } ?: HOSTED_API_URL
-    single { ApiConfig(apiUrl) }
+    single { ApiConfig(requireBackendUrl(apiUrl)) }
     single<TokenStore> { IosTokenStore() }
     single<ai.nomi.data.DeviceSettings> { IosDeviceSettings() }
     single { SdkSetup(get<ApiConfig>().baseUrl, applicationSupportPath() + "/" + SDK_DIR, iosDevice()) }

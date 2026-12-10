@@ -18,7 +18,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use crate::RenderError;
 
-const START_TIMEOUT: Duration = Duration::from_secs(20);
+const START_TIMEOUT: Duration = Duration::from_secs(45);
 const CMD_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Resolves the Chromium / Chrome executable path from `override_path`, `CHROMIUM_PATH`, or `PATH`.
@@ -81,6 +81,11 @@ impl CdpPage {
             .arg("--no-sandbox")
             .arg("--disable-gpu")
             .arg("--disable-dev-shm-usage")
+            .arg("--disable-extensions")
+            .arg("--disable-breakpad")
+            .arg("--disable-crash-reporter")
+            .arg("--disable-background-timer-throttling")
+            .arg("--disable-renderer-backgrounding")
             .arg("--hide-scrollbars")
             .arg("--font-render-hinting=none")
             .arg("--disable-background-networking")
@@ -96,9 +101,24 @@ impl CdpPage {
             .stderr(Stdio::piped())
             .kill_on_drop(true);
 
-        let mut child = cmd
-            .spawn()
-            .map_err(|e| RenderError::Unavailable(format!("failed to start chromium ({}): {e}", chromium.display())))?;
+        let mut child = {
+            let mut attempts = 0u8;
+            loop {
+                match cmd.spawn() {
+                    Ok(child) => break child,
+                    Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 8 => {
+                        attempts += 1;
+                        tokio::time::sleep(Duration::from_millis(25)).await;
+                    }
+                    Err(e) => {
+                        return Err(RenderError::Unavailable(format!(
+                            "failed to start chromium ({}): {e}",
+                            chromium.display()
+                        )));
+                    }
+                }
+            }
+        };
 
         let stderr = child
             .stderr
@@ -237,13 +257,18 @@ impl CdpPage {
 
     /// Captures a PNG screenshot of the viewport `(0, 0, width, height)`.
     pub async fn screenshot_png(&mut self, width: u32, height: u32) -> Result<Vec<u8>, RenderError> {
+        self.screenshot_png_scaled(width, height, 1.0).await
+    }
+
+    /// Captures a PNG screenshot of `(0, 0, width, height)` scaled by `scale`.
+    pub async fn screenshot_png_scaled(&mut self, width: u32, height: u32, scale: f64) -> Result<Vec<u8>, RenderError> {
         use base64::Engine as _;
         let res = self
             .send(
                 "Page.captureScreenshot",
                 json!({
                     "format": "png",
-                    "clip": { "x": 0, "y": 0, "width": width, "height": height, "scale": 1 }
+                    "clip": { "x": 0, "y": 0, "width": width, "height": height, "scale": scale }
                 }),
             )
             .await?;

@@ -6,7 +6,7 @@
 		"build": "DcG0H Design System / Build",
 		"projects": "URIB6 Design System / Projects"
 	},
-	"exported": "2026-10-30; projects 2026-12-04",
+	"exported": "2026-10-30; projects 2026-12-04; chat 2026-12-07",
 	"viewport": "1600 wide; sections relative to the sheet's DS Header, boards relative to their section",
 	"sheets": {
 		"nomi": {
@@ -52,22 +52,24 @@
 		"chat": {
 			"sections": [
 				["DS Header", 0, 128],
-				["Thinking & planning", 192, 877],
-				["Rich content", 1133, 1542],
-				["Actions", 2739, 2465],
-				["Response feedback", 5268, 1102],
-				["States & errors", 6434, 2264],
-				["Message controls & composer", 8762, 1142],
-				["Chat management & long threads", 9968, 851],
-				["Crew behaviour", 10883, 1386],
-				["Mobile chat", 12333, 2049]
+				["Thinking & planning", 192, 1336],
+				["Rich content", 1592, 1542],
+				["Actions", 3198, 2465],
+				["Response feedback", 5727, 1102],
+				["States & errors", 6893, 2264],
+				["Message controls & composer", 9221, 1142],
+				["Chat management & long threads", 10427, 851],
+				["Crew behaviour", 11342, 1386],
+				["Mobile chat", 12792, 2049]
 			],
 			"boards": {
 				"Thinking & planning": [
 					["Reasoning", 0, 60, 720, 331],
 					["Thought", 752, 60, 720, 333],
 					["Plan", 0, 417, 720, 376],
-					["Draft plan", 752, 417, 720, 460]
+					["Draft plan", 752, 417, 720, 460],
+					["Live thinking", 0, 901, 720, 435],
+					["Working byline", 752, 901, 720, 353]
 				],
 				"Rich content": [
 					["Table", 0, 60, 720, 362],
@@ -190,13 +192,13 @@
 		"projects": {
 			"sections": [
 				["DS Header", 0, 112],
-				["Page parts", 176, 821],
-				["Projects", 1061, 5090]
+				["Page parts", 176, 829],
+				["Projects", 1069, 5090]
 			],
 			"boards": {
 				"Page parts": [
-					["Top bar & header", 0, 60, 1472, 373],
-					["Toolbar & sections", 0, 457, 1472, 364]
+					["Top bar & header", 0, 60, 1472, 381],
+					["Toolbar & sections", 0, 465, 1472, 364]
 				],
 				"Projects": [
 					["Project cards", 0, 60, 1472, 1381],

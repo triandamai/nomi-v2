@@ -64,6 +64,14 @@ class RealtimeSync(
      */
     private val repliedSinceActivity = mutableSetOf<String>()
 
+    private val reconnectMonitor = RealtimeReconnectMonitor(log = log)
+
+    /** Live reconnect retry progress (Healthy, Retrying 1..10 every 10s, or Exhausted). */
+    val reconnectState: StateFlow<RealtimeReconnectState> = reconnectMonitor.state
+
+    /** Skips the current 10s reconnect wait and retries the realtime socket immediately. */
+    fun retryNow() = reconnectMonitor.retryNow()
+
     private var jobs: List<Job> = emptyList()
 
     /** Idempotent. Call from the main thread, like [stop]. */
@@ -71,7 +79,9 @@ class RealtimeSync(
         if (jobs.isNotEmpty()) return
         jobs = listOf(
             session.scope.launch {
-                engine.get().events.collect { event ->
+                val client = engine.get()
+                reconnectMonitor.start(session.scope, client.connection, onReconnect = client::reconnect)
+                client.events.collect { event ->
                     if (event is SdkEvent.Realtime && event.topic == USER_TOPIC) handle(event.event)
                 }
             },
@@ -86,6 +96,7 @@ class RealtimeSync(
 
     /** Sign-out: stops listening. Idempotent. */
     fun stop() {
+        reconnectMonitor.stop()
         jobs.forEach { it.cancel() }
         jobs = emptyList()
         repliedSinceActivity.clear()
@@ -123,5 +134,5 @@ class RealtimeSync(
         signal?.let { signals.emit(it) }
     }
 
-    private fun isOnScreen(sessionId: String) = foreground.sessionId.value?.lowercase() == sessionId
+    private fun isOnScreen(sessionId: String) = foreground.sessionId.value?.equals(sessionId, ignoreCase = true) == true
 }

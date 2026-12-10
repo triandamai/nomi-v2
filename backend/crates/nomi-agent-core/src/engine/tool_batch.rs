@@ -309,7 +309,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 }
                 None => {
                     let subject = tool_subject(input);
-                    update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_CALLING_TOOL, Some(name), subject).await
+                    update_agent_phase_about(conn, mqtt.map(|(p, _)| p), session_id, agent_session_id, PHASE_CALLING_TOOL, Some(name), subject, None).await
                 }
             }
             tracing::info!(%session_id, %agent_session_id, agent = %agent.agent_type(), tool = %name, "agent executing tool");
@@ -482,6 +482,14 @@ pub(super) async fn resolve_tool_batch_in_reply(
             if !is_error && is_personality_tool {
                 if let Some((publisher, _)) = mqtt {
                     let _ = publisher.publish(session_id, &StreamEnvelope::PersonalityChanged).await;
+                }
+            }
+
+            // A design mutation (directions, preview, patch, approval) notifies the studio immediately
+            // so the Design tab updates mid-turn without waiting for the whole turn to finish.
+            if !is_error && matches!(name.as_str(), "propose_directions" | "save_preview" | "patch_preview" | "approve_version") {
+                if let Some((publisher, _)) = mqtt {
+                    let _ = publisher.publish(session_id, &StreamEnvelope::DesignChanged { tool: name.clone() }).await;
                 }
             }
 

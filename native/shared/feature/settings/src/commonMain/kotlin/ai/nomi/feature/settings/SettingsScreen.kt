@@ -73,6 +73,7 @@ fun SettingsScreen(
     val profile by viewModel.profile.collectAsStateWithLifecycle()
     val theme by viewModel.theme.collectAsStateWithLifecycle()
     val timezone by viewModel.timezone.collectAsStateWithLifecycle()
+    val language by viewModel.language.collectAsStateWithLifecycle()
     val islandEnabled by viewModel.islandEnabled.collectAsStateWithLifecycle()
     val bubbleEnabled by viewModel.bubbleEnabled.collectAsStateWithLifecycle()
     val soundsEnabled by viewModel.soundsEnabled.collectAsStateWithLifecycle()
@@ -84,6 +85,8 @@ fun SettingsScreen(
         onSelectTheme = viewModel::selectTheme,
         timezone = timezone,
         onSelectTimezone = viewModel::selectTimezone,
+        language = language,
+        onSelectLanguage = viewModel::selectLanguage,
         islandEnabled = islandEnabled,
         onIslandEnabledChange = viewModel::setIslandEnabled,
         bubbleEnabled = bubbleEnabled,
@@ -106,6 +109,8 @@ fun SettingsContent(
     onSelectTheme: (String) -> Unit = {},
     timezone: String = "UTC",
     onSelectTimezone: (String) -> Unit = {},
+    language: String = LANGUAGE_EN,
+    onSelectLanguage: (String) -> Unit = {},
     islandEnabled: Boolean = true,
     onIslandEnabledChange: (Boolean) -> Unit = {},
     bubbleEnabled: Boolean = true,
@@ -143,6 +148,12 @@ fun SettingsContent(
             AppearancePicker(
                 mode = theme,
                 onSelectMode = onSelectTheme,
+            )
+
+            NomiSectionHeader("Language & region")
+            LanguagePicker(
+                language = language,
+                onSelectLanguage = onSelectLanguage,
             )
 
             TimezonePicker(currentTimezone = timezone, onSelectTimezone = onSelectTimezone)

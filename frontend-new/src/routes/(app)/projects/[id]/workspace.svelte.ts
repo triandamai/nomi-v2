@@ -22,10 +22,12 @@ import { distinctInitials, peerFor, pointersIn } from '$lib/projects/peers';
 import { answeredRequests, askLine, movableAsk, myOpenRequest, openRequests, type PublishRequestRow, type QueuedAsk } from '$lib/projects/asks';
 import { goto, invalidate } from '$app/navigation';
 import { page } from '$app/state';
+import type { ChatEvent } from '$lib/chat/events';
+import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 import type { PageData as RoutePageData } from './$types';
 
-/** The workspace's own data: a web app's (a presentation opens in Presentation Studio instead). */
-type PageData = Exclude<RoutePageData, { kind: 'presentation' }>;
+/** The workspace's own data: a web app's (a presentation or a video opens in its studio instead). */
+type PageData = Exclude<RoutePageData, { kind: 'presentation' } | { kind: 'video' }>;
 
 /** The desktop's tool sheets (the phone opens the same ones as bottom sheets). */
 export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
@@ -781,6 +783,24 @@ export class Workspace {
 	readonly where = $derived({ preview: m.workspace_preview(), design: m.workspace_design(), code: m.workspace_code(), terminal: m.workspace_terminal() });
 	/** Sora's design pane shows once the project has previews or directions to look at. */
 	readonly hasDesign = $derived(Boolean((this.data.design?.previews?.length ?? 0) > 0 || (this.data.design?.directions?.directions?.length ?? 0) > 0));
+	/** Live Sora canvas activity derived from the chat's existing realtime stream (zero extra sockets). */
+	soraTracker = $state(createSoraTracker());
+	readonly soraActivity = $derived<SoraCanvasActivity | null>(this.soraTracker.state.active ? this.soraTracker.state : null);
+	handleChatEvent = (event: ChatEvent) => {
+		const wasActive = this.soraTracker.state.active;
+		const next = applyChatEventToSora(this.soraTracker, event);
+		this.soraTracker = next;
+		// Seamlessly open the Design tab when Sora starts creating a design on the project.
+		if (!wasActive && next.state.active && this.view === 'preview') {
+			this.view = 'design';
+		}
+		if (next.shouldRefresh) {
+			if (!this.hasDesign && this.view === 'preview') {
+				this.view = 'design';
+			}
+			void invalidate('app:workspace-project');
+		}
+	};
 	readonly buildingOrPublished = $derived(Boolean(this.liveUrl || (this.deploy?.publishes && this.deploy.publishes.length > 0) || this.project.status === 'building' || this.sandboxPhase === 'running'));
 	readonly paneViews = $derived<PaneView[]>(['preview', 'design', 'code', ...(this.sandboxOn ? (['terminal'] as const) : [])]);
 	readonly myName = $derived(this.data.person?.name ?? '');

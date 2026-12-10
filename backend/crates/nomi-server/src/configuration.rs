@@ -80,9 +80,26 @@ pub enum ReaperMode {
     Delete,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum SandboxBackend {
+    #[default]
+    Boat,
+    Nirvana { vm_id: String, image: String },
+}
+
+impl SandboxBackend {
+    pub fn name(&self) -> &'static str {
+        match self {
+            SandboxBackend::Boat => "boat",
+            SandboxBackend::Nirvana { .. } => "nirvana",
+        }
+    }
+}
+
 /// The sandbox runtime as saved in Admin -> Configuration -> Sandbox.
 #[derive(Clone)]
 pub struct SandboxConfig {
+    pub backend: SandboxBackend,
     pub api_base: String,
     pub api_key: String,
     pub size: nomi_sandbox::Size,
@@ -99,17 +116,26 @@ pub struct SandboxConfig {
 // The key never reaches a log.
 impl std::fmt::Debug for SandboxConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SandboxConfig").field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
+        f.debug_struct("SandboxConfig").field("backend", &self.backend).field("api_base", &self.api_base).field("api_key", &"<redacted>").field("size", &self.size).field("rollout", &self.rollout).finish_non_exhaustive()
     }
 }
 
-/// The sandbox settings, or `None` (use WebContainer) unless the switch is on and a key is set.
+/// The sandbox settings, or `None` (use WebContainer) unless the switch is on, the active
+/// provider is enabled, and its key is set.
 pub async fn sandbox_config() -> Option<SandboxConfig> {
     let section = config::current(&config::SANDBOX).await;
+    sandbox_from_section(&section)
+}
+
+fn sandbox_from_section(section: &config::Section) -> Option<SandboxConfig> {
     if section.get("enabled").as_deref() != Some("on") {
         return None;
     }
-    parse_sandbox(&section)
+    let provider_flag = if section.get("provider").as_deref() == Some("nirvana") { "nirvana_enabled" } else { "boat_enabled" };
+    if section.get(provider_flag).as_deref() == Some("off") {
+        return None;
+    }
+    parse_sandbox(section)
 }
 
 /// The sandbox settings whatever the switch says, or `None` when no key is saved. The worker
@@ -119,8 +145,20 @@ pub async fn sandbox_credentials() -> Option<SandboxConfig> {
     parse_sandbox(&config::current(&config::SANDBOX).await)
 }
 
+fn parse_backend(section: &config::Section) -> Option<(SandboxBackend, String, String)> {
+    if section.get("provider").as_deref() == Some("nirvana") {
+        let backend = SandboxBackend::Nirvana {
+            vm_id: section.get("nirvana_vm_id").filter(|id| !id.trim().is_empty())?,
+            image: section.get("nirvana_image").filter(|i| !i.trim().is_empty()).unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_IMAGE.to_string()),
+        };
+        let base = section.get("nirvana_api_base").unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
+        return Some((backend, base, section.get("nirvana_api_key")?));
+    }
+    Some((SandboxBackend::Boat, section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string()), section.get("api_key")?))
+}
+
 fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
-    let api_key = section.get("api_key")?;
+    let (backend, api_base, api_key) = parse_backend(section)?;
     let size = match section.get("size").as_deref() {
         Some("default") => nomi_sandbox::Size::Default,
         Some("large") => nomi_sandbox::Size::Large,
@@ -129,7 +167,8 @@ fn parse_sandbox(section: &config::Section) -> Option<SandboxConfig> {
     let rollout = Rollout::from_section(section);
     let count = |field: &str, default: u32| section.number(field).map_or(default, |n| u32::try_from(n).unwrap_or(u32::MAX));
     Some(SandboxConfig {
-        api_base: section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string()),
+        backend,
+        api_base,
         api_key,
         size,
         idle_stop_secs: section.number("idle_stop_secs").unwrap_or(DEFAULT_IDLE_STOP_SECS),
@@ -149,8 +188,8 @@ mod tests {
 
     #[test]
     fn rollout_includes_matches_allowlist_and_percent() {
-        let a = Uuid::from_bytes([0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // bucket 5
-        let b = Uuid::from_bytes([0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]); // bucket 80
+        let a = Uuid::from_bytes([0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let b = Uuid::from_bytes([0, 0, 0, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
         assert!(!Rollout::Off.includes(a));
         assert!(Rollout::All.includes(b));
         assert!(Rollout::Allowlist(vec![a]).includes(a));
@@ -159,5 +198,45 @@ mod tests {
         assert!(!Rollout::Percent(10).includes(b));
         assert!(!Rollout::Percent(0).includes(a));
         assert!(Rollout::Percent(100).includes(b));
+    }
+
+    #[test]
+    fn sandbox_respects_per_provider_enabled_switch() {
+        let boat_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "off"),
+            ("api_key", "boat-key"),
+        ]);
+        assert!(sandbox_from_section(&boat_off).is_none());
+
+        let boat_on = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "boat"),
+            ("boat_enabled", "on"),
+            ("api_key", "boat-key"),
+        ]);
+        assert_eq!(sandbox_from_section(&boat_on).unwrap().backend, SandboxBackend::Boat);
+
+        let nirvana_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("nirvana_enabled", "off"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        assert!(sandbox_from_section(&nirvana_off).is_none());
+
+        let nirvana_on_while_boat_off = config::Section::from_pairs([
+            ("enabled", "on"),
+            ("provider", "nirvana"),
+            ("boat_enabled", "off"),
+            ("nirvana_enabled", "on"),
+            ("nirvana_api_key", "nirvana-key"),
+            ("nirvana_vm_id", "vm-1"),
+        ]);
+        let cfg = sandbox_from_section(&nirvana_on_while_boat_off).unwrap();
+        assert_eq!(cfg.backend.name(), "nirvana");
+        assert_eq!(cfg.api_key, "nirvana-key");
     }
 }

@@ -291,7 +291,7 @@
 			onreject={status === 'pending' ? () => decide(block, 'deny') : undefined}
 		/>
 	{:else if block.kind === 'plan'}
-		<PlanBlock {api} agentSessionId={block.agentSessionId} planId={block.planId} title={block.title} agent={'rena' as CrewId} name={agentName} {working} onstop={() => onsend('stop')} {phone} {flows} {messageId} />
+		<PlanBlock {api} agentSessionId={block.agentSessionId} planId={block.planId} title={block.title} agent={'rena' as CrewId} name={agentName} {working} onstop={() => onsend('stop')} {onsend} {phone} {flows} {messageId} />
 	{:else if block.kind === 'todo'}
 		<PlanCard subject={m.todo_subject()} steps={block.items.map((item) => ({ label: item.text, state: item.state, owner: { agent: block.agent, name: agentName } }))} />
 	{:else if block.kind === 'table'}

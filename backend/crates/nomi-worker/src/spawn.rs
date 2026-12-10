@@ -61,7 +61,7 @@ pub fn loops(ctx: WorkerContext) -> Vec<(&'static str, BoxFuture<'static, ()>)> 
         // Server-side sandboxes follow what projects want; idle unless the admin switch is on.
         (
             "sandboxes",
-            crate::sandbox_worker::run(c.pool.clone(), c.http_client.clone(), c.project_storage.clone(), key, nomi_shipyard::ShipyardConfig::from_env()).boxed(),
+            crate::sandbox_worker::run(c.pool.clone(), c.http_client.clone(), c.project_storage.clone(), key, nomi_shipyard::ShipyardConfig::from_env(), c.database_url.clone()).boxed(),
         ),
         ("attachments", crate::attachment_worker::run(c.pool.clone(), key, c.http_client.clone()).boxed()),
         // Closed accounts' content, 30 days after closing.

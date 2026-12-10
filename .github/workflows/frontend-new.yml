@@ -3,10 +3,8 @@ name: Frontend (new)
 # The new SvelteKit frontend under frontend-new/ (rebuilt from the pen.dev design system): type
 # check, unit tests and component tests in a real Chromium (with a coverage summary on the run
 # page), a production build, end-to-end smoke tests, the flows end to end against the real backend,
-# and the Docker image build. Runs on pull requests and merges to main when frontend-new/, the
-# backend it talks to or this file changed. Also called by release.yml, so a tagged build never
-# publishes without a green run; release.yml also publishes the design-system docs to Shipyard as a
-# static site.
+# and the Docker image build. Also called by release.yml, so a tagged build never publishes without
+# a green run; release.yml also publishes the design-system docs to Shipyard as a static site.
 on:
   pull_request:
     paths:
@@ -14,7 +12,7 @@ on:
       - 'backend/**'
       - '.github/workflows/frontend-new.yml'
   push:
-    branches: [main]
+    branches: [main, 'staging/**', 'release/**']
     paths:
       - 'frontend-new/**'
       - 'backend/**'
@@ -110,7 +108,7 @@ jobs:
   # its real dependencies: Postgres, the EMQX broker, and Mailpit catching the emails that carry
   # sign-in codes (playwright.backend.config.ts).
   e2e-backend:
-    name: Frontend new (e2e against the real backend)
+    name: Frontend new (e2e against the real backend ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -122,10 +120,11 @@ jobs:
         ports:
           - 5432:5432
         options: >-
+          --tmpfs /var/lib/postgresql/data:rw,size=2g
           --health-cmd "pg_isready -U nomi"
-          --health-interval 10s
+          --health-interval 5s
           --health-timeout 5s
-          --health-retries 5
+          --health-retries 10
       emqx:
         image: emqx/emqx:5.8.9
         ports:
@@ -135,6 +134,10 @@ jobs:
         ports:
           - 1025:1025
           - 8025:8025
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       CARGO_TERM_COLOR: always
       # As in backend.yml: debug info outgrows the runner's disk, and a crash still names its line.
@@ -143,8 +146,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+      - name: Free disk space and install lld
+        run: |
+          sudo rm -rf /usr/local/lib/android &
+          sudo apt-get update -qq && sudo apt-get install -y -qq lld
+          wait
 
       # Pinned: sqlx-postgres 0.7.4 doesn't compile on Rust 1.100 (the never-type inference
       # change, rust-lang/rust#148922). Back to stable once sqlx is on 0.8.
@@ -155,11 +161,19 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: backend
-          shared-key: frontend-new-e2e
+          shared-key: frontend-new-e2e-lld
 
       - name: Build the backend
         working-directory: backend
+        env:
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
         run: cargo build --bin nomi-orchestrator
+
+      - name: Tune ephemeral Postgres for speed
+        run: |
+          psql "$E2E_DATABASE_URL" -c "ALTER SYSTEM SET synchronous_commit = off;" \
+            -c "ALTER SYSTEM SET full_page_writes = off;" \
+            -c "SELECT pg_reload_conf();"
 
       - name: Wait for EMQX
         run: |
@@ -202,31 +216,36 @@ jobs:
         working-directory: frontend-new
         run: npx playwright install-deps chromium
 
-      - name: End-to-end against the real backend
+      - name: End-to-end against the real backend (shard ${{ matrix.shard }}/2)
         working-directory: frontend-new
         env:
           E2E_COVERAGE: '1'
           E2E_COVERAGE_DIR: .e2e-coverage/backend
-        run: npm run test:e2e:backend
+          RUSTFLAGS: -C link-arg=-fuse-ld=lld
+        run: |
+          npm run test:e2e:backend -- --project=chromium --shard=${{ matrix.shard }}/2
+          if [ "${{ matrix.shard }}" = "2" ]; then
+            npm run test:e2e:backend -- --project=maintenance --no-deps
+          fi
 
       - name: Convert backend E2E coverage
         if: ${{ !cancelled() && hashFiles('frontend-new/.e2e-coverage/backend/**') != '' }}
         working-directory: frontend-new
-        run: node scripts/e2e-coverage.mjs .e2e-coverage/backend coverage/e2e-backend.json
+        run: node scripts/e2e-coverage.mjs .e2e-coverage/backend coverage/e2e-backend-${{ matrix.shard }}.json
 
       - name: Upload backend E2E coverage part
-        if: ${{ !cancelled() && hashFiles('frontend-new/coverage/e2e-backend.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('frontend-new/coverage/e2e-backend-*.json') != '' }}
         uses: actions/upload-artifact@v6
         with:
-          name: frontend-new-coverage-e2e-backend
-          path: frontend-new/coverage/e2e-backend.json
+          name: frontend-new-coverage-e2e-backend-${{ matrix.shard }}
+          path: frontend-new/coverage/e2e-backend-${{ matrix.shard }}.json
           retention-days: 1
 
       - name: Traces of failed tests
         if: failure()
         uses: actions/upload-artifact@v6
         with:
-          name: frontend-new-e2e-backend-traces
+          name: frontend-new-e2e-backend-traces-${{ matrix.shard }}
           path: frontend-new/test-results
           retention-days: 7
 
@@ -262,11 +281,12 @@ jobs:
         uses: actions/download-artifact@v6
         continue-on-error: true
         with:
-          name: frontend-new-coverage-e2e-backend
+          pattern: frontend-new-coverage-e2e-backend-*
+          merge-multiple: true
           path: frontend-new/coverage-parts
 
       - name: Merge coverage reports
-        run: node scripts/merge-coverage.mjs coverage-parts/coverage-final.json coverage-parts/e2e-smoke.json coverage-parts/e2e-backend.json
+        run: node scripts/merge-coverage.mjs coverage-parts/coverage-final.json coverage-parts/e2e-smoke.json coverage-parts/e2e-backend-1.json coverage-parts/e2e-backend-2.json
 
       - name: Coverage summary
         if: ${{ !cancelled() && hashFiles('frontend-new/coverage/coverage-summary.json') != '' }}

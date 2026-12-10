@@ -6,6 +6,7 @@
 	import {
 		exportStudioSceneToSVG,
 		getStudioTargetBounds,
+		googleFontsHref,
 		hitTestStudioScene,
 		paintOpenPencilSceneCanvas,
 		type StudioHitResult,
@@ -19,6 +20,7 @@
 
 	let {
 		model,
+		sessionId,
 		tool = 'select',
 		zoom = $bindable(1),
 		panX = $bindable(0),
@@ -33,6 +35,7 @@
 		soraActivity = null
 	}: {
 		model: StudioSceneModel;
+		sessionId?: string;
 		tool?: CanvasTool;
 		zoom?: number;
 		panX?: number;
@@ -65,6 +68,8 @@
 	let spaceHeld = $state(false);
 	let size = $state({ w: 0, h: 0 });
 	let soraDrift = $state(0);
+	let assetTick = $state(0);
+	const imageCache = new Map<string, HTMLImageElement>();
 
 	// Track active pointers for single-finger drag panning AND two-finger pinch-to-zoom on touch screens.
 	const activePointers = new Map<number, { x: number; y: number }>();
@@ -72,6 +77,33 @@
 	let pointerDown = $state<{ pointerId: number; x: number; y: number; originPanX: number; originPanY: number; moved: boolean } | null>(null);
 	const panning = $derived(tool === 'move' || spaceHeld);
 	const cursor = $derived(pointerDown?.moved ? 'grabbing' : panning ? 'grab' : tool === 'comment' ? 'crosshair' : 'default');
+
+	// Dynamically load Google Fonts referenced by the .pen document and repaint once ready.
+	$effect(() => {
+		if (typeof document === 'undefined') return;
+		const href = googleFontsHref(model.fontFamilies ?? []);
+		if (!href) return;
+		const id = 'nomi-design-studio-fonts';
+		let link = document.getElementById(id) as HTMLLinkElement | null;
+		if (!link) {
+			link = document.createElement('link');
+			link.id = id;
+			link.rel = 'stylesheet';
+			document.head.appendChild(link);
+		}
+		if (link.href !== href) {
+			link.href = href;
+			link.onload = () => {
+				if (document.fonts?.ready) {
+					void document.fonts.ready.then(() => {
+						assetTick += 1;
+					});
+				} else {
+					assetTick += 1;
+				}
+			};
+		}
+	});
 
 	// Gentle organic drift tick while Sora is actively working on elements not yet in the scene graph.
 	$effect(() => {
@@ -84,13 +116,25 @@
 
 	function paint() {
 		if (!canvasEl) return;
-		paintOpenPencilSceneCanvas(canvasEl, model, { panX, panY, zoom, hoveredNodeId: panning ? null : hoveredNodeId, selectedNodeId });
+		paintOpenPencilSceneCanvas(canvasEl, model, {
+			panX,
+			panY,
+			zoom,
+			hoveredNodeId: panning ? null : hoveredNodeId,
+			selectedNodeId,
+			sessionId,
+			imageCache,
+			onImageLoad: () => {
+				assetTick += 1;
+			}
+		});
 	}
 
 	$effect(() => {
-		// Repaints whenever the view, the model or the canvas's size changes.
+		// Repaints whenever the view, the model, loaded assets, or the canvas's size changes.
 		void size.w;
 		void size.h;
+		void assetTick;
 		paint();
 	});
 

@@ -296,6 +296,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/shares", get(crate::routes::shares::list))
         .route("/api/admin/maintenance", get(crate::routes::maintenance::admin_get).put(crate::routes::maintenance::put))
         .route("/api/support/v1/ask", post(crate::routes::support::ask))
+        .route("/api/support/v1/llm/models", get(crate::routes::llm_gateway::models))
         .route("/api/support/v1/llm/turn", post(crate::routes::llm_gateway::turn))
         .route("/api/admin/support/articles", get(crate::routes::support::list_articles).post(crate::routes::support::create_article))
         .route(

@@ -14,7 +14,14 @@ use nomi_llm::StreamEvent;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum StreamEnvelope {
-    Delta { turn_job_id: Uuid, event: StreamEvent },
+    /// `agent_session_id` is the agent whose model call it is, so agents working at once stream
+    /// apart (absent from older senders).
+    Delta {
+        turn_job_id: Uuid,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        agent_session_id: Option<Uuid>,
+        event: StreamEvent,
+    },
     TurnCompleted { turn_job_id: Uuid, message_id: Uuid },
     TurnFailed { turn_job_id: Uuid, error: String },
     AgentDelegationUpdated { delegation_id: Uuid },
@@ -48,6 +55,9 @@ pub enum StreamEnvelope {
         /// "writing src/app.ts" rather than just the tool. Live only; not stored with the phase.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject: Option<String>,
+        /// The model the agent is thinking on, with the "thinking" phase ("deepseek-flash").
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     /// The crew is done with this chat for now: the chat's own copy of `UserEnvelope::ChatActivity`
     /// (same rules, same values), so a device showing the chat knows it finished, failed, or is
@@ -91,6 +101,9 @@ pub enum StreamEnvelope {
     /// Making the file didn't finish.
     #[serde(rename = "file_failed")]
     FileFailed { file_id: Uuid, code: FileFailCode },
+    /// Sora created or updated a design artifact (directions, preview, patch, or approval), so
+    /// the Design Studio refreshes immediately mid-turn instead of waiting for the turn to end.
+    DesignChanged { tool: String },
 }
 
 /// Why a file the crew was making didn't get made.

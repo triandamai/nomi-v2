@@ -43,6 +43,8 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +88,8 @@ fun PhoneAskBar(
     val words = placeholder ?: label
     if (onSend != null) {
         val requester = remember { FocusRequester() }
+        val focusManager = LocalFocusManager.current
+        val keyboard = LocalSoftwareKeyboardController.current
         var own by rememberSaveable { mutableStateOf(value) }
         val text = if (onValueChange != null) value else own
         fun change(next: String) = if (onValueChange != null) onValueChange(next) else own = next
@@ -93,6 +97,8 @@ fun PhoneAskBar(
             val trimmed = text.trim()
             if (trimmed.isEmpty()) return
             change("")
+            keyboard?.hide()
+            focusManager.clearFocus()
             onSend(trimmed)
         }
         Column(modifier.fillMaxWidth().background(Ds.bg)) {

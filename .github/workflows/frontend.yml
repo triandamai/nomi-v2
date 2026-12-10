@@ -1,17 +1,15 @@
 name: Frontend
 
 # The SvelteKit frontend under frontend/: type check, unit and component tests with coverage, and a
-# production build.
-# Runs on pull requests and merges to main only when one of the paths below changed, so a change
-# elsewhere in the repo doesn't run it. Also called
-# by release.yml, which always runs it, so a tagged build never publishes without a green run.
+# production build. Also called by release.yml, which always runs it, so a tagged build never
+# publishes without a green run.
 on:
   pull_request:
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'
   push:
-    branches: [main]
+    branches: [main, 'staging/**', 'release/**']
     paths:
       - 'frontend/**'
       - '.github/workflows/frontend.yml'

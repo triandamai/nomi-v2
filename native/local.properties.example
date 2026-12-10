@@ -1,0 +1,6 @@
+# Copy to native/local.properties (gitignored) to override the native backend URL locally.
+# Android emulator host: http://10.0.2.2:8080
+# Desktop / iOS simulator host: http://localhost:8080
+# Staging: https://api-staging.nomi.build
+# Production: https://api.nomi.build
+nomi.apiUrl=https://api-staging.nomi.build

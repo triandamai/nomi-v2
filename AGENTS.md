@@ -1,30 +1,18 @@
-# Nomi — agent rules
+# Nomi — Agent Rules
 
-Rules for every coding agent working in this repo (Cursor, Codex, Claude Code
-and others). `CLAUDE.md` holds the full project context, the UX-gated
-pipeline and the working agreements; read it before starting work.
+- **Single PR into staging:** Branch from and target `origin/$(.github/scripts/pr-base.sh)`. Keep related work in one PR rather than stacked feature-branch PRs.
+- **Push flow:** When asked to push, commit, push, and immediately open or update the PR.
+- **Green CI:** Diagnose and fix every failing CI check at its root cause and watch until green.
+- **No AI attribution:** Write Conventional Commits as a human author. Never credit an AI tool or model in commits, PRs, comments, tags, or release notes.
+- **Test-first:** Write or update a failing test first, implement the minimal fix, and never report a check as passing without running it.
 
-## Branching and releases
+## Portal board tracking (mandatory)
 
-- `main` is the default and golden branch. It stays releasable at all times.
-- Releases ship from two kinds of branch, one per version:
-  - `staging/<version>` deploys to staging, e.g. `staging/1.4.0`.
-  - `release/<version>` deploys to production, e.g. `release/1.4.0`.
-  - `<version>` is semver (`MAJOR.MINOR.PATCH`), no `v` prefix.
-- Work for a release goes through a PR into its `staging/<version>` or
-  `release/<version>` branch. Never push to these branches directly.
-- CI runs on every PR into `main`, `staging/**` and `release/**`, with the
-  same jobs for each.
-- Releases are created in the desk app (Release management), not by hand:
-  pick the environment, accept or edit the suggested next version, review the
-  generated release notes, then publish. Pipeline progress for every release
-  is visible there.
-- A production release needs at least 2 approvals from team members other
-  than the person who created it. Staging releases need none.
+Every non-trivial task is a card on the Nomi Portal board (MCP server `nomi-portal`, `<portal>/api/mcp`; setup in Portal → Settings → Agents & MCP).
 
-## Git — no AI attribution, ever
+1. **Before writing code**, call `nomi_start_task` with a short title and the current branch. Portal picks up the matching card itself, so don't create one by hand. If it answers `needsChoice`, call it again with the right `issueKey`, or with `createNew: true` for genuinely new work.
+2. **Branch and PR:** use the branch it returns (`feat/kan-62-…`) and put `Closes KAN-62` in the PR body.
+3. **After opening the PR**, call `nomi_link_pr`; the card moves to Review. On merge, the GitHub webhook moves it to Done.
+4. **Work without a PR** is closed with `nomi_complete_task`.
 
-Never add `Co-Authored-By`, `Generated with`, `Assisted-by`, robot emoji,
-session links, or any line that credits an AI tool or model to commits, PR
-titles or bodies, comments, tags or release notes. Write Conventional Commits
-as the human author would: `feat(chat): retry a failed attachment upload`.
+No MCP client? Use `scripts/nomi-task.sh` with `NOMI_PORTAL_URL` and `NOMI_PORTAL_TOKEN`.

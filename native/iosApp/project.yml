@@ -33,7 +33,6 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         # Lets Compose render at 120 Hz on ProMotion iPhones.
         CADisableMinimumFrameDurationOnPhone: true
-        # A backend this build overrides to (read by MainViewController); empty means nomi.apiUrl in native/gradle.properties.
         NomiApiUrl: $(NOMI_API_URL)
     settings:
       base:
@@ -47,8 +46,6 @@ targets:
           - $(inherited)
           - -framework
           - Shared
-        # Empty: the app uses nomi.apiUrl from native/gradle.properties, like Android and desktop. For the Mac's local
-        # backend (nomi-server listens on 8080), build with NOMI_API_URL=http://localhost:8080.
         NOMI_API_URL: ""
     preBuildScripts:
       - name: Compile Kotlin framework
@@ -66,11 +63,14 @@ targets:
       - name: Require an https backend for release
         basedOnDependencyAnalysis: false
         script: |
-          URL="${NOMI_API_URL:-$(sed -n 's/^nomi\.apiUrl=//p' "$SRCROOT/../gradle.properties" | tr -d '[:space:]')}"
+          if [ -z "$JAVA_HOME" ]; then
+            export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
+          fi
           if [ "$CONFIGURATION" = "Release" ]; then
+            URL="${NOMI_API_URL:-$(cd "$SRCROOT/.." && ./gradlew -q :shared:network:printApiUrl)}"
             case "$URL" in
               https://*) ;;
-              *) echo "error: release builds need an https backend: set nomi.apiUrl in native/gradle.properties (or NOMI_API_URL)"; exit 1 ;;
+              *) echo "error: Set nomi.apiUrl (an https URL) in ~/.gradle/gradle.properties or pass -Pnomi.apiUrl=…"; exit 1 ;;
             esac
           fi
     postBuildScripts:

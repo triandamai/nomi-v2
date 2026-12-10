@@ -37,21 +37,25 @@ import ai.nomi.companion.BubblePointPx
 import ai.nomi.companion.BubbleSizeDp
 import ai.nomi.companion.CompanionController
 import ai.nomi.companion.CompanionUiState
-import ai.nomi.companion.MessengerBubble
+import ai.nomi.companion.MessengerBubbleHead
+import ai.nomi.companion.MessengerBubbleOverlayCard
 import ai.nomi.companion.ScreenAreaPx
 import ai.nomi.companion.clampBubblePosition
 import ai.nomi.companion.isInsideDismissTarget
-import ai.nomi.companion.resolveOverlayWindowPosition
 import ai.nomi.companion.snapToEdge
 import ai.nomi.companion.BubblePanelGap
 import ai.nomi.companion.CompanionSound
 import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.bubbleSystemGestureExclusion
 import ai.nomi.companion.panelPlacement
+import ai.nomi.core.AppError
+import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionSignal
 import ai.nomi.data.NotificationRepository
+import ai.nomi.data.RealtimeReconnectState
 import ai.nomi.data.RealtimeSync
 import ai.nomi.data.SessionGate
 import ai.nomi.data.SessionRepository
@@ -98,7 +102,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -117,10 +120,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -171,6 +172,8 @@ private fun NomiRoute.navItem(unread: Int): NomiNavItem<NomiRoute>? = when (this
 fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
     val gate = koinInject<SessionGate>()
     val appearance = koinInject<AppearanceRepository>()
+    val errorCenter = koinInject<AppErrorCenter>()
+    val errorEvent by errorCenter.current.collectAsStateWithLifecycle()
     val restored by gate.restored.collectAsStateWithLifecycle()
     val signedIn by gate.signedIn.collectAsStateWithLifecycle()
     val themeMode by appearance.theme.collectAsStateWithLifecycle()
@@ -198,6 +201,10 @@ fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
         } else {
             NomiShell(signedIn)
         }
+        ai.nomi.designsystem.ds.AppErrorBottomSheet(
+            event = errorEvent,
+            onDismiss = errorCenter::dismiss,
+        )
     }
 }
 
@@ -214,6 +221,9 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     val inApp = signedIn && backStack.lastOrNull() != SignIn
     val unread by koinInject<NotificationRepository>().observeUnreadCount().collectAsStateWithLifecycle(0)
     val sync = koinInject<RealtimeSync>()
+    val errorCenter = koinInject<AppErrorCenter>()
+    val reconnectState by sync.reconnectState.collectAsStateWithLifecycle()
+    val foreground = koinInject<ai.nomi.data.ForegroundChat>()
     val companion = koinInject<CompanionController>()
     val companionState by companion.uiState.collectAsStateWithLifecycle()
     val bubbleEnabled by companion.bubbleEnabled.collectAsStateWithLifecycle()
@@ -230,6 +240,36 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         }
     }
 
+    LaunchedEffect(inApp, reconnectState) {
+        if (!inApp) return@LaunchedEffect
+        when (val state = reconnectState) {
+            is RealtimeReconnectState.Retrying -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                val result = snackbarHostState.showSnackbar(
+                    message = "Connection lost · Retrying (${state.attempt}/${state.maxAttempts})…",
+                    actionLabel = "Retry now",
+                    duration = SnackbarDuration.Indefinite,
+                )
+                if (result == SnackbarResult.ActionPerformed) {
+                    sync.retryNow()
+                }
+            }
+            RealtimeReconnectState.Healthy -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                if (errorCenter.current.value?.error is AppError.RealtimeDisconnected) {
+                    errorCenter.dismiss()
+                }
+            }
+            is RealtimeReconnectState.Exhausted -> {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                errorCenter.report(
+                    AppError.RealtimeDisconnected(attempts = state.maxAttempts),
+                    onRetry = null,
+                )
+            }
+        }
+    }
+
     LaunchedEffect(inApp, companion) {
         if (!inApp) return@LaunchedEffect
         companion.navigationRequests.collect { link ->
@@ -241,6 +281,7 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     LaunchedEffect(inApp, sync) {
         if (!inApp) return@LaunchedEffect
         sync.companionSignals.collect { signal ->
+            if (!shouldShowSignalSnackbar(signal, backStack, foreground.sessionId.value)) return@collect
             when (signal) {
                 is CompanionSignal.NewReply -> {
                     val result = snackbarHostState.showSnackbar(
@@ -251,16 +292,14 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                     if (result == SnackbarResult.ActionPerformed) backStack.openChat(signal.sessionId)
                 }
                 is CompanionSignal.Notification -> {
-                    if (backStack.currentTopLevel != Notifications) {
-                        val result = snackbarHostState.showSnackbar(
-                            message = signal.title,
-                            actionLabel = "View",
-                            duration = SnackbarDuration.Short,
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            val target = signal.link?.let(NomiRoute::fromLink)
-                            if (target != null) backStack.open(target) else backStack.selectTopLevel(Notifications)
-                        }
+                    val result = snackbarHostState.showSnackbar(
+                        message = signal.title,
+                        actionLabel = "View",
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        val target = signal.link?.let(NomiRoute::fromLink)
+                        if (target != null) backStack.open(target) else backStack.selectTopLevel(Notifications)
                     }
                 }
                 is CompanionSignal.NeedsYou -> {
@@ -401,6 +440,35 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
 // Copy from frontend-new/messages/en.json: nav_main, nav_home, nav_chats, nav_projects, nav_inbox, nav_you.
 private const val TAB_BAR_LABEL = "Main"
 
+/**
+ * Suppresses transient snackbars when the person is already viewing (or opening) the destination:
+ * - chat signals for the currently open chat (including embedded/project chats and loading transitions),
+ * - notifications when on the Inbox tab or when the notification points to the currently open chat.
+ */
+internal fun shouldShowSignalSnackbar(
+    signal: CompanionSignal,
+    backStack: List<NomiRoute>,
+    foregroundSessionId: String?,
+): Boolean {
+    val activeChatId = (backStack.lastOrNull() as? Chat)?.sessionId
+    fun isViewingChat(sessionId: String): Boolean =
+        activeChatId?.equals(sessionId, ignoreCase = true) == true ||
+            foregroundSessionId?.equals(sessionId, ignoreCase = true) == true
+
+    return when (signal) {
+        is CompanionSignal.NewReply -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.NeedsYou -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.ChatDone -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.ChatFailed -> !isViewingChat(signal.sessionId)
+        is CompanionSignal.Notification -> {
+            if (backStack.currentTopLevel == Notifications) return false
+            val target = signal.link?.let(NomiRoute::fromLink)
+            !(target is Chat && isViewingChat(target.sessionId))
+        }
+        is CompanionSignal.Working, CompanionSignal.Idle -> false
+    }
+}
+
 private fun NomiRoute.tabLabel(): String = when (this) {
     Home -> "Home"
     Chats -> "Chats"
@@ -482,7 +550,6 @@ private fun InAppFloatingBubbleOverlay(
             }
         }
 
-        var measuredSize by remember { mutableStateOf(IntSize(bubbleSizePx, bubbleSizePx)) }
         val liquidSnapSpec = remember {
             spring<Float>(
                 dampingRatio = LIQUID_SNAP_DAMPING,
@@ -517,42 +584,33 @@ private fun InAppFloatingBubbleOverlay(
         val panelMaxHeight = with(density) { placement.maxHeightPx.toDp() }
         val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
 
+        // Separate container 1: the 60dp bubble head itself, following the finger 1:1 while dragging.
         Box(
-            modifier = Modifier
-                .onSizeChanged { size ->
-                    if (size.width > 0 && size.height > 0) {
-                        measuredSize = size
-                    }
+            modifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val x = (if (dragging) posX else animatedAnchorX).roundToInt()
+                    val y = (if (dragging) posY else animatedAnchorY).roundToInt()
+                    placeable.place(x, y)
                 }
-                .offset {
-                    val resolved = resolveOverlayWindowPosition(
-                        bubbleAnchor = BubblePointPx(animatedAnchorX.roundToInt(), animatedAnchorY.roundToInt()),
-                        bubbleSizePx = bubbleSizePx,
-                        viewWidthPx = measuredSize.width,
-                        viewHeightPx = measuredSize.height,
-                        dockedRight = dockedRight,
-                        area = area,
-                        opensUp = placement.opensUp,
-                    )
-                    IntOffset(resolved.x, resolved.y)
-                },
+            },
         ) {
-            MessengerBubble(
+            MessengerBubbleHead(
                 state = state,
-                onTapHead = { companion.stateMachine.toggleExpanded() },
-                onOpenLink = companion::openLink,
-                onOpenApp = companion::openApp,
                 dockedRight = dockedRight,
-                liquidStretchX = liquidStretchX,
-                liquidStretchY = liquidStretchY,
                 opensUp = placement.opensUp,
-                panelMaxHeight = panelMaxHeight,
-                panelMaxWidth = panelMaxWidth,
                 dragging = dragging,
                 lookAt = if (dragging) dragLook else null,
+                liquidStretchX = liquidStretchX,
+                liquidStretchY = liquidStretchY,
+                onTapHead = { companion.stateMachine.toggleExpanded() },
+                modifier = Modifier.bubbleSystemGestureExclusion(marginPx.toFloat()),
                 onDragStart = {
                     dragging = true
                     capturedInDismiss = false
+                    if (state is CompanionUiState.Expanded || state is CompanionUiState.Peeking) {
+                        companion.stateMachine.collapse()
+                    }
                     companion.sounds.play(CompanionSound.Lift)
                 },
                 onDragBy = { delta ->
@@ -592,8 +650,38 @@ private fun InAppFloatingBubbleOverlay(
                         dockedRight = snapped.x >= widthPx / HALF
                     }
                 },
-                onDismiss = onDismissBubble,
+            )
+        }
+
+        // Separate container 2: the expanded/peek activity card, anchored above or below the bubble head.
+        Box(
+            modifier = Modifier.layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    val anchorX = posX.roundToInt()
+                    val anchorY = posY.roundToInt()
+                    val minX = area.marginPx
+                    val maxX = (area.widthPx - placeable.width - area.marginPx).coerceAtLeast(minX)
+                    val cardX = (if (dockedRight) anchorX + bubbleSizePx - placeable.width else anchorX).coerceIn(minX, maxX)
+                    val minY = area.topInsetPx + area.marginPx
+                    val maxY = (area.heightPx - area.bottomInsetPx - placeable.height - area.marginPx).coerceAtLeast(minY)
+                    val cardY = (if (placement.opensUp) anchorY - gapPx - placeable.height else anchorY + bubbleSizePx + gapPx).coerceIn(minY, maxY)
+                    placeable.place(cardX, cardY)
+                }
+            },
+        ) {
+            MessengerBubbleOverlayCard(
+                state = state,
                 overview = overview,
+                dockedRight = dockedRight,
+                opensUp = placement.opensUp,
+                panelMaxWidth = panelMaxWidth,
+                panelMaxHeight = panelMaxHeight,
+                onTapCard = { companion.stateMachine.toggleExpanded() },
+                onOpenLink = companion::openLink,
+                onOpenApp = companion::openApp,
+                onClose = { companion.stateMachine.collapse() },
+                onDismiss = onDismissBubble,
                 onAsk = companion::ask,
                 onNewConversation = companion::newConversation,
                 onOpenConversation = companion::openConversation,

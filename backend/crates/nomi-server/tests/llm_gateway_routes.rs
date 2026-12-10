@@ -154,6 +154,20 @@ async fn gateway_rejects_missing_wrong_or_revoked_keys_and_bad_requests(pool: Pg
     let (status, _) = send(router.clone(), "POST", "/api/support/v1/llm/turn", Some(&secret), Some(big)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
+    // GET /api/support/v1/llm/models lists models for valid support keys and rejects unauthorized callers.
+    let (status, _) = send(router.clone(), "GET", "/api/support/v1/llm/models", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, models_body) = send(router.clone(), "GET", "/api/support/v1/llm/models", Some(&secret), None).await;
+    assert_eq!(status, StatusCode::OK, "{models_body}");
+    assert!(models_body["default_model"]["provider"].is_string());
+    assert!(models_body["models"].is_array());
+
+    // Unknown admin_model_id override is rejected cleanly.
+    let mut bad_override = hello.clone();
+    bad_override["admin_model_id"] = json!(uuid::Uuid::new_v4());
+    let (status, _) = send(router.clone(), "POST", "/api/support/v1/llm/turn", Some(&secret), Some(bad_override)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
     // Revoked keys stop working.
     let key_id = key["id"].as_str().unwrap().to_string();
     let (status, _) = send(router.clone(), "DELETE", &format!("/api/admin/support/keys/{key_id}"), Some(&admin), None).await;

@@ -1,11 +1,26 @@
 package ai.nomi.data
 
 import ai.nomi.network.ApiException
+import ai.nomi.sdk.RealtimeEvent
+import ai.nomi.sdk.SdkEvent
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.mapNotNull
 
 /** The backend's answer for a chat that isn't a project's. */
 private const val HTTP_NOT_FOUND = 404
 private const val ISSUES_OPEN = "open"
 private const val ISSUES_CLOSED = "closed"
+
+/** Live updates broadcast on `project:<id>` over the unified realtime socket. */
+sealed interface ProjectRealtimeEvent {
+    /** Something about the project changed (`publish.*`, `issues.changed`, `project.renamed`, `domain.*`, `backend.changed`, ...). */
+    data class Changed(val event: String) : ProjectRealtimeEvent
+
+    /** The realtime socket reconnected; whatever is currently shown may have missed events. */
+    data object Resynced : ProjectRealtimeEvent
+}
 
 /** A file in a project. */
 data class ProjectFileEntry(val path: String, val contentType: String, val sizeBytes: Long)
@@ -94,6 +109,20 @@ class ProjectWorkspaceRepository(private val engine: NomiEngine) {
     /** Notes the chats of projects listed elsewhere (the projects page). Main thread only. */
     fun rememberProjectChats(sessionIds: Collection<String>) {
         projectChats += sessionIds
+    }
+
+    /** Subscribes to `project:<projectId>` on the unified realtime socket while collected. */
+    fun projectEvents(projectId: String): Flow<ProjectRealtimeEvent> = flow {
+        emitAll(engine.get().topicEvents("project:$projectId"))
+    }.mapNotNull { sdkEvent ->
+        when (sdkEvent) {
+            is SdkEvent.Realtime -> when (val ev = sdkEvent.event) {
+                is RealtimeEvent.DeployChanged -> ProjectRealtimeEvent.Changed(ev.event)
+                else -> ProjectRealtimeEvent.Changed("")
+            }
+            is SdkEvent.TopicResynced -> ProjectRealtimeEvent.Resynced
+            else -> null
+        }
     }
 
     /** The project whose chat is [sessionId], or null for an ordinary chat. */

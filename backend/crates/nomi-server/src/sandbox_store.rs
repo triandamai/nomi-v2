@@ -132,6 +132,9 @@ fn decode<T>(what: &str, value: &str, parsed: Option<T>) -> Result<T, sqlx::Erro
 /// sign of use (the page's heartbeat, a start, Koda waking it), so it also moves `last_active_at`,
 /// which keeps the idle sweep away. Flipping a settled
 /// row (none, stopped, running) from stopped also drops any leftover backoff so the person's open
+/// Postgres LISTEN/NOTIFY channel woken whenever a sandbox is requested, files change, or a command is queued.
+pub const SANDBOX_NOTIFY_CHANNEL: &str = "sandbox_events_channel";
+
 /// isn't delayed; a repeat call, an errored row and an in-flight row keeps its `retry_at`; the walk lease is `leased_until`, which these never touch.
 pub async fn want_running(conn: &mut PgConnection, project_id: Uuid, provider: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -141,8 +144,13 @@ pub async fn want_running(conn: &mut PgConnection, project_id: Uuid, provider: &
     )
     .bind(project_id)
     .bind(provider)
-    .execute(conn)
+    .execute(&mut *conn)
     .await?;
+    let _ = sqlx::query("SELECT pg_notify($1, $2)")
+        .bind(SANDBOX_NOTIFY_CHANNEL)
+        .bind(project_id.to_string())
+        .execute(&mut *conn)
+        .await;
     Ok(())
 }
 

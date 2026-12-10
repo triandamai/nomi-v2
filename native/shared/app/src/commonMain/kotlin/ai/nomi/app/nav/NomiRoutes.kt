@@ -121,6 +121,10 @@ sealed interface NomiRoute : NavKey {
 /** The person's Profile on a phone, pushed over You (its person card and Account › Profile row). */
 @Serializable data object Profile : NomiRoute
 
+@Serializable data object Models : NomiRoute
+
+@Serializable data object Plan : NomiRoute
+
 /** The design system's components, as on the web's /design-system sheets (from Settings › About). */
 @Serializable data object DesignSystem : NomiRoute
 
@@ -131,7 +135,7 @@ val TopLevelRoutes: List<NomiRoute> = listOf(Home, Chats, Projects, Money, Remin
 val PhoneTabs: List<NomiRoute> = listOf(Home, Chats, Projects, Notifications, Settings)
 
 /** Reached from the You tab on a phone, so You stays the current tab while one is open. */
-private val YouRoutes: Set<NomiRoute> = setOf(Settings, GeneralSettings, Profile, Money, Reminders, Memory, Connections, DesignSystem)
+private val YouRoutes: Set<NomiRoute> = setOf(Settings, GeneralSettings, Profile, Models, Plan, Money, Reminders, Memory, Connections, DesignSystem)
 
 /**
  * Whether the phone's tab bar is hidden over this back stack: a chat, a blank chat or an open project (its detail, or its chat) is a

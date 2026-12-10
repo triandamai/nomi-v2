@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -71,7 +72,25 @@ class SettingsContentTest {
         }
 
         rule.onNodeWithText("Sounds").assertExists()
-        rule.onNodeWithText("A short sound as the companion opens, closes and moves").performClick()
+        rule.onNodeWithText("A short sound as the companion opens, closes and moves").performScrollTo().performClick()
         assertEquals(false, sounds)
+    }
+
+    @Test
+    fun languageCanBeChanged() {
+        var language by mutableStateOf(LANGUAGE_EN)
+        rule.setContent {
+            NomiTheme(reducedMotion = true) {
+                SettingsContent(
+                    profile = ProfileDto("Budi Santoso", null, "budi@nomi.test"),
+                    onSignOut = {},
+                    language = language,
+                    onSelectLanguage = { language = it },
+                )
+            }
+        }
+
+        rule.onNodeWithText("Bahasa Indonesia").performScrollTo().performClick()
+        assertEquals(LANGUAGE_ID, language)
     }
 }

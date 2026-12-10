@@ -697,7 +697,7 @@ fun SheetHeader(title: String, onClose: () -> Unit, modifier: Modifier = Modifie
 @Composable
 fun SheetRow(icon: NomiGlyph, label: String, onClick: () -> Unit, modifier: Modifier = Modifier, meta: String? = null, more: Boolean = false, danger: Boolean = false) {
     Row(
-        modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
+        modifier.fillMaxWidth().heightIn(min = 52.dp).clip(DsShapes.md).clickable(role = Role.Button, onClick = onClick).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

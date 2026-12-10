@@ -31,3 +31,7 @@ export function parseSlotTime(t: string): string {
 export function fmtDate(s: string | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }): string {
 	return isDate(s) ? parse(s).toLocaleDateString('en-GB', opts) : '';
 }
+const dateTime = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'Asia/Jakarta' });
+export function fmtDateTime(s: string | null | undefined): string {
+	return s ? dateTime.format(new Date(s)).replace(', ', ' ') : '';
+}

@@ -45,6 +45,12 @@ sealed interface ContentBlock {
     /** Questions to answer by tapping options (`questions`). */
     data class Questions(val block: ai.nomi.feature.chat.views.Questions) : ContentBlock
 
+    /** A plain status/summary block whose full text is already in the message (no web-only widget). */
+    data class Notice(val text: String?) : ContentBlock
+
+    /** A failed run whose explanation is already in the message text. */
+    data object RunFailed : ContentBlock
+
     /** A kind this build doesn't draw (or one that arrived malformed). */
     data class Unknown(val kind: String) : ContentBlock
 }
@@ -74,7 +80,11 @@ private const val KIND_FILE_DELETE = "file_delete"
 private const val KIND_REASONING = "reasoning"
 private const val KIND_VIEW = "view"
 private const val KIND_TABLE = "table"
+private const val KIND_SUGGESTIONS = "suggestions"
 private const val KIND_QUESTIONS = "questions"
+private const val KIND_RUN_FAILED = "run_failed"
+private const val KIND_SUMMARY = "summary"
+private const val KIND_PROJECT_EVENT = "project_event"
 private const val UNNAMED_KIND = "unknown"
 
 private val lenient = Json { ignoreUnknownKeys = true }
@@ -103,7 +113,12 @@ private fun parseBlock(block: JsonObject): List<ContentBlock> {
         KIND_VIEW -> ai.nomi.feature.chat.views.parseView(block)?.let { listOf(ContentBlock.View(it)) }
         // The older table block draws as a table view (its values are already formatted text).
         KIND_TABLE -> ai.nomi.feature.chat.views.parseView(JsonObject(block + ("view" to JsonPrimitive(KIND_TABLE))))?.let { listOf(ContentBlock.View(it)) }
+        // Follow-up suggestions draw with the native FollowUps view rather than falling back to a web-only card.
+        KIND_SUGGESTIONS -> ai.nomi.feature.chat.views.parseView(JsonObject(block + ("view" to JsonPrimitive(KIND_SUGGESTIONS))))?.let { listOf(ContentBlock.View(it)) }
         KIND_QUESTIONS -> block.questions()?.let { listOf(ContentBlock.Questions(it)) }
+        KIND_RUN_FAILED -> listOf(ContentBlock.RunFailed)
+        KIND_SUMMARY -> listOf(ContentBlock.Notice(null))
+        KIND_PROJECT_EVENT -> listOf(ContentBlock.Notice(block.string("text")))
         else -> null
     }
     return parsed ?: listOf(ContentBlock.Unknown(kind))

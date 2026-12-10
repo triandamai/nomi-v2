@@ -3,12 +3,7 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
-/**
- * Every build talks to `nomi.apiUrl` (native/gradle.properties), the backend all the apps share. For a local backend
- * (backend/crates/nomi-server listens on 8080), pass `-Pnomi.apiUrl.debug=http://10.0.2.2:8080` (the emulator's address
- * for the host). `-Pnomi.apiUrl.release=https://…` overrides it for one release build.
- */
-val hostedBackendUrl: String = providers.gradleProperty("nomi.apiUrl").get().trim()
+val hostedBackendUrl: String = nomiApiUrl().get()
 
 /** Release builds must talk to an https backend. */
 val releaseApiUrl: String = providers.gradleProperty("nomi.apiUrl.release").orNull?.takeIf { it.isNotBlank() }?.trim() ?: hostedBackendUrl
@@ -18,9 +13,7 @@ val releaseTaskRequested = gradle.startParameter.taskNames.any { requested ->
     val name = requested.substringAfterLast(':')
     name.contains("Release", ignoreCase = true) || name in setOf("assemble", "build", "bundle")
 }
-if (releaseTaskRequested && !releaseApiUrl.startsWith("https://")) {
-    throw GradleException("Release builds need an https backend: set nomi.apiUrl in native/gradle.properties (or pass -Pnomi.apiUrl.release=https://…)")
-}
+if (releaseTaskRequested) requireHttpsApiUrl(releaseApiUrl)
 
 /** The Android libraries :shared:sdk builds; JNA loads `libnomi_sdk.so` from the APK. */
 val rustJniLibs = rootDir.resolve("shared/sdk/build/generated/uniffi/jniLibs")
@@ -39,12 +32,37 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
+    val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+    val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+    val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+    val hasReleaseSigning = releaseKeystorePath != null &&
+        releaseKeystorePassword != null &&
+        releaseKeyAlias != null &&
+        releaseKeyPassword != null
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         debug {
             buildConfigField("String", "NOMI_API_URL", "\"${providers.gradleProperty("nomi.apiUrl.debug").getOrElse(hostedBackendUrl)}\"")
         }
         // Checked above: a release task without an https backend fails at configuration time.
         release {
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             buildConfigField("String", "NOMI_API_URL", "\"$releaseApiUrl\"")
         }
     }

@@ -213,8 +213,15 @@ pub const SANDBOX: SectionDef = SectionDef {
     name: "sandbox",
     fields: &[
         saved_only("enabled", Kind::Choice(&["off", "on"])),
+        saved_only("provider", Kind::Choice(&["boat", "nirvana"])),
+        saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
         field("api_base", "BOAT_API_BASE", Kind::Text),
         field("api_key", "BOAT_API_KEY", Kind::Secret),
+        saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
+        field("nirvana_api_base", "NIRVANA_API_BASE", Kind::Text),
+        field("nirvana_api_key", "NIRVANA_API_KEY", Kind::Secret),
+        saved_only("nirvana_vm_id", Kind::Text),
+        saved_only("nirvana_image", Kind::Text),
         saved_only("size", Kind::Choice(&["small", "default", "large"])),
         saved_only("idle_stop_secs", Kind::Number),
         // The provider-side auto-stop; boat.dev's free trial takes 7200 (two hours) at most.
@@ -285,6 +292,10 @@ pub struct Section {
 }
 
 impl Section {
+    pub fn from_pairs(pairs: impl IntoIterator<Item = (&'static str, impl Into<String>)>) -> Self {
+        Self { values: pairs.into_iter().map(|(k, v)| (k, v.into())).collect() }
+    }
+
     pub fn get(&self, field: &str) -> Option<String> {
         self.values.get(field).cloned()
     }

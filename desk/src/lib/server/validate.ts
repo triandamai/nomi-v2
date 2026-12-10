@@ -1,5 +1,8 @@
+import { BRAIN_SECTIONS } from '$lib/domain/brain';
 import { isDate } from '$lib/domain/dates';
-import { PILLARS, PLATFORMS, type Stats } from '$lib/domain/types';
+import { parseVersion } from '$lib/domain/semver';
+import { slugifyWikiTitle } from '$lib/domain/wiki';
+import { PILLARS, PLATFORMS, type ReleaseCategory, type ReleaseFollowUp, type Stats, type WikiAudience, type WikiSpace } from '$lib/domain/types';
 
 type Result<T> = { ok: true; value: T } | { ok: false; errors: Record<string, string> };
 type Body = Record<string, unknown>;
@@ -99,4 +102,115 @@ export function parseBudget(b: Body): Result<BudgetInput> {
 		{ item, forWho: text(b.forWho, 120), qty: qty > 0 ? qty : 1, unit: unit >= 0 ? unit : 0, currency: oneOf(b.currency, ['IDR', 'USD'] as const) ?? 'IDR', period: oneOf(b.period, ['month', 'year', 'once'] as const) ?? 'once', paidBy: text(b.paidBy, 80), notes: text(b.notes, 500), status: oneOf(b.status, ['planned', 'bought', 'reimbursed'] as const) ?? 'planned' },
 		errors,
 	);
+}
+
+const NOTES_MAX = 20000;
+
+export type BranchInput = { kind: 'staging' | 'release'; version: string; source: string };
+export function parseBranchInput(b: Body): Result<BranchInput> {
+	const errors: Record<string, string> = {};
+	const kind = oneOf(b.kind, ['staging', 'release'] as const);
+	if (!kind) errors.kind = 'Pick staging or release.';
+	const version = text(b.version, 100);
+	if (!version) errors.version = 'Enter a version like 0.2.0.';
+	const source = text(b.source, 200);
+	if (!source) errors.source = 'Pick the branch to cut from.';
+	return done({ kind: kind ?? 'staging', version, source }, errors);
+}
+
+export type DraftInput = { category: 'platform' | 'desk'; branch: string; followUp?: ReleaseFollowUp } | { category: 'native'; branch: string; version: string; buildType: 'release' | 'debug' };
+export function parseDraftInput(b: Body): Result<DraftInput> {
+	const errors: Record<string, string> = {};
+	const category: ReleaseCategory = oneOf(b.category, ['platform', 'desk', 'native'] as const) ?? 'platform';
+	const branch = text(b.branch, 200);
+	if (!branch) errors.branch = 'Pick a branch.';
+	if (category !== 'native') {
+		if (b.followUp !== undefined && b.followUp !== '') {
+			const followUp = oneOf(b.followUp, ['patch', 'hotfix'] as const);
+			if (!followUp) errors.followUp = 'Pick patch or hotfix.';
+			return done(followUp ? { category, branch, followUp } : { category, branch }, errors);
+		}
+		return done({ category, branch }, errors);
+	}
+	const version = text(b.version, 100);
+	if (!parseVersion(version)) errors.version = 'Use a version like 1.0.1.';
+	const rawBuildType = b.buildType === undefined || b.buildType === '' ? 'release' : oneOf(b.buildType, ['release', 'debug'] as const);
+	if (!rawBuildType) errors.buildType = 'Pick release or debug.';
+	return done({ category, branch, version, buildType: rawBuildType ?? 'release' }, errors);
+}
+
+export type NotesInput = { notes: string };
+export function parseNotesInput(b: Body): Result<NotesInput> {
+	const errors: Record<string, string> = {};
+	if (typeof b.notes !== 'string') errors.notes = 'Write the release notes.';
+	else if (b.notes.length > NOTES_MAX) errors.notes = `Keep the notes under ${NOTES_MAX.toLocaleString('en-US')} characters.`;
+	return done({ notes: typeof b.notes === 'string' ? b.notes : '' }, errors);
+}
+
+const WIKI_SPACES = ['company', 'gtm', 'design', 'engineering'] as const;
+const WIKI_AUDIENCES = ['everyone', 'non-technical', 'technical'] as const;
+const BRAIN_TAB_IDS = BRAIN_SECTIONS.map((s) => s.id);
+
+export type WikiPageInput = {
+	title: string;
+	slug: string;
+	space: WikiSpace;
+	audience: WikiAudience;
+	summary: string;
+	body: string;
+	brainTab: string | null;
+	position: number | null;
+	note: string;
+};
+
+export function parseWikiPage(b: Body): Result<WikiPageInput> {
+	const errors: Record<string, string> = {};
+	const title = text(b.title, 120);
+	if (title.length < 2) errors.title = 'Give the chapter a title (2+ characters).';
+	const rawSlug = text(b.slug, 80);
+	const slug = rawSlug ? slugifyWikiTitle(rawSlug) : slugifyWikiTitle(title);
+	if (!slug || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)) errors.slug = 'Use lowercase letters, numbers, and hyphens for the slug.';
+	const space = oneOf(b.space, WIKI_SPACES);
+	if (!space) errors.space = 'Pick a space.';
+	const audience = oneOf(b.audience, WIKI_AUDIENCES);
+	if (!audience) errors.audience = 'Pick an audience.';
+	const summary = text(b.summary, 280);
+	const bodyRaw = typeof b.body === 'string' ? b.body.trim() : '';
+	if (!bodyRaw) errors.body = 'Write the page content in Markdown.';
+	else if (bodyRaw.length > 60_000) errors.body = 'Keep page content under 60,000 characters.';
+	const rawBrainTab = text(b.brainTab, 40);
+	const brainTab = rawBrainTab ? (BRAIN_TAB_IDS.includes(rawBrainTab as (typeof BRAIN_TAB_IDS)[number]) ? rawBrainTab : null) : null;
+	if (rawBrainTab && !brainTab) errors.brainTab = 'Pick a valid Source Brain section.';
+	const posNum = typeof b.position === 'string' && b.position.trim() !== '' ? Number(b.position) : b.position;
+	const position = typeof posNum === 'number' && Number.isInteger(posNum) && posNum >= 0 && posNum <= 9999 ? posNum : null;
+	const note = text(b.note, 200);
+	return done(
+		{
+			title,
+			slug,
+			space: space ?? 'company',
+			audience: audience ?? 'everyone',
+			summary,
+			body: bodyRaw.slice(0, 60_000),
+			brainTab,
+			position,
+			note,
+		},
+		errors,
+	);
+}
+
+export type WikiAccessInput = {
+	memberId: number | null;
+	userId: number | null;
+	canEditWiki: boolean;
+};
+
+export function parseWikiAccess(b: Body): Result<WikiAccessInput> {
+	const errors: Record<string, string> = {};
+	const memberId = intOrNull(b.memberId);
+	const userId = intOrNull(b.userId);
+	if (!memberId && !userId) errors.target = 'Pick a member or account.';
+	if (typeof b.canEditWiki !== 'boolean') errors.canEditWiki = 'Specify true or false.';
+	return done({ memberId, userId, canEditWiki: Boolean(b.canEditWiki) }, errors);
 }

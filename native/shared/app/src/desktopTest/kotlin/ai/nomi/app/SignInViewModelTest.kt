@@ -38,6 +38,9 @@ class SignInViewModelTest {
 
     @AfterTest
     fun stop() {
+        kotlinx.coroutines.runBlocking {
+            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
+        }
         stopKoin()
         Dispatchers.resetMain()
     }
@@ -112,7 +115,8 @@ class SignInViewModelTest {
         vm.onEmailChange("a@b.c")
         vm.sendResetLink()
         assertEquals(SignInStep.Forgot, vm.state.value.step)
-        assertEquals("Couldn't send the link. Try again in a moment.", vm.state.value.error)
+        assertNotNull(vm.state.value.errorSheet)
+        assertNotNull(vm.state.value.errorSheet?.onRetry)
     }
 
     @Test

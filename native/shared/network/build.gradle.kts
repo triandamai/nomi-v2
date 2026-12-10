@@ -3,8 +3,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-/** `nomi.apiUrl` from native/gradle.properties, compiled into the shared code as [HOSTED_API_URL]. */
-val hostedApiUrl: Provider<String> = providers.gradleProperty("nomi.apiUrl").map { it.trim() }
+val hostedApiUrl: Provider<String> = nomiApiUrl()
 val generateHostedApi = tasks.register("generateHostedApi") {
     val url = hostedApiUrl
     val outDir = layout.buildDirectory.dir("generated/hostedApi/commonMain/kotlin")
@@ -12,16 +11,20 @@ val generateHostedApi = tasks.register("generateHostedApi") {
     outputs.dir(outDir)
     doLast {
         val value = url.get()
-        require(value.startsWith("https://") || value.startsWith("http://")) { "nomi.apiUrl must be an http(s) URL, got \"$value\"" }
+        require(value.isEmpty() || value.startsWith("https://") || value.startsWith("http://")) { "nomi.apiUrl must be an http(s) URL, got \"$value\"" }
         val file = outDir.get().file("ai/nomi/network/HostedApi.kt").asFile
         file.parentFile.mkdirs()
         file.writeText(
-            "// Generated from nomi.apiUrl in native/gradle.properties; edit it there.\n" +
-                "package ai.nomi.network\n\n" +
+            "package ai.nomi.network\n\n" +
                 "/** The backend the apps use unless a build overrides it. */\n" +
                 "const val HOSTED_API_URL = \"$value\"\n",
         )
     }
+}
+
+tasks.register("printApiUrl") {
+    val url = hostedApiUrl
+    doLast { println(url.get()) }
 }
 
 kotlin {

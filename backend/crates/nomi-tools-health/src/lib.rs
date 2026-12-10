@@ -181,16 +181,17 @@ async fn all_exercises(hevy: &Hevy<'_>, user_id: Uuid) -> Result<Vec<Value>, Hev
             return Ok(list.clone());
         }
     }
-    let mut list = Vec::new();
-    let mut page = 1;
-    loop {
-        let body = hevy.exercise_templates(page).await?;
-        list.extend(body.get("exercise_templates").and_then(|t| t.as_array()).cloned().unwrap_or_default());
-        let pages = body.get("page_count").and_then(|v| v.as_u64()).unwrap_or(1) as u32;
-        if page >= pages || page >= 30 {
-            break;
+    let first = hevy.exercise_templates(1).await?;
+    let mut list = first.get("exercise_templates").and_then(|t| t.as_array()).cloned().unwrap_or_default();
+    let pages = (first.get("page_count").and_then(|v| v.as_u64()).unwrap_or(1) as u32).min(30);
+    if pages > 1 {
+        let remaining: Vec<u32> = (2..=pages).collect();
+        for chunk in remaining.chunks(8) {
+            let batch = futures_util::future::try_join_all(chunk.iter().map(|&page| hevy.exercise_templates(page))).await?;
+            for body in batch {
+                list.extend(body.get("exercise_templates").and_then(|t| t.as_array()).cloned().unwrap_or_default());
+            }
         }
-        page += 1;
     }
     exercise_cache().lock().unwrap().insert(user_id, (Instant::now(), list.clone()));
     Ok(list)

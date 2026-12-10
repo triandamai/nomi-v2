@@ -62,4 +62,28 @@ describe('soraActivity', () => {
 		expect(extractStreamTarget('screenshot_preview', '{"target":"all"}')).toBeNull();
 		expect(extractStreamTarget('screenshot_preview', '{"target":"nav-bar"}')).toBe('nav-bar');
 	});
+
+	it('parses externally-tagged ContentBlockStart.block.ToolUse for patch_preview and refreshes mid-turn on DesignChanged', () => {
+		let tracker = createSoraTracker();
+		tracker = applyChatEventToSora(tracker, {
+			kind: 'Delta',
+			turn_job_id: 'j2',
+			event: { ContentBlockStart: { index: 0, block: { ToolUse: { id: 't1', name: 'patch_preview' } } } },
+		});
+		expect(tracker.state.active).toBe(true);
+		expect(tracker.state.tool).toBe('patch_preview');
+		expect(tracker.state.label).toBe('Updating canvas…');
+
+		tracker = applyChatEventToSora(tracker, {
+			kind: 'Delta',
+			turn_job_id: 'j2',
+			event: { ToolInputDelta: { partial_json: '{"operations":[{"op":"insert","node":{"id":"pricing-card"}}]}' } },
+		});
+		expect(tracker.state.targetId).toBe('pricing-card');
+		expect(tracker.state.label).toBe('Updating pricing-card');
+
+		tracker = applyChatEventToSora(tracker, { kind: 'DesignChanged', tool: 'patch_preview' });
+		expect(tracker.shouldRefresh).toBe(true);
+		expect(tracker.state.active).toBe(true);
+	});
 });

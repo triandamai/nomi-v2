@@ -8,6 +8,7 @@
 pub const REDACTED: &str = "[redacted]";
 /// The query parameter boat puts a private preview's access token in.
 pub const TOKEN_PARAM: &str = "_token=";
+pub const SIGNED_PATH_MARKER: &str = "/sandbox_vm_endpoints/";
 /// Separates a URL's scheme from the rest.
 const SCHEME_SEPARATOR: &str = "://";
 
@@ -51,7 +52,21 @@ pub fn redact_urls(text: &str) -> String {
         rest = &rest[end..];
     }
     out.push_str(rest);
-    redact_token_params(&out)
+    redact_signed_paths(&redact_token_params(&out))
+}
+
+fn redact_signed_paths(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(SIGNED_PATH_MARKER) {
+        let value_start = at + SIGNED_PATH_MARKER.len();
+        out.push_str(&rest[..value_start]);
+        out.push_str(REDACTED);
+        let value_len = rest[value_start..].find(ends_url).unwrap_or(rest.len() - value_start);
+        rest = &rest[value_start + value_len..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// Replace the value of every `_token=` left in `text` (outside a URL) with `REDACTED`.
@@ -101,6 +116,13 @@ mod tests {
     #[test]
     fn strips_a_bare_token_parameter() {
         assert_eq!(redact_urls("token was _token=abc&x=1 here"), "token was _token=[redacted]&x=1 here");
+    }
+
+    #[test]
+    fn strips_a_signed_sandbox_endpoint_path() {
+        let out = redact_urls("bad https://api.nirvanalabs.io/v1/sandbox_vm_endpoints/sbx/5173/1767225600/s1gn/app.js and api.nirvanalabs.io/v1/sandbox_vm_endpoints/sbx/44772/1/s2 done");
+        assert!(!out.contains("s1gn") && !out.contains("s2 "), "{out}");
+        assert!(out.contains("sandbox_vm_endpoints/[redacted] and") && out.ends_with("[redacted] done"), "{out}");
     }
 
     #[test]

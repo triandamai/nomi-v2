@@ -1,0 +1,312 @@
+name: Native Release
+
+on:
+  push:
+    tags:
+      - 'native-v*.*.*'
+
+permissions:
+  contents: read
+
+env:
+  JAVA_VERSION: "17"
+  ANDROID_PLATFORM: "platforms;android-37.0"
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+
+jobs:
+  meta:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      code: ${{ steps.version.outputs.code }}
+      environment: ${{ steps.version.outputs.environment }}
+      suffix: ${{ steps.version.outputs.suffix }}
+      build_type: ${{ steps.version.outputs.build_type }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Read the version from the tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: .github/scripts/native-version.sh "$TAG"
+
+  tests:
+    name: Tests
+    uses: ./.github/workflows/native.yml
+    secrets: inherit
+
+  android:
+    name: Android
+    needs: [meta, tests]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        env:
+          RELEASE_ENVIRONMENT: ${{ needs.meta.outputs.environment }}
+          PRODUCTION_API_URL: ${{ secrets.NATIVE_API_URL }}
+          STAGING_API_URL: ${{ secrets.STAGING_NATIVE_API_URL }}
+        run: |
+          if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
+          if [ -z "$url" ]; then
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
+            exit 1
+          fi
+          echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Android SDK platform
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "$ANDROID_PLATFORM" > /dev/null
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, armv7-linux-androideabi, x86_64-linux-android
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Decode Android release keystore
+        if: needs.meta.outputs.build_type == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n' | base64 --decode > "$RUNNER_TEMP/nomi-release.jks"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/nomi-release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; signing release APK and AAB with debug key."
+          fi
+
+      - name: Build Android APK and AAB
+        env:
+          BUILD_TYPE: ${{ needs.meta.outputs.build_type }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          if [ "$BUILD_TYPE" = debug ]; then
+            tasks=":androidApp:assembleDebug :androidApp:bundleDebug"
+          else
+            tasks=":androidApp:assembleRelease :androidApp:bundleRelease"
+          fi
+          ./gradlew $tasks \
+            -Pnomi.versionName=${{ needs.meta.outputs.version }} \
+            -Pnomi.versionCode=${{ needs.meta.outputs.code }}
+
+      - name: Name the APK and AAB
+        env:
+          BUILD_TYPE: ${{ needs.meta.outputs.build_type }}
+          APK_ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-android.apk
+          AAB_ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-android.aab
+        run: |
+          mkdir -p dist
+          cp androidApp/build/outputs/apk/"$BUILD_TYPE"/*.apk "dist/$APK_ARTIFACT"
+          cp androidApp/build/outputs/bundle/"$BUILD_TYPE"/*.aab "dist/$AAB_ARTIFACT"
+
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-android
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  desktop:
+    name: Desktop (${{ matrix.platform }})
+    needs: [meta, tests]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            format: deb
+          - os: macos-latest
+            platform: macos
+            format: dmg
+          - os: windows-latest
+            platform: windows
+            format: msi
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: native
+        shell: bash
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        env:
+          RELEASE_ENVIRONMENT: ${{ needs.meta.outputs.environment }}
+          PRODUCTION_API_URL: ${{ secrets.NATIVE_API_URL }}
+          STAGING_API_URL: ${{ secrets.STAGING_NATIVE_API_URL }}
+        run: |
+          if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
+          if [ -z "$url" ]; then
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
+            exit 1
+          fi
+          echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Package for this OS
+        run: |
+          ./gradlew :desktopApp:packageDistributionForCurrentOS \
+            -Pnomi.versionName=${{ needs.meta.outputs.version }} \
+            -Pnomi.versionCode=${{ needs.meta.outputs.code }}
+
+      - name: Name the installer
+        env:
+          ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-${{ matrix.platform }}.${{ matrix.format }}
+          FORMAT: ${{ matrix.format }}
+        run: |
+          mkdir -p dist
+          cp desktopApp/build/compose/binaries/main/"$FORMAT"/*."$FORMAT" "dist/$ARTIFACT"
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-${{ matrix.platform }}
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  ios:
+    name: iOS
+    needs: [meta, tests]
+    runs-on: macos-latest
+    defaults:
+      run:
+        working-directory: native
+    steps:
+      - name: Require the backend URL
+        working-directory: .
+        env:
+          RELEASE_ENVIRONMENT: ${{ needs.meta.outputs.environment }}
+          PRODUCTION_API_URL: ${{ secrets.NATIVE_API_URL }}
+          STAGING_API_URL: ${{ secrets.STAGING_NATIVE_API_URL }}
+        run: |
+          if [ "$RELEASE_ENVIRONMENT" = production ]; then url="$PRODUCTION_API_URL"; else url="$STAGING_API_URL"; fi
+          if [ -z "$url" ]; then
+            if [ "$RELEASE_ENVIRONMENT" = production ]; then secret=NATIVE_API_URL; else secret=STAGING_NATIVE_API_URL; fi
+            echo "::error::Set the $secret repository secret."
+            exit 1
+          fi
+          echo "NOMI_API_URL=$url" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache cargo registry and build output
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust
+
+      - name: Archive the iOS app
+        env:
+          BUILD_TYPE: ${{ needs.meta.outputs.build_type }}
+        run: |
+          if [ "$BUILD_TYPE" = debug ]; then config=Debug; else config=Release; fi
+          xcodebuild archive \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -sdk iphoneos \
+            -configuration "$config" \
+            -archivePath build/ios/Nomi.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION=${{ needs.meta.outputs.version }} \
+            CURRENT_PROJECT_VERSION=${{ needs.meta.outputs.code }} \
+            NOMI_API_URL="$NOMI_API_URL"
+
+      - name: Package the IPA
+        env:
+          ARTIFACT: nomi-${{ needs.meta.outputs.version }}${{ needs.meta.outputs.suffix }}-ios.ipa
+        run: |
+          mkdir -p build/ios/ipa/Payload dist
+          cp -R build/ios/Nomi.xcarchive/Products/Applications/Nomi.app build/ios/ipa/Payload/
+          (cd build/ios/ipa && zip -qry "$GITHUB_WORKSPACE/native/dist/$ARTIFACT" Payload)
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v6
+        with:
+          name: release-ios
+          path: native/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish to the release
+    needs: [meta, android, desktop, ios]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - uses: actions/download-artifact@v6
+        with:
+          pattern: release-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release if it doesn't exist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          RELEASE_ENVIRONMENT: ${{ needs.meta.outputs.environment }}
+        run: .github/scripts/release-notes.sh "$TAG" "native-$RELEASE_ENVIRONMENT"
+
+      - name: Attach the apps
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release upload "$TAG" dist/* --clobber

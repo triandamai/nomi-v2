@@ -27,18 +27,28 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import kotlinx.datetime.TimeZone
 import org.junit.Rule
@@ -215,12 +225,12 @@ class ChatContentTest {
         state = state.copy(draft = Draft("t1", "Looking at the stalls", phase = null, updatedAt = 5))
         rule.waitForIdle()
 
-        assertTrue(scrolled() >= before, "scrolled back from $before to ${scrolled()}")
+        assertTrue(scrolled() <= before, "scrolled up from $before to ${scrolled()}")
         rule.onNodeWithText("Second question").assertIsDisplayed()
     }
 
     @Test
-    fun streamingChunksDoNotCountAsNewReplies() {
+    fun newActivityScrollsToLatestMessage() {
         val long = (1..FOLLOW_PARAGRAPHS).joinToString("\n\n") { "Paragraph $it of the market plan, with the stalls in order." }
         val first = listOf(message("u1", "user", "First question", 1), message("r1", "assistant", long, 2))
         var state by mutableStateOf(chat(*first.toTypedArray()).copy(draft = Draft("t1", "Looking", phase = null, updatedAt = 3)))
@@ -229,23 +239,64 @@ class ChatContentTest {
                 Box(Modifier.size(DeskWidth, DeskHeight)) { Screen(state, {}) }
             }
         }
-        // Back in the long reply (the thread's second row), so the reader is neither at the end nor at the very top.
+        // Scroll back into the long reply so the reader is away from the end.
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Paragraph 3 of", substring = true))
         rule.waitForIdle()
         rule.onNodeWithText("Jump to latest").assertExists()
 
-        // Three more chunks of the same reply: still no new reply.
-        listOf("Looking at", "Looking at the stalls", "Looking at the stalls on Saturday").forEachIndexed { i, text ->
-            state = state.copy(draft = Draft("t1", text, phase = null, updatedAt = 4L + i))
-            rule.waitForIdle()
-        }
-        rule.onNodeWithText("Jump to latest").assertExists()
-        rule.onAllNodesWithText("new repl", substring = true).assertCountEquals(0)
-
-        // A real new message does count.
-        state = chat(*(first + message("r2", "assistant", "Done.", 9)).toTypedArray()).copy(draft = state.draft)
+        // New streaming activity scrolls back to the latest bubble.
+        state = state.copy(draft = Draft("t1", "Looking at the stalls on Saturday", phase = null, updatedAt = 4))
         rule.waitForIdle()
-        rule.onNodeWithText("1 new reply").assertExists()
+        rule.onNodeWithText("Looking at the stalls on Saturday").assertIsDisplayed()
+
+        // Scroll back up again, then arrive with a brand new message: scrolls straight to it.
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Paragraph 3 of", substring = true))
+        rule.waitForIdle()
+        state = chat(*(first + message("r2", "assistant", "All done.", 9)).toTypedArray())
+        rule.waitForIdle()
+        rule.onNodeWithText("All done.").assertIsDisplayed()
+        rule.onAllNodesWithText("new repl", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun suggestionsRenderNativelyWithoutWebFallbackBanner() {
+        val sent = mutableListOf<String>()
+        val suggestionsJson = """[{"kind":"suggestions","items":["Publish it","Add checkout"]}]"""
+        val messages = listOf(
+            message("u1", "user", "Build a shop", 1),
+            message("r1", "assistant", "Your shop is ready.", 2),
+            Message("s-msg", "s1", "assistant", "chitchat", "Nomi", "Publish it · Add checkout", suggestionsJson, 3, MESSAGE_STATUS_SENT),
+        )
+        var state by mutableStateOf(chat(*messages.toTypedArray()))
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(LocalWindowWidth provides PhoneWidth) {
+                    Box(Modifier.size(PhoneWidth, PhoneHeight)) {
+                        ChatContent("Shop", state, ChatComposerState(), {}, {}, {}, onBack = {}, timeZone = TimeZone.UTC, onSendAnswer = { sent += it })
+                    }
+                }
+            }
+        }
+        rule.onNodeWithText("Publish it").assertIsDisplayed()
+        rule.onNodeWithText("Add checkout").assertIsDisplayed()
+        rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
+
+        // Once the user replies, older suggestions disappear cleanly.
+        state = chat(*(messages + message("u2", "user", "Publish it", 4)).toTypedArray())
+        rule.waitForIdle()
+        rule.onAllNodesWithText("Add checkout").assertCountEquals(0)
+        rule.onAllNodesWithText("SHOWN IN FULL ON THE WEB").assertCountEquals(0)
+    }
+
+    @Test
+    fun streamingDraftMatchingPersistedReplyIsNotDuplicated() {
+        val state = chat(
+            message("u1", "user", "hi", 1),
+            message("r1", "assistant", "Hi! What can I do for you today?", 2),
+        ).copy(draft = Draft("t1", "Hi! What can I do for you today?", phase = null, updatedAt = 3))
+        show(state)
+
+        rule.onAllNodesWithText("Hi! What can I do for you today?").assertCountEquals(1)
     }
 
     private fun scrolled(): Float =
@@ -316,5 +367,80 @@ class ChatContentTest {
             abs(expected.green - drawn.green) <= CHANNEL_TOLERANCE &&
             abs(expected.blue - drawn.blue) <= CHANNEL_TOLERANCE
         assertTrue(close, "composer fill: expected $expected, drew $drawn")
+    }
+
+    @Test
+    fun sendingAndTappingBubbleOrChatScreenHidesSoftKeyboardOnPhone() {
+        var hides = 0
+        val keyboard = object : SoftwareKeyboardController {
+            override fun show() {}
+            override fun hide() { hides++ }
+        }
+        var draft by mutableStateOf("")
+        var sent = 0
+        val state = chat(
+            message("u1", "user", "Plan my Saturday", 1),
+            message("r1", "assistant", "Let's check the weather first.", 2),
+        )
+        rule.setContent {
+            NomiTheme(reducedMotion = true, coarsePointer = true) {
+                CompositionLocalProvider(
+                    LocalWindowWidth provides PhoneWidth,
+                    LocalSoftwareKeyboardController provides keyboard,
+                ) {
+                    Box(Modifier.size(PhoneWidth, PhoneHeight)) {
+                        ChatContent(
+                            "Saturday plan",
+                            state,
+                            ChatComposerState(draft = draft),
+                            onDraftChange = { draft = it },
+                            onSend = { sent++; draft = "" },
+                            onSuggestion = {},
+                            onBack = {},
+                            timeZone = TimeZone.UTC,
+                        )
+                    }
+                }
+            }
+        }
+        val field = rule.onNode(hasSetTextAction())
+
+        field.requestFocus()
+        field.performTextInput("Sounds good")
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithText("Plan my Saturday").performClick()
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(1, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithText("Let's check the weather first.").performClick()
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(2, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNode(hasScrollToNodeAction()).performTouchInput { click(Offset(centerX, top + 24f)) }
+        rule.waitForIdle()
+        field.assertIsNotFocused()
+        assertEquals(3, hides)
+
+        field.requestFocus()
+        rule.waitForIdle()
+        field.assertIsFocused()
+
+        rule.onNodeWithContentDescription("Send").performClick()
+        rule.waitForIdle()
+        assertEquals(1, sent)
+        field.assertIsNotFocused()
+        assertEquals(4, hides)
     }
 }

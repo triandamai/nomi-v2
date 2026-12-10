@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { ArrowLeft, BadgeCheck, Hand, Maximize2, MessageSquarePlus, Monitor, MousePointer2, PanelRight, Smartphone, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import { ArrowLeft, BadgeCheck, ChevronDown, FileText, Hand, Image, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, PanelRight, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Menu from '$lib/ds/overlays/Menu.svelte';
 	import OpenPencilViewer, { type CanvasPin } from '$lib/ds/design/OpenPencilViewer.svelte';
 	import { buildStudioSceneModel, type StudioHitResult } from '$lib/design/openPencilCanvas';
+	import { exportWithToasts } from '$lib/design/studioExport';
 	import { connectChat } from '$lib/chat/events';
 	import { applyChatEventToSora, createSoraTracker, type SoraCanvasActivity } from '$lib/design/soraActivity';
 	import {
@@ -59,7 +61,7 @@
 		wanted = null,
 		embedded = false,
 		onrefresh,
-		soraActivity: forcedSoraActivity = null,
+		soraActivity: forcedSoraActivity,
 	}: {
 		sessionId: string;
 		directions?: StudioDirectionSet | null;
@@ -80,9 +82,14 @@
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
 
 	let soraTracker = $state(createSoraTracker());
-	const soraActivity = $derived<SoraCanvasActivity | null>(forcedSoraActivity ?? (soraTracker.state.active ? soraTracker.state : null));
+	const soraActivity = $derived<SoraCanvasActivity | null>(
+		forcedSoraActivity !== undefined ? forcedSoraActivity : soraTracker.state.active ? soraTracker.state : null
+	);
 
 	$effect(() => {
+		// When the parent workspace passes `soraActivity` (even as null), it owns the single chat WebSocket
+		// and handles refreshing; avoid opening a duplicate connection here.
+		if (forcedSoraActivity !== undefined) return;
 		const id = sessionId;
 		if (!id || typeof WebSocket === 'undefined') return;
 		return connectChat({
@@ -176,11 +183,13 @@
 
 	// The version's own .pen files, loaded from where its files are served. Until they're here, or
 	// when they can't be, the canvas says so and draws nothing of the version in their place.
+	let themeOverride = $state<string | null>(null);
 	let pen = $state<{ token: string; load: PenLoad } | null>(null);
 	$effect(() => {
 		const preview = current;
 		if (!preview || canvasEngine !== 'openpencil' || pen?.token === preview.preview_token) return;
 		const token = preview.preview_token;
+		themeOverride = null;
 		pen = { token, load: { state: 'loading' } };
 		void loadPenDocument(preview).then((load) => {
 			if (current?.preview_token === token) pen = { token, load };
@@ -196,7 +205,8 @@
 			preview: current,
 			activeDirection,
 			device,
-			rawPenJson: penJson
+			rawPenJson: penJson,
+			themeOverride
 		})
 	);
 
@@ -707,6 +717,24 @@
 						{/each}
 					</div>
 				{/if}
+				{#if current && isPenPreview(current)}
+					{@const exportPenItems = [
+						{ label: m.studio_export_png(), icon: Image, onselect: () => void exportWithToasts(data.sessionId, current.version, 'png', fetch, { theme: themeOverride }) },
+						{ label: m.studio_export_pdf(), icon: FileText, onselect: () => void exportWithToasts(data.sessionId, current.version, 'pdf', fetch, { theme: themeOverride }) },
+					]}
+					<Menu items={exportPenItems} title={m.studio_export_title({ version: String(current.version) })} align="end">
+						{#snippet trigger(props)}
+							<button
+								type="button"
+								class="inline-flex cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 px-2.5 py-1.5 text-caption font-medium text-text outline -outline-offset-1 outline-border hover:outline-border-strong"
+								{...props}
+							>
+								<span>{m.studio_export()}</span>
+								<Icon icon={ChevronDown} size={14} />
+							</button>
+						{/snippet}
+					</Menu>
+				{/if}
 				{#if approval?.version === current.version}
 					<span class="inline-flex items-center gap-1.5 rounded-sm bg-accent-bg px-2.5 py-1 text-caption font-medium text-accent">
 						<Icon icon={BadgeCheck} size={14} />
@@ -750,7 +778,7 @@
 		</section>
 	{/if}
 
-	{#if !current && directionList.length === 0}
+	{#if !current && directionList.length === 0 && !soraActivity?.active}
 		<section class="m-auto flex max-w-96 flex-col items-center gap-1.5 p-8 text-center">
 			<h2 class="m-0 text-body font-semibold text-text">{m.studio_empty_title()}</h2>
 			<p class="m-0 text-ui text-text-2">{m.studio_empty_body()}</p>
@@ -760,6 +788,7 @@
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
 					model={openPencilModel}
+					{sessionId}
 					{tool}
 					bind:zoom
 					bind:panX
@@ -902,6 +931,31 @@
 				<button type="button" class="inline-flex size-9 cursor-pointer items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text max-md:size-10" aria-label={m.studio_zoom_in()} title={m.studio_zoom_in()} onclick={zoomIn}><Icon icon={ZoomIn} size={16} /></button>
 				<button type="button" class="inline-flex size-9 cursor-pointer items-center justify-center rounded-sm text-text-2 hover:bg-surface-2 hover:text-text max-md:size-10" aria-label={m.studio_zoom_fit()} title={m.studio_zoom_fit()} onclick={fitCanvas}><Icon icon={Maximize2} size={14} /></button>
 				{#if canvasEngine === 'openpencil'}
+					{#if openPencilModel.themes.some((t) => t.toLowerCase() === 'light') && openPencilModel.themes.some((t) => t.toLowerCase() === 'dark')}
+						<span class="mx-1 h-6 w-px bg-border" aria-hidden="true"></span>
+						<button
+							type="button"
+							class={['inline-flex size-9 cursor-pointer items-center justify-center rounded-sm max-md:size-11', themeOverride === 'light' ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}
+							data-testid="canvas-theme-light"
+							aria-pressed={themeOverride === 'light'}
+							aria-label={m.studio_theme_light()}
+							title={m.studio_theme_light()}
+							onclick={() => (themeOverride = themeOverride === 'light' ? null : 'light')}
+						>
+							<Icon icon={Sun} size={16} />
+						</button>
+						<button
+							type="button"
+							class={['inline-flex size-9 cursor-pointer items-center justify-center rounded-sm max-md:size-11', themeOverride === 'dark' ? 'bg-surface-2 text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text']}
+							data-testid="canvas-theme-dark"
+							aria-pressed={themeOverride === 'dark'}
+							aria-label={m.studio_theme_dark()}
+							title={m.studio_theme_dark()}
+							onclick={() => (themeOverride = themeOverride === 'dark' ? null : 'dark')}
+						>
+							<Icon icon={Moon} size={16} />
+						</button>
+					{/if}
 					<span class="mx-1 h-6 w-px bg-border" aria-hidden="true"></span>
 					<button
 						type="button"

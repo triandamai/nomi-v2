@@ -238,3 +238,9 @@ kotlin {
         }
     }
 }
+
+// AGP's Android KMP library plugin probes sibling `baselineProfiles` dirs under generated `uniffiDir` source roots
+// when preparing the release ART profile; wire the dependency explicitly so Gradle 9 task validation passes.
+tasks.matching { it.name.endsWith("ArtProfile") }.configureEach {
+    dependsOn(generateUniffiBindings)
+}

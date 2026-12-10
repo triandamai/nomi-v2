@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
-	type WorkspaceData = Exclude<PageData, { kind: 'presentation' }>;
+	type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
 	import { untrack } from 'svelte';
 	import { Activity, ArrowDownUp, SquareKanban, ChevronLeft, ChevronRight, Coins, Cpu, Database, Download, Globe, History, Hourglass, KeyRound, Link, Lock, MemoryStick, MonitorX, Palette, Pencil, RefreshCw, Rocket, Settings, Trash2, UserMinus, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
@@ -291,7 +291,7 @@
 				ws.quoteFile(path);
 			}}
 		>
-			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} after={together} />
+			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 			{#if dropping}
 				<div data-part="drop" class="pointer-events-none absolute inset-2 flex items-center justify-center rounded-md bg-accent-bg outline-2 -outline-offset-2 outline-dashed outline-accent">
 					<p class="text-ui font-medium text-text">{m.code_drop_here()}</p>
@@ -333,13 +333,14 @@
 				<span class="pointer-events-none absolute z-10" style="left: {pointer.x * 100}%; top: {pointer.y * 100}%"><PeerCursor name={pointer.name} peer={pointer.peer} /></span>
 			{/each}
 			{#if ws.view === 'design'}
-				{#if ws.hasDesign && data.design}
+				{#if ws.hasDesign || ws.soraActivity?.active}
 					<DesignCanvas
 						sessionId={ws.project.session_id}
-						directions={data.design.directions ?? null}
-						previews={data.design.previews}
-						feedback={data.design.feedback}
-						approval={data.design.approval}
+						directions={data.design?.directions ?? null}
+						previews={data.design?.previews ?? []}
+						feedback={data.design?.feedback ?? []}
+						approval={data.design?.approval ?? null}
+						soraActivity={ws.soraActivity}
 						embedded
 						onrefresh={async () => {
 							await invalidate('app:workspace-project');

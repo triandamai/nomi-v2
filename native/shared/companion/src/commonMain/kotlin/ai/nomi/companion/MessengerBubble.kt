@@ -7,6 +7,7 @@ import ai.nomi.designsystem.shape.FaceMood
 import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.shape.agentIdentity
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -15,6 +16,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,9 +37,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +57,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.runtime.LaunchedEffect
 
 const val MESSENGER_BUBBLE_TAG = "messenger-bubble"
 const val BUBBLE_SPEECH_CARD_TAG = "bubble-speech-card"
@@ -63,8 +68,8 @@ val BubbleSizeDp = 60.dp
 val DismissTargetSizeDp = 56.dp
 
 /** The companion panel's widest and tallest; hosts shrink it to the room beside the head. */
-val QuickChatWidth = 360.dp
-val QuickChatMaxHeight = 520.dp
+val QuickChatWidth = 320.dp
+val QuickChatMaxHeight = 260.dp
 
 /** The space between the head and what opens beside it. */
 val BubblePanelGap = 10.dp
@@ -83,11 +88,12 @@ private const val PREVIEW_MAX_LINES = 2
 private const val CAPTURED_SCALE = 1.18f
 private const val NORMAL_SCALE = 1f
 private const val EXPANDED_HEAD_SCALE = 0.92f
-private const val LIQUID_DAMPING_RATIO = 0.76f
-private const val LIQUID_STIFFNESS = 520f
-private const val LIQUID_FADE_IN_MS = 140
-private const val LIQUID_FADE_OUT_MS = 160
-private const val LIQUID_INITIAL_SCALE = 0.68f
+private const val EXPAND_DURATION_MS = 210
+private const val COLLAPSE_DURATION_MS = 170
+private const val LIQUID_FADE_IN_MS = 160
+private const val LIQUID_FADE_OUT_MS = 130
+private const val LIQUID_INITIAL_SCALE = 0.86f
+private const val SLIDE_OFFSET_DIVISOR = 10
 private const val ORIGIN_START = 0f
 private const val ORIGIN_END = 1f
 private const val ORIGIN_TOP = 0f
@@ -99,15 +105,12 @@ private const val LOOK_FULL = 1f
 private const val LOOK_LEVEL = 0f
 
 /**
- * Messenger-style floating chat-head bubble (`AgentShape` 60dp with Nomi's live eyes, unread badge, beside-the-head
- * speech peek card, and expandable quick-chat overlay).
+ * Messenger-style floating chat-head bubble (`AgentShape` 60dp with Nomi's live eyes, unread badge, speech peek card,
+ * and expandable live-activity card).
  *
- * The head never moves when something opens: the panel opens below it, or above it when [opensUp] (the host decides
- * with [panelPlacement]), at most [panelMaxHeight] tall and [panelMaxWidth] wide, and the peek card lines up with the
- * head's top (or bottom). The face looks at whatever opened, cheers while it's [dragging] or peeking, and thinks
- * while the crew works.
- *
- * Used both by Android's `WindowManager` overlay (`BubbleOverlayController`) and as an in-app floating companion.
+ * Hosts that render the bubble head and expanded/peek card in separate containers (to keep the head pixel-locked and
+ * avoid resizing an OS overlay window during animation) should use [MessengerBubbleHead] and [MessengerBubbleOverlayCard]
+ * directly.
  */
 @Composable
 fun MessengerBubble(
@@ -135,6 +138,80 @@ fun MessengerBubble(
 ) {
     if (state is CompanionUiState.Snoozed) return
 
+    Column(
+        modifier = modifier.testTag(MESSENGER_BUBBLE_TAG),
+        horizontalAlignment = if (dockedRight) Alignment.End else Alignment.Start,
+        verticalArrangement = Arrangement.spacedBy(BubblePanelGap),
+    ) {
+        if (opensUp) {
+            MessengerBubbleOverlayCard(
+                state = state,
+                overview = overview,
+                dockedRight = dockedRight,
+                opensUp = true,
+                panelMaxWidth = panelMaxWidth,
+                panelMaxHeight = panelMaxHeight,
+                onTapCard = onTapHead,
+                onOpenLink = onOpenLink,
+                onOpenApp = onOpenApp,
+                onClose = onTapHead,
+                onDismiss = onDismiss,
+                onAsk = onAsk,
+                onNewConversation = onNewConversation,
+                onOpenConversation = onOpenConversation,
+            )
+        }
+        MessengerBubbleHead(
+            state = state,
+            dockedRight = dockedRight,
+            opensUp = opensUp,
+            dragging = dragging,
+            lookAt = lookAt,
+            liquidStretchX = liquidStretchX,
+            liquidStretchY = liquidStretchY,
+            onTapHead = onTapHead,
+            onDragStart = onDragStart,
+            onDragBy = onDragBy,
+            onDragEnd = onDragEnd,
+        )
+        if (!opensUp) {
+            MessengerBubbleOverlayCard(
+                state = state,
+                overview = overview,
+                dockedRight = dockedRight,
+                opensUp = false,
+                panelMaxWidth = panelMaxWidth,
+                panelMaxHeight = panelMaxHeight,
+                onTapCard = onTapHead,
+                onOpenLink = onOpenLink,
+                onOpenApp = onOpenApp,
+                onClose = onTapHead,
+                onDismiss = onDismiss,
+                onAsk = onAsk,
+                onNewConversation = onNewConversation,
+                onOpenConversation = onOpenConversation,
+            )
+        }
+    }
+}
+
+/** Fixed-size 60dp bubble head with live eyes, unread pill, and drag/tap handling. */
+@Composable
+fun MessengerBubbleHead(
+    state: CompanionUiState,
+    dockedRight: Boolean,
+    opensUp: Boolean,
+    dragging: Boolean,
+    lookAt: Offset?,
+    liquidStretchX: Float = NORMAL_SCALE,
+    liquidStretchY: Float = NORMAL_SCALE,
+    onTapHead: () -> Unit,
+    onDragStart: () -> Unit = {},
+    onDragBy: (Offset) -> Unit = {},
+    onDragEnd: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    if (state is CompanionUiState.Snoozed) return
     val workingSignal = when (state) {
         is CompanionUiState.Working -> state
         is CompanionUiState.Expanded -> state.working?.let { CompanionUiState.Working(it.agentType, it.phase) }
@@ -155,15 +232,6 @@ fun MessengerBubble(
     val agentKey = workingSignal?.agentType ?: card?.agentType
     val identity = agentKey?.let(::agentIdentity) ?: NomiIdentity
     val isExpanded = state is CompanionUiState.Expanded
-
-    val liquidFloatSpec = spring<Float>(
-        dampingRatio = LIQUID_DAMPING_RATIO,
-        stiffness = LIQUID_STIFFNESS,
-    )
-    val cardOrigin = TransformOrigin(
-        pivotFractionX = if (dockedRight) ORIGIN_END else ORIGIN_START,
-        pivotFractionY = if (opensUp) ORIGIN_BOTTOM else ORIGIN_TOP,
-    )
     val towardScreen = if (dockedRight) -LOOK_FULL else LOOK_FULL
     val faceLook = lookAt ?: when (state) {
         is CompanionUiState.Expanded -> Offset(towardScreen * LOOK_ACROSS, if (opensUp) -LOOK_ALONG else LOOK_ALONG)
@@ -175,26 +243,74 @@ fun MessengerBubble(
         workingSignal != null -> FaceMood.Thinking
         else -> FaceMood.Idle
     }
-    val speechOrigin = TransformOrigin(
-        pivotFractionX = if (dockedRight) ORIGIN_END else ORIGIN_START,
-        pivotFractionY = ORIGIN_CENTER,
+    BubbleHead(
+        identity = identity,
+        mood = faceMood,
+        expanded = isExpanded,
+        unreadCount = unreadCount,
+        lookAt = faceLook,
+        liquidStretchX = liquidStretchX,
+        liquidStretchY = liquidStretchY,
+        onClick = onTapHead,
+        onDragStart = onDragStart,
+        onDragBy = onDragBy,
+        onDragEnd = onDragEnd,
+        modifier = modifier,
     )
+}
 
-    val panel: @Composable () -> Unit = {
+/**
+ * The expanded activity card or peek speech card, animated purely via GPU transforms (`fade` + `scale` + subtle
+ * `slide`) so hosting it in its own container/window never resizes the bubble head or triggers per-frame OS window
+ * reallocations.
+ */
+@Composable
+fun MessengerBubbleOverlayCard(
+    state: CompanionUiState,
+    overview: CompanionOverview,
+    dockedRight: Boolean,
+    opensUp: Boolean,
+    panelMaxWidth: Dp,
+    panelMaxHeight: Dp,
+    onTapCard: () -> Unit,
+    onOpenLink: (String) -> Unit,
+    onOpenApp: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    onDismiss: (() -> Unit)? = null,
+    onAsk: (text: String, sessionId: String?) -> Unit = { _, _ -> },
+    onNewConversation: () -> Unit = {},
+    onOpenConversation: () -> Unit = onOpenApp,
+) {
+    val isExpanded = state is CompanionUiState.Expanded
+    val isPeeking = state is CompanionUiState.Peeking
+    val card = when (state) {
+        is CompanionUiState.Peeking -> state.card
+        is CompanionUiState.Expanded -> state.card
+        else -> null
+    }
+    val expandFloatSpec = tween<Float>(durationMillis = EXPAND_DURATION_MS, easing = FastOutSlowInEasing)
+    val collapseFloatSpec = tween<Float>(durationMillis = COLLAPSE_DURATION_MS, easing = FastOutSlowInEasing)
+    val expandOffsetSpec = tween<IntOffset>(durationMillis = EXPAND_DURATION_MS, easing = FastOutSlowInEasing)
+    val collapseOffsetSpec = tween<IntOffset>(durationMillis = COLLAPSE_DURATION_MS, easing = FastOutSlowInEasing)
+    val cardOrigin = TransformOrigin(
+        pivotFractionX = if (dockedRight) ORIGIN_END else ORIGIN_START,
+        pivotFractionY = if (opensUp) ORIGIN_BOTTOM else ORIGIN_TOP,
+    )
+    val slideOffset: (Int) -> Int = { fullHeight ->
+        val delta = fullHeight / SLIDE_OFFSET_DIVISOR
+        if (opensUp) delta else -delta
+    }
+
+    Box(modifier, contentAlignment = if (dockedRight) Alignment.TopEnd else Alignment.TopStart) {
         AnimatedVisibility(
             visible = isExpanded,
             enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                scaleIn(
-                    animationSpec = liquidFloatSpec,
-                    initialScale = LIQUID_INITIAL_SCALE,
-                    transformOrigin = cardOrigin,
-                ),
+                scaleIn(expandFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin) +
+                slideInVertically(expandOffsetSpec, initialOffsetY = slideOffset),
             exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                scaleOut(
-                    animationSpec = liquidFloatSpec,
-                    targetScale = LIQUID_INITIAL_SCALE,
-                    transformOrigin = cardOrigin,
-                ),
+                scaleOut(collapseFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin) +
+                slideOutVertically(collapseOffsetSpec, targetOffsetY = slideOffset),
         ) {
             BubbleQuickChatCard(
                 card = card,
@@ -202,7 +318,7 @@ fun MessengerBubble(
                 overview = overview,
                 onOpenLink = onOpenLink,
                 onOpenApp = onOpenApp,
-                onClose = onTapHead,
+                onClose = onClose,
                 onDismiss = onDismiss,
                 onAsk = onAsk,
                 onNewConversation = onNewConversation,
@@ -211,68 +327,22 @@ fun MessengerBubble(
                 maxHeight = panelMaxHeight,
             )
         }
-    }
-
-    Column(
-        modifier = modifier.testTag(MESSENGER_BUBBLE_TAG),
-        horizontalAlignment = if (dockedRight) Alignment.End else Alignment.Start,
-        verticalArrangement = Arrangement.spacedBy(BubblePanelGap),
-    ) {
-        if (opensUp) panel()
-        Row(
-            verticalAlignment = if (opensUp) Alignment.Bottom else Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(RowGap),
+        AnimatedVisibility(
+            visible = isPeeking && card != null,
+            enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
+                scaleIn(expandFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin) +
+                slideInVertically(expandOffsetSpec, initialOffsetY = slideOffset),
+            exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
+                scaleOut(collapseFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = cardOrigin) +
+                slideOutVertically(collapseOffsetSpec, targetOffsetY = slideOffset),
         ) {
-            if (dockedRight) {
-                AnimatedVisibility(
-                    visible = state is CompanionUiState.Peeking && card != null,
-                    enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                        scaleIn(liquidFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
-                    exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                        scaleOut(liquidFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
-                ) {
-                    card?.let {
-                        BubbleSpeechCard(
-                            card = it,
-                            onClick = onTapHead,
-                        )
-                    }
-                }
-            }
-
-            BubbleHead(
-                identity = identity,
-                mood = faceMood,
-                expanded = isExpanded,
-                unreadCount = unreadCount,
-                lookAt = faceLook,
-                liquidStretchX = liquidStretchX,
-                liquidStretchY = liquidStretchY,
-                onClick = onTapHead,
-                onDragStart = onDragStart,
-                onDragBy = onDragBy,
-                onDragEnd = onDragEnd,
-            )
-
-            if (!dockedRight) {
-                AnimatedVisibility(
-                    visible = state is CompanionUiState.Peeking && card != null,
-                    enter = fadeIn(tween(LIQUID_FADE_IN_MS)) +
-                        scaleIn(liquidFloatSpec, initialScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
-                    exit = fadeOut(tween(LIQUID_FADE_OUT_MS)) +
-                        scaleOut(liquidFloatSpec, targetScale = LIQUID_INITIAL_SCALE, transformOrigin = speechOrigin),
-                ) {
-                    card?.let {
-                        BubbleSpeechCard(
-                            card = it,
-                            onClick = onTapHead,
-                        )
-                    }
-                }
+            card?.let {
+                BubbleSpeechCard(
+                    card = it,
+                    onClick = onTapCard,
+                )
             }
         }
-
-        if (!opensUp) panel()
     }
 }
 
@@ -289,10 +359,14 @@ private fun BubbleHead(
     onDragStart: () -> Unit,
     onDragBy: (Offset) -> Unit,
     onDragEnd: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var lastWindowPos by remember { mutableStateOf<Offset?>(null) }
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragBy by rememberUpdatedState(onDragBy)
+    val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val baseScale by animateFloatAsState(
         targetValue = if (expanded) EXPANDED_HEAD_SCALE else NORMAL_SCALE,
         animationSpec = spring(
@@ -302,7 +376,7 @@ private fun BubbleHead(
         label = "bubble-head-liquid-scale",
     )
     Box(
-        Modifier
+        modifier
             .size(BubbleSizeDp)
             .onGloballyPositioned { coordinates = it }
             .graphicsLayer {
@@ -313,15 +387,15 @@ private fun BubbleHead(
                 detectDragGestures(
                     onDragStart = { startOffset ->
                         lastWindowPos = coordinates?.localToWindow(startOffset)
-                        onDragStart()
+                        currentOnDragStart()
                     },
                     onDragEnd = {
                         lastWindowPos = null
-                        onDragEnd()
+                        currentOnDragEnd()
                     },
                     onDragCancel = {
                         lastWindowPos = null
-                        onDragEnd()
+                        currentOnDragEnd()
                     },
                     onDrag = { change, dragAmount ->
                         change.consume()
@@ -330,9 +404,9 @@ private fun BubbleHead(
                             val currentWindow = coords.localToWindow(change.position)
                             val delta = lastWindowPos?.let { currentWindow - it } ?: dragAmount
                             lastWindowPos = currentWindow
-                            onDragBy(delta)
+                            currentOnDragBy(delta)
                         } else {
-                            onDragBy(dragAmount)
+                            currentOnDragBy(dragAmount)
                         }
                     },
                 )

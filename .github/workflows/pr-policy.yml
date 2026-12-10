@@ -1,0 +1,38 @@
+name: PR policy
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  base-branch:
+    name: PR targets staging branch
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify base branch
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [[ "$HEAD_REF" == staging/* || "$HEAD_REF" == release/* ]]; then
+            echo "Release/staging promotion PR ($HEAD_REF -> $BASE_REF) allowed."
+            exit 0
+          fi
+          if [[ ",$LABELS," == *",main-target,"* || ",$LABELS," == *",release-target,"* ]]; then
+            echo "Explicit target override label present ($BASE_REF)."
+            exit 0
+          fi
+          expected="$(.github/scripts/pr-base.sh)"
+          if [[ "$BASE_REF" != "$expected" ]]; then
+            echo "::error::PR targets '$BASE_REF' instead of the active staging branch '$expected'. Retarget the PR or add the 'main-target' / 'release-target' label if intentional."
+            exit 1
+          fi
+          echo "PR correctly targets $expected."

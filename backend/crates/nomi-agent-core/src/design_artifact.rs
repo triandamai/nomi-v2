@@ -259,7 +259,35 @@ fn check_whole(files: &[ArtifactFile]) -> Result<(), String> {
     Ok(())
 }
 
-/// What a deck or a video must have to be one; designs and assets are checked as pages or canvases.
+const BANNED_DECK_THEMES: &[&str] = &[
+    "neon-cyber",
+    "tokyo-night",
+    "cyberpunk",
+    "dracula",
+    "nord",
+    "monokai",
+    "synthwave",
+    "vaporwave",
+    "catppuccin",
+    "gruvbox",
+    "solarized",
+    "one-dark",
+    "matrix",
+    "aurora",
+    "glassmorphism",
+    "holographic",
+    "retro-arcade",
+    "pastel-dream",
+    "sunset-glow",
+    "midnight-purple",
+    "candy-pop",
+    "gradient-mesh",
+    "dark-neon",
+    "acid-lime",
+    "electric-blue",
+    "cyber-grid",
+];
+
 fn check_kind(kind: Kind, files: &[ArtifactFile]) -> Result<(), String> {
     let entry = || files.iter().find(|f| f.path == ENTRY_PAGE).map(|f| f.content.as_str());
     match kind {
@@ -269,12 +297,26 @@ fn check_kind(kind: Kind, files: &[ArtifactFile]) -> Result<(), String> {
             if !(html.contains("class=\"deck\"") && html.contains("class=\"slide\"")) {
                 return Err(format!("{ENTRY_PAGE} needs a <div class=\"deck\"> holding one <section class=\"slide\"> per slide (read decks-runtime-notes)"));
             }
+            let lower = html.to_ascii_lowercase();
+            if lower.contains("fx-runtime.js") {
+                return Err(format!("{ENTRY_PAGE} references removed fx-runtime.js: use only the 10 curated themes in _runtime/html-ppt/themes/ (read decks-runtime-notes)"));
+            }
+            if let Some(banned) = BANNED_DECK_THEMES.iter().find(|t| lower.contains(&format!("themes/{t}.css"))) {
+                return Err(format!("{ENTRY_PAGE} links retired theme \"{banned}.css\": pick one of the 10 curated studio themes (read decks-html-ppt)"));
+            }
             Ok(())
         }
         Kind::Video => {
             let html = entry().ok_or_else(|| format!("a video is a composition: its root goes in {ENTRY_PAGE}"))?;
             if !(html.contains("data-composition-id") && html.contains("data-duration")) {
-                return Err(format!("{ENTRY_PAGE} needs a root element with data-composition-id, data-start, data-width, data-height and data-duration (read video-hyperframes-composition)"));
+                return Err(format!("{ENTRY_PAGE} needs a root element with data-composition-id, data-start, data-width, data-height and data-duration (read video-composition)"));
+            }
+            let lower = html.to_ascii_lowercase();
+            if lower.contains("gsap") {
+                return Err(format!("{ENTRY_PAGE} uses GSAP, whose licence is not cleared for Nomi: animate with CSS @keyframes or WAAPI and window.__nomiSeek(t_ms) (read video-composition)"));
+            }
+            if lower.contains("npx hyperframes") || lower.contains("@hyperframes") {
+                return Err(format!("{ENTRY_PAGE} references external hyperframes packages: write a self-contained HTML composition with window.__nomiSeek(t_ms) (read video-composition)"));
             }
             Ok(())
         }
@@ -477,7 +519,7 @@ pub fn artifact_input_schema() -> Value {
     json!({
         "type": "object",
         "properties": {
-            "direction_id": {"type": "string", "description": "The id of the direction this is a preview of"},
+            "direction_id": {"type": "string", "description": "The id of the direction this is a preview of; a deck, video or asset can leave it out"},
             "title": {"type": "string", "description": "What this version is, in a few words"},
             "kind": {
                 "type": "string",
@@ -511,9 +553,13 @@ pub fn artifact_input_schema() -> Value {
                 "type": "array",
                 "description": "Paths to drop from the last version when this call finishes it",
                 "items": {"type": "string"}
+            },
+            "replace_all": {
+                "type": "boolean",
+                "description": "For an existing .pen preview: set true ONLY when doing a complete from-scratch redesign. Leave false/omitted for all normal edits, polish, new screens, and feedback fixes — use patch_preview instead."
             }
         },
-        "required": ["direction_id", "title", "files"]
+        "required": ["title", "files"]
     })
 }
 
@@ -534,14 +580,20 @@ pub async fn save(conn: &mut PgConnection, session_id: Uuid, agent_session_id: U
     .bind(sqlx::types::Json(&artifact.manifest))
     .fetch_one(&mut *tx)
     .await?;
-    for file in &artifact.files {
-        sqlx::query("INSERT INTO design_artifact_files (artifact_id, path, content_type, content) VALUES ($1, $2, $3, $4)")
-            .bind(id)
-            .bind(&file.path)
-            .bind(content_type_of(&file.path).unwrap_or_default())
-            .bind(&file.content)
-            .execute(&mut *tx)
-            .await?;
+    if !artifact.files.is_empty() {
+        let paths: Vec<&str> = artifact.files.iter().map(|f| f.path.as_str()).collect();
+        let content_types: Vec<&str> = artifact.files.iter().map(|f| content_type_of(&f.path).unwrap_or_default()).collect();
+        let contents: Vec<&str> = artifact.files.iter().map(|f| f.content.as_str()).collect();
+        sqlx::query(
+            "INSERT INTO design_artifact_files (artifact_id, path, content_type, content) \
+             SELECT $1, path, content_type, content FROM UNNEST($2::text[], $3::text[], $4::text[]) AS t(path, content_type, content)",
+        )
+        .bind(id)
+        .bind(&paths)
+        .bind(&content_types)
+        .bind(&contents)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(version)
@@ -742,7 +794,7 @@ mod tests {
         let root = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080, height=1920\"><title>Promo</title></head>\
                     <body><div id=\"root\" data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"10\">\
                     <div id=\"intro\" data-composition-id=\"intro\" data-composition-src=\"compositions/intro.html\" data-start=\"0\" data-duration=\"4\"></div>\
-                    </div></body></html>";
+                    </div><script>window.__nomiSeek = function(t){};</script></body></html>";
         let scene = "<template id=\"intro-template\"><div data-composition-id=\"intro\" data-width=\"1080\" data-height=\"1920\"><h1>Roti Pagi</h1></div></template>";
         let video = DesignArtifact::parse(&kind_input("video", json!([
             {"path": "index.html", "content": root},
@@ -753,6 +805,37 @@ mod tests {
         assert_eq!(video.manifest.pages.iter().map(|p| p.path.as_str()).collect::<Vec<_>>(), ["index.html"], "the root is the one page; scenes are its parts");
         let no_root = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": home()}]))).unwrap_err();
         assert!(no_root.contains("data-composition-id") && no_root.contains("data-duration"), "{no_root}");
+    }
+
+    #[test]
+    fn decks_and_videos_reject_retired_themes_gsap_and_missing_seek() {
+        let slop_deck = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1280\"><title>D</title>\
+                         <link rel=\"stylesheet\" href=\"_runtime/html-ppt/themes/neon-cyber.css\"></head>\
+                         <body><div class=\"deck\"><section class=\"slide\" data-design-id=\"s1\">Hi</section></div></body></html>";
+        let err = DesignArtifact::parse(&kind_input("deck", json!([{"path": "index.html", "content": slop_deck}]))).unwrap_err();
+        assert!(err.contains("neon-cyber"), "{err}");
+
+        let fx_deck = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1280\"><title>D</title>\
+                       <script src=\"_runtime/html-ppt/fx-runtime.js\"></script></head>\
+                       <body><div class=\"deck\"><section class=\"slide\" data-design-id=\"s1\">Hi</section></div></body></html>";
+        let err = DesignArtifact::parse(&kind_input("deck", json!([{"path": "index.html", "content": fx_deck}]))).unwrap_err();
+        assert!(err.contains("fx-runtime.js"), "{err}");
+
+        let gsap_video = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
+                          <body><div data-composition-id=\"main\" data-duration=\"10\"></div>\
+                          <script>gsap.to('#a',{x:10}); window.__nomiSeek = ()=>{};</script></body></html>";
+        let err = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": gsap_video}]))).unwrap_err();
+        assert!(err.contains("GSAP"), "{err}");
+
+        let hf_video = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
+                        <body><div data-composition-id=\"main\" data-duration=\"10\"></div>\
+                        <script src=\"https://cdn.example/@hyperframes/core.js\"></script></body></html>";
+        let err = DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": hf_video}]))).unwrap_err();
+        assert!(err.contains("hyperframes"), "{err}");
+
+        let auto_runtime_video = "<!doctype html><html><head><meta name=\"viewport\" content=\"width=1080\"><title>V</title></head>\
+                                  <body><div data-composition-id=\"main\" data-duration=\"10\"></div></body></html>";
+        assert!(DesignArtifact::parse(&kind_input("video", json!([{"path": "index.html", "content": auto_runtime_video}]))).is_ok());
     }
 
     #[test]
@@ -991,7 +1074,7 @@ mod tests {
     #[test]
     fn the_tool_schema_asks_for_files_and_the_direction() {
         let schema = artifact_input_schema();
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]));
+        assert_eq!(schema["required"], json!(["title", "files"]), "a design names its direction when parsed; a deck, video or asset needs none");
         assert_eq!(schema["properties"]["files"]["maxItems"].as_u64(), Some(MAX_FILES as u64));
         assert_eq!(schema["properties"]["elements"]["items"]["properties"]["kind"]["enum"], json!(["section", "component", "element"]));
     }
@@ -1016,6 +1099,6 @@ mod tests {
         let schema = artifact_input_schema();
         assert_eq!(schema["properties"]["finished"]["type"], "boolean");
         assert_eq!(schema["properties"]["remove"]["items"]["type"], "string");
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]), "both are optional");
+        assert_eq!(schema["required"], json!(["title", "files"]), "both are optional");
     }
 }

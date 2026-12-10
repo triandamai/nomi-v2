@@ -36,6 +36,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -56,7 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,8 +66,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -86,7 +93,6 @@ private const val NO_ITEMS = 0
 private const val USER_ROLE = "user"
 /** `chat_nav_working`: "{name} · thinking". */
 private const val WORKING_SUFFIX = " · thinking"
-private const val LAST_OFFSET = 1
 private const val UNTITLED = "New chat"
 /** `mobile_message`: what the composer asks on a phone. */
 internal const val PLACEHOLDER = "Message Nomi"
@@ -188,6 +194,7 @@ fun ChatScreen(
         onAttach = attach,
         onRetryFile = viewModel::retryFile,
         onRemoveFile = viewModel::removeFile,
+        onSelectModel = viewModel::selectModel,
         onSuggestion = viewModel::useSuggestion,
         onBack = onBack,
         modifier = modifier,
@@ -237,18 +244,32 @@ fun ChatContent(
     onRetryFile: (String) -> Unit = {},
     /** Takes a file out of the composer, by its key. */
     onRemoveFile: (String) -> Unit = {},
+    onSelectModel: ((String) -> Unit)? = null,
 ) {
     val latestFeedback = rememberUpdatedState(feedback)
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var composerFocused by remember { mutableStateOf(false) }
+    val dismissKeyboard = remember(focusManager, keyboard) {
+        {
+            keyboard?.hide()
+            focusManager.clearFocus()
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(Ds.bg).testTag(CHAT_SCREEN_TAG)) {
         // The phone's layout follows the window (and the pointer), as the web's does; the pane's own width only picks
         // the desktop's padding: a project's pane (`px-5 pt-5`), or the roomier `lg:` one in a wide pane.
         val phone = isPhoneLayout()
+        val dismissOnTap = phone || NomiTheme.coarsePointer
+        val tapToDismiss = Modifier.dismissKeyboardOnTap(dismissOnTap, { composerFocused }, dismissKeyboard)
         val pane = !phone && !showAppBar
         val wide = !phone && !pane && maxWidth >= WideBreakpoint
         val shownTitle = title.ifBlank { UNTITLED }
         Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             if (showAppBar) {
-                if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                Box(tapToDismiss) {
+                    if (phone) PhoneChatNavBar(shownTitle, onBack = onBack, who = chat?.let(::answering)) else DeskTopBar(shownTitle, onBack, if (wide) WidePadX else DeskPadX)
+                }
             }
             val pad = when {
                 phone -> PaddingValues(start = PhonePadX, end = PhonePadX, top = PhonePadTop, bottom = PhonePadBottom)
@@ -256,7 +277,7 @@ fun ChatContent(
                 wide -> PaddingValues(start = WidePadX, end = WidePadX, top = WidePadTop, bottom = DeskPadBottom)
                 else -> PaddingValues(start = DeskPadX, end = DeskPadX, top = DeskPadTop, bottom = DeskPadBottom)
             }
-            Box(Modifier.weight(FILL).fillMaxWidth()) {
+            Box(Modifier.weight(FILL).fillMaxWidth().then(tapToDismiss)) {
                 val threadStage = when {
                     chat == null -> 0
                     chat.messages.isEmpty() && chat.draft == null && chat.activeAgent == null -> 1
@@ -298,6 +319,9 @@ fun ChatContent(
             val files: (@Composable () -> Unit)? = if (composer.files.isEmpty() && composer.filesNote == null) null else {
                 { ComposerFiles(composer.files, composer.filesNote, phone, onRetryFile, onRemoveFile) }
             }
+            val modelSheetOpen = remember { androidx.compose.runtime.mutableStateOf(false) }
+            val canPickModel = composer.models.isNotEmpty() && onSelectModel != null
+            val trackComposerFocus = Modifier.onFocusChanged { composerFocused = it.hasFocus }
             if (phone) {
                 notices.forEach { ErrorCallout(it, Modifier.padding(horizontal = PhonePadX).padding(bottom = DockGap)) }
                 PhoneComposer(
@@ -305,12 +329,23 @@ fun ChatContent(
                     onValueChange = onDraftChange,
                     onSend = onSend,
                     placeholder = placeholder,
+                    modifier = trackComposerFocus,
+                    model = composer.modelLabel,
+                    onModel = if (canPickModel) ({ modelSheetOpen.value = true }) else null,
                     waiting = waiting,
                     onAttach = onAttach,
                     files = files,
                     attached = attached,
                     blocked = blockedLine(blocked),
                 )
+                if (canPickModel) {
+                    ai.nomi.designsystem.ds.thread.PhoneModelSheet(
+                        open = modelSheetOpen.value,
+                        groups = composer.models,
+                        onPick = { onSelectModel?.invoke(it) },
+                        onClose = { modelSheetOpen.value = false },
+                    )
+                }
             } else {
                 Column(
                     Modifier
@@ -327,6 +362,10 @@ fun ChatContent(
                         onValueChange = onDraftChange,
                         onSend = onSend,
                         placeholder = if (placeholder == PLACEHOLDER) DESK_PLACEHOLDER else placeholder,
+                        modifier = trackComposerFocus,
+                        model = composer.modelLabel,
+                        models = composer.models,
+                        onPickModel = onSelectModel,
                         waiting = waiting,
                         pickerAbove = true,
                         onAttach = onAttach,
@@ -390,36 +429,39 @@ private fun Thread(
 ) {
     val working = chat.activeAgent != null || chat.draft != null
     val rows = remember(chat.messages, chat.draft, chat.activeAgent, timeZone, phone) { threadRows(chat, timeZone, phone) }
+    val reversedRows = remember(rows) { rows.asReversed() }
     val list = rememberLazyListState()
     val count = rows.size
     val state = rememberThreadState()
-    // Where the reader is: following the newest line, or scrolled back (then new replies wait behind Jump to latest).
-    val atEnd by remember { derivedStateOf { !list.canScrollForward } }
-    var unseen by remember { mutableIntStateOf(NO_ITEMS) }
+    // With reverseLayout = true, index 0 is the latest message at the bottom, so canScrollBackward means scrolled up.
+    val atEnd by remember { derivedStateOf { !list.canScrollBackward } }
     val scope = rememberCoroutineScope()
-    // Follow the conversation: new messages and streaming text keep the newest line in view, unless the reader
-    // scrolled back to read; then what arrives is counted on the jump button instead.
-    // Only a new row is a new reply: the words of one already streaming in keep it followed but are not counted again.
-    var counted by remember { mutableIntStateOf(count) }
-    LaunchedEffect(count, chat.draft?.text?.length) {
-        val added = count != counted
-        counted = count
-        if (count <= NO_ITEMS) return@LaunchedEffect
-        if (atEnd || list.firstVisibleItemIndex == NO_ITEMS) list.followToEnd(count - LAST_OFFSET) else if (added) unseen++
+    val lastRowKey = rows.lastOrNull()?.key
+    val lastMessage = chat.messages.lastOrNull()
+    // Initial open already starts at index 0 (the bottom); follow new activity back to index 0 when scrolled up
+    // or when a new row shifts the anchor upward.
+    LaunchedEffect(count, lastRowKey, chat.messages.size, lastMessage?.id, lastMessage?.content?.length, chat.draft?.text?.length, chat.activeAgent) {
+        if (count > NO_ITEMS && list.canScrollBackward) list.scrollToLatest()
     }
-    LaunchedEffect(atEnd) { if (atEnd) unseen = NO_ITEMS }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = list,
             modifier = Modifier.fillMaxSize(),
             contentPadding = pad,
-            verticalArrangement = Arrangement.spacedBy(if (phone) PhoneTurnGap else DeskTurnGap, if (phone) Alignment.Bottom else Alignment.Top),
+            reverseLayout = true,
+            // In reverseLayout, Alignment.Top anchors short threads to the bottom (phone) and Alignment.Bottom to the top (desktop).
+            verticalArrangement = Arrangement.spacedBy(if (phone) PhoneTurnGap else DeskTurnGap, if (phone) Alignment.Top else Alignment.Bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            itemsIndexed(rows, key = { _, row -> row.key }) { _, row ->
+            itemsIndexed(reversedRows, key = { _, row -> row.key }) { _, row ->
+                val ephemeral = row is ThreadRow.Streaming || row is ThreadRow.Working
                 Box(
                     Modifier
-                        .animateItem(fadeInSpec = DsMotion.effects(), placementSpec = DsMotion.spatial(), fadeOutSpec = DsMotion.fast())
+                        .animateItem(
+                            fadeInSpec = if (ephemeral) null else DsMotion.effects(),
+                            placementSpec = DsMotion.spatial(),
+                            fadeOutSpec = if (ephemeral) null else DsMotion.fast(),
+                        )
                         .widthIn(max = ColumnMaxWidth)
                         .fillMaxWidth(),
                 ) {
@@ -430,30 +472,26 @@ private fun Thread(
                 }
             }
         }
-        // Back to the bottom when the reader has scrolled up, with how many replies came in meanwhile.
+        // Back to the bottom when the reader has scrolled up.
         AnimatedVisibility(
             visible = !atEnd && count > NO_ITEMS,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = JumpLift),
             enter = slideInVertically(DsMotion.spatial()) { it } + fadeIn(DsMotion.effects()),
             exit = slideOutVertically(DsMotion.fast()) { it } + fadeOut(DsMotion.fast()),
         ) {
-            JumpToLatest(unseen, onClick = { scope.launch { list.followToEnd(count - LAST_OFFSET) } })
+            JumpToLatest(NO_ITEMS, onClick = { scope.launch { list.scrollToLatest() } })
         }
     }
     ThreadOverlays(phone, state, replies, onDiscardSend, dislikeSettled)
 }
 
-/** Past any row's height: snapping to it lands on the row's end, which the list then clamps to the content's end. */
-private const val ROW_END = Int.MAX_VALUE
-
 /**
- * Follows the thread down to [last]'s end, not its top, so a long reply ends on its reply bar. Off screen, the row is
- * scrolled to first; then the list snaps to its end. Nothing is added to an offset, so a row already on screen is never
- * scrolled back.
+ * Returns a `reverseLayout = true` thread to index 0 (the bottom of the latest row). Off screen, the row is scrolled
+ * to first; then the list snaps to offset 0 so the row's end sits at the bottom of the viewport.
  */
-internal suspend fun LazyListState.followToEnd(last: Int) {
-    if (layoutInfo.visibleItemsInfo.none { it.index == last }) animateScrollToItem(last)
-    scrollToItem(last, ROW_END)
+internal suspend fun LazyListState.scrollToLatest() {
+    if (layoutInfo.visibleItemsInfo.none { it.index == NO_ITEMS }) animateScrollToItem(NO_ITEMS)
+    scrollToItem(NO_ITEMS, NO_ITEMS)
 }
 
 /**
@@ -467,4 +505,25 @@ private fun answering(chat: ChatState): ComposerAgent {
     }
     val last = chat.messages.lastOrNull { it.role != USER_ROLE && it.agentDisplayName != null } ?: return ComposerAgent(Crew.Nomi, Crew.Nomi.displayName)
     return ComposerAgent(crewOf(last), last.agentDisplayName ?: Crew.Nomi.displayName)
+}
+
+internal fun Modifier.dismissKeyboardOnTap(
+    enabled: Boolean,
+    isComposerFocused: () -> Boolean,
+    onDismiss: () -> Unit,
+): Modifier = if (!enabled) this else pointerInput(onDismiss) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val slop = viewConfiguration.touchSlop
+        var moved = false
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Final)
+            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+            if ((change.position - down.position).getDistance() > slop) moved = true
+            if (!change.pressed) {
+                if (!moved && isComposerFocused()) onDismiss()
+                break
+            }
+        }
+    }
 }

@@ -1,16 +1,17 @@
 package ai.nomi.feature.auth
 
+import ai.nomi.core.AppError
+import ai.nomi.core.AppErrorEvent
+import ai.nomi.data.AppErrorHandler
 import ai.nomi.data.GoogleReturn
 import ai.nomi.data.GoogleSignInReturns
 import ai.nomi.data.SessionGate
-import ai.nomi.network.ApiException
 import ai.nomi.network.EmailCodeError
 import ai.nomi.network.EmailCodeException
 import ai.nomi.network.SignInResult
 import ai.nomi.network.VerificationInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,7 @@ import kotlinx.coroutines.launch
 /**
  * The password step, then — when the server asks for one — the emailed-code step ([challenge] set).
  * [mustStartOver]: the sign-in expired or locked, so only "Start over" is left. [notice] is a non-error note
- * ("New code sent").
+ * ("New code sent"). [errorSheet] opens the overlay bottom sheet explaining network, TLS, clock, or server errors.
  */
 data class SignInUiState(
     val email: String = "",
@@ -42,6 +43,8 @@ data class SignInUiState(
     val googleBusy: Boolean = false,
     /** A passing note for the snackbar (the web's toast), cleared once shown. */
     val toast: String? = null,
+    /** Overlay bottom sheet for classified network, TLS, clock, server, or unexpected errors. */
+    val errorSheet: AppErrorEvent? = null,
 ) {
     /** Which page of the sign-in the person is on, for the transitions between them. */
     val step: SignInStep get() = when {
@@ -56,10 +59,8 @@ enum class SignInStep { Password, Code, Forgot, ResetSent }
 
 const val CODE_LENGTH = 6
 private const val SECONDS_PER_MINUTE = 60
-private const val HTTP_UNAUTHORIZED = 401
 private const val MESSAGE_MISSING_FIELDS = "Enter your email and password."
 private const val MESSAGE_BAD_CREDENTIALS = "That email and password don't match."
-private const val MESSAGE_FAILED = "Couldn't sign in. Check your connection and try again."
 
 // The code step's copy matches the web's verify page (frontend/messages/en.json, verify_*).
 private const val MESSAGE_SIX_DIGITS = "Enter the 6-digit code from the email."
@@ -72,11 +73,9 @@ private const val MESSAGE_RESEND_FAILED = "Couldn't send the code email. Try aga
 
 // "Forgot password?" and Google, worded like the web (frontend/messages/en.json, forgot_* and google_*).
 private const val MESSAGE_EMAIL_REQUIRED = "Enter your email."
-private const val MESSAGE_FORGOT_FAILED = "Couldn't send the link. Try again in a moment."
 private const val MESSAGE_RESET_SENT = "Reset link sent."
 private const val MESSAGE_GOOGLE_CANCELLED = "Google sign-in was cancelled."
 private const val MESSAGE_GOOGLE_UNAVAILABLE = "Google sign-in isn't available right now."
-private const val MESSAGE_GOOGLE_FAILED = "Couldn't sign in with Google. Try again."
 private const val GOOGLE_UNAVAILABLE = "unavailable"
 /** The reset email's language; the app speaks English. */
 private const val RESET_LANGUAGE = "en"
@@ -114,16 +113,21 @@ class SignInViewModel(
 
     fun toastShown() = mutableState.update { it.copy(toast = null) }
 
+    fun dismissErrorSheet() = mutableState.update { it.copy(errorSheet = null) }
+
     /** Off to Google: [open] shows [googleUrl] in the browser; the answer comes back through the returns flow. */
     fun continueWithGoogle(open: (String) -> Unit) {
         if (mutableState.value.busy || mutableState.value.googleBusy) return
-        mutableState.update { it.copy(googleBusy = true, error = null) }
-        try {
-            open(googleUrl)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            mutableState.update { it.copy(googleBusy = false, error = MESSAGE_GOOGLE_FAILED) }
+        mutableState.update { it.copy(googleBusy = true, error = null, errorSheet = null) }
+        viewModelScope.launch {
+            AppErrorHandler.run(
+                context = "sign-in google open",
+                onError = { error, _ ->
+                    mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error) { continueWithGoogle(open) }) }
+                },
+            ) {
+                open(googleUrl)
+            }
         }
     }
 
@@ -144,15 +148,17 @@ class SignInViewModel(
             }
             is GoogleReturn.Code -> {
                 exchanging = true
-                mutableState.update { it.copy(googleBusy = true, error = null) }
+                mutableState.update { it.copy(googleBusy = true, error = null, errorSheet = null) }
                 try {
-                    gate.signInWithGoogle(answer.code, answer.state)
-                    mutableState.update { it.copy(googleBusy = false) }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    println("nomi: sign-in google failed: $e")
-                    mutableState.update { it.copy(googleBusy = false, error = MESSAGE_GOOGLE_FAILED, toast = MESSAGE_GOOGLE_FAILED) }
+                    AppErrorHandler.run(
+                        context = "sign-in google",
+                        onError = { error, _ ->
+                            mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error)) }
+                        },
+                    ) {
+                        gate.signInWithGoogle(answer.code, answer.state)
+                        mutableState.update { it.copy(googleBusy = false) }
+                    }
                 } finally {
                     exchanging = false
                 }
@@ -161,13 +167,13 @@ class SignInViewModel(
     }
 
     /** "Forgot password?": the reset-link step, keeping the email typed so far. */
-    fun openForgot() = mutableState.update { it.copy(forgot = true, resetSentTo = null, error = null, busy = false) }
+    fun openForgot() = mutableState.update { it.copy(forgot = true, resetSentTo = null, error = null, errorSheet = null, busy = false) }
 
     /** Back to the password step from the reset-link steps. */
-    fun closeForgot() = mutableState.update { it.copy(forgot = false, resetSentTo = null, error = null) }
+    fun closeForgot() = mutableState.update { it.copy(forgot = false, resetSentTo = null, error = null, errorSheet = null) }
 
     /** "Use a different email": back to the reset-link form. */
-    fun forgotAgain() = mutableState.update { it.copy(resetSentTo = null, error = null) }
+    fun forgotAgain() = mutableState.update { it.copy(resetSentTo = null, error = null, errorSheet = null) }
 
     fun sendResetLink() {
         val current = mutableState.value
@@ -177,18 +183,17 @@ class SignInViewModel(
             mutableState.update { it.copy(error = MESSAGE_EMAIL_REQUIRED) }
             return
         }
-        mutableState.update { it.copy(busy = true, error = null) }
+        mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            val next = try {
+            AppErrorHandler.run(
+                context = "sign-in forgot-password",
+                onError = { error, _ ->
+                    mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::sendResetLink)) }
+                },
+            ) {
                 gate.forgotPassword(email, RESET_LANGUAGE)
-                mutableState.value.copy(busy = false, resetSentTo = email, toast = MESSAGE_RESET_SENT)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                println("nomi: sign-in forgot-password failed: $e")
-                mutableState.value.copy(busy = false, error = MESSAGE_FORGOT_FAILED, toast = MESSAGE_FORGOT_FAILED)
+                mutableState.update { it.copy(busy = false, resetSentTo = email, toast = MESSAGE_RESET_SENT) }
             }
-            mutableState.value = next
         }
     }
 
@@ -208,24 +213,23 @@ class SignInViewModel(
             mutableState.update { it.copy(error = MESSAGE_MISSING_FIELDS) }
             return
         }
-        mutableState.update { it.copy(busy = true, error = null) }
+        mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            val next = try {
+            AppErrorHandler.run(
+                context = "sign-in",
+                onError = { error, _ ->
+                    if (error is AppError.Unauthorized) {
+                        mutableState.update { it.copy(busy = false, error = MESSAGE_BAD_CREDENTIALS, toast = MESSAGE_BAD_CREDENTIALS) }
+                    } else {
+                        mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::submit)) }
+                    }
+                },
+            ) {
                 when (val result = gate.signIn(email, current.password)) {
-                    is SignInResult.SignedIn -> mutableState.value.copy(busy = false, password = "")
-                    is SignInResult.EmailCode -> mutableState.value.copy(busy = false, challenge = result.verification, code = "")
+                    is SignInResult.SignedIn -> mutableState.update { it.copy(busy = false, password = "") }
+                    is SignInResult.EmailCode -> mutableState.update { it.copy(busy = false, challenge = result.verification, code = "") }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ApiException) {
-                println("nomi: sign-in api error (${e.status}): $e")
-                val message = if (e.status == HTTP_UNAUTHORIZED) MESSAGE_BAD_CREDENTIALS else MESSAGE_FAILED
-                mutableState.value.copy(busy = false, error = message, toast = message)
-            } catch (e: Exception) {
-                println("nomi: sign-in failed: $e")
-                mutableState.value.copy(busy = false, error = MESSAGE_FAILED, toast = MESSAGE_FAILED)
             }
-            mutableState.value = next
         }
     }
 
@@ -237,24 +241,28 @@ class SignInViewModel(
             mutableState.update { it.copy(error = MESSAGE_SIX_DIGITS) }
             return
         }
-        mutableState.update { it.copy(busy = true, error = null, notice = null) }
+        mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            val next = try {
+            AppErrorHandler.run(
+                context = "sign-in verify-code",
+                onError = { error, raw ->
+                    if (raw is EmailCodeException) {
+                        mutableState.update {
+                            when (val codeError = raw.error) {
+                                is EmailCodeError.WrongCode -> it.copy(busy = false, code = "", error = wrongCodeMessage(codeError.attemptsLeft))
+                                EmailCodeError.TooManyAttempts -> it.copy(busy = false, error = MESSAGE_LOCKED, mustStartOver = true)
+                                EmailCodeError.Expired -> it.copy(busy = false, error = MESSAGE_EXPIRED, mustStartOver = true)
+                                else -> it.copy(busy = false, error = MESSAGE_CODE_FAILED)
+                            }
+                        }
+                    } else {
+                        mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::submitCode)) }
+                    }
+                },
+            ) {
                 gate.verifyCode(challenge.challengeId, current.code)
-                mutableState.value.copy(busy = false, password = "", code = "")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: EmailCodeException) {
-                when (val error = e.error) {
-                    is EmailCodeError.WrongCode -> mutableState.value.copy(busy = false, code = "", error = wrongCodeMessage(error.attemptsLeft))
-                    EmailCodeError.TooManyAttempts -> mutableState.value.copy(busy = false, error = MESSAGE_LOCKED, mustStartOver = true)
-                    EmailCodeError.Expired -> mutableState.value.copy(busy = false, error = MESSAGE_EXPIRED, mustStartOver = true)
-                    else -> mutableState.value.copy(busy = false, error = MESSAGE_CODE_FAILED)
-                }
-            } catch (_: Exception) {
-                mutableState.value.copy(busy = false, error = MESSAGE_CODE_FAILED)
+                mutableState.update { it.copy(busy = false, password = "", code = "") }
             }
-            mutableState.value = next
         }
     }
 
@@ -262,25 +270,29 @@ class SignInViewModel(
         val current = mutableState.value
         val challenge = current.challenge ?: return
         if (current.busy || current.mustStartOver) return
-        mutableState.update { it.copy(busy = true, error = null, notice = null) }
+        mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            val next = try {
+            AppErrorHandler.run(
+                context = "sign-in resend-code",
+                onError = { error, raw ->
+                    if (raw is EmailCodeException) {
+                        mutableState.update {
+                            when (val codeError = raw.error) {
+                                is EmailCodeError.Wait -> it.copy(busy = false, error = waitMessage(codeError.seconds))
+                                EmailCodeError.TooManyCodes -> it.copy(busy = false, error = MESSAGE_NO_MORE_CODES, mustStartOver = true)
+                                EmailCodeError.Expired, EmailCodeError.TooManyAttempts ->
+                                    it.copy(busy = false, error = MESSAGE_EXPIRED, mustStartOver = true)
+                                else -> it.copy(busy = false, error = MESSAGE_RESEND_FAILED)
+                            }
+                        }
+                    } else {
+                        mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::resendCode)) }
+                    }
+                },
+            ) {
                 val fresh = gate.resendCode(challenge.challengeId)
-                mutableState.value.copy(busy = false, challenge = fresh, code = "", notice = MESSAGE_RESENT)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: EmailCodeException) {
-                when (val error = e.error) {
-                    is EmailCodeError.Wait -> mutableState.value.copy(busy = false, error = waitMessage(error.seconds))
-                    EmailCodeError.TooManyCodes -> mutableState.value.copy(busy = false, error = MESSAGE_NO_MORE_CODES, mustStartOver = true)
-                    EmailCodeError.Expired, EmailCodeError.TooManyAttempts ->
-                        mutableState.value.copy(busy = false, error = MESSAGE_EXPIRED, mustStartOver = true)
-                    else -> mutableState.value.copy(busy = false, error = MESSAGE_RESEND_FAILED)
-                }
-            } catch (_: Exception) {
-                mutableState.value.copy(busy = false, error = MESSAGE_RESEND_FAILED)
+                mutableState.update { it.copy(busy = false, challenge = fresh, code = "", notice = MESSAGE_RESENT) }
             }
-            mutableState.value = next
         }
     }
 

@@ -146,31 +146,37 @@ private fun CodeTokenKind.color(): Color = when (this) {
  * with a footer toggle (native copy: frontend-new has no key for it).
  */
 @Composable
-fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = null, file: String? = null, tokens: List<List<CodeToken>>? = null) {
+fun CodeBlock(
+    code: String,
+    modifier: Modifier = Modifier,
+    language: String? = null,
+    file: String? = null,
+    tokens: List<List<CodeToken>>? = null,
+    defaultExpanded: Boolean = false,
+) {
     val copier = rememberCopier()
     val allLines = tokens ?: plainLines(code)
-    val foldable = allLines.size > CODE_FOLDED_LINES
-    var open by rememberSaveable(code) { mutableStateOf(false) }
-    val lines = if (foldable && !open) allLines.take(CODE_FOLDED_LINES) else allLines
+    var open by rememberSaveable(code) { mutableStateOf(defaultExpanded) }
+    val lineCountLabel = if (allLines.size == 1) "1 line" else "${allLines.size} lines"
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
-        footer = if (foldable) {
-            {
-                DsHitArea {
-                    DsText(
-                        if (open) "Show less" else "Show all %d lines".fill(allLines.size),
-                        Ds.caption, Ds.text2,
-                        Modifier.clip(DsShapes.xs).clickable(role = Role.Button) { open = !open },
-                    )
-                }
-            }
-        } else {
-            null
-        },
+        headerDivider = open,
         header = {
-            if (language != null) Text(language, style = Ds.label, color = Ds.text3)
-            DsText(file ?: "", Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouch)
+                    .clip(DsShapes.xs)
+                    .clickable(role = Role.Button) { open = !open },
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(if (open) Lucide.ChevronDown else Lucide.ChevronRight, 14.dp, Ds.text3)
+                if (language != null) Text(language, style = Ds.label, color = Ds.text3)
+                if (file != null) DsText(file, Ds.label, Ds.text2, Modifier.weight(1f, fill = false), singleLine = true)
+                Text(lineCountLabel, style = Ds.caption, color = Ds.text3)
+            }
             Row(
                 Modifier.heightIn(min = MinTouch).clip(DsShapes.xs).clickable(role = Role.Button) { copier.copy(code) },
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -181,16 +187,18 @@ fun CodeBlock(code: String, modifier: Modifier = Modifier, language: String? = n
             }
         },
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 12.dp, end = 14.dp)) {
-            Column {
-                lines.forEachIndexed { index, _ -> Text((index + 1).toString(), style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp)) }
-            }
-            Column(Modifier.padding(start = 14.dp)) {
-                lines.forEach { line ->
-                    Text(
-                        buildAnnotatedString { line.forEach { token -> withStyle(SpanStyle(color = token.kind.color())) { append(token.text) } } },
-                        style = style, softWrap = false,
-                    )
+        if (open) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(top = 12.dp, bottom = 12.dp, end = 14.dp)) {
+                Column {
+                    allLines.forEachIndexed { index, _ -> Text((index + 1).toString(), style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp)) }
+                }
+                Column(Modifier.padding(start = 14.dp)) {
+                    allLines.forEach { line ->
+                        Text(
+                            buildAnnotatedString { line.forEach { token -> withStyle(SpanStyle(color = token.kind.color())) { append(token.text) } } },
+                            style = style, softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -204,17 +212,38 @@ data class DiffRequest(val agent: Crew, val name: String, val files: Int)
 
 /** A change to one file: its path and +/− counts, the hunks with old and new line numbers, and apply or reject. */
 @Composable
-fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, request: DiffRequest? = null, onApply: (() -> Unit)? = null, onReject: (() -> Unit)? = null) {
+fun Diff(
+    path: String,
+    hunks: List<DiffHunk>,
+    modifier: Modifier = Modifier,
+    request: DiffRequest? = null,
+    onApply: (() -> Unit)? = null,
+    onReject: (() -> Unit)? = null,
+    defaultExpanded: Boolean = false,
+) {
     val (added, removed) = diffStats(hunks)
+    var open by rememberSaveable(path, added, removed) { mutableStateOf(defaultExpanded) }
     val style = Ds.mono.copy(lineHeight = Ds.mono.fontSize * CODE_LINE_HEIGHT)
     DsCard(
         modifier,
+        headerDivider = open,
         header = {
-            DsIcon(Lucide.FileDiff, 14.dp, Ds.text2)
-            DsText(path, Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
-            Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$added lines added, $removed removed" }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("+$added", style = Ds.label, color = Ds.accent)
-                Text("−$removed", style = Ds.label, color = Ds.danger)
+            Row(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = MinTouch)
+                    .clip(DsShapes.xs)
+                    .clickable(role = Role.Button) { open = !open },
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(if (open) Lucide.ChevronDown else Lucide.ChevronRight, 14.dp, Ds.text3)
+                DsIcon(Lucide.FileDiff, 14.dp, Ds.text2)
+                DsText(path, Ds.label, Ds.text2, Modifier.weight(1f), singleLine = true)
+                Row(Modifier.semantics(mergeDescendants = true) { contentDescription = "$added lines added, $removed removed" }, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("+$added", style = Ds.label, color = Ds.accent)
+                    Text("−$removed", style = Ds.label, color = Ds.danger)
+                }
             }
         },
         footer = if (request != null || onApply != null || onReject != null) {
@@ -235,36 +264,37 @@ fun Diff(path: String, hunks: List<DiffHunk>, modifier: Modifier = Modifier, req
             null
         },
     ) {
-        // Rows as wide as the widest line (and at least the card), so a line's colour runs the full width.
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val cardWidth = maxWidth
-        Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).widthIn(min = cardWidth).padding(bottom = 6.dp)) {
-            hunks.forEach { hunk ->
-                Text(hunk.header, style = Ds.label, color = Ds.text3, modifier = Modifier.fillMaxWidth().background(Ds.surface).padding(horizontal = 14.dp, vertical = 4.dp))
-                hunk.lines.forEach { line ->
-                    val bg = when (line.kind) {
-                        DiffLineKind.Add -> Ds.diffAdd
-                        DiffLineKind.Del -> Ds.diffDel
-                        DiffLineKind.Context -> Color.Transparent
-                    }
-                    Row(
-                        Modifier.fillMaxWidth().background(bg).then(
-                            if (line.kind == DiffLineKind.Context) Modifier
-                            else Modifier.semantics(mergeDescendants = true) { contentDescription = (if (line.kind == DiffLineKind.Add) "Added: " else "Removed: ") + line.text },
-                        ),
-                    ) {
-                        Text(line.old?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-                        Text(line.new?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
-                        Text(
-                            when (line.kind) { DiffLineKind.Add -> "+"; DiffLineKind.Del -> "−"; DiffLineKind.Context -> "" },
-                            style = style, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp),
-                            color = when (line.kind) { DiffLineKind.Add -> Ds.accent; DiffLineKind.Del -> Ds.danger; DiffLineKind.Context -> Ds.text3 },
-                        )
-                        Text(line.text, style = style, softWrap = false, color = if (line.kind == DiffLineKind.Context) Ds.text2 else Ds.text, modifier = Modifier.padding(end = 14.dp))
+        if (open) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val cardWidth = maxWidth
+                Column(Modifier.horizontalScroll(rememberScrollState()).width(IntrinsicSize.Max).widthIn(min = cardWidth).padding(bottom = 6.dp)) {
+                    hunks.forEach { hunk ->
+                        Text(hunk.header, style = Ds.label, color = Ds.text3, modifier = Modifier.fillMaxWidth().background(Ds.surface).padding(horizontal = 14.dp, vertical = 4.dp))
+                        hunk.lines.forEach { line ->
+                            val bg = when (line.kind) {
+                                DiffLineKind.Add -> Ds.diffAdd
+                                DiffLineKind.Del -> Ds.diffDel
+                                DiffLineKind.Context -> Color.Transparent
+                            }
+                            Row(
+                                Modifier.fillMaxWidth().background(bg).then(
+                                    if (line.kind == DiffLineKind.Context) Modifier
+                                    else Modifier.semantics(mergeDescendants = true) { contentDescription = (if (line.kind == DiffLineKind.Add) "Added: " else "Removed: ") + line.text },
+                                ),
+                            ) {
+                                Text(line.old?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
+                                Text(line.new?.toString() ?: "", style = style, color = Ds.text3, textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
+                                Text(
+                                    when (line.kind) { DiffLineKind.Add -> "+"; DiffLineKind.Del -> "−"; DiffLineKind.Context -> "" },
+                                    style = style, textAlign = TextAlign.Center, modifier = Modifier.width(24.dp),
+                                    color = when (line.kind) { DiffLineKind.Add -> Ds.accent; DiffLineKind.Del -> Ds.danger; DiffLineKind.Context -> Ds.text3 },
+                                )
+                                Text(line.text, style = style, softWrap = false, color = if (line.kind == DiffLineKind.Context) Ds.text2 else Ds.text, modifier = Modifier.padding(end = 14.dp))
+                            }
+                        }
                     }
                 }
             }
-        }
         }
     }
 }

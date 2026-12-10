@@ -680,6 +680,7 @@ fun PhoneSheetRow(icon: NomiGlyph, label: String, onClick: () -> Unit, modifier:
         modifier
             .fillMaxWidth()
             .height(SheetRowHeight)
+            .clip(DsShapes.md)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = SheetRowPadX),
         horizontalArrangement = Arrangement.spacedBy(SheetRowGap),

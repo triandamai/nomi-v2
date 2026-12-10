@@ -146,11 +146,32 @@ impl Tool for GenerateImage {
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "prompt": {"type": "string", "description": "What the image shows, or what to change in the source"},
+                    "prompt": {"type": "string", "description": "What the image shows, or what to change in the source (omit only when using prompts for batch generation)"},
+                    "prompts": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 4,
+                        "description": "Up to 4 independent image briefs generated in parallel in one turn (shares aspect_ratio, sources, format, and image_size)"
+                    },
                     "aspect_ratio": {"type": "string", "enum": nomi_tools_images::ASPECT_RATIOS, "description": "Its shape; 1:1 when left out"},
-                    "source": {"type": "string", "description": "The image to change: _images/<file> from this chat, or an attachment id"}
-                },
-                "required": ["prompt"]
+                    "source": {"type": "string", "description": "Single reference image to edit or match: _images/<file> from this chat, or an attachment id"},
+                    "sources": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 4,
+                        "description": "Up to 4 reference images (style transfer, mascot consistency, multi-image compositing): _images/<file> or attachment ids"
+                    },
+                    "format": {
+                        "type": "string",
+                        "enum": nomi_tools_images::IMAGE_FORMATS,
+                        "description": "Output container: jpeg (default, photos) or png (crisp illustrations or flat graphic fills)"
+                    },
+                    "image_size": {
+                        "type": "string",
+                        "enum": nomi_tools_images::TOOL_IMAGE_SIZES,
+                        "description": "Resolution tier: 1K (default, cards/thumbnails) or 2K (hero illustrations or slides)"
+                    }
+                }
             }),
         }
     }
@@ -168,10 +189,7 @@ impl Tool for GenerateImage {
         use nomi_agent_core::prompts::{DESIGN_IMAGES_ALLOWANCE, DESIGN_IMAGES_NOT_SET_UP, DESIGN_IMAGE_MADE};
         let (session_id, user_id) = (ctx.session_id, ctx.user_id);
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Image).await?;
-        let prompt = input.get("prompt").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).ok_or("prompt is required")?;
-        if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
-            return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
-        }
+        let prompts_list = parse_image_prompts(&input)?;
         let (settings, secrets) = nomi_tools_images::settings(&mut **conn).await;
         let (base_url, key) = match &self.config {
             Some(config) => (config.base_url.clone(), config.key.clone()),
@@ -181,31 +199,134 @@ impl Tool for GenerateImage {
         if nomi_usage::allowance_used_up_in(&mut **conn, user_id).await.unwrap_or(false) {
             return Err(DESIGN_IMAGES_ALLOWANCE.to_string());
         }
-        let source = match input.get("source").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
-            Some(source) => Some(image_source(conn, session_id, user_id, source).await?),
-            None => None,
-        };
-        let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
-        let body = nomi_tools_images::interaction_body(&settings, prompt, aspect, source.as_ref().map(|(mime, bytes)| (mime.as_str(), bytes.as_slice())));
-        let (mime, bytes) = nomi_tools_images::generate_at(&base_url, &key, &body).await.map_err(|e| format!("{e}. {CARRY_ON}"))?;
-        let file = design_images::new_file_name(&mime);
-        let seen = ToolMedia { media_type: mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
-        nomi_storage::blob::attachment_store()
-            .put_bytes(&design_images::key(session_id, &file), bytes, &mime)
-            .await
-            .map_err(|e| format!("couldn't keep the image: {e}"))?;
-        let cost = nomi_tools_images::cost(&settings.model, &settings.image_size);
-        if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
-            tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
+        let source_names = parse_image_sources(&input)?;
+        let mut loaded_sources: Vec<(String, Vec<u8>)> = Vec::with_capacity(source_names.len());
+        for src in &source_names {
+            loaded_sources.push(image_source(conn, session_id, user_id, src).await?);
         }
-        let path = design_images::path_in_version(&file);
-        let shown = ContentBlock::Image { url: design_images::url(session_id, &file), aspect: aspect.to_string(), size: settings.image_size.clone(), model: settings.model.clone(), usd: cost.usd };
-        Ok(ToolOutcome {
-            display_text: DESIGN_IMAGE_MADE.replace("{path}", &path).replace("{aspect}", aspect).replace("{model}", &settings.model).replace("{usd}", &format!("{:.2}", cost.usd)),
-            block: Some(shown),
-            media: vec![seen],
-        })
+        let source_refs: Vec<(&str, &[u8])> = loaded_sources.iter().map(|(m, b)| (m.as_str(), b.as_slice())).collect();
+
+        let aspect = nomi_tools_images::aspect_ratio(input.get("aspect_ratio").and_then(Value::as_str));
+        let req_size = nomi_tools_images::image_size(input.get("image_size").and_then(Value::as_str), &settings.image_size);
+        let req_mime = nomi_tools_images::output_mime(input.get("format").and_then(Value::as_str));
+
+        let bodies: Vec<Value> = prompts_list
+            .iter()
+            .map(|prompt| nomi_tools_images::interaction_body_with_options(&settings, prompt, aspect, req_size, req_mime, &source_refs))
+            .collect();
+        let results = futures::future::join_all(bodies.iter().map(|body| nomi_tools_images::generate_at(&base_url, &key, body))).await;
+
+        let is_batch = prompts_list.len() > 1;
+        let cost = nomi_tools_images::cost(&settings.model, req_size);
+        let mut media = Vec::new();
+        let mut saved_paths = Vec::new();
+        let mut first_block = None;
+        let mut errors = Vec::new();
+
+        for (idx, res) in results.into_iter().enumerate() {
+            match res {
+                Ok((out_mime, bytes)) => {
+                    let file = design_images::new_file_name(&out_mime);
+                    let seen = ToolMedia { media_type: out_mime.clone(), data: nomi_tools_images::to_base64(&bytes), name: file.clone() };
+                    nomi_storage::blob::attachment_store()
+                        .put_bytes(&design_images::key(session_id, &file), bytes, &out_mime)
+                        .await
+                        .map_err(|e| format!("couldn't keep the image: {e}"))?;
+                    if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
+                        tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
+                    }
+                    let path = design_images::path_in_version(&file);
+                    if first_block.is_none() {
+                        first_block = Some(ContentBlock::Image {
+                            url: design_images::url(session_id, &file),
+                            aspect: aspect.to_string(),
+                            size: req_size.to_string(),
+                            model: settings.model.clone(),
+                            usd: cost.usd,
+                        });
+                    }
+                    saved_paths.push(path);
+                    media.push(seen);
+                }
+                Err(e) => {
+                    if !is_batch {
+                        return Err(format!("{e}. {CARRY_ON}"));
+                    }
+                    errors.push(format!("#{} ({e})", idx + 1));
+                }
+            }
+        }
+
+        if saved_paths.is_empty() {
+            let reason = errors.first().cloned().unwrap_or_else(|| "no images were returned".to_string());
+            return Err(format!("{reason}. {CARRY_ON}"));
+        }
+
+        if !is_batch && errors.is_empty() {
+            return Ok(ToolOutcome {
+                display_text: DESIGN_IMAGE_MADE.replace("{path}", &saved_paths[0]).replace("{aspect}", aspect),
+                block: first_block,
+                media,
+            });
+        }
+
+        let mut display_text = format!(
+            "Generated {} image{} ({aspect}, {req_size}, place with `type: \"image\"` or `<img src=\"...\">`): {}",
+            saved_paths.len(),
+            if saved_paths.len() == 1 { "" } else { "s" },
+            saved_paths.join(", ")
+        );
+        if !errors.is_empty() {
+            display_text.push_str(&format!(" — {} failed: {}", errors.len(), errors.join("; ")));
+        }
+        Ok(ToolOutcome { display_text, block: first_block, media })
     }
+}
+
+fn parse_image_prompts(input: &Value) -> Result<Vec<String>, String> {
+    if let Some(arr) = input.get("prompts").and_then(Value::as_array) {
+        let mut prompts = Vec::new();
+        for raw in arr {
+            if let Some(trimmed) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if trimmed.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+                    return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
+                }
+                prompts.push(trimmed.to_string());
+            }
+        }
+        if prompts.is_empty() {
+            return Err("prompt is required".to_string());
+        }
+        if prompts.len() > 4 {
+            return Err("at most 4 prompts per batch call".to_string());
+        }
+        return Ok(prompts);
+    }
+    let prompt = input.get("prompt").and_then(Value::as_str).map(str::trim).filter(|p| !p.is_empty()).ok_or("prompt is required")?;
+    if prompt.chars().count() > MAX_IMAGE_PROMPT_CHARS {
+        return Err(format!("the prompt is at most {MAX_IMAGE_PROMPT_CHARS} characters"));
+    }
+    Ok(vec![prompt.to_string()])
+}
+
+fn parse_image_sources(input: &Value) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(single) = input.get("source").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+        out.push(single.to_string());
+    }
+    if let Some(arr) = input.get("sources").and_then(Value::as_array) {
+        for raw in arr {
+            if let Some(trimmed) = raw.as_str().map(str::trim).filter(|s| !s.is_empty()) {
+                if !out.iter().any(|existing| existing == trimmed) {
+                    out.push(trimmed.to_string());
+                }
+            }
+        }
+    }
+    if out.len() > 4 {
+        return Err("at most 4 reference images in sources".to_string());
+    }
+    Ok(out)
 }
 
 /// `list_connected_tools`.
@@ -489,20 +610,20 @@ impl Tool for ScreenshotPreview {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: SCREENSHOT_PREVIEW.to_string(),
-            description: "Render a PNG screenshot of your saved .pen preview so you can visually inspect what you designed \
-                          instead of designing blind. Pass target='all' (or omit) for the full canvas overview, a screen id \
-                          or name (e.g. 'menu-phone', 'design-system') to inspect a full screen, or any element id (e.g. \
-                          'hero-section', 'button-primary') to zoom in on a single component or section. Also returns layout \
-                          bounding boxes and automatic visual diagnostics (overlaps, overflows, missing fills, unresolved tokens). \
-                          Always call this after save_preview and fix anything that looks cramped, misaligned, or generic before \
-                          presenting to the user."
+            description: "Render a PNG screenshot of your saved preview (design, asset, HTML deck, or HTML video) so you can \
+                          visually inspect what you designed instead of working blind. Pass target='all' (or omit) for the full \
+                          canvas overview / slide contact sheet / 5-frame video storyboard, a screen/slide/element id (e.g. \
+                          'menu-phone', 'slide-2', 'hero-section') to zoom in, or a video timestamp (e.g. 't=2.5') for a single \
+                          frame. Also returns bounding metadata and automatic visual diagnostics (contrast, surface neutrality, \
+                          border soup, slide overflow, broken images, safe-area & motion checks). Always call this after \
+                          save_preview and fix issues before presenting."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "target": {
                         "type": "string",
-                        "description": "What to screenshot: omit or 'all' for every screen on the canvas, a screen id/name for one artboard, or any element id to zoom in on that component/section"
+                        "description": "What to screenshot: omit or 'all' for overview/contact-sheet, a screen/slide/element id, or a video timestamp like 't=2.5'"
                     },
                     "version": {
                         "type": "integer",
@@ -511,7 +632,7 @@ impl Tool for ScreenshotPreview {
                     "theme": {
                         "type": "string",
                         "enum": ["light", "dark"],
-                        "description": "Optional theme override ('light' or 'dark') to inspect the target in that theme"
+                        "description": "Optional theme override ('light' or 'dark') for .pen previews"
                     }
                 }
             }),
@@ -533,27 +654,57 @@ impl Tool for ScreenshotPreview {
             "the preview couldn't be read right now".to_string()
         };
         let asked = input.get("version").and_then(Value::as_i64).and_then(|v| i32::try_from(v).ok());
-        let version = match asked {
+        let (version, manifest) = match asked {
             Some(version) => {
-                design_artifact::version(&mut **conn, session_id, version)
+                let manifest = design_artifact::version(&mut **conn, session_id, version)
                     .await
                     .map_err(unread)?
                     .ok_or_else(|| format!("this chat has no preview version {version}"))?;
-                version
+                (version, manifest)
             }
             None => design_artifact::latest(&mut **conn, session_id)
                 .await
                 .map_err(unread)?
-                .map(|(v, _)| v)
                 .ok_or_else(|| format!("there is no preview in this chat yet: build one with {SAVE_PREVIEW}"))?,
         };
         let files = design_artifact::files(&mut **conn, session_id, version).await.map_err(unread)?;
-        let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
         let target = input.get("target").and_then(Value::as_str);
         let theme = input.get("theme").and_then(Value::as_str);
 
-        let shot = crate::render::render_pen_screenshot(&file_refs, target, theme)?;
-        let summary = screenshot_message(version, &shot);
+        let mut unique_paths = std::collections::BTreeSet::new();
+        for f in &files {
+            for path in extract_design_image_paths(&f.content) {
+                unique_paths.insert(path);
+            }
+        }
+        let store = nomi_storage::blob::attachment_store();
+        let fetched_images: Vec<(String, (String, Vec<u8>))> = {
+            use futures::stream::{self, StreamExt};
+            stream::iter(unique_paths.into_iter().filter_map(|path| {
+                let (key, mime) = nomi_agent_core::design_images::file_of(&path).map(|file| {
+                    (
+                        nomi_agent_core::design_images::key(session_id, file),
+                        nomi_agent_core::design_images::content_type(file).to_string(),
+                    )
+                })?;
+                Some((path, key, mime))
+            }))
+            .map(|(path, key, mime)| {
+                let store = store.clone();
+                async move {
+                    match store.get_bytes(&key).await {
+                        Ok(Some(bytes)) => Some((path, (mime, bytes))),
+                        _ => None,
+                    }
+                }
+            })
+            .buffer_unordered(16)
+            .filter_map(|item| async move { item })
+            .collect()
+            .await
+        };
+        let image_bytes: std::collections::HashMap<String, (String, Vec<u8>)> = fetched_images.into_iter().collect();
+
         let slug = target
             .map(str::trim)
             .filter(|t| !t.is_empty())
@@ -561,12 +712,86 @@ impl Tool for ScreenshotPreview {
             .chars()
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c.to_ascii_lowercase() } else { '-' })
             .collect::<String>();
-        Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
-            media_type: "image/png".to_string(),
-            data: shot.png_base64,
-            name: format!("preview-v{version}-{slug}.png"),
-        }]))
+
+        match manifest.kind {
+            design_artifact::Kind::Deck | design_artifact::Kind::Video => {
+                let bundled = nomi_agent_core::video_runtime::bundle_for(manifest.kind, &files);
+                let render_files: Vec<nomi_render::RenderFile> = bundled
+                    .into_iter()
+                    .map(|f| nomi_render::RenderFile { path: f.path, content: f.content })
+                    .collect();
+                let binary_files: Vec<nomi_render::RenderBinaryFile> = image_bytes
+                    .into_iter()
+                    .map(|(path, (_, bytes))| nomi_render::RenderBinaryFile { path, bytes })
+                    .collect();
+                let kind = if manifest.kind == design_artifact::Kind::Deck {
+                    nomi_render::RenderKind::DeckPdf
+                } else {
+                    nomi_render::RenderKind::VideoMp4
+                };
+                let req = nomi_render::RenderRequest {
+                    kind,
+                    title: Some(manifest.title.clone()),
+                    files: render_files,
+                    binary_files,
+                };
+                let shot = if manifest.kind == design_artifact::Kind::Deck {
+                    nomi_render::Renderer::shared().inspect_deck(&req, target).await
+                } else {
+                    nomi_render::Renderer::shared().inspect_video(&req, target).await
+                }
+                .map_err(|e| format!("couldn't screenshot {}: {e}", manifest.kind.name()))?;
+                let summary = html_inspect_message(version, manifest.kind, &shot);
+                Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
+                    media_type: "image/png".to_string(),
+                    data: nomi_tools_images::to_base64(&shot.png),
+                    name: format!("preview-v{version}-{slug}.png"),
+                }]))
+            }
+            design_artifact::Kind::Design | design_artifact::Kind::Asset => {
+                let file_refs: Vec<(&str, &str)> = files.iter().map(|f| (f.path.as_str(), f.content.as_str())).collect();
+                let families = crate::fonts::extract_font_families(&file_refs);
+                let fontdb = crate::fonts::FontCache::global().ensure_loaded(&families).await;
+                let images: std::collections::HashMap<String, String> = image_bytes
+                    .into_iter()
+                    .map(|(path, (mime, bytes))| (path, format!("data:{mime};base64,{}", nomi_tools_images::to_base64(&bytes))))
+                    .collect();
+                let owned_files: Vec<(String, String)> = files.into_iter().map(|f| (f.path, f.content)).collect();
+                let owned_target = target.map(str::to_string);
+                let owned_theme = theme.map(str::to_string);
+                let shot = tokio::task::spawn_blocking(move || {
+                    let refs: Vec<(&str, &str)> = owned_files.iter().map(|(p, c)| (p.as_str(), c.as_str())).collect();
+                    crate::render::render_pen_screenshot_with_assets(&refs, owned_target.as_deref(), owned_theme.as_deref(), &images, fontdb)
+                })
+                .await
+                .map_err(|e| format!("screenshot worker failed: {e}"))??;
+                let summary = screenshot_message(version, &shot);
+                Ok(ToolOutcome::text(summary).with_media(vec![ToolMedia {
+                    media_type: "image/png".to_string(),
+                    data: shot.png_base64,
+                    name: format!("preview-v{version}-{slug}.png"),
+                }]))
+            }
+        }
     }
+}
+
+fn extract_design_image_paths(content: &str) -> Vec<String> {
+    let prefix = nomi_agent_core::design_images::PREFIX;
+    let mut out = Vec::new();
+    let mut rest = content;
+    while let Some(idx) = rest.find(prefix) {
+        let after = &rest[idx..];
+        let end = after
+            .find(|c: char| matches!(c, '"' | '\'' | ')' | ' ' | '\n' | '\r' | '\t' | ',' | '}'))
+            .unwrap_or(after.len());
+        let candidate = &after[..end];
+        if nomi_agent_core::design_images::file_of(candidate).is_some() {
+            out.push(candidate.to_string());
+        }
+        rest = &after[end..];
+    }
+    out
 }
 
 fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) -> String {
@@ -583,19 +808,91 @@ fn screenshot_message(version: i32, shot: &crate::render::RenderedScreenshot) ->
         out.push_str(&format!("\nScreens: {}", list.join(", ")));
     }
     if shot.diagnostics.is_empty() {
-        out.push_str("\nLayout diagnostics: none (no overlaps, overflows, collapsed nodes, or unresolved tokens detected).");
+        out.push_str(
+            "\nDiagnostics: none (layout, contrast, hierarchy, and anti-slop checks all passed).\n\
+             Inspect the attached PNG critically: if the layout, hierarchy, contrast, and imagery already look sharp and \
+             intentional, present it to the user immediately without making busywork edits. Only if you spot a real visual \
+             flaw, fix it in one surgical patch_preview call (never rewrite the full canvas.pen with save_preview), then present.",
+        );
     } else {
-        out.push_str("\nLayout diagnostics (fix these):");
+        out.push_str("\nDiagnostics (fix these before presenting):");
         for d in &shot.diagnostics {
             out.push_str(&format!("\n- {d}"));
         }
+        out.push_str(
+            "\nFix the diagnostics above (and any obvious visual flaw in the PNG) in one surgical patch_preview call — \
+             never rewrite the full canvas.pen with save_preview — then take one quick screenshot_preview and present to the user.",
+        );
     }
-    out.push_str(
-        "\nInspect the attached PNG image closely for visual hierarchy, spacing, alignment, contrast, typography scale, \
-         and polish. If anything looks cramped, unbalanced, clipped, or generic, update canvas.pen with save_preview and \
-         re-screenshot before presenting to the user.",
-    );
     out
+}
+
+fn html_inspect_message(
+    version: i32,
+    kind: design_artifact::Kind,
+    shot: &nomi_render::inspect::InspectOutput,
+) -> String {
+    let mut out = format!(
+        "Screenshot of {} preview version {version} — {} ({}, {}×{} px).",
+        kind.name(),
+        shot.target_label,
+        shot.target_kind,
+        shot.width,
+        shot.height
+    );
+    if !shot.items.is_empty() {
+        let heading = if kind == design_artifact::Kind::Deck { "Slides" } else { "Keyframes" };
+        let list: Vec<String> = shot
+            .items
+            .iter()
+            .map(|it| format!("`{}` ({}, {}×{})", it.id, it.label, it.width, it.height))
+            .collect();
+        out.push_str(&format!("\n{heading}: {}", list.join(", ")));
+    }
+    if shot.diagnostics.is_empty() {
+        out.push_str(
+            "\nDiagnostics: none (bounds, images, safe zones, and motion checks passed).\n\
+             Inspect the attached PNG critically: if hierarchy, spacing, visuals, and pacing look sharp, present it \
+             to the user immediately without busywork edits. Only if you spot a real visual flaw, fix it with save_preview and re-screenshot.",
+        );
+    } else {
+        out.push_str("\nDiagnostics (fix these before presenting):");
+        for d in &shot.diagnostics {
+            out.push_str(&format!("\n- {d}"));
+        }
+        out.push_str(
+            "\nFix the diagnostics above (and any obvious visual flaw in the PNG) with save_preview and re-screenshot before presenting to the user.",
+        );
+    }
+    out
+}
+
+/// Refuses full `.pen` rewrites through `save_preview` once a `.pen` version already exists for the
+/// direction, steering Sora to `patch_preview` unless `replace_all: true` is explicitly passed for
+/// a from-scratch redesign (or a multi-part `finished: false` draft is already underway).
+pub fn check_pen_rewrite_guard(
+    previous_version: Option<i32>,
+    previous: &[ArtifactFile],
+    draft: &[ArtifactFile],
+    sent: &[ArtifactFile],
+    replace_all: bool,
+) -> Result<(), String> {
+    let Some(version) = previous_version else {
+        return Ok(());
+    };
+    if replace_all || !draft.is_empty() {
+        return Ok(());
+    }
+    let had_pen = previous.iter().any(|f| f.path.ends_with(".pen"));
+    let sends_pen = sent.iter().any(|f| f.path.ends_with(".pen"));
+    if had_pen && sends_pen {
+        return Err(format!(
+            "A .pen preview already exists for this direction (version {version}): do not rewrite .pen files with {SAVE_PREVIEW}. \
+             Use {PATCH_PREVIEW} instead — it applies surgical update/remove/insert ops (including parent_id: \"root\" to add or replace top-level screens) \
+             and set_variable in seconds without rewriting {PEN_ENTRY}. Pass replace_all: true to {SAVE_PREVIEW} only when doing a complete from-scratch redesign."
+        ));
+    }
+    Ok(())
 }
 
 /// `save_preview`: checks the files, saves them as the chat's next preview version, and
@@ -610,15 +907,15 @@ impl Tool for SavePreview {
         ToolDefinition {
             name: SAVE_PREVIEW.to_string(),
             description: format!(
-                "Build a preview of one proposed direction as an OpenPencil scene graph ({PEN_ENTRY}): \
-                 do not build raw HTML pages. Include design variables ($color-*, typography, spacing), a design \
-                 system frame (colours, type scale, buttons, form fields, components), and app flow screen frames, \
-                 with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its \
-                 screen/frame, the same across screens that share the element). A preview can be sent in pieces if large: \
-                 send calls with finished false, and the last call with finished true, which saves the preview as a new version \
-                 (describe elements on that last call; what you said about an element before carries over). To change a preview, \
-                 send the updated {PEN_ENTRY} (the rest stay as they were, with the same ids; drop a file with remove), and name in \
-                 resolves the open feedback the new version dealt with."
+                "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph ({PEN_ENTRY}) \
+                 as compact single-line minified JSON (no indentation/newlines) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. \
+                 For {PEN_ENTRY} v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen \
+                 with a {ID_ATTRIBUTE} / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across \
+                 screens that share the element) — then append every extra screen (mobile, secondary views) via {PATCH_PREVIEW} (op: \"insert\", parent_id: \"root\"). \
+                 A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. \
+                 Once a .pen preview exists, ALWAYS use {PATCH_PREVIEW} for every fix, polish pass, user feedback change, or extra screen — \
+                 {SAVE_PREVIEW} rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. \
+                 Name in resolves the open feedback the new version dealt with."
             ),
             input_schema: design_artifact::artifact_input_schema(),
         }
@@ -635,10 +932,16 @@ impl Tool for SavePreview {
     async fn execute(&self, conn: &mut PoolConnection<Postgres>, ctx: &ToolContext<'_>, input: Value) -> Result<ToolOutcome, String> {
         let (session_id, agent_session_id, user_id) = (ctx.session_id, ctx.agent_session_id, ctx.user_id);
         let kind = design_artifact::Kind::of(&input)?;
+        let design = kind == design_artifact::Kind::Design;
+        let mut input = input;
+        if !design && input.get("direction_id").and_then(Value::as_str).is_none_or(|id| id.trim().is_empty()) {
+            input["direction_id"] = Value::String(kind.name().to_string());
+        }
         crate::reading::check(&mut **conn, session_id, crate::reading::Step::Preview(kind)).await?;
         let sent = design_artifact::parse_file_list(&input)?;
         let remove = design_artifact::removals(&input)?;
         let finished = input.get("finished").and_then(Value::as_bool).unwrap_or(true);
+        let replace_all = input.get("replace_all").and_then(Value::as_bool).unwrap_or(false);
         let direction_id = input.get("direction_id").and_then(Value::as_str).ok_or("direction_id is required")?.trim().to_lowercase();
         let resolutions = design_feedback::parse_resolutions(&input)?;
         let unsaved = |e: sqlx::Error| {
@@ -646,10 +949,17 @@ impl Tool for SavePreview {
             "the preview couldn't be saved right now".to_string()
         };
         let directions = design_directions::latest(&mut **conn, session_id).await.map_err(unsaved)?;
-        known_direction(directions.as_ref().map(|(_, _, set)| set), &direction_id)?;
-        // The first preview waits for the person to pick a direction.
-        nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.map_err(unsaved)?.preview_allowed()?;
+        if design {
+            known_direction(directions.as_ref().map(|(_, _, set)| set), &direction_id)?;
+        }
+        nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.map_err(unsaved)?.preview_allowed(design)?;
         let draft = design_draft::draft(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
+        let before = design_artifact::latest_of_direction(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
+        let previous = match &before {
+            Some((version, _)) => design_artifact::files(&mut **conn, session_id, *version).await.map_err(unsaved)?,
+            None => Vec::new(),
+        };
+        check_pen_rewrite_guard(before.as_ref().map(|(v, _)| *v), &previous, &draft, &sent, replace_all)?;
         if !finished {
             let mut paths: Vec<&str> = draft.iter().map(|f| f.path.as_str()).collect();
             paths.extend(sent.iter().map(|f| f.path.as_str()).filter(|path| !draft.iter().any(|f| f.path == *path)));
@@ -660,11 +970,6 @@ impl Tool for SavePreview {
             design_draft::stage(&mut **conn, session_id, &direction_id, &sent).await.map_err(unsaved)?;
             return Ok(ToolOutcome::text(message));
         }
-        let before = design_artifact::latest_of_direction(&mut **conn, session_id, &direction_id).await.map_err(unsaved)?;
-        let previous = match &before {
-            Some((version, _)) => design_artifact::files(&mut **conn, session_id, *version).await.map_err(unsaved)?,
-            None => Vec::new(),
-        };
         let drafted: Vec<String> = draft.iter().map(|f| f.path.clone()).collect();
         let merged = design_draft::merge(previous, draft, sent, &remove);
         let mut artifact = DesignArtifact::from_files(&input, merged).map_err(|e| if drafted.is_empty() { e } else { format!("{e}. {DRAFT_KEPT}") })?;
@@ -684,7 +989,7 @@ impl Tool for SavePreview {
 
         // A .pen preview is a canvas for the Design Studio, not a website: only HTML pages are published.
         let published = if artifact.files.iter().any(|f| f.path.ends_with(".html")) {
-            let files = nomi_agent_core::deck_runtime::publishable_files(artifact.manifest.kind, &artifact.files);
+            let files = nomi_agent_core::video_runtime::bundle_for(artifact.manifest.kind, &artifact.files);
             let request = PublishRequest { user_id, session_id, version, title: &artifact.manifest.title, files: &files };
             Some(static_publish::publish_and_record(&mut **conn, self.publisher.as_ref(), &request).await)
         } else {
@@ -834,22 +1139,34 @@ pub fn apply_pen_patch(files: &[ArtifactFile], ops: &[Value]) -> Result<Vec<Arti
                 let new_node = op.get("node").filter(|v| v.is_object()).ok_or_else(|| format!("ops[{op_idx}]: node must be an object"))?;
                 let index = op.get("index").and_then(Value::as_u64).map(|i| i as usize);
                 let mut inserted = false;
-                for (_, doc) in &mut pen_docs {
-                    if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
-                        for frame in frames.iter_mut() {
-                            if let Some(sid) = screen_id {
-                                if frame.get("id").and_then(Value::as_str) != Some(sid) {
-                                    continue;
-                                }
-                            }
-                            if insert_node_in(frame, parent_id, new_node, index) {
-                                inserted = true;
-                                break;
-                            }
+                if parent_id == "root" {
+                    let target_idx = pen_docs.iter().position(|(i, _)| updated[*i].path == PEN_ENTRY).unwrap_or(0);
+                    if let Some(doc_obj) = pen_docs[target_idx].1.as_object_mut() {
+                        let entry = doc_obj.entry("children".to_string()).or_insert_with(|| Value::Array(Vec::new()));
+                        if let Some(frames) = entry.as_array_mut() {
+                            let pos = index.map(|i| i.min(frames.len())).unwrap_or(frames.len());
+                            frames.insert(pos, new_node.clone());
+                            inserted = true;
                         }
                     }
-                    if inserted {
-                        break;
+                } else {
+                    for (_, doc) in &mut pen_docs {
+                        if let Some(frames) = doc.get_mut("children").and_then(Value::as_array_mut) {
+                            for frame in frames.iter_mut() {
+                                if let Some(sid) = screen_id {
+                                    if frame.get("id").and_then(Value::as_str) != Some(sid) {
+                                        continue;
+                                    }
+                                }
+                                if insert_node_in(frame, parent_id, new_node, index) {
+                                    inserted = true;
+                                    break;
+                                }
+                            }
+                        }
+                        if inserted {
+                            break;
+                        }
                     }
                 }
                 if !inserted {
@@ -857,7 +1174,12 @@ pub fn apply_pen_patch(files: &[ArtifactFile], ops: &[Value]) -> Result<Vec<Arti
                 }
             }
             "set_variable" => {
-                let name = op.get("name").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| format!("ops[{op_idx}]: name is required for set_variable"))?;
+                let name = op
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .map(|s| s.trim().trim_start_matches('$'))
+                    .filter(|s| !s.is_empty())
+                    .ok_or_else(|| format!("ops[{op_idx}]: name is required for set_variable"))?;
                 let value = op.get("value").filter(|v| !v.is_null()).ok_or_else(|| format!("ops[{op_idx}]: value is required for set_variable"))?;
                 let target_idx = pen_docs.iter().position(|(i, _)| updated[*i].path == PEN_ENTRY).unwrap_or(0);
                 let doc_obj = pen_docs[target_idx].1.as_object_mut().ok_or("root .pen document must be an object")?;
@@ -884,9 +1206,9 @@ impl Tool for PatchPreview {
     fn definition(&self) -> ToolDefinition {
         ToolDefinition {
             name: PATCH_PREVIEW.to_string(),
-            description: "Apply targeted edits to an existing .pen preview (update node properties, insert or remove nodes, \
-                          or update $variables) and save the result as a new version without rewriting the whole canvas.pen file. \
-                          Much faster than save_preview for visual polish after screenshot_preview or targeted user feedback."
+            description: "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after screenshot_preview, \
+                          user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens \
+                          with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen."
                 .to_string(),
             input_schema: json!({
                 "type": "object",
@@ -903,7 +1225,7 @@ impl Tool for PatchPreview {
                                 "id": {"type": "string", "description": "Target node id (for update or remove)"},
                                 "screen_id": {"type": "string", "description": "Optional top-level frame id to scope the edit"},
                                 "props": {"type": "object", "description": "Properties to merge into the node (for update; null removes a key)"},
-                                "parent_id": {"type": "string", "description": "Parent frame id (for insert)"},
+                                "parent_id": {"type": "string", "description": "Parent node id, or \"root\" to insert a new top-level screen/frame (for insert)"},
                                 "node": {"type": "object", "description": "New .pen node to insert (for insert)"},
                                 "index": {"type": "integer", "description": "Optional child index (for insert; appends if omitted)"},
                                 "name": {"type": "string", "description": "Variable name without $ (for set_variable)"},
@@ -1339,7 +1661,7 @@ pub(crate) mod tests {
     fn the_preview_tool_lets_a_version_name_the_feedback_it_dealt_with() {
         let schema = SavePreview { publisher: std::sync::Arc::new(nomi_agent_core::static_publish::NoStaticPublisher) }.definition().input_schema;
         assert_eq!(schema["properties"]["resolves"]["items"]["required"], json!(["feedback", "note"]));
-        assert_eq!(schema["required"], json!(["direction_id", "title", "files"]), "resolves stays optional");
+        assert_eq!(schema["required"], json!(["title", "files"]), "resolves stays optional, and a deck, video or asset needs no direction");
     }
 
     #[test]
@@ -1495,5 +1817,80 @@ pub(crate) mod tests {
 
         let err = apply_pen_patch(&files, &[json!({ "op": "update", "id": "missing", "props": { "x": 1 } })]).unwrap_err();
         assert!(err.contains("no node with id \"missing\""), "{err}");
+    }
+
+    #[test]
+    fn generate_image_schema_and_batch_parsers_enforce_limits() {
+        let def = GenerateImage { config: None }.definition();
+        let props = def.input_schema["properties"].as_object().unwrap();
+        for key in ["prompt", "prompts", "aspect_ratio", "source", "sources", "format", "image_size"] {
+            assert!(props.contains_key(key), "missing schema property {key}");
+        }
+        assert!(def.input_schema.get("required").is_none());
+
+        assert_eq!(parse_image_prompts(&json!({"prompt": " warm batik "})).unwrap(), vec!["warm batik"]);
+        assert_eq!(parse_image_prompts(&json!({"prompts": [" a ", " b "]})).unwrap(), vec!["a", "b"]);
+        assert!(parse_image_prompts(&json!({"prompts": ["1", "2", "3", "4", "5"]})).is_err());
+        assert!(parse_image_prompts(&json!({})).is_err());
+
+        assert_eq!(
+            parse_image_sources(&json!({"source": "_images/a.png", "sources": ["_images/a.png", "_images/b.jpg"]})).unwrap(),
+            vec!["_images/a.png", "_images/b.jpg"]
+        );
+        assert!(parse_image_sources(&json!({"sources": ["1", "2", "3", "4", "5"]})).is_err());
+    }
+
+    #[test]
+    fn patch_preview_inserts_top_level_screens_at_root_and_strips_dollar_from_variables() {
+        let doc = json!({
+            "version": "1.0",
+            "variables": {},
+            "children": [
+                { "type": "frame", "id": "home", "name": "Home", "width": 1440, "children": [] }
+            ]
+        });
+        let files = vec![ArtifactFile { path: "canvas.pen".into(), content: doc.to_string() }];
+        let ops = vec![
+            json!({
+                "op": "insert",
+                "parent_id": "root",
+                "node": { "type": "frame", "id": "mobile", "name": "Mobile", "x": 1560, "width": 390, "children": [] }
+            }),
+            json!({
+                "op": "insert",
+                "parent_id": "root",
+                "index": 0,
+                "node": { "type": "frame", "id": "tokens", "name": "Design System", "x": -480, "width": 360, "children": [] }
+            }),
+            json!({
+                "op": "set_variable",
+                "name": "$color-accent",
+                "value": { "type": "color", "value": "#B5532A" }
+            }),
+        ];
+        let patched = apply_pen_patch(&files, &ops).unwrap();
+        let out: Value = serde_json::from_str(&patched[0].content).unwrap();
+        let ids: Vec<&str> = out["children"].as_array().unwrap().iter().filter_map(|n| n["id"].as_str()).collect();
+        assert_eq!(ids, vec!["tokens", "home", "mobile"]);
+        assert_eq!(out["variables"]["color-accent"]["value"], "#B5532A");
+        assert!(out["variables"].get("$color-accent").is_none());
+    }
+
+    #[test]
+    fn save_preview_refuses_full_pen_rewrite_unless_replace_all_or_first_version() {
+        let pen = vec![ArtifactFile { path: "canvas.pen".into(), content: "{}".into() }];
+        let html = vec![ArtifactFile { path: "index.html".into(), content: "<html></html>".into() }];
+
+        // v1 creation is always allowed.
+        assert!(check_pen_rewrite_guard(None, &[], &[], &pen, false).is_ok());
+        // Updating an existing .pen via save_preview without replace_all is rejected.
+        let err = check_pen_rewrite_guard(Some(1), &pen, &[], &pen, false).unwrap_err();
+        assert!(err.contains("patch_preview") && err.contains("replace_all"), "{err}");
+        // Explicit replace_all: true allows a from-scratch redesign.
+        assert!(check_pen_rewrite_guard(Some(1), &pen, &[], &pen, true).is_ok());
+        // Completing an already-staged multi-part draft is allowed.
+        assert!(check_pen_rewrite_guard(Some(1), &pen, &pen, &pen, false).is_ok());
+        // HTML decks/videos are completely unaffected.
+        assert!(check_pen_rewrite_guard(Some(1), &html, &[], &html, false).is_ok());
     }
 }

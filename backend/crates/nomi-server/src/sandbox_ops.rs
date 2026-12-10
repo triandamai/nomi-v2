@@ -15,13 +15,12 @@ use nomi_agent_core::sandbox_ops::{SandboxOps, SharedSandboxOps, WakeOutcome};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::configuration::{ReaperMode, Rollout, SandboxConfig};
+use crate::configuration::{ReaperMode, Rollout, SandboxBackend, SandboxConfig};
 use crate::routes::project_sandbox::{availability, RUNTIME_SANDBOX};
 use crate::sandbox_store::{self as store, State};
-use crate::sandbox_manager::PROVIDER_NAME;
 
 /// How often the row is looked at while waiting for the sandbox to come up.
-const WAKE_POLL: Duration = Duration::from_millis(500);
+const WAKE_POLL: Duration = Duration::from_millis(200);
 /// What is said when the row errored without a recorded reason.
 const UNKNOWN_FAILURE: &str = "no reason was recorded";
 /// The allowance the test config gives: far more minutes than any test uses.
@@ -51,6 +50,7 @@ impl ServerSandboxOps {
     /// `poll`, waiting at most `cap`. For tests.
     pub fn for_tests(mut self, poll: Duration, cap: Duration) -> Self {
         self.config = Some(SandboxConfig {
+            backend: Default::default(),
             api_base: String::new(),
             api_key: String::new(),
             size: nomi_sandbox::Size::Small,
@@ -114,9 +114,10 @@ impl SandboxOps for ServerSandboxOps {
             if !self.usable(&mut conn, project_id).await? {
                 return Ok(false);
             }
+            let provider = self.config().await.map_or(SandboxBackend::Boat.name(), |c| c.backend.name());
             // Waking is a sign of use: it moves `last_active_at`, so the idle sweep leaves the
             // sandbox alone while it starts and Koda's command is queued.
-            store::want_running(&mut conn, project_id, PROVIDER_NAME).await?;
+            store::want_running(&mut conn, project_id, provider).await?;
             Ok::<bool, sqlx::Error>(true)
         }
         .await;

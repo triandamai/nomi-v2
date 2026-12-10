@@ -150,7 +150,7 @@ impl BoatProvider {
 }
 
 /// A network failure; the URL is dropped so nothing sensitive can ride along.
-fn transport_error(e: reqwest::Error) -> SandboxError {
+pub(crate) fn transport_error(e: reqwest::Error) -> SandboxError {
     SandboxError::Unavailable(e.without_url().to_string())
 }
 
@@ -293,11 +293,11 @@ fn timeout_secs(timeout: Duration) -> u64 {
 }
 
 /// Wrap `s` in single quotes for a POSIX shell.
-fn shell_quote(s: &str) -> String {
+pub(crate) fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
-fn exit_code(v: &Value) -> Option<i32> {
+pub(crate) fn exit_code(v: &Value) -> Option<i32> {
     v.as_i64().and_then(|c| i32::try_from(c).ok())
 }
 
@@ -355,7 +355,7 @@ fn check_upload_url(base_url: &str, raw: &str) -> Result<reqwest::Url, SandboxEr
 
 /// A preview address goes straight into an iframe's `src`, so only `https` is accepted (never
 /// `javascript:`, `data:` or plain http). The address never appears in the refusal.
-fn check_preview_url(raw: &str) -> Result<(), SandboxError> {
+pub(crate) fn check_preview_url(raw: &str) -> Result<(), SandboxError> {
     match reqwest::Url::parse(raw) {
         Ok(url) if url.scheme() == HTTPS_SCHEME && url.host_str().is_some() => Ok(()),
         _ => Err(SandboxError::Other(
@@ -365,7 +365,7 @@ fn check_preview_url(raw: &str) -> Result<(), SandboxError> {
 }
 
 /// True for a value safe to put in a request path as one segment: ASCII letters, digits, `_`, `-`.
-fn plain_segment(value: &str) -> bool {
+pub(crate) fn plain_segment(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_SANDBOX_ID_LEN
         && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')

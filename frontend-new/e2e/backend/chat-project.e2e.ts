@@ -37,11 +37,11 @@ test('the project the person asked for opens by itself, and the way back is offe
 	await expect(card.getByRole('status')).toContainText(/opening in [123]s/);
 	await expect(page.getByRole('link', { name: `Open ${ASK}` })).toBeVisible();
 
-	await page.waitForURL(PROJECT_URL, { timeout: 8000 });
+	await expect(page).toHaveURL(PROJECT_URL, { timeout: 10000 });
 	expect(new URL(page.url()).searchParams.has('from')).toBe(false);
 	await expect(page.getByText('Opened from your chat')).toBeVisible();
 	await page.getByRole('button', { name: 'Back to chat' }).click();
-	await page.waitForURL(CHAT_URL);
+	await expect(page).toHaveURL(CHAT_URL, { timeout: 15000 });
 
 	// Back in the chat the card stays, without counting down again.
 	await expect(page.getByRole('article', { name: ASK })).toBeVisible();
@@ -66,5 +66,5 @@ test('Stay here keeps the person in the chat, and the card and top bar still ope
 	const chip = page.getByRole('link', { name: `Open ${ASK}` });
 	await expect(chip).toHaveAttribute('href', PROJECT_URL);
 	await card.getByRole('link', { name: 'Open project' }).click();
-	await page.waitForURL(PROJECT_URL);
+	await expect(page).toHaveURL(PROJECT_URL, { timeout: 15000 });
 });

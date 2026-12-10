@@ -25,8 +25,12 @@ MAX_BYTES=100000
 
 case "$ENVIRONMENT" in
   staging) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
-  production) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+$' ;;
-  *) echo "::error::environment must be staging or production, not '$ENVIRONMENT'"; exit 1 ;;
+  production) PATTERN='^v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$' ;;
+  desk-staging) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
+  desk-production) PATTERN='^desk-v[0-9]+\.[0-9]+\.[0-9]+(\.(patch|hotfix)[1-9][0-9]*)?$' ;;
+  native-staging) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+-staging[0-9]*$' ;;
+  native-production) PATTERN='^native-v[0-9]+\.[0-9]+\.[0-9]+$' ;;
+  *) echo "::error::environment must be staging, production, desk-staging, desk-production, native-staging or native-production, not '$ENVIRONMENT'"; exit 1 ;;
 esac
 
 # --- 1. The tag's release ---------------------------------------------------------------------
@@ -43,11 +47,25 @@ if ! gh api "repos/$REPO/releases/generate-notes" "${generate_args[@]}" --jq .bo
   : > "$notes_file"
 fi
 
+case "$ENVIRONMENT" in
+  native-*)
+    { printf '%s\n\n' "These builds are unsigned. macOS asks before opening the app, iOS needs re-signing before it installs, and each Android build uses a new signing key, so uninstall the previous version before installing this one."; cat "$notes_file"; } > "$notes_file.unsigned" \
+      && mv "$notes_file.unsigned" "$notes_file"
+    ;;
+esac
+
 existing_body=$(gh release view "$TAG" --repo "$REPO" --json body --jq .body 2>/dev/null)
 if [ $? -ne 0 ]; then
   latest=true
-  [ "$ENVIRONMENT" = staging ] && latest=false
-  gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --notes-file "$notes_file" --latest="$latest" \
+  create_args=()
+  case "$ENVIRONMENT" in
+    staging) latest=false ;;
+    desk-staging) latest=false; create_args+=(--prerelease) ;;
+    desk-production) latest=false ;;
+    native-staging) latest=false; create_args+=(--prerelease) ;;
+    native-production) latest=false ;;
+  esac
+  gh release create "$TAG" --repo "$REPO" --verify-tag --title "$TAG" --notes-file "$notes_file" --latest="$latest" ${create_args[@]+"${create_args[@]}"} \
     && echo "created the release for $TAG" \
     || echo "::warning::couldn't create the release for $TAG"
 elif [ -z "${existing_body//[[:space:]]/}" ] && [ -s "$notes_file" ]; then
@@ -57,6 +75,8 @@ elif [ -z "${existing_body//[[:space:]]/}" ] && [ -s "$notes_file" ]; then
 else
   echo "the release for $TAG already has notes; keeping them"
 fi
+
+case "$ENVIRONMENT" in native-*|desk-*) exit 0 ;; esac
 
 # --- 2. The notes the image carries ------------------------------------------------------------
 releases=$(gh api "repos/$REPO/releases?per_page=100" 2>/dev/null) || releases='[]'
