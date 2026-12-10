@@ -6,7 +6,7 @@
 	<section class="flex flex-col gap-4">
 		<div class="flex flex-col gap-1">
 			<h2 class="text-heading font-medium text-text">Source of truth hierarchy</h2>
-			<p class="text-ui text-text-3">When code and Nomi.pen disagree, Nomi.pen wins.</p>
+			<p class="text-ui text-text-3">Code is the single source of truth — static files are exploration only.</p>
 		</div>
 		<ol class="flex flex-col divide-y divide-border overflow-hidden rounded-md border border-border">
 			{#each SOURCE_OF_TRUTH_ORDER as item (item.rank)}
@@ -23,8 +23,8 @@
 
 	<section class="flex flex-col gap-4">
 		<div class="flex flex-col gap-1">
-			<h2 class="text-heading font-medium text-text">Three-gate /ship pipeline</h2>
-			<p class="text-ui text-text-3">Enforced by .claude/hooks/require-ux-contract.sh.</p>
+			<h2 class="text-heading font-medium text-text">Code-first Design Engineering loop</h2>
+			<p class="text-ui text-text-3">Enforced by uiSystemLint.test.ts and .claude/hooks/design-guard.sh (docs/design-engineering-guide.md).</p>
 		</div>
 		<ol class="flex flex-col divide-y divide-border overflow-hidden rounded-md border border-border">
 			{#each UX_GATES as step, idx (step.gate)}
@@ -45,7 +45,7 @@
 	<section class="flex flex-col gap-4">
 		<div class="flex flex-col gap-1">
 			<h2 class="text-heading font-medium text-text">Live design tokens</h2>
-			<p class="text-ui text-text-3">light-dark() tokens shared from frontend-new/src/lib/ds/tokens/tokens.css.</p>
+			<p class="text-ui text-text-3">OKLCH tokens in frontend-new/src/lib/ui/tokens.css (--nv-*) paired with Desk light-dark() tokens (--nm-*).</p>
 		</div>
 		<div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
 			{#each DESIGN_TOKENS as tk (tk.token)}

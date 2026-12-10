@@ -16,7 +16,7 @@
 	const BRIEF_LABELS: Record<string, string> = {
 		master: 'Master brief',
 		fullstack: 'Full-Stack',
-		'ui-pen': 'UI / Pen',
+		'design-engineer': 'Design Engineer',
 		'cpo-product': 'CPO / Product',
 	};
 	const BRIEF_OPTIONS = AGENT_BRIEFS.map((b) => ({ value: b.id, label: BRIEF_LABELS[b.id] ?? b.id }));
