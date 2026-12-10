@@ -15,14 +15,15 @@ error to say what happened and what to do next, in plain words.
 A serious tool, and your work belongs to you. Never "magic".
 
 ## Visual rules (checkable)
-- One accent colour, under 10% of any screen. Neutrals do the work.
-- No gradients, no glassmorphism, no glow, no 3D blobs, no emoji in UI chrome.
-- Two type families max: sans for interface, mono for anything machine-produced
-  (paths, IDs, tokens, costs, file names, sizes, logs). Max 4 sizes per screen.
-- Sentence case for labels, buttons, headings. Tabular figures for scanned numbers.
-- Every colour, spacing, type and radius value is a variable in `Nomi.pen`.
-- Lucide icons only. Borders over shadows. Max two radius values.
-- No bento grids, no three-card triplets, no centred hero in the app.
+- **Code is the source of truth** for tokens, primitives, motion, and accessibility (`frontend-new/src/lib/ds/INDEX.md` and `.claude/skills/design-system/SKILL.md`).
+- **Minimal, modern, agentic aesthetic** (T3 Code / OpenCode speed and calm): thread-first canvas, collapsible rails, generous whitespace (`>= 2×` gap between groups vs. within groups) instead of heavy box-in-box divider grids.
+- **Calibrated OKLCH neutrals + one brand accent (`< 10%` of screen):** dedicated warm-crisp light mode and calm obsidian charcoal dark mode (never `#000` or harsh `#FFF` glare). Verify `>= 4.5:1` WCAG AA contrast against the direct surface behind every text element.
+- **Soft perceptual gradients ("Nomi Aura"):** interpolate exclusively `in oklab` or `in oklch` (never muddy `sRGB`). Allowed in four deliberate roles only: (1) Nomi Aura soft mesh backdrop on focal/hero/auth/empty surfaces (and subtle whisper wash in headers), (2) razor-thin `conic-gradient(in oklch)` active halo on the composer or status pill while the crew is actively streaming/building, (3) smooth easing scroll scrims on chat threads, and (4) balanced OKLab crew identity tints. No neon SaaS slop, no heavy glassmorphism, no 3D blobs, no emoji in UI chrome.
+- **Two type families max:** Geist Sans for 98% of UI and prose (`14px` default UI, `15–16px` prose at `60–75ch`, `>= 12px` floor, `>= 16px` mobile inputs); Geist Mono strictly for `<Code>` (code blocks, diffs, terminal logs, raw technical IDs). Fraunces only for user app identity tiles.
+- **Sentence case everywhere** (no ALL-CAPS section labels). Use `tabular-nums` in Geist Sans for prices (`Rp 249.000`), timestamps, counters, and tables. Smart punctuation (`…`, `’`, `“ ”`, `–`, `—`).
+- **Concentric radii (`outer = inner + padding`) & 3-layer alpha shadows** for crisp card depth over any background. Lucide icons only (`1.5px` stroke), optically aligned.
+- **Fast, purposeful, interruptible motion:** `0ms` frequent list hovers, `150ms` tooltips/exits, `220ms` dropdowns/tabs, `350ms` dialogs/sheets; compositor-only properties (`transform`, `opacity`, `clip-path`, `filter`); `motion-safe:` keeping opacity fades under reduced motion.
+- No bento grids, no three-card triplets, no raw hex/arbitrary classes.
 
 ## Content rules
 - No lorem ipsum. Indonesian context: `Rp 249.000`, `26 Jul 2026`, `bca-sep-2026.pdf`, Siti Rahayu.

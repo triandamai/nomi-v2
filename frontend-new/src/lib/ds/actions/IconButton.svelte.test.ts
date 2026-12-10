@@ -5,17 +5,15 @@ import { ArrowUp, Mic, Plus } from '@lucide/svelte';
 import IconButton from './IconButton.svelte';
 import { tokenBackground, tokenColor } from '../test-utils';
 
-// 30×30 hit area, 16px icon. Every icon button says what it does to screen readers.
-
 describe('IconButton', () => {
-	it('is named by its label and draws a 16px icon in a 30px square', async () => {
+	it('is named by its label and draws a 16px icon in a 34px square with card elevation', async () => {
 		await render(IconButton, { icon: Plus, label: 'Attach a file' });
 		const button = page.getByRole('button', { name: 'Attach a file' }).element();
 		const style = getComputedStyle(button);
-		expect([style.width, style.height]).toEqual(['30px', '30px']);
+		expect([style.width, style.height]).toEqual(['34px', '34px']);
 		expect(button.querySelector('svg')?.getAttribute('width')).toBe('16');
 		expect(button.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-		expect(style.borderTopColor).toBe(tokenColor('nm-border-strong'));
+		expect(style.boxShadow).not.toBe('none');
 	});
 
 	it('has a quiet ghost variant and a mint Send', async () => {

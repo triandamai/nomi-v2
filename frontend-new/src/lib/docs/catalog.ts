@@ -4,6 +4,8 @@ import { slugify } from './slug';
 // page. Fixtures (test and gallery scaffolding) are left out before this is called.
 
 export const CATEGORIES = [
+	{ key: 'typography', title: 'Typography', blurb: 'Headings, body prose, captions and code: clear sans-first hierarchy.' },
+	{ key: 'primitives', title: 'Primitives', blurb: 'Core building blocks: cards, Nomi Aura surfaces, badges, dividers and skeletons.' },
 	{ key: 'actions', title: 'Actions', blurb: 'Buttons, links and keys: how people start things.' },
 	{ key: 'inputs', title: 'Inputs & selection', blurb: 'Fields, choices, tabs and the composer.' },
 	{ key: 'navigation', title: 'Navigation', blurb: 'Sidebar rows, recents and group labels.' },

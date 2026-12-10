@@ -34,8 +34,24 @@
 
 	// WCAG relative luminance and contrast, on the tokens' opaque values.
 	const tokens = exported.tokens as Record<string, { light?: string; dark?: string }>;
-	const luminance = (hex: string) => {
-		const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+	const luminance = (color: string) => {
+		const oklch = color.match(/oklch\(\s*([\d.]+)\s+([\d.]+)\s+([\d.]+)/i);
+		if (oklch) {
+			const L = Number(oklch[1]);
+			const C = Number(oklch[2]);
+			const H = (Number(oklch[3]) * Math.PI) / 180;
+			const a = C * Math.cos(H);
+			const b = C * Math.sin(H);
+			const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3;
+			const m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3;
+			const s = (L - 0.0894841775 * a - 1.291485548 * b) ** 3;
+			const clamp = (v: number) => Math.max(0, Math.min(1, v));
+			const r = clamp(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s);
+			const g = clamp(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s);
+			const bl = clamp(-0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s);
+			return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+		}
+		const [r, g, b] = [1, 3, 5].map((at) => parseInt(color.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
 		return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 	};
 	const ratio = (a: string, b: string) => {

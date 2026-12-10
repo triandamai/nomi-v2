@@ -10,7 +10,7 @@ export const SHARE_IMAGE = { path: '/og-image.png', width: 1200, height: 630, ty
  * The browser bar's colour: the page token (--nm-bg) in light and dark. A meta tag can't read a
  * CSS variable, so the values are copied here; seo.test.ts holds them to tokens.css.
  */
-export const THEME_COLOR = { light: '#F6F6F4', dark: '#0A0A0B' } as const;
+export const THEME_COLOR = { light: '#FAFAF9', dark: '#111214' } as const;
 
 /** Open Graph's locale for each of the app's languages. */
 const OG_LOCALE: Record<string, string> = { en: 'en_US', id: 'id_ID' };

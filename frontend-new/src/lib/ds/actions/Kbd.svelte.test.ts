@@ -6,13 +6,13 @@ import KeyHint from './KeyHint.svelte';
 import { tokenColor } from '../test-utils';
 
 describe('Kbd', () => {
-	it('is a keyboard key in 11px mono', async () => {
+	it('is a keyboard key at the 12px readability floor', async () => {
 		await render(Kbd, { keys: '⌘K' });
 		const key = page.getByText('⌘K').element();
 		expect(key.tagName.toLowerCase()).toBe('kbd');
 		const style = getComputedStyle(key);
 		expect(style.fontFamily).toContain('Geist Mono');
-		expect(style.fontSize).toBe('11px');
+		expect(style.fontSize).toBe('12px');
 		expect(style.height).toBe('20px');
 		expect(style.borderTopLeftRadius).toBe('4px');
 		expect(style.borderTopColor).toBe(tokenColor('nm-border-strong'));

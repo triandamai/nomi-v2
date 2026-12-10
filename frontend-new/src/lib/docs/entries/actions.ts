@@ -13,7 +13,7 @@ export default [
 	{
 		file: 'actions/Button.svelte',
 		summary:
-			'The button for doing something: starting a build, adding credits, deleting a project. It comes in six variants, all 30px tall. Primary (mint) marks the one thing to act on in a view; inverse is the main action inside a panel.',
+			'The button for doing something: starting a build, adding credits, deleting a project. Six variants at 36px (md) or 32px (sm) with tactile press feedback and optical icon padding.',
 		use: [
 			'To start, confirm or cancel something: "Start building", "Delete project", "Cancel".',
 			'As a link that looks like an action: pass href, and external when it goes to another site.',

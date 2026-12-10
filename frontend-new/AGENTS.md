@@ -1,211 +1,79 @@
 # frontend-new: rules for every agent
 
-The new Nomi frontend: SvelteKit 2, Svelte 5 runes, Tailwind v4, rebuilt from the pen.dev design
-system in `Nomi.pen`. These rules apply to every agent and every person working in this folder
-(Claude Code reads them through `CLAUDE.md`). Read them before you change anything.
+The Nomi web app and Design System v4 (`src/lib/ui/`, portal `/ds`) + v3 (`src/lib/ds/`): SvelteKit 2, Svelte 5 runes, Tailwind CSS v4.
+**Read the `design-system` skill (`.claude/skills/design-system/SKILL.md`), `src/lib/ui/INDEX.md`, and `docs/design-system-v4-wiki.md` before building or changing any UI.**
 
-`frontend/` is the old app: read it for business logic and API usage, never import from it or
-edit it. The two run side by side against the same backend until the cutover.
+`frontend/` is the old app: read it for business logic and API usage, never import from it or edit it.
 
 ---
 
-## 0. The one rule: the pen, 1:1
+## 0. Source of truth: Code-first Design System v3
 
-The pen file is the source of truth for how everything looks. The gallery at `/design-system`
-rebuilds its four design sheets from the real components, and CI holds it there.
+The component and token code in `src/lib/ds/` is the source of truth for visuals, spacing, typography, color, gradients, motion, and accessibility. Static design files (`Nomi.pen`) are for flow exploration and reference layouts; where static frames disagree with DS v3 code, code wins.
 
-- **Match the pen exactly**: sizes, paddings, gaps, alignment, colours, strokes, radii, type,
-  icons and copy as drawn. Read the frame before you write the component; measure, don't guess.
-- **The pen wins** over these rules and over your taste. Where it breaks a rule here (a 10px
-  citation number, a 13px icon, an inline link without an underline), follow the pen and say so in
-  the component's comment.
-- **Only an obvious slip in the pen** (copy pasted from another frame, text spilling out of its
-  box) may be left out, and only by listing it in [§9](#9-known-pen-slips-we-dont-copy) with the
-  reason. Never silently.
-- **Prove it**: `e2e/pen-parity.e2e.ts` fails when any section or board of the gallery moves off
-  the pen's bounds by a single pixel. `scripts/pen/` shows you where (see [§6](#6-proving-11)).
-- The design sheets: *Design System / Nomi* (`YOYH1`, foundations and core components),
-  *Design System / Chat responses* (`Ljvtr`), *Design System / Build* (`DcG0H`), *Design System /
-  Projects* (`URIB6`); plus 40 flows, each with a light twin, and the app screens. The prototype
-  `marioprasetyo/nomi-prototype` is the reference for behaviour, timings and copy where the pen is
-  silent.
+- **Index & skill stay in sync:** Every change to a primitive, token, or rule updates `src/lib/ds/INDEX.md` and `.claude/skills/design-system/SKILL.md` in the same change.
+- **Deterministic lint + visual QA:** Run `npm run test:unit` (which includes `classLint` and `designSystemLint`) on every edit, and inspect real rendered screens at `390px` (mobile) and `1280px` (desktop) in light and dark modes.
 
 ## 1. Boundaries
 
-- Change files only inside `frontend-new/` (and `.github/workflows/frontend-new.yml`). Never
-  touch `backend/`, `frontend/`, `native/`, `relay/` or the other workflows.
-- The backend API is used exactly as it is. Anything the UI needs that the API doesn't have goes in
-  `BACKEND_TODO.md` (checked against the real backend routes first) and is left out of the UI,
-  never faked.
-- Never commit secrets or `.env` files (`.env.example` holds placeholders only).
+- Change files inside `frontend-new/` (and `.claude/skills/`, `CLAUDE.md`, `.github/workflows/frontend-new.yml` when updating DS rules). Keep `desk/` compatible since it imports `frontend-new/src/app.css` and `src/lib/ds/`.
+- The backend API is used exactly as it is. Anything the UI needs that the API doesn't have goes in `BACKEND_TODO.md` and is never faked.
+- Never commit secrets or `.env` files.
 
 ---
 
-## 2. The visual language
+## 2. Visual language — Fast, Minimal, Agentic (Nomi DS v3)
 
-### Character: "An instrument, not a toy"
+### Character: "Fast, calm, agentic control plane for builders"
 
-Calm, dense, precise. Neutral surfaces do the hierarchy; colour is rare and always means
-something. It should feel like a well-made tool for people's money, plans and projects, not a
-playful chat toy.
+Inspired by **T3 Code**, **OpenCode**, and **`interfaces.dev`**: blazing-fast feel, whisper-minimal chrome, high processing fluency, and unmistakable builder craft—approachable for UMKM owners and non-coders while feeling razor-sharp to engineers who live in Cursor or Claude Code.
 
-- **One accent, under 10% of a view.** Mint (`accent`) marks the single thing to act on: the
-  primary button, the live dot, the chosen option. Everything else is neutral. Inside panels the
-  main action is **inverse** (text-coloured fill), so mint stays rare.
-- **Mono for anything a machine produced**: paths, IDs, URLs, tokens, money amounts with units,
-  costs, timestamps, durations, model names, versions, keyboard keys. Everything a person wrote or
-  reads as prose is Geist.
-- **Borders over shadows.** Edges come from 1px strokes. Shadows only on things that truly
-  float: menus, toasts, dialogs, the floating ask bar.
-- **Honest states.** Show the real tool and target, elapsed time and the current step when the
-  duration is unknown. No fake progress, no spinners that pretend. Cost always visible. Empty,
-  loading, error and populated states ship together.
-- **Mascots are identity, not decoration.** One per crew member, in their own agent shape and
-  gradient, only where that member speaks or works.
+- **Thread-first minimalism:** Active conversation and bottom floating composer own the center (`65ch` prose). Quiet tonal left sidebar and collapsible right inspection rail replace heavy 3-pane bordered IDE grids.
+- **One accent (`< 10%` of a view) + calibrated OKLCH neutrals:** Nomi Mint (`accent`) marks primary actions and live state. Warm off-white light canvas (`--nm-bg`) and calm obsidian charcoal dark mode (`--nm-bg`), never `#000` or harsh glare.
+- **Signature "Nomi Aura" soft gradients (`in oklab` / `in oklch`):** Five balanced pastel OKLCH stops (`Sky`, `Aqua`, `Orchid`, `Mint`, `Honey`) around an airy mist center—used only for (1) full/subtle ambient canvas washes on focal/empty/auth/header surfaces, (2) a razor-thin rotating `conic-gradient(in oklch)` active halo on the composer or status pill while the crew is streaming/building, (3) smooth 5-stop easing scroll scrims on threads, and (4) balanced OKLab crew identity tints.
+- **Geist Sans for UI & prose; Geist Mono strictly for `<Code>`:** Numbers, prices (`Rp 249.000`), counts, and timestamps use `tabular-nums` in Geist Sans—not monospace. Sentence case everywhere; zero ALL-CAPS tracked labels.
+- **Proximity spacing, concentric radii, 3-layer alpha shadows:** Inter-group gaps `>= 2×` intra-group gaps replace divider clutter. Concentric corners (`outerRadius = innerRadius + padding`). Soft 3-layer alpha `box-shadow` (`shadow-card`, `shadow-composer`, `shadow-popover`, `shadow-dialog`) replaces heavy flat 1px card strokes.
+- **Fast, interruptible motion:** `0ms` frequent list hovers, `150ms` tooltips/exits/icon swaps, `220ms` menus/tabs/press (`active:scale-[0.97]`), `350ms` dialogs/sheets; `cubic-bezier(0.22, 1, 0.36, 1)`; trigger-aligned `transform-origin`; compositor props only (`transform`, `opacity`, `clip-path`, `filter`); `motion-safe:` keeping opacity fades under reduced motion.
+- **Honest states & accessibility as craft:** Real tool + target progress, transparent cost/provider pills, native HTML first, `:focus-visible` concentric rings, `>= 36px` desktop / `>= 44px` mobile hit areas, `>= 16px` mobile inputs, `@media (hover: hover)`, `h-dvh`, persistent `.sr-only` live regions, never disabled submit buttons.
 
-### Colour (tokens, themed for dark and light)
+### Colour (OKLCH tokens, themed for light and dark)
 
-Values live in `src/lib/ds/tokens/tokens.css` (exported from the pen, written with `light-dark()`).
-Tailwind knows only these names (drop the `nm-` prefix: `bg-surface`, `text-text-2`, …).
+Values live in `src/lib/ds/tokens/tokens.css` (mirrored in `tokens.json` and validated by `tokens.test.ts`). Components consume semantic tokens only (`bg-bg`, `bg-surface`, `bg-surface-subtle`, `text-text`, `text-text-2`, `text-text-3`, `text-accent`, etc.).
 
-| Token | Role |
-|---|---|
-| `bg` | The page. Never pure black or white. |
-| `surface`, `surface-2` | Raised areas: cards, headers, chips; `surface-2` for fills inside them, hover, tracks. |
-| `border`, `border-strong` | Dividers and quiet outlines; inputs, buttons, emphasis. |
-| `text`, `text-2`, `text-3` | Primary text; secondary (body copy, icons); tertiary (meta, captions, placeholders). |
-| `accent`, `accent-ink`, `accent-bg` | The one action and live state; text on accent; the quiet accent tint. |
-| `danger`, `danger-bg`, `danger-border` | Errors and destructive actions. |
-| `warning`, `warning-bg` | Needs attention, waiting, interrupted. |
-| `focus` | Focus ring and the field glow. |
-| `overlay` | Dialog scrim. `shadow`: the colour of the one shadow. |
-| `code-*`, `diff-*`, `heat-*`, `kb-*`, `peer-1/2(-bg)` | Syntax, diffs, heatmaps, the phone keyboard, teammates in a shared project. |
+### Type (8 semantic steps, 12px floor)
 
-**Crew colours** (`crew-<member>`, `crew-<member>-bg`, `crew-<member>-ink` for nomi, koda, dana,
-kala, rena, tara, maya, raga, personality, supervisor): only on surfaces that belong to that member
-(their cards, tiles, who-it's-from markers, their usage). Never for buttons, links, focus, live
-state, errors or page backgrounds.
+`antialiased` and `font-synthesis: none` are set once on `<body>`.
 
-### Type
+| Class | Size / leading | Tracking | Use |
+|---|---|---|---|
+| `text-hero` | `36px` / `1.1` | `-0.03em` | `text-balance` — Empty home, auth headlines |
+| `text-display` | `28px` / `1.15` | `-0.025em` | `text-balance` — Page titles |
+| `text-heading` | `20px` / `1.25` | `-0.02em` | `text-balance` — Section & dialog headings |
+| `text-title` | `16px` / `1.35` | `-0.01em` | `text-balance` — Card titles, top bar titles |
+| `text-body` | `15px` / `1.6` | `0` | `text-pretty`, `max-w-[65ch]` — Chat messages & prose (`16px` mobile) |
+| `text-ui` | `14px` / `1.45` | `0` | Default UI: buttons, nav, rows, inputs (`16px` on `<768px`) |
+| `text-caption` | `13px` / `1.45` | `0` | `text-pretty` — Secondary descriptions, timestamps (`tabular-nums`) |
+| `text-micro` | `12px` / `1.35` | `0.01em` | Badges, chips, table column headers (minimum size floor) |
 
-Geist for everything, Geist Mono for machine output (§ above). Glyphs Geist Mono lacks (⌘ ⇧ ↵)
-fall back to the system font, as in the pen. Sentence case everywhere; capitals only in the mono
-section labels (`tracking-label`, CSS `uppercase`). Weights 400, 500, 600 only. At most four sizes
-on a screen.
+### Space, concentric radius & elevation
 
-| Class | Size / line | Use |
-|---|---|---|
-| `text-display` | 28 / 36, −0.4 | Page and section titles, the greeting |
-| `text-heading` | 20 / 26 | Large card titles where the pen draws them |
-| `text-body` | 15 / 19 | Message body, page intro |
-| `text-ui` | 13 / 17 | Default UI: buttons, nav, rows, labels |
-| `text-caption` | 12 / 16 | Descriptions, secondary rows |
-| `text-label` | 11 / 14 | Mono meta, kbd, section labels |
-| `text-micro`, `text-nano` | 10 / 13, 9 / 12 | Only where the pen draws them (citations, tiny badges) |
-| `text-phone-title / phone-heading / phone / phone-sm` | 17/22, 18/23, 16/21, 14/18 | Phone screens (16pt body so iOS doesn't zoom) |
+- **Spacing:** `4px` base scale (`1` = `4px`, `2` = `8px`, `3` = `12px`, `4` = `16px`, `5` = `20px`, `6` = `24px`, `8` = `32px`, `12` = `48px`). Group gaps `>= 2×` item gaps.
+- **Concentric radius:** `rounded-xs` `4px`, `rounded-sm` `8px`, `rounded-md` `12px`, `rounded-lg` `16px`, `rounded-xl` `20px`, `rounded-full`.
+- **Elevation:** `shadow-card`, `shadow-card-hover`, `shadow-composer`, `shadow-popover`, `shadow-dialog`, `shadow-focus`.
 
-Line heights are Geist's natural height rounded to a whole pixel, built into each size. Where the
-pen sets an explicit line height use the leading token, rounded the same way: `leading-tight`
-1.25, `firm` 1.3, `snug` 1.35, `cozy` 1.4, `comfy` 1.45, `normal` 1.5, `relaxed` 1.6 (prose),
-`code` 1.7.
+### Copy & Don't
 
-### Space, radius, elevation
-
-- **Spacing** 2 / 4 / 6 / 8 / 12 / 16 / 20 / 24 / 32 / 48 (Tailwind `0.5 1 1.5 2 3 4 5 6 8 12`),
-  plus the pen's own paddings where it draws them (9 → `2.25`, 10 → `2.5`, 14 → `3.5`, 28 → `7`).
-  Tailwind's quarter steps are 1px each.
-- **Radius** `xs` 4 (kbd, tags), `sm` 6 (buttons, chips, rows, inputs), `inner` 8 (a button inside
-  a 10–12 container on phones), `md` 10 (panels, cards, composer, callouts, boards), `lg` 12,
-  `xl` 14, `2xl` 16, `3xl` 18 (phone cards and bubbles), `device` 44, `full` for pills.
-- **Shadows**: `shadow-float` (0 8 24) only on floating layers; `shadow-focus` is the field's focus
-  glow, not elevation. Nothing else casts a shadow.
-
-### Icons and mascots
-
-- Lucide only, stroke 1.5, through `foundations/Icon.svelte`: 16px in nav and buttons, 14px inline
-  with text, 12px in chips; 13, 15, 18 and the phone's 20–26 only where the pen draws them.
-  Decorative unless it carries meaning alone (then it gets a label).
-- Mascots (`agents/Mascot.svelte`) at 96 / 32 / 20 / 16: frontend's agent shapes (`agents/shapes.ts`), not
-  the pen's flat paths (see §9).
-
-### Layout and screens
-
-- Desktop screens are 1512 × 862 at 1×; phones 390 wide. Check every screen at both, in dark and
-  light.
-- Shells (`src/lib/ds/shells`): **App** (sidebar 248, top bar 52, content padded 32–56, crew panel
-  300–380), **Workspace** (project bar 52, agent chat 440 resizable 360–720, preview never under
-  480), **Focus** (one column 480–720: onboarding, dialogs, checkout).
-- Phones: one column, sheets instead of popovers, 44pt targets (`pointer-coarse:`), 16pt body,
-  the composer above the keyboard, banners at the top.
-- Below 768 a screen the pen draws for the phone (Flow / Mobile Chat, Mobile Build) is that screen,
-  not the desktop one squeezed: `phoneView` (`lib/phone.svelte.ts`) says which to render, from the
-  server's guess by the browser (so a phone's first paint is already right) and then the window's
-  width; render one or the other, never both (hidden copies trip tests and screen readers). The
-  top-level screens share the tab bar (`TabBar`: Home, Chats, Projects, Inbox, You) in place of
-  the drawer, set through `phoneChrome`; a screen inside a tab (a chat) keeps its own bar. Phone
-  menus are `BottomSheet`s of `SheetRow`s.
-
-### Interaction and states
-
-- Every interactive element has hover, `focus-visible` (the 2px focus ring, offset 2, or 3px on
-  buttons), active and disabled states, and a 44px target on coarse pointers.
-- Loading shows real progress in words ("Deploying · 00:14"). Spinners only for the current step,
-  and `motion-reduce` stops them. No progress bars that creep toward 90%.
-- Errors say what happened in plain words, quote the provider's own reason, and offer the next
-  move. Never guess a cost on failure.
-
-### Copy
-
-Plain, specific, sentence case. Name the real thing ("Koda is building", "deploy #2"). No
-"magic", "effortless" or "AI-powered". Every string is a Paraglide message in English and
-Indonesian (§4).
-
-### Don't
-
-Gradients, glass, glows or a second accent hue · emoji or illustrations in UI chrome · shadows on
-flat cards or rows · fake progress · Title Case or ALL CAPS outside the mono label · pure #000 or
-#FFF surfaces · raw colours or arbitrary values in classes.
+- **Copy:** Plain, specific, verb-first sentence case (`"Save draft"`, `"Delete project"`). Smart punctuation (`…`, `’`, `“ ”`, `–`, `—`). Paraglide keys in `messages/en.json` and `messages/id.json`.
+- **Don't:** Raw hex or arbitrary classes (`w-[200px]`) · `dark:` overrides · `transition-all` · `h-screen` / `w-screen` · `!` important · ALL-CAPS UI labels · monospace on timestamps/prices/nav · neon/sRGB gradients · emoji in UI chrome · fake progress · "magic" / sparkles copy.
 
 ---
 
-## 3. From the pen to code
+## 3. Architecture & Layering (One-Way Imports)
 
-These are the translations that make the gallery land on the pen. Each one cost a sweep to find.
-
-**Strokes are drawn inside the frame and never move content.** In the pen a 1px stroke takes no
-room; a CSS `border` does. So:
-- A container that isn't interactive (card, panel, menu, board, list) draws its stroke as
-  `outline -outline-offset-1 outline-border` (or `-border-strong`, `-accent`…) and keeps the pen's
-  paddings exactly. The pen's own HTML export does the same.
-- Buttons, links, inputs and labels keep `border` (their outline is the focus ring) and take 1px
-  off the pen's padding on each bordered side: 16 → `3.75`, 14 → `3.25`, 12 → `2.75`, 10 → `2.25`.
-  A fixed height (`h-7.5`) already includes the border.
-- A side stroke (`border-t`/`border-b` on a header, footer or row) takes 1px off that side's
-  padding: a header `[10,14]` with a bottom stroke is `pt-2.5 pb-2.25`. A divider the pen draws as
-  its own 1px rectangle *is* layout: keep a plain `border-t` and the full padding. Check which one
-  the pen uses.
-- Images and phone frames: draw the stroke over the edge (`outline`), as the pen does. The phone
-  bezel is an 8px outline offset −4 around a 330 × 640 frame.
-
-**Read layout, don't eyeball it.** Pen `gap` → `gap-*`; `padding [t,r,b,l]` → per-side classes;
-`width: fill_container` → `flex-1 min-w-0` or full width; a fixed width → `w-*`; no `alignItems`
-means top (`items-start`), not centre. A text frame with `textAlign: right` and fill width is a
-right-aligned note. Line heights the pen leaves "normal" come from the size token; explicit ones
-use the leading tokens (they round like the pen does).
-
-**Draw what the pen draws open.** Menus, dialogs, tooltips and filled-in cards appear open on
-the sheets. The components take `inline` (Menu, Dialog, ShareDialog, MoveDialog, RegenerateMenu,
-AttachMenu, ChatMenu) or initial state (`initialReasons`, `initialChosen`…) for the gallery;
-states without a pointer use `data-hover`, `data-focus`, `data-active`, `data-dragging`.
-
-**Mirror the pen's components.** When the pen has a part as its own component (Segment, Tab, Menu
-Item, Tooltip, Dialog), so does the code (`Segment`, `Tab`, `MenuRow`, `MenuPanel`,
-`TooltipBubble`, `DialogPanel`), and the interactive wrapper composes it.
-
-**A value the pen uses that no token has**: add a named token in `src/app.css` with a comment
-saying where the pen draws it (as `text-micro`, `radius-inner`, `leading-firm`). Values that only
-belong to a gallery illustration of something that isn't Nomi's UI (the phone's keyboard, a demo
-app's heading) go in that file's scoped `<style>` with a comment.
+- **Layers (lowest → highest):** `tokens` → `foundations` / `typography` → `primitives` → `components` → `entities` → `shells` → `routes`. Lower layers never import from higher layers.
+- **Promotion rule:** Single-use components live beside their route; move into `src/lib/ds/` only when a second unrelated surface needs them.
+- **Primitive contract:** Named for what they are (`Card`, `Button`), finite union props (`variant`, `size`), no boolean look flags, `class` prop for external placement only (merged last).
+- Legacy `src/lib/ds/<section>/` folders remain compatible while surfaces migrate to DS v3 layers and are pruned once unused.
 
 ---
 

@@ -12,13 +12,10 @@ non-coders; many already use Cursor or Claude Code.
 
 ## Source of truth, in order
 
-1. `Nomi.pen` (pen.dev, via the `pencil` MCP server) — every screen, state and flow.
-2. `docs/ux/flow-registry.md` — which flows exist, their pen frame ids, and status.
-3. `docs/ux/work/<slug>/40-ux-contract.md` — the verified contract for the work in progress.
-4. This file and `.claude/skills/nomi-ux-rules/SKILL.md` — product and design rules.
-
-If code and the pen file disagree, the pen file wins, unless a UX verdict in
-`docs/ux/work/` says otherwise.
+1. **Design system code** (`frontend-new/src/lib/ui/` v4 + `frontend-new/src/lib/ds/` shared/v3, `INDEX.md`, `.claude/skills/design-system/SKILL.md`, `docs/design-system-v4-wiki.md`, visual portal `/ds`) — every token, primitive, UI block, responsive contract, gradient, motion, and accessibility contract. Read the `design-system` skill before building any UI.
+2. `.claude/skills/nomi-ux-rules/SKILL.md` and `frontend-new/AGENTS.md` — product, honesty, copy, and visual craft rules.
+3. `docs/ux/work/<slug>/40-ux-contract.md` and `docs/ux/flow-registry.md` — verified flow contracts and flow index.
+4. `Nomi.pen` (pen.dev, via the `pencil` MCP server) — spatial flow exploration and reference layouts. Where static frames disagree with DS v3 code, code wins.
 
 ## The UX-gated pipeline (non-negotiable)
 

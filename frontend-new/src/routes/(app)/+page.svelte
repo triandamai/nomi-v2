@@ -175,32 +175,33 @@
 	</BottomSheet>
 	<BottomSheet open={sheet === 'model'} title={m.composer_model_title()} onclose={() => sheet === 'model' && (sheet = null)}>
 		{#each models as group (group.group)}
-			<p class="px-5 pt-3 pb-1 font-mono text-label tracking-label text-text-3 uppercase">{group.group}</p>
+			<p class="m-0 px-5 pt-4 pb-1 text-micro font-medium text-text-3">{group.group}</p>
 			{#each group.models as option (option.key)}
 				<SheetOption label={option.label} detail={option.source} chosen={option.chosen} onclick={() => ((modelKey = option.key), (sheet = null))} />
 			{/each}
 		{/each}
 	</BottomSheet>
 {:else}
-<!-- The shell pads the column 32 top and bottom; the pen's bottom is 48. -->
-<div class="my-auto flex min-h-full flex-col gap-8 lg:pb-4">
-	<Greeting {title} intro={m.home_intro()} />
-	<ChatComposer
-		bind:value={draft}
-		bind:field
-		placeholder={m.home_placeholder()}
-		roomy
-		hints
-		enterSends={data.chat.enterSends}
-		{busy}
-		{to}
-		{crew}
-		model={modelLabel}
-		{models}
-		onsend={start}
-		onto={chooseRecipient}
-		onmodel={(key) => (modelKey = key)}
-	/>
+<div class="relative my-auto flex min-h-full flex-col gap-8 lg:pb-6">
+	<div class="bg-aura-subtle rounded-xl p-6 sm:p-8 flex flex-col gap-6">
+		<Greeting {title} intro={m.home_intro()} />
+		<ChatComposer
+			bind:value={draft}
+			bind:field
+			placeholder={m.home_placeholder()}
+			roomy
+			hints
+			enterSends={data.chat.enterSends}
+			{busy}
+			{to}
+			{crew}
+			model={modelLabel}
+			{models}
+			onsend={start}
+			onto={chooseRecipient}
+			onmodel={(key) => (modelKey = key)}
+		/>
+	</div>
 	{#if picks.length > 0}<Starters items={picks} onpick={(index) => start(picks[index].text)} />{/if}
 	{#if columns.length > 0}<TodayStrip {columns} updated={timeOf(data.loadedAt, time.timeZone)} />{/if}
 </div>

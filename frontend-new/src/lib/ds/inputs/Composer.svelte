@@ -6,9 +6,6 @@
 	import Chip from './Chip.svelte';
 	import type { CrewId } from '../agents/crew';
 
-	// Design System / Nomi → Composer: one component for chat, home and project; the agent chip and
-	// placeholder change. Enter sends and Shift+Enter starts a new line (never mid-composition in
-	// an input method); Send stays off until there's something to send.
 	type Props = {
 		placeholder: string;
 		agent: { id: CrewId; name: string };
@@ -52,7 +49,6 @@
 		send();
 	}
 
-	/** The field grows with what's written, up to a point, then scrolls. */
 	function grow(field: HTMLTextAreaElement) {
 		$effect(() => {
 			void value;
@@ -62,7 +58,7 @@
 	}
 </script>
 
-<div data-composer class="flex w-full flex-col gap-3 rounded-md border border-border-strong bg-surface px-2.75 pt-3.25 pb-2.25">
+<div data-composer class="flex w-full flex-col gap-3 rounded-lg bg-surface px-4 pt-3.5 pb-3 shadow-composer transition-surface focus-within:shadow-focus">
 	<textarea
 		{placeholder}
 		aria-label={m.composer_field()}
@@ -70,14 +66,14 @@
 		bind:value
 		{onkeydown}
 		use:grow
-		class="w-full resize-none bg-transparent px-1 text-body text-text outline-none placeholder:text-text-3"
+		class="w-full resize-none bg-transparent text-phone sm:text-body text-text caret-accent outline-none placeholder:text-text-3"
 	></textarea>
 	<div class="flex items-center gap-1.5">
-		<IconButton icon={Plus} label={m.composer_attach()} onclick={onattach} />
+		<IconButton icon={Plus} label={m.composer_attach()} variant="ghost" onclick={onattach} />
 		<Chip kind="agent" label={agent.name} agent={agent.id} onclick={onpickagent} />
 		<Chip kind="model" label={model} onclick={onpickmodel} />
 		<span class="flex-1"></span>
-		<span class="hidden md:block"><KeyHint {hints} /></span>
+		<span class="hidden md:block opacity-75"><KeyHint {hints} /></span>
 		<IconButton icon={Mic} label={m.composer_record()} variant="ghost" onclick={onrecord} />
 		<IconButton icon={ArrowUp} label={m.composer_send()} variant="send" disabled={!canSend} onclick={send} />
 	</div>

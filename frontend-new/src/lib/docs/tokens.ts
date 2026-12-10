@@ -6,8 +6,9 @@ export type TokenRow = { name: string; cssVar: string; classes: string[]; light?
 export type TokenGroup = { title: string; rows: TokenRow[] };
 
 const GROUPS: [title: string, test: (name: string) => boolean][] = [
-	['Surfaces & text', (name) => /^nm-(bg|surface|border|text|overlay|shadow|focus)/.test(name)],
+	['Surfaces & text', (name) => /^nm-(bg|surface|border|media|text|overlay|shadow|focus)/.test(name)],
 	['Accent & signals', (name) => /^nm-(accent|danger|warning)/.test(name)],
+	['Nomi Aura', (name) => name.startsWith('nm-aura-')],
 	['Crew', (name) => name.startsWith('crew-')],
 	['Code & diff', (name) => /^nm-(code|diff)-/.test(name)],
 	['Peers', (name) => name.startsWith('nm-peer-')],

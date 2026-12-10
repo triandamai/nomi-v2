@@ -6,9 +6,6 @@
 	import Mascot from '../agents/Mascot.svelte';
 	import { setRowStyle } from '../navigation/rowStyle';
 
-	// Agents & app chrome → Sidebar: every app-shell screen's navigation. Brand and collapse, New
-	// chat (⌘K), the sections (children: NavItems and group labels), recents, then usage and the
-	// person at the foot.
 	type Props = {
 		newChatHref: string;
 		newChatShortcut?: string;
@@ -22,24 +19,24 @@
 	setRowStyle({ dense: true, icon: 'text-2' });
 </script>
 
-<nav aria-label={m.nav_main()} class="flex h-full w-62 max-w-full shrink-0 flex-col gap-5 border-r border-border bg-bg py-4 pr-2.75 pl-3">
+<nav aria-label={m.nav_main()} class="flex h-full w-62 max-w-full shrink-0 flex-col gap-5 border-r border-border-subtle bg-surface-subtle px-3 py-4">
 	<div class="flex items-center justify-between px-2 py-1">
 		<span class="inline-flex items-center gap-2">
 			<Mascot agent="nomi" size={20} live />
-			<span class="text-body font-semibold tracking-wordmark text-text">nomi</span>
+			<span class="text-title font-semibold tracking-wordmark text-text">nomi</span>
 		</span>
 		{#if oncollapse}
-			<button type="button" aria-label={m.nav_collapse()} class="inline-flex cursor-pointer items-center justify-center rounded-xs text-text-2 outline-offset-2 hover:text-text pointer-coarse:size-11" onclick={oncollapse}>
+			<button type="button" aria-label={m.nav_collapse()} class="inline-flex size-8 cursor-pointer items-center justify-center rounded-sm text-text-3 outline-offset-2 transition-press hover:bg-surface-hover hover:text-text active:scale-95 pointer-coarse:size-11" onclick={oncollapse}>
 				<Icon icon={PanelLeft} />
 			</button>
 		{/if}
 	</div>
-	<a href={newChatHref} class="flex h-8.5 w-full items-center gap-2 rounded-sm border border-border-strong bg-surface px-2.5 text-ui font-medium text-text outline-offset-1 hover:bg-surface-2 pointer-coarse:min-h-11">
-		<Icon icon={Plus} />
+	<a href={newChatHref} class="flex h-9 w-full items-center gap-2 rounded-sm bg-surface px-3 text-ui font-medium text-text shadow-card outline-offset-2 transition-press select-none hover:bg-surface-hover hover:shadow-card-hover active:scale-98 pointer-coarse:min-h-11">
+		<Icon icon={Plus} size={15} />
 		<span class="flex-1">{m.nav_new_chat()}</span>
-		<span class="font-mono text-label font-normal text-text-3">{newChatShortcut}</span>
+		<span class="text-micro font-normal text-text-3 tabular-nums">{newChatShortcut}</span>
 	</a>
-	<div class="flex flex-col gap-0.5">{@render children()}</div>
+	<div class="flex flex-col">{@render children()}</div>
 	{#if recents}<div class="flex min-h-0 flex-1 flex-col overflow-y-auto">{@render recents()}</div>{:else}<div class="flex-1"></div>{/if}
-	{#if footer}<div class="flex flex-col gap-5">{@render footer()}</div>{/if}
+	{#if footer}<div class="flex flex-col gap-4">{@render footer()}</div>{/if}
 </nav>

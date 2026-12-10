@@ -3,16 +3,16 @@ import { render } from 'vitest-browser-svelte';
 import { page, userEvent } from 'vitest/browser';
 import Search from './Search.svelte';
 import PhoneSearch from './PhoneSearch.svelte';
-import { tokenBackground, tokenColor } from '../test-utils';
+import { tokenBackground } from '../test-utils';
 
 describe('Search', () => {
-	it('is a 30px search box with its shortcut shown', async () => {
+	it('is a 36px search box with its shortcut shown', async () => {
 		await render(Search, { placeholder: 'Search chats, memory, files', shortcut: '⌘K' });
 		const box = page.getByRole('searchbox', { name: 'Search chats, memory, files' });
 		await expect.element(box).toBeInTheDocument();
 		const frame = getComputedStyle(box.element().closest('label')!);
-		expect(frame.height).toBe('30px');
-		expect(frame.borderTopColor).toBe(tokenColor('nm-border'));
+		expect(frame.height).toBe('36px');
+		expect(frame.boxShadow).not.toBe('none');
 		await expect.element(page.getByText('⌘K')).toBeInTheDocument();
 	});
 
@@ -25,11 +25,11 @@ describe('Search', () => {
 });
 
 describe('PhoneSearch', () => {
-	it('is the pen’s 38 pill on surface-2 with 16pt text, so iOS doesn’t zoom', async () => {
+	it('renders at 16px on surface-2 so iOS does not zoom', async () => {
 		await render(PhoneSearch, { placeholder: 'Search chats' });
 		const field = page.getByRole('searchbox', { name: 'Search chats' }).element();
 		const frame = field.closest('label')!;
 		const style = getComputedStyle(frame);
-		expect([frame.getBoundingClientRect().height, style.borderRadius, style.backgroundColor, getComputedStyle(field).fontSize]).toEqual([38, '12px', tokenBackground('nm-surface-2'), '16px']);
+		expect([frame.getBoundingClientRect().height, style.borderRadius, style.backgroundColor, getComputedStyle(field).fontSize]).toEqual([38, '16px', tokenBackground('nm-surface-2'), '16px']);
 	});
 });

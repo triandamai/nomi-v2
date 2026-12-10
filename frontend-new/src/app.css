@@ -1,28 +1,26 @@
 @import 'tailwindcss';
 @import '@fontsource-variable/geist';
 @import '@fontsource-variable/geist-mono';
-/* Only for the initial on an app's identity tile (Project Row): the person's app, not Nomi's UI. */
 @import '@fontsource/fraunces/latin-600.css';
 @import './lib/ds/tokens/tokens.css';
 
-/*
- * Only the design system exists. Tailwind's own palette, fonts, sizes, radii and shadows are
- * switched off and replaced by the tokens in tokens.css, so `bg-surface`, `text-text-2`,
- * `border-border-strong`, `text-ui`, `rounded-sm` and `shadow-float` are all there is. `inline`
- * keeps each utility pointing at the token, so a [data-theme] subtree re-themes it.
- */
 @theme inline {
 	--color-*: initial;
 	--color-bg: var(--nm-bg);
 	--color-surface: var(--nm-surface);
 	--color-surface-2: var(--nm-surface-2);
+	--color-surface-subtle: var(--nm-surface-subtle);
+	--color-surface-hover: var(--nm-surface-hover);
+	--color-border-subtle: var(--nm-border-subtle);
 	--color-border: var(--nm-border);
 	--color-border-strong: var(--nm-border-strong);
+	--color-media-outline: var(--nm-media-outline);
 	--color-text: var(--nm-text);
 	--color-text-2: var(--nm-text-2);
 	--color-text-3: var(--nm-text-3);
 	--color-accent: var(--nm-accent);
 	--color-accent-ink: var(--nm-accent-ink);
+	--color-accent-bg: var(--nm-accent-bg);
 	--color-danger: var(--nm-danger);
 	--color-danger-bg: var(--nm-danger-bg);
 	--color-danger-border: var(--nm-danger-border);
@@ -31,7 +29,12 @@
 	--color-shadow: var(--nm-shadow);
 	--color-warning: var(--nm-warning);
 	--color-warning-bg: var(--nm-warning-bg);
-	--color-accent-bg: var(--nm-accent-bg);
+	--color-aura-sky: var(--nm-aura-sky);
+	--color-aura-aqua: var(--nm-aura-aqua);
+	--color-aura-orchid: var(--nm-aura-orchid);
+	--color-aura-mint: var(--nm-aura-mint);
+	--color-aura-honey: var(--nm-aura-honey);
+	--color-aura-center: var(--nm-aura-center);
 	--color-heat-1: var(--nm-heat-1);
 	--color-heat-2: var(--nm-heat-2);
 	--color-heat-3: var(--nm-heat-3);
@@ -87,17 +90,11 @@
 	--color-peer-1-bg: var(--nm-peer-1-bg);
 	--color-peer-2: var(--nm-peer-2);
 	--color-peer-2-bg: var(--nm-peer-2-bg);
-	/* The phone preview's bezel, as the pen draws it: the same in both themes. */
 	--color-bezel: #1b1b1e;
-	/* A wash of black on a coloured bar (the follow bar's stop button), as the pen draws it. */
 	--color-shade: rgb(0 0 0 / 0.08);
-	/* A workspace's tile in the workspace switcher (Project / Workspace Switcher HF1zn): the pen
-	   draws them in these two fills with dark ink, the same in both themes. */
 	--color-tile-teal: #5cc9c9;
 	--color-tile-amber: #e8b04a;
 	--color-tile-ink: #06140c;
-	/* A member's avatar in the projects top bar (Project / Top Bar FRyfm): the pen draws the third
-	   one in this orange, with the tiles' dark ink, the same in both themes. */
 	--color-tile-orange: #f4a261;
 
 	--font-*: initial;
@@ -105,141 +102,222 @@
 	--font-mono: var(--nm-mono);
 	--font-app: 'Fraunces', ui-serif, Georgia, serif;
 
-	/* Line heights are the pen's: the font's own (Geist, about 1.3) rounded to the pixel, as the pen
-	   draws text that sets none. Where the pen sets one (prose, code) the component uses a leading-*. */
 	--text-*: initial;
+	--text-hero: 36px;
+	--text-hero--line-height: 1.1;
+	--text-hero--letter-spacing: -0.03em;
 	--text-display: var(--nm-size-display);
-	--text-display--line-height: 36px;
-	--text-display--letter-spacing: -0.4px;
-	--text-body: var(--nm-size-body);
-	--text-body--line-height: 19px;
-	--text-ui: var(--nm-size-ui);
-	--text-ui--line-height: 17px;
-	--text-caption: var(--nm-size-caption);
-	--text-caption--line-height: 16px;
-	--text-label: var(--nm-size-label);
-	--text-label--line-height: 14px;
-	/* Below the scale, only where the pen uses 10px: a citation's number, a token's name. */
-	--text-micro: 10px;
-	--text-micro--line-height: 13px;
-	/* Only where the pen draws them: initials on a 20px avatar (9), an invite email's title (20). */
-	--text-nano: 9px;
-	--text-nano--line-height: 12px;
+	--text-display--line-height: 1.15;
+	--text-display--letter-spacing: -0.025em;
 	--text-heading: 20px;
-	--text-heading--line-height: 26px;
-	/* Phones (Mobile chat): 16pt body so inputs don't zoom, 17pt sheet titles, 14pt second lines. */
+	--text-heading--line-height: 1.25;
+	--text-heading--letter-spacing: -0.02em;
+	--text-title: 16px;
+	--text-title--line-height: 1.35;
+	--text-title--letter-spacing: -0.01em;
+	--text-body: var(--nm-size-body);
+	--text-body--line-height: 1.6;
+	--text-ui: var(--nm-size-ui);
+	--text-ui--line-height: 1.45;
+	--text-caption: var(--nm-size-caption);
+	--text-caption--line-height: 1.45;
+	--text-label: var(--nm-size-label);
+	--text-label--line-height: 1.35;
+	--text-micro: 12px;
+	--text-micro--line-height: 1.35;
+	--text-nano: 11px;
+	--text-nano--line-height: 1.3;
 	--text-phone-title: 17px;
-	--text-phone-title--line-height: 22px;
+	--text-phone-title--line-height: 1.3;
 	--text-phone: 16px;
-	--text-phone--line-height: 21px;
+	--text-phone--line-height: 1.5;
 	--text-phone-sm: 14px;
-	--text-phone-sm--line-height: 18px;
-	/* A phone tab's large title (Flow / Mobile Chat — Start & answer → Chats: 32, 600, −0.6). */
+	--text-phone-sm--line-height: 1.4;
 	--text-phone-large: 32px;
-	--text-phone-large--line-height: 42px;
-	/* A blank chat's question on a phone (Mobile Chat → New chat: "What should the crew pick up?"). */
+	--text-phone-large--line-height: 1.15;
 	--text-phone-display: 22px;
-	--text-phone-display--line-height: 29px;
-	/* A phone action sheet's actions (Mobile / Action Sheet: "Stop building", "Keep building"). */
+	--text-phone-display--line-height: 1.25;
 	--text-phone-action: 18px;
-	--text-phone-action--line-height: 23px;
-	/* A plan's summary on a phone (Mobile / Build Plan). */
+	--text-phone-action--line-height: 1.3;
 	--text-phone-heading: 18px;
-	--text-phone-heading--line-height: 23px;
-	/* The brand panel's headline on the sign-in screens (Auth / Sign in or create): 40 at 1.1. */
-	--text-hero: 40px;
-	--text-hero--line-height: 44px;
+	--text-phone-heading--line-height: 1.3;
 
-	/* The line heights the pen sets explicitly: tight 1.25, firm 1.3, snug 1.35, cozy 1.4, comfy
-	   1.45, normal 1.5, relaxed (prose) 1.6, code 1.7. The pen rounds each line to a whole pixel
-	   (15px at 1.35 is 20, not 20.25), so these do too, or a list of six steps grows 1.5px. */
-	--leading-tight: round(1.25em, 1px);
-	--leading-firm: round(1.3em, 1px);
-	--leading-snug: round(1.35em, 1px);
-	--leading-cozy: round(1.4em, 1px);
-	--leading-comfy: round(1.45em, 1px);
-	--leading-normal: round(1.5em, 1px);
-	--leading-relaxed: round(1.6em, 1px);
-	--leading-code: round(1.7em, 1px);
-	/* A reply's prose on a phone (Mobile Chat → Answer: 16 at 1.55). */
-	--leading-phone: round(1.55em, 1px);
+	--leading-tight: 1.2;
+	--leading-firm: 1.3;
+	--leading-snug: 1.35;
+	--leading-cozy: 1.4;
+	--leading-comfy: 1.45;
+	--leading-normal: 1.5;
+	--leading-relaxed: 1.6;
+	--leading-code: 1.65;
+	--leading-phone: 1.55;
 
 	--tracking-*: initial;
-	--tracking-display: -0.4px;
-	--tracking-label: 0.6px;
-	/* The nomi wordmark in the sidebar. */
-	--tracking-wordmark: -0.2px;
-	/* The sign-in screens' brand panel (Auth / Sign in or create): its 28px wordmark and headline. */
-	--tracking-logo: -0.6px;
-	--tracking-hero: -1.2px;
-	/* The big mono figures of Settings › Profile's stats strip (App / Settings / Profile U9Gnrg). */
-	--tracking-stat: -0.6px;
-	/* A phone tab's large title ("Chats", Mobile Chat — Start & answer). */
-	--tracking-phone-large: -0.6px;
+	--tracking-display: -0.025em;
+	--tracking-label: 0.02em;
+	--tracking-wordmark: -0.02em;
+	--tracking-logo: -0.03em;
+	--tracking-hero: -0.035em;
+	--tracking-stat: -0.02em;
+	--tracking-phone-large: -0.025em;
 
 	--radius-*: initial;
-	--radius-sm: var(--nm-radius-sm);
-	--radius-md: var(--nm-radius-md);
-	/* Only the keyboard key (Kbd) is this small in the design; 2xs is a skeleton's bars. */
+	--radius-hair: 1px;
+	--radius-cell: 2px;
 	--radius-2xs: 3px;
 	--radius-xs: 4px;
-	/* A segment or button sitting inside a 10–12px container on a phone (Workspace Switch, copy). */
+	--radius-sm: var(--nm-radius-sm);
+	--radius-tile: 8px;
+	--radius-agenda: 8px;
 	--radius-inner: 8px;
-	/* The 26px icon tiles of Home's Today strip (App / Home → Today Strip, BgqD6). */
-	--radius-tile: 7px;
-	/* The memory strength bars' segments (App / Settings / Memory hANTE → Strength). */
-	--radius-hair: 1px;
-	/* The token heatmap's days and the usage bars' tracks (App / Settings / Profile U9Gnrg). */
-	--radius-cell: 2px;
-	/* The 26px crew tiles in the Inbox's Coming up (App / Inbox BFoiZ → Agenda). */
-	--radius-agenda: 6.5px;
-	/* A workspace's 36 tile in the phone's Workspaces and Move sheets (Mobile Projects a9NrP, I5UHw). */
-	--radius-workspace: 9px;
-	/* Phones only, as the Mobile sheet draws them: buttons 12, options 14, toasts 16, bubbles 18. */
-	--radius-lg: 12px;
-	--radius-xl: 14px;
-	--radius-2xl: 16px;
-	--radius-3xl: 18px;
-	/* A phone's bottom sheet, its top corners (Mobile Chat → Chat sheet, Project menu). */
-	--radius-sheet: 22px;
-	/* The phone preview's corners. */
+	--radius-workspace: 10px;
+	--radius-md: var(--nm-radius-md);
+	--radius-lg: var(--nm-radius-lg);
+	--radius-xl: var(--nm-radius-xl);
+	--radius-2xl: 20px;
+	--radius-3xl: 22px;
+	--radius-sheet: 24px;
 	--radius-device: 44px;
 
-	/* Borders over shadows: one shadow, for things that truly float (menus, toasts, dialogs). */
 	--shadow-*: initial;
+	--shadow-card: var(--nm-shadow-card);
+	--shadow-card-hover: var(--nm-shadow-card-hover);
+	--shadow-composer: var(--nm-shadow-composer);
+	--shadow-popover: var(--nm-shadow-popover);
+	--shadow-dialog: var(--nm-shadow-dialog);
 	--shadow-float: 0 8px 24px var(--nm-shadow);
-	/* The larger panels that float off the sidebar, as the pen draws them: the account menu
-	   (LkJLt) and the workspace switcher (HF1zn), 0 12 32. */
 	--shadow-float-lg: 0 12px 32px var(--nm-shadow);
-	/* The phone's floating New chat button (Mobile Chat → Chats), 0 6 16. */
 	--shadow-fab: 0 6px 16px var(--nm-shadow);
-	/* Your message lifted over the scrim while its sheet is open (Mobile Chat — Message controls
-	   nzT7f), 0 6 18. */
 	--shadow-lift: 0 6px 18px var(--nm-shadow);
-	/* Not elevation: the soft glow around a focused field, as the pen draws it. */
-	--shadow-focus: 0 0 8px var(--nm-focus);
+	--shadow-focus: 0 0 0 3px var(--nm-focus);
 	--inset-shadow-*: initial;
 	--drop-shadow-*: initial;
 	--text-shadow-*: initial;
+
+	--ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Room for a phone's home indicator under what sits on the bottom edge (the tab bar, a sheet):
-   0 in a browser tab, which keeps its own toolbar there; the indicator's height when the app is
-   added to the home screen (viewport-fit=cover). */
+:root {
+	--nm-duration-fast: 150ms;
+	--nm-duration-base: 220ms;
+	--nm-duration-slow: 350ms;
+	--nm-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+	--nm-shadow-card:
+		0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)),
+		0 1px 2px -1px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.28)),
+		0 2px 4px 0 light-dark(rgb(0 0 0 / 0.04), rgb(0 0 0 / 0.16));
+	--nm-shadow-card-hover:
+		0 0 0 1px light-dark(rgb(0 0 0 / 0.09), rgb(255 255 255 / 0.13)),
+		0 2px 4px -1px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.34)),
+		0 6px 14px -2px light-dark(rgb(0 0 0 / 0.06), rgb(0 0 0 / 0.24));
+	--nm-shadow-composer:
+		0 0 0 1px light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.09)),
+		0 4px 16px -4px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.42)),
+		0 12px 32px -8px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.32));
+	--nm-shadow-popover:
+		0 0 0 1px light-dark(rgb(0 0 0 / 0.07), rgb(255 255 255 / 0.10)),
+		0 8px 24px -4px light-dark(rgb(0 0 0 / 0.10), rgb(0 0 0 / 0.48));
+	--nm-shadow-dialog:
+		0 0 0 1px light-dark(rgb(0 0 0 / 0.08), rgb(255 255 255 / 0.11)),
+		0 20px 48px -12px light-dark(rgb(0 0 0 / 0.16), rgb(0 0 0 / 0.64));
+}
+
 @utility pb-safe {
 	padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
-/* A row a long press opens a sheet on (a phone's chat list): iOS would show its link preview. */
 @utility touch-callout-none {
 	-webkit-touch-callout: none;
 }
 
-/* A loading placeholder's block: a light band sweeps across it, in the theme's own surfaces, so the
-   person sees it's on its way. Reduced motion keeps the still block. */
+@utility top-safe {
+	top: env(safe-area-inset-top, 0px);
+}
+
+@utility transition-press {
+	transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+	transition-duration: var(--nm-duration-fast);
+	transition-timing-function: var(--nm-ease-out);
+}
+
+@utility transition-surface {
+	transition-property: box-shadow, background-color, border-color, transform;
+	transition-duration: var(--nm-duration-base);
+	transition-timing-function: var(--nm-ease-out);
+}
+
+@utility hit-expand {
+	position: relative;
+	&::after {
+		content: '';
+		position: absolute;
+		inset: -6px;
+	}
+}
+
+@utility bg-aura {
+	background-color: var(--nm-aura-center);
+	background-image:
+		radial-gradient(ellipse 68% 58% at 10% 8% in oklab, var(--nm-aura-sky) 0%, transparent 68%),
+		radial-gradient(ellipse 66% 56% at 92% 10% in oklab, var(--nm-aura-aqua) 0%, transparent 66%),
+		radial-gradient(ellipse 62% 58% at 8% 52% in oklab, var(--nm-aura-orchid) 0%, transparent 68%),
+		radial-gradient(ellipse 68% 62% at 92% 56% in oklab, var(--nm-aura-mint) 0%, transparent 70%),
+		radial-gradient(ellipse 62% 52% at 12% 94% in oklab, var(--nm-aura-honey) 0%, transparent 66%),
+		radial-gradient(ellipse 64% 56% at 88% 92% in oklab, var(--nm-aura-mint) 0%, transparent 68%);
+}
+
+@utility bg-aura-subtle {
+	background-color: var(--nm-bg);
+	background-image:
+		radial-gradient(ellipse 58% 48% at 12% 0% in oklab, color-mix(in oklab, var(--nm-aura-sky) 22%, transparent) 0%, transparent 70%),
+		radial-gradient(ellipse 56% 48% at 88% 0% in oklab, color-mix(in oklab, var(--nm-aura-aqua) 22%, transparent) 0%, transparent 70%),
+		radial-gradient(ellipse 46% 44% at 4% 45% in oklab, color-mix(in oklab, var(--nm-aura-orchid) 16%, transparent) 0%, transparent 72%),
+		radial-gradient(ellipse 50% 48% at 96% 48% in oklab, color-mix(in oklab, var(--nm-aura-mint) 20%, transparent) 0%, transparent 72%),
+		radial-gradient(ellipse 44% 42% at 18% 100% in oklab, color-mix(in oklab, var(--nm-aura-honey) 14%, transparent) 0%, transparent 72%);
+}
+
+@utility scroll-fade-top {
+	background: linear-gradient(
+		to bottom in oklab,
+		var(--nm-bg) 0%,
+		color-mix(in oklab, var(--nm-bg) 82%, transparent) 24%,
+		color-mix(in oklab, var(--nm-bg) 46%, transparent) 54%,
+		color-mix(in oklab, var(--nm-bg) 14%, transparent) 80%,
+		transparent 100%
+	);
+}
+
+@utility scroll-fade-bottom {
+	background: linear-gradient(
+		to top in oklab,
+		var(--nm-bg) 0%,
+		color-mix(in oklab, var(--nm-bg) 82%, transparent) 24%,
+		color-mix(in oklab, var(--nm-bg) 46%, transparent) 54%,
+		color-mix(in oklab, var(--nm-bg) 14%, transparent) 80%,
+		transparent 100%
+	);
+}
+
+@utility aura-ring-spin {
+	background: conic-gradient(
+		from 0deg in oklch,
+		var(--nm-aura-sky),
+		var(--nm-aura-aqua),
+		var(--nm-aura-mint),
+		var(--nm-aura-honey),
+		var(--nm-aura-orchid),
+		var(--nm-aura-sky)
+	);
+	animation: nm-aura-spin 2.2s linear infinite;
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+
 @utility shimmer {
 	background-color: var(--nm-surface-2);
-	background-image: linear-gradient(90deg, transparent 0%, var(--nm-surface) 50%, transparent 100%);
+	background-image: linear-gradient(90deg in oklab, transparent 0%, var(--nm-surface) 50%, transparent 100%);
 	background-size: 200% 100%;
 	background-repeat: no-repeat;
 	animation: nm-shimmer 1.4s ease-in-out infinite;
@@ -258,6 +336,12 @@
 	}
 }
 
+@keyframes nm-aura-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
 @layer base {
 	:root {
 		--viewport-height: 100dvh;
@@ -270,14 +354,18 @@
 		overflow-x: clip;
 	}
 
-	/* When an app shell is present, the window/document never scrolls; all scrolling is internal */
+	html[data-theme-switching] *,
+	html[data-theme-switching] *::before,
+	html[data-theme-switching] *::after {
+		transition: none !important;
+	}
+
 	html:has([data-app-shell], [data-phone-workspace], [data-workspace-shell]),
 	body:has([data-app-shell], [data-phone-workspace], [data-workspace-shell]) {
 		height: 100%;
 		overflow: hidden;
 	}
 
-	/* A [data-theme] subtree takes its own text colour, like the page does. */
 	:root,
 	[data-theme] {
 		color: var(--nm-text);
@@ -288,11 +376,17 @@
 		background: var(--nm-bg);
 		font-family: var(--nm-sans);
 		font-size: var(--nm-size-ui);
-		line-height: 17px;
+		line-height: 1.45;
+		font-synthesis: none;
 		-webkit-font-smoothing: antialiased;
 		-moz-osx-font-smoothing: grayscale;
 		overscroll-behavior: none;
 		overflow-x: clip;
+	}
+
+	::selection {
+		background: color-mix(in oklab, var(--nm-accent) 24%, transparent);
+		color: var(--nm-text);
 	}
 
 	*,
@@ -302,12 +396,7 @@
 	}
 
 	:focus-visible {
-		outline: 2px solid var(--nm-focus);
+		outline: 2px solid var(--nm-accent);
 		outline-offset: 2px;
 	}
-}
-
-@utility top-safe {
-	/* The phone toasts sit under the status bar (Mobile Build: Mobile / Toast at the top). */
-	top: env(safe-area-inset-top, 0px);
 }
