@@ -1,46 +1,22 @@
-# Nomi UX system
+# Nomi UX & Design Engineering
 
-How user-facing work moves from idea to shipped, and where each agent writes.
+> **Archived (Code-First Transition):** The legacy 3-agent `Nomi.pen` pipeline (`ux-lead` → `pen-designer` → `ui-engineer`, `/ship`, and `.claude/hooks/require-ux-contract.sh`) has been retired. **Code is now the single source of truth.**
 
-## Agents
-| Agent | Owns | Writes to | Can change Nomi.pen | Can change app code |
-|---|---|---|---|---|
-| `ux-lead` | UX truth; gates 1, 2, 3 | `docs/ux/**` | No (read only) | No |
-| `pen-designer` | Designs from accepted proposals | `Nomi.pen`, `20-pen-changes.md` | Yes | No |
-| `ui-engineer` | Builds verified contracts | app code, `45-build-notes.md` | No (read only) | Yes, only with a verified contract |
+## Active Workflow
 
-## Work item files — `docs/ux/work/<slug>/`
-| File | Written by | Meaning |
-|---|---|---|
-| `00-brief.md` | `/ship` | What we're building and why |
-| `10-ux-review.md` | ux-lead | Gate 1 verdict: covered frames, gaps, three-lens review |
-| `20-pen-changes.md` | pen-designer | Frames and components created, per gap |
-| `30-ux-verify.md` | ux-lead | Gate 2 rounds: what to fix, or pass |
-| `40-ux-contract.md` | ux-lead | The verified spec the engineer builds. `status: verified` unlocks UI code |
-| `45-build-notes.md` | ui-engineer | Build plan, how to reach each scenario, questions |
-| `50-build-verify.md` | ux-lead | Gate 3: build matches pen, or deviations |
+- **Designer & Design Engineer Playbook:** [docs/design-engineering-guide.md](../design-engineering-guide.md)
+- **Design System Component Index:** [frontend-new/src/lib/ui/INDEX.md](../../frontend-new/src/lib/ui/INDEX.md)
+- **Live Design System Portal:** `http://localhost:5175/ds`
+- **Live Redesigned App Preview:** `http://localhost:5175/redesign`
+- **Design System Architecture Reference:** [docs/design-system-v4-wiki.md](../design-system-v4-wiki.md)
+- **Bundled Agent Skills (20 skills, zero setup):** `.agents/skills/` and `.claude/skills/`
 
-Proposals live in `docs/ux/proposals/UXP-<nnn>-<slug>.md` so several work items
-can reference the same one.
+## Active Guards
 
-## Status vocabulary (flow-registry.md)
-`gaps` → `designing` → `design-verified` → `building` → `shipped` → `build-verified`
+- `.claude/hooks/design-guard.sh` — non-blocking `PostToolUse` guardrail for `$lib/ui/`, `/ds`, and `/redesign` edits (`INDEX.md` sync, presentational boundaries, OKLCH tokens, motion & input safety).
+- `frontend-new/src/lib/ui/lint/uiSystemLint.test.ts` — deterministic CI lint enforcing `INDEX.md` two-way sync, strict one-way layer imports, presentational boundaries, closed union props, zero raw hex, zero `transition: all`, WCAG 2.2 input rules, and zero code comments.
+- `.githooks/commit-msg` + `.claude/settings.json` + `.github/workflows/no-ai-attribution.yml` — strict zero AI attribution across commits, trailers, PR titles, and PR bodies.
 
-## Commands
-- `/ship <request>` — full pipeline.
-- `/ux-audit <area>` — audit only; produces a proposal, unlocks nothing.
+## Legacy Reference Files
 
-## Guards
-- `.claude/hooks/require-ux-contract.sh` blocks UI edits without a verified contract.
-  Edit `UI_PATHS` at the top to match the repo.
-- `NOMI_UX_BYPASS=1` for real hotfixes only; log every use in `bypass-log.md`.
-- No AI attribution in git: settings + `.githooks/commit-msg` + CI.
-
-## Setup in a fresh clone
-```bash
-git config core.hooksPath .githooks       # SessionStart also does this
-chmod +x .claude/hooks/*.sh .githooks/* scripts/*.sh
-mkdir -p .claude/state && echo ".claude/state/" >> .gitignore
-```
-The agents expect the pen.dev MCP server to be named `pencil` in `.mcp.json`. If
-yours has another name, change `mcpServers:` in the three agent files.
+Historical proposals (`docs/ux/proposals/`) and `docs/ux/flow-registry.md` remain for context and flow inventory. Do not create new `40-ux-contract.md` files or block UI edits on `Nomi.pen`.
