@@ -4,15 +4,18 @@ import { page, userEvent } from 'vitest/browser';
 import TextField from './TextField.svelte';
 import { tokenColor } from '../test-utils';
 
+// Label · field · helper. Inputs sit on surface with border-strong; focus adds the 3px focus ring;
+// errors swap the border and say what to do next.
+
 describe('TextField', () => {
-	it('labels its input and describes it with the helper in a 40px elevated field', async () => {
+	it('labels its input and describes it with the helper', async () => {
 		await render(TextField, { label: 'Project name', helper: 'Lowercase, numbers and dashes. Becomes your URL.', value: 'budget-keluarga' });
 		const input = page.getByRole('textbox', { name: 'Project name' });
 		await expect.element(input).toHaveValue('budget-keluarga');
 		await expect.element(input).toHaveAccessibleDescription('Lowercase, numbers and dashes. Becomes your URL.');
 		const box = input.element().parentElement!;
-		expect(getComputedStyle(box).height).toBe('40px');
-		expect(getComputedStyle(box).boxShadow).not.toBe('none');
+		expect(getComputedStyle(box).height).toBe('34px');
+		expect(getComputedStyle(box).borderTopColor).toBe(tokenColor('nm-border-strong'));
 	});
 
 	it('writes machine values (slugs, keys, URLs) in mono', async () => {
@@ -20,14 +23,15 @@ describe('TextField', () => {
 		expect(getComputedStyle(page.getByRole('textbox').element()).fontFamily).toContain('Geist Mono');
 	});
 
-	it('takes typing and shows focus ring and accent caret', async () => {
+	it('takes typing and shows the pen focus: accent edge, a soft focus glow, an accent caret', async () => {
 		await render(TextField, { label: 'Project name' });
 		const input = page.getByRole('textbox', { name: 'Project name' });
 		await userEvent.click(input);
 		await userEvent.keyboard('warung');
 		await expect.element(input).toHaveValue('warung');
 		const box = getComputedStyle(input.element().parentElement!);
-		expect(box.boxShadow).toContain('0px 0px 0px 3px');
+		expect(box.borderTopColor).toBe(tokenColor('nm-accent'));
+		expect(box.boxShadow).toContain('0px 0px 8px');
 		expect(getComputedStyle(input.element()).caretColor).toBe(tokenColor('nm-accent'));
 	});
 
@@ -41,7 +45,7 @@ describe('TextField', () => {
 		const input = page.getByRole('textbox', { name: 'Project name' });
 		await expect.element(input).toHaveAttribute('aria-invalid', 'true');
 		await expect.element(input).toHaveAccessibleDescription('Use lowercase and dashes, e.g. budget-keluarga.');
-		expect(getComputedStyle(input.element().parentElement!).outlineColor).toBe(tokenColor('nm-danger'));
+		expect(getComputedStyle(input.element().parentElement!).borderTopColor).toBe(tokenColor('nm-danger'));
 		expect(page.getByText('Lowercase, numbers and dashes. Becomes your URL.').elements()).toHaveLength(0);
 	});
 

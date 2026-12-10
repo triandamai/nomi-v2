@@ -5,6 +5,8 @@
 	import Mascot from '../agents/Mascot.svelte';
 	import type { CrewId } from '../agents/crew';
 
+	// Design System / Nomi → Chips. model, option and agent pick something from a menu; provision
+	// names what a project was given (a git repo, a database) and isn't interactive.
 	type Props = {
 		kind: 'model' | 'option' | 'agent' | 'provision';
 		label: string;
@@ -17,9 +19,9 @@
 </script>
 
 {#if kind === 'provision'}
-	<span class="inline-flex h-7 items-center gap-1.5 rounded-full bg-surface-subtle px-2.5">
+	<span class="inline-flex h-6 items-center gap-1.5 rounded-sm bg-surface-2 px-2">
 		{#if icon}<span class="inline-flex text-text-3"><Icon {icon} size={12} /></span>{/if}
-		<span class="text-micro font-medium text-text-2">{label}</span>
+		<span class="font-mono text-label text-text-2">{label}</span>
 	</span>
 {:else}
 	<button
@@ -28,13 +30,13 @@
 		aria-haspopup="menu"
 		aria-expanded={expanded}
 		class={[
-			'inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-surface-subtle text-text-2 outline-offset-2 transition-press select-none hover:bg-surface-hover hover:text-text active:scale-98 pointer-coarse:min-h-11',
-			kind === 'agent' ? 'ps-1.5 pe-2.5' : 'px-2.5',
+			'inline-flex h-7.5 shrink-0 cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 outline-offset-1 hover:bg-border pointer-coarse:min-h-11',
+			kind === 'agent' ? 'pr-2 pl-1.5' : 'px-2',
 		]}
 	>
 		{#if kind === 'agent' && agent}<Mascot {agent} size={20} live />{/if}
 		{#if kind === 'option' && icon}<span class="inline-flex text-text-3"><Icon {icon} size={14} /></span>{/if}
-		<span class={['font-medium', kind === 'agent' ? 'text-ui text-text' : 'text-caption']}>{label}</span>
+		<span class={['text-text-2', kind === 'model' && 'font-mono text-caption', kind === 'option' && 'text-caption', kind === 'agent' && 'text-ui']}>{label}</span>
 		<span class="inline-flex text-text-3"><Icon icon={ChevronDown} size={12} /></span>
 	</button>
 {/if}

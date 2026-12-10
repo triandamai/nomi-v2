@@ -55,16 +55,9 @@ export function syncThemeColor(theme: Theme): void {
 	}
 }
 
+/** Applies the theme on `<html>` and updates `<meta name="theme-color">` to match. */
 export function applyTheme(theme: Theme): void {
-	const root = document.documentElement;
-	root.dataset.themeSwitching = '';
-	if (theme === 'system') delete root.dataset.theme;
-	else root.dataset.theme = theme;
+	if (theme === 'system') delete document.documentElement.dataset.theme;
+	else document.documentElement.dataset.theme = theme;
 	syncThemeColor(theme);
-	void root.offsetHeight;
-	if (typeof requestAnimationFrame === 'function') {
-		requestAnimationFrame(() => delete root.dataset.themeSwitching);
-	} else {
-		delete root.dataset.themeSwitching;
-	}
 }

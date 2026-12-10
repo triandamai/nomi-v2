@@ -60,8 +60,8 @@ describe('share meta', () => {
 	});
 
 	it('colours the browser bar with the page token in each theme', () => {
-		const bg = text('src/lib/ds/tokens/tokens.css').match(/--nm-bg:\s*light-dark\(([^,]+),\s*([^)]+)\)/i);
-		expect(bg).not.toBeNull();
+		const bg = text('src/lib/ds/tokens/tokens.css').match(/--nm-bg:\s*light-dark\((#[0-9a-f]+),\s*(#[0-9a-f]+)\)/i);
+		expect(bg?.slice(1, 3).map((hex) => hex.toLowerCase())).toEqual([THEME_COLOR.light.toLowerCase(), THEME_COLOR.dark.toLowerCase()]);
 		const manifest = JSON.parse(text('static/site.webmanifest'));
 		expect(manifest.theme_color.toLowerCase()).toBe(THEME_COLOR.light.toLowerCase());
 		expect(manifest.background_color.toLowerCase()).toBe(THEME_COLOR.light.toLowerCase());

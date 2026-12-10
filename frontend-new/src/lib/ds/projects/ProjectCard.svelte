@@ -13,27 +13,62 @@
 	import ProjectCardMenu, { type ProjectActions } from './ProjectCardMenu.svelte';
 	import type { CrewId } from '../agents/crew';
 
+	// Design System / Projects → Project / Card: Live (ig0xO), Building (b0OUv), Stopped (EU6Mi),
+	// Failed (F6qib), Draft (mwu3Z), Importing (qHlDT), Needs answer (m37KA), Down (hUIVu) and
+	// Renaming (JyzIn). 384 × 192, fixed (surface, border-strong inside, 16 in, 12 apart):
+	//  · identity: the app tile (36, its crew tint, the initial in the app's serif), name and line,
+	//    and ⋯ (the Card Menu);
+	//  · a status zone exactly 58 tall, its two lines centred: the status (Status: the live dot,
+	//    Koda's mascot while Koda works, a mono word when idle) with step or time at the end, then one
+	//    detail line (the live URL to visit). Tinted danger when something broke, warning when Koda
+	//    needs an answer, else the page colour;
+	//  · a footer under a line drawn inside: chats and time in mono, and the one action: inverse when
+	//    it needs you, secondary to open or resume, ghost to stop or cancel.
+	// `selected` is the 2px text-2 stroke of the card the detail panel shows (the section's note).
+	// Renaming swaps the name for a 20 tall field (accent, 6 in) and the line for its keys. The card
+	// answers F2 (rename), ⌘/Ctrl D (duplicate) and ⌘/Ctrl E (export), as its menu says.
+	// With `onselect`, a click anywhere on the card that isn't a button or link selects it (Flow /
+	// Projects — Detail panel, step 1), and its name is the button that does so from the keyboard.
+	// `statusLabel` says what Koda is doing where the building card's own words don't fit: "Koda is
+	// changing it" (a live project), "Koda is deploying" (Act from the card, step 7).
+	// The description is cut short where the pen lets a long one run past its column (§9).
+	// `phone` is Mobile / Project Card (Flow / Mobile Projects): the column's width, 14 corners, the
+	// 40 tile (10 corners, the initial at 17), the name at 16 and, 3 below, its line at 13 / 1.35 on up to two lines,
+	// ⋯ (36, round) opening the page's sheet (`onmore`), the status box sized by its two lines
+	// ([10,12], 10 corners), and the action a Mobile Pill (40, round).
 	type Props = {
 		name: string;
 		description: string;
+		/** The app tile's tint. */
 		tone: CrewId;
 		status: ProjectStatus;
+		/** In place of the status's own words ("Koda is changing it"). */
 		statusLabel?: string;
+		/** At the status line's end: the step ("3 of 6"), the deploy ("deploy #6") or the time ("00:22"). */
 		meta?: string;
+		/** The zone's second line: what Koda is doing, why it failed, what's missing. */
 		detail?: string;
+		/** The live address (live), shown and linked in place of the detail. */
 		url?: string;
+		/** How many questions Koda is waiting on (attention). */
 		questions?: number;
+		/** "2 chats · deploy #15 · 2d ago". */
 		footer: string;
+		/** The project's workspace: Open (live) goes there. */
 		href?: string;
+		/** The footer's action in every other state. */
 		onaction?: () => void;
 		actions?: ProjectActions;
 		selected?: boolean;
+		/** Selects the card (shows it in the detail panel). */
 		onselect?: () => void;
 		renaming?: boolean;
 		onrename?: (name: string) => void;
 		oncancelrename?: () => void;
 		phone?: boolean;
+		/** On a phone, ⋯ opens the page's sheet of the card's actions. */
 		onmore?: () => void;
+		/** A presentation or a video (Project / Card / Presentation, Video): its kind's icon on Sora's tint, Sora at work, and always Open. */
 		kind?: 'web' | 'presentation' | 'video';
 	};
 	let {
@@ -115,6 +150,7 @@
 		run();
 	}
 
+	// A click on the card itself, not on one of its controls, selects it.
 	function onclick(event: MouseEvent) {
 		if (!onselect || renaming) return;
 		if (event.target instanceof Element && event.target.closest('a, button, input, [role="menu"]')) return;
@@ -142,25 +178,25 @@
 	{onkeydown}
 	{onclick}
 	class={[
-		'flex max-w-full shrink-0 flex-col gap-3.5 rounded-lg bg-surface p-5 shadow-card transition-surface',
-		phone ? 'w-full' : 'min-h-48 w-96 hover:shadow-card-hover',
+		'flex max-w-full shrink-0 flex-col gap-3 bg-surface p-4 outline',
+		phone ? 'w-full rounded-xl' : 'h-48 w-96 rounded-md',
 		onselect && 'cursor-pointer',
-		selected && 'outline-2 -outline-offset-2 outline-accent',
+		selected ? '-outline-offset-2 outline-2 outline-text-2' : '-outline-offset-1 outline-border-strong',
 	]}
 >
-	<div class="flex items-center gap-3">
+	<div class={['flex items-center gap-3', !phone && 'h-9']}>
 		{#if bySora}
-			<span class={['inline-flex shrink-0 items-center justify-center rounded-sm bg-crew-sora-bg text-crew-sora-ink', phone ? 'size-10' : 'size-9']}>
+			<span class={['inline-flex shrink-0 items-center justify-center bg-crew-sora-bg text-crew-sora-ink', phone ? 'size-10 rounded-md' : 'size-9 rounded-sm']}>
 				<Icon icon={kind === 'video' ? Clapperboard : Presentation} size={phone ? 20 : 18} />
 			</span>
 		{:else}
-			<span class={['inline-flex shrink-0 items-center justify-center rounded-sm', phone ? 'size-10' : 'size-9']} style="background: var(--crew-{tone}-bg)">
+			<span class={['inline-flex shrink-0 items-center justify-center', phone ? 'size-10 rounded-md' : 'size-9 rounded-sm']} style="background: var(--crew-{tone}-bg)">
 				<span aria-hidden="true" class={['font-app font-semibold', phone ? 'text-phone-title' : 'text-body']} style="color: var(--crew-{tone}-ink)">{name.charAt(0).toUpperCase()}</span>
 			</span>
 		{/if}
-		<div class="flex min-w-0 flex-1 flex-col gap-0.5">
+		<div class={['flex min-w-0 flex-1 flex-col', phone ? 'gap-0.75' : 'gap-0.5']}>
 			{#if renaming}
-				<span class="flex h-7 items-center rounded-xs border border-accent bg-bg px-2">
+				<span class="flex h-5 items-center rounded-sm border border-accent bg-bg px-1.25">
 					<input
 						bind:this={field}
 						bind:value={draft}
@@ -170,16 +206,16 @@
 						class="min-w-0 flex-1 bg-transparent text-ui font-medium text-text caret-accent outline-none"
 					/>
 				</span>
-				<span class="truncate text-micro text-text-3">{m.projects_rename_hint()}</span>
+				<span class="truncate font-mono text-label text-text-3">{m.projects_rename_hint()}</span>
 			{:else}
-				<h3 class={['m-0 truncate font-medium text-text', phone ? 'text-phone' : 'text-title']}>
+				<h3 class={['truncate font-medium text-text', phone ? 'text-phone' : 'text-ui']}>
 					{#if onselect}
-						<button type="button" aria-pressed={selected} onclick={onselect} class="block max-w-full cursor-pointer truncate rounded-xs text-start outline-offset-2">{name}</button>
+						<button type="button" aria-pressed={selected} onclick={onselect} class="block max-w-full cursor-pointer truncate rounded-xs text-left outline-offset-2">{name}</button>
 					{:else}
 						{name}
 					{/if}
 				</h3>
-				<p class={['m-0 text-text-3', phone ? 'line-clamp-2 text-ui leading-snug' : 'truncate text-caption']}>{description}</p>
+				<p class={['text-text-3', phone ? 'line-clamp-2 text-ui leading-snug' : 'truncate text-caption']}>{description}</p>
 			{/if}
 		</div>
 		{#if phone && onmore}
@@ -191,30 +227,31 @@
 	<div
 		data-testid="status-zone"
 		class={[
-			'flex shrink-0 flex-col justify-center gap-1.5 rounded-md px-3.5 py-2.5',
-			status === 'failed' || status === 'down' ? 'bg-danger-bg' : status === 'attention' ? 'bg-warning-bg' : 'bg-surface-subtle',
+			'flex shrink-0 flex-col justify-center gap-1.5 px-3',
+			phone ? 'rounded-md py-2.5' : 'h-14.5 rounded-sm',
+			status === 'failed' || status === 'down' ? 'bg-danger-bg' : status === 'attention' ? 'bg-warning-bg' : 'bg-bg',
 		]}
 	>
 		<div class="flex items-center justify-between gap-3">
 			<Status kind={statusKind} {label} agent={bySora ? 'sora' : 'koda'} />
-			{#if meta}<span class="shrink-0 text-micro text-text-3 tabular-nums">{meta}</span>{/if}
+			{#if meta}<span class="shrink-0 font-mono text-label text-text-3">{meta}</span>{/if}
 		</div>
 		{#if url}
 			<a
 				href="https://{url}"
 				target="_blank"
 				rel="noopener noreferrer"
-				class="flex min-w-0 items-center gap-1.5 rounded-xs text-micro text-text-3 outline-offset-2 transition-press hover:text-text"
+				class="flex min-w-0 items-center gap-1.5 rounded-xs font-mono text-label text-text-3 outline-offset-2 hover:text-text-2"
 			>
 				<span class="min-w-0 flex-1 truncate">{url}</span>
 				<Icon icon={ArrowUpRight} size={12} />
 			</a>
 		{:else if detail}
-			<p class={['m-0 truncate text-micro', status === 'failed' || status === 'down' ? 'text-text-2' : 'text-text-3']}>{detail}</p>
+			<p class={['truncate font-mono text-label', status === 'failed' || status === 'down' ? 'text-text-2' : 'text-text-3']}>{detail}</p>
 		{/if}
 	</div>
-	<div class="mt-auto flex items-center gap-2 border-t border-border-subtle pt-3">
-		<p class="m-0 min-w-0 flex-1 truncate text-micro text-text-3 tabular-nums">{footer}</p>
+	<div class="flex items-center gap-2 border-t border-border pt-2.75">
+		<p class="min-w-0 flex-1 truncate font-mono text-label text-text-3">{footer}</p>
 		{#if phone}
 			{#if (status === 'live' || bySora) && href}
 				<PhonePill label={m.projects_action_open()} icon={ArrowRight} {href} />
@@ -222,9 +259,9 @@
 				<PhonePill variant={action.variant} label={action.label} icon={'iconStart' in action ? action.iconStart : action.iconEnd} onclick={onaction} />
 			{/if}
 		{:else if (status === 'live' || bySora) && href}
-			<Button variant="secondary" size="sm" label={m.projects_action_open()} iconEnd={ArrowRight} {href} />
+			<Button variant="secondary" label={m.projects_action_open()} iconEnd={ArrowRight} {href} />
 		{:else if onaction}
-			<Button variant={action.variant} size="sm" label={action.label} iconStart={'iconStart' in action ? action.iconStart : undefined} iconEnd={'iconEnd' in action ? action.iconEnd : undefined} onclick={onaction} />
+			<Button variant={action.variant} label={action.label} iconStart={'iconStart' in action ? action.iconStart : undefined} iconEnd={'iconEnd' in action ? action.iconEnd : undefined} onclick={onaction} />
 		{/if}
 	</div>
 </article>

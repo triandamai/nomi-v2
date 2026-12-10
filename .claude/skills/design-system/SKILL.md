@@ -12,7 +12,7 @@ description: How Nomi's Design System (v4 $lib/ui and legacy v3 $lib/ds) is stru
   - Imports go strictly one way (`primitives` never import `blocks` or `shells`; `blocks` never import `shells`).
   - Two-way component index: `frontend-new/src/lib/ui/INDEX.md` (lint-enforced by `src/lib/ui/lint/uiSystemLint.test.ts`).
   - Visual showcase portal: `http://localhost:5175/ds` (`frontend-new/src/routes/ds/`).
-- **Legacy v3 / shared foundations (`frontend-new/src/lib/ds/`):** Hosts shared `Mascot.svelte` (`16 | 20 | 32 | 96`) and `Icon.svelte` (`12 | 13 | 14 | 15 | 16 | 18 | 20 | 22 | 26`), plus legacy v3 surfaces and `desk/` compatibility (`src/lib/ds/INDEX.md` + `src/lib/ds/lint/`).
+- **Legacy v3 / shared foundations (`frontend-new/src/lib/ds/`):** Hosts shared `Mascot.svelte` (`16 | 20 | 32 | 96`) and `Icon.svelte` (`12 | 13 | 14 | 15 | 16 | 18 | 20 | 22 | 26`), plus legacy surfaces and `desk/` compatibility (`src/lib/ds/lint/`).
 
 ## Responsive Contracts (Desktop · Tablet · Mobile)
 

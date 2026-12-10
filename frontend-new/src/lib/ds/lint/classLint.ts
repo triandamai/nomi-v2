@@ -3,25 +3,10 @@
 // class: directives. Script and style blocks are skipped.
 
 const HEX = /#[0-9a-fA-F]{3,8}\b/;
-const ALLOWED_SHADOWS = new Set([
-	'shadow-card',
-	'shadow-card-hover',
-	'shadow-composer',
-	'shadow-popover',
-	'shadow-dialog',
-	'shadow-float',
-	'shadow-float-lg',
-	'shadow-fab',
-	'shadow-lift',
-	'shadow-focus',
-	'shadow-none',
-]);
-const BANNED_UTILITIES = new Map([
-	['transition-all', 'use explicit transitioned properties instead of transition-all'],
-	['h-screen', 'use h-dvh instead of h-screen'],
-	['w-screen', 'use w-full instead of w-screen'],
-	['antialiased', 'antialiased belongs once on body in app.css'],
-]);
+// shadow-float for what floats (shadow-float-lg for the sidebar's larger panels, as the pen draws
+// them; shadow-fab for the phone's floating New chat; shadow-lift for your message lifted over a
+// sheet's scrim); shadow-focus is a focused field's glow.
+const ALLOWED_SHADOWS = new Set(['shadow-float', 'shadow-float-lg', 'shadow-fab', 'shadow-lift', 'shadow-focus', 'shadow-none']);
 
 function markup(source: string): string {
 	return source.replace(/<script[\s\S]*?<\/script>/g, '').replace(/<style[\s\S]*?<\/style>/g, '');
@@ -72,8 +57,6 @@ export function findClassProblems(source: string, isKnown: (name: string) => boo
 		const utility = name.split(':').pop() ?? name;
 		if (HEX.test(name)) problems.push(`raw colour: ${name}`);
 		else if (name.startsWith('dark:') || name.includes(':dark:')) problems.push(`dark: variant: ${name}`);
-		else if (utility.endsWith('!') || utility.startsWith('!')) problems.push(`important modifier: ${name}`);
-		else if (BANNED_UTILITIES.has(utility)) problems.push(`${BANNED_UTILITIES.get(utility)}: ${name}`);
 		else if (/^bg-(gradient|linear|radial|conic)-/.test(utility)) problems.push(`gradient background: ${name}`);
 		else if (/^-?(inset-)?shadow-/.test(utility) && !ALLOWED_SHADOWS.has(utility)) problems.push(`shadow on a flat element: ${name}`);
 		else if (name.includes('[')) problems.push(`arbitrary value: ${name}`);

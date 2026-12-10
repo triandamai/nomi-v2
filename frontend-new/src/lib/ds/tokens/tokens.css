@@ -1,110 +1,118 @@
+/*
+ * Design tokens from Nomi.pen (see tokens.json; tokens.test.ts keeps the two in step).
+ * Themed colours use light-dark(): the page follows the device ("system") unless <html data-theme>
+ * forces a theme, and any [data-theme] subtree can show the other one (the gallery does).
+ */
 :root {
 	color-scheme: light dark;
 
-	--nm-bg: light-dark(oklch(0.985 0.002 90), oklch(0.180 0.005 260));
-	--nm-surface: light-dark(oklch(0.998 0.001 90), oklch(0.218 0.006 260));
-	--nm-surface-2: light-dark(oklch(0.958 0.003 90), oklch(0.252 0.007 260));
-	--nm-surface-subtle: light-dark(oklch(0.968 0.003 90), oklch(0.198 0.005 260));
-	--nm-surface-hover: light-dark(oklch(0.942 0.004 90), oklch(0.282 0.007 260));
-	--nm-bg-clear: light-dark(oklch(0.985 0.002 90 / 0), oklch(0.180 0.005 260 / 0));
+	/* Surfaces */
+	--nm-bg: light-dark(#F6F6F4, #0A0A0B);
+	--nm-surface: light-dark(#FCFCFB, #111113);
+	--nm-surface-2: light-dark(#EDEDEA, #18181B);
+	--nm-bg-clear: light-dark(#F6F6F400, #0A0A0B00);
 
-	--nm-border-subtle: light-dark(oklch(0.205 0.008 265 / 0.06), oklch(0.98 0 0 / 0.06));
-	--nm-border: light-dark(oklch(0.205 0.008 265 / 0.10), oklch(0.98 0 0 / 0.10));
-	--nm-border-strong: light-dark(oklch(0.205 0.008 265 / 0.18), oklch(0.98 0 0 / 0.18));
-	--nm-media-outline: light-dark(oklch(0 0 0 / 0.08), oklch(1 0 0 / 0.08));
+	/* Lines */
+	--nm-border: light-dark(#E4E4E0, #1F1F23);
+	--nm-border-strong: light-dark(#D3D3CE, #2C2C31);
 
-	--nm-text: light-dark(oklch(0.205 0.008 265), oklch(0.948 0.004 260));
-	--nm-text-2: light-dark(oklch(0.455 0.010 265), oklch(0.755 0.007 260));
-	--nm-text-3: light-dark(oklch(0.555 0.010 265), oklch(0.655 0.008 260));
+	/* Text */
+	--nm-text: light-dark(#17171A, #EDEDEF);
+	--nm-text-2: light-dark(#4E4E56, #A1A1A9);
+	--nm-text-3: light-dark(#7C7C84, #64646C);
 
-	--nm-accent: light-dark(oklch(0.535 0.148 152), oklch(0.805 0.135 154));
-	--nm-accent-ink: light-dark(oklch(0.990 0.005 152), oklch(0.165 0.030 154));
-	--nm-accent-bg: light-dark(oklch(0.535 0.148 152 / 0.09), oklch(0.805 0.135 154 / 0.11));
+	/* Accent: the one action and live colour */
+	--nm-accent: light-dark(#1E9A58, #7BE3A4);
+	--nm-accent-ink: light-dark(#F4FBF6, #06140C);
+	--nm-accent-bg: light-dark(#1E9A5812, #7BE3A414);
 
-	--nm-danger: light-dark(oklch(0.545 0.185 25), oklch(0.725 0.155 24));
-	--nm-danger-bg: light-dark(oklch(0.545 0.185 25 / 0.07), oklch(0.725 0.155 24 / 0.09));
-	--nm-danger-border: light-dark(oklch(0.545 0.185 25 / 0.24), oklch(0.725 0.155 24 / 0.28));
-	--nm-warning: light-dark(oklch(0.550 0.135 72), oklch(0.795 0.135 80));
-	--nm-warning-bg: light-dark(oklch(0.550 0.135 72 / 0.09), oklch(0.795 0.135 80 / 0.11));
+	/* Semantic */
+	--nm-danger: light-dark(#C93C32, #F07B72);
+	--nm-danger-bg: light-dark(#C93C320D, #F07B720F);
+	--nm-danger-border: light-dark(#C93C3233, #F07B7233);
+	--nm-warning: light-dark(#A3660A, #E8B04A);
+	--nm-warning-bg: light-dark(#A3660A12, #E8B04A14);
 
-	--nm-focus: light-dark(oklch(0.535 0.148 152 / 0.42), oklch(0.805 0.135 154 / 0.46));
-	--nm-overlay: light-dark(oklch(0.180 0.005 260 / 0.36), oklch(0.05 0 0 / 0.68));
-	--nm-shadow: light-dark(oklch(0.180 0.005 260 / 0.10), oklch(0.02 0 0 / 0.56));
+	/* Utility */
+	--nm-focus: light-dark(#1E9A5859, #7BE3A466);
+	--nm-overlay: light-dark(#17171A47, #000000A6);
+	--nm-shadow: light-dark(#17171A1F, #00000099);
 
-	--nm-aura-sky: light-dark(oklch(0.837 0.082 254.3), oklch(0.420 0.095 254.3));
-	--nm-aura-aqua: light-dark(oklch(0.917 0.077 206.0), oklch(0.440 0.085 206.0));
-	--nm-aura-orchid: light-dark(oklch(0.921 0.066 322.9), oklch(0.415 0.090 322.9));
-	--nm-aura-mint: light-dark(oklch(0.956 0.074 147.9), oklch(0.450 0.095 147.9));
-	--nm-aura-honey: light-dark(oklch(0.916 0.096 87.8), oklch(0.455 0.090 87.8));
-	--nm-aura-center: light-dark(oklch(0.971 0.008 157.1), oklch(0.205 0.008 260));
+	/* Activity heat */
+	--nm-heat-1: light-dark(#1E9A5824, #7BE3A42E);
+	--nm-heat-2: light-dark(#1E9A5852, #7BE3A466);
+	--nm-heat-3: light-dark(#1E9A5894, #7BE3A4A6);
+	--nm-heat-4: light-dark(#1E9A58, #7BE3A4);
 
-	--nm-heat-1: light-dark(oklch(0.535 0.148 152 / 0.15), oklch(0.805 0.135 154 / 0.18));
-	--nm-heat-2: light-dark(oklch(0.535 0.148 152 / 0.34), oklch(0.805 0.135 154 / 0.40));
-	--nm-heat-3: light-dark(oklch(0.535 0.148 152 / 0.60), oklch(0.805 0.135 154 / 0.66));
-	--nm-heat-4: light-dark(oklch(0.535 0.148 152), oklch(0.805 0.135 154));
+	/* Code and diffs */
+	--nm-code-keyword: light-dark(#6F42C1, #B79CFF);
+	--nm-code-string: light-dark(#946000, #E6C07B);
+	--nm-code-fn: light-dark(#0B6BCB, #7CC4FA);
+	--nm-code-number: light-dark(#B3541E, #F2A97B);
+	--nm-code-type: light-dark(#0F7B6C, #6FD3C4);
+	--nm-diff-add: light-dark(#1E9A5814, #7BE3A41A);
+	--nm-diff-del: light-dark(#C93C3214, #F07B721A);
 
-	--nm-code-keyword: light-dark(oklch(0.495 0.175 292), oklch(0.760 0.145 292));
-	--nm-code-string: light-dark(oklch(0.520 0.135 72), oklch(0.815 0.105 80));
-	--nm-code-fn: light-dark(oklch(0.520 0.165 248), oklch(0.785 0.125 240));
-	--nm-code-number: light-dark(oklch(0.535 0.155 44), oklch(0.775 0.125 50));
-	--nm-code-type: light-dark(oklch(0.520 0.115 178), oklch(0.795 0.105 178));
-	--nm-diff-add: light-dark(oklch(0.535 0.148 152 / 0.09), oklch(0.805 0.135 154 / 0.11));
-	--nm-diff-del: light-dark(oklch(0.545 0.185 25 / 0.09), oklch(0.725 0.155 24 / 0.11));
+	/* Keyboard */
+	--nm-kb-bg: light-dark(#D2D3D8, #1B1B1E);
+	--nm-kb-key: light-dark(#FFFFFF, #3A3A40);
+	--nm-kb-key-alt: light-dark(#ACAFB8, #2A2A2F);
 
-	--nm-kb-bg: light-dark(oklch(0.865 0.006 265), oklch(0.220 0.006 260));
-	--nm-kb-key: light-dark(oklch(0.998 0 0), oklch(0.340 0.008 260));
-	--nm-kb-key-alt: light-dark(oklch(0.755 0.008 265), oklch(0.280 0.007 260));
+	/* People building together */
+	--nm-peer-1: light-dark(#B5651D, #F2A65A);
+	--nm-peer-1-bg: light-dark(#FBEBDC, #F2A65A24);
+	--nm-peer-2: light-dark(#5A49D6, #A89BFF);
+	--nm-peer-2-bg: light-dark(#ECE9FF, #A89BFF24);
 
-	--nm-peer-1: light-dark(oklch(0.550 0.140 55), oklch(0.780 0.125 60));
-	--nm-peer-1-bg: light-dark(oklch(0.945 0.032 62), oklch(0.780 0.125 60 / 0.14));
-	--nm-peer-2: light-dark(oklch(0.515 0.180 282), oklch(0.755 0.145 285));
-	--nm-peer-2-bg: light-dark(oklch(0.945 0.030 285), oklch(0.755 0.145 285 / 0.14));
+	/* Crew: one colour per member, only on what belongs to them */
+	--crew-nomi: #61D192;
+	--crew-nomi-bg: light-dark(#E3F5EA, #18291F);
+	--crew-nomi-ink: light-dark(#1E7A4E, #8FE0B2);
+	--crew-koda: #B0DC61;
+	--crew-koda-bg: light-dark(#EFF7DD, #222A16);
+	--crew-koda-ink: light-dark(#4F6B1F, #C7E68E);
+	--crew-dana: #F59B52;
+	--crew-dana-bg: light-dark(#FDEBDB, #2E2016);
+	--crew-dana-ink: light-dark(#A3561A, #F7B680);
+	--crew-kala: #F5CB53;
+	--crew-kala-bg: light-dark(#FCF3D6, #2C2614);
+	--crew-kala-ink: light-dark(#8A6A0E, #F7D884);
+	--crew-rena: #50C7CA;
+	--crew-rena-bg: light-dark(#DDF3F3, #162828);
+	--crew-rena-ink: light-dark(#1F7375, #82D8DA);
+	--crew-tara: #65A2FA;
+	--crew-tara-bg: light-dark(#E0ECFE, #18202F);
+	--crew-tara-ink: light-dark(#2456A8, #93BDFB);
+	--crew-maya: #94ACC4;
+	--crew-maya-bg: light-dark(#E9EEF3, #1F2328);
+	--crew-maya-ink: light-dark(#4A5D72, #B4C5D6);
+	--crew-raga: #F08083;
+	--crew-raga-bg: light-dark(#FCE4E4, #2D1C1C);
+	--crew-raga-ink: light-dark(#A33A3D, #F4A3A5);
+	--crew-personality: #F48CC2;
+	--crew-personality-bg: light-dark(#FCE6F2, #2D1D25);
+	--crew-personality-ink: light-dark(#A33A72, #F7AED4);
+	--crew-supervisor: #A587F2;
+	--crew-supervisor-bg: light-dark(#EDE7FC, #221D2E);
+	--crew-supervisor-ink: light-dark(#5B3FB0, #BFA9F5);
+	--crew-iris: #A587F2;
+	--crew-iris-bg: light-dark(#EDE7FC, #221D2E);
+	--crew-iris-ink: light-dark(#5B3FB0, #BFA9F5);
+	--crew-sora: #7F8FF4;
+	--crew-sora-bg: light-dark(#E6E9FD, #1C1F30);
+	--crew-sora-ink: light-dark(#3B4CB8, #A9B4F8);
 
-	--crew-nomi: oklch(0.775 0.135 152);
-	--crew-nomi-bg: light-dark(oklch(0.955 0.035 152), oklch(0.265 0.032 152));
-	--crew-nomi-ink: light-dark(oklch(0.490 0.115 154), oklch(0.835 0.105 154));
-	--crew-koda: oklch(0.815 0.145 122);
-	--crew-koda-bg: light-dark(oklch(0.960 0.038 122), oklch(0.270 0.032 122));
-	--crew-koda-ink: light-dark(oklch(0.485 0.110 122), oklch(0.845 0.110 122));
-	--crew-dana: oklch(0.775 0.135 58);
-	--crew-dana-bg: light-dark(oklch(0.955 0.034 60), oklch(0.275 0.034 55));
-	--crew-dana-ink: light-dark(oklch(0.515 0.125 52), oklch(0.820 0.105 58));
-	--crew-kala: oklch(0.845 0.135 88);
-	--crew-kala-bg: light-dark(oklch(0.965 0.038 88), oklch(0.280 0.034 86));
-	--crew-kala-ink: light-dark(oklch(0.520 0.115 82), oklch(0.860 0.105 88));
-	--crew-rena: oklch(0.765 0.105 198);
-	--crew-rena-bg: light-dark(oklch(0.955 0.028 198), oklch(0.265 0.028 198));
-	--crew-rena-ink: light-dark(oklch(0.485 0.090 198), oklch(0.825 0.090 198));
-	--crew-tara: oklch(0.720 0.145 256);
-	--crew-tara-bg: light-dark(oklch(0.950 0.030 256), oklch(0.260 0.034 256));
-	--crew-tara-ink: light-dark(oklch(0.485 0.135 256), oklch(0.805 0.115 256));
-	--crew-maya: oklch(0.735 0.045 245);
-	--crew-maya-bg: light-dark(oklch(0.945 0.012 245), oklch(0.260 0.014 245));
-	--crew-maya-ink: light-dark(oklch(0.475 0.045 245), oklch(0.805 0.045 245));
-	--crew-raga: oklch(0.725 0.140 18);
-	--crew-raga-bg: light-dark(oklch(0.950 0.030 18), oklch(0.265 0.034 18));
-	--crew-raga-ink: light-dark(oklch(0.505 0.135 18), oklch(0.805 0.115 18));
-	--crew-personality: oklch(0.760 0.130 342);
-	--crew-personality-bg: light-dark(oklch(0.955 0.030 342), oklch(0.265 0.032 342));
-	--crew-personality-ink: light-dark(oklch(0.505 0.130 342), oklch(0.820 0.105 342));
-	--crew-supervisor: oklch(0.700 0.155 292);
-	--crew-supervisor-bg: light-dark(oklch(0.948 0.032 292), oklch(0.262 0.036 292));
-	--crew-supervisor-ink: light-dark(oklch(0.475 0.155 292), oklch(0.800 0.120 292));
-	--crew-iris: oklch(0.700 0.155 292);
-	--crew-iris-bg: light-dark(oklch(0.948 0.032 292), oklch(0.262 0.036 292));
-	--crew-iris-ink: light-dark(oklch(0.475 0.155 292), oklch(0.800 0.120 292));
-	--crew-sora: oklch(0.685 0.145 270);
-	--crew-sora-bg: light-dark(oklch(0.945 0.030 270), oklch(0.258 0.034 270));
-	--crew-sora-ink: light-dark(oklch(0.465 0.145 270), oklch(0.795 0.115 270));
-
+	/* Type */
 	--nm-sans: "Geist Variable", "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-	--nm-mono: "Geist Mono Variable", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+	/* Glyphs Geist Mono lacks (⌘ ⇧ ↵) come from the system font, as in the pen. */
+	--nm-mono: "Geist Mono Variable", "Geist Mono", system-ui, -apple-system, "Segoe UI", sans-serif;
 	--nm-size-display: 28px;
 	--nm-size-body: 15px;
-	--nm-size-ui: 14px;
-	--nm-size-caption: 13px;
-	--nm-size-label: 12px;
+	--nm-size-ui: 13px;
+	--nm-size-caption: 12px;
+	--nm-size-label: 11px;
 
+	/* Space */
 	--nm-space-2xs: 2px;
 	--nm-space-xs: 4px;
 	--nm-space-sm: 6px;
@@ -116,10 +124,9 @@
 	--nm-space-4xl: 32px;
 	--nm-space-5xl: 48px;
 
-	--nm-radius-sm: 8px;
-	--nm-radius-md: 12px;
-	--nm-radius-lg: 16px;
-	--nm-radius-xl: 20px;
+	/* Radius */
+	--nm-radius-sm: 6px;
+	--nm-radius-md: 10px;
 }
 
 [data-theme='light'] {
