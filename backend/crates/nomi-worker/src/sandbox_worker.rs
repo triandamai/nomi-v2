@@ -320,15 +320,12 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         let Some((mode, cfg)) = pass_mode(enabled, credentials) else {
             current = None;
             let section = nomi_settings::config::current(&nomi_settings::config::SANDBOX).await;
-            if section.get("enabled").as_deref() == Some("on") {
+            if let nomi_settings::config::SandboxSetup::Missing { fields } = nomi_settings::config::sandbox_setup(&section) {
                 if !warned_incomplete {
-                    let provider = section.get("provider").unwrap_or_else(|| "boat".to_string());
                     tracing::warn!(
-                        provider = %provider,
-                        has_boat_key = section.get("api_key").is_some(),
-                        has_nirvana_key = section.get("nirvana_api_key").is_some(),
-                        has_nirvana_vm_id = section.get("nirvana_vm_id").is_some_and(|id| !id.trim().is_empty()),
-                        "sandbox worker: enabled but active provider is missing required credentials or vm_id"
+                        provider = %nomi_settings::config::sandbox_provider(&section),
+                        missing = ?fields,
+                        "sandbox worker: switched on but the provider is not set up; new projects stay in the browser runtime"
                     );
                     warned_incomplete = true;
                 }
