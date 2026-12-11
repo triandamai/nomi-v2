@@ -14,6 +14,12 @@
 - **5 mandatory states & 3 viewports:** Every user-facing screen ships **Empty, Loading, Error, Populated, Mobile** and is checked at **Desktop (`1280×800`)**, **Tablet (`820×1180`)**, and **Mobile (`390×844` / `320px` reflow)** in **Dark & Light** modes.
 - **Mechanical gates (Edit → Lint → Visual QA):** Before pushing UI changes, run `cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/` and `npx svelte-check --tsconfig ./tsconfig.json`. Zero code comments, zero raw hex in `<style>`, zero `transition: all`, zero AI attribution.
 - **Bundled skills & playbook:** All 20 design skills (`design-system` + 19 `interfaces.dev` skills) are pre-bundled in `.agents/skills/` and `.claude/skills/`. Full zero-to-PR workflow: [docs/design-engineering-guide.md](docs/design-engineering-guide.md).
+## Backend boundary for `frontend-new`
+
+- A branch that starts in `frontend-new/` edits only `frontend-new/**` and `.github/workflows/frontend-new.yml`. The backend is read, never changed — not even when the API lacks what a designed flow needs.
+- Record the missing piece in `frontend-new/BACKEND_TODO.md` in that file's entry format, leave the step out of the UI, and never stub or fake it.
+- The backend code owner (`.github/CODEOWNERS`) is the one exception: they make the change, delete the entry, and put the `backend-from-frontend` label on the PR.
+- CI fails a PR that changes `frontend-new/**` and `backend/**` without that label.
 
 ## Portal board tracking (mandatory)
 
