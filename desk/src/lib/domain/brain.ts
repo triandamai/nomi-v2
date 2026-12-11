@@ -114,10 +114,10 @@ export const RELATED_WIKI_BY_TAB: Record<BrainSectionId, string[]> = {
 };
 
 export const BRAIN_BASELINE = {
-	version: 'v0.1.38',
-	stagingBranch: 'staging/0.1.39',
-	commitSha: '82242ba9',
-	updatedAt: '2026-12-07',
+	version: 'v0.1.40',
+	stagingBranch: 'staging/0.1.41',
+	commitSha: '32eddcf0',
+	updatedAt: '2026-12-11',
 	portalHost: 'https://portal.nomi.build',
 } as const;
 
@@ -125,11 +125,11 @@ export const BRAIN_SECTIONS: BrainSectionMeta[] = [
 	{ id: 'overview', label: 'Overview', summary: 'Product promise, legal operator, domains, and stealth naming rule.' },
 	{ id: 'crew', label: 'The Crew', summary: '12 built-in specialist agents, crates, approvals, and custom crew.' },
 	{ id: 'architecture', label: 'Architecture', summary: '5 workspaces, 48 backend crates, Relay BaaS, Desk, and Native KMP.' },
-	{ id: 'design', label: 'UX & Design', summary: 'Nomi.pen hierarchy, 3-gate /ship pipeline, tokens, and copy rules.' },
+	{ id: 'design', label: 'UX & Design', summary: 'Code-first DS v4 hierarchy, Design Engineering loop, tokens, and craft rules.' },
 	{ id: 'playbook', label: 'Playbook', summary: 'Local dev boot, staging PR base, Desk releases, and code rules.' },
-	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, v0.1.36 ships, and open backlog.' },
+	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, shipped milestones, and open backlog.' },
 	{ id: 'onboarding', label: 'Onboarding', summary: 'Interactive Day 0 to Week 1 checklist by role.' },
-	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Copy-ready prompts, harness setup, and llms.txt / JSON endpoints.' },
+	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Zero-setup 20-skill bundle, copy-ready prompts, and llms.txt / JSON endpoints.' },
 ];
 
 export const PRODUCT_OVERVIEW = {
@@ -346,16 +346,16 @@ export const WORKSPACES: WorkspaceDoc[] = [
 	},
 	{
 		path: 'frontend-new/',
-		name: 'Web App v2 & Design System',
+		name: 'Web App v2 & Design System v4',
 		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Paraglide EN/ID · Vite 8',
 		port: '5175 (prod 3000)',
 		deployTarget: 'Shipyard (ui-new image) + Docs bundle via ORAS / Cloudflare Pages',
-		summary: 'Ground-up rebuild matching Nomi.pen 1:1 with pixel-checked pen parity, Design Studio, Presentation Studio, and /design-system documentation.',
+		summary: 'Code-first Nomi Design System v4 ($lib/ui/ + /ds portal + /redesign full-app preview) alongside legacy $lib/ds surfaces and real-backend E2E.',
 		highlights: [
-			'Runs side by side with legacy frontend/ against the same backend API until cutover.',
+			'Nomi DS v4 lives in src/lib/ui/ (OKLCH tokens, 14 primitives, 21 blocks, 4 shells, two-way INDEX.md) with live Desktop/Tablet/Mobile showcase at /ds.',
 			'server.js wraps adapter-node with WebSocket relay, streaming upload proxy, and site beacon proxy.',
-			'Gated by npm run check, unit + real-Chromium component tests, test:twins, Playwright E2E + pen-parity, and real-backend E2E.',
-			'Hosts /design-system docs + 4 pen sheets (dev / PUBLIC_DS_GALLERY=1 / static gallery build).',
+			'Gated by svelte-check, uiSystemLint.test.ts + ds lint, unit + Chromium component tests, Playwright E2E, and real-backend E2E.',
+			'Full Desktop, Tablet, and Mobile product flows preview live at /redesign across Dark & Light modes.',
 		],
 	},
 	{
@@ -409,53 +409,53 @@ export const TURN_LIFECYCLE = [
 ];
 
 export const SOURCE_OF_TRUTH_ORDER = [
-	{ rank: '1', source: 'Nomi.pen (via Pencil MCP)', role: 'Canonical visual truth for every screen, component, state, and flow. Never open .pen files with raw shell/read tools.' },
-	{ rank: '2', source: 'docs/ux/flow-registry.md', role: 'Master registry of all 29 flows, desktop/mobile × dark/light frame IDs, and verification status.' },
-	{ rank: '3', source: 'docs/ux/work/<slug>/40-ux-contract.md', role: 'Verified contract produced by ux-lead before UI engineering starts.' },
-	{ rank: '4', source: 'CLAUDE.md + .claude/skills/nomi-ux-rules/SKILL.md', role: 'Product promise, visual language, honesty rules, and Indonesian context standards.' },
+	{ rank: '1', source: 'frontend-new/src/lib/ui/', role: 'Single source of truth for Nomi DS v4: OKLCH tokens.css, 14 primitives, 21 product blocks, and 4 responsive shells. Code wins over static mockups.' },
+	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
+	{ rank: '3', source: 'http://localhost:5175/ds & /redesign', role: 'Live interactive Design System Portal (Desktop/Tablet/Mobile switcher + Copy code) and full redesigned app preview.' },
+	{ rank: '4', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and 20 pre-bundled skills in .agents/skills/ and .claude/skills/.' },
 ];
 
 export const UX_GATES = [
-	{ gate: 'Gate 1', owner: 'ux-lead', artifact: '10-ux-review.md / UXP-<nnn>', action: 'Audits the brief against Nomi.pen through Product, Business, and Tech lenses. Identifies gaps or approves directly.' },
-	{ gate: 'Design', owner: 'pen-designer', artifact: '20-pen-changes.md', action: 'Designs accepted proposals inside Nomi.pen across all 4 variants (desktop/mobile × dark/light) using existing tokens.' },
-	{ gate: 'Gate 2', owner: 'ux-lead', artifact: '40-ux-contract.md (verified)', action: 'Verifies new pen frames (max 3 rounds) and unlocks UI code paths guarded by .claude/hooks/require-ux-contract.sh.' },
-	{ gate: 'Build', owner: 'ui-engineer', artifact: '45-build-notes.md', action: 'Builds exact contract states and copy without inventing states or strings; sends missing items back to ux-lead.' },
-	{ gate: 'Gate 3', owner: 'ux-lead', artifact: '50-build-verify.md', action: 'Verifies live build against pen frames across themes and viewports before shipping.' },
+	{ gate: '01 · Reuse', owner: 'Designer / Agent', artifact: 'src/lib/ui/INDEX.md & /ds', action: 'Check existing primitives, blocks, and shells before writing UI. Single-use components stay beside their route; promote on Rule of Two.' },
+	{ gate: '02 · Build', owner: 'Design Engineer', artifact: 'routes/* or $lib/ui/*', action: 'Compose one-way layers (tokens → primitives → blocks → shells) with closed union props, bare Mascots, OKLCH tokens, and all 5 states.' },
+	{ gate: '03 · Lint', owner: 'Mechanical CI', artifact: 'uiSystemLint.test.ts + design-guard.sh', action: 'Enforces two-way INDEX.md sync, presentational boundaries, closed unions, zero raw hex, zero transition:all, WCAG 2.2 inputs, and zero comments.' },
+	{ gate: '04 · Visual QA', owner: 'Design Engineer', artifact: '6-viewport browser check', action: 'Verify Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes with 0 console errors and 0 overflow.' },
+	{ gate: '05 · Ship', owner: 'Staging PR', artifact: 'origin/$(.github/scripts/pr-base.sh)', action: 'Open one PR targeting active staging with screenshots, Closes KAN-XX, zero AI attribution, and watch CI until 100% green.' },
 ];
 
 export const DESIGN_TOKENS: DesignTokenSwatch[] = [
-	{ token: 'bg', cssVar: '--nm-bg', role: 'Page canvas (never pure #000 or #FFF)', light: '#F6F6F4', dark: '#0A0A0B' },
-	{ token: 'surface', cssVar: '--nm-surface', role: 'Cards, panels, inputs, headers', light: '#FCFCFB', dark: '#111113' },
-	{ token: 'surface-2', cssVar: '--nm-surface-2', role: 'Subtle fills, hover states, tracks', light: '#EDEDEA', dark: '#18181B' },
-	{ token: 'border', cssVar: '--nm-border', role: '1px structural dividers over shadows', light: '#E4E4E0', dark: '#1F1F23' },
-	{ token: 'accent', cssVar: '--nm-accent', role: 'Single Mint action & live state (<10% of view)', light: '#1E9A58', dark: '#7BE3A4' },
-	{ token: 'warning', cssVar: '--nm-warning', role: 'Waiting, needs attention, interrupted', light: '#A3660A', dark: '#E8B04A' },
-	{ token: 'danger', cssVar: '--nm-danger', role: 'Errors and destructive confirmations', light: '#C93C32', dark: '#F07B72' },
+	{ token: 'bg / --nv-bg', cssVar: '--nm-bg', role: 'Obsidian / Alabaster canvas (never pure #000 or #FFF)', light: '#F6F6F4', dark: '#0A0A0B' },
+	{ token: 'surface / --nv-surface', cssVar: '--nm-surface', role: 'macOS inset stage, cards, inputs, headers', light: '#FCFCFB', dark: '#111113' },
+	{ token: 'surface-2 / --nv-surface-2', cssVar: '--nm-surface-2', role: 'Hover fills, active pills, subtle tracks', light: '#EDEDEA', dark: '#18181B' },
+	{ token: 'border / --nv-border', cssVar: '--nm-border', role: '1px structural dividers and inset image outlines', light: '#E4E4E0', dark: '#1F1F23' },
+	{ token: 'accent / --nv-accent', cssVar: '--nm-accent', role: 'Nomi Emerald primary CTAs & live states', light: '#1E9A58', dark: '#7BE3A4' },
+	{ token: 'warning / --nv-warn', cssVar: '--nm-warning', role: 'Waiting, unread badge, needs attention', light: '#A3660A', dark: '#E8B04A' },
+	{ token: 'danger / --nv-danger', cssVar: '--nm-danger', role: 'Errors and destructive confirmations', light: '#C93C32', dark: '#F07B72' },
 ];
 
 export const DESIGN_RULES = {
-	character: 'An instrument, not a toy. Calm, dense, precise. Neutral surfaces create hierarchy; Mint accent stays under 10% of any view.',
-	typography: 'Geist for prose and UI; Geist Mono for machine output (paths, IDs, URLs, costs, timestamps, versions, kbd). Weights 400 / 500 / 600 only. Sentence case everywhere.',
-	mandatoryStates: ['Empty', 'Loading (real step + elapsed time)', 'Error (plain cause + next move)', 'Populated (real Indonesian data)', 'Mobile (390px, 44px touch targets)'],
+	character: 'Fast, minimal, modern agentic workspace for builders. Obsidian/Alabaster OKLCH neutrals carry hierarchy, Nomi emerald drives primary actions, and soft Nomi Aura anchors the hero.',
+	typography: 'Geist for UI and prose; Geist Mono for paths, IDs, costs, timestamps, and kbd. Tabular numbers on counters. Mobile inputs >= 16px.',
+	mandatoryStates: ['Empty', 'Loading (borderless text-shimmer + tool target)', 'Error (plain cause + Retry)', 'Populated (real Indonesian data)', 'Mobile (390px + 320px reflow, 44px touch targets)'],
 	honestyRules: [
 		'Never hide cost; estimate before expensive actions and never guess cost on failure.',
-		'No fake progress bars creeping to 90%; show real tool and target.',
+		'No orb spinners or fake progress bars creeping to 90%; use borderless ThinkingTimeline with real tool and target.',
 		'Export / eject repo is never harder to find than upgrade.',
-		'Real Indonesian fixtures only: Rp 249.000, 26 Jul 2026, Budi Santoso.',
+		'Real Indonesian fixtures only: Warung Kopi Bu Siti, Rp 249.000, 26 Jul 2026, Budi Santoso.',
 	],
 	bannedPatterns: [
-		'Gradients, glassmorphism, glows, or a second accent hue in UI chrome',
-		'Emoji or decorative illustrations in UI chrome',
-		'Buzzwords: magic, magical, effortless, AI-powered, sparkles',
-		'Shadows on flat cards or rows (shadows belong only on floating menus, dialogs, and toasts)',
+		'Raw hex colors in component styles or Tailwind arbitrary values (use --nv-* OKLCH tokens)',
+		'Wrapping Nomi Mascots inside avatar circles or cards (always render bare)',
+		'Gradient overlays on community thumbnails (use real 16:9 images with 1px translucent inset outline)',
+		'Generic black primary CTAs instead of Nomi emerald, buzzwords (magic, effortless, sparkles), or transition: all',
 	],
 };
 
 export const LOCAL_DEV_COMMANDS: CommandStep[] = [
 	{
-		title: 'Enable git hooks (required on fresh clone)',
-		command: 'git config core.hooksPath .githooks',
-		detail: 'Activates .githooks/commit-msg to guarantee zero AI attribution trailers locally.',
+		title: 'Zero-setup designer & agent bootstrap (fresh clone)',
+		command: './scripts/bootstrap-designer.sh',
+		detail: 'Wires .githooks/commit-msg (zero AI attribution), verifies all 20 bundled skills, installs frontend-new deps, and prints /ds & /redesign URLs.',
 	},
 	{
 		title: 'Create a feature branch off latest staging',
@@ -468,9 +468,9 @@ export const LOCAL_DEV_COMMANDS: CommandStep[] = [
 		detail: 'Boots Docker Postgres 16+pgvector (:5432), EMQX (:1883), nomi-orchestrator (:8080), and legacy frontend (:5173).',
 	},
 	{
-		title: 'Run frontend-new v2 (with /design-system gallery)',
+		title: 'Run frontend-new v2 (with /ds portal & /redesign)',
 		command: 'cd frontend-new && npm ci && npm run dev',
-		detail: 'Runs SvelteKit v2 on http://localhost:5175 alongside the same local backend.',
+		detail: 'Runs SvelteKit v2 on http://localhost:5175 serving /ds (Design System v4) and /redesign.',
 	},
 	{
 		title: 'Run Nomi Desk (portal.nomi.build locally)',
@@ -542,10 +542,10 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
 	{
 		id: 'day0-hooks',
 		phase: 'Day 0',
-		roles: ['engineer'],
-		title: 'Clone the monorepo and install git hooks',
-		detail: 'Configure .githooks immediately so every local commit respects the zero-AI-attribution policy.',
-		command: 'git config core.hooksPath .githooks',
+		roles: ['engineer', 'product'],
+		title: 'Clone the monorepo and run the 1-command bootstrap',
+		detail: 'Wires .githooks (enforcing zero AI attribution), installs frontend-new dependencies, and verifies all 20 pre-bundled design & engineering skills.',
+		command: './scripts/bootstrap-designer.sh',
 	},
 	{
 		id: 'day1-local-stack',
@@ -559,8 +559,8 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
 		id: 'day1-pen-and-ds',
 		phase: 'Day 1',
 		roles: ['product', 'engineer'],
-		title: 'Walk through Nomi.pen and /design-system',
-		detail: 'Review the four pen sheets (Nomi, Chat, Build, Projects), flow-registry.md, and the 3-gate /ship pipeline.',
+		title: 'Walk through /ds, /redesign, and the Design Engineering Playbook',
+		detail: 'Browse all 14 primitives, 21 blocks, and 4 shells at http://localhost:5175/ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md.',
 	},
 	{
 		id: 'day1-gtm-cadence',
@@ -617,8 +617,8 @@ export const AGENT_HARNESS_STEPS = [
 	},
 	{
 		step: '3',
-		title: 'Respect the UX & Git gates',
-		detail: 'User-facing product UI changes in frontend-new/ or native/ require a verified 40-ux-contract.md. Every repo commit must have zero AI attribution and pass the no-comments check.',
+		title: 'Use the 20 pre-bundled skills & code-first gates',
+		detail: 'Opening the repo auto-loads AGENTS.md and all 20 skills (.agents/skills/ & .claude/skills/). Build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
 	},
 	{
 		step: '4',
@@ -659,16 +659,18 @@ Repo rules:
 - Zero AI attribution anywhere in commits or PR descriptions. Report exact commands run and verified results only.`,
 	},
 	{
-		id: 'ui-pen',
-		role: 'UI / Design-System Engineer Subagent',
-		whenToUse: 'Use for frontend-new/ or native/ UI work governed by Nomi.pen.',
-		prompt: `Role: Nomi UI Engineer.
-Source of truth order: Nomi.pen (via Pencil MCP only — never read .pen files directly) → docs/ux/flow-registry.md → docs/ux/work/<slug>/40-ux-contract.md → frontend-new/AGENTS.md.
-Visual language ("An instrument, not a toy"):
-- Tokens only from src/lib/ds/tokens/tokens.css (light-dark()). Neutral surfaces, Mint accent <10%, 1px borders over shadows, Geist + Geist Mono, Lucide 1.5 stroke only.
-- No gradients, glass, glows, emoji in UI chrome, raw hex, or Tailwind arbitrary values.
-- Ship all 5 states (empty, loading, error, populated, mobile) in dark and light themes with real Indonesian content and Paraglide EN/ID strings.
-- Prove parity via npm run check && npm run test:unit && npm run test:components && npm run build && npm run test:e2e.`,
+		id: 'design-engineer',
+		role: 'Design Engineer · Zero-Setup (Page Flows & DS v4)',
+		whenToUse: 'Use for any UI, Page Flow, or Design System PR in frontend-new/ — all 20 skills auto-load on clone.',
+		prompt: `Role: Nomi Design Engineer (Code-First).
+Read AGENTS.md, frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
+All 20 skills (design-system + 19 interfaces.dev skills) are pre-bundled in .agents/skills/ and .claude/skills/.
+Workflow:
+- Code is the single source of truth. Reuse $lib/ui/ primitives, blocks, and shells first; promote only on Rule of Two.
+- Enforce one-way layers (tokens.css → primitives → blocks → shells → routes), presentational-only $lib/ui/, closed union props, bare Mascots, OKLCH --nv-* tokens, and Nomi emerald primary CTAs.
+- Ship all 5 states (Empty, Loading, Error, Populated, Mobile) and verify visually at Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes.
+- Run: cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json
+- Branch from origin/$(.github/scripts/pr-base.sh), open one staging PR with screenshots, zero code comments, and zero AI attribution.`,
 	},
 	{
 		id: 'cpo-product',
@@ -760,7 +762,7 @@ export function renderLlmsTxt(origin: string): string {
 		'## Non-Negotiable Agent Rules',
 		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}) and prefer one single PR directly into staging/<version> (never another feature branch); fix any failing PR CI checks until green; never push directly to main, staging/**, or release/**.`,
 		'- Zero AI attribution in commits, PRs, tags, or release notes.',
-		'- Follow the no-comments rule (comment-sicko.md) and UX-gated pipeline (Nomi.pen -> flow-registry.md -> 40-ux-contract.md).',
+		'- Follow the code-first Design Engineering workflow (src/lib/ui/INDEX.md -> /ds -> uiSystemLint.test.ts -> 6-viewport QA) with zero code comments.',
 		`- External Stealth Naming Rule (${PRODUCT_OVERVIEW.stealthRule.source}): never name ${PRODUCT_OVERVIEW.stealthRule.forbiddenNames.join(', ')} in public or legal docs.`,
 		'',
 		'## Sections Covered',
@@ -810,11 +812,11 @@ export function renderLlmsFull(snapshot: LiveBrainSnapshot): string {
 		'### Turn Execution Lifecycle',
 		...TURN_LIFECYCLE.map((t) => `- Step ${t.step} (${t.label}): ${t.detail}`),
 		'',
-		'## 4. UX Pipeline & Design System',
+		'## 4. Code-First Design Engineering & Design System v4',
 		'### Source of Truth Hierarchy',
 		...SOURCE_OF_TRUTH_ORDER.map((s) => `${s.rank}. ${s.source} — ${s.role}`),
 		'',
-		'### Three-Gate /ship Pipeline',
+		'### Code-First Design Engineering Loop',
 		...UX_GATES.map((g) => `- ${g.gate} (${g.owner} → ${g.artifact}): ${g.action}`),
 		'',
 		'### Visual & Copy Rules',

@@ -54,6 +54,10 @@ describe('nomi v4 ui design system lint', () => {
 				}
 			}
 
+			if (/from\s+['"](\$app\/|\$lib\/server\/)/.test(source) || /\bfetch\s*\(/.test(source)) {
+				problems.push(`${file}: presentational-only — $lib/ui/ cannot import $app/*, $lib/server/*, or call fetch()`);
+			}
+
 			if (layer === 'primitives') {
 				if (/\bvariant\??:\s*string\b|\bsize\??:\s*string\b|\btone\??:\s*string\b/.test(source)) {
 					problems.push(`${file}: closed-variants — use a finite string literal union`);
