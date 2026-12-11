@@ -6,6 +6,13 @@
 - **No AI attribution:** Write Conventional Commits as a human author. Never credit an AI tool or model in commits, PRs, comments, tags, or release notes.
 - **Test-first:** Write or update a failing test first, implement the minimal fix, and never report a check as passing without running it.
 
+## Backend boundary for `frontend-new`
+
+- A branch that starts in `frontend-new/` edits only `frontend-new/**` and `.github/workflows/frontend-new.yml`. The backend is read, never changed — not even when the API lacks what a designed flow needs.
+- Record the missing piece in `frontend-new/BACKEND_TODO.md` in that file's entry format, leave the step out of the UI, and never stub or fake it.
+- The backend code owner (`.github/CODEOWNERS`) is the one exception: they make the change, delete the entry, and put the `backend-from-frontend` label on the PR.
+- CI fails a PR that changes `frontend-new/**` and `backend/**` without that label.
+
 ## Portal board tracking (mandatory)
 
 Every non-trivial task is a card on the Nomi Portal board (MCP server `nomi-portal`, `<portal>/api/mcp`; setup in Portal → Settings → Agents & MCP).
