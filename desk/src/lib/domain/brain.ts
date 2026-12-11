@@ -356,6 +356,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 			'server.js wraps adapter-node with WebSocket relay, streaming upload proxy, and site beacon proxy.',
 			'Gated by svelte-check, uiSystemLint.test.ts + ds lint, unit + Chromium component tests, Playwright E2E, and real-backend E2E.',
 			'Full Desktop, Tablet, and Mobile product flows preview live at /redesign across Dark & Light modes.',
+			'Every user-facing page has a user story in docs/ux/flows (46 at launch, listed in docs/ux/INDEX.md); uxFlowLint.test.ts keeps status honest: proposed → designed → building → shipped.',
 		],
 	},
 	{
@@ -412,13 +413,14 @@ export const SOURCE_OF_TRUTH_ORDER = [
 	{ rank: '1', source: 'frontend-new/src/lib/ui/', role: 'Single source of truth for Nomi DS v4: OKLCH tokens.css, 14 primitives, 21 product blocks, and 4 responsive shells. Code wins over static mockups.' },
 	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
 	{ rank: '3', source: 'http://localhost:5175/ds & /redesign', role: 'Live interactive Design System Portal (Desktop/Tablet/Mobile switcher + Copy code) and full redesigned app preview.' },
-	{ rank: '4', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and 20 pre-bundled skills in .agents/skills/ and .claude/skills/.' },
+	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Status follows production; add one with node scripts/new-user-story.mjs.' },
+	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and 20 pre-bundled skills in .agents/skills/ and .claude/skills/.' },
 ];
 
 export const UX_GATES = [
-	{ gate: '01 · Reuse', owner: 'Designer / Agent', artifact: 'src/lib/ui/INDEX.md & /ds', action: 'Check existing primitives, blocks, and shells before writing UI. Single-use components stay beside their route; promote on Rule of Two.' },
+	{ gate: '01 · Reuse', owner: 'Designer / Agent', artifact: 'docs/ux/INDEX.md, src/lib/ui/INDEX.md & /ds', action: 'Read the page\'s user story, check existing primitives, blocks, and shells, and port a $lib/ds twin before creating anything new. Single-use components stay beside their route; promote on Rule of Two.' },
 	{ gate: '02 · Build', owner: 'Design Engineer', artifact: 'routes/* or $lib/ui/*', action: 'Compose one-way layers (tokens → primitives → blocks → shells) with closed union props, bare Mascots, OKLCH tokens, and all 5 states.' },
-	{ gate: '03 · Lint', owner: 'Mechanical CI', artifact: 'uiSystemLint.test.ts + design-guard.sh', action: 'Enforces two-way INDEX.md sync, presentational boundaries, closed unions, zero raw hex, zero transition:all, WCAG 2.2 inputs, and zero comments.' },
+	{ gate: '03 · Lint', owner: 'Mechanical CI', artifact: 'uiSystemLint.test.ts + uxFlowLint.test.ts + design-guard.sh', action: 'Enforces user-story coverage and honest status, two-way INDEX.md sync, presentational boundaries, closed unions, zero raw hex, zero transition:all, WCAG 2.2 inputs, and zero comments.' },
 	{ gate: '04 · Visual QA', owner: 'Design Engineer', artifact: '6-viewport browser check', action: 'Verify Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes with 0 console errors and 0 overflow.' },
 	{ gate: '05 · Ship', owner: 'Staging PR', artifact: 'origin/$(.github/scripts/pr-base.sh)', action: 'Open one PR targeting active staging with screenshots, Closes KAN-XX, zero AI attribution, and watch CI until 100% green.' },
 ];
@@ -516,8 +518,8 @@ export const SHIPPED_MILESTONES: MilestoneDoc[] = [
 ];
 
 export const OPEN_BACKLOG: BacklogDoc[] = [
-	{ area: 'UX · Chat Files', source: 'docs/ux/proposals/UXP-001-chat-files-end-to-end.md', status: 'blocked', title: 'Chat files end-to-end (17 gaps, 7 P0s)', detail: 'Needs product sign-off on retention, HEIC conversion, and OCR cost before pen-designer completes desktop/mobile frames.' },
-	{ area: 'UX · Flow Coverage', source: 'docs/ux/flow-registry.md', status: 'open', title: 'Verify 26 designed flows + add 2 missing mobile flows', detail: 'Renewal → Reminder and Add crew member still need mobile frames; 26 flows await ux-lead gate verification.' },
+	{ area: 'UX · Chat Files', source: 'docs/ux/proposals/UXP-001-chat-files-end-to-end.md', status: 'blocked', title: 'Chat files end-to-end (17 gaps, 7 P0s)', detail: 'Needs product sign-off on retention, HEIC conversion, and OCR cost before story CHAT-04 can be designed.' },
+	{ area: 'UX · User Stories', source: 'docs/ux/INDEX.md', status: 'open', title: 'Move 18 designed stories to building', detail: 'The /redesign previews lack most empty, loading and error states; each designed story lists what is missing. Then migrate production routes from $lib/ds to $lib/ui, home → chat → build → apps → inbox → auth → settings.' },
 	{ area: 'Backend · Projects', source: 'frontend-new/BACKEND_TODO.md', status: 'open', title: 'GitHub repo import, deploy cancel, and chat last-agent metadata', detail: 'Remaining v2 backend gaps: private GitHub repo import with Koda review, cancel deploy, collaboration queue timing, and last_message.agent_type for mobile Chats.' },
 	{ area: 'Infra · Sandbox', source: 'docs/sandbox-runtime.md', status: 'open', title: 'Live boat.dev rollout & 24-hour soak test', detail: 'Implementation and fake-provider load tests pass; live 10-sandbox soak and production staging migration rehearsal remain owed.' },
 	{ area: 'Infra · Shipyard', source: 'docs/shipyard-todo.md', status: 'open', title: 'Structured log lines API + Relay-on-Shipyard scale-to-zero', detail: 'Traffic and resource metrics landed; structured log streaming (item 3) and Relay scale-to-zero spec await completion.' },
@@ -560,7 +562,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
 		phase: 'Day 1',
 		roles: ['product', 'engineer'],
 		title: 'Walk through /ds, /redesign, and the Design Engineering Playbook',
-		detail: 'Browse all 14 primitives, 21 blocks, and 4 shells at http://localhost:5175/ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md.',
+		detail: 'Browse all 14 primitives, 21 blocks, and 4 shells at http://localhost:5175/ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md and docs/ux/INDEX.md (the user stories).',
 	},
 	{
 		id: 'day1-gtm-cadence',
@@ -618,7 +620,7 @@ export const AGENT_HARNESS_STEPS = [
 	{
 		step: '3',
 		title: 'Use the 20 pre-bundled skills & code-first gates',
-		detail: 'Opening the repo auto-loads AGENTS.md and all 20 skills (.agents/skills/ & .claude/skills/). Build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
+		detail: 'Opening the repo auto-loads AGENTS.md and all 20 skills (.agents/skills/ & .claude/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
 	},
 	{
 		step: '4',
@@ -663,10 +665,10 @@ Repo rules:
 		role: 'Design Engineer · Zero-Setup (Page Flows & DS v4)',
 		whenToUse: 'Use for any UI, Page Flow, or Design System PR in frontend-new/ — all 20 skills auto-load on clone.',
 		prompt: `Role: Nomi Design Engineer (Code-First).
-Read AGENTS.md, frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
+Read AGENTS.md, docs/ux/INDEX.md (user stories), frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
 All 20 skills (design-system + 19 interfaces.dev skills) are pre-bundled in .agents/skills/ and .claude/skills/.
 Workflow:
-- Code is the single source of truth. Reuse $lib/ui/ primitives, blocks, and shells first; promote only on Rule of Two.
+- Code is the single source of truth. Read the page's user story first and update it in the same PR (new page: node scripts/new-user-story.mjs). Reuse $lib/ui/ primitives, blocks, and shells, port $lib/ds twins before creating new ones, and promote only on Rule of Two.
 - Enforce one-way layers (tokens.css → primitives → blocks → shells → routes), presentational-only $lib/ui/, closed union props, bare Mascots, OKLCH --nv-* tokens, and Nomi emerald primary CTAs.
 - Ship all 5 states (Empty, Loading, Error, Populated, Mobile) and verify visually at Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes.
 - Run: cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json

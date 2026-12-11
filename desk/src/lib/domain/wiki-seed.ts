@@ -248,10 +248,19 @@ Nomi retired the legacy \`Nomi.pen\` 3-gate blocker so designers and design engi
 ## Zero-to-PR in five steps
 
 1. **Bootstrap once:** Run \`./scripts/bootstrap-designer.sh\` on a fresh clone. It wires \`.githooks\` (zero AI attribution), verifies all 20 bundled skills, and installs \`frontend-new\` deps.
-2. **Reuse first (Rule of Two):** Check \`src/lib/ui/INDEX.md\` and \`/ds\`. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second surface needs it.
+2. **Story first, then reuse:** Read the page's user story in \`docs/ux/INDEX.md\` (one file per story in \`docs/ux/flows/\`). Check \`src/lib/ui/INDEX.md\` and \`/ds\`, then port a \`$lib/ds\` twin before creating anything new. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second story needs it.
 3. **Build with strict layers:** \`tokens.css\` → \`primitives/\` → \`blocks/\` → \`shells/\` → \`routes/\`. Keep \`$lib/ui/\` presentational (no \`$app/*\`, \`$lib/server/*\`, or \`fetch()\`) with closed TypeScript union props.
 4. **Lint & Visual QA:** Run \`npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/\` and \`npx svelte-check --tsconfig ./tsconfig.json\`, then check Desktop (\`1280×800\`), Tablet (\`820×1180\`), and Mobile (\`390×844\` + \`320px\` reflow) in Dark & Light modes.
 5. **Single staging PR:** Branch off \`origin/$(.github/scripts/pr-base.sh)\`, attach screenshots, add \`Closes KAN-XX\`, keep zero AI attribution, and watch CI green.
+
+## User stories (docs/ux)
+
+Every user-facing page has a user story: \`docs/ux/INDEX.md\` lists them, one file each in \`docs/ux/flows/<ID>-<slug>.md\` with routes, happy path, the five states, viewports and the \`$lib/ui\` blocks it uses.
+
+- **Add one:** \`node scripts/new-user-story.mjs CHAT voice-notes "Record and send a voice note" --route "/(app)/chat/[id]"\` picks the next free id and adds the index row. Ids are never reused.
+- **Status follows production:** \`proposed\` → \`designed\` (works in \`/redesign\`) → \`building\` (all five states designed, PR open) → \`shipped\` (the live route uses \`$lib/ui\`, not \`$lib/ds\`, with a Playwright e2e).
+- **Same PR:** a new page needs a story, a changed flow updates its story, a promoted component names the stories that use it.
+- **CI:** \`uxFlowLint.test.ts\` fails the PR when a page has no story, a route or block path doesn't exist, or a status claims more than the code shows.
 
 ## Five states required on every surface
 
