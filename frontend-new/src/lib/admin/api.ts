@@ -103,11 +103,63 @@ export type Membership = { org_id: string; org_name: string; role: 'owner' | 'ad
 export type UserDetail = {
 	id: string;
 	email: string;
+	created_at: string;
 	is_platform_admin: boolean;
 	display_name: string | null;
 	username: string | null;
+	plan_name: string;
+	custom_quota: boolean;
+	monthly_tokens: number;
+	tokens_used: number;
+	tokens_all_time: number;
+	project_count: number;
 	permissions: PermissionGrant[];
 	memberships: Membership[];
+};
+
+export type AdminUserProject = {
+	id: string;
+	name: string;
+	description: string | null;
+	status: string;
+	runtime: string;
+	workspace: string | null;
+	created_at: string;
+	updated_at: string;
+	sandbox_phase: SandboxPhase | null;
+	sandbox_records: number;
+	open_issues: number;
+	issues: number;
+	file_count: number;
+	storage_bytes: number;
+};
+
+export type StorageCategory = 'project' | 'asset' | 'design_artifact';
+
+export type StorageFileItem = {
+	category: StorageCategory | string;
+	name: string;
+	path: string;
+	storage_key: string;
+	source: 'project_store' | 'blob_store' | 'design_artifact_db' | string;
+	content_type: string;
+	size_bytes: number;
+	project_id: string | null;
+	project_name: string | null;
+	updated_at: string | null;
+};
+
+export type UserStorage = {
+	backend: 's3' | 'disk' | string;
+	bucket: string | null;
+	total_files: number;
+	total_bytes: number;
+	counts: {
+		project: number;
+		asset: number;
+		design_artifact: number;
+	};
+	items: StorageFileItem[];
 };
 
 export type AdminOrg = { id: string; name: string };

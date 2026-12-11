@@ -11,6 +11,7 @@ pub mod admin_configuration;
 pub mod admin_crew;
 pub mod approval_actions;
 pub mod admin_projects;
+pub mod admin_storage;
 pub mod admin_payment;
 pub mod admin_dashboard;
 pub mod admin_shipyard;

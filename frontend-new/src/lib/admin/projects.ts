@@ -18,13 +18,13 @@ export const phaseLabel = (phase: SandboxPhase): string => (PHASES[phase] ?? PHA
 /** A sandbox counts as active while it runs or is on its way up. */
 const ACTIVE: SandboxPhase[] = ['running', 'waking'];
 
-export function sandboxSummary(project: AdminProject): string {
+export function sandboxSummary(project: Pick<AdminProject, 'sandbox_phase' | 'sandbox_records'>): string {
 	if (project.sandbox_records === 0) return project.sandbox_phase ? phaseLabel(project.sandbox_phase) : m.admin_projects_no_sandbox();
 	const active = project.sandbox_phase && ACTIVE.includes(project.sandbox_phase) ? 1 : 0;
 	return project.sandbox_records === 1 ? m.admin_projects_sandbox_one({ active: String(active) }) : m.admin_projects_sandbox_many({ active: String(active), count: String(project.sandbox_records) });
 }
 
-export function issueSummary(project: AdminProject): string {
+export function issueSummary(project: Pick<AdminProject, 'open_issues' | 'issues'>): string {
 	if (project.issues === 0) return m.admin_projects_issues_none();
 	if (project.open_issues === 0) return m.admin_projects_issues_none_open();
 	return project.open_issues === 1 ? m.admin_projects_issues_open_one() : m.admin_projects_issues_open({ count: String(project.open_issues) });
