@@ -1,0 +1,3 @@
+# The backend has its own owner: a branch that starts in frontend-new/ never changes it, and
+# records what the API needs in frontend-new/BACKEND_TODO.md instead (AGENTS.md).
+/backend/ @triandamai
