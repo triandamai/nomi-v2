@@ -290,5 +290,21 @@ mod tests {
         let listed = store.list_prefix("p1/", 100).await.unwrap();
         let keys: Vec<&str> = listed.iter().map(|i| i.key.as_str()).collect();
         assert_eq!(keys, vec!["p1/index.html", "p1/src/app.ts"]);
+        assert_eq!(store.bucket_name(), None);
+
+        let legacy = temp_root();
+        tokio::fs::create_dir_all(legacy.join("p1")).await.unwrap();
+        tokio::fs::write(legacy.join("p1/legacy.html"), "legacy").await.unwrap();
+        let primary = temp_root();
+        let combined = ProjectStore {
+            inner: Arc::new(RwLock::new(ProjectStoreInner {
+                blob: BlobStore::Disk(primary),
+                legacy_disk: Some(legacy),
+            })),
+        };
+        combined.put_object("p1/new.html", "new", "text/html").await.unwrap();
+        let merged = combined.list_prefix("p1/", 100).await.unwrap();
+        let merged_keys: Vec<&str> = merged.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(merged_keys, vec!["p1/legacy.html", "p1/new.html"]);
     }
 }

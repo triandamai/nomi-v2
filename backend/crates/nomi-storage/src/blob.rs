@@ -431,6 +431,17 @@ mod tests {
 
         let missing = store.list_prefix("attachments/nobody/", 100).await.unwrap();
         assert!(missing.is_empty());
+
+        let single = store.list_prefix("attachments/u1/b.txt", 100).await.unwrap();
+        assert_eq!(single.len(), 1);
+        assert_eq!(single[0].key, "attachments/u1/b.txt");
+        assert!(single[0].last_modified_secs.is_some());
+
+        let unsafe_prefix = store.list_prefix("../escape", 100).await.unwrap();
+        assert!(unsafe_prefix.is_empty());
+
+        assert!(!store.is_s3());
+        assert_eq!(store.bucket_name(), None);
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 }
