@@ -1,4 +1,6 @@
-# Flow registry — Nomi.pen
+# Flow registry — Nomi.pen (archived)
+
+> Replaced by [INDEX.md](INDEX.md) on 11 Dec 2026: one user story per file in [flows/](flows/), checked by `uxFlowLint.test.ts`. Kept for the pen frame ids only; don't update it.
 
 Every user flow, its frames, and where it stands. ux-lead keeps this current.
 Frame ids are pen node ids in `Nomi.pen`. Seeded from the pen file on 16 Nov 2026.

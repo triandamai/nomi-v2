@@ -14,6 +14,14 @@ description: How Nomi's Design System (v4 $lib/ui and legacy v3 $lib/ds) is stru
   - Visual showcase portal: `http://localhost:5175/ds` (`frontend-new/src/routes/ds/`).
 - **Legacy v3 / shared foundations (`frontend-new/src/lib/ds/`):** Hosts shared `Mascot.svelte` (`16 | 20 | 32 | 96`) and `Icon.svelte` (`12 | 13 | 14 | 15 | 16 | 18 | 20 | 22 | 26`), plus legacy surfaces and `desk/` compatibility (`src/lib/ds/lint/`).
 
+## User Stories & Promotion
+
+- **Every page has a story:** `docs/ux/INDEX.md` lists them; each lives in `docs/ux/flows/<ID>-<slug>.md` with routes, states, viewports and the `$lib/ui` blocks it uses. Add one with `node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>`.
+- **Status follows production:** `proposed` → `designed` (works in `/redesign`, states may still say "Not designed yet") → `building` (all 5 states designed, PR number set) → `shipped` (route imports `$lib/ui`, not `$lib/ds`, e2e exists, every box ticked).
+- **Rule 0 — port before you create:** before adding a component to `$lib/ui`, look for its twin in `$lib/ds` (chat alone has ~80 parts: `Citation`, `Sources`, `Diff`, `CodeBlock`, `DataTable`, `Reminder`, `ApprovalCard`, `Handoff`, `ErrorCallout`…). Port it with v4 tokens and v4 props; record the mapping under "Design system decisions" in the story.
+- **Where a component goes:** route-local by default → `primitives/` (no Nomi knowledge, 2+ stories) → `blocks/` (Nomi composite, presentational, 2+ stories) → `shells/` (app-wide frame, rare). Promoting means: cite the stories, add the `INDEX.md` line with "use X instead when…", add a `/ds` specimen with every state.
+- **Twins stay frozen:** components the old `frontend/` app copies keep their props in `$lib/ds` until that app is retired (`npm run test:twins`).
+
 ## Responsive Contracts (Desktop · Tablet · Mobile)
 
 - **Desktop (`>= 1024px`):** `54px` edge-to-edge Spine + `256px` Context Rail + macOS inset rounded stage (`14px` radius, `8px` inset, `--nv-panel-shadow`). Popovers anchor to triggers; dialogs center.
@@ -40,6 +48,6 @@ description: How Nomi's Design System (v4 $lib/ui and legacy v3 $lib/ds) is stru
 
 ## Verification
 
-1. Run unit & design system lint: `cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/`
+1. Run unit, design system and user-story lint: `cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/`
 2. Run type check (safe alongside live dev server): `cd frontend-new && npx svelte-check --tsconfig ./tsconfig.json`
 3. Inspect `/ds` and `/redesign` visually at `1280×800` (Desktop), `820×1180` (Tablet), and `390×844` / `320×568` (Mobile) in Dark & Light modes.
