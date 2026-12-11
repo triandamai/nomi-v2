@@ -125,7 +125,7 @@ export const BRAIN_SECTIONS: BrainSectionMeta[] = [
 	{ id: 'overview', label: 'Overview', summary: 'Product promise, legal operator, domains, and stealth naming rule.' },
 	{ id: 'crew', label: 'The Crew', summary: '12 built-in specialist agents, crates, approvals, and custom crew.' },
 	{ id: 'architecture', label: 'Architecture', summary: '5 workspaces, 48 backend crates, Relay BaaS, Desk, and Native KMP.' },
-	{ id: 'design', label: 'UX & Design', summary: 'Code-first DS v4 hierarchy, Design Engineering loop, tokens, and craft rules.' },
+	{ id: 'design', label: 'UX & Design', summary: 'Code-first DS v4: user stories, design loop, lint and guards, 20 skills, tokens, and craft rules.' },
 	{ id: 'playbook', label: 'Playbook', summary: 'Local dev boot, staging PR base, Desk releases, and code rules.' },
 	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, shipped milestones, and open backlog.' },
 	{ id: 'onboarding', label: 'Onboarding', summary: 'Interactive Day 0 to Week 1 checklist by role.' },
@@ -445,12 +445,98 @@ export const DESIGN_RULES = {
 		'Export / eject repo is never harder to find than upgrade.',
 		'Real Indonesian fixtures only: Warung Kopi Bu Siti, Rp 249.000, 26 Jul 2026, Budi Santoso.',
 	],
+	componentRules: [
+		'Rule 0: before creating a $lib/ui component, port its $lib/ds twin (chat alone has about 80 parts) with v4 tokens and props.',
+		'Route-local by default; promote to primitives/ (no Nomi knowledge) or blocks/ (Nomi composite) only when a second story needs it, and name those stories.',
+		'Promoting means an INDEX.md line with "use X instead when…" and a /ds specimen with every state.',
+		'Shells (app-wide frames) are rare: only when two product areas share a new top-level layout.',
+	],
 	bannedPatterns: [
 		'Raw hex colors in component styles or Tailwind arbitrary values (use --nv-* OKLCH tokens)',
 		'Wrapping Nomi Mascots inside avatar circles or cards (always render bare)',
 		'Gradient overlays on community thumbnails (use real 16:9 images with 1px translucent inset outline)',
 		'Generic black primary CTAs instead of Nomi emerald, buzzwords (magic, effortless, sparkles), or transition: all',
 	],
+};
+
+export type DesignSkillDoc = { name: string; group: 'craft' | 'workflow' | 'nomi'; use: string };
+
+export const DESIGN_SKILLS: DesignSkillDoc[] = [
+	{ name: 'design-system', group: 'nomi', use: 'Nomi DS v4 structure, user stories, Rule 0 and the "not X, use Y" rules. Loads for any UI work in frontend-new or desk.' },
+	{ name: 'build-design', group: 'nomi', use: 'Turn a Figma frame or a design image into UI built from $lib/ui tokens and components.' },
+	{ name: 'better-interface', group: 'craft', use: 'One ranked review of a screen or flow across accessibility, layout, writing, type, colour, UI and motion.' },
+	{ name: 'better-accessibility', group: 'craft', use: 'Keyboard and focus, ARIA, accessible names, forms, announcements, motion and zoom against WCAG 2.2.' },
+	{ name: 'better-layout', group: 'craft', use: 'Grouping, alignment, reading order and responsive structure that survives resizing and Bahasa Indonesia copy.' },
+	{ name: 'better-ui', group: 'craft', use: 'Exact radius, shadow, optical alignment and icon states for polished surfaces.' },
+	{ name: 'better-typography', group: 'craft', use: 'Type scale, spacing, numerals, wrapping, truncation and punctuation.' },
+	{ name: 'better-colors', group: 'craft', use: 'Palettes, semantic token names, format conversion and contrast checks.' },
+	{ name: 'better-motion', group: 'craft', use: 'What should animate and with which duration, easing and distance.' },
+	{ name: 'better-writing', group: 'craft', use: 'Labels, errors, empty states and confirmations in Nomi\'s voice.' },
+	{ name: 'better-design-system', group: 'craft', use: 'Structure, naming, props, tokens, index and lint of the component library.' },
+	{ name: 'setup-design-system', group: 'workflow', use: 'Rewrite the design-system skill when it no longer matches the code.' },
+	{ name: 'interface-review', group: 'workflow', use: 'Review a branch or PR for the interface problems it introduced or regressed.' },
+	{ name: 'viewport-audit', group: 'workflow', use: 'Check every width from 320px to desktop, fix what breaks and save before/after screenshots.' },
+	{ name: 'state-machine', group: 'workflow', use: 'Render every state of a component on a throwaway page with mock data and a switcher.' },
+	{ name: 'break', group: 'workflow', use: 'Stress-test a component under every scenario that can reach it.' },
+	{ name: 'variant', group: 'workflow', use: 'Build several variants of a component side by side and pick one.' },
+	{ name: 'explain-interface', group: 'workflow', use: 'Explain how a site, effect or animation was built from a URL or screenshot.' },
+	{ name: 'upskill', group: 'workflow', use: 'Study past sessions and propose the skills, hooks and automations that would save the most time.' },
+	{ name: 'afk', group: 'workflow', use: 'Work through the project while you are away and leave a report with a local branch.' },
+];
+
+export type DesignLintDoc = { name: string; file: string; when: string; checks: string[] };
+
+export const DESIGN_LINT: DesignLintDoc[] = [
+	{
+		name: 'uiSystemLint.test.ts',
+		file: 'frontend-new/src/lib/ui/lint/uiSystemLint.test.ts',
+		when: 'CI on every frontend-new PR; locally with the lint command below.',
+		checks: ['INDEX.md lists every primitive, block and shell, both ways', 'One-way layers: primitives → blocks → shells', 'Presentational only: no $app/*, $lib/server/* or fetch()', 'Closed union props, no boolean look flags', 'No raw hex in styles, no transition: all', 'No number inputs or paste blocking for codes', 'No code comments'],
+	},
+	{
+		name: 'uxFlowLint.test.ts',
+		file: 'frontend-new/src/lib/ui/lint/uxFlowLint.test.ts',
+		when: 'CI on every frontend-new or docs/ux PR.',
+		checks: ['docs/ux/INDEX.md and docs/ux/flows/ stay in sync', 'Every user-facing page is covered by a story', 'Routes and src/lib/ui paths in stories exist', 'Each status carries its detail: designed needs states and blocks, building needs every state designed and a PR, shipped needs an e2e', 'A shipped story\'s route no longer imports $lib/ds'],
+	},
+	{
+		name: 'design-guard.sh',
+		file: '.claude/hooks/design-guard.sh',
+		when: 'After every agent edit, without blocking.',
+		checks: ['Names the user stories of the page being edited, or prints the command to add one', 'INDEX.md entry for new $lib/ui files', 'Presentational boundary, raw hex, transition: all and OTP input warnings'],
+	},
+	{
+		name: '$lib/ds lint and twins',
+		file: 'frontend-new/src/lib/ds/lint',
+		when: 'CI on every frontend-new PR.',
+		checks: ['Legacy design system rules while screens migrate', 'test:twins: components the old frontend/ app copies keep their props'],
+	},
+];
+
+export const DESIGN_LINT_COMMAND = 'cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json';
+
+export const USER_STORIES = {
+	index: 'docs/ux/INDEX.md',
+	total: 46,
+	byStatus: [
+		{ status: 'proposed', count: 28, meaning: 'Story and acceptance agreed; no design yet.' },
+		{ status: 'designed', count: 18, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
+		{ status: 'building', count: 0, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
+		{ status: 'shipped', count: 0, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
+		{ status: 'deprecated', count: 0, meaning: 'Replaced by another story.' },
+	],
+	byDomain: [
+		{ domain: 'AUTH', count: 8, area: 'Sign-up, sign-in and legal' },
+		{ domain: 'HOME', count: 5, area: 'Home and crew' },
+		{ domain: 'CHAT', count: 11, area: 'Chat with the crew' },
+		{ domain: 'BUILD', count: 9, area: 'Build workspace and studios' },
+		{ domain: 'APPS', count: 4, area: 'Apps hub' },
+		{ domain: 'INBOX', count: 2, area: 'Inbox and approvals' },
+		{ domain: 'SET', count: 6, area: 'Settings' },
+		{ domain: 'SYS', count: 1, area: 'System states' },
+	],
+	addCommand: 'node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>',
+	migrationOrder: 'home → chat → build → apps → inbox → auth → settings, then remove $lib/ds and /redesign',
 };
 
 export const LOCAL_DEV_COMMANDS: CommandStep[] = [
@@ -720,6 +806,10 @@ export function searchBrain(query: string, snapshot?: Pick<LiveBrainSnapshot, 'm
 	for (const s of SOURCE_OF_TRUTH_ORDER) pushIf('design', 'UX & Design', s.source, `Priority #${s.rank}`, s.role);
 	for (const g of UX_GATES) pushIf('design', 'UX & Design', `${g.gate} · ${g.owner}`, g.artifact, g.action);
 	for (const tk of DESIGN_TOKENS) pushIf('design', 'UX & Design', tk.token, `${tk.cssVar} (${tk.light} / ${tk.dark})`, tk.role);
+	for (const sk of DESIGN_SKILLS) pushIf('design', 'UX & Design', `/${sk.name}`, `Bundled skill · ${sk.group}`, sk.use);
+	for (const l of DESIGN_LINT) pushIf('design', 'UX & Design', l.name, l.file, `${l.when} ${l.checks.join(' ')}`);
+	for (const st of USER_STORIES.byStatus) pushIf('design', 'UX & Design', `User stories · ${st.status}`, `${st.count} of ${USER_STORIES.total} · ${USER_STORIES.index}`, st.meaning);
+	for (const r of DESIGN_RULES.componentRules) pushIf('design', 'UX & Design', 'Component rule', 'frontend-new/src/lib/ui', r);
 	for (const cmd of LOCAL_DEV_COMMANDS) pushIf('playbook', 'Playbook', cmd.title, cmd.command, cmd.detail);
 	for (const r of ENGINEERING_RULES) pushIf('playbook', 'Playbook', r.title, 'Engineering governance', r.detail);
 	for (const m of SHIPPED_MILESTONES) pushIf('roadmap', 'Team & Roadmap', `${m.version} · ${m.title}`, m.date, m.detail);
@@ -827,6 +917,21 @@ export function renderLlmsFull(snapshot: LiveBrainSnapshot): string {
 		`- 5 Mandatory States: ${DESIGN_RULES.mandatoryStates.join(', ')}`,
 		...DESIGN_RULES.honestyRules.map((r) => `- Honesty: ${r}`),
 		...DESIGN_RULES.bannedPatterns.map((b) => `- Avoid: ${b}`),
+		...DESIGN_RULES.componentRules.map((r) => `- Components: ${r}`),
+		'',
+		'### User stories',
+		`- ${USER_STORIES.total} stories in ${USER_STORIES.index}: ${USER_STORIES.byStatus.map((s) => `${s.count} ${s.status}`).join(', ')}.`,
+		...USER_STORIES.byStatus.map((s) => `- ${s.status}: ${s.meaning}`),
+		`- By area: ${USER_STORIES.byDomain.map((d) => `${d.domain} ${d.count} (${d.area})`).join(', ')}.`,
+		`- Add one: \`${USER_STORIES.addCommand}\``,
+		`- Migration order: ${USER_STORIES.migrationOrder}.`,
+		'',
+		'### Lint & guards',
+		`- Run: \`${DESIGN_LINT_COMMAND}\``,
+		...DESIGN_LINT.map((l) => `- ${l.name} (${l.file}; ${l.when}): ${l.checks.join('; ')}.`),
+		'',
+		'### Bundled skills',
+		...DESIGN_SKILLS.map((sk) => `- /${sk.name} (${sk.group}): ${sk.use}`),
 		'',
 		'## 5. Engineering & Release Playbook',
 		...ENGINEERING_RULES.map((r) => `- **${r.title}**: ${r.detail}`),
@@ -885,6 +990,10 @@ export function buildAgentContext(snapshot: LiveBrainSnapshot) {
 		uxGates: UX_GATES,
 		designTokens: DESIGN_TOKENS,
 		designRules: DESIGN_RULES,
+		designSkills: DESIGN_SKILLS,
+		designLint: DESIGN_LINT,
+		designLintCommand: DESIGN_LINT_COMMAND,
+		userStories: USER_STORIES,
 		commands: LOCAL_DEV_COMMANDS,
 		engineeringRules: ENGINEERING_RULES,
 		shippedMilestones: SHIPPED_MILESTONES,
