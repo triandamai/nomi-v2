@@ -623,13 +623,19 @@ async fn admin_can_manage_user_projects_and_storage_files(pool: PgPool) {
     let owner_id = user_id_by_email(&pool, "owner@example.com").await;
     let other_id = user_id_by_email(&pool, "other@example.com").await;
 
-    let session_id = Uuid::new_v4();
-    sqlx::query("INSERT INTO sessions (id, user_id) VALUES ($1, $2)")
-        .bind(session_id)
-        .bind(owner_id)
-        .execute(&pool)
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Owner Org') RETURNING id")
+        .fetch_one(&pool)
         .await
         .unwrap();
+    let session_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO sessions (org_id, user_id, channel, chat_id) VALUES ($1, $2, 'web', $3) RETURNING id",
+    )
+    .bind(org_id)
+    .bind(owner_id)
+    .bind(Uuid::new_v4().to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
 
     let project_id = Uuid::new_v4();
     sqlx::query("INSERT INTO projects (id, user_id, session_id, name, description, status) VALUES ($1, $2, $3, $4, $5, 'ready')")
