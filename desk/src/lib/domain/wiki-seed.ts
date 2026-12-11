@@ -248,10 +248,19 @@ Nomi retired the legacy \`Nomi.pen\` 3-gate blocker so designers and design engi
 ## Zero-to-PR in five steps
 
 1. **Bootstrap once:** Run \`./scripts/bootstrap-designer.sh\` on a fresh clone. It wires \`.githooks\` (zero AI attribution), verifies all 20 bundled skills, and installs \`frontend-new\` deps.
-2. **Reuse first (Rule of Two):** Check \`src/lib/ui/INDEX.md\` and \`/ds\`. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second surface needs it.
+2. **Story first, then reuse:** Read the page's user story in \`docs/ux/INDEX.md\` (one file per story in \`docs/ux/flows/\`). Check \`src/lib/ui/INDEX.md\` and \`/ds\`, then port a \`$lib/ds\` twin before creating anything new. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second story needs it.
 3. **Build with strict layers:** \`tokens.css\` → \`primitives/\` → \`blocks/\` → \`shells/\` → \`routes/\`. Keep \`$lib/ui/\` presentational (no \`$app/*\`, \`$lib/server/*\`, or \`fetch()\`) with closed TypeScript union props.
 4. **Lint & Visual QA:** Run \`npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/\` and \`npx svelte-check --tsconfig ./tsconfig.json\`, then check Desktop (\`1280×800\`), Tablet (\`820×1180\`), and Mobile (\`390×844\` + \`320px\` reflow) in Dark & Light modes.
 5. **Single staging PR:** Branch off \`origin/$(.github/scripts/pr-base.sh)\`, attach screenshots, add \`Closes KAN-XX\`, keep zero AI attribution, and watch CI green.
+
+## User stories (docs/ux)
+
+Every user-facing page has a user story: \`docs/ux/INDEX.md\` lists them, one file each in \`docs/ux/flows/<ID>-<slug>.md\` with routes, happy path, the five states, viewports and the \`$lib/ui\` blocks it uses.
+
+- **Add one:** \`node scripts/new-user-story.mjs CHAT voice-notes "Record and send a voice note" --route "/(app)/chat/[id]"\` picks the next free id and adds the index row. Ids are never reused.
+- **Status follows production:** \`proposed\` → \`designed\` (works in \`/redesign\`) → \`building\` (all five states designed, PR open) → \`shipped\` (the live route uses \`$lib/ui\`, not \`$lib/ds\`, with a Playwright e2e).
+- **Same PR:** a new page needs a story, a changed flow updates its story, a promoted component names the stories that use it.
+- **CI:** \`uxFlowLint.test.ts\` fails the PR when a page has no story, a route or block path doesn't exist, or a status claims more than the code shows.
 
 ## Five states required on every surface
 
@@ -262,7 +271,7 @@ Every screen ships all five states together: **empty**, **loading**, **error**, 
 		space: 'design',
 		audience: 'everyone',
 		title: 'Nomi Design System v4: Tokens, Aura & UI Blocks',
-		summary: 'Obsidian/Alabaster OKLCH tokens, Nomi emerald actions, velvety Aura, bare Mascots, macOS inset shell, and WCAG 2.2 AA craft.',
+		summary: 'OKLCH tokens, Nomi emerald actions, bare Mascots, responsive shells, the not-X-use-Y rules, where a component goes, and the lint that enforces it.',
 		brainTab: 'design',
 		position: 2,
 		body: `# Nomi Design System v4: Tokens, Aura & UI Blocks
@@ -280,7 +289,41 @@ Nomi Design System v4 (\`frontend-new/src/lib/ui/\`, browsable live at \`/ds\`) 
 ## Honest & accessible interaction rules
 
 - **Borderless text-shimmer thinking:** Replace orb spinners and fake progress bars with \`ThinkingTimeline\` showing real tool calls, targets, and elapsed time (guarded by \`prefers-reduced-motion\`).
-- **Mobile-critical WCAG 2.2 AA:** \`2px\` \`:focus-visible\` ring (\`>= 3:1\`), \`40–48px\` mobile touch targets, \`>= 16px\` mobile inputs, \`OtpInput\` (\`type="text" inputmode="numeric"\`, paste-friendly), validate on submit (no disabled submit buttons), and persistent \`role="status"\` toast regions.`,
+- **Mobile-critical WCAG 2.2 AA:** \`2px\` \`:focus-visible\` ring (\`>= 3:1\`), \`40–48px\` mobile touch targets, \`>= 16px\` mobile inputs, \`OtpInput\` (\`type="text" inputmode="numeric"\`, paste-friendly), validate on submit (no disabled submit buttons), and persistent \`role="status"\` toast regions.
+
+## Not X, use Y
+
+| Not this | Use this |
+|---|---|
+| Raw hex or arbitrary values (\`#10b981\`, \`w-[200px]\`) | \`--nv-*\` OKLCH tokens from \`src/lib/ui/tokens.css\` |
+| A mascot inside an avatar circle or box | A bare \`Mascot\` (\`16 / 20 / 32 / 96\`) |
+| A black primary button | Nomi emerald: \`Button variant="primary"\` |
+| A gradient over community thumbnails | A real 16:9 image with a 1px translucent inset outline |
+| An orb spinner or a fake progress bar | \`ThinkingTimeline\` with the real tool and target |
+| Open \`string\` or boolean look props | Closed unions such as \`variant?: 'primary' or 'ghost'\` |
+| \`class\` to restyle a primitive | A prop or variant in the primitive; \`class\` only places it |
+| \`type="number"\` for codes, or blocked paste | \`OtpInput\` (\`type="text" inputmode="numeric"\`) |
+| A disabled submit waiting for valid input | Validate on submit with \`aria-invalid\` and \`aria-describedby\` |
+| A live region that only mounts with its message | Mount \`Toast\` once so the live region exists first |
+| \`transition: all\`, \`h-screen\`, code comments | Named transition properties, \`100dvh\`, self-explaining names |
+
+## Where a component goes
+
+1. **Rule 0, port before you create:** look for a twin in \`$lib/ds\` first (chat alone has about 80 parts: \`Citation\`, \`Sources\`, \`Diff\`, \`CodeBlock\`, \`DataTable\`, \`Reminder\`, \`ApprovalCard\`, \`Handoff\`…) and port it with v4 tokens and props.
+2. **Route-local by default:** a component used by one screen lives beside its route.
+3. **\`primitives/\`:** no Nomi knowledge, needed by two or more stories (\`AvatarStack\`, \`Tooltip\`).
+4. **\`blocks/\`:** a Nomi composite, presentational only (no \`$app/*\`, \`$lib/server/*\` or \`fetch()\`), needed by two or more stories (\`ChatTurn\`, \`ProjectCard\`).
+5. **\`shells/\`:** app-wide frames, rare (\`AppShell\`, \`MobileTabBar\`).
+
+Promoting means, in the same PR: name the stories that use it, add its \`INDEX.md\` line with "use X instead when…", and add a \`/ds\` specimen with every state. Components the old \`frontend/\` app copies keep their props until that app is retired (\`npm run test:twins\`).
+
+## Lint & guards
+
+Run before every UI push: \`cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json\`
+
+- **\`uiSystemLint.test.ts\`:** \`INDEX.md\` lists every primitive, block and shell both ways; one-way layers; presentational only; closed unions; no raw hex, \`transition: all\` or comments; code-input and paste rules.
+- **\`uxFlowLint.test.ts\`:** every user-facing page has a user story; stories name real routes and \`src/lib/ui\` files; each status carries its detail; a shipped story's route no longer imports \`$lib/ds\`.
+- **\`design-guard.sh\`:** after each agent edit, names the page's user stories (or prints the command to add one) and warns about boundaries, raw hex and motion.`,
 	},
 	{
 		slug: 'system-architecture',
@@ -381,7 +424,19 @@ gh pr create --base "$(.github/scripts/pr-base.sh)"
 | \`frontend-new/\` | \`npm run check && npm run test:unit && npm run test:components && npm run build && npm run test:e2e\` |
 | \`desk/\` | \`npm run check && DESK_TEST_DATABASE_URL=... npm test && npm run build\` + Docker build |
 | \`relay/\` | \`cargo test --workspace\` + \`deno task test\` + JS workspace tests |
-| Repo-wide | \`scripts/check-no-ai-attribution.sh\` + \`no-comments\` check (\`.claude/agents/comment-sicko.md\`) |`,
+| Repo-wide | \`scripts/check-no-ai-attribution.sh\` + \`no-comments\` check (\`.claude/agents/comment-sicko.md\`) |
+
+## Design system & user-story lint
+
+Any change to \`frontend-new/\` UI or \`docs/ux/\`:
+
+\`\`\`bash
+cd frontend-new
+npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/
+npx svelte-check --tsconfig ./tsconfig.json
+\`\`\`
+
+A new page needs a user story: \`node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>\`.`,
 	},
 	{
 		slug: 'working-with-ai-agents',
@@ -398,9 +453,11 @@ Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires z
 ## How to use the 20 bundled skills
 
 - **Explore & prototype:** \`/explain-interface\` (study a URL or screenshot), \`/variant\` (compare 3 UI directions), \`/build-design\` (convert a Figma frame or mockup into Nomi \`$lib/ui/\` tokens & components).
-- **Build & polish (auto-loaded or \`/skill-name\`):** \`design-system\` (Nomi v4 rules), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`.
+- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`.
 - **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA).
 - **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/better-interface\` (full ranked audit), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
+
+Before changing a page, read its user story in \`docs/ux/INDEX.md\`; a new page needs one (\`node scripts/new-user-story.mjs\`). \`uxFlowLint.test.ts\` fails the PR otherwise.
 
 Full copy-paste prompt recipes live in \`docs/design-engineering-guide.md\`.
 

@@ -20,6 +20,25 @@ repo_root="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 rel="${file_path#"$repo_root"/}"
 
 case "$rel" in
+  frontend-new/src/routes/admin/*|frontend-new/src/routes/design-system/*|frontend-new/src/routes/ds/*|frontend-new/src/routes/redesign/*)
+    ;;
+  frontend-new/src/routes/*)
+    route_dir="${rel#frontend-new/src/routes}"
+    route_dir="${route_dir%/*}"
+    [ -z "$route_dir" ] && route_dir="/"
+    flows_dir="$repo_root/docs/ux/flows"
+    if [ -d "$flows_dir" ]; then
+      stories="$(grep -l -F -- "\`$route_dir\`" "$flows_dir"/*.md 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' || true)"
+      if [ -n "$stories" ]; then
+        echo "User stories for $route_dir: ${stories}— update them in this PR if the flow, states or components change (docs/ux/INDEX.md)."
+      else
+        echo "No user story covers $route_dir yet. Add one: node scripts/new-user-story.mjs <DOMAIN> <slug> \"<title>\" --route \"$route_dir\""
+      fi
+    fi
+    ;;
+esac
+
+case "$rel" in
   frontend-new/src/lib/ui/*|frontend-new/src/routes/ds/*|frontend-new/src/routes/redesign/*)
     ;;
   *)
