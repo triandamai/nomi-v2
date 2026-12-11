@@ -9,6 +9,13 @@ use aws_sdk_s3::primitives::ByteStream;
 
 use crate::S3Config;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredObject {
+    pub key: String,
+    pub size_bytes: u64,
+    pub last_modified_secs: Option<i64>,
+}
+
 #[derive(Clone)]
 pub enum BlobStore {
     S3(S3Config),
@@ -53,6 +60,27 @@ fn default_dir() -> PathBuf {
 }
 
 impl BlobStore {
+    pub fn is_s3(&self) -> bool {
+        matches!(self, BlobStore::S3(_))
+    }
+
+    pub fn bucket_name(&self) -> Option<&str> {
+        match self {
+            BlobStore::S3(s3) => Some(s3.bucket()),
+            BlobStore::Disk(_) => None,
+        }
+    }
+
+    pub async fn list_prefix(&self, prefix: &str, max_keys: usize) -> Result<Vec<StoredObject>, BlobError> {
+        if max_keys == 0 {
+            return Ok(Vec::new());
+        }
+        match self {
+            BlobStore::S3(s3) => list_s3_prefix(s3, prefix, max_keys).await,
+            BlobStore::Disk(root) => list_disk_prefix(root, prefix, max_keys).await,
+        }
+    }
+
     /// Moves (disk) or uploads (S3) the file at `path` to `key`.
     pub async fn put_file(&self, key: &str, path: &Path, content_type: &str) -> Result<(), BlobError> {
         match self {
@@ -202,6 +230,119 @@ impl BlobStore {
     }
 }
 
+async fn list_s3_prefix(s3: &S3Config, prefix: &str, max_keys: usize) -> Result<Vec<StoredObject>, BlobError> {
+    let mut items = Vec::new();
+    let mut token: Option<String> = None;
+    loop {
+        let remaining = max_keys.saturating_sub(items.len());
+        if remaining == 0 {
+            break;
+        }
+        let page_limit = remaining.min(1000) as i32;
+        let page = s3
+            .client
+            .list_objects_v2()
+            .bucket(&s3.bucket)
+            .prefix(prefix)
+            .max_keys(page_limit)
+            .set_continuation_token(token.take())
+            .send()
+            .await
+            .map_err(|e| BlobError::S3(e.to_string()))?;
+        for obj in page.contents() {
+            let Some(key) = obj.key() else { continue };
+            if key.ends_with('/') {
+                continue;
+            }
+            let size_bytes = obj.size().unwrap_or(0).max(0) as u64;
+            let last_modified_secs = obj.last_modified().map(|dt| dt.secs());
+            items.push(StoredObject {
+                key: key.to_string(),
+                size_bytes,
+                last_modified_secs,
+            });
+            if items.len() >= max_keys {
+                return Ok(items);
+            }
+        }
+        match page.next_continuation_token() {
+            Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_string()),
+            _ => return Ok(items),
+        }
+    }
+    Ok(items)
+}
+
+async fn list_disk_prefix(root: &Path, prefix: &str, max_keys: usize) -> Result<Vec<StoredObject>, BlobError> {
+    let clean_prefix = prefix.trim_start_matches('/');
+    if clean_prefix.split('/').any(|seg| seg == "..") {
+        return Ok(Vec::new());
+    }
+    let start_dir = if clean_prefix.is_empty() {
+        root.to_path_buf()
+    } else {
+        let trimmed = clean_prefix.trim_end_matches('/');
+        root.join(trimmed)
+    };
+    let meta = match tokio::fs::metadata(&start_dir).await {
+        Ok(m) => m,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut items = Vec::new();
+    if meta.is_file() {
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64);
+        items.push(StoredObject {
+            key: clean_prefix.trim_end_matches('/').to_string(),
+            size_bytes: meta.len(),
+            last_modified_secs: modified,
+        });
+        return Ok(items);
+    }
+    let mut stack = vec![start_dir];
+    while let Some(dir) = stack.pop() {
+        let mut entries = match tokio::fs::read_dir(&dir).await {
+            Ok(e) => e,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(e) => return Err(e.into()),
+        };
+        while let Some(entry) = entries.next_entry().await? {
+            let path = entry.path();
+            let file_type = entry.file_type().await?;
+            if file_type.is_dir() {
+                stack.push(path);
+            } else if file_type.is_file() {
+                let Ok(rel) = path.strip_prefix(root) else { continue };
+                let key = rel.to_string_lossy().replace('\\', "/");
+                if !key.starts_with(clean_prefix) {
+                    continue;
+                }
+                let entry_meta = entry.metadata().await?;
+                let modified = entry_meta
+                    .modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                    .map(|d| d.as_secs() as i64);
+                items.push(StoredObject {
+                    key,
+                    size_bytes: entry_meta.len(),
+                    last_modified_secs: modified,
+                });
+                if items.len() >= max_keys {
+                    items.sort_by(|a, b| a.key.cmp(&b.key));
+                    return Ok(items);
+                }
+            }
+        }
+    }
+    items.sort_by(|a, b| a.key.cmp(&b.key));
+    Ok(items)
+}
+
 async fn delete_s3_prefix(s3: &S3Config, prefix: &str) -> Result<(), BlobError> {
     use aws_sdk_s3::types::{Delete, ObjectIdentifier};
     let prefix = if prefix.ends_with('/') { prefix.to_string() } else { format!("{prefix}/") };
@@ -270,6 +411,26 @@ mod tests {
         let blocked = BlobStore::Disk(root.join("blocked"));
         assert!(blocked.delete_prefix("voice/u1/").await.is_err());
         assert!(blocked.delete("voice/u1/a.mp3").await.is_err());
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn listing_a_prefix_returns_matching_files_sorted() {
+        let root = std::env::temp_dir().join(format!("nomi-blob-list-{}", std::process::id()));
+        let store = BlobStore::Disk(root.clone());
+        store.put_bytes("attachments/u1/b.txt", b"hello".to_vec(), "text/plain").await.unwrap();
+        store.put_bytes("attachments/u1/sub/a.png", b"123".to_vec(), "image/png").await.unwrap();
+        store.put_bytes("attachments/u2/other.txt", b"z".to_vec(), "text/plain").await.unwrap();
+
+        let listed = store.list_prefix("attachments/u1/", 100).await.unwrap();
+        assert_eq!(listed.len(), 2);
+        assert_eq!(listed[0].key, "attachments/u1/b.txt");
+        assert_eq!(listed[0].size_bytes, 5);
+        assert_eq!(listed[1].key, "attachments/u1/sub/a.png");
+        assert_eq!(listed[1].size_bytes, 3);
+
+        let missing = store.list_prefix("attachments/nobody/", 100).await.unwrap();
+        assert!(missing.is_empty());
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 }

@@ -191,6 +191,134 @@ pub async fn issues(State(state): State<AppState>, AuthClaims(claims): AuthClaim
     Ok(Json(IssuesResponse { project, issues }))
 }
 
+#[derive(Serialize, sqlx::FromRow)]
+pub struct AdminUserProject {
+    pub id: Uuid,
+    pub name: String,
+    pub description: Option<String>,
+    pub status: String,
+    pub runtime: String,
+    pub workspace: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    #[serde(skip)]
+    pub sandbox_state: Option<String>,
+    #[sqlx(skip)]
+    pub sandbox_phase: Option<&'static str>,
+    pub sandbox_records: i64,
+    pub open_issues: i64,
+    pub issues: i64,
+    pub file_count: i64,
+    pub storage_bytes: i64,
+}
+
+#[derive(Serialize)]
+pub struct UserProjectsResponse {
+    pub projects: Vec<AdminUserProject>,
+}
+
+pub async fn list_for_user(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(user_id): Path<Uuid>,
+) -> Result<Json<UserProjectsResponse>, Refused> {
+    require_admin(&claims, AREA, "view").or_else(|_| require_admin(&claims, "user", "view"))?;
+    let mut projects: Vec<AdminUserProject> = sqlx::query_as(
+        "SELECT p.id, p.name, p.description, p.status, p.runtime, o.name AS workspace, p.created_at, p.updated_at, \
+                s.state AS sandbox_state, \
+                (SELECT count(*) FROM sandbox_instances i WHERE i.project_id = p.id) AS sandbox_records, \
+                (SELECT count(*) FROM project_issues pi WHERE pi.project_id = p.id AND pi.status = 'open') AS open_issues, \
+                (SELECT count(*) FROM project_issues pi WHERE pi.project_id = p.id) AS issues, \
+                (SELECT count(*) FROM project_files pf WHERE pf.project_id = p.id) AS file_count, \
+                (SELECT COALESCE(SUM(pf.size_bytes), 0)::bigint FROM project_files pf WHERE pf.project_id = p.id) AS storage_bytes \
+         FROM projects p \
+         LEFT JOIN organizations o ON o.id = p.org_id \
+         LEFT JOIN project_sandboxes s ON s.project_id = p.id \
+         WHERE p.user_id = $1 \
+         ORDER BY p.updated_at DESC, p.created_at DESC LIMIT $2",
+    )
+    .bind(user_id)
+    .bind(LIST_LIMIT)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(failed("failed to list user projects"))?;
+    for project in &mut projects {
+        project.sandbox_phase = project.sandbox_state.as_deref().map(phase_of);
+    }
+    Ok(Json(UserProjectsResponse { projects }))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateAdminProjectRequest {
+    pub name: Option<String>,
+    pub description: Option<String>,
+}
+
+pub async fn update(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<UpdateAdminProjectRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    require_admin(&claims, AREA, "write")
+        .or_else(|_| require_admin(&claims, "user", "manage"))
+        .map_err(|(s, m)| (s, m.to_string()))?;
+
+    let name = req.name.map(|n| n.trim().to_string());
+    if let Some(ref n) = name {
+        if n.is_empty() || n.len() > 120 {
+            return Err((StatusCode::BAD_REQUEST, "project name must be 1 to 120 characters".to_string()));
+        }
+    }
+    let description = req.description.map(|d| d.trim().to_string());
+
+    let updated = sqlx::query(
+        "UPDATE projects \
+         SET name = COALESCE($2, name), \
+             description = CASE WHEN $3::boolean THEN $4 ELSE description END, \
+             updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(project_id)
+    .bind(name)
+    .bind(description.is_some())
+    .bind(description.filter(|d| !d.is_empty()))
+    .execute(&state.pool)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, %project_id, "admin projects: failed to update project");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to update project".to_string())
+    })?;
+
+    if updated.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "no such project".to_string()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn delete(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+) -> Result<StatusCode, Refused> {
+    require_admin(&claims, AREA, "manage").or_else(|_| require_admin(&claims, "user", "manage"))?;
+    let deleted = sqlx::query("DELETE FROM projects WHERE id = $1")
+        .bind(project_id)
+        .execute(&state.pool)
+        .await
+        .map_err(failed("failed to delete project"))?;
+    if deleted.rows_affected() == 0 {
+        return Err((StatusCode::NOT_FOUND, "no such project"));
+    }
+    if let Err(e) = state.project_storage.delete_prefix(&project_id.to_string()).await {
+        tracing::warn!(error = %e, %project_id, "admin projects: failed to clean project files");
+    }
+    if let Err(e) = state.project_storage.delete_prefix(&format!("publishes/{project_id}")).await {
+        tracing::warn!(error = %e, %project_id, "admin projects: failed to clean project publish bundles");
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

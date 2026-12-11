@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crate::blob::{BlobError, BlobStore};
+use crate::blob::{BlobError, BlobStore, StoredObject};
 use crate::{PresignError, S3Config};
 
 const S3_PREFIX: &str = "projects/";
@@ -76,10 +76,44 @@ impl ProjectStore {
         }
     }
 
-    /// Whether files go to the bucket.
     pub fn is_s3(&self) -> bool {
         let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
         matches!(inner.blob, BlobStore::S3(_))
+    }
+
+    pub fn bucket_name(&self) -> Option<String> {
+        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        inner.blob.bucket_name().map(str::to_string)
+    }
+
+    pub async fn list_prefix(&self, prefix: &str, max_keys: usize) -> Result<Vec<StoredObject>, ProjectStoreError> {
+        let (blob, legacy_disk, is_s3) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            (inner.blob.clone(), inner.legacy_disk.clone(), inner.blob.is_s3())
+        };
+        let full_prefix = if is_s3 { format!("{S3_PREFIX}{prefix}") } else { prefix.to_string() };
+        let mut items = blob.list_prefix(&full_prefix, max_keys).await?;
+        if is_s3 {
+            for item in &mut items {
+                if let Some(stripped) = item.key.strip_prefix(S3_PREFIX) {
+                    item.key = stripped.to_string();
+                }
+            }
+        }
+        if let Some(root) = legacy_disk {
+            let mut seen: std::collections::HashSet<String> = items.iter().map(|i| i.key.clone()).collect();
+            let legacy_items = BlobStore::Disk(root).list_prefix(prefix, max_keys).await?;
+            for item in legacy_items {
+                if seen.insert(item.key.clone()) {
+                    items.push(item);
+                    if items.len() >= max_keys {
+                        break;
+                    }
+                }
+            }
+            items.sort_by(|a, b| a.key.cmp(&b.key));
+        }
+        Ok(items)
     }
 
     /// `key` is `{project_id}/{path}`; the caller validates the path.
@@ -244,5 +278,17 @@ mod tests {
         store1.reload(None);
         assert!(!store1.is_s3());
         assert!(!store2.is_s3());
+    }
+
+    #[tokio::test]
+    async fn lists_project_files_under_prefix() {
+        let store = ProjectStore::at(temp_root());
+        store.put_object("p1/src/app.ts", "export {}", "text/typescript").await.unwrap();
+        store.put_object("p1/index.html", "<h1>hi</h1>", "text/html").await.unwrap();
+        store.put_object("p2/other.ts", "x", "text/typescript").await.unwrap();
+
+        let listed = store.list_prefix("p1/", 100).await.unwrap();
+        let keys: Vec<&str> = listed.iter().map(|i| i.key.as_str()).collect();
+        assert_eq!(keys, vec!["p1/index.html", "p1/src/app.ts"]);
     }
 }

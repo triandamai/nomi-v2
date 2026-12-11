@@ -354,6 +354,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/shipyard/webhook", post(crate::routes::deploy::admin_register_webhook))
         .route("/api/admin/crew", get(crate::routes::admin_crew::list))
         .route("/api/admin/projects", get(crate::routes::admin_projects::list))
+        .route(
+            "/api/admin/projects/:id",
+            patch(crate::routes::admin_projects::update).delete(crate::routes::admin_projects::delete),
+        )
         .route("/api/admin/projects/:id/issues", get(crate::routes::admin_projects::issues))
         .route("/api/admin/sandboxes", get(crate::routes::admin_projects::sandboxes))
         .route("/api/admin/crew/:agent_type", put(crate::routes::admin_crew::set_enabled))
@@ -373,6 +377,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/users/:id",
             get(admin_users_routes::get_user_detail),
+        )
+        .route(
+            "/api/admin/users/:id/projects",
+            get(crate::routes::admin_projects::list_for_user),
+        )
+        .route(
+            "/api/admin/users/:id/storage",
+            get(crate::routes::admin_storage::list_user_storage),
+        )
+        .route(
+            "/api/admin/users/:id/storage/file",
+            get(crate::routes::admin_storage::get_user_storage_file)
+                .delete(crate::routes::admin_storage::delete_user_storage_file),
         )
         .route(
             "/api/admin/users/:id/profile",
