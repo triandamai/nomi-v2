@@ -2,7 +2,7 @@
 
 Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read the story before you change a page, and update it in the same PR.
 
-46 stories · 18 designed · 28 proposed · 0 building · 0 shipped
+49 stories · 21 designed · 28 proposed · 0 building · 0 shipped
 
 ## How this works
 
@@ -101,3 +101,11 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 | ID | Story | Routes | Status |
 |---|---|---|---|
 | [SYS-01](flows/SYS-01-recovery-screens.md) | Recover from maintenance, errors and limits | `/maintenance` | `proposed` |
+
+## MARKET — Waitlist, manifesto and the closed beta
+
+| ID | Story | Routes | Status |
+|---|---|---|---|
+| [MARKET-01](flows/MARKET-01-join-the-waitlist.md) | Join the waitlist before launch | `/(public)/waitlist`, `/(public)/waitlist/joined` | `designed` |
+| [MARKET-02](flows/MARKET-02-read-the-manifesto.md) | Read the manifesto as a book | `/(public)/manifesto` | `designed` |
+| [MARKET-03](flows/MARKET-03-beta-closed-letter.md) | Learn the beta closed and take your work | `/(public)/beta-closed` | `designed` |
