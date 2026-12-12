@@ -20,9 +20,10 @@
 	const date = $derived(launchDateLabel(data.status.launchDate, locale));
 	const days = $derived(daysUntil(data.status.launchDate, new Date(data.now)));
 	const building = $derived(data.building.length > 90 ? `${data.building.slice(0, 89).trimEnd()}…` : data.building);
-	const shareUrl = $derived(`${data.origin}/waitlist?utm_source=share`);
+	const shareBase = $derived(`${data.origin}${data.waitlistHome}`);
+	const shareUrl = $derived(`${shareBase}?utm_source=share`);
 	const googleUrl = $derived(
-		googleCalendarUrl({ date: data.status.launchDate, title: m.waitlist_calendar_title(), details: m.waitlist_calendar_details(), url: `${data.origin}/waitlist` }),
+		googleCalendarUrl({ date: data.status.launchDate, title: m.waitlist_calendar_title(), details: m.waitlist_calendar_details(), url: shareBase }),
 	);
 
 	const kala = $derived(
@@ -142,7 +143,7 @@
 
 <p class="jn-wrong">
 	{m.waitlist_joined_wrong()}
-	<a class="jn-link" href="/waitlist#join">{m.waitlist_joined_again()}</a>
+	<a class="jn-link" href={`${data.waitlistHome}#join`}>{m.waitlist_joined_again()}</a>
 </p>
 
 <style>

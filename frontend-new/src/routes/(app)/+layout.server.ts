@@ -1,4 +1,6 @@
 import { isRedirect, redirect } from '@sveltejs/kit';
+import { env } from '$env/dynamic/public';
+import { domainsFrom, landingUrl } from '$lib/domains';
 import { SIGN_IN_PATH } from '$lib/server/api';
 import { getMaintenance } from '$lib/server/maintenance';
 import { getAccess, getPlatformStatus } from '$lib/server/platform';
@@ -20,7 +22,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, fetch, url, requ
 	// signed out going somewhere in particular (a deep link, an email's /?from=…) signs in first.
 	if (!locals.accessToken) {
 		if (here !== '/') redirect(303, signIn);
-		redirect(303, (await getPlatformStatus(fetch)).beta === 'closed' ? '/waitlist' : '/welcome');
+		const closed = (await getPlatformStatus(fetch)).beta === 'closed';
+		redirect(303, closed ? landingUrl(url, domainsFrom(env), '/waitlist') : '/welcome');
 	}
 
 	try {
