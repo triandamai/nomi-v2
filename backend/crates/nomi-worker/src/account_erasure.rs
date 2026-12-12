@@ -104,6 +104,8 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("email_unsubscribe_tokens", "user_id", "one-click unsubscribe token for their emails"),
     erase("quota_alerts", "user_id", "usage warnings sent to them"),
     erase("plan_waitlist", "user_id", "interest in a plan; not a purchase"),
+    erase("waitlist_entries", "user_id", "a place on the waiting list, under the person's email"),
+    erase("waitlist_entries", "joined_user_id", "a place on the waiting list, under the person's email"),
     // Memory, personality and the crew they shaped.
     erase("memory_items", "user_id", "memories"),
     erase("memory_profiles", "user_id", "memory profile"),
@@ -204,6 +206,9 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("relay_connection", "updated_by", ADMIN),
     keep("app_config", "updated_by", ADMIN),
     keep("coupons", "created_by", ADMIN),
+    keep("platform_access", "changed_by", ADMIN),
+    keep("waitlist_settings", "updated_by", ADMIN),
+    keep("waitlist_campaigns", "created_by", ADMIN),
 ];
 
 /// Builds the sets the steps work from, `$1` being the account. Workspaces closed with it (or,
@@ -375,6 +380,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("data_exports", "DELETE FROM data_exports WHERE user_id = $1"),
     step("quota_alerts", "DELETE FROM quota_alerts WHERE user_id = $1"),
     step("plan_waitlist", "DELETE FROM plan_waitlist WHERE user_id = $1"),
+    step("waitlist_entries", "DELETE FROM waitlist_entries WHERE user_id = $1 OR joined_user_id = $1"),
     step("workspace_connections", "DELETE FROM workspace_connections WHERE user_id = $1"),
     step("workspace_oauth_states", "DELETE FROM workspace_oauth_states WHERE user_id = $1"),
     step("workspace_activity", "DELETE FROM workspace_activity WHERE user_id = $1"),

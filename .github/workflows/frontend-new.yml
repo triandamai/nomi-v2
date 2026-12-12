@@ -10,12 +10,16 @@ on:
     paths:
       - 'frontend-new/**'
       - 'backend/**'
+      - 'docs/ux/**'
+      - 'scripts/new-user-story.mjs'
       - '.github/workflows/frontend-new.yml'
   push:
     branches: [main, 'staging/**', 'release/**']
     paths:
       - 'frontend-new/**'
       - 'backend/**'
+      - 'docs/ux/**'
+      - 'scripts/new-user-story.mjs'
       - '.github/workflows/frontend-new.yml'
   workflow_call:
   workflow_dispatch:

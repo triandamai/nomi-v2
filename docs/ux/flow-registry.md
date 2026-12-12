@@ -1,4 +1,6 @@
-# Flow registry — Nomi.pen
+# Flow registry — Nomi.pen (archived)
+
+> Replaced by [INDEX.md](INDEX.md) on 11 Dec 2026: one user story per file in [flows/](flows/), checked by `uxFlowLint.test.ts`. Kept for the pen frame ids only; don't update it.
 
 Every user flow, its frames, and where it stands. ux-lead keeps this current.
 Frame ids are pen node ids in `Nomi.pen`. Seeded from the pen file on 16 Nov 2026.
@@ -53,6 +55,7 @@ Mobile Build: Gate 1 passed on 17 Nov 2026. See `work/phone-build/40-ux-contract
 | Renewal → Reminder | SFJZj | bl2TW | — | — | **gaps · no mobile** |
 | Add crew member | lk7Ws | SV1y1 | — | — | **gaps · no mobile** |
 | Home, Inbox & You (phone tabs) | — | — | M4PZDC | C6xDTg | build-verified (gate 3, 19 Nov 2026 · `work/phone-tabs`) |
+| Nomi v4 Redesign & DS Portal (`/redesign`, `/ds`) | live | live | live | live | Desktop · Tablet · Mobile full-flow UI blocks (`docs/design-system-v4-wiki.md`) |
 
 ## Key components for chat files
 `Chat / Attach Menu` Wh2Sd · `Chat / Attachment / Uploading` o8o2x · `Chat / Attachment / Ready` iAYlM ·

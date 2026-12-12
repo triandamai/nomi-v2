@@ -5,6 +5,9 @@ the API doesn't offer, it's written down here instead of being built or faked in
 entry is checked against the backend's real routes first, and names the flow and step that need
 it.
 
+Work in `frontend-new/` never edits `backend/` to get one of these: the backend code owner
+(`.github/CODEOWNERS`) makes the change and deletes the entry. See `AGENTS.md`.
+
 Nothing here has been implemented: these are requests for the backend.
 
 ## Entry format

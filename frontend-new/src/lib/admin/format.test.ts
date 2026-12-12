@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compact, dateTime, dayOfMonth, everyDay, full, isoFromLocal, localParts, monthLabel, niceMax, shiftMonth, slugify, usd, endOfDayUtc, utcInstant } from './format';
+import { compact, dateTime, dayOfMonth, everyDay, formatBytes, full, isoFromLocal, localParts, monthLabel, niceMax, shiftMonth, slugify, usd, endOfDayUtc, utcInstant } from './format';
 
 describe('numbers', () => {
 	it('shortens big numbers, keeping one decimal, in the person’s language', () => {
@@ -18,6 +18,13 @@ describe('numbers', () => {
 		expect(usd(12.5, 'en')).toBe('$12.50');
 		expect(usd(0.00042, 'en')).toBe('$0.0004');
 		expect(usd(0, 'en')).toBe('$0.00');
+	});
+
+	it('formats byte sizes cleanly', () => {
+		expect(formatBytes(0, 'en')).toBe('0 B');
+		expect(formatBytes(512, 'en')).toBe('512 B');
+		expect(formatBytes(1536, 'en')).toBe('1.5 KB');
+		expect(formatBytes(1536, 'id')).toBe('1,5 KB');
 	});
 });
 

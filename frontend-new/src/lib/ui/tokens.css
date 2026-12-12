@@ -1,0 +1,265 @@
+[data-nv-root] {
+	--nv-topbar-h: 52px;
+	--nv-shell-inset: 8px;
+	--nv-r-xs: 6px;
+	--nv-r-sm: 8px;
+	--nv-r-md: 10px;
+	--nv-r-lg: 14px;
+	--nv-r-xl: 18px;
+	--nv-r-pill: 999px;
+	--nv-dur-fast: 120ms;
+	--nv-dur-base: 180ms;
+	--nv-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+
+	--nv-bg: oklch(0.142 0.006 260);
+	--nv-rail: oklch(0.168 0.007 260);
+	--nv-surface: oklch(0.195 0.008 260);
+	--nv-surface-2: oklch(0.228 0.009 260);
+	--nv-surface-hover: oklch(0.252 0.01 260);
+	--nv-elevated: oklch(0.215 0.009 260);
+	--nv-border: oklch(1 0 0 / 0.08);
+	--nv-border-strong: oklch(1 0 0 / 0.14);
+	--nv-img-outline: oklch(1 0 0 / 0.1);
+	--nv-panel-shadow: 0 0 0 1px oklch(1 0 0 / 0.07), 0 1px 2px oklch(0 0 0 / 0.3), 0 10px 28px -12px oklch(0 0 0 / 0.55);
+	--nv-specular: inset 0 1px 0 oklch(1 0 0 / 0.06);
+	--nv-text: oklch(0.955 0.004 260);
+	--nv-text-2: oklch(0.74 0.008 260);
+	--nv-text-3: oklch(0.55 0.008 260);
+	--nv-accent: oklch(0.765 0.148 162);
+	--nv-accent-ink: oklch(0.15 0.03 162);
+	--nv-accent-soft: oklch(0.765 0.148 162 / 0.14);
+	--nv-accent-text: oklch(0.82 0.13 162);
+	--nv-warn: oklch(0.81 0.14 78);
+	--nv-warn-soft: oklch(0.81 0.14 78 / 0.14);
+	--nv-warn-badge-bg: oklch(0.82 0.155 78);
+	--nv-warn-badge-ink: oklch(0.18 0.03 70);
+	--nv-danger: oklch(0.69 0.19 24);
+	--nv-danger-soft: oklch(0.69 0.19 24 / 0.14);
+	--nv-info: oklch(0.76 0.12 248);
+	--nv-info-soft: oklch(0.76 0.12 248 / 0.14);
+	--nv-violet: oklch(0.76 0.13 295);
+	--nv-violet-soft: oklch(0.76 0.13 295 / 0.15);
+	--nv-shadow-card: 0 1px 2px oklch(0 0 0 / 0.35), 0 8px 24px -10px oklch(0 0 0 / 0.5);
+	--nv-shadow-float: 0 2px 6px oklch(0 0 0 / 0.3), 0 18px 44px -12px oklch(0 0 0 / 0.65);
+	--nv-aura-1: oklch(0.54 0.12 254 / 0.44);
+	--nv-aura-2: oklch(0.58 0.11 206 / 0.38);
+	--nv-aura-3: oklch(0.56 0.12 322 / 0.4);
+	--nv-aura-4: oklch(0.6 0.12 154 / 0.4);
+	--nv-aura-5: oklch(0.58 0.12 86 / 0.36);
+	--nv-aura-wash-opacity: 0.22;
+	--nv-canvas-dot: oklch(1 0 0 / 0.07);
+	color-scheme: dark;
+	background: var(--nv-bg);
+	color: var(--nv-text);
+}
+
+[data-nv-root][data-theme='light'] {
+	--nv-bg: oklch(0.985 0.002 95);
+	--nv-rail: oklch(0.962 0.003 95);
+	--nv-surface: oklch(1 0 0);
+	--nv-surface-2: oklch(0.948 0.004 95);
+	--nv-surface-hover: oklch(0.928 0.005 95);
+	--nv-elevated: oklch(1 0 0);
+	--nv-border: oklch(0 0 0 / 0.075);
+	--nv-border-strong: oklch(0 0 0 / 0.14);
+	--nv-img-outline: oklch(0 0 0 / 0.1);
+	--nv-panel-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04), 0 10px 26px -12px oklch(0 0 0 / 0.12);
+	--nv-specular: inset 0 1px 0 oklch(1 0 0 / 0.85);
+	--nv-text: oklch(0.175 0.008 260);
+	--nv-text-2: oklch(0.41 0.01 260);
+	--nv-text-3: oklch(0.56 0.008 260);
+	--nv-accent: oklch(0.56 0.15 162);
+	--nv-accent-ink: oklch(0.99 0.004 162);
+	--nv-accent-soft: oklch(0.56 0.15 162 / 0.11);
+	--nv-accent-text: oklch(0.44 0.14 162);
+	--nv-warn: oklch(0.54 0.16 55);
+	--nv-warn-soft: oklch(0.76 0.15 72 / 0.18);
+	--nv-warn-badge-bg: oklch(0.64 0.185 48);
+	--nv-warn-badge-ink: oklch(0.99 0.004 70);
+	--nv-danger: oklch(0.56 0.2 25);
+	--nv-danger-soft: oklch(0.58 0.2 25 / 0.11);
+	--nv-info: oklch(0.54 0.15 250);
+	--nv-info-soft: oklch(0.58 0.15 250 / 0.11);
+	--nv-violet: oklch(0.54 0.16 292);
+	--nv-violet-soft: oklch(0.58 0.16 292 / 0.11);
+	--nv-shadow-card: 0 1px 2px oklch(0 0 0 / 0.05), 0 6px 20px -10px oklch(0 0 0 / 0.1);
+	--nv-shadow-float: 0 2px 6px oklch(0 0 0 / 0.06), 0 20px 44px -14px oklch(0 0 0 / 0.16);
+	--nv-aura-1: oklch(0.81 0.1 254 / 0.62);
+	--nv-aura-2: oklch(0.87 0.095 206 / 0.58);
+	--nv-aura-3: oklch(0.85 0.1 322 / 0.6);
+	--nv-aura-4: oklch(0.89 0.1 150 / 0.6);
+	--nv-aura-5: oklch(0.87 0.11 86 / 0.56);
+	--nv-aura-wash-opacity: 0.3;
+	--nv-canvas-dot: oklch(0 0 0 / 0.08);
+	color-scheme: light;
+}
+
+@media (prefers-color-scheme: light) {
+	[data-nv-root][data-theme='system'] {
+		--nv-bg: oklch(0.985 0.002 95);
+		--nv-rail: oklch(0.962 0.003 95);
+		--nv-surface: oklch(1 0 0);
+		--nv-surface-2: oklch(0.948 0.004 95);
+		--nv-surface-hover: oklch(0.928 0.005 95);
+		--nv-elevated: oklch(1 0 0);
+		--nv-border: oklch(0 0 0 / 0.075);
+		--nv-border-strong: oklch(0 0 0 / 0.14);
+		--nv-img-outline: oklch(0 0 0 / 0.1);
+		--nv-panel-shadow: 0 0 0 1px oklch(0 0 0 / 0.06), 0 1px 2px oklch(0 0 0 / 0.04), 0 10px 26px -12px oklch(0 0 0 / 0.12);
+		--nv-specular: inset 0 1px 0 oklch(1 0 0 / 0.85);
+		--nv-text: oklch(0.175 0.008 260);
+		--nv-text-2: oklch(0.41 0.01 260);
+		--nv-text-3: oklch(0.56 0.008 260);
+		--nv-accent: oklch(0.56 0.15 162);
+		--nv-accent-ink: oklch(0.99 0.004 162);
+		--nv-accent-soft: oklch(0.56 0.15 162 / 0.11);
+		--nv-accent-text: oklch(0.44 0.14 162);
+		--nv-warn: oklch(0.54 0.16 55);
+		--nv-warn-soft: oklch(0.76 0.15 72 / 0.18);
+		--nv-warn-badge-bg: oklch(0.64 0.185 48);
+		--nv-warn-badge-ink: oklch(0.99 0.004 70);
+		--nv-danger: oklch(0.56 0.2 25);
+		--nv-danger-soft: oklch(0.58 0.2 25 / 0.11);
+		--nv-info: oklch(0.54 0.15 250);
+		--nv-info-soft: oklch(0.58 0.15 250 / 0.11);
+		--nv-violet: oklch(0.54 0.16 292);
+		--nv-violet-soft: oklch(0.58 0.16 292 / 0.11);
+		--nv-shadow-card: 0 1px 2px oklch(0 0 0 / 0.05), 0 6px 20px -10px oklch(0 0 0 / 0.1);
+		--nv-shadow-float: 0 2px 6px oklch(0 0 0 / 0.06), 0 20px 44px -14px oklch(0 0 0 / 0.16);
+		--nv-aura-1: oklch(0.81 0.1 254 / 0.62);
+		--nv-aura-2: oklch(0.87 0.095 206 / 0.58);
+		--nv-aura-3: oklch(0.85 0.1 322 / 0.6);
+		--nv-aura-4: oklch(0.89 0.1 150 / 0.6);
+		--nv-aura-5: oklch(0.87 0.11 86 / 0.56);
+		--nv-aura-wash-opacity: 0.3;
+		--nv-canvas-dot: oklch(0 0 0 / 0.08);
+		color-scheme: light;
+	}
+}
+
+[data-nv-aura-backdrop] {
+	background-image:
+		radial-gradient(60% 55% at 18% 12%, var(--nv-aura-1), transparent 72%),
+		radial-gradient(52% 52% at 84% 18%, var(--nv-aura-2), transparent 70%),
+		radial-gradient(48% 50% at 32% 86%, var(--nv-aura-3), transparent 72%),
+		radial-gradient(52% 48% at 78% 76%, var(--nv-aura-4), transparent 74%),
+		radial-gradient(42% 42% at 52% 96%, var(--nv-aura-5), transparent 74%);
+}
+
+[data-nv-aura-halo] {
+	background:
+		radial-gradient(58% 58% at 24% 22%, var(--nv-aura-1), transparent 72%),
+		radial-gradient(56% 56% at 78% 24%, var(--nv-aura-2), transparent 72%),
+		radial-gradient(56% 56% at 24% 78%, var(--nv-aura-3), transparent 72%),
+		radial-gradient(58% 58% at 76% 76%, var(--nv-aura-4), transparent 72%),
+		radial-gradient(52% 52% at 50% 88%, var(--nv-aura-5), transparent 74%),
+		conic-gradient(
+			from 140deg in oklab,
+			var(--nv-aura-1),
+			var(--nv-aura-2),
+			var(--nv-aura-4),
+			var(--nv-aura-5),
+			var(--nv-aura-3),
+			var(--nv-aura-1)
+		);
+	filter: blur(40px);
+}
+
+@property --nv-angle {
+	syntax: '<angle>';
+	inherits: false;
+	initial-value: 0deg;
+}
+
+@keyframes nv-spin-rim {
+	to {
+		--nv-angle: 360deg;
+	}
+}
+
+[data-nv-composer] {
+	position: relative;
+	border-radius: var(--nv-r-xl);
+	padding: 1.5px;
+	background: linear-gradient(
+		135deg,
+		var(--nv-aura-1),
+		var(--nv-border-strong) 42%,
+		var(--nv-aura-4) 78%,
+		var(--nv-aura-3)
+	);
+	box-shadow: var(--nv-shadow-float);
+	transition: box-shadow var(--nv-dur-base) var(--nv-ease-out), background var(--nv-dur-base) ease;
+}
+
+[data-nv-composer]:focus-within {
+	background: conic-gradient(
+		from 140deg in oklab,
+		var(--nv-aura-1),
+		var(--nv-aura-2),
+		var(--nv-aura-4),
+		var(--nv-aura-5),
+		var(--nv-aura-3),
+		var(--nv-aura-1)
+	);
+	box-shadow:
+		var(--nv-shadow-float),
+		0 0 0 3px var(--nv-accent-soft);
+}
+
+[data-nv-composer][data-active='true'] {
+	background: conic-gradient(
+		from var(--nv-angle) in oklab,
+		oklch(0.82 0.11 254),
+		oklch(0.88 0.1 206),
+		oklch(0.86 0.12 156),
+		oklch(0.88 0.11 86),
+		oklch(0.86 0.1 322),
+		oklch(0.82 0.11 254)
+	);
+	animation: nv-spin-rim 4.5s linear infinite;
+}
+
+[data-nv-composer-inner] {
+	border-radius: calc(var(--nv-r-xl) - 1.5px);
+	background: var(--nv-surface);
+	box-shadow: var(--nv-specular);
+}
+
+[data-nv-dot-canvas] {
+	background-color: var(--nv-bg);
+	background-image: radial-gradient(circle, var(--nv-canvas-dot) 1px, transparent 1px);
+	background-size: 20px 20px;
+}
+
+[data-nv-scroll] {
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	scrollbar-color: var(--nv-border-strong) transparent;
+}
+
+[data-nv-root] :is(button, a, summary, select, [tabindex]):focus-visible {
+	outline: 2px solid var(--nv-accent);
+	outline-offset: 2px;
+}
+
+[data-nv-root] :is(input, textarea):focus-visible {
+	outline: 2px solid var(--nv-accent);
+	outline-offset: -1px;
+}
+
+[data-nv-composer] :is(input, textarea):focus-visible,
+[data-nv-search-field] input:focus-visible {
+	outline: none;
+}
+
+[data-nv-search-field]:focus-within {
+	border-color: var(--nv-accent);
+	box-shadow: 0 0 0 2px var(--nv-accent-soft);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	[data-nv-composer][data-active='true'] {
+		animation: none;
+	}
+}

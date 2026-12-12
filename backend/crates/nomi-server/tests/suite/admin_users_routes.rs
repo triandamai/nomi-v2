@@ -611,3 +611,166 @@ async fn admin_access_cannot_go_beyond_what_the_saver_holds(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn admin_can_manage_user_projects_and_storage_files(pool: PgPool) {
+    let state = test_state(pool.clone());
+    let project_storage = state.project_storage.clone();
+    let router = build_router(state);
+    let admin_token = register_admin_and_login(router.clone(), &pool, "admin@example.com").await;
+    register_via_api(router.clone(), "owner@example.com").await;
+    register_via_api(router.clone(), "other@example.com").await;
+    let owner_id = user_id_by_email(&pool, "owner@example.com").await;
+    let other_id = user_id_by_email(&pool, "other@example.com").await;
+
+    let org_id: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Owner Org') RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let session_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO sessions (org_id, user_id, channel, chat_id) VALUES ($1, $2, 'web', $3) RETURNING id",
+    )
+    .bind(org_id)
+    .bind(owner_id)
+    .bind(Uuid::new_v4().to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    let project_id = Uuid::new_v4();
+    sqlx::query("INSERT INTO projects (id, user_id, session_id, name, description, status) VALUES ($1, $2, $3, $4, $5, 'ready')")
+        .bind(project_id)
+        .bind(owner_id)
+        .bind(session_id)
+        .bind("Kasir App")
+        .bind("POS untuk toko")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    sqlx::query("INSERT INTO project_files (project_id, path, content_type, size_bytes) VALUES ($1, 'index.html', 'text/html', 12)")
+        .bind(project_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    project_storage
+        .put_object(&format!("{project_id}/index.html"), "<h1>Hi</h1>", "text/html")
+        .await
+        .unwrap();
+
+    let artifact_id = Uuid::new_v4();
+    sqlx::query(
+        "INSERT INTO design_artifacts (id, session_id, agent_session_id, user_id, direction_id, version, manifest) \
+         VALUES ($1, $2, $3, $4, 'd1', 1, '{}'::jsonb)",
+    )
+    .bind(artifact_id)
+    .bind(session_id)
+    .bind(Uuid::new_v4())
+    .bind(owner_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO design_artifact_files (artifact_id, path, content_type, content) VALUES ($1, 'page.html', 'text/html', '<main>ok</main>')")
+        .bind(artifact_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let (status, detail) = json_request(router.clone(), "GET", &format!("/api/admin/users/{owner_id}"), Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(detail["created_at"].as_str().is_some());
+    assert_eq!(detail["project_count"], 1);
+    assert!(detail["plan_name"].as_str().is_some());
+
+    let (status, projects_body) = json_request(router.clone(), "GET", &format!("/api/admin/users/{owner_id}/projects"), Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    let projects = projects_body["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0]["name"], "Kasir App");
+    assert_eq!(projects[0]["file_count"], 1);
+
+    let (status, _) = json_request(
+        router.clone(),
+        "PATCH",
+        &format!("/api/admin/projects/{project_id}"),
+        json!({ "name": "Warung POS", "description": "Updated" }),
+        Some(&admin_token),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, storage_body) = json_request(router.clone(), "GET", &format!("/api/admin/users/{owner_id}/storage"), Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(storage_body["counts"]["project"], 1);
+    assert_eq!(storage_body["counts"]["design_artifact"], 1);
+
+    let file_uri = format!("/api/admin/users/{owner_id}/storage/file?source=project_store&key={project_id}/index.html");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(&file_uri)
+                .header("authorization", format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"<h1>Hi</h1>");
+
+    let design_uri = format!("/api/admin/users/{owner_id}/storage/file?source=design_artifact_db&key=design-artifact/{artifact_id}/page.html");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(&design_uri)
+                .header("authorization", format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&bytes[..], b"<main>ok</main>");
+
+    let other_uri = format!("/api/admin/users/{other_id}/storage/file?source=project_store&key={project_id}/index.html");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(&other_uri)
+                .header("authorization", format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    let bad_uri = format!("/api/admin/users/{owner_id}/storage/file?source=project_store&key=../secret");
+    let response = router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri(&bad_uri)
+                .header("authorization", format!("Bearer {admin_token}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+
+    let (status, _) = json_request(router.clone(), "DELETE", &file_uri, Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = json_request(router.clone(), "DELETE", &format!("/api/admin/projects/{project_id}"), Value::Null, Some(&admin_token)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

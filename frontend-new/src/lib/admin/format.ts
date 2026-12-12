@@ -144,3 +144,14 @@ export function slugify(text: string): string {
 		.replace(/[^a-z0-9]+/g, '-')
 		.replace(/^-+|-+$/g, '');
 }
+
+export function formatBytes(bytes: number, language: string): string {
+	if (bytes <= 0) return '0 B';
+	const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+	const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+	const value = bytes / 1024 ** exponent;
+	const formatted = new Intl.NumberFormat(language === 'id' ? 'id-ID' : 'en-US', {
+		maximumFractionDigits: exponent === 0 ? 0 : 1,
+	}).format(value);
+	return `${formatted} ${units[exponent]}`;
+}

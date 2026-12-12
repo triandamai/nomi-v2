@@ -10,6 +10,7 @@
 	import AdminTable, { type TableColumn } from '$lib/ds/admin/AdminTable.svelte';
 	import Pager from '$lib/ds/admin/Pager.svelte';
 	import Tag from '$lib/ds/status/Tag.svelte';
+	import Button from '$lib/ds/actions/Button.svelte';
 	import EmptyState from '$lib/ds/lists/EmptyState.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 
@@ -26,6 +27,7 @@
 		{ key: 'used', label: m.admin_col_used(), align: 'end', sort: (row) => row.tokens_used },
 		{ key: 'workspaces', label: m.admin_col_workspaces(), align: 'end', sort: (row) => row.org_count, phone: false },
 		{ key: 'admin', label: m.admin_col_admin(), phone: false },
+		{ key: 'actions', label: m.admin_col_actions(), align: 'end' },
 	];
 
 	/** A page of the list, keeping the search. */
@@ -65,6 +67,8 @@
 					<span class="font-mono">{full(row.org_count, language)}</span>
 				{:else if column.key === 'admin'}
 					{#if row.is_platform_admin}<Tag kind="neutral" label={m.admin_users_platform()} />{:else if row.is_staff}<Tag kind="neutral" label={m.admin_users_areas()} />{/if}
+				{:else if column.key === 'actions'}
+					<Button href="/admin/users/{row.id}" variant="secondary" label={m.admin_users_manage()} />
 				{/if}
 			{/snippet}
 		</AdminTable>

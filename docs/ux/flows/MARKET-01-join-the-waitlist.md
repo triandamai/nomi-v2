@@ -1,0 +1,56 @@
+# MARKET-01 — Join the waitlist before launch
+
+- **Status:** `building`
+- **Domain:** MARKET
+- **Routes:** `/(public)/waitlist`, `/(public)/waitlist/joined`
+- **Backend:** `routes/waitlist.rs`, `waitlist.rs`, `routes/admin_waitlist.rs`, `nomi-worker/src/waitlist_mail.rs`
+- **Preview:** `/waitlist`
+- **PR:** #523
+- **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
+
+## User story
+As a UMKM owner, small business or small company that wants its own app or internal tool, I want to join Nomi's waitlist in one step, so that I hear from the crew the day Nomi launches on 7 Feb 2027.
+
+## Acceptance
+- Signed-out visitors to `/`, `/welcome` and `/register` land on `/waitlist` while the public beta is closed.
+- The page says what Nomi builds, for whom, and the launch date, before asking for anything.
+- Joining needs only an email; business type and "what do you want to build" are optional.
+- Joining twice with the same email gives the same calm confirmation and never reveals whether the address was already on the list.
+- After joining, `/waitlist/joined` confirms the email, offers an .ics and Google Calendar link for launch day, and a way to fix a typo.
+- When the list is closed, the form is replaced by a calm closed note; nothing is lost.
+- Page views, CTA clicks and submits are counted without storing an IP or email in the event.
+
+## Happy path
+1. Visitor opens `/waitlist` and reads the hero: the app your business needs, built with the Nomi Crew, launching 7 Feb 2027.
+2. They type `budi@warungkopi.id`, optionally pick "UMKM" and "Till and stock for 2 branches", and press "Join the waitlist".
+3. They land on `/waitlist/joined`: a crew chat where Nomi, Kala, Koda, Rena, Sora and Dana each leave one short note (calendar, first app idea, manifesto, share link, privacy).
+4. A welcome email arrives; every email carries a one-click unsubscribe.
+
+## States
+| State | Behaviour |
+|---|---|
+| **Empty** | Form idle with the email field focused on demand; the helper line says launch news only. |
+| **Loading** | Submit button reads "Joining…" and is disabled; the form keeps its height. |
+| **Error** | Inline alert under the form: not saved, try again; rate limit and offline get their own plain messages. The typed values stay. |
+| **Populated** | Redirect to `/waitlist/joined` with the crew notes; closed list shows the closed note instead of the form. |
+| **Mobile** | Single column, form full width, the product stage stacks under the hero; 320 reflows without horizontal scroll. |
+
+## Viewports
+- Desktop 1280×800: hero with the product stage beside it, sections one per screen, aura wash on every stage.
+- Tablet 820×1180: hero stacks, product stage under the copy.
+- Mobile 390×844 and 320 reflow: one column, full-width form and buttons, no horizontal scroll.
+
+## Components
+- `frontend-new/src/lib/ui/shells/PublicShell.svelte`
+- `frontend-new/src/lib/ui/blocks/WaitlistForm.svelte`
+- Route-local: `AuraStage`, `ProductStage`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
+
+## Design system decisions
+- Ported from `$lib/ds`: none.
+- New in `$lib/ui`: `PublicShell` (logo, Manifesto, language switch, footer) and `WaitlistForm` (idle, submitting, done, closed, error, offline).
+- Route-local: the product stage and crew chat; they only make sense on the public pages.
+
+## Verification
+- [x] Desktop, tablet and mobile in dark and light
+- [x] Every state above reachable and checked
+- [x] Production route on `$lib/ui` with a Playwright e2e

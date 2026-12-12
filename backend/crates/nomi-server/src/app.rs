@@ -295,6 +295,18 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/shared-reports", get(crate::routes::shares::admin_list))
         .route("/api/shares", get(crate::routes::shares::list))
         .route("/api/admin/maintenance", get(crate::routes::maintenance::admin_get).put(crate::routes::maintenance::put))
+        .route("/api/waitlist", post(crate::routes::waitlist::join))
+        .route("/api/waitlist/status", get(crate::routes::waitlist::status))
+        .route("/api/waitlist/events", post(crate::routes::waitlist::event))
+        .route("/api/platform/access", get(crate::routes::waitlist::access))
+        .route("/api/admin/waitlist/summary", get(crate::routes::admin_waitlist::summary))
+        .route("/api/admin/waitlist/entries", get(crate::routes::admin_waitlist::entries))
+        .route("/api/admin/waitlist/entries.csv", get(crate::routes::admin_waitlist::entries_csv))
+        .route("/api/admin/waitlist/settings", put(crate::routes::admin_waitlist::save_settings))
+        .route("/api/admin/waitlist/campaigns", get(crate::routes::admin_waitlist::campaigns).post(crate::routes::admin_waitlist::create_campaign))
+        .route("/api/admin/waitlist/campaigns/:id/test", post(crate::routes::admin_waitlist::test_campaign))
+        .route("/api/admin/waitlist/campaigns/:id/send", post(crate::routes::admin_waitlist::send_campaign))
+        .route("/api/admin/platform/beta", get(crate::routes::admin_waitlist::beta).put(crate::routes::admin_waitlist::set_beta))
         .route("/api/support/v1/ask", post(crate::routes::support::ask))
         .route("/api/support/v1/llm/models", get(crate::routes::llm_gateway::models))
         .route("/api/support/v1/llm/turn", post(crate::routes::llm_gateway::turn))
@@ -354,6 +366,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/shipyard/webhook", post(crate::routes::deploy::admin_register_webhook))
         .route("/api/admin/crew", get(crate::routes::admin_crew::list))
         .route("/api/admin/projects", get(crate::routes::admin_projects::list))
+        .route(
+            "/api/admin/projects/:id",
+            patch(crate::routes::admin_projects::update).delete(crate::routes::admin_projects::delete),
+        )
         .route("/api/admin/projects/:id/issues", get(crate::routes::admin_projects::issues))
         .route("/api/admin/sandboxes", get(crate::routes::admin_projects::sandboxes))
         .route("/api/admin/crew/:agent_type", put(crate::routes::admin_crew::set_enabled))
@@ -373,6 +389,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/admin/users/:id",
             get(admin_users_routes::get_user_detail),
+        )
+        .route(
+            "/api/admin/users/:id/projects",
+            get(crate::routes::admin_projects::list_for_user),
+        )
+        .route(
+            "/api/admin/users/:id/storage",
+            get(crate::routes::admin_storage::list_user_storage),
+        )
+        .route(
+            "/api/admin/users/:id/storage/file",
+            get(crate::routes::admin_storage::get_user_storage_file)
+                .delete(crate::routes::admin_storage::delete_user_storage_file),
         )
         .route(
             "/api/admin/users/:id/profile",

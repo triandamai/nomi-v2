@@ -1,3 +1,4 @@
+pub mod beta;
 pub mod authorize;
 pub mod catalog;
 pub mod claims;

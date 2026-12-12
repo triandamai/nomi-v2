@@ -8,7 +8,7 @@ use nomi_realtime::MqttPublisher;
 use sqlx::PgPool;
 
 /// Every loop `spawn_all` starts, in the order it starts them.
-pub const LOOPS: [&str; 13] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "exports", "retention"];
+pub const LOOPS: [&str; 14] = ["turns", "delegation", "background", "scheduler", "reminders", "memory", "issues", "billing", "sandboxes", "attachments", "erasure", "exports", "retention", "waitlist_mail"];
 
 /// What the loops run with.
 #[derive(Clone)]
@@ -73,6 +73,7 @@ pub fn loops(ctx: WorkerContext) -> Vec<(&'static str, BoxFuture<'static, ()>)> 
         ("exports", crate::export_worker::run(c.pool.clone(), c.project_storage.clone()).boxed()),
         // Operational logs kept only as long as the Privacy Policy says.
         ("retention", crate::retention_worker::run(c.pool.clone()).boxed()),
+        ("waitlist_mail", crate::waitlist_mail::run(c.pool.clone()).boxed()),
     ]
 }
 

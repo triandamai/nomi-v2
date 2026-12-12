@@ -213,7 +213,7 @@ pub const SANDBOX: SectionDef = SectionDef {
     name: "sandbox",
     fields: &[
         saved_only("enabled", Kind::Choice(&["off", "on"])),
-        saved_only("provider", Kind::Choice(&["boat", "nirvana"])),
+        saved_only("provider", Kind::Choice(SANDBOX_PROVIDERS)),
         saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
         field("api_base", "BOAT_API_BASE", Kind::Text),
         field("api_key", "BOAT_API_KEY", Kind::Secret),
@@ -610,11 +610,85 @@ pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid)
     Ok(())
 }
 
-/// Where a new project for `user_id` runs (`"sandbox"` when the sandbox switch is on, a key is
-/// configured, and the rollout includes them; `"browser"` otherwise).
+const SANDBOX_PROVIDERS: &[&str] = &["boat", "nirvana"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxProvider {
+    Boat,
+    Nirvana,
+}
+
+const DEFAULT_SANDBOX_PROVIDER: SandboxProvider = SandboxProvider::Boat;
+
+impl SandboxProvider {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "boat" => Some(Self::Boat),
+            "nirvana" => Some(Self::Nirvana),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Boat => "boat",
+            Self::Nirvana => "nirvana",
+        }
+    }
+
+    fn switch(self) -> &'static str {
+        match self {
+            Self::Boat => "boat_enabled",
+            Self::Nirvana => "nirvana_enabled",
+        }
+    }
+
+    fn fields(self) -> &'static [&'static str] {
+        match self {
+            Self::Boat => &["api_key"],
+            Self::Nirvana => &["nirvana_api_key", "nirvana_vm_id"],
+        }
+    }
+}
+
+impl std::fmt::Display for SandboxProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+pub fn sandbox_provider(section: &Section) -> SandboxProvider {
+    section.get("provider").as_deref().and_then(SandboxProvider::from_name).unwrap_or(DEFAULT_SANDBOX_PROVIDER)
+}
+
+pub fn sandbox_fields_missing(section: &Section) -> Vec<&'static str> {
+    sandbox_provider(section).fields().iter().copied().filter(|field| section.get(field).is_none_or(|value| value.trim().is_empty())).collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxSetup {
+    Ready,
+    Off,
+    Missing { fields: Vec<&'static str> },
+}
+
+pub fn sandbox_setup(section: &Section) -> SandboxSetup {
+    let provider = sandbox_provider(section);
+    if section.get("enabled").as_deref() != Some("on") || section.get(provider.switch()).as_deref() == Some("off") {
+        return SandboxSetup::Off;
+    }
+    match sandbox_fields_missing(section) {
+        fields if fields.is_empty() => SandboxSetup::Ready,
+        fields => SandboxSetup::Missing { fields },
+    }
+}
+
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {
-    let section = current(&SANDBOX).await;
-    if section.get("enabled").as_deref() == Some("on") && section.get("api_key").is_some() && Rollout::from_section(&section).includes(user_id) {
+    runtime_for_section(&current(&SANDBOX).await, user_id)
+}
+
+fn runtime_for_section(section: &Section, user_id: Uuid) -> &'static str {
+    if sandbox_setup(section) == SandboxSetup::Ready && Rollout::from_section(section).includes(user_id) {
         RUNTIME_SANDBOX
     } else {
         RUNTIME_BROWSER
@@ -692,5 +766,62 @@ mod tests {
         }
         .with_env(|_| None);
         assert_eq!(Rollout::from_section(&off), Rollout::Off);
+    }
+
+    fn sandbox_section(pairs: &[(&'static str, &'static str)]) -> Section {
+        Section::from_pairs(pairs.iter().copied())
+    }
+
+    #[test]
+    fn every_sandbox_provider_names_its_own_switch_and_fields() {
+        for name in SANDBOX_PROVIDERS {
+            let provider = SandboxProvider::from_name(name).expect("a listed provider has a variant");
+            assert_eq!(provider.name(), *name);
+            assert!(SANDBOX.fields.iter().any(|field| field.name == provider.switch()), "{provider} has no switch in SANDBOX");
+            assert!(!provider.fields().is_empty(), "{provider} lists no fields");
+            for required in provider.fields() {
+                assert!(SANDBOX.fields.iter().any(|field| field.name == *required), "{provider} needs {required}, which is not a field of SANDBOX");
+            }
+        }
+    }
+
+    #[test]
+    fn new_project_runtime_uses_the_active_providers_fields() {
+        let user = Uuid::new_v4();
+        let nirvana = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(runtime_for_section(&nirvana, user), RUNTIME_SANDBOX, "boat's key is not what Nirvana runs on");
+
+        let no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
+        assert_eq!(runtime_for_section(&no_vm, user), RUNTIME_BROWSER);
+        let blank_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", " ")]);
+        assert_eq!(runtime_for_section(&blank_vm, user), RUNTIME_BROWSER);
+        let no_key = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(runtime_for_section(&no_key, user), RUNTIME_BROWSER);
+
+        let boat = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key")]);
+        assert_eq!(runtime_for_section(&boat, user), RUNTIME_SANDBOX);
+        let boat_default = sandbox_section(&[("enabled", "on"), ("api_key", "boat-key")]);
+        assert_eq!(runtime_for_section(&boat_default, user), RUNTIME_SANDBOX, "boat is the provider when none is chosen");
+        let boat_no_key = sandbox_section(&[("enabled", "on"), ("provider", "boat")]);
+        assert_eq!(runtime_for_section(&boat_no_key, user), RUNTIME_BROWSER);
+    }
+
+    #[test]
+    fn a_provider_switched_off_is_off_not_missing_its_fields() {
+        let boat_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("boat_enabled", "off")]);
+        assert_eq!(sandbox_setup(&boat_off), SandboxSetup::Off);
+
+        let kill_switch = sandbox_section(&[("enabled", "off"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(sandbox_setup(&kill_switch), SandboxSetup::Off);
+
+        let nirvana_no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
+        assert_eq!(sandbox_setup(&nirvana_no_vm), SandboxSetup::Missing { fields: vec!["nirvana_vm_id"] });
+    }
+
+    #[test]
+    fn the_rollout_keeps_a_ready_sandbox_from_a_new_project() {
+        let user = Uuid::new_v4();
+        let rollout_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key"), ("rollout", "off")]);
+        assert_eq!(runtime_for_section(&rollout_off, user), RUNTIME_BROWSER);
     }
 }

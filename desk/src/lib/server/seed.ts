@@ -1,7 +1,8 @@
+import { createHash } from 'node:crypto';
 import type postgres from 'postgres';
 import type { Settings } from '$lib/domain/types';
 import { GTM_PROJECT_SEED, KAN_PROJECT_SEED, KAN_SEED_ISSUES } from '$lib/domain/projects-seed';
-import { WIKI_SEED_CHAPTERS } from '$lib/domain/wiki-seed';
+import { WIKI_SEED_CHAPTERS, type WikiSeedChapter } from '$lib/domain/wiki-seed';
 
 type Sql = ReturnType<typeof postgres>;
 
@@ -87,21 +88,60 @@ export async function seed(db: Sql) {
 		await db`INSERT INTO budget_lines (item, for_who, qty, unit, currency, period, paid_by, notes, position) VALUES (${item}, ${forWho}, ${qty}, ${unit}, ${currency}, ${period}, ${paidBy}, ${notes}, ${i})`;
 }
 
-export async function seedWiki(db: Sql) {
-	const [{ count }] = await db`SELECT count(*)::int AS count FROM wiki_pages`;
-	if (count > 0) return;
+const INITIAL_NOTE = 'Initial verified handbook';
 
-	for (const chapter of WIKI_SEED_CHAPTERS) {
+type PageContent = { title: string; summary: string; body: string };
+type SeededPage = PageContent & { id: number; seed_hash: string | null; edits: number };
+
+function seedHash(page: PageContent) {
+	return createHash('sha256').update(JSON.stringify([page.title, page.summary, page.body])).digest('hex');
+}
+
+export async function seedWiki(db: Sql, chapters: WikiSeedChapter[] = WIKI_SEED_CHAPTERS) {
+	const [{ count }] = await db`SELECT count(*)::int AS count FROM wiki_pages`;
+	if (count === 0) await insertHandbook(db, chapters);
+	else await updateChaptersNobodyEdited(db, chapters);
+}
+
+async function insertHandbook(db: Sql, chapters: WikiSeedChapter[]) {
+	for (const chapter of chapters) {
 		const [page] = await db`
-			INSERT INTO wiki_pages (slug, space, audience, title, summary, body, brain_tab, position)
-			VALUES (${chapter.slug}, ${chapter.space}, ${chapter.audience}, ${chapter.title}, ${chapter.summary}, ${chapter.body}, ${chapter.brainTab}, ${chapter.position})
+			INSERT INTO wiki_pages (slug, space, audience, title, summary, body, brain_tab, position, seed_hash)
+			VALUES (${chapter.slug}, ${chapter.space}, ${chapter.audience}, ${chapter.title}, ${chapter.summary}, ${chapter.body}, ${chapter.brainTab}, ${chapter.position}, ${seedHash(chapter)})
 			ON CONFLICT (slug) DO NOTHING
-			RETURNING id, title, summary, body`;
+			RETURNING id`;
 		if (page) {
 			await db`
 				INSERT INTO wiki_revisions (page_id, title, summary, body, note)
-				VALUES (${page.id}, ${page.title}, ${page.summary}, ${page.body}, 'Initial verified handbook')`;
+				VALUES (${page.id}, ${chapter.title}, ${chapter.summary}, ${chapter.body}, ${INITIAL_NOTE})`;
 		}
+	}
+}
+
+async function updateChaptersNobodyEdited(db: Sql, chapters: WikiSeedChapter[]) {
+	for (const chapter of chapters) {
+		const hash = seedHash(chapter);
+		const [page] = await db<SeededPage[]>`
+			SELECT p.id, p.title, p.summary, p.body, p.seed_hash,
+			       (SELECT count(*)::int FROM wiki_revisions r WHERE r.page_id = p.id AND r.note <> ${INITIAL_NOTE}) AS edits
+			FROM wiki_pages p WHERE p.slug = ${chapter.slug}`;
+		if (!page || page.seed_hash === hash) continue;
+
+		const current = seedHash(page);
+		if (current === hash) {
+			await db`UPDATE wiki_pages SET seed_hash = ${hash} WHERE id = ${page.id}`;
+			continue;
+		}
+		const nobodyEdited = page.seed_hash ? current === page.seed_hash : page.edits === 0;
+		if (!nobodyEdited) continue;
+
+		await db`
+			UPDATE wiki_pages
+			SET title = ${chapter.title}, summary = ${chapter.summary}, body = ${chapter.body}, seed_hash = ${hash}, updated_at = now()
+			WHERE id = ${page.id}`;
+		await db`
+			INSERT INTO wiki_revisions (page_id, title, summary, body, note)
+			VALUES (${page.id}, ${chapter.title}, ${chapter.summary}, ${chapter.body}, 'Handbook update')`;
 	}
 }
 

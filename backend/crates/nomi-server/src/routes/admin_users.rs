@@ -1,6 +1,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -185,11 +186,101 @@ pub struct MembershipRow {
 pub struct UserDetailResponse {
     pub id: Uuid,
     pub email: String,
+    pub created_at: DateTime<Utc>,
     pub is_platform_admin: bool,
     pub display_name: Option<String>,
     pub username: Option<String>,
+    pub plan_name: String,
+    pub custom_quota: bool,
+    pub monthly_tokens: i64,
+    pub tokens_used: i64,
+    pub tokens_all_time: i64,
+    pub project_count: i64,
     pub permissions: Vec<nomi_auth::grants::PermissionGrant>,
     pub memberships: Vec<MembershipRow>,
+}
+
+async fn load_user_detail(pool: &sqlx::PgPool, user_id: Uuid) -> Result<UserDetailResponse, (StatusCode, &'static str)> {
+    #[allow(clippy::type_complexity)]
+    let row: Option<(
+        String,
+        DateTime<Utc>,
+        bool,
+        Option<String>,
+        Option<String>,
+        String,
+        bool,
+        i64,
+        i64,
+        i64,
+        i64,
+    )> = sqlx::query_as(&format!(
+        "SELECT COALESCE(wc.email, g.email, '') AS email, u.created_at, u.is_platform_admin, up.display_name, up.username, \
+                p.name, \
+                (s.quota_override IS NOT NULL AND (s.override_until IS NULL OR s.override_until > now())) AS custom_quota, \
+                CASE WHEN s.quota_override IS NOT NULL AND (s.override_until IS NULL OR s.override_until > now()) \
+                     THEN s.quota_override ELSE p.monthly_tokens END AS monthly_tokens, \
+                (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
+                  WHERE l.user_id = u.id AND l.source = 'nomi' AND l.created_at >= date_trunc('month', now())) AS tokens_used, \
+                (SELECT COALESCE(ROUND(SUM({counted})), 0)::bigint FROM llm_usage l \
+                  WHERE l.user_id = u.id) AS tokens_all_time, \
+                (SELECT COUNT(*) FROM projects pr WHERE pr.user_id = u.id) AS project_count \
+         FROM users u \
+         LEFT JOIN web_credentials wc ON wc.user_id = u.id \
+         LEFT JOIN google_identities g ON g.user_id = u.id \
+         LEFT JOIN user_profiles up ON up.user_id = u.id \
+         LEFT JOIN user_subscriptions s ON s.user_id = u.id \
+         JOIN plans p ON p.id = COALESCE(s.plan_id, (SELECT id FROM plans ORDER BY is_default DESC, sort_order LIMIT 1)) \
+         WHERE u.id = $1 AND (wc.user_id IS NOT NULL OR g.user_id IS NOT NULL)",
+        counted = nomi_usage::counted_tokens_sql("l.")
+    ))
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| {
+        tracing::error!(error = %e, "failed to load user");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load user")
+    })?;
+
+    let (
+        email,
+        created_at,
+        is_platform_admin,
+        display_name,
+        username,
+        plan_name,
+        custom_quota,
+        monthly_tokens,
+        tokens_used,
+        tokens_all_time,
+        project_count,
+    ) = row.ok_or((StatusCode::NOT_FOUND, "user not found"))?;
+
+    let permissions = list_grants_for_user(pool, user_id).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to load permissions");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load permissions")
+    })?;
+    let memberships = load_memberships(pool, user_id).await.map_err(|e| {
+        tracing::error!(error = %e, "failed to load memberships");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load memberships")
+    })?;
+
+    Ok(UserDetailResponse {
+        id: user_id,
+        email,
+        created_at,
+        is_platform_admin,
+        display_name,
+        username,
+        plan_name,
+        custom_quota,
+        monthly_tokens,
+        tokens_used,
+        tokens_all_time,
+        project_count,
+        permissions,
+        memberships,
+    })
 }
 
 async fn load_memberships(pool: &sqlx::PgPool, user_id: Uuid) -> Result<Vec<MembershipRow>, sqlx::Error> {
@@ -211,33 +302,7 @@ pub async fn get_user_detail(
     Path(user_id): Path<Uuid>,
 ) -> Result<Json<UserDetailResponse>, (StatusCode, &'static str)> {
     require_user_permission(&claims, "view")?;
-
-    let row: Option<(String, bool, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT wc.email, u.is_platform_admin, up.display_name, up.username \
-         FROM users u \
-         JOIN web_credentials wc ON wc.user_id = u.id \
-         LEFT JOIN user_profiles up ON up.user_id = u.id \
-         WHERE u.id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|e| {
-        tracing::error!(error = %e, "failed to load user");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load user")
-    })?;
-    let (email, is_platform_admin, display_name, username) = row.ok_or((StatusCode::NOT_FOUND, "user not found"))?;
-
-    let permissions = list_grants_for_user(&state.pool, user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "failed to load permissions");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load permissions")
-    })?;
-    let memberships = load_memberships(&state.pool, user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "failed to load memberships");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load memberships")
-    })?;
-
-    Ok(Json(UserDetailResponse { id: user_id, email, is_platform_admin, display_name, username, permissions, memberships }))
+    Ok(Json(load_user_detail(&state.pool, user_id).await?))
 }
 
 #[derive(Deserialize)]
@@ -286,33 +351,11 @@ pub async fn update_user_profile(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to save user profile".to_string())
     })?;
 
-    let row: Option<(String, bool, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT wc.email, u.is_platform_admin, up.display_name, up.username \
-         FROM users u \
-         JOIN web_credentials wc ON wc.user_id = u.id \
-         LEFT JOIN user_profiles up ON up.user_id = u.id \
-         WHERE u.id = $1",
-    )
-    .bind(user_id)
-    .fetch_optional(&state.pool)
-    .await
-    .map_err(|e| {
-        tracing::error!(error = %e, "failed to reload user");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to reload user".to_string())
-    })?;
-    let (email, is_platform_admin, display_name, username) =
-        row.ok_or((StatusCode::NOT_FOUND, "user not found".to_string()))?;
+    let detail = load_user_detail(&state.pool, user_id)
+        .await
+        .map_err(|(status, msg)| (status, msg.to_string()))?;
 
-    let permissions = list_grants_for_user(&state.pool, user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "failed to load permissions");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load permissions".to_string())
-    })?;
-    let memberships = load_memberships(&state.pool, user_id).await.map_err(|e| {
-        tracing::error!(error = %e, "failed to load memberships");
-        (StatusCode::INTERNAL_SERVER_ERROR, "failed to load memberships".to_string())
-    })?;
-
-    Ok(Json(UserDetailResponse { id: user_id, email, is_platform_admin, display_name, username, permissions, memberships }))
+    Ok(Json(detail))
 }
 
 #[derive(Deserialize)]

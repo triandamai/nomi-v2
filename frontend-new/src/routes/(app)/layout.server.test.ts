@@ -1,12 +1,25 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeEvent, thrown } from '$lib/server/testing/fakeEvent';
 
+const publicEnv: Record<string, string | undefined> = {};
+vi.mock('$env/dynamic/public', () => ({ env: publicEnv }));
 vi.mock('$lib/server/maintenance', () => ({ getMaintenance: async () => false }));
 vi.mock('$lib/server/shell', () => ({ loadShell: async () => ({ person: { name: 'Siti' } }) }));
 const legalStatus = vi.fn(async () => null as unknown);
 vi.mock('$lib/server/legal', () => ({ loadLegalStatus: () => legalStatus() }));
 
+const platform = { beta: 'open' as 'open' | 'closed', blocked: false };
+vi.mock('$lib/server/platform', () => ({
+	getPlatformStatus: async () => ({ open: true, closedMessage: '', launchDate: '2027-02-07', beta: platform.beta }),
+	getAccess: async () => ({ beta: platform.beta, blocked: platform.blocked, launchDate: '2027-02-07', story: null }),
+}));
+
 const { load } = await import('./+layout.server');
+
+afterEach(() => {
+	delete publicEnv.PUBLIC_LANDING_HOST;
+	delete publicEnv.PUBLIC_APP_HOST;
+});
 
 const visit = (url: string, locals: Partial<App.Locals> = {}) => {
 	const event = fakeEvent({ url, locals }) as unknown as Record<string, unknown>;
@@ -35,5 +48,22 @@ describe('the app’s front door', () => {
 	it('lets the person in when that can’t be told', async () => {
 		legalStatus.mockResolvedValueOnce(null);
 		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ legal: null });
+	});
+
+	it('sends a signed-out visitor at the bare root to the waiting list while the public beta is closed', async () => {
+		platform.beta = 'closed';
+		expect(await thrown(() => visit('http://localhost/'))).toMatchObject({ status: 303, location: '/waitlist' });
+		Object.assign(publicEnv, { PUBLIC_LANDING_HOST: 'nomi.build', PUBLIC_APP_HOST: 'app.nomi.build' });
+		expect(await thrown(() => visit('https://app.nomi.build/'))).toMatchObject({ status: 303, location: 'https://nomi.build/' });
+		platform.beta = 'open';
+	});
+
+	it('gives someone the closed beta keeps out its letter and their exports, and lets staff in', async () => {
+		platform.beta = 'closed';
+		platform.blocked = true;
+		expect(await thrown(() => visit('http://localhost/chats', { accessToken: 't' }))).toMatchObject({ status: 303, location: '/beta-closed' });
+		platform.blocked = false;
+		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ person: { name: 'Siti' } });
+		platform.beta = 'open';
 	});
 });

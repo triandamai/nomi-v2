@@ -36,6 +36,7 @@ fn sign_in_error(e: SignInError) -> (StatusCode, String) {
             return (StatusCode::INTERNAL_SERVER_ERROR, "Google sign-in failed. Try again.".to_string());
         }
         SignInError::LinkedElsewhere => StatusCode::CONFLICT,
+        SignInError::BetaClosed => StatusCode::FORBIDDEN,
         _ => StatusCode::BAD_REQUEST,
     };
     (status, e.to_string())
