@@ -5,7 +5,7 @@
 // It also leaves out the font files the docs never use (Cyrillic and Vietnamese, and the .woff
 // copies for browsers without woff2): a share host caps a site at about 500 files. The app keeps
 // them all; only this static copy drops them.
-import { readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -89,4 +89,9 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const gone = filesEnding(root, '').filter((file) => dropped.has(basename(file)) && !named.includes(basename(file)));
 	gone.forEach((file) => rmSync(file));
 	console.log(`relative-assets: ${gone.length} unused font file(s) left out`);
+
+	const publicPageImages = existsSync(join(root, 'waitlist')) ? filesEnding(join(root, 'waitlist'), '') : [];
+	const unused = publicPageImages.filter((file) => !named.includes(basename(file)));
+	unused.forEach((file) => rmSync(file));
+	console.log(`relative-assets: ${unused.length} public-page image(s) left out`);
 }
