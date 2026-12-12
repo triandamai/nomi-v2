@@ -6,6 +6,7 @@ import { WebSocketServer } from 'ws';
 const port = Number(process.env.STUB_API_PORT ?? 4180);
 /** The device id that sees Nomi down for maintenance (smoke.e2e.ts). */
 const MAINTENANCE_DEVICE = '00000000-0000-4000-8000-00000000d0e5';
+const BETA_CLOSED_DEVICE = '00000000-0000-4000-8000-0000000be7a0';
 
 const LEGAL = {
 	privasi: {
@@ -40,6 +41,21 @@ const server = createServer((req, res) => {
 		const down = req.headers['x-device-id'] === MAINTENANCE_DEVICE;
 		const state = down ? { enabled: true, message: 'Moving to a bigger database.', until: '2026-11-10T14:00:00Z' } : { enabled: false, message: null, until: null };
 		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state));
+	}
+	if (req.url === '/api/waitlist/status') {
+		const beta = req.headers['x-device-id'] === BETA_CLOSED_DEVICE ? 'closed' : 'open';
+		return res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ open: true, closed_message: '', launch_date: '2027-02-07', beta }));
+	}
+	if (req.method === 'POST' && (req.url === '/api/waitlist' || req.url === '/api/waitlist/events')) {
+		let body = '';
+		req.on('data', (chunk) => (body += chunk));
+		req.on('end', () => {
+			const { email = '' } = JSON.parse(body || '{}');
+			if (req.url === '/api/waitlist/events') return res.writeHead(204).end();
+			if (email.endsWith('@mailinator.com')) return res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'disposable_email' }));
+			res.writeHead(202).end();
+		});
+		return;
 	}
 	// The published legal documents (the backend's /api/legal/documents, edited in Admin): two of them.
 	const legal = /^\/api\/legal\/documents(?:\/([a-z0-9-]+)(?:\/versions\/([^/?]+))?)?(?:\?|$)/.exec(req.url ?? '');

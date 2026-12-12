@@ -16,7 +16,7 @@ export const LANDING_ROUTE = '/welcome';
  * page's own host must keep serving. A prefix ending in `/` covers everything under it; any other
  * is a path and what's under it (`/legal`, `/legal/privasi`, not `/legalese`).
  */
-const SHARED_PREFIXES = ['/_app/', '/health', '/legal'];
+const SHARED_PREFIXES = ['/_app/', '/health', '/legal', '/waitlist', '/manifesto'];
 
 const shared = (pathname: string) => SHARED_PREFIXES.some((prefix) => (prefix.endsWith('/') ? pathname.startsWith(prefix) : pathname === prefix || pathname.startsWith(`${prefix}/`)));
 

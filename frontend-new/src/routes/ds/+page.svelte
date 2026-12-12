@@ -51,6 +51,8 @@
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import InboxRow from '$lib/ui/blocks/InboxRow.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import WaitlistForm, { type WaitlistFormCopy, type WaitlistStatus } from '$lib/ui/blocks/WaitlistForm.svelte';
+	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
 	import MobileTabBar from '$lib/ui/shells/MobileTabBar.svelte';
 	import TopBar from '$lib/ui/shells/TopBar.svelte';
 	import CommandPalette from '$lib/ui/shells/CommandPalette.svelte';
@@ -154,6 +156,31 @@
 			drawerOpen = false;
 		}
 	}
+
+	const waitlistCopy: WaitlistFormCopy = {
+		emailLabel: 'Email',
+		emailPlaceholder: 'budi@warungkopi.id',
+		moreLabel: 'Ceritain usaha kamu (opsional)',
+		typeLabel: 'Usaha kamu',
+		types: [
+			{ value: '', label: 'Pilih jenis usaha' },
+			{ value: 'umkm', label: 'UMKM atau usaha rumahan' },
+			{ value: 'company', label: 'Perusahaan atau tim kantor' },
+		],
+		buildingLabel: 'Mau bikin apa? (opsional)',
+		buildingPlaceholder: 'Kasir + stok buat 2 cabang',
+		submit: 'Gabung daftar tunggu',
+		submitting: 'Lagi nyimpen…',
+		note: 'Isinya cuma kabar penting soal rilis.',
+		doneTitle: 'Kamu udah gabung daftar tunggu.',
+		doneDetail: 'Cek inbox kamu, ada email dari kita. Kita kabarin lagi sebelum 7 Feb 2027.',
+		closedTitle: 'Daftar tunggu lagi ditutup.',
+		closedDetail: 'Kita lagi ngabarin yang udah daftar duluan.',
+		errorDetail: 'Email kamu belum tersimpan. Coba kirim lagi sebentar lagi.',
+		offlineDetail: 'Kamu lagi offline. Sambungin internet dulu, terus kirim lagi.',
+	};
+	const waitlistStates: WaitlistStatus[] = ['idle', 'submitting', 'done', 'closed', 'error', 'offline'];
+	let waitlistState = $state<WaitlistStatus>('idle');
 </script>
 
 <svelte:head>
@@ -769,6 +796,26 @@
 								<StateBanner kind="error" actionLabel="Retry" onAction={() => pushToast('Retrying upload', undefined, 'info')} />
 								<StateBanner kind="loading" />
 								<StateBanner kind="empty" actionLabel="Create app" onAction={() => pushToast('New app modal', undefined, 'info')} />
+							</div>
+						</SpecimenCard>
+					{:else if activePage === 'public-waitlist'}
+						<SpecimenCard
+							title="PublicShell & WaitlistForm"
+							responsive
+							align="stretch"
+							code={`<PublicShell homeHref="/waitlist" homeLabel="Nomi" navLabel="Halaman" nav={[{ label: 'Manifesto', href: '/manifesto' }]}>\n  <WaitlistForm status="idle" copy={copy} labelHidden action="/waitlist?/join" />\n</PublicShell>`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<Segmented options={waitlistStates.map((value) => ({ value, label: value }))} bind:value={waitlistState} ariaLabel="WaitlistForm state" />
+								<div class="shell-bar-box">
+									<PublicShell homeHref="#public-waitlist" homeLabel="Nomi" navLabel="Halaman" nav={[{ label: 'Manifesto', href: '#public-waitlist' }]}>
+										<div style="padding: 24px 20px; max-width: 560px;">
+											<WaitlistForm status={waitlistState} copy={waitlistCopy} labelHidden />
+										</div>
+									</PublicShell>
+								</div>
+								<WaitlistForm variant="inline" status={waitlistState} copy={waitlistCopy} emailError="Tulis email lengkap, contohnya budi@warungkopi.id" />
 							</div>
 						</SpecimenCard>
 					{:else if activePage === 'shells-mobile'}
