@@ -30,10 +30,10 @@ describe('reroute', () => {
 
 	it('falls back to the landing page when status fetch fails', async () => {
 		Object.assign(publicEnv, { PUBLIC_LANDING_HOST: 'nomi.build', PUBLIC_APP_HOST: 'app.nomi.build' });
-		const fetch = vi.fn(async () => {
+		const failingFetch = vi.fn(async () => {
 			throw new Error('offline');
-		}) as unknown as typeof fetch;
-		expect(await reroute({ url: new URL('https://nomi.build/'), fetch })).toBe('/welcome');
+		}) as unknown as typeof globalThis.fetch;
+		expect(await reroute({ url: new URL('https://nomi.build/'), fetch: failingFetch })).toBe('/welcome');
 	});
 
 	it('skips status lookup for non-root paths, the app domain, and single-domain setups', async () => {
