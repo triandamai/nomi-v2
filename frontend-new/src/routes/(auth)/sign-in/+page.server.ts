@@ -73,6 +73,7 @@ async function withCode(event: RequestEvent, email: string) {
 			if (!response) return failure(503, email, 'code', {}, { kind: 'unreachable' });
 		}
 	}
+	if (response.status === 403 && (await readApiError(response.clone())).code === 'beta_closed') redirect(303, `/waitlist?from=sign-in&email=${encodeURIComponent(email)}`);
 	if (!response.ok) {
 		const alert = await alertFor(response, 'sign_in_failed');
 		return failure(response.status, email, 'code', {}, alert.kind === 'email_failed' ? { ...alert, kind: 'code_email_failed' } : alert);

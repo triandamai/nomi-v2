@@ -1,0 +1,201 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+
+	export type PublicNavItem = {
+		label: string;
+		href: string;
+		current?: boolean;
+	};
+
+	type Props = {
+		homeHref: string;
+		homeLabel: string;
+		navLabel: string;
+		nav: PublicNavItem[];
+		trailing?: Snippet;
+		footer?: Snippet;
+		children: Snippet;
+	};
+
+	let { homeHref, homeLabel, navLabel, nav, trailing, footer, children }: Props = $props();
+
+	let scrollY = $state(0);
+</script>
+
+<svelte:window bind:scrollY />
+
+<div class="ps-root">
+	<div class="ps-aura" data-nv-aura-backdrop aria-hidden="true"></div>
+	<header class="ps-bar" data-scrolled={scrollY > 8 ? '' : undefined}>
+		<div class="ps-bar-inner">
+			<a class="ps-home" href={homeHref} aria-label={homeLabel}>
+				<Mascot agent="nomi" size={20} live={false} />
+				<span class="ps-word">Nomi</span>
+			</a>
+			<nav class="ps-nav" aria-label={navLabel}>
+				{#each nav as item (item.href)}
+					<a class="ps-link" href={item.href} aria-current={item.current ? 'page' : undefined}>{item.label}</a>
+				{/each}
+			</nav>
+			{#if trailing}
+				<div class="ps-trailing">
+					{@render trailing()}
+				</div>
+			{/if}
+		</div>
+	</header>
+	<main class="ps-main">
+		{@render children()}
+	</main>
+	{#if footer}
+		<footer class="ps-footer">
+			<div class="ps-footer-inner">
+				{@render footer()}
+			</div>
+		</footer>
+	{/if}
+</div>
+
+<style>
+	:global(html:has(.ps-root)) {
+		scroll-padding-block-start: 80px;
+	}
+
+	.ps-root {
+		--ps-gutter: clamp(20px, 4vw, 32px);
+		--ps-column: min(680px, 100% - 2 * var(--ps-gutter));
+		position: relative;
+		display: flex;
+		min-height: 100dvh;
+		flex-direction: column;
+		isolation: isolate;
+		overflow-x: clip;
+		background: var(--nv-bg);
+		color: var(--nv-text);
+	}
+
+	.ps-aura {
+		position: absolute;
+		inset: 0 0 auto;
+		z-index: -1;
+		height: min(980px, 120dvh);
+		opacity: var(--nv-aura-wash-opacity);
+		mask-image: linear-gradient(to bottom, black 35%, transparent);
+		pointer-events: none;
+	}
+
+	.ps-bar {
+		position: sticky;
+		top: 0;
+		z-index: 10;
+		transition:
+			background-color var(--nv-dur-base) ease,
+			box-shadow var(--nv-dur-base) ease;
+	}
+
+	.ps-bar[data-scrolled] {
+		background: color-mix(in oklab, var(--nv-bg) 84%, transparent);
+		box-shadow: 0 1px 0 var(--nv-border);
+		backdrop-filter: blur(16px) saturate(1.3);
+	}
+
+	.ps-bar-inner {
+		display: flex;
+		min-height: 64px;
+		width: var(--ps-column);
+		margin-inline: auto;
+		align-items: center;
+		gap: 20px;
+	}
+
+	.ps-home {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 44px;
+		flex-shrink: 0;
+		color: var(--nv-text);
+		text-decoration: none;
+	}
+
+	.ps-word {
+		font-size: 16px;
+		font-weight: 650;
+		letter-spacing: -0.015em;
+	}
+
+	.ps-nav {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 2px;
+		margin-inline-start: auto;
+		padding-block: 4px;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+
+	.ps-link {
+		display: inline-flex;
+		align-items: center;
+		min-height: 36px;
+		padding-inline: 10px;
+		border-radius: var(--nv-r-md);
+		color: var(--nv-text-2);
+		font-size: 14px;
+		font-weight: 500;
+		text-decoration: none;
+		white-space: nowrap;
+		flex-shrink: 0;
+		transition:
+			color var(--nv-dur-fast) ease,
+			background-color var(--nv-dur-fast) ease;
+	}
+
+	.ps-link:hover {
+		color: var(--nv-text);
+		background: var(--nv-surface-hover);
+	}
+
+	.ps-link[aria-current='page'] {
+		color: var(--nv-text);
+	}
+
+	.ps-trailing {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		flex-shrink: 0;
+	}
+
+	.ps-main {
+		display: flex;
+		flex: 1;
+		flex-direction: column;
+	}
+
+	.ps-footer {
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.ps-footer-inner {
+		width: var(--ps-column);
+		margin-inline: auto;
+		padding: 28px 0 calc(28px + env(safe-area-inset-bottom));
+		color: var(--nv-text-3);
+		font-size: 13px;
+	}
+
+	@media (max-width: 640px) {
+		.ps-bar-inner {
+			gap: 8px;
+		}
+	}
+
+	@media (max-width: 379px) {
+		.ps-word {
+			display: none;
+		}
+	}
+</style>

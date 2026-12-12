@@ -20,6 +20,7 @@ export type DsPageId =
 	| 'auth-onboarding'
 	| 'settings-plan'
 	| 'inbox-states'
+	| 'public-waitlist'
 	| 'shells-mobile';
 
 export type NavSection = {
@@ -65,6 +66,7 @@ export const DS_NAV: NavSection[] = [
 			{ id: 'auth-onboarding', label: 'Auth & Onboarding' },
 			{ id: 'settings-plan', label: 'Settings & Plan' },
 			{ id: 'inbox-states', label: 'Inbox & States' },
+			{ id: 'public-waitlist', label: 'Public & Waitlist' },
 			{ id: 'shells-mobile', label: 'Shells & Mobile' },
 		],
 	},

@@ -42,6 +42,7 @@ Read this index before creating or choosing any UI component. Every file in `pri
 - PlanCard: Starter plan credit meter (`Manage ↗`, 5px emerald bar, usage %, reset date). Use StateBanner kind="cost" for single-action estimates. `src/lib/ui/blocks/PlanCard.svelte`
 - InboxRow: notification/reminder row with 44px-extended check target, bare mascot, and Open action. Use CrewRow for chat threads. `src/lib/ui/blocks/InboxRow.svelte`
 - StateBanner: Nomi's 5 honest system states (`empty`, `loading`, `offline`, `error`, `cost`). Use Toast for transient confirmations. `src/lib/ui/blocks/StateBanner.svelte`
+- WaitlistForm: public waitlist sign-up, an email field and its button on one row (stacking below 440px of container). `full` adds an optional disclosure for business type and what to build; `inline` is email only; `align` centres the note; `labelHidden` keeps the email label for screen readers only, where the button already names the action. It has closed `idle / submitting / done / closed / error / offline` states and field errors through `aria-describedby`. Presentational: the route wires `action`, `attach` (enhance) and copy. Use AuthCard for account sign-in. `src/lib/ui/blocks/WaitlistForm.svelte`
 
 ## Shells (`src/lib/ui/shells/`)
 
@@ -49,3 +50,4 @@ Read this index before creating or choosing any UI component. Every file in `pri
 - MobileTabBar: 5-tab safe-area bottom navigation bar (`Home`, `Crew`, `Apps`, `Inbox`, `Settings`) with `aria-current="page"` and unread badges. Hide inside detail Chat/Build views. `src/lib/ui/shells/MobileTabBar.svelte`
 - TopBar: sticky 52px transparent or frosted header with optional mobile Back button and leading/trailing slots. Use PreviewBar inside Build Workspace. `src/lib/ui/shells/TopBar.svelte`
 - CommandPalette: `⌘K` global search modal (centered Desktop/Tablet, bottom sheet Mobile). Use Input for inline list filtering. `src/lib/ui/shells/CommandPalette.svelte`
+- PublicShell: signed-out public frame (soft aura wash, a clear bar that turns frosted once the page scrolls, Nomi mark on the leading edge, text-link page nav and a trailing slot on the trailing edge, footer slot). The layout fills the trailing slot, e.g. language and the join action. Bar and footer sit on a 680px reading column; pages set text in `--ps-column` and size wider pieces with `--ps-gutter`. Used by /waitlist, /manifesto and /beta-closed. Use AppShell for the signed-in app. `src/lib/ui/shells/PublicShell.svelte`

@@ -6,6 +6,12 @@ vi.mock('$lib/server/shell', () => ({ loadShell: async () => ({ person: { name: 
 const legalStatus = vi.fn(async () => null as unknown);
 vi.mock('$lib/server/legal', () => ({ loadLegalStatus: () => legalStatus() }));
 
+const platform = { beta: 'open' as 'open' | 'closed', blocked: false };
+vi.mock('$lib/server/platform', () => ({
+	getPlatformStatus: async () => ({ open: true, closedMessage: '', launchDate: '2027-02-07', beta: platform.beta }),
+	getAccess: async () => ({ beta: platform.beta, blocked: platform.blocked, launchDate: '2027-02-07', story: null }),
+}));
+
 const { load } = await import('./+layout.server');
 
 const visit = (url: string, locals: Partial<App.Locals> = {}) => {
@@ -35,5 +41,20 @@ describe('the app’s front door', () => {
 	it('lets the person in when that can’t be told', async () => {
 		legalStatus.mockResolvedValueOnce(null);
 		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ legal: null });
+	});
+
+	it('sends a signed-out visitor at the bare root to the waiting list while the public beta is closed', async () => {
+		platform.beta = 'closed';
+		expect(await thrown(() => visit('http://localhost/'))).toMatchObject({ status: 303, location: '/waitlist' });
+		platform.beta = 'open';
+	});
+
+	it('gives someone the closed beta keeps out its letter and their exports, and lets staff in', async () => {
+		platform.beta = 'closed';
+		platform.blocked = true;
+		expect(await thrown(() => visit('http://localhost/chats', { accessToken: 't' }))).toMatchObject({ status: 303, location: '/beta-closed' });
+		platform.blocked = false;
+		expect(await visit('http://localhost/chats', { accessToken: 't' })).toMatchObject({ person: { name: 'Siti' } });
+		platform.beta = 'open';
 	});
 });

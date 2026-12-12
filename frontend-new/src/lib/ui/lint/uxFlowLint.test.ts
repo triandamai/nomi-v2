@@ -217,9 +217,9 @@ describe('scripts/new-user-story.mjs', () => {
 	it('opens a new domain section at the end of INDEX for a domain that does not exist yet', () => {
 		const dir = sandbox();
 		try {
-			run(dir, ['MARKET', 'browse-templates', 'Browse community templates', '--route', '/(app)']);
+			run(dir, ['GALLERY', 'browse-templates', 'Browse community templates', '--route', '/(app)']);
 			const index = readFileSync(join(dir, 'ux/INDEX.md'), 'utf8');
-			expect(index).toMatch(/## MARKET\n\n\| ID \| Story \| Routes \| Status \|\n\|---\|---\|---\|---\|\n\| \[MARKET-01\]/);
+			expect(index).toMatch(/## GALLERY\n\n\| ID \| Story \| Routes \| Status \|\n\|---\|---\|---\|---\|\n\| \[GALLERY-01\]/);
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}

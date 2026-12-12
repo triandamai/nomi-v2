@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import { Activity, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Cpu, CreditCard, FolderKanban, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, Users, Wrench, type LucideProps } from '@lucide/svelte';
+	import { Activity, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, DoorClosed, FolderKanban, ListOrdered, Send, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -47,6 +47,10 @@
 		maintenance: Construction,
 		integrations: Ship,
 		configuration: SlidersHorizontal,
+		waitlist: ListOrdered,
+		waitlistPeople: Contact,
+		waitlistEmail: Send,
+		beta: DoorClosed,
 	};
 
 	const groups = $derived(

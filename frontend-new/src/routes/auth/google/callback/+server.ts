@@ -28,6 +28,7 @@ export const GET: RequestHandler = async (event) => {
 
 	const response = await callAuth(event.fetch, '/api/auth/google/callback', { code, state });
 	if (!response) redirect(303, back('failed'));
+	if (response.status === 403 && !linking) redirect(303, '/waitlist?from=sign-in');
 	if (!response.ok) redirect(303, back(await googleErrorFor(response)));
 
 	const result = (await response.json()) as Finished;
