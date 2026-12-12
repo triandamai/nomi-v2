@@ -1,11 +1,11 @@
 # MARKET-03 — Learn the beta closed and take your work
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** MARKET
 - **Routes:** `/(public)/beta-closed`
 - **Backend:** `nomi-auth/src/beta.rs`, `routes/admin_waitlist.rs`, data export routes
 - **Preview:** `/beta-closed`
-- **PR:** none yet
+- **PR:** #523
 - **E2E:** none yet
 
 ## User story

@@ -1,11 +1,11 @@
 # MARKET-02 — Read the manifesto as a book
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** MARKET
 - **Routes:** `/(public)/manifesto`
 - **Backend:** `routes/waitlist.rs` (page events)
 - **Preview:** `/manifesto`
-- **PR:** none yet
+- **PR:** #523
 - **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
 
 ## User story

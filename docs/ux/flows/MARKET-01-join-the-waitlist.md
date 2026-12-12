@@ -1,11 +1,11 @@
 # MARKET-01 — Join the waitlist before launch
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** MARKET
 - **Routes:** `/(public)/waitlist`, `/(public)/waitlist/joined`
 - **Backend:** `routes/waitlist.rs`, `waitlist.rs`, `routes/admin_waitlist.rs`, `nomi-worker/src/waitlist_mail.rs`
 - **Preview:** `/waitlist`
-- **PR:** none yet
+- **PR:** #523
 - **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
 
 ## User story
