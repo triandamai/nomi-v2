@@ -66,6 +66,8 @@ pub enum CodeError {
     /// Making the account for a new address failed.
     #[error("couldn't create the account: {0}")]
     Account(String),
+    #[error("the public beta is closed to new accounts")]
+    BetaClosed,
     #[error(transparent)]
     Db(#[from] sqlx::Error),
 }
@@ -325,6 +327,7 @@ pub async fn verify(pool: &PgPool, id: Uuid, code: &str) -> Result<Verified, Cod
                 None => {
                     let user_id = crate::registration::create_from_code(&mut tx, &email, invite_code.as_deref()).await.map_err(|e| match e {
                         crate::registration::RegistrationError::Db(e) => CodeError::Db(e),
+                        crate::registration::RegistrationError::BetaClosed => CodeError::BetaClosed,
                         other => CodeError::Account(other.to_string()),
                     })?;
                     (user_id, true)

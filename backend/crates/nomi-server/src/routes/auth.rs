@@ -103,6 +103,7 @@ pub(crate) fn code_error(e: CodeError) -> JsonError {
             (StatusCode::TOO_MANY_REQUESTS, Json(serde_json::json!({ "error": "wait", "seconds": seconds })))
         }
         CodeError::TooManySends => json_error(StatusCode::TOO_MANY_REQUESTS, "too_many_codes"),
+        CodeError::BetaClosed => json_error(StatusCode::FORBIDDEN, "beta_closed"),
         CodeError::Account(e) => {
             tracing::error!(error = %e, "sign-in code: couldn't create the account");
             json_error(StatusCode::INTERNAL_SERVER_ERROR, "failed")
@@ -191,6 +192,7 @@ pub async fn register(
         Err(nomi_auth::registration::RegistrationError::InvalidInvite) => {
             return Err((StatusCode::BAD_REQUEST, "invite code not found, expired, or already used"))
         }
+        Err(nomi_auth::registration::RegistrationError::BetaClosed) => return Err((StatusCode::FORBIDDEN, "beta_closed")),
         Err(_) => return Err((StatusCode::INTERNAL_SERVER_ERROR, "registration failed")),
     };
     super::orgs::announce_signup_joins(&state.pool, user_id).await;
@@ -303,6 +305,11 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     if crate::disposable_email::is_blocked(&email) {
         return Err(json_error(StatusCode::BAD_REQUEST, "disposable_email"));
     }
+    let mut conn = state.pool.acquire().await.map_err(|e| code_error(CodeError::Db(e)))?;
+    if !nomi_auth::beta::signup_open(&mut conn, &email).await.map_err(|e| code_error(CodeError::Db(e)))? {
+        return Err(json_error(StatusCode::FORBIDDEN, "beta_closed"));
+    }
+    drop(conn);
 
     let invite_code = req.invite_code.as_deref().map(str::trim).filter(|c| !c.is_empty());
     if let Some(code) = invite_code {

@@ -41,6 +41,8 @@ pub mod llm_models;
 pub mod model_options;
 pub mod provider_connections;
 pub mod maintenance;
+pub mod waitlist;
+pub mod admin_waitlist;
 pub mod memory;
 pub mod money;
 pub mod notifications;

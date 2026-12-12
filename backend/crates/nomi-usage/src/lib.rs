@@ -66,6 +66,11 @@ impl MeteredProvider {
 #[async_trait]
 impl LlmProvider for MeteredProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
+        match beta_blocks(&self.pool, self.user_id).await {
+            Ok(true) => return Err(LlmError::BetaClosed),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check whether the beta is closed to them"),
+        }
         if !self.tag.own_key {
             match allowance_used_up(&self.pool, self.user_id).await {
                 Ok(true) => return Err(LlmError::QuotaExceeded),
@@ -328,6 +333,10 @@ async fn tokens_this_month_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> R
     .fetch_one(conn)
     .await?;
     Ok((month, tokens_used))
+}
+
+pub async fn beta_blocks(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT nomi_beta_blocks($1)").bind(user_id).fetch_one(pool).await
 }
 
 /// Whether `user_id` has used up this month's allowance on Nomi's own models.

@@ -58,7 +58,7 @@ pub fn init_mailer(mailer: Arc<dyn Mailer>) {
     let _ = MAILER.set(mailer);
 }
 
-fn mailer() -> Arc<dyn Mailer> {
+pub fn mailer() -> Arc<dyn Mailer> {
     MAILER.get_or_init(|| Arc::new(nomi_mail::LogMailer)).clone()
 }
 
