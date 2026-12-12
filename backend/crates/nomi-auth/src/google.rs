@@ -44,6 +44,8 @@ pub enum SignInError {
     LinkedElsewhere,
     #[error("That invite code isn't valid any more.")]
     InvalidInvite,
+    #[error("Nomi's public beta is closed to new accounts until launch on 7 Feb 2027.")]
+    BetaClosed,
     #[error("{0}")]
     Other(String),
 }
@@ -233,6 +235,9 @@ async fn create_account(
     };
 
     let mut tx = pool.begin().await?;
+    if !crate::beta::signup_open(&mut tx, email).await? {
+        return Err(SignInError::BetaClosed);
+    }
     let user_id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(&mut *tx).await?;
     sqlx::query("INSERT INTO web_credentials (user_id, email, password_hash, password_login) VALUES ($1, $2, $3, false)")
         .bind(user_id)
@@ -254,6 +259,7 @@ async fn create_account(
     if !place_in_org(&mut tx, user_id, org).await? {
         return Err(SignInError::InvalidInvite);
     }
+    crate::beta::note_signup(&mut tx, user_id, email).await?;
 
     if let Some(name) = name.map(str::trim).filter(|n| !n.is_empty()) {
         sqlx::query("INSERT INTO user_profiles (user_id, display_name) VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING")

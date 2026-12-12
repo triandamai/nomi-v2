@@ -31,6 +31,7 @@ error:
   internal: "Maaf, ada yang kurang beres di sisiku. Silakan kirim pesanmu sekali lagi."
   llm_unreachable: "Maaf, aku belum bisa menghubungi penyedia AI. Silakan periksa koneksi server, lalu kirim pesanmu lagi."
   quota_used_up: "Jatah bulan ini untuk model Nomi sudah habis. Tambahkan API key milikmu di Model agar bisa lanjut, atau minta paket yang lebih besar di Tagihan & pemakaian."
+  beta_closed: "Beta publik Nomi udah ditutup, jadi kru istirahat dulu sampai rilis 7 Feb 2027. Proyekmu tetap bisa kamu download."
   llm_unreadable: "Maaf, penyedia AI mengirim balasan yang tidak bisa aku baca. Silakan kirim pesanmu lagi; kalau masih terjadi, coba pilih model lain di Pengaturan."
   llm_no_credits: "Maaf, aku belum bisa membalas karena kredit %{account} habis untuk permintaan ini. Silakan tambah kredit atau naikkan batas API key di %{provider}, lalu kirim pesanmu lagi."
   llm_bad_key: "Maaf, aku belum bisa membalas karena %{who} menolak API key-nya. Silakan periksa key-nya di Pengaturan, lalu coba lagi."
@@ -284,3 +285,14 @@ profile_insights:
 export:
   ready_title: "Datamu sudah siap"
   ready_body: "Salinan data Nomi yang kamu minta sudah siap. Unduh dari Pengaturan › Ketentuan & privasi dalam 7 hari."
+waitlist:
+  welcome_subject: "Kamu udah gabung daftar tunggu Nomi"
+  welcome_title: "Makasih udah gabung!"
+  welcome_title_named: "Makasih udah gabung, %{name}!"
+  welcome_story: "Kita lagi nyiapin Nomi yang baru: kru yang bantu kamu bikin aplikasi sendiri buat usahamu. Mulai dari kasir, rekap stok, sampai booking, cukup ngobrol aja."
+  welcome_launch: "Rilisnya %{date}. Sebelum itu kamu bakal dapet kabar dari kita, tapi nggak bakal sering kok."
+  welcome_manifesto: "Kalau penasaran kenapa kita bikin ini, baca dulu manifesto kita."
+  welcome_action: "Baca manifesto"
+  wave_greeting: "Halo,"
+  wave_greeting_named: "Halo %{name},"
+  reason: "Kamu dapet email ini karena gabung daftar tunggu Nomi."

@@ -130,6 +130,8 @@ pub enum LlmError {
     /// their own to fall back on.
     #[error("monthly token quota used up")]
     QuotaExceeded,
+    #[error("the public beta is closed")]
+    BetaClosed,
 }
 
 impl LlmError {
@@ -154,7 +156,7 @@ impl LlmError {
                     .and_then(|code| code.parse::<u16>().ok())
                     .is_some_and(retryable_status)
             }
-            LlmError::ParseError(_) | LlmError::QuotaExceeded => false,
+            LlmError::ParseError(_) | LlmError::QuotaExceeded | LlmError::BetaClosed => false,
         }
     }
 }
@@ -200,6 +202,7 @@ mod tests {
         assert!(!LlmError::ProviderError("openai returned 401 Unauthorized: bad key".into()).is_retryable());
         assert!(!LlmError::ProviderError("openai returned 400 Bad Request: context too long".into()).is_retryable());
         assert!(!LlmError::QuotaExceeded.is_retryable());
+        assert!(!LlmError::BetaClosed.is_retryable());
     }
 
     use super::*;
