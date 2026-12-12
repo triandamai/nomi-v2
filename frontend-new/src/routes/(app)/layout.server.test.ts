@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeEvent, thrown } from '$lib/server/testing/fakeEvent';
 
+const publicEnv: Record<string, string | undefined> = {};
+vi.mock('$env/dynamic/public', () => ({ env: publicEnv }));
 vi.mock('$lib/server/maintenance', () => ({ getMaintenance: async () => false }));
 vi.mock('$lib/server/shell', () => ({ loadShell: async () => ({ person: { name: 'Siti' } }) }));
 const legalStatus = vi.fn(async () => null as unknown);
@@ -13,6 +15,11 @@ vi.mock('$lib/server/platform', () => ({
 }));
 
 const { load } = await import('./+layout.server');
+
+afterEach(() => {
+	delete publicEnv.PUBLIC_LANDING_HOST;
+	delete publicEnv.PUBLIC_APP_HOST;
+});
 
 const visit = (url: string, locals: Partial<App.Locals> = {}) => {
 	const event = fakeEvent({ url, locals }) as unknown as Record<string, unknown>;
@@ -46,6 +53,8 @@ describe('the app’s front door', () => {
 	it('sends a signed-out visitor at the bare root to the waiting list while the public beta is closed', async () => {
 		platform.beta = 'closed';
 		expect(await thrown(() => visit('http://localhost/'))).toMatchObject({ status: 303, location: '/waitlist' });
+		Object.assign(publicEnv, { PUBLIC_LANDING_HOST: 'nomi.build', PUBLIC_APP_HOST: 'app.nomi.build' });
+		expect(await thrown(() => visit('https://app.nomi.build/'))).toMatchObject({ status: 303, location: 'https://nomi.build/' });
 		platform.beta = 'open';
 	});
 

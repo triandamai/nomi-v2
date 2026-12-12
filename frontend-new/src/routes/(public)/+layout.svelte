@@ -16,13 +16,13 @@
 </script>
 
 <div class="pl-root" data-nv-root data-theme={data.theme}>
-	<PublicShell homeHref="/waitlist" homeLabel={m.public_home()} navLabel={m.public_nav_label()} {nav}>
+	<PublicShell homeHref={data.waitlistHome} homeLabel={m.public_home()} navLabel={m.public_nav_label()} {nav}>
 		{#snippet trailing()}
 			<button type="button" class="pl-link" aria-label={m.public_language()} onclick={() => setLocale(otherLocale)}>
 				{otherLocale.toUpperCase()}
 			</button>
-			{#if !data.signedIn && !page.url.pathname.startsWith('/waitlist')}
-				<a class="pl-cta" href="/waitlist#join">{m.waitlist_form_submit()}</a>
+			{#if !data.signedIn && page.url.pathname !== data.waitlistHome && !page.url.pathname.startsWith('/waitlist')}
+				<a class="pl-cta" href={`${data.waitlistHome}#join`}>{m.waitlist_form_submit()}</a>
 			{/if}
 		{/snippet}
 		{#snippet footer()}

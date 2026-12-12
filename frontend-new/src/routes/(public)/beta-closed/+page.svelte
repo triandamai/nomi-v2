@@ -118,7 +118,7 @@
 			<Icon icon={ArrowRight} size={14} />
 		</a>
 		<form method="POST" action="/sign-out">
-			<input type="hidden" name="redirect_to" value="/waitlist" />
+			<input type="hidden" name="redirect_to" value={data.waitlistHome} />
 			<Button variant="ghost" type="submit">
 				<Icon icon={LogOut} size={14} />
 				<span>{m.beta_closed_sign_out()}</span>

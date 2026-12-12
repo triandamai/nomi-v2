@@ -10,6 +10,7 @@ export interface Domains {
 
 /** The route the landing page lives at in this app. */
 export const LANDING_ROUTE = '/welcome';
+export const WAITLIST_ROUTE = '/waitlist';
 
 /**
  * Built app files, the health check and the public legal pages (with their PDFs), which the landing
@@ -26,9 +27,16 @@ const FILE = /\.[a-z0-9]+$/i;
 const split = (domains: Domains): domains is Required<Domains> => Boolean(domains.landing && domains.app);
 
 /** The route to render for this address: the landing page at the landing domain's root. */
-export function landingRoute(url: { hostname: string; pathname: string }, domains: Domains): string | undefined {
-	if (split(domains) && url.hostname === domains.landing && url.pathname === '/') return LANDING_ROUTE;
+export function landingRoute(url: { hostname: string; pathname: string }, domains: Domains, beta: 'open' | 'closed' = 'open'): string | undefined {
+	if (split(domains) && url.hostname === domains.landing && url.pathname === '/') return beta === 'closed' ? WAITLIST_ROUTE : LANDING_ROUTE;
 	return undefined;
+}
+
+export const waitlistHome = (hostname: string, domains: Domains, beta: 'open' | 'closed' = 'open'): string =>
+	onLanding(hostname, domains) && beta === 'closed' ? '/' : WAITLIST_ROUTE;
+
+export function landingUrl(url: { hostname: string; protocol: string }, domains: Domains, fallback: string): string {
+	return split(domains) && url.hostname === domains.app ? `${url.protocol}//${domains.landing}/` : fallback;
 }
 
 /** The two hosts from the environment (PUBLIC_LANDING_HOST, PUBLIC_APP_HOST). */

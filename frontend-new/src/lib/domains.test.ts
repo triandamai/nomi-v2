@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appHref, crossDomainRedirect, domainsFrom, landingHome, landingRoute, onLanding } from './domains';
+import { appHref, crossDomainRedirect, domainsFrom, landingHome, landingRoute, landingUrl, onLanding, waitlistHome } from './domains';
 
 describe('domainsFrom', () => {
 	it('reads both hosts, treating empty as unset', () => {
@@ -28,18 +28,35 @@ const at = (href: string) => {
 };
 
 describe('landingRoute', () => {
-	it('shows the landing page at the landing domain root', () => {
+	it('shows the landing page at the landing domain root when beta is open and waitlist when closed', () => {
 		expect(landingRoute(at('https://nomi.build/'), domains)).toBe('/welcome');
+		expect(landingRoute(at('https://nomi.build/'), domains, 'open')).toBe('/welcome');
+		expect(landingRoute(at('https://nomi.build/'), domains, 'closed')).toBe('/waitlist');
 	});
 
 	it('leaves the app domain and other paths alone', () => {
-		expect(landingRoute(at('https://app.nomi.build/'), domains)).toBeUndefined();
-		expect(landingRoute(at('https://nomi.build/chat'), domains)).toBeUndefined();
+		expect(landingRoute(at('https://app.nomi.build/'), domains, 'closed')).toBeUndefined();
+		expect(landingRoute(at('https://nomi.build/chat'), domains, 'closed')).toBeUndefined();
 	});
 
 	it('does nothing with one domain (dev, previews)', () => {
-		expect(landingRoute(at('http://localhost:5175/'), {})).toBeUndefined();
-		expect(landingRoute(at('https://nomi.build/'), { landing: 'nomi.build' })).toBeUndefined();
+		expect(landingRoute(at('http://localhost:5175/'), {}, 'closed')).toBeUndefined();
+		expect(landingRoute(at('https://nomi.build/'), { landing: 'nomi.build' }, 'closed')).toBeUndefined();
+	});
+});
+
+describe('waitlistHome and landingUrl', () => {
+	it('uses the landing root as the waitlist home only on the landing domain when beta is closed', () => {
+		expect(waitlistHome('nomi.build', domains, 'closed')).toBe('/');
+		expect(waitlistHome('nomi.build', domains, 'open')).toBe('/waitlist');
+		expect(waitlistHome('app.nomi.build', domains, 'closed')).toBe('/waitlist');
+		expect(waitlistHome('localhost', {}, 'closed')).toBe('/waitlist');
+	});
+
+	it('points app-domain visitors to the landing domain root and keeps fallback on one domain', () => {
+		expect(landingUrl(at('https://app.nomi.build/'), domains, '/waitlist')).toBe('https://nomi.build/');
+		expect(landingUrl(at('https://nomi.build/'), domains, '/waitlist')).toBe('/waitlist');
+		expect(landingUrl(at('http://localhost:5175/'), {}, '/waitlist')).toBe('/waitlist');
 	});
 });
 
