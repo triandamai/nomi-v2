@@ -349,7 +349,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 		name: 'Web App v2 & Design System v4',
 		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Paraglide EN/ID · Vite 8 · Cloudflare Workers',
 		port: '5175 (prod 3000 / CF Workers)',
-		deployTarget: 'Cloudflare Workers + Static Assets (nomi-web, nomi-gallery via cloudflare-deploy.yml) + Shipyard Docker fallback',
+		deployTarget: 'Cloudflare Workers + Static Assets (nomi-web, nomi-gallery via staging.yml / release.yml)',
 		summary: 'Code-first Nomi Design System v4 ($lib/ui/ + /ds portal + /redesign full-app preview) alongside legacy $lib/ds surfaces and real-backend E2E.',
 		highlights: [
 			'Nomi DS v4 lives in src/lib/ui/ (OKLCH tokens, 14 primitives, 21 blocks, 4 shells, two-way INDEX.md) with live Desktop/Tablet/Mobile showcase at /ds.',
@@ -379,7 +379,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 		name: 'Nomi Desk (portal.nomi.build)',
 		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Postgres · $ds shared · Cloudflare Workers',
 		port: '5180 (prod 3000 / CF Workers)',
-		deployTarget: 'Cloudflare Workers + Hyperdrive/TCP Postgres (nomi-desk via cloudflare-deploy.yml) + Shipyard Docker fallback',
+		deployTarget: 'Cloudflare Workers + Hyperdrive/TCP Postgres (nomi-desk via desk-release.yml)',
 		summary: 'Unified internal team portal for GTM content calendar, Launch Plan, GitHub Branches & Releases, Ask Nomi (⌘K), Team management, and Source Brain.',
 		highlights: [
 			'Restricted to @nomi.build accounts with scrypt password hashing and SHA-256 session cookies.',
@@ -596,7 +596,7 @@ export const ENGINEERING_RULES = [
 	},
 	{
 		title: 'CI quality gates (fix red PRs until green)',
-		detail: 'Every failing/red CI check on a PR must be investigated and fixed until green. Backend enforces Rust 1.99.1 + cargo llvm-cov coverage floors; frontend-new enforces check, unit + Chromium component tests, test:twins, build, Playwright pen-parity, and real-backend E2E; desk enforces check, Postgres DB tests, build, and Docker build.',
+		detail: 'Every failing/red CI check on a PR must be investigated and fixed until green. Backend enforces Rust 1.99.1 + cargo llvm-cov coverage floors; frontend-new enforces check, unit + Chromium component tests, build, Cloudflare Workers + gallery dry-run builds, and Playwright + real-backend E2E; desk enforces check, Postgres DB tests, and Cloudflare Workers dry-run build.',
 	},
 ];
 

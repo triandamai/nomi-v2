@@ -304,19 +304,33 @@ jobs:
           path: frontend-new/coverage
           retention-days: 14
 
-  docker:
-    name: Frontend new (Docker image builds)
+  cloudflare:
+    name: Frontend new (Cloudflare Workers + gallery build)
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend-new
     steps:
       - uses: actions/checkout@v6
 
-      - uses: docker/setup-buildx-action@v4
-
-      # Built, not pushed: release.yml publishes and deploys it from a version tag.
-      - name: Build image
-        uses: docker/build-push-action@v7
+      - name: Install Node
+        uses: actions/setup-node@v6
         with:
-          context: frontend-new
-          push: false
-          cache-from: type=gha,scope=frontend-new
-          cache-to: type=gha,mode=max,scope=frontend-new
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend-new/package-lock.json
+
+      - name: npm ci
+        run: npm ci
+
+      - name: Build frontend-new Cloudflare Worker (dry run)
+        env:
+          DEPLOY_TARGET: cloudflare
+        run: |
+          npm run build:cf
+          npx --yes wrangler@4.151.1 deploy --dry-run --env staging --outdir /tmp/wrangler-web-dryrun
+
+      - name: Build design-system gallery Worker (dry run)
+        run: |
+          npm run build:gallery
+          npx --yes wrangler@4.151.1 deploy -c wrangler.gallery.jsonc --dry-run --env staging --outdir /tmp/wrangler-gallery-dryrun

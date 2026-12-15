@@ -1,9 +1,9 @@
 name: Desk
 
 # Nomi Desk (desk/): the team's internal content and go-to-market workspace. Type check, unit tests,
-# the database tests against a real Postgres, a production build and the Docker image. Runs when the
-# desk, the design system it borrows from frontend-new, or this file changed.
-# Built, not pushed: desk-release.yml publishes and deploys it from a desk-v* tag.
+# the database tests against a real Postgres, and Cloudflare Workers build verification. Runs when
+# the desk, the design system it borrows from frontend-new, or this file changed.
+# Deployed to Cloudflare Workers from desk-v* tags via desk-release.yml.
 on:
   pull_request:
     paths:
@@ -66,16 +66,9 @@ jobs:
         env:
           DESK_TEST_DATABASE_URL: postgres://desk:desk@localhost:5432/desk_test
 
-      - name: Build
-        run: npm run build
-
-      - uses: docker/setup-buildx-action@v4
-
-      - name: Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: desk/Dockerfile
-          push: false
-          cache-from: type=gha,scope=desk
-          cache-to: type=gha,mode=max,scope=desk
+      - name: Build for Cloudflare Workers (dry run)
+        env:
+          DEPLOY_TARGET: cloudflare
+        run: |
+          npm run build:cf
+          npx wrangler deploy --dry-run --env staging --outdir /tmp/wrangler-desk-dryrun

@@ -335,7 +335,7 @@ Run before every UI push: \`cd frontend-new && npx vitest run --project unit src
 		position: 1,
 		body: `# System Architecture Deep Dive
 
-Nomi runs as a modular monorepo with five core workspaces: backend services and Relay deploy onto **Shipyard**, web frontends (\`frontend-new/\`, \`desk/\`, and the design-system \`gallery\`) deploy onto **Cloudflare Workers + Static Assets** (with Docker/Shipyard fallback via \`adapter-node\`), native binaries ship via GitHub Releases, and the Relay SDK/CLI ships to npm.
+Nomi runs as a modular monorepo with five core workspaces: backend services and Relay deploy onto **Shipyard**, web frontends (\`frontend-new/\`, \`desk/\`, and the design-system \`gallery\`) deploy exclusively onto **Cloudflare Workers + Static Assets** via \`staging.yml\`, \`release.yml\`, and \`desk-release.yml\`, native binaries ship via GitHub Releases, and the Relay SDK/CLI ships to npm. Legacy \`frontend/\` is retired from CI and deployment.
 
 ## Workspace breakdown
 
@@ -423,8 +423,8 @@ gh pr create --base "$(.github/scripts/pr-base.sh)"
 | Workspace | Command / Gate |
 |---|---|
 | \`backend/\` | \`cargo llvm-cov --workspace\` against Postgres 16 + EMQX with crate coverage floors |
-| \`frontend-new/\` | \`npm run check && npm run test:unit && npm run test:components && npm run build && npm run build:cf && npm run test:e2e\` |
-| \`desk/\` | \`npm run check && DESK_TEST_DATABASE_URL=... npm test && npm run build && npm run build:cf\` + Docker build |
+| \`frontend-new/\` | \`npm run check && npm run test:unit && npm run test:components && npm run build && npm run build:cf && npm run build:gallery && npm run test:e2e\` |
+| \`desk/\` | \`npm run check && DESK_TEST_DATABASE_URL=... npm test && npm run build:cf\` |
 | \`relay/\` | \`cargo test --workspace\` + \`deno task test\` + JS workspace tests |
 | Repo-wide | \`scripts/check-no-ai-attribution.sh\` + \`no-comments\` check (\`.claude/agents/comment-sicko.md\`) |
 

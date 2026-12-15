@@ -129,14 +129,10 @@ npm test                                   # unit tests
 DESK_TEST_DATABASE_URL=postgres://desk:desk@localhost:5433/desk_test npm test   # plus the database tests
 ```
 
-## Deploy (Cloudflare Workers & Shipyard)
+## Deploy (Cloudflare Workers)
 
-- **Cloudflare Workers:** `npm run build:cf` builds Desk with `@sveltejs/adapter-cloudflare` (SQL migrations are bundled at build time via `import.meta.glob`, and `runWithRequestDb` in `src/hooks.server.ts` scopes each Postgres connection per request for Cloudflare Hyperdrive or direct `DATABASE_URL` TCP sockets). Deploy manually with `npm run deploy:cf:staging` / `npm run deploy:cf:prod`, or automatically via `.github/workflows/cloudflare-deploy.yml`. Full setup: [../docs/cloudflare-deployment.md](../docs/cloudflare-deployment.md).
-- **Shipyard (Docker):** `.github/workflows/desk.yml` runs the checks and builds the Docker image on PRs and pushes that touch the desk or the design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which pushes the image to the Shipyard registry and triggers the staging or production deploy hook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` or `SHIPYARD_DESK_DEPLOY_HOOK`). One-time setup on Shipyard:
+`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, and Cloudflare Workers dry-run build verification (`npm run build:cf`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which deploys Desk directly to Cloudflare Workers (`nomi-desk-staging` for `-staging*` tags, `nomi-desk` for production tags).
 
-1. Create an app from the `desk` image and attach a Postgres database (`DATABASE_URL`).
-2. Set `ORIGIN` (the public address) and `DESK_DEFAULT_PASSWORD` or `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
-3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK` (and `STAGING_SHIPYARD_DESK_DEPLOY_HOOK` for staging). The registry secrets are the ones the
-   release already uses.
+SQL migrations are bundled at build time via `import.meta.glob`, and `runWithRequestDb` in `src/hooks.server.ts` scopes each Postgres connection per request for Cloudflare Hyperdrive or direct `DATABASE_URL` TCP sockets. Manual deploy: `npm run deploy:cf:staging` / `npm run deploy:cf:prod`. Full setup: [../docs/cloudflare-deployment.md](../docs/cloudflare-deployment.md).
 
 Health check: `GET /health`.

@@ -137,12 +137,12 @@ Add the following under **GitHub Repo → Settings → Secrets and variables →
 - `STAGING_CF_DESK_HYPERDRIVE_ID`
 - `CF_DESK_HYPERDRIVE_ID`
 
-### How `.github/workflows/cloudflare-deploy.yml` runs
-Strictly tag-driven, matching Nomi's Desk Releases workflow (no manual prompts or branch-push deploys):
-- `v*.*.*-staging*` → deploys `frontend-new` + `gallery` to `staging`
-- `v*.*.*` (or `.patchN` / `.hotfixN`) → deploys `frontend-new` + `gallery` to `production`
-- `desk-v*.*.*-staging*` → deploys `desk` to `staging`
-- `desk-v*.*.*` (or `.patchN` / `.hotfixN`) → deploys `desk` to `production`
+### How tag-driven deploys work
+Cloudflare Workers deployment is integrated directly into Nomi's tag-driven release workflows (cut from Desk Releases):
+- `v*.*.*-staging*` ([staging.yml](../.github/workflows/staging.yml)) → deploys backend (Shipyard), then `frontend-new` (`nomi-web-staging`, with baked `RELEASE_NOTES`) + `gallery` (`nomi-gallery-staging`) to Cloudflare Workers
+- `v*.*.*` / `.patchN` / `.hotfixN` ([release.yml](../.github/workflows/release.yml)) → deploys backend (Shipyard), then `frontend-new` (`nomi-web`, with baked `RELEASE_NOTES`) + `gallery` (`nomi-gallery`) to Cloudflare Workers
+- `desk-v*.*.*-staging*` ([desk-release.yml](../.github/workflows/desk-release.yml)) → deploys `desk` (`nomi-desk-staging`) to Cloudflare Workers
+- `desk-v*.*.*` / `.patchN` / `.hotfixN` ([desk-release.yml](../.github/workflows/desk-release.yml)) → deploys `desk` (`nomi-desk`) to Cloudflare Workers
 
 ---
 
