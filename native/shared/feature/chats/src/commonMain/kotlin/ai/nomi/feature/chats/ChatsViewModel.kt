@@ -2,7 +2,7 @@ package ai.nomi.feature.chats
 
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.Session
 import ai.nomi.data.SessionRepository
 import androidx.lifecycle.ViewModel
@@ -36,7 +36,7 @@ class ChatsViewModel(
         mutableRefreshing.value = true
         viewModelScope.launch {
             try {
-                AppErrorHandler.run(
+                Executor.run(
                     context = "chats: refresh",
                     onError = { error, raw ->
                         log("chats: refresh failed: $raw")

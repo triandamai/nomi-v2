@@ -2,7 +2,7 @@ package ai.nomi.feature.notifications
 
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.NotificationItem
 import ai.nomi.data.NotificationRepository
 import androidx.lifecycle.ViewModel
@@ -40,7 +40,7 @@ class NotificationsViewModel(
         block: suspend () -> Unit,
     ) {
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "notifications: $what",
                 onError = { error, raw ->
                     log("notifications: $what failed: $raw")

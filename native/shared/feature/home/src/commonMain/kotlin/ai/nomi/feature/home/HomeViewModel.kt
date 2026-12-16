@@ -3,7 +3,7 @@ package ai.nomi.feature.home
 import ai.nomi.core.AppError
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.Session
@@ -174,7 +174,7 @@ class HomeViewModel(
         form.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
-                AppErrorHandler.run(
+                Executor.run(
                     context = "home: starting a chat",
                     onError = { error, raw ->
                         log("home: starting a chat failed: $raw")
@@ -200,7 +200,7 @@ class HomeViewModel(
     }
 
     private suspend fun attempt(what: String, block: suspend () -> Unit) {
-        AppErrorHandler.run(
+        Executor.run(
             context = "home: $what",
             onError = { error, raw ->
                 log("home: $what failed: $raw")

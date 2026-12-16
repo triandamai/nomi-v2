@@ -2,7 +2,7 @@ package ai.nomi.feature.auth
 
 import ai.nomi.core.AppError
 import ai.nomi.core.AppErrorEvent
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.NativeGoogleSignInResult
 import ai.nomi.data.SessionGate
 import ai.nomi.network.EmailCodeError
@@ -101,7 +101,7 @@ class SignInViewModel(
         if (mutableState.value.busy || mutableState.value.googleBusy) return
         mutableState.update { it.copy(googleBusy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in google",
                 onError = { error, _ ->
                     mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error) { continueWithGoogle(signIn) }) }
@@ -146,7 +146,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in forgot-password",
                 onError = { error, _ ->
                     mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::sendResetLink)) }
@@ -176,7 +176,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in",
                 onError = { error, _ ->
                     if (error is AppError.Unauthorized) {
@@ -204,7 +204,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in verify-code",
                 onError = { error, raw ->
                     if (raw is EmailCodeException) {
@@ -233,7 +233,7 @@ class SignInViewModel(
         if (current.busy || current.mustStartOver) return
         mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in resend-code",
                 onError = { error, raw ->
                     if (raw is EmailCodeException) {

@@ -5,9 +5,17 @@ import ai.nomi.core.AppErrorEvent
 import ai.nomi.network.ApiException
 import ai.nomi.sdk.NomiException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
 
 /** App-wide reactive holder for the currently shown error overlay bottom sheet. */
 class AppErrorCenter {
@@ -15,23 +23,69 @@ class AppErrorCenter {
     val current: StateFlow<AppErrorEvent?> = mutableCurrent.asStateFlow()
 
     fun report(error: AppError, onRetry: (() -> Unit)? = null) {
-        mutableCurrent.value = AppErrorEvent(error, onRetry)
+        mutableCurrent.update { AppErrorEvent(error, onRetry) }
     }
 
     fun report(throwable: Throwable, onRetry: (() -> Unit)? = null) {
-        report(AppErrorHandler.classify(throwable), onRetry)
+        report(Executor.classify(throwable), onRetry)
     }
 
     fun dismiss() {
-        mutableCurrent.value = null
+        mutableCurrent.update { null }
     }
 }
 
 /**
- * Central error classifier and coroutine-safe runner for the native app.
- * Replaces ad-hoc `try/catch` blocks with exhaustive [AppError] classification and consistent logging.
+ * Central thread-safe coroutine executor and error classifier for the native app.
+ *
+ * Serializes concurrent [run] / [runReporting] calls sharing the same [key] (defaulting to
+ * `context`) via a KMP-safe per-key [Mutex] with coroutine-context re-entrancy tracking so
+ * concurrent callers across threads never race and nested calls on the same coroutine never
+ * deadlock.
  */
-object AppErrorHandler {
+object Executor {
+    private class KeyLock {
+        val mutex = Mutex()
+        var waiters = 0
+    }
+
+    private class HeldKeys(val keys: Set<String>) : AbstractCoroutineContextElement(Key) {
+        companion object Key : CoroutineContext.Key<HeldKeys>
+    }
+
+    private val registryLock = Mutex()
+    private val keyLocks = mutableMapOf<String, KeyLock>()
+
+    @PublishedApi
+    internal suspend fun <T> withKeyLock(key: String, block: suspend () -> T): T {
+        val held = currentCoroutineContext()[HeldKeys]?.keys.orEmpty()
+        if (key in held) return block()
+
+        val entry = registryLock.withLock {
+            val lock = keyLocks.getOrPut(key) { KeyLock() }
+            lock.waiters++
+            lock
+        }
+        var acquired = false
+        try {
+            entry.mutex.lock()
+            acquired = true
+            return withContext(HeldKeys(held + key)) { block() }
+        } finally {
+            if (acquired) {
+                entry.mutex.unlock()
+            }
+            withContext(NonCancellable) {
+                registryLock.withLock {
+                    entry.waiters--
+                    if (entry.waiters == 0 && keyLocks[key] === entry) {
+                        keyLocks.remove(key)
+                    }
+                }
+            }
+        }
+    }
+
     /** Classifies any [Throwable] from the Rust SDK, HTTP layer, or platform into a concrete [AppError]. */
     fun classify(throwable: Throwable): AppError {
         val raw = buildTechnicalDetails(throwable)
@@ -50,22 +104,26 @@ object AppErrorHandler {
     }
 
     /**
-     * Runs [block], always rethrows [CancellationException], logs any other failure, and invokes [onError]
-     * with both the classified [AppError] and original [Throwable].
+     * Runs [block] serialized per [key] (defaults to [context]), always rethrows
+     * [CancellationException], logs any other failure, and invokes [onError] with both the
+     * classified [AppError] and original [Throwable].
      */
     suspend inline fun <T> run(
         context: String = "app",
+        key: String = context,
         crossinline onError: (AppError, Throwable) -> Unit,
         crossinline block: suspend () -> T,
-    ): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (t: Throwable) {
-        val classified = classify(t)
-        println("nomi: $context failed [${classified.code}]: ${classified.technicalDetails ?: t}")
-        onError(classified, t)
-        null
+    ): T? = withKeyLock(key) {
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            val classified = classify(t)
+            println("nomi: $context failed [${classified.code}]: ${classified.technicalDetails ?: t}")
+            onError(classified, t)
+            null
+        }
     }
 
     /** Classifies and logs a failure already captured in a [Result], invoking [onError] with the classified [AppError]. */
@@ -80,14 +138,16 @@ object AppErrorHandler {
         onError(classified, throwable)
     }
 
-    /** Runs [block] and surfaces any failure directly in [center]'s overlay bottom sheet. */
+    /** Runs [block] serialized per [key] and surfaces any failure directly in [center]'s overlay bottom sheet. */
     suspend inline fun <T> runReporting(
         center: AppErrorCenter,
         context: String = "app",
+        key: String = context,
         noinline onRetry: (() -> Unit)? = null,
         crossinline block: suspend () -> T,
     ): T? = run(
         context = context,
+        key = key,
         onError = { error, _ -> center.report(error, onRetry) },
         block = block,
     )

@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.plan
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.UsageRepository
 import ai.nomi.network.PlanOptionDto
 import ai.nomi.network.PlansOverviewDto
@@ -68,7 +68,7 @@ class PlanViewModel(
             val overview = overviewResult.getOrNull()
             if (overview == null) {
                 overviewResult.exceptionOrNull()?.let { throwable ->
-                    AppErrorHandler.handle(throwable, context = "plan: refresh") { error, _ ->
+                    Executor.handle(throwable, context = "plan: refresh") { error, _ ->
                         mutableState.update { it.copy(loading = false, brief = brief ?: it.brief, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -97,7 +97,7 @@ class PlanViewModel(
                     if (url.isNotBlank()) onCheckoutUrl(url)
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "plan: upgrade") { error, _ ->
+                    Executor.handle(throwable, context = "plan: upgrade") { error, _ ->
                         mutableState.update { it.copy(busyPlanId = null, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -118,7 +118,7 @@ class PlanViewModel(
                     }
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "plan: join waitlist") { error, _ ->
+                    Executor.handle(throwable, context = "plan: join waitlist") { error, _ ->
                         mutableState.update { it.copy(busyPlanId = null, error = error.message) }
                         errorCenter?.report(error)
                     }

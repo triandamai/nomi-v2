@@ -1,7 +1,7 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.ModelsRepository
 import ai.nomi.data.SessionRepository
@@ -89,7 +89,7 @@ class NewChatViewModel(
         mutableBusy.value = true
         mutableError.value = null
         viewModelScope.launch {
-            val id = createdId ?: AppErrorHandler.run(
+            val id = createdId ?: Executor.run(
                 context = "new chat: creating",
                 onError = { error, raw ->
                     log("new chat: creating failed: $raw")
@@ -105,7 +105,7 @@ class NewChatViewModel(
                 modelsRepo.setChatModel(id, chosenKey)
             }
             // send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
-            val sent = AppErrorHandler.run(
+            val sent = Executor.run(
                 context = "new chat: first message",
                 onError = { error, raw ->
                     log("new chat: first message failed: $raw")
