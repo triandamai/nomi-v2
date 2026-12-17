@@ -235,6 +235,16 @@
 		};
 	});
 
+	function portal(node: HTMLElement) {
+		const target = node.closest('[data-nv-root]') ?? document.body;
+		if (node.parentElement !== target) {
+			target.appendChild(node);
+		}
+		return () => {
+			node.remove();
+		};
+	}
+
 	function onkeydown(event: KeyboardEvent) {
 		if (open && event.key === 'Escape') {
 			event.preventDefault();
@@ -248,6 +258,7 @@
 {#if open}
 	<div
 		bind:this={backdropEl}
+		{@attach portal}
 		class="nv-dlg-backdrop"
 		role="presentation"
 		onclick={(e) => {

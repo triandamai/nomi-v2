@@ -5383,5 +5383,17 @@
 	"waitlist_captcha_dialog_title": "Quick security check",
 	"waitlist_captcha_dialog_subtitle": "Confirm you’re human to finish joining the waitlist.",
 	"waitlist_captcha_dialog_cancel": "Cancel",
-	"waitlist_captcha_dialog_retry": "Try again"
+	"waitlist_captcha_dialog_retry": "Try again",
+	"admin_waitlist_mode_section": "Waiting list mode",
+	"admin_waitlist_mode_desc": "When enabled, visitors see the waiting list until production release and only staff can sign in. Disable it when launching to production.",
+	"admin_waitlist_mode_active": "Enabled",
+	"admin_waitlist_mode_inactive": "Disabled",
+	"admin_waitlist_mode_enable": "Enable waiting list",
+	"admin_waitlist_mode_disable": "Disable waiting list",
+	"admin_waitlist_mode_enable_title": "Enable waiting list mode?",
+	"admin_waitlist_mode_enable_body": "Visitors will be directed to the waiting list until production release. {count} non-staff users will move to the front of the waitlist and can still sign in to download their projects and data. Staff keep full access.",
+	"admin_waitlist_mode_disable_title": "Disable waiting list mode?",
+	"admin_waitlist_mode_disable_body": "Production access will open for everyone. New and existing users can sign in and use Nomi without joining the waiting list.",
+	"admin_waitlist_mode_enabled_done": "Waiting list enabled. {count} users are on the waitlist.",
+	"admin_waitlist_mode_disabled_done": "Waiting list disabled. Production access is now open."
 }

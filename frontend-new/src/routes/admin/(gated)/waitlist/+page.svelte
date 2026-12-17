@@ -12,6 +12,7 @@
 	import UsageChart, { type ChartBar } from '$lib/ds/admin/UsageChart.svelte';
 	import TextArea from '$lib/ds/admin/TextArea.svelte';
 	import Notice from '$lib/ds/admin/Notice.svelte';
+	import ConfirmDialog from '$lib/ds/admin/ConfirmDialog.svelte';
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Toggle from '$lib/ds/inputs/Toggle.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
@@ -32,6 +33,9 @@
 	const initialHeroAsset = () => (data.summary.ok ? (data.summary.data.settings.hero_asset_url ?? '') : '');
 	let open = $state(initiallyOpen());
 	let heroAssetUrl = $state(initialHeroAsset());
+	let confirmingMode = $state(false);
+	let modeBusy = $state(false);
+	let modeForm: HTMLFormElement | undefined = $state();
 
 	const dayLabel = (date: string) => new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 	const rangeLabel = (days: number) => (days === 365 ? m.admin_waitlist_range_year() : m.admin_waitlist_range_days({ days: String(days) }));
@@ -243,6 +247,68 @@
 				<StatTile label={m.admin_waitlist_unsubscribed()} value={number(countOf(s.by_status, 'unsubscribed'))} />
 			</div>
 		</section>
+
+		{#if data.beta.ok}
+			{@const beta = data.beta.data}
+			{@const waitlistActive = beta.beta === 'closed'}
+			<div id="waitlist-mode" class="scroll-mt-6">
+				{#snippet modeFooter()}
+					<Button
+						label={waitlistActive ? m.admin_waitlist_mode_disable() : m.admin_waitlist_mode_enable()}
+						variant={waitlistActive ? 'inverse' : 'danger'}
+						loading={modeBusy}
+						onclick={() => (confirmingMode = true)}
+					/>
+				{/snippet}
+				<FormSection title={m.admin_waitlist_mode_section()} description={m.admin_waitlist_mode_desc()} footer={canManage ? modeFooter : undefined} danger={!waitlistActive}>
+					{#snippet aside()}
+						<Status kind={waitlistActive ? 'live' : 'attention'} label={waitlistActive ? m.admin_waitlist_mode_active() : m.admin_waitlist_mode_inactive()} />
+					{/snippet}
+					<div class="flex flex-col gap-4">
+						<div class="grid gap-3 sm:grid-cols-2">
+							<StatTile label={m.admin_beta_users()} value={number(beta.beta_users)} note={m.admin_beta_users_note({ count: number(beta.already_on_list) })} />
+							<StatTile label={m.admin_beta_staff()} value={number(beta.staff)} note={m.admin_beta_staff_note({ domains: beta.staff_domains.map((domain) => `@${domain}`).join(', ') })} />
+						</div>
+						<p class="font-mono text-label text-text-3">{m.admin_beta_changed({ when: dateTime(beta.changed_at, language) })}</p>
+					</div>
+					{#if form?.action === 'mode' && form.ok}
+						{@const modeResult = form.data as { beta: string; moved_to_waitlist: number }}
+						<Notice kind="success" text={modeResult.beta === 'closed' ? m.admin_waitlist_mode_enabled_done({ count: number(modeResult.moved_to_waitlist) }) : m.admin_waitlist_mode_disabled_done()} />
+					{:else if form?.action === 'mode' && !form.ok}
+						<Notice kind="error" text={m.admin_waitlist_action_failed()} detail={form.problem?.message || undefined} />
+					{/if}
+				</FormSection>
+
+				<form
+					bind:this={modeForm}
+					method="POST"
+					action="?/mode"
+					hidden
+					use:enhance={() => {
+						modeBusy = true;
+						return async ({ update }) => {
+							await update({ reset: false });
+							modeBusy = false;
+						};
+					}}
+				>
+					<input type="hidden" name="beta" value={waitlistActive ? 'open' : 'closed'} />
+				</form>
+
+				<ConfirmDialog
+					bind:open={confirmingMode}
+					title={waitlistActive ? m.admin_waitlist_mode_disable_title() : m.admin_waitlist_mode_enable_title()}
+					body={waitlistActive ? m.admin_waitlist_mode_disable_body() : m.admin_waitlist_mode_enable_body({ count: number(beta.beta_users) })}
+					confirmLabel={waitlistActive ? m.admin_waitlist_mode_disable() : m.admin_waitlist_mode_enable()}
+					cancelLabel={m.admin_cancel()}
+					busy={modeBusy}
+					onconfirm={() => {
+						confirmingMode = false;
+						modeForm?.requestSubmit();
+					}}
+				/>
+			</div>
+		{/if}
 
 		{#snippet footer()}<Button label={m.admin_save()} variant="inverse" type="submit" />{/snippet}
 		<form id="form-settings" class="scroll-mt-6" method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>

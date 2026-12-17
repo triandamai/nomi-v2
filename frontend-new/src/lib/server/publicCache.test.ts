@@ -38,21 +38,43 @@ describe('publicCache', () => {
 		expect(isLocalApiUrl('https://api.nomi.build')).toBe(false);
 	});
 
-	it('serves stale values immediately and refreshes in the background', async () => {
+	it('refreshes stale values on the current request and falls back to stale on error', async () => {
 		vi.useFakeTimers();
 		let calls = 0;
 		const loader = vi.fn(async () => {
 			calls += 1;
+			if (calls === 2) return { ok: false as const };
 			return { ok: true as const, value: calls };
 		});
-		const opts = { key: 'counter', ttlMs: 1_000, staleMs: 10_000, fallback: 0, forceCache: true };
+		const opts = { key: 'counter', ttlMs: 1_000, staleMs: 10_000, fallbackTtlMs: 1_000, fallback: 0, forceCache: true };
 
 		expect(await cachedPublic(opts, loader)).toBe(1);
 		vi.advanceTimersByTime(1_500);
 		expect(await cachedPublic(opts, loader)).toBe(1);
-		await vi.advanceTimersByTimeAsync(0);
-		expect(await cachedPublic(opts, loader)).toBe(2);
+		vi.advanceTimersByTime(1_500);
+		expect(await cachedPublic(opts, loader)).toBe(3);
+		expect(loader).toHaveBeenCalledTimes(3);
+	});
+
+	it('does not share in-flight promises across concurrent requests', async () => {
+		const resolvers: Array<() => void> = [];
+		const loader = vi.fn(
+			() =>
+				new Promise<{ ok: true; value: number }>((resolve) => {
+					const idx = resolvers.length + 1;
+					resolvers.push(() => resolve({ ok: true, value: idx }));
+				}),
+		);
+		const opts = { key: 'concurrent', ttlMs: 30_000, fallback: 0, forceCache: true };
+
+		const reqA = cachedPublic(opts, loader);
+		const reqB = cachedPublic(opts, loader);
+		await Promise.resolve();
 		expect(loader).toHaveBeenCalledTimes(2);
+		resolvers[0]();
+		resolvers[1]();
+		expect(await reqA).toBe(1);
+		expect(await reqB).toBe(2);
 	});
 
 	it('returns fallback and briefly caches it when the loader fails', async () => {

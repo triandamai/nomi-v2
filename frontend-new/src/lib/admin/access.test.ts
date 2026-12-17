@@ -76,6 +76,7 @@ describe('pages and areas', () => {
 				(group) => group.pages.map((page) => page.area),
 			),
 		).toEqual(['dashboard', 'dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'agents', 'projects', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration', 'configuration']);
+		expect(navGroups({ waitlist: 'view' }).flatMap((group) => group.pages.map((page) => page.href))).toEqual(['/admin/waitlist', '/admin/waitlist/people', '/admin/waitlist/email']);
 	});
 });
 
