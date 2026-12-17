@@ -464,6 +464,21 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(crate::routes::admin_storage::delete_user_storage_file),
         )
         .route(
+            "/api/admin/storage/public",
+            get(crate::routes::admin_storage::list_public_storage)
+                .post(crate::routes::admin_storage::upload_public_storage_file)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::admin_storage::MAX_PUBLIC_ASSET_BYTES)),
+        )
+        .route(
+            "/api/admin/storage/public/file",
+            get(crate::routes::admin_storage::get_public_storage_file)
+                .delete(crate::routes::admin_storage::delete_public_storage_file),
+        )
+        .route(
+            "/api/public/assets/*path",
+            get(crate::routes::admin_storage::serve_public_asset),
+        )
+        .route(
             "/api/admin/users/:id/profile",
             put(admin_users_routes::update_user_profile),
         )

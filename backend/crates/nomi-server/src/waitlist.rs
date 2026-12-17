@@ -40,21 +40,30 @@ pub struct Settings {
     pub status: String,
     pub closed_message: String,
     pub launch_date: NaiveDate,
+    pub hero_asset_url: String,
     pub updated_at: DateTime<Utc>,
 }
 
 pub async fn settings(pool: &PgPool) -> Result<Settings, sqlx::Error> {
-    sqlx::query_as("SELECT status, closed_message, launch_date, updated_at FROM waitlist_settings WHERE singleton").fetch_one(pool).await
+    sqlx::query_as("SELECT status, closed_message, launch_date, hero_asset_url, updated_at FROM waitlist_settings WHERE singleton").fetch_one(pool).await
 }
 
-pub async fn save_settings(pool: &PgPool, by: Uuid, status: &str, closed_message: &str, launch_date: NaiveDate) -> Result<Settings, sqlx::Error> {
+pub async fn save_settings(
+    pool: &PgPool,
+    by: Uuid,
+    status: &str,
+    closed_message: &str,
+    launch_date: NaiveDate,
+    hero_asset_url: &str,
+) -> Result<Settings, sqlx::Error> {
     sqlx::query_as(
-        "UPDATE waitlist_settings SET status = $1, closed_message = $2, launch_date = $3, updated_by = $4, updated_at = now() WHERE singleton \
-         RETURNING status, closed_message, launch_date, updated_at",
+        "UPDATE waitlist_settings SET status = $1, closed_message = $2, launch_date = $3, hero_asset_url = $4, updated_by = $5, updated_at = now() WHERE singleton \
+         RETURNING status, closed_message, launch_date, hero_asset_url, updated_at",
     )
     .bind(status)
     .bind(clip(closed_message, 500))
     .bind(launch_date)
+    .bind(clip(hero_asset_url, 500))
     .bind(by)
     .fetch_one(pool)
     .await

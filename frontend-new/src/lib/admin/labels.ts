@@ -29,6 +29,7 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	maintenance: m.admin_page_maintenance,
 	integrations: m.admin_page_integrations,
 	configuration: m.admin_page_configuration,
+	publicStorage: m.admin_page_public_storage,
 	waitlist: m.admin_page_waitlist,
 	waitlistPeople: m.admin_page_waitlist_people,
 	waitlistEmail: m.admin_page_waitlist_email,

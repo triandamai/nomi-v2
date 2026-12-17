@@ -29,7 +29,9 @@
 	const perDay = (value: number) => value.toLocaleString(tag, { maximumFractionDigits: value < 10 ? 1 : 0 });
 	const canManage = $derived(can(data.access, 'waitlist', 'manage'));
 	const initiallyOpen = () => (data.summary.ok ? data.summary.data.settings.status === 'open' : true);
+	const initialHeroAsset = () => (data.summary.ok ? (data.summary.data.settings.hero_asset_url ?? '') : '');
 	let open = $state(initiallyOpen());
+	let heroAssetUrl = $state(initialHeroAsset());
 
 	const dayLabel = (date: string) => new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 	const rangeLabel = (days: number) => (days === 365 ? m.admin_waitlist_range_year() : m.admin_waitlist_range_days({ days: String(days) }));
@@ -253,6 +255,32 @@
 					<input type="hidden" name="open" value={open ? 'on' : ''} />
 					<TextArea label={m.admin_waitlist_closed_message()} name="closed_message" value={s.settings.closed_message} helper={m.admin_waitlist_closed_message_helper()} maxlength={500} disabled={!canManage} />
 					<TextField label={m.admin_waitlist_launch_date()} name="launch_date" value={s.settings.launch_date} placeholder="2027-02-07" helper={m.admin_waitlist_launch_date_helper()} mono disabled={!canManage} autocomplete="off" />
+					<div class="flex flex-col gap-2">
+						<TextField
+							label={m.admin_waitlist_hero_asset()}
+							name="hero_asset_url"
+							bind:value={heroAssetUrl}
+							placeholder="https://assets.nomi.build/waitlist/hero.mp4"
+							helper={m.admin_waitlist_hero_asset_helper()}
+							mono
+							disabled={!canManage}
+							autocomplete="off"
+						/>
+						<a href="/admin/storage/public" class="w-fit text-caption text-accent underline-offset-2 hover:underline">
+							{m.admin_waitlist_hero_asset_manage()}
+						</a>
+						{#if heroAssetUrl.trim()}
+							<div class="overflow-hidden rounded-md bg-surface-2 p-2 outline -outline-offset-1 outline-border">
+								{#if /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(heroAssetUrl.trim())}
+									<video src={heroAssetUrl.trim()} controls playsinline muted class="max-h-56 w-full rounded">
+										<track kind="captions" />
+									</video>
+								{:else}
+									<img src={heroAssetUrl.trim()} alt="" class="max-h-56 w-full rounded object-contain" />
+								{/if}
+							</div>
+						{/if}
+					</div>
 					<p class="font-mono text-label text-text-3">{dateTime(s.settings.updated_at, language)}</p>
 				</div>
 				{#if form?.action === 'save' && form.ok}

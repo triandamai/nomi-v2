@@ -61,7 +61,7 @@
 </section>
 
 <div class="wl-stage wl-stage-first">
-	<ProductStage view="home" theme={data.theme} alt={m.waitlist_shot_home()} priority />
+	<ProductStage view="home" theme={data.theme} alt={m.waitlist_shot_home()} assetUrl={data.status.heroAssetUrl} priority />
 </div>
 
 <article class="wl-letter" aria-labelledby="wl-crew-title">

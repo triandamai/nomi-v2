@@ -202,6 +202,63 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(sveltekit.fetch).not.toHaveBeenCalled();
 	});
 
+	it('proxies assets.nomi.build GET requests to backend /api/public/assets/* with Range header', async () => {
+		const fetcher = vi.fn(
+			async () =>
+				new Response('video-chunk', {
+					status: 206,
+					headers: {
+						'content-type': 'video/mp4',
+						'content-range': 'bytes 0-10/100',
+						'accept-ranges': 'bytes',
+						'cache-control': 'public, max-age=3600',
+					},
+				}),
+		);
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://assets.nomi.build/waitlist/hero.mp4', { headers: { range: 'bytes=0-10' } }),
+			{ ...env, PUBLIC_ASSETS_HOST: 'assets.nomi.build' },
+			{},
+		);
+		expect(res.status).toBe(206);
+		expect(res.headers.get('content-type')).toBe('video/mp4');
+		expect(res.headers.get('content-range')).toBe('bytes 0-10/100');
+		expect(await res.text()).toBe('video-chunk');
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/public/assets/waitlist/hero.mp4');
+		expect(new Headers(calledInit.headers).get('range')).toBe('bytes=0-10');
+	});
+
+	it('streams /admin/storage/public/upload with x-file-name and x-asset-folder headers', async () => {
+		const fetcher = vi.fn(async () => new Response(JSON.stringify({ path: 'waitlist/demo.mp4' }), { status: 201, headers: { 'content-type': 'application/json' } }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://app.nomi.test/admin/storage/public/upload', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'video/mp4',
+					'x-file-name': 'demo.mp4',
+					'x-asset-folder': 'waitlist',
+				},
+				body: 'mp4-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(201);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/admin/storage/public');
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('x-file-name')).toBe('demo.mp4');
+		expect(headers.get('x-asset-folder')).toBe('waitlist');
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+	});
+
 	it('delegates normal requests to SvelteKit', async () => {
 		const handler = createCloudflareHandler(fallback);
 		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});

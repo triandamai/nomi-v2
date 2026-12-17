@@ -96,14 +96,16 @@ pub fn guess_content_type(path: &str) -> &'static str {
         "jpg" | "jpeg" => "image/jpeg",
         "gif" => "image/gif",
         "webp" => "image/webp",
+        "avif" => "image/avif",
         "ico" => "image/x-icon",
         "pdf" => "application/pdf",
         "zip" => "application/zip",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
         "ogg" => "audio/ogg",
-        "webm" => "audio/webm",
-        "mp4" => "video/mp4",
+        "webm" => "video/webm",
+        "mp4" | "m4v" => "video/mp4",
+        "mov" => "video/quicktime",
         "csv" => "text/csv; charset=utf-8",
         "woff2" => "font/woff2",
         "woff" => "font/woff",
@@ -616,6 +618,410 @@ pub async fn delete_user_storage_file(
     }
 }
 
+pub const PUBLIC_ASSETS_PREFIX: &str = "public/";
+pub const DEFAULT_PUBLIC_ASSETS_ORIGIN: &str = "https://assets.nomi.build";
+pub const MAX_PUBLIC_ASSET_BYTES: usize = 100 * 1024 * 1024;
+
+#[derive(Deserialize)]
+pub struct PublicStorageListQuery {
+    pub prefix: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PublicStorageFileQuery {
+    pub path: String,
+    pub download: Option<bool>,
+}
+
+#[derive(Deserialize)]
+pub struct PublicStorageUploadQuery {
+    pub path: Option<String>,
+    pub folder: Option<String>,
+    pub name: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PublicStorageItem {
+    pub name: String,
+    pub path: String,
+    pub folder: String,
+    pub storage_key: String,
+    pub public_url: String,
+    pub content_type: String,
+    pub size_bytes: u64,
+    pub updated_at: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct PublicStorageResponse {
+    pub backend: String,
+    pub bucket: Option<String>,
+    pub assets_origin: String,
+    pub prefix: String,
+    pub total_files: usize,
+    pub total_bytes: u64,
+    pub folders: Vec<String>,
+    pub items: Vec<PublicStorageItem>,
+}
+
+fn require_public_storage_view(claims: &nomi_auth::claims::Claims) -> Result<(), Refused> {
+    require_storage_view(claims)
+        .or_else(|_| require_admin(claims, "configuration", "view"))
+        .or_else(|_| require_admin(claims, "waitlist", "view"))
+}
+
+fn require_public_storage_manage(claims: &nomi_auth::claims::Claims) -> Result<(), Refused> {
+    require_storage_manage(claims)
+        .or_else(|_| require_admin(claims, "configuration", "manage"))
+        .or_else(|_| require_admin(claims, "waitlist", "manage"))
+}
+
+pub fn public_assets_origin() -> String {
+    std::env::var("PUBLIC_ASSETS_ORIGIN")
+        .ok()
+        .map(|s| s.trim().trim_end_matches('/').to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| DEFAULT_PUBLIC_ASSETS_ORIGIN.to_string())
+}
+
+pub fn normalize_public_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() || trimmed.contains('\0') || trimmed.contains('\\') {
+        return None;
+    }
+    let mut segments = Vec::new();
+    for seg in trimmed.split('/') {
+        let seg = seg.trim();
+        if seg.is_empty() || seg == "." || seg == ".." || seg.chars().any(|c| c.is_control()) {
+            return None;
+        }
+        segments.push(seg);
+    }
+    if segments.is_empty() {
+        None
+    } else {
+        Some(segments.join("/"))
+    }
+}
+
+pub fn normalize_public_folder(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_matches('/');
+    if trimmed.is_empty() {
+        return Some(String::new());
+    }
+    normalize_public_path(trimmed)
+}
+
+pub fn public_asset_url(origin: &str, rel_path: &str) -> String {
+    format!("{}/{}", origin.trim_end_matches('/'), rel_path.trim_start_matches('/'))
+}
+
+fn folder_of(rel_path: &str) -> String {
+    match rel_path.rsplit_once('/') {
+        Some((folder, _)) => folder.to_string(),
+        None => String::new(),
+    }
+}
+
+fn decode_header_component(raw: &str) -> String {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_nibble(bytes[i + 1]), hex_nibble(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8(out).unwrap_or_else(|_| raw.to_string())
+}
+
+fn hex_nibble(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn parse_byte_range(header_value: &str, total_len: usize) -> Option<(usize, usize)> {
+    if total_len == 0 {
+        return None;
+    }
+    let spec = header_value.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (start_str, end_str) = spec.split_once('-')?;
+    if start_str.is_empty() {
+        let suffix: usize = end_str.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total_len.saturating_sub(suffix);
+        return Some((start, total_len - 1));
+    }
+    let start: usize = start_str.parse().ok()?;
+    if start >= total_len {
+        return None;
+    }
+    let end = if end_str.is_empty() {
+        total_len - 1
+    } else {
+        end_str.parse::<usize>().ok()?.min(total_len - 1)
+    };
+    if end < start {
+        return None;
+    }
+    Some((start, end))
+}
+
+pub async fn list_public_storage(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<PublicStorageListQuery>,
+) -> Result<Json<PublicStorageResponse>, Refused> {
+    require_public_storage_view(&claims)?;
+
+    let prefix_folder = match query.prefix.as_deref() {
+        Some(raw) => normalize_public_folder(raw).ok_or((StatusCode::BAD_REQUEST, "invalid prefix"))?,
+        None => String::new(),
+    };
+    let full_prefix = if prefix_folder.is_empty() {
+        PUBLIC_ASSETS_PREFIX.to_string()
+    } else {
+        format!("{PUBLIC_ASSETS_PREFIX}{prefix_folder}/")
+    };
+
+    let objects = state.project_storage.list_prefix(&full_prefix, MAX_TOTAL_ITEMS).await.map_err(|e| {
+        tracing::error!(error = %e, prefix = %full_prefix, "admin public storage: failed to list objects");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to list public storage")
+    })?;
+
+    let origin = public_assets_origin();
+    let mut folder_set = std::collections::BTreeSet::new();
+    let mut items = Vec::with_capacity(objects.len());
+    let mut total_bytes = 0u64;
+
+    for obj in objects {
+        let Some(rel_raw) = obj.key.strip_prefix(PUBLIC_ASSETS_PREFIX) else { continue };
+        let Some(rel_path) = normalize_public_path(rel_raw) else { continue };
+        let folder = folder_of(&rel_path);
+        if !folder.is_empty() {
+            folder_set.insert(folder.clone());
+        }
+        total_bytes = total_bytes.saturating_add(obj.size_bytes);
+        items.push(PublicStorageItem {
+            name: filename_of(&rel_path),
+            public_url: public_asset_url(&origin, &rel_path),
+            content_type: guess_content_type(&rel_path).to_string(),
+            folder,
+            path: rel_path,
+            storage_key: obj.key,
+            size_bytes: obj.size_bytes,
+            updated_at: format_epoch(obj.last_modified_secs),
+        });
+    }
+
+    items.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| a.path.cmp(&b.path)));
+    let backend = if state.project_storage.is_s3() { "s3" } else { "disk" }.to_string();
+    let bucket = state.project_storage.bucket_name();
+    let total_files = items.len();
+
+    Ok(Json(PublicStorageResponse {
+        backend,
+        bucket,
+        assets_origin: origin,
+        prefix: prefix_folder,
+        total_files,
+        total_bytes,
+        folders: folder_set.into_iter().collect(),
+        items,
+    }))
+}
+
+pub async fn upload_public_storage_file(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<PublicStorageUploadQuery>,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<(StatusCode, Json<PublicStorageItem>), Refused> {
+    require_public_storage_manage(&claims)?;
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "empty file"));
+    }
+    if body.len() > MAX_PUBLIC_ASSET_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "file too large"));
+    }
+
+    let header_name = headers
+        .get("x-file-name")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_header_component);
+    let header_folder = headers
+        .get("x-asset-folder")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_header_component);
+
+    let rel_path = if let Some(raw_path) = query.path.as_deref().filter(|s| !s.trim().is_empty()) {
+        normalize_public_path(raw_path).ok_or((StatusCode::BAD_REQUEST, "invalid path"))?
+    } else {
+        let raw_name = query
+            .name
+            .as_deref()
+            .or(header_name.as_deref())
+            .ok_or((StatusCode::BAD_REQUEST, "missing file name"))?;
+        let clean_name = normalize_public_path(raw_name).ok_or((StatusCode::BAD_REQUEST, "invalid file name"))?;
+        let raw_folder = query.folder.as_deref().or(header_folder.as_deref()).unwrap_or("");
+        let clean_folder = normalize_public_folder(raw_folder).ok_or((StatusCode::BAD_REQUEST, "invalid folder"))?;
+        if clean_folder.is_empty() {
+            clean_name
+        } else {
+            format!("{clean_folder}/{clean_name}")
+        }
+    };
+
+    let guessed = guess_content_type(&rel_path);
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.split(';').next().unwrap_or("").trim())
+        .filter(|ct| !ct.is_empty() && *ct != "application/octet-stream")
+        .map(str::to_string)
+        .unwrap_or_else(|| guessed.to_string());
+
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let size_bytes = body.len() as u64;
+    state
+        .project_storage
+        .put_bytes(&storage_key, body.to_vec(), &content_type)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, key = %storage_key, "admin public storage: failed to upload object");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to upload file")
+        })?;
+
+    let origin = public_assets_origin();
+    let item = PublicStorageItem {
+        name: filename_of(&rel_path),
+        folder: folder_of(&rel_path),
+        public_url: public_asset_url(&origin, &rel_path),
+        path: rel_path,
+        storage_key,
+        content_type,
+        size_bytes,
+        updated_at: Some(Utc::now().to_rfc3339()),
+    };
+
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+pub async fn get_public_storage_file(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<PublicStorageFileQuery>,
+) -> Result<Response, Refused> {
+    require_public_storage_view(&claims)?;
+    let rel_path = normalize_public_path(&query.path).ok_or((StatusCode::BAD_REQUEST, "invalid path"))?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let Some(bytes) = state.project_storage.get_bytes(&storage_key).await.map_err(|e| {
+        tracing::error!(error = %e, key = %storage_key, "admin public storage: failed to read object");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to read file")
+    })? else {
+        return Err((StatusCode::NOT_FOUND, "file not found"));
+    };
+
+    let content_type = guess_content_type(&rel_path);
+    let safe_name = sanitize_download_name(&filename_of(&rel_path));
+    let disposition = if query.download.unwrap_or(false) {
+        format!("attachment; filename=\"{safe_name}\"")
+    } else {
+        format!("inline; filename=\"{safe_name}\"")
+    };
+
+    let mut response = bytes.into_response();
+    let headers = response.headers_mut();
+    if let Ok(val) = HeaderValue::from_str(content_type) {
+        headers.insert(header::CONTENT_TYPE, val);
+    }
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if let Ok(val) = HeaderValue::from_str(&disposition) {
+        headers.insert(header::CONTENT_DISPOSITION, val);
+    }
+    Ok(response)
+}
+
+pub async fn delete_public_storage_file(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<PublicStorageFileQuery>,
+) -> Result<StatusCode, Refused> {
+    require_public_storage_manage(&claims)?;
+    let rel_path = normalize_public_path(&query.path).ok_or((StatusCode::BAD_REQUEST, "invalid path"))?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    state.project_storage.delete_object(&storage_key).await.map_err(|e| {
+        tracing::error!(error = %e, key = %storage_key, "admin public storage: failed to delete object");
+        (StatusCode::INTERNAL_SERVER_ERROR, "failed to delete file")
+    })?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn serve_public_asset(
+    State(state): State<AppState>,
+    Path(raw_path): Path<String>,
+    req_headers: axum::http::HeaderMap,
+) -> Result<Response, StatusCode> {
+    let rel_path = normalize_public_path(&raw_path).ok_or(StatusCode::NOT_FOUND)?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let bytes = state
+        .project_storage
+        .get_bytes(&storage_key)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, key = %storage_key, "public assets: failed to read object");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let total_len = bytes.len();
+    let content_type = guess_content_type(&rel_path);
+
+    let mut response = if let Some(range_val) = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(range_val, total_len) else {
+            let mut res = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+            if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
+                res.headers_mut().insert(header::CONTENT_RANGE, v);
+            }
+            return Ok(res);
+        };
+        let slice = bytes[start..=end].to_vec();
+        let mut res = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_len}")) {
+            res.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+        res
+    } else {
+        bytes.into_response()
+    };
+
+    let headers = response.headers_mut();
+    if let Ok(val) = HeaderValue::from_str(content_type) {
+        headers.insert(header::CONTENT_TYPE, val);
+    }
+    headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    Ok(response)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -632,9 +1038,32 @@ mod tests {
     }
 
     #[test]
+    fn normalizes_public_asset_paths() {
+        assert_eq!(normalize_public_path("waitlist/hero.mp4").as_deref(), Some("waitlist/hero.mp4"));
+        assert_eq!(normalize_public_path("/waitlist/hero.mp4/").as_deref(), Some("waitlist/hero.mp4"));
+        assert_eq!(normalize_public_path("logo.png").as_deref(), Some("logo.png"));
+        assert_eq!(normalize_public_path(""), None);
+        assert_eq!(normalize_public_path("../secret"), None);
+        assert_eq!(normalize_public_path("waitlist/../secret"), None);
+        assert_eq!(normalize_public_path("a\\b"), None);
+        assert_eq!(public_asset_url("https://assets.nomi.build/", "waitlist/demo.mp4"), "https://assets.nomi.build/waitlist/demo.mp4");
+    }
+
+    #[test]
+    fn parses_byte_ranges_for_video_streaming() {
+        assert_eq!(parse_byte_range("bytes=0-99", 1000), Some((0, 99)));
+        assert_eq!(parse_byte_range("bytes=500-", 1000), Some((500, 999)));
+        assert_eq!(parse_byte_range("bytes=-100", 1000), Some((900, 999)));
+        assert_eq!(parse_byte_range("bytes=1000-1005", 1000), None);
+        assert_eq!(parse_byte_range("bytes=50-10", 1000), None);
+    }
+
+    #[test]
     fn guesses_common_content_types() {
         assert_eq!(guess_content_type("index.html"), "text/html; charset=utf-8");
         assert_eq!(guess_content_type("photo.PNG"), "image/png");
+        assert_eq!(guess_content_type("demo.mp4"), "video/mp4");
+        assert_eq!(guess_content_type("clip.mov"), "video/quicktime");
         assert_eq!(guess_content_type("bundle.zip"), "application/zip");
         assert_eq!(guess_content_type("unknown.bin"), "application/octet-stream");
     }

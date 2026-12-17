@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import { Activity, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, DoorClosed, FileCode2, FolderKanban, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Users, Wrench, type LucideProps } from '@lucide/svelte';
+	import { Activity, Bell, Bot, Box, Brain, CalendarRange, ChartColumn, Construction, Contact, Cpu, CreditCard, DoorClosed, FileCode2, FolderKanban, HardDrive, Layers, ListOrdered, Send, LayoutDashboard, LifeBuoy, Plug, Receipt, Ship, SlidersHorizontal, Scale, Ticket, ToggleRight, TrendingUp, Users, Wrench, type LucideProps } from '@lucide/svelte';
 	import { navigating, page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -50,6 +50,7 @@
 		maintenance: Construction,
 		integrations: Ship,
 		configuration: SlidersHorizontal,
+		publicStorage: HardDrive,
 		waitlist: ListOrdered,
 		waitlistPeople: Contact,
 		waitlistEmail: Send,

@@ -1,7 +1,7 @@
 export type Count = { key: string; count: number };
 export type Day = { date: string; visitors: number; submits: number };
 
-export type WaitlistSettings = { status: 'open' | 'closed'; closed_message: string; launch_date: string; updated_at: string };
+export type WaitlistSettings = { status: 'open' | 'closed'; closed_message: string; launch_date: string; hero_asset_url?: string; updated_at: string };
 export type BetaState = { beta: 'open' | 'closed'; staff_domains: string[]; changed_at: string };
 
 export type SourceRow = { key: string; visits: number; signups: number };

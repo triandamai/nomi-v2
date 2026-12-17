@@ -25,9 +25,10 @@ const WS_ROUTES = [
 const UPLOAD_ROUTES = {
 	'/attachments': '/api/attachments',
 	'/profile/avatar': '/api/profile/avatar',
+	'/admin/storage/public/upload': '/api/admin/storage/public',
 };
 
-const PASSED_UPLOAD_HEADERS = ['content-type', 'content-length', 'x-file-name', 'x-attachment-kind', 'x-transcript'];
+const PASSED_UPLOAD_HEADERS = ['content-type', 'content-length', 'x-file-name', 'x-asset-folder', 'x-attachment-kind', 'x-transcript'];
 const REPORT_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 const ONE_CLICK_PATH = /^\/unsubscribe\/([0-9a-f]{64})\/one-click$/;
 const VITE_PROBE_PATH = /^\/@(?:id|fs|vite)\//;
@@ -304,6 +305,62 @@ async function handleOneClickUnsubscribeProxy(token, env, fetcher) {
 	}
 }
 
+/** @param {Record<string, unknown>} env */
+function resolveAssetsHost(env) {
+	const raw = typeof env?.PUBLIC_ASSETS_HOST === 'string' ? env.PUBLIC_ASSETS_HOST.trim().toLowerCase() : '';
+	return raw || 'assets.nomi.build';
+}
+
+const PUBLIC_ASSET_REQ_HEADERS = ['range', 'if-none-match', 'if-modified-since'];
+const PUBLIC_ASSET_RES_HEADERS = [
+	'content-type',
+	'content-length',
+	'content-range',
+	'accept-ranges',
+	'cache-control',
+	'etag',
+	'access-control-allow-origin',
+	'x-content-type-options',
+];
+
+/**
+ * @param {Request} request
+ * @param {URL} url
+ * @param {Record<string, unknown>} env
+ * @param {typeof fetch} fetcher
+ */
+async function handlePublicAssetProxy(request, url, env, fetcher) {
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
+	}
+	const assetPath = url.pathname.replace(/^\/+/, '');
+	if (!assetPath) {
+		return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+	}
+	const headers = new Headers();
+	for (const name of PUBLIC_ASSET_REQ_HEADERS) {
+		const value = request.headers.get(name);
+		if (value) headers.set(name, value);
+	}
+	try {
+		const upstream = await fetcher(new URL(`/api/public/assets/${assetPath}`, resolveApiUrl(env)), {
+			method: request.method,
+			headers,
+		});
+		const outHeaders = new Headers();
+		for (const name of PUBLIC_ASSET_RES_HEADERS) {
+			const value = upstream.headers.get(name);
+			if (value) outHeaders.set(name, value);
+		}
+		return new Response(request.method === 'HEAD' ? null : upstream.body, {
+			status: upstream.status,
+			headers: outHeaders,
+		});
+	} catch {
+		return new Response('Bad Gateway', { status: 502, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+	}
+}
+
 /**
  * Builds the Cloudflare Worker fetch handler around a SvelteKit worker.
  * @param {{ fetch: (request: Request, env: Record<string, unknown>, ctx: unknown) => Promise<Response> | Response }} sveltekitWorker
@@ -319,6 +376,10 @@ export function createCloudflareHandler(sveltekitWorker, deps = {}) {
 		 */
 		async fetch(request, env, ctx) {
 			const url = new URL(request.url);
+
+			if (url.hostname.toLowerCase() === resolveAssetsHost(env)) {
+				return handlePublicAssetProxy(request, url, env, fetcher);
+			}
 
 			if (VITE_PROBE_PATH.test(url.pathname)) {
 				return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });

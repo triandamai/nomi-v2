@@ -70,6 +70,19 @@ pub struct SettingsInput {
     #[serde(default)]
     pub closed_message: String,
     pub launch_date: NaiveDate,
+    #[serde(default)]
+    pub hero_asset_url: String,
+}
+
+fn valid_asset_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return false;
+    }
+    trimmed.starts_with("https://") || trimmed.starts_with("http://") || trimmed.starts_with('/')
 }
 
 pub async fn save_settings(State(state): State<AppState>, AuthClaims(claims): AuthClaims, Json(input): Json<SettingsInput>) -> Result<Json<waitlist::Settings>, ApiError> {
@@ -77,7 +90,12 @@ pub async fn save_settings(State(state): State<AppState>, AuthClaims(claims): Au
     if !["open", "closed"].contains(&input.status.as_str()) {
         return Err(error(StatusCode::BAD_REQUEST, "status_is_open_or_closed"));
     }
-    let saved = waitlist::save_settings(&state.pool, claims.sub, &input.status, &input.closed_message, input.launch_date).await.map_err(failed)?;
+    if !valid_asset_url(&input.hero_asset_url) {
+        return Err(error(StatusCode::BAD_REQUEST, "invalid_hero_asset_url"));
+    }
+    let saved = waitlist::save_settings(&state.pool, claims.sub, &input.status, &input.closed_message, input.launch_date, &input.hero_asset_url)
+        .await
+        .map_err(failed)?;
     Ok(Json(saved))
 }
 

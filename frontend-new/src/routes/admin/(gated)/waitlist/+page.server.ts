@@ -20,6 +20,7 @@ export const actions: Actions = {
 			status: form.get('open') === 'on' ? 'open' : 'closed',
 			closed_message: field(form, 'closed_message'),
 			launch_date: field(form, 'launch_date'),
+			hero_asset_url: field(form, 'hero_asset_url'),
 		});
 	},
 };
