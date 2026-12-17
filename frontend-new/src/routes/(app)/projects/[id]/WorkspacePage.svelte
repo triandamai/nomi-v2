@@ -66,7 +66,6 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { Workspace } from './workspace.svelte';
 	import PhoneWorkspace from './PhoneWorkspace.svelte';
-	import DesignCanvas from '$lib/ds/design/DesignCanvas.svelte';
 
 	// A project's workspace (Flow / Build — Sign in → live URL o882RC, Building and Live; Workspace
 	// tools U16wU, Changes ready → Publish → Publish failed → Published → Deployments): the project
@@ -345,27 +344,29 @@
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div class="relative min-h-0 flex-1 overflow-auto p-5" onpointermove={ws.trackPointer}>
 			{#each ws.pointers as pointer (pointer.user_id)}
-				<span class="pointer-events-none absolute z-10" style="left: {pointer.x * 100}%; top: {pointer.y * 100}%"><PeerCursor name={pointer.name} peer={pointer.peer} /></span>
+				<span class="pointer-events-none absolute top-0 left-0 z-10 h-full w-full will-change-transform" style="transform: translate3d({pointer.x * 100}%, {pointer.y * 100}%, 0)"><span class="inline-block"><PeerCursor name={pointer.name} peer={pointer.peer} /></span></span>
 			{/each}
 			{#if ws.view === 'design'}
 				{#if ws.hasDesign || ws.soraActivity?.active}
-					<DesignCanvas
-						sessionId={ws.project.session_id}
-						directions={data.design?.directions ?? null}
-						previews={data.design?.previews ?? []}
-						feedback={data.design?.feedback ?? []}
-						approval={data.design?.approval ?? null}
-						soraActivity={ws.soraActivity}
-						followFocus={ws.followedDesignFocus}
-						onfocuschange={ws.reportDesignFocus}
-						onuserinteract={() => {
-							if (ws.following) ws.following = null;
-						}}
-						embedded
-						onrefresh={async () => {
-							await invalidate('app:workspace-project');
-						}}
-					/>
+					{#await import('$lib/ds/design/DesignCanvas.svelte') then { default: DesignCanvas }}
+						<DesignCanvas
+							sessionId={ws.project.session_id}
+							directions={data.design?.directions ?? null}
+							previews={data.design?.previews ?? []}
+							feedback={data.design?.feedback ?? []}
+							approval={data.design?.approval ?? null}
+							soraActivity={ws.soraActivity}
+							followFocus={ws.followedDesignFocus}
+							onfocuschange={ws.reportDesignFocus}
+							onuserinteract={() => {
+								if (ws.following) ws.following = null;
+							}}
+							embedded
+							onrefresh={async () => {
+								await invalidate('app:workspace-project');
+							}}
+						/>
+					{/await}
 				{:else}
 					<EmptyState
 						icon={Palette}

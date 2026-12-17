@@ -38,6 +38,7 @@
 
 <svelte:head>
 	<title>Nomi</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <div data-nv-root data-theme={store.theme}>

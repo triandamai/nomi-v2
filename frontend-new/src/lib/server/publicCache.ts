@@ -38,7 +38,7 @@ async function readEdgeCache<T>(cacheKey: string): Promise<CacheEntry<T> | null>
 	}
 }
 
-function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds: number): void {
+function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds: number, waitUntil?: (p: Promise<unknown>) => void): void {
 	const store = edgeCache();
 	if (!store || maxAgeSeconds <= 0) return;
 	const res = new Response(JSON.stringify(entry), {
@@ -47,7 +47,8 @@ function writeEdgeCache<T>(cacheKey: string, entry: CacheEntry<T>, maxAgeSeconds
 			'cache-control': `public, max-age=${Math.max(1, Math.floor(maxAgeSeconds))}`,
 		},
 	});
-	void store.put(edgeCacheRequest(cacheKey), res).catch(() => {});
+	const put = store.put(edgeCacheRequest(cacheKey), res).catch(() => {});
+	if (waitUntil) waitUntil(put);
 }
 
 export function isLocalApiUrl(baseUrl: string): boolean {
@@ -84,13 +85,9 @@ export type PublicCacheOptions<T> = {
 	fallbackTtlMs?: number;
 	fallback: T;
 	forceCache?: boolean;
+	waitUntil?: (promise: Promise<unknown>) => void;
 };
 
-/**
- * Two-tier (in-isolate L1 Map + Cloudflare POP L2 caches.default) TTL + stale-while-revalidate
- * cache for public, non-user-specific API reads. Enabled only for remote API hosts (bypassed in
- * tests and against loopback APIs so local dev and E2E suites observe immediate state toggles).
- */
 export async function cachedPublic<T>(options: PublicCacheOptions<T>, loader: () => Promise<{ ok: true; value: T } | { ok: false }>): Promise<T> {
 	const base = apiUrl('');
 	const useCache = options.forceCache === true || (!isTestEnv() && !isLocalApiUrl(base));
@@ -104,7 +101,8 @@ export async function cachedPublic<T>(options: PublicCacheOptions<T>, loader: ()
 			if (now < hit.expiresAt) return hit.value;
 			if (now < hit.staleUntil) {
 				if (!inflight.has(cacheKey)) {
-					void refreshEntry(cacheKey, options, loader).catch(() => {});
+					const bg = refreshEntry(cacheKey, options, loader).catch(() => {});
+					if (options.waitUntil) options.waitUntil(bg);
 				}
 				return hit.value;
 			}
@@ -131,7 +129,7 @@ async function refreshEntry<T>(
 					const staleMs = options.staleMs ?? options.ttlMs * 10;
 					const entry: CacheEntry<T> = { value: result.value, expiresAt: now + options.ttlMs, staleUntil: now + options.ttlMs + staleMs };
 					cache.set(cacheKey, entry);
-					writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000);
+					writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000, options.waitUntil);
 				}
 				return result.value;
 			}

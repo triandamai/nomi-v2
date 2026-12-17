@@ -37,7 +37,7 @@
 >
 	<div class="cc-media">
 		{#if thumbnail}
-			<img src={thumbnail} alt="{name} preview" class="cc-img" loading="lazy" />
+			<img src={thumbnail} alt="{name} preview" class="cc-img" width="640" height="360" loading="lazy" decoding="async" />
 		{:else}
 			<div class="cc-sheet" aria-hidden="true">
 				<div class="cc-chrome">

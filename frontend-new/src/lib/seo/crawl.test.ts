@@ -26,6 +26,11 @@ describe('robots.txt', () => {
 		expect(text).toContain('Allow: /register\n');
 		expect(text).toContain('Disallow: /\n');
 	});
+	it('blocks crawling on staging and workers.dev hosts', () => {
+		expect(robotsTxt(new URL('https://staging.nomi.build/robots.txt'), split)).toBe('User-agent: *\nDisallow: /\n');
+		expect(robotsTxt(new URL('https://app-staging.nomi.build/robots.txt'), split)).toBe('User-agent: *\nDisallow: /\n');
+		expect(robotsTxt(new URL('https://nomi-web.example.workers.dev/robots.txt'), split)).toBe('User-agent: *\nDisallow: /\n');
+	});
 });
 
 describe('sitemap.xml', () => {
@@ -33,10 +38,13 @@ describe('sitemap.xml', () => {
 		const app = sitemapXml(new URL('https://app.nomi.build/sitemap.xml'), split);
 		expect(app).toContain('<loc>https://app.nomi.build/register</loc>');
 		expect(app).toContain('<loc>https://app.nomi.build/sign-in</loc>');
+		expect(app).toContain('<loc>https://app.nomi.build/play</loc>');
 		expect(app).not.toContain('manifesto');
 		const landing = sitemapXml(new URL('https://nomi.build/sitemap.xml'), split);
 		expect(landing).toContain('<loc>https://nomi.build/</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/waitlist</loc>');
 		expect(landing).toContain('<loc>https://nomi.build/manifesto</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/legal/privasi</loc>');
 		expect(landing).not.toContain('sign-in');
 		expect(landing.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
 	});

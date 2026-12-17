@@ -2,7 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import type { ModelOptions, ProjectSummary, ShowcaseApp } from '$lib/adapters/api';
 import { m } from '$lib/paraglide/messages';
 import { modelOptions } from '$lib/server/chat';
-import { loadProjects, loadShowcase, remixShowcase } from '$lib/server/projects';
+import { loadProjectSummaries, loadShowcase, remixShowcase } from '$lib/server/projects';
 import type { Actions, PageServerLoad } from './$types';
 
 export type HomeStream = {
@@ -23,7 +23,7 @@ export const load: PageServerLoad = (event) => {
 		? event
 				.parent()
 				.then(async () => {
-					const [{ list }, models, showcase] = await Promise.all([loadProjects(event), modelOptions(event), loadShowcase(event)]);
+					const [list, models, showcase] = await Promise.all([loadProjectSummaries(event), modelOptions(event), loadShowcase(event)]);
 					return { projects: list?.projects ?? [], models, showcase };
 				})
 				.catch(() => ({ ...EMPTY_STREAM, showcase: { items: [], failed: true } }))

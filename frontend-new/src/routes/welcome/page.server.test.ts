@@ -13,7 +13,7 @@ afterEach(() => {
 
 describe('the landing page', () => {
 	it('is for people who aren’t signed in: the signed-in go to Home', async () => {
-		expect(await load(fakeEvent({ url: 'http://localhost/welcome' }) as never)).toEqual({ home: '/welcome', signIn: '/sign-in', register: '/register' });
+		expect(await load(fakeEvent({ url: 'http://localhost/welcome' }) as never)).toMatchObject({ home: '/welcome', signIn: '/sign-in', register: '/register', seo: { robots: 'index' } });
 		expect(await thrown(() => load(fakeEvent({ url: 'http://localhost/welcome', locals: { accessToken: 't' } }) as never))).toMatchObject({ status: 307, location: '/' });
 	});
 
@@ -42,7 +42,7 @@ describe('the landing page', () => {
 
 		it('links home to its root and sign in and sign up to the app domain', async () => {
 			split();
-			expect(await load(fakeEvent({ url: 'https://nomi.build/' }) as never)).toEqual({ home: '/', signIn: 'https://app.nomi.build/sign-in', register: 'https://app.nomi.build/register' });
+			expect(await load(fakeEvent({ url: 'https://nomi.build/' }) as never)).toMatchObject({ home: '/', signIn: 'https://app.nomi.build/sign-in', register: 'https://app.nomi.build/register', seo: { robots: 'index' } });
 		});
 
 		it('sends what was typed to sign in on the app domain', async () => {

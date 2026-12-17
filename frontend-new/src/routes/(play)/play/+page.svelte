@@ -27,13 +27,6 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{m.play_title()}</title>
-	<meta name="description" content={m.play_description()} />
-	<meta property="og:title" content={m.play_title()} />
-	<meta property="og:description" content={m.play_description()} />
-</svelte:head>
-
 <div data-nv-root data-theme={store.theme}>
 	<AppShellV4 {store}>
 		{#if store.mode === 'app' && store.apps.length > 0}

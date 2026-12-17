@@ -8,6 +8,9 @@
 	const notFound = $derived(page.status === 404);
 </script>
 
-<svelte:head><title>{notFound ? m.error_404_title() : m.error_500_title()} · {m.app_name()}</title></svelte:head>
+<svelte:head>
+	<title>{notFound ? m.error_404_title() : m.error_500_title()} · {m.app_name()}</title>
+	<meta name="robots" content="noindex, nofollow" />
+</svelte:head>
 
 <StatusPage status={page.status} message={page.error?.message} fill />

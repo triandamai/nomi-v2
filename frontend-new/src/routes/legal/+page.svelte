@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { m } from '$lib/paraglide/messages';
+	import { page } from '$app/state';
+	import { absoluteUrl } from '$lib/seo/seo';
 	import LegalHubView from '$lib/legal/LegalHubView.svelte';
 
 	let { data } = $props();
 </script>
 
 <svelte:head>
-	<title>{m.legal_hub_title({}, { locale: data.lang })} · Nomi</title>
-	<meta name="description" content={m.legal_hub_intro({}, { locale: data.lang })} />
+	<link rel="alternate" hreflang="id" href={absoluteUrl(page.url.origin, '/legal')} />
+	<link rel="alternate" hreflang="en" href={absoluteUrl(page.url.origin, '/legal?lang=en')} />
+	<link rel="alternate" hreflang="x-default" href={absoluteUrl(page.url.origin, '/legal')} />
 </svelte:head>
 
 <LegalHubView lang={data.lang} hrefs={{ id: '/legal', en: '/legal?lang=en' }} documents={data.documents} />

@@ -1,14 +1,15 @@
 <script lang="ts">
+	import { page } from '$app/state';
+	import { absoluteUrl } from '$lib/seo/seo';
 	import LegalDocumentView from '$lib/legal/LegalDocumentView.svelte';
 
 	let { data } = $props();
 </script>
 
 <svelte:head>
-	<title>{data.title} · Nomi</title>
-	<meta name="description" content={data.summary} />
-	<link rel="alternate" hreflang="id" href={data.hrefs.id} />
-	<link rel="alternate" hreflang="en" href={data.hrefs.en} />
+	<link rel="alternate" hreflang="id" href={absoluteUrl(page.url.origin, data.hrefs.id)} />
+	<link rel="alternate" hreflang="en" href={absoluteUrl(page.url.origin, data.hrefs.en)} />
+	<link rel="alternate" hreflang="x-default" href={absoluteUrl(page.url.origin, data.hrefs.id)} />
 </svelte:head>
 
 <LegalDocumentView

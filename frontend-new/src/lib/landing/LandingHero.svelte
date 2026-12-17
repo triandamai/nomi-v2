@@ -54,12 +54,12 @@
 	<div class="grid" aria-hidden="true"></div>
 	<div class="frame">
 		<h1 id="landing-hero-title" class="headline" aria-label={title}>
-			<span class="line rise" style:--lp-delay="0.1s" aria-hidden="true">
+			<span class="line" aria-hidden="true">
 				<span>{lines[0][0]}</span>
 				<span class="pill pill-nomi"><LandingMascot agent="nomi" size={68.1} hop={0.92} /></span>
 				<span>{lines[0][1]}</span>
 			</span>
-			<span class="line rise" style:--lp-delay="0.25s" aria-hidden="true">
+			<span class="line" aria-hidden="true">
 				<span>{lines[1][0]}</span>
 				<span class="pill pill-crew">
 					<span class="overlap"><LandingMascot agent="dana" size={57.6} hop={1.04} /></span>
@@ -68,7 +68,7 @@
 				</span>
 				<span>{lines[1][1]}</span>
 			</span>
-			<span class="line rise" style:--lp-delay="0.4s" aria-hidden="true">
+			<span class="line" aria-hidden="true">
 				<span>{lines[2][0]}</span>
 				<span class="pill pill-koda"><LandingMascot agent="koda" size={67.2} hop={1.4} /></span>
 				<span>{lines[2][1]}</span>

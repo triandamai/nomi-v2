@@ -45,9 +45,6 @@
 	import SettingsTopBar from '$lib/ds/chrome/SettingsTopBar.svelte';
 	import AutosaveNote from '$lib/ds/settings/AutosaveNote.svelte';
 	import CrewPanel from '$lib/ds/chrome/CrewPanel.svelte';
-	import ShortcutsDialog from '$lib/ds/chrome/ShortcutsDialog.svelte';
-	import ReleaseNotesDialog from '$lib/ds/chrome/ReleaseNotesDialog.svelte';
-	import LegalGate from '$lib/legal/LegalGate.svelte';
 	import { ACCEPTED_DOCUMENTS, legalHref } from '$lib/legal/links';
 	import SessionExpired from '$lib/ds/chat/SessionExpired.svelte';
 	import MobileSignedOutDialog from '$lib/chat/MobileSignedOutDialog.svelte';
@@ -490,7 +487,9 @@
 			now = new Date();
 		};
 		syncClock();
-		const tick = setInterval(() => (now = new Date()), 15_000);
+		const tick = setInterval(() => {
+			if (document.visibilityState !== 'hidden') now = new Date();
+		}, 15_000);
 		document.addEventListener('visibilitychange', syncClock);
 		window.addEventListener('focus', syncClock);
 		// A chat deleted with time to undo goes at once when the app is left.
@@ -719,11 +718,21 @@
 
 <form bind:this={logout} method="POST" action="/sign-out" hidden></form>
 
-<ShortcutsDialog bind:open={shortcutsOpen} {shortcuts} />
-{#if data.legal?.outdated && !legalAgreed}
-	<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+{#if shortcutsOpen}
+	{#await import('$lib/ds/chrome/ShortcutsDialog.svelte') then { default: ShortcutsDialog }}
+		<ShortcutsDialog bind:open={shortcutsOpen} {shortcuts} />
+	{/await}
 {/if}
-<ReleaseNotesDialog bind:open={releaseNotesOpen} releases={releaseNotes} />
+{#if data.legal?.outdated && !legalAgreed}
+	{#await import('$lib/legal/LegalGate.svelte') then { default: LegalGate }}
+		<LegalGate welcome={data.legal.welcome} documents={legalDocuments} phone={phone.current} saving={legalSaving} error={legalError} onaccept={agreeToLegal} onsignout={() => logout?.requestSubmit()} />
+	{/await}
+{/if}
+{#if releaseNotesOpen}
+	{#await import('$lib/ds/chrome/ReleaseNotesDialog.svelte') then { default: ReleaseNotesDialog }}
+		<ReleaseNotesDialog bind:open={releaseNotesOpen} releases={releaseNotes} />
+	{/await}
+{/if}
 
 <Dialog bind:open={creating} title={m.workspace_create_title()} description={m.workspace_create_body()}>
 	<form

@@ -42,6 +42,7 @@ export function shareMeta({ origin, pathname, title, description, siteName, imag
 		{ property: 'og:description', content: description },
 		{ property: 'og:url', content: absoluteUrl(origin, pathname) },
 		{ property: 'og:locale', content: OG_LOCALE[locale] ?? OG_LOCALE.en },
+		{ property: 'og:locale:alternate', content: locale === 'id' ? OG_LOCALE.en : OG_LOCALE.id },
 		{ property: 'og:image', content: image },
 		{ property: 'og:image:type', content: SHARE_IMAGE.type },
 		{ property: 'og:image:width', content: String(SHARE_IMAGE.width) },
@@ -92,5 +93,30 @@ export function softwareApplication({ origin, description, locale }: { origin: s
 		description,
 		inLanguage: locale,
 		offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+	};
+}
+
+export function organizationAndApp({ origin, description, locale }: { origin: string; description: string; locale: string }): Record<string, unknown> {
+	const home = absoluteUrl(origin, '/');
+	return {
+		'@context': 'https://schema.org',
+		'@graph': [
+			{
+				'@type': 'Organization',
+				name: 'Nomi',
+				url: home,
+				logo: absoluteUrl(origin, '/icon-512.png'),
+			},
+			{
+				'@type': 'SoftwareApplication',
+				name: 'Nomi',
+				applicationCategory: 'BusinessApplication',
+				operatingSystem: 'Web',
+				url: home,
+				description,
+				inLanguage: locale,
+				offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+			},
+		],
 	};
 }

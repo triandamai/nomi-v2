@@ -12,15 +12,16 @@ const published = { slug: 'privasi', version: '1.1', effective_at: null, require
 describe('the legal hub', () => {
 	it('lists the published documents with their version, page and PDF, in the language asked for', async () => {
 		const event = fakeEvent({ fetch: fakeBackend(() => json([published])).fetch, url: 'http://localhost/legal?lang=en' });
-		expect(await load(event as never)).toEqual({
+		expect(await load(event as never)).toMatchObject({
 			lang: 'en',
 			documents: [{ slug: 'privasi', version: '1.1', title: 'Privacy Policy', about: 'What data.', href: '/legal/privasi?lang=en', pdf: '/legal/privasi/pdf?lang=en' }],
+			seo: { robots: 'index' },
 		});
 	});
 
 	it('says when the documents can’t be loaded', async () => {
 		const event = fakeEvent({ fetch: fakeBackend(() => 'unreachable').fetch, url: 'http://localhost/legal' });
-		expect(await load(event as never)).toEqual({ lang: 'id', documents: null });
+		expect(await load(event as never)).toMatchObject({ lang: 'id', documents: null, seo: { robots: 'index' } });
 	});
 
 	it('links sign-in and sign-up to the app’s domain from the landing’s, as the landing page does', () => {
