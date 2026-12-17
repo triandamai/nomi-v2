@@ -226,6 +226,7 @@
 
 <svelte:head>
 	<title>{currentMeta.label} · Nomi Design System</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <svelte:window {onkeydown} />

@@ -5,7 +5,6 @@
 	import { m } from '$lib/paraglide/messages';
 	import { goto } from '$app/navigation';
 	import ChatView from '$lib/chat/ChatView.svelte';
-	import DesignCanvas from '$lib/ds/design/DesignCanvas.svelte';
 	import WorkspaceSwitch from '$lib/ds/mobile/WorkspaceSwitch.svelte';
 	import NavBar from '$lib/ds/mobile/NavBar.svelte';
 	import SheetRow from '$lib/ds/mobile/SheetRow.svelte';
@@ -310,23 +309,25 @@
 		<NavBar title={m.workspace_design()} who={{ agent: 'sora', name: m.pb_read_only() }} onback={() => (screen = null)} />
 		{#if ws.hasDesign || ws.soraActivity?.active}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-				<DesignCanvas
-					sessionId={ws.project.session_id}
-					directions={data.design?.directions ?? null}
-					previews={data.design?.previews ?? []}
-					feedback={data.design?.feedback ?? []}
-					approval={data.design?.approval ?? null}
-					soraActivity={ws.soraActivity}
-					followFocus={ws.followedDesignFocus}
-					onfocuschange={ws.reportDesignFocus}
-					onuserinteract={() => {
-						if (ws.following) ws.following = null;
-					}}
-					embedded
-					onrefresh={async () => {
-						await invalidate('app:workspace-project');
-					}}
-				/>
+				{#await import('$lib/ds/design/DesignCanvas.svelte') then { default: DesignCanvas }}
+					<DesignCanvas
+						sessionId={ws.project.session_id}
+						directions={data.design?.directions ?? null}
+						previews={data.design?.previews ?? []}
+						feedback={data.design?.feedback ?? []}
+						approval={data.design?.approval ?? null}
+						soraActivity={ws.soraActivity}
+						followFocus={ws.followedDesignFocus}
+						onfocuschange={ws.reportDesignFocus}
+						onuserinteract={() => {
+							if (ws.following) ws.following = null;
+						}}
+						embedded
+						onrefresh={async () => {
+							await invalidate('app:workspace-project');
+						}}
+					/>
+				{/await}
 			</div>
 		{:else}
 			<div class="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-5">

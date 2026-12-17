@@ -79,7 +79,7 @@ export class Workspace {
 		});
 		onMount(() => {
 			const tick = setInterval(() => {
-				this.now = new Date();
+				if (!document.hidden) this.now = new Date();
 			}, 3000);
 			return () => clearInterval(tick);
 		});

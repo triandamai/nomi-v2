@@ -39,11 +39,6 @@
 	onMount(() => trackHere('view'));
 </script>
 
-<svelte:head>
-	<title>{m.waitlist_title()}</title>
-	<meta name="description" content={m.waitlist_description()} />
-</svelte:head>
-
 <section class="wl-hero" id="join" aria-labelledby="wl-title">
 	<div class="wl-col">
 		<div class="wl-mark">

@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import type { RenderedMessage } from '$lib/adapters/api';
 import * as chat from '$lib/server/chat';
@@ -7,6 +8,7 @@ import { demoStatus, demoUsage, startVisit, whoIsHere, type VisitProblem } from 
 import { sealPreview } from '$lib/server/previewGrant';
 import { startProject, tellKoda } from '$lib/server/projects';
 import { loadDeploy, loadProject, publish } from '$lib/server/workspace';
+import type { PageSeo } from '$lib/seo/seo';
 import type { Actions, PageServerLoad } from './$types';
 
 const PROMPT_LIMIT = 4000;
@@ -20,7 +22,8 @@ export const load: PageServerLoad = async (event) => {
 	event.depends('play:page');
 	const [status, who, platform] = await Promise.all([demoStatus(event.fetch), whoIsHere(event), getPlatformStatus(event.fetch)]);
 	if (who.kind === 'member') redirect(303, '/chat/new');
-	const base = { status, launchDate: platform.launchDate, waitlistOpen: platform.open, closedMessage: platform.closedMessage };
+	const seo: PageSeo = { title: m.play_title(), description: m.play_description(), robots: 'index' };
+	const base = { status, launchDate: platform.launchDate, waitlistOpen: platform.open, closedMessage: platform.closedMessage, seo };
 	if (who.kind !== 'visitor' || !who.projectId) return { ...base, build: null };
 
 	const loaded = await loadProject(event, who.projectId);

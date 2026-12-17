@@ -48,11 +48,6 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{m.manifesto_title()}</title>
-	<meta name="description" content={m.manifesto_description()} />
-</svelte:head>
-
 <article aria-labelledby="mf-title">
 	<Book
 		label={m.manifesto_book_label()}

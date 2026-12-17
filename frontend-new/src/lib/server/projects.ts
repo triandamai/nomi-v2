@@ -38,12 +38,17 @@ function chatsOf(sessions: SessionSummary[], ids: Set<string>): ProjectChatRow[]
 	});
 }
 
+export async function loadProjectSummaries(event: ApiEvent): Promise<ProjectList | null> {
+	const response = await call(event, '/api/projects');
+	if (!response.ok) return null;
+	return (await response.json()) as ProjectList;
+}
+
 export async function loadProjects(event: ApiEvent): Promise<LoadedProjects> {
 	const response = await call(event, '/api/projects');
 	if (!response.ok) return { list: null, status: response.status, members: [], chats: [], publishing: null };
 	const list = (await response.json()) as ProjectList;
 	if (!list.org_id) return { list, members: [], chats: [], publishing: null };
-	// Whether publishing is set up is the same for every project: asked of one that could be published.
 	const candidate = list.projects.find((project) => !project.deploy_url && (project.files_count ?? 0) > 0);
 	const [org, sessions, deploy] = await Promise.all([
 		call(event, `/api/orgs/${encodeURIComponent(list.org_id)}`),

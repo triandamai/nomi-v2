@@ -464,7 +464,9 @@
 
 	$effect(() => {
 		if (!data.sessions?.some(isWorking)) return;
-		const timer = setInterval(() => void refreshInBackground('app:shell'), 10_000);
+		const timer = setInterval(() => {
+			if (!document.hidden) void refreshInBackground('app:shell');
+		}, 20_000);
 		return () => clearInterval(timer);
 	});
 

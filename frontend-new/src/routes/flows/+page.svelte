@@ -759,6 +759,7 @@
 
 <svelte:head>
 	<title>{activeStory ? `${activeStory.id} · Nomi Flows` : 'Nomi Flows — UI Flow Book'}</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <div class="fl-root" data-nv-root data-theme={theme}>

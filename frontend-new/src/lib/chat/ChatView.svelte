@@ -4256,6 +4256,11 @@
 		font-weight: 500;
 	}
 
+	[data-message-id] {
+		content-visibility: auto;
+		contain-intrinsic-block-size: auto 120px;
+	}
+
 	@media (prefers-reduced-motion: reduce) {
 		.cv-v4-pulse-dot {
 			animation: none;

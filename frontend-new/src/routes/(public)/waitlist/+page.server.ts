@@ -1,9 +1,11 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
+import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import { apiUrl } from '$lib/server/api';
 import { readApiError } from '$lib/server/apiError';
 import { getPlatformStatus } from '$lib/server/platform';
+import { organizationAndApp, type PageSeo } from '$lib/seo/seo';
 import { JOINED_COOKIE, joinedCookie, type JoinProblem } from '$lib/waitlist/join';
 import { launchVideoFromEnv } from '$lib/waitlist/video';
 import type { Actions, PageServerLoad } from './$types';
@@ -12,12 +14,20 @@ const FROM_AUTH = new Set(['sign-in', 'register']);
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
 	const status = await getPlatformStatus(fetch);
+	const description = m.waitlist_description();
+	const seo: PageSeo = {
+		title: m.waitlist_title(),
+		description,
+		robots: 'index',
+		structured: organizationAndApp({ origin: url.origin, description, locale: getLocale() }),
+	};
 	return {
 		status,
 		fromAuth: FROM_AUTH.has(url.searchParams.get('from') ?? ''),
 		email: (url.searchParams.get('email') ?? '').slice(0, 254),
 		now: Date.now(),
 		launchVideo: launchVideoFromEnv(env),
+		seo,
 	};
 };
 
