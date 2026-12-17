@@ -109,21 +109,34 @@ async fn build_llm_provider(
     http_client: reqwest::Client,
     purpose: ModelPurpose,
 ) -> Arc<dyn LlmProvider> {
-    if let Some((config, tag, support)) = playground_model(pool, user_id, settings_key).await {
+    let billing_user_id = match session_id {
+        Some(sid) => nomi_usage::billing_user_for_session(pool, sid, user_id).await,
+        None => user_id,
+    };
+    if let Some((config, tag, support)) = playground_model(pool, billing_user_id, settings_key).await {
         let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(config, http_client));
-        let metered: Arc<dyn LlmProvider> = Arc::new(MeteredProvider::new(provider, pool.clone(), user_id, tag).in_session(session_id));
+        let metered: Arc<dyn LlmProvider> = Arc::new(
+            MeteredProvider::new(provider, pool.clone(), billing_user_id, tag)
+                .in_session(session_id)
+                .for_actor(user_id),
+        );
         return Arc::new(MediaRouter::new(metered, support, None));
     }
-    let (mut model_config, mut tag, mut support) = resolve_regular(pool, user_id, session_id, settings_key, purpose).await;
+    let (mut model_config, mut tag, mut support) =
+        resolve_regular_with_billing(pool, user_id, billing_user_id, session_id, settings_key, purpose).await;
 
-    // Nomi's own models count toward the person's monthly allowance. Past it, the key they saved
-    // answers instead; with none, nothing does.
+    // Nomi's own models count toward the billed account's monthly allowance (for project chats,
+    // the project's org owner). Past it, the caller's saved key answers instead; with none, nothing does.
     let mut over_quota = false;
     if !tag.own_key {
-        match crate::quota::usage(pool, user_id).await {
+        match crate::quota::usage(pool, billing_user_id).await {
             Ok(usage) => {
-                let own = if usage.standing() == crate::quota::Standing::UsedUp { saved_own_key(pool, user_id, settings_key).await } else { None };
-                crate::quota::alert(pool, user_id, &usage, own.as_ref().map(|(_, tag, _)| tag.label.as_str())).await;
+                let own = if usage.standing() == crate::quota::Standing::UsedUp {
+                    saved_own_key(pool, user_id, settings_key).await
+                } else {
+                    None
+                };
+                crate::quota::alert(pool, billing_user_id, &usage, own.as_ref().map(|(_, tag, _)| tag.label.as_str())).await;
                 if usage.standing() == crate::quota::Standing::UsedUp {
                     match own {
                         Some(own) => {
@@ -135,16 +148,21 @@ async fn build_llm_provider(
                 }
             }
             // A failed check never stops anyone.
-            Err(e) => tracing::warn!(error = %e, %user_id, "failed to check the token quota"),
+            Err(e) => tracing::warn!(error = %e, %billing_user_id, "failed to check the token quota"),
         }
     }
     let primary_admin_id = tag.admin_model_id;
+    let meter_user = if tag.own_key { user_id } else { billing_user_id };
     let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(model_config, http_client.clone()));
-    // Every call made for this person counts toward their usage (Billing & usage).
-    let primary: Arc<dyn LlmProvider> = Arc::new(MeteredProvider::new(provider, pool.clone(), user_id, tag).in_session(session_id));
+    // Every call made in a project counts toward the project's org owner credit (keeping actor attribution).
+    let primary: Arc<dyn LlmProvider> = Arc::new(
+        MeteredProvider::new(provider, pool.clone(), meter_user, tag)
+            .in_session(session_id)
+            .for_actor(user_id),
+    );
 
     // Files their own model can't open (an image for a text-only model, a video for Claude) go
-    // to the files model an admin picked, also counted toward their usage.
+    // to the files model an admin picked, also counted toward the billed account's usage.
     // Past the allowance, Nomi's files model doesn't step in either.
     let files = match settings::llm_models::get_files_admin_llm_model(pool).await {
         Ok(Some(_)) if over_quota => None,
@@ -154,7 +172,14 @@ async fn build_llm_provider(
             admin_model_config(pool, settings_key, model).await.map(|config| {
                 let tag = tag_for(&config, Some(id), false, label, connection);
                 let provider: Arc<dyn LlmProvider> = Arc::from(build_provider(config, http_client));
-                (Arc::new(MeteredProvider::new(provider, pool.clone(), user_id, tag).in_session(session_id)) as Arc<dyn LlmProvider>, files_support)
+                (
+                    Arc::new(
+                        MeteredProvider::new(provider, pool.clone(), billing_user_id, tag)
+                            .in_session(session_id)
+                            .for_actor(user_id),
+                    ) as Arc<dyn LlmProvider>,
+                    files_support,
+                )
             })
         }
         Ok(_) => None,
@@ -348,9 +373,24 @@ async fn resolve_regular(
     settings_key: &[u8; 32],
     purpose: ModelPurpose,
 ) -> (ModelConfig, ModelTag, MediaSupport) {
+    let billing_user_id = match session_id {
+        Some(sid) => nomi_usage::billing_user_for_session(pool, sid, user_id).await,
+        None => user_id,
+    };
+    resolve_regular_with_billing(pool, user_id, billing_user_id, session_id, settings_key, purpose).await
+}
+
+async fn resolve_regular_with_billing(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    billing_user_id: uuid::Uuid,
+    session_id: Option<uuid::Uuid>,
+    settings_key: &[u8; 32],
+    purpose: ModelPurpose,
+) -> (ModelConfig, ModelTag, MediaSupport) {
     // A model picked in the chat is what everything in that chat runs on, Koda's building included.
     if let Some(session_id) = session_id {
-        if let Some(resolved) = session_model(pool, user_id, session_id, settings_key).await {
+        if let Some(resolved) = session_model(pool, user_id, billing_user_id, session_id, settings_key).await {
             return resolved;
         }
     }
@@ -392,7 +432,13 @@ pub async fn resolve_llm_model_in_session(pool: &PgPool, user_id: uuid::Uuid, se
 /// The model picked for the chat in the chat itself, when it can run this person's turn: one of
 /// Nomi's models that's still switched on, or a model from the picker's own provider — which
 /// only ever runs the picker's own turns, never a collaborator's in a shared chat.
-async fn session_model(pool: &PgPool, user_id: uuid::Uuid, session_id: uuid::Uuid, settings_key: &[u8; 32]) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
+async fn session_model(
+    pool: &PgPool,
+    user_id: uuid::Uuid,
+    billing_user_id: uuid::Uuid,
+    session_id: uuid::Uuid,
+    settings_key: &[u8; 32],
+) -> Option<(ModelConfig, ModelTag, MediaSupport)> {
     use settings::model_choices::ModelKey;
     let picked = settings::model_choices::get_session_model(pool, session_id)
         .await
@@ -401,8 +447,8 @@ async fn session_model(pool: &PgPool, user_id: uuid::Uuid, session_id: uuid::Uui
     match picked.key {
         ModelKey::Admin(id) => {
             let model = settings::llm_models::get_admin_llm_model(pool, id).await.ok().flatten().filter(|m| m.enabled)?;
-            // Not in their plan (any more): the chat runs on their default instead.
-            if !plan_allows(pool, user_id, id).await {
+            // Not in the billed account's plan (any more): the chat runs on their default instead.
+            if !plan_allows(pool, billing_user_id, id).await {
                 return None;
             }
             let label = model.label.clone();

@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::bootstrap::build_llm_provider_for_user;
 use nomi_auth::extractor::AuthClaims;
 use nomi_turn::bootstrap::bootstrap_identity_and_session;
 use nomi_turn::bootstrap::ensure_web_channel_identity;
@@ -1480,7 +1479,7 @@ async fn generate_session_title(
     http_client: reqwest::Client,
     first_message: String,
 ) {
-    let provider = build_llm_provider_for_user(&pool, user_id, &settings_key, http_client).await;
+    let provider = crate::bootstrap::build_llm_provider_in_session(&pool, user_id, session_id, &settings_key, http_client, crate::bootstrap::ModelPurpose::Chat).await;
     let locale = match pool.acquire().await {
         Ok(mut conn) => nomi_agent_core::user_locale(&mut conn, user_id).await,
         Err(_) => nomi_agent_core::Locale::En,

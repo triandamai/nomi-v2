@@ -225,10 +225,11 @@ impl Tool for GenerateImage {
             None => (nomi_tools_images::base_url(), nomi_tools_images::current_key(&secrets)),
         };
         let key = key.ok_or(DESIGN_IMAGES_NOT_SET_UP)?;
-        if nomi_usage::playground::is_visitor_in(&mut **conn, user_id).await.unwrap_or(true) {
+        let billing_user_id = nomi_usage::billing_user_for_session_in(&mut **conn, session_id, user_id).await;
+        if nomi_usage::playground::is_visitor_in(&mut **conn, billing_user_id).await.unwrap_or(true) {
             return Err(DESIGN_IMAGES_DEMO.to_string());
         }
-        if nomi_usage::allowance_used_up_in(&mut **conn, user_id).await.unwrap_or(false) {
+        if nomi_usage::allowance_used_up_in(&mut **conn, billing_user_id).await.unwrap_or(false) {
             return Err(DESIGN_IMAGES_ALLOWANCE.to_string());
         }
         let source_names = parse_image_sources(&input)?;
@@ -264,7 +265,8 @@ impl Tool for GenerateImage {
                         .put_bytes(&design_images::key(session_id, &file), bytes, &out_mime)
                         .await
                         .map_err(|e| format!("couldn't keep the image: {e}"))?;
-                    if let Err(e) = nomi_usage::record_image(&mut **conn, user_id, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
+                    let actor = (user_id != billing_user_id).then_some(user_id);
+                    if let Err(e) = nomi_usage::record_image_for_actor(&mut **conn, billing_user_id, actor, Some(session_id), "google", &settings.model, cost.output_tokens, cost.usd).await {
                         tracing::error!(error = %e, "design: an image's usage couldn't be recorded");
                     }
                     let path = design_images::path_in_version(&file);

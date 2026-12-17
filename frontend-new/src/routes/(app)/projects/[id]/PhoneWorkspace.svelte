@@ -185,13 +185,31 @@
 
 	// ── Preview ───────────────────────────────────────────────────────────────────────────────
 	let device = $state<Device>('phone');
-	// The desktop layout is 1440 wide, drawn in the pen's 240-high card (PsC5F, Desktop Frame k964L):
-	// scaled to the card's inner width, as tall as its inner height allows.
+	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	$effect(() => {
+		ws.device = device;
+	});
+	$effect(() => {
+		const targetDevice = ws.followedPreviewFocus?.device;
+		if (targetDevice && device !== targetDevice) device = targetDevice;
+	});
+	$effect(() => {
+		const focus = ws.followedPreviewFocus;
+		const win = previewFrame?.contentWindow;
+		if (!focus || !win) return;
+		win.postMessage(
+			{
+				type: 'nomi:preview-sync',
+				scrollX: focus.device === 'phone' ? 0 : focus.scroll_x,
+				scrollY: focus.scroll_y,
+				path: focus.preview_path,
+			},
+			'*',
+		);
+	});
 	let frameWidth = $state(334);
 	let frameHeight = $state(216);
 	const scale = $derived(Math.min(1, frameWidth / 1440));
-	// The frame shows a quiet "Loading…" until it has loaded, so a slow app never looks like a blank
-	// screen; a new address, a reload or the other device starts it again.
 	let frameLoaded = $state(false);
 	$effect(() => {
 		void ws.frame;
@@ -200,7 +218,6 @@
 		frameLoaded = false;
 	});
 
-	// ── Tools ─────────────────────────────────────────────────────────────────────────────────
 	async function openExport() {
 		open('export');
 		await ws.openExport();
@@ -218,7 +235,6 @@
 		if (await ws.peopleAct('invite', { email, role: ws.inviteRole }, m.people_invited({ email }))) open('people');
 	}
 
-	// ── Who's here ────────────────────────────────────────────────────────────────────────────
 	const here = $derived(ws.peers.map((person) => ({ name: person.name, initials: person.initials, peer: person.peer, where: whereLabel(person.view, person.path, ws.where) })));
 	const myWhere = $derived(whereLabel(ws.view, ws.view === 'code' ? ws.codePath : null, ws.where));
 	function follow(index: number) {
@@ -235,6 +251,7 @@
 	);
 </script>
 
+<svelte:window onmessage={(event) => ws.reportPreviewMessage(event.data)} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
 
 <PhoneToastRegion />
@@ -300,6 +317,11 @@
 					feedback={data.design?.feedback ?? []}
 					approval={data.design?.approval ?? null}
 					soraActivity={ws.soraActivity}
+					followFocus={ws.followedDesignFocus}
+					onfocuschange={ws.reportDesignFocus}
+					onuserinteract={() => {
+						if (ws.following) ws.following = null;
+					}}
 					embedded
 					onrefresh={async () => {
 						await invalidate('app:workspace-project');
@@ -321,8 +343,6 @@
 		{#if here.length}
 			<PresenceStrip people={here} onopen={() => open('presence')} onfollow={ws.following ? undefined : () => follow(0)} />
 		{/if}
-		<!-- The chat stays put under the preview (its live link, draft and place in the thread), so
-		     switching tabs never reconnects it; only the tab on show is visible. -->
 		<div class={['min-h-0 flex-1 overflow-hidden', tab !== 'chat' ? 'hidden' : 'flex flex-col']}>
 			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 		</div>
@@ -335,7 +355,6 @@
 							href={ws.sandboxOn ? undefined : (ws.liveUrl ?? undefined)}
 							bind:device
 							onreload={async () => {
-								// A fresh grant for the static preview, then the frame again (as the desktop's Reload).
 								if (!ws.sandboxOn && !ws.liveUrl) await invalidate('app:workspace-project');
 								ws.reloads += 1;
 							}}
@@ -343,17 +362,16 @@
 						{#if device === 'phone'}
 							<div class="relative min-h-0 flex-1 overflow-hidden">
 								{#key ws.reloads}
-									<iframe src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => (frameLoaded = true)}></iframe>
+									<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => (frameLoaded = true)}></iframe>
 								{/key}
 								{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
 							</div>
 						{:else}
-							<!-- Desktop (PsC5F): the 1440 layout in a 240 card, then the hint, padded [12,16] 12 apart. -->
 							<div class="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto px-4 pt-3 pb-24">
 								<div class="relative h-60 w-full shrink-0 rounded-md bg-bg p-3 outline -outline-offset-1 outline-border-strong">
 									<div bind:clientWidth={frameWidth} bind:clientHeight={frameHeight} class="relative h-full w-full overflow-hidden rounded-xs">
 										{#key ws.reloads}
-											<iframe src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => (frameLoaded = true)}></iframe>
+											<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => (frameLoaded = true)}></iframe>
 										{/key}
 										{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
 									</div>

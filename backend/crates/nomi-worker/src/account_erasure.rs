@@ -198,6 +198,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("legal_acceptances", "user_id", "evidence of consent under UU PDP (no foreign key)"),
     // Usage: the counts stay for Nomi's cost totals; nothing ties them to the person's content.
     anonymise("llm_usage", "user_id", "tokens and cost per call stay for Nomi's model-cost and per-plan totals; the link to the chat is dropped (session_id)"),
+    anonymise("llm_usage", "actor_user_id", "tokens and cost per call stay for Nomi's model-cost totals; actor attribution is cleared on account erasure"),
     anonymise("embedding_usage", "user_id", "token counts stay for the totals, without the account"),
     // Nomi's admin settings.
     keep("provider_settings", "updated_by", ADMIN),
@@ -437,6 +438,7 @@ pub const ERASE_STEPS: &[Step] = &[
         "UPDATE organizations SET name = 'Closed workspace', created_by = NULL, closed_with_account = NULL WHERE id IN (SELECT id FROM erase_orgs)",
     ),
     step("embedding_usage", "UPDATE embedding_usage SET user_id = NULL WHERE user_id = $1"),
+    step("llm_usage", "UPDATE llm_usage SET actor_user_id = NULL WHERE actor_user_id = $1"),
     // llm_usage keeps its rows; the erased chats' foreign key already set their session_id to null.
     // Files left in their folders once nothing kept points at them.
     step("erasure_cleanups", "INSERT INTO erasure_cleanups (kind, target) SELECT 'blob_prefix', 'avatars/' || $1::text || '/'"),
