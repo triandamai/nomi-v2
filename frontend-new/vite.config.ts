@@ -6,6 +6,7 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { clientChunking } from './vite-plugins/client-chunking.ts';
 import { devWsProxy } from './vite-plugins/dev-ws-proxy.ts';
 import { docsOnlyRoutes } from './vite-plugins/docs-only-routes.ts';
 import { nomiFlows } from './vite-plugins/nomi-flows.ts';
@@ -61,7 +62,7 @@ export default defineConfig({
 				}
 			}
 		},
-		...(galleryStatic ? [docsOnlyRoutes()] : []),
+		...(galleryStatic ? [docsOnlyRoutes()] : [clientChunking()]),
 		tailwindcss(),
 		// English and Indonesian. The person's saved language lives in the cookie; before sign-in,
 		// the browser's language decides.
