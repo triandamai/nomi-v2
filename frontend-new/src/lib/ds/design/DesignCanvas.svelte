@@ -65,23 +65,24 @@
 		embedded = false,
 		onrefresh,
 		soraActivity: forcedSoraActivity,
+		followFocus = null,
+		onfocuschange,
+		onuserinteract,
 	}: {
 		sessionId: string;
 		directions?: StudioDirectionSet | null;
 		previews: StudioPreview[];
 		feedback: StudioFeedback[];
 		approval: StudioApproval | null;
-		/** The version a link asked for (`?version=`). */
 		wanted?: string | null;
-		/** Inside a project page: no way back (the chat is beside it) and it fills its pane. */
 		embedded?: boolean;
-		/** Loads what there is now; the page reloads itself when not given. */
 		onrefresh?: () => Promise<void>;
-		/** Optional override of Sora's live activity (used by tests or parent workspaces). */
 		soraActivity?: SoraCanvasActivity | null;
+		followFocus?: { panX?: number; panY?: number; zoom?: number; wx?: number; wy?: number } | null;
+		onfocuschange?: (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => void;
+		onuserinteract?: () => void;
 	} = $props();
 	const data = $derived({ sessionId, directions, previews, wanted });
-	// frontend-new proxies the Studio's API under the chat (chatRoutes.ts).
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
 
 	let soraTracker = $state(createSoraTracker());
@@ -173,6 +174,40 @@
 	let panOrigin = $state<{ x: number; y: number; panX: number; panY: number } | null>(null);
 	let viewportEl = $state<HTMLElement | null>(null);
 	let stageEl = $state<HTMLElement | null>(null);
+	let applyingFollow = false;
+	$effect(() => {
+		const target = followFocus;
+		if (!target || !stageEl) return;
+		applyingFollow = true;
+		const nextZoom = typeof target.zoom === 'number' && Number.isFinite(target.zoom) ? clampZoom(target.zoom) : zoom;
+		zoom = nextZoom;
+		if (typeof target.wx === 'number' && Number.isFinite(target.wx) && typeof target.wy === 'number' && Number.isFinite(target.wy)) {
+			const width = stageEl.clientWidth || 1200;
+			const height = stageEl.clientHeight || 800;
+			panX = width / 2 - target.wx * nextZoom;
+			panY = height / 2 - target.wy * nextZoom;
+		} else if (typeof target.panX === 'number' && Number.isFinite(target.panX) && typeof target.panY === 'number' && Number.isFinite(target.panY)) {
+			panX = target.panX;
+			panY = target.panY;
+		}
+		queueMicrotask(() => {
+			applyingFollow = false;
+		});
+	});
+	$effect(() => {
+		const nextPanX = panX;
+		const nextPanY = panY;
+		const nextZoom = zoom;
+		if (applyingFollow || !onfocuschange) return;
+		onfocuschange({ panX: nextPanX, panY: nextPanY, zoom: nextZoom });
+	});
+	function handleStagePointerMove(event: PointerEvent) {
+		if (applyingFollow || !onfocuschange || !stageEl) return;
+		const rect = stageEl.getBoundingClientRect();
+		const wx = (event.clientX - rect.left - panX) / zoom;
+		const wy = (event.clientY - rect.top - panY) / zoom;
+		onfocuschange({ panX, panY, zoom, wx, wy });
+	}
 	let inspectorOpen = $state(false);
 	let pinPopoverOpen = $state(false);
 	// Where the comment was dropped, inside the stage; null puts the popover in its corner.
@@ -1046,7 +1081,8 @@
 			<p class="m-0 text-ui text-text-2">{m.studio_empty_body()}</p>
 		</section>
 	{:else}
-		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl}>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl} onpointermove={handleStagePointerMove} onwheel={() => onuserinteract?.()}>
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
 					model={openPencilModel}

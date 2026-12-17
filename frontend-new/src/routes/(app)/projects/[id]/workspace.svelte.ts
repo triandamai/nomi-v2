@@ -132,16 +132,34 @@ export class Workspace {
 			this.live?.moveTo({ view: this.view, path: this.view === 'code' ? this.codePath : null });
 		});
 		$effect(() => {
-			// Both are read here, so a move to another file alone follows too.
+			void this.view;
+			void this.device;
+			void this.codePath;
+			untrack(() => this.publishFocus(true));
+		});
+		$effect(() => {
+			const target = this.following;
+			if (!target) return;
+			untrack(() => this.live?.requestFollowSync(target));
+		});
+		$effect(() => {
+			const link = this.live;
+			if (!link) return;
+			return link.onFollowSyncRequest(() => this.publishFocus(true));
+		});
+		$effect(() => {
 			const where = this.followedView;
-			const path = this.followedPath;
+			const focus = this.followedFocus;
+			const path = focus?.view === 'code' && focus.path ? focus.path : this.followedPath;
 			if (!where || (where === 'terminal' && !this.sandboxOn)) return;
 			untrack(() => {
 				if (this.view !== where) this.view = where;
 				if (where === 'code' && path && path !== this.codePath) this.openFile(path);
+				if (where === 'preview' && focus?.view === 'preview' && focus.device && this.device !== focus.device) {
+					this.device = focus.device;
+				}
 			});
 		});
-		// Moving on your own stops following; so does them leaving.
 		$effect(() => {
 			if (this.following && (!this.followed || this.view !== untrack(() => this.followedView))) this.following = null;
 		});
@@ -157,7 +175,6 @@ export class Workspace {
 		$effect(() => {
 			const link = this.live;
 			if (!link) return;
-			// A request asked or answered, a publish moving on: both read again.
 			return link.onDeployChange(() => {
 				void this.loadRequests();
 				void this.refresh();
@@ -973,15 +990,131 @@ export class Workspace {
 	readonly peers = $derived((this.live?.people ?? []).map((person, index) => ({ ...person, initials: this.faces[index + 1], peer: peerFor(person.name) })));
 	following = $state<string | null>(null);
 	readonly followed = $derived(this.peers.find((person) => person.user_id === this.following) ?? null);
-	/** Following: go where they go (the terminal only where this workspace has one). */
-	readonly followedView = $derived(this.followed ? ((this.followed.view ?? 'preview') as PaneView) : null);
-	readonly followedPath = $derived(this.followed?.path ?? null);
+	readonly followedFocus = $derived(this.following && this.live ? (this.live.focuses[this.following] ?? null) : null);
+	readonly followedView = $derived(this.followed ? ((this.followed.view ?? this.followedFocus?.view ?? 'preview') as PaneView) : null);
+	readonly followedPath = $derived(this.followed?.path ?? (this.followedFocus?.view === 'code' ? (this.followedFocus.path ?? null) : null));
+	readonly followedDesignFocus = $derived(
+		this.followed && this.view === 'design' && this.followedFocus?.view === 'design'
+			? {
+					panX: this.followedFocus.pan_x,
+					panY: this.followedFocus.pan_y,
+					zoom: this.followedFocus.zoom,
+					wx: this.followedFocus.wx,
+					wy: this.followedFocus.wy,
+				}
+			: null,
+	);
+	readonly followedCodeLine = $derived(
+		this.followed && this.view === 'code' && this.followedFocus?.view === 'code' && (!this.followedFocus.path || this.followedFocus.path === this.codePath)
+			? (this.followedFocus.line ?? null)
+			: null,
+	);
+	readonly followedPreviewFocus = $derived(
+		this.followed && this.view === 'preview' && this.followedFocus?.view === 'preview' ? this.followedFocus : null,
+	);
+	codeLine = $state(1);
+	designFocus = $state<{ panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null>(null);
+	previewFocus = $state<{ scrollX: number; scrollY: number; path: string; rx?: number; ry?: number }>({ scrollX: 0, scrollY: 0, path: '/' });
+	publishFocus = (immediate = false) => {
+		if (!this.live) return;
+		if (this.view === 'design') {
+			this.live.sendFocus(
+				{
+					view: 'design',
+					pan_x: this.designFocus?.panX,
+					pan_y: this.designFocus?.panY,
+					zoom: this.designFocus?.zoom,
+					wx: this.designFocus?.wx,
+					wy: this.designFocus?.wy,
+				},
+				immediate,
+			);
+			return;
+		}
+		if (this.view === 'code') {
+			this.live.sendFocus({ view: 'code', path: this.codePath ?? undefined, line: this.codeLine }, immediate);
+			return;
+		}
+		if (this.view === 'preview') {
+			if (this.device === 'desktop') {
+				this.live.sendFocus(
+					{
+						view: 'preview',
+						device: 'desktop',
+						scroll_x: this.previewFocus.scrollX,
+						scroll_y: this.previewFocus.scrollY,
+						preview_path: this.previewFocus.path,
+						rx: this.previewFocus.rx,
+						ry: this.previewFocus.ry,
+					},
+					immediate,
+				);
+			} else {
+				this.live.sendFocus(
+					{
+						view: 'preview',
+						device: 'phone',
+						scroll_x: this.previewFocus.scrollX,
+						scroll_y: this.previewFocus.scrollY,
+						preview_path: this.previewFocus.path,
+					},
+					immediate,
+				);
+			}
+		}
+	};
+	reportDesignFocus = (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => {
+		this.designFocus = focus;
+		if (this.view === 'design') this.publishFocus(false);
+	};
+	reportCodeLine = (line: number) => {
+		if (!Number.isFinite(line) || line < 1) return;
+		this.codeLine = Math.round(line);
+		if (this.view === 'code') this.publishFocus(false);
+	};
+	reportPreviewMessage = (raw: unknown) => {
+		if (!raw || typeof raw !== 'object') return;
+		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
+		if (msg.type !== 'nomi:preview-state') return;
+		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
+		const scrollY = typeof msg.scrollY === 'number' && Number.isFinite(msg.scrollY) ? Math.max(0, msg.scrollY) : this.previewFocus.scrollY;
+		const path = typeof msg.path === 'string' && msg.path ? msg.path.slice(0, 300) : this.previewFocus.path;
+		const rx = typeof msg.rx === 'number' && Number.isFinite(msg.rx) ? Math.min(1, Math.max(0, msg.rx)) : this.previewFocus.rx;
+		const ry = typeof msg.ry === 'number' && Number.isFinite(msg.ry) ? Math.min(1, Math.max(0, msg.ry)) : this.previewFocus.ry;
+		this.previewFocus = { scrollX, scrollY, path, rx, ry };
+		if (this.view === 'preview') {
+			this.publishFocus(Boolean(msg.force));
+			if (this.device === 'desktop' && typeof rx === 'number' && typeof ry === 'number') {
+				this.live?.point('preview', rx, ry);
+			}
+		}
+	};
 	pointerClock = $state(Date.now());
-	readonly pointers = $derived(this.live ? pointersIn(this.live.pointers, this.view, this.pointerClock).map((pointer) => ({ ...pointer, peer: peerFor(pointer.name) })) : []);
+	readonly pointers = $derived.by(() => {
+		if (!this.live) return [];
+		if (this.view === 'preview' && this.device === 'phone') return [];
+		const base = pointersIn(this.live.pointers, this.view, this.pointerClock).map((pointer) => ({ ...pointer, peer: peerFor(pointer.name) }));
+		if (this.followed && this.view === 'design' && this.followedDesignFocus && typeof this.followedDesignFocus.wx === 'number' && typeof this.followedDesignFocus.wy === 'number') {
+			const others = base.filter((pointer) => pointer.user_id !== this.followed?.user_id);
+			return [...others, { user_id: this.followed.user_id, name: this.followed.name, x: 0.5, y: 0.5, view: 'design', at: Date.now(), peer: this.followed.peer }];
+		}
+		if (this.followed && this.view === 'preview' && this.device === 'desktop' && this.followedPreviewFocus && typeof this.followedPreviewFocus.rx === 'number' && typeof this.followedPreviewFocus.ry === 'number') {
+			const others = base.filter((pointer) => pointer.user_id !== this.followed?.user_id);
+			return [...others, { user_id: this.followed.user_id, name: this.followed.name, x: this.followedPreviewFocus.rx, y: this.followedPreviewFocus.ry, view: 'preview', at: Date.now(), peer: this.followed.peer }];
+		}
+		return base;
+	});
 	trackPointer = (event: PointerEvent) => {
+		if (this.view === 'preview' && this.device === 'phone') return;
 		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		this.live?.point(this.view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-	}
+		const x = (event.clientX - box.left) / Math.max(1, box.width);
+		const y = (event.clientY - box.top) / Math.max(1, box.height);
+		this.live?.point(this.view, x, y);
+		if (this.view === 'preview' && this.device === 'desktop') {
+			this.previewFocus = { ...this.previewFocus, rx: Math.min(1, Math.max(0, x)), ry: Math.min(1, Math.max(0, y)) };
+			this.publishFocus(false);
+		}
+	};
 
 	// ── Asks in line ──────────────────────────────────────────────────────────────────────────
 	asks = $state<QueuedAsk[]>([]);

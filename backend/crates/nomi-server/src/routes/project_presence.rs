@@ -39,8 +39,12 @@ pub struct Whereabouts {
 }
 
 /// Only the project's own views; a path is at most a file path's length.
+fn is_valid_view(view: &str) -> bool {
+    matches!(view, "preview" | "design" | "code" | "terminal")
+}
+
 fn clean(whereabouts: Whereabouts) -> (Option<String>, Option<String>) {
-    let view = whereabouts.view.filter(|v| matches!(v.as_str(), "preview" | "code" | "terminal"));
+    let view = whereabouts.view.filter(|v| is_valid_view(v));
     let path = whereabouts.path.map(|p| p.chars().take(300).collect::<String>()).filter(|p| !p.is_empty());
     (view, path)
 }
@@ -184,7 +188,7 @@ pub struct CursorAt {
 }
 
 fn valid_cursor(at: &CursorAt) -> bool {
-    (0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y) && matches!(at.view.as_str(), "preview" | "code" | "terminal")
+    (0.0..=1.0).contains(&at.x) && (0.0..=1.0).contains(&at.y) && is_valid_view(&at.view)
 }
 
 /// `POST /api/projects/:id/cursor` with `{ x, y, view }`: where this person's pointer is, passed
@@ -197,11 +201,77 @@ pub async fn cursor(
 ) -> Result<StatusCode, ApiError> {
     project_role(&state.pool, project_id, claims.sub).await?;
     if !valid_cursor(&at) {
-        return Err((StatusCode::BAD_REQUEST, "x and y are fractions of the view, and view is preview, code or terminal".to_string()));
+        return Err((StatusCode::BAD_REQUEST, "x and y are fractions of the view, and view is preview, design, code or terminal".to_string()));
     }
     let name = person_name(&state.pool, claims.sub).await.map_err(internal("failed to look up whose pointer it is"))?;
     tell_project(project_id, &json!({ "kind": "Cursor", "user_id": claims.sub, "name": name, "x": at.x, "y": at.y, "view": at.view }));
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Ephemeral per-view viewport/cursor state broadcast to followers in real time:
+/// - `design`: canvas camera (`pan_x`, `pan_y`, `zoom`) and world mouse (`wx`, `wy`)
+/// - `code`: active file `path` and 1-based `line`
+/// - `preview`: `device` (`desktop` | `phone`), scroll offsets (`scroll_x`, `scroll_y`),
+///   in-preview navigation `preview_path`, and normalized desktop pointer (`rx`, `ry`)
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
+pub struct FocusState {
+    pub view: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wx: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wy: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_y: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rx: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ry: Option<f64>,
+}
+
+fn finite(v: Option<f64>) -> Option<f64> {
+    v.filter(|n| n.is_finite())
+}
+
+fn unit_fraction(v: Option<f64>) -> Option<f64> {
+    finite(v).map(|n| n.clamp(0.0, 1.0))
+}
+
+fn clean_focus(state: FocusState) -> Option<FocusState> {
+    if !is_valid_view(&state.view) {
+        return None;
+    }
+    Some(FocusState {
+        view: state.view,
+        pan_x: finite(state.pan_x),
+        pan_y: finite(state.pan_y),
+        zoom: finite(state.zoom).map(|z| z.clamp(0.05, 20.0)),
+        wx: finite(state.wx),
+        wy: finite(state.wy),
+        path: state.path.map(|p| p.chars().take(300).collect::<String>()).filter(|p| !p.is_empty()),
+        line: state.line.filter(|&l| (1..=1_000_000).contains(&l)),
+        device: state.device.filter(|d| matches!(d.as_str(), "desktop" | "phone")),
+        scroll_x: finite(state.scroll_x).map(|s| s.max(0.0)),
+        scroll_y: finite(state.scroll_y).map(|s| s.max(0.0)),
+        preview_path: state.preview_path.map(|p| p.chars().take(300).collect::<String>()).filter(|p| !p.is_empty()),
+        rx: unit_fraction(state.rx),
+        ry: unit_fraction(state.ry),
+    })
 }
 
 #[derive(Deserialize)]
@@ -210,9 +280,11 @@ enum ProjectClientFrame {
     Where(Whereabouts),
     Typing,
     Cursor(CursorAt),
+    Focus(FocusState),
+    FollowSync { target_user_id: Uuid },
 }
 
-/// Handles a presence, typing or cursor frame sent over `/api/projects/:id/ws`.
+/// Handles a presence, typing, cursor or focus frame sent over `/api/projects/:id/ws`.
 pub async fn handle_ws_frame(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uuid, name: &str, text: &str) {
     let Ok(frame) = serde_json::from_str::<ProjectClientFrame>(text) else { return };
     match frame {
@@ -227,5 +299,69 @@ pub async fn handle_ws_frame(pool: &sqlx::PgPool, project_id: Uuid, user_id: Uui
                 tell_project(project_id, &json!({ "kind": "Cursor", "user_id": user_id, "name": name, "x": at.x, "y": at.y, "view": at.view }));
             }
         }
+        ProjectClientFrame::Focus(focus) => {
+            if let Some(cleaned) = clean_focus(focus) {
+                tell_project(project_id, &json!({ "kind": "Focus", "user_id": user_id, "name": name, "focus": cleaned }));
+            }
+        }
+        ProjectClientFrame::FollowSync { target_user_id } => {
+            tell_project(project_id, &json!({ "kind": "FollowSync", "user_id": user_id, "target_user_id": target_user_id }));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn accepts_design_view_and_cleans_focus_payloads() {
+        assert_eq!(clean(Whereabouts { view: Some("design".into()), path: None }).0.as_deref(), Some("design"));
+        assert!(valid_cursor(&CursorAt { x: 0.4, y: 0.6, view: "design".into() }));
+
+        let cleaned = clean_focus(FocusState {
+            view: "preview".into(),
+            pan_x: Some(f64::NAN),
+            pan_y: Some(120.0),
+            zoom: Some(50.0),
+            wx: Some(400.0),
+            wy: Some(250.0),
+            path: Some("src/App.svelte".into()),
+            line: Some(42),
+            device: Some("phone".into()),
+            scroll_x: Some(-5.0),
+            scroll_y: Some(320.0),
+            preview_path: Some("/pricing".into()),
+            rx: Some(1.5),
+            ry: Some(-0.2),
+        })
+        .unwrap();
+        assert_eq!(cleaned.pan_x, None);
+        assert_eq!(cleaned.zoom, Some(20.0));
+        assert_eq!(cleaned.device.as_deref(), Some("phone"));
+        assert_eq!(cleaned.scroll_x, Some(0.0));
+        assert_eq!(cleaned.scroll_y, Some(320.0));
+        assert_eq!(cleaned.rx, Some(1.0));
+        assert_eq!(cleaned.ry, Some(0.0));
+        assert_eq!(cleaned.line, Some(42));
+        assert_eq!(cleaned.preview_path.as_deref(), Some("/pricing"));
+
+        assert!(clean_focus(FocusState {
+            view: "invalid".into(),
+            pan_x: None,
+            pan_y: None,
+            zoom: None,
+            wx: None,
+            wy: None,
+            path: None,
+            line: None,
+            device: None,
+            scroll_x: None,
+            scroll_y: None,
+            preview_path: None,
+            rx: None,
+            ry: None,
+        })
+        .is_none());
     }
 }

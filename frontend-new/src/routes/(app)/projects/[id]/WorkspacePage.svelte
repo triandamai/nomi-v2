@@ -139,8 +139,25 @@
 	const RANGE_NOTE: Record<MetricsRange, () => string> = { '1h': m.monitor_last_hour, '24h': m.monitor_today, '7d': m.monitor_week };
 	const trafficLabel = $derived(ws.site ? m.monitor_visits_traffic({ range: RANGE_NOTE[ws.range]() }) : m.monitor_traffic({ range: RANGE_NOTE[ws.range]() }));
 	const kilobytes = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
+
+	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	$effect(() => {
+		const focus = ws.followedPreviewFocus;
+		const win = previewFrame?.contentWindow;
+		if (!focus || !win) return;
+		win.postMessage(
+			{
+				type: 'nomi:preview-sync',
+				scrollX: focus.device === 'phone' ? 0 : focus.scroll_x,
+				scrollY: focus.scroll_y,
+				path: focus.preview_path,
+			},
+			'*',
+		);
+	});
 </script>
 
+<svelte:window onmessage={(event) => ws.reportPreviewMessage(event.data)} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
 
 {#snippet together()}
@@ -339,6 +356,11 @@
 						feedback={data.design?.feedback ?? []}
 						approval={data.design?.approval ?? null}
 						soraActivity={ws.soraActivity}
+						followFocus={ws.followedDesignFocus}
+						onfocuschange={ws.reportDesignFocus}
+						onuserinteract={() => {
+							if (ws.following) ws.following = null;
+						}}
 						embedded
 						onrefresh={async () => {
 							await invalidate('app:workspace-project');
@@ -362,6 +384,8 @@
 						content={ws.codeText}
 						binary={ws.codeBinary}
 						saving={ws.codeSaving}
+						followLine={ws.followedCodeLine}
+						onfocusline={ws.reportCodeLine}
 						onopen={(index) => {
 							const entry = ws.tree[index];
 							if (entry && entry.kind !== 'folder') {
@@ -391,9 +415,9 @@
 			{:else if ws.frame}
 				{#key ws.reloads}
 					{#if ws.device === 'phone'}
-						<div class="flex justify-center"><PhoneFrame src={ws.frame} title={ws.project.name} /></div>
+						<div class="flex justify-center"><PhoneFrame bind:frame={previewFrame} src={ws.frame} title={ws.project.name} /></div>
 					{:else}
-						<iframe src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border"></iframe>
+						<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border"></iframe>
 					{/if}
 				{/key}
 			{:else if ws.sandboxOn}

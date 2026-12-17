@@ -108,4 +108,64 @@ describe('a project’s live link', () => {
 		expect(heard).toEqual(['running', '']);
 		live.stop();
 	});
+
+	it('sends and receives rich focus state and follow sync requests', async () => {
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(20_000);
+		const { live, socket } = opened();
+		await vi.waitFor(() => expect(live.me).toBe('u-me'));
+
+		live.sendFocus({ view: 'design', wx: 100, wy: 200, zoom: 1.5 });
+		expect(socket.sent).toEqual([]);
+
+		here = { me: 'u-me', people: [{ user_id: 'u-sari', name: 'Sari', avatar_url: null, view: 'design', path: null }] };
+		socket.fire('message', { data: JSON.stringify({ kind: 'PresenceChanged', user_id: 'u-sari' }) });
+		await vi.waitFor(() => expect(live.people).toHaveLength(1));
+
+		live.sendFocus({ view: 'design', wx: 100, wy: 200, zoom: 1.5 });
+		live.sendFocus({ view: 'design', wx: 120, wy: 220, zoom: 1.5 });
+		live.sendFocus({ view: 'code', path: 'src/app.ts', line: 42 }, true);
+		live.requestFollowSync('u-sari');
+
+		expect(socket.sent.map((one) => JSON.parse(one))).toEqual([
+			{ op: 'focus', view: 'design', wx: 100, wy: 200, zoom: 1.5 },
+			{ op: 'focus', view: 'code', path: 'src/app.ts', line: 42 },
+			{ op: 'follow_sync', target_user_id: 'u-sari' },
+		]);
+
+		const at = Date.now();
+		socket.fire('message', {
+			data: JSON.stringify({
+				kind: 'Focus',
+				user_id: 'u-sari',
+				name: 'Sari',
+				focus: { view: 'preview', device: 'phone', scroll_y: 320, preview_path: '/pricing' },
+			}),
+		});
+		socket.fire('message', {
+			data: JSON.stringify({
+				kind: 'Focus',
+				user_id: 'u-me',
+				name: 'Me',
+				focus: { view: 'design', wx: 1, wy: 2 },
+			}),
+		});
+		expect(live.focuses).toEqual({
+			'u-sari': { view: 'preview', device: 'phone', scroll_y: 320, preview_path: '/pricing', name: 'Sari', at },
+		});
+
+		let syncRequests = 0;
+		const stopSync = live.onFollowSyncRequest(() => {
+			syncRequests += 1;
+		});
+		socket.fire('message', { data: JSON.stringify({ kind: 'FollowSync', user_id: 'u-sari', target_user_id: 'u-me' }) });
+		socket.fire('message', { data: JSON.stringify({ kind: 'FollowSync', user_id: 'u-sari', target_user_id: 'u-other' }) });
+		socket.fire('message', { data: JSON.stringify({ kind: 'FollowSync', user_id: 'u-me', target_user_id: 'u-me' }) });
+		stopSync();
+		socket.fire('message', { data: JSON.stringify({ kind: 'FollowSync', user_id: 'u-sari', target_user_id: 'u-me' }) });
+		expect(syncRequests).toBe(1);
+
+		live.stop();
+		vi.useRealTimers();
+	});
 });

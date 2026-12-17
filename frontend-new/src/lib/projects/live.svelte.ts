@@ -9,25 +9,45 @@ import type { PeerPointer } from './peers';
 
 export type Whereabouts = { view: 'preview' | 'design' | 'code' | 'terminal'; path?: string | null };
 
-/** The person's own pointer goes out at most this often. */
+export type FocusState = {
+	view: 'preview' | 'design' | 'code' | 'terminal';
+	pan_x?: number;
+	pan_y?: number;
+	zoom?: number;
+	wx?: number;
+	wy?: number;
+	path?: string;
+	line?: number;
+	device?: 'desktop' | 'phone';
+	scroll_x?: number;
+	scroll_y?: number;
+	preview_path?: string;
+	rx?: number;
+	ry?: number;
+};
+
+export type PeerFocus = FocusState & { name: string; at: number };
+
 const POINTER_MS = 120;
+const FOCUS_MS = 80;
 
 export class ProjectLive {
-	/** Everyone else with the project open, longest-present first. */
 	people = $state<PresentPerson[]>([]);
 	me = $state<string | null>(null);
-	/** Others' pointers, by user id. */
 	pointers = $state<Record<string, PeerPointer>>({});
+	focuses = $state<Record<string, PeerFocus>>({});
 
 	#id: string;
 	#openSocket: (url: string) => LinkSocket;
 	#link: LiveLink | null = null;
 	#where: Whereabouts | null = null;
 	#lastPointer = 0;
+	#lastFocus = 0;
 	#reading: Promise<void> | null = null;
 	#again = false;
 	#deployListeners = new Set<(event: string) => void>();
 	#sandboxListeners = new Set<(phase: string) => void>();
+	#followSyncListeners = new Set<() => void>();
 
 	constructor(projectId: string, openSocket: (url: string) => LinkSocket = (url) => new WebSocket(url)) {
 		this.#id = projectId;
@@ -41,7 +61,6 @@ export class ProjectLive {
 				opened: () => {
 					void this.refresh();
 					this.#sendWhere();
-					// Nothing missed while the link was down is replayed: anything could have changed.
 					for (const listener of this.#deployListeners) listener('');
 					for (const listener of this.#sandboxListeners) listener('');
 				},
@@ -57,7 +76,6 @@ export class ProjectLive {
 		this.#link = null;
 	}
 
-	/** Reads who's here again: one read at a time, and once more when asked during one. */
 	refresh(): Promise<void> {
 		if (this.#reading) {
 			this.#again = true;
@@ -74,7 +92,6 @@ export class ProjectLive {
 						this.people = presence.people;
 					}
 				} catch {
-					// Who's here is a nicety: the next change reads it again.
 				}
 			} while (this.#again);
 			this.#reading = null;
@@ -82,26 +99,21 @@ export class ProjectLive {
 		return this.#reading;
 	}
 
-	/**
-	 * Hears what changed about the project's publishing (`DeployChanged`: a publish moved on, a
-	 * request to publish was asked or answered), with its reason (`publish_request.changed`…), or
-	 * '' after (re)connecting. Returns the way to stop hearing it.
-	 */
 	onDeployChange(listener: (event: string) => void): () => void {
 		this.#deployListeners.add(listener);
 		return () => this.#deployListeners.delete(listener);
 	}
 
-	/**
-	 * Hears what changed about the project's sandbox (`SandboxChanged`), or '' after (re)connecting.
-	 * Returns the way to stop hearing it.
-	 */
 	onSandboxChange(listener: (phase: string) => void): () => void {
 		this.#sandboxListeners.add(listener);
 		return () => this.#sandboxListeners.delete(listener);
 	}
 
-	/** Where the person is now, told to the others when it changes. */
+	onFollowSyncRequest(listener: () => void): () => void {
+		this.#followSyncListeners.add(listener);
+		return () => this.#followSyncListeners.delete(listener);
+	}
+
 	moveTo(where: Whereabouts) {
 		const path = where.path ?? null;
 		if (this.#where && this.#where.view === where.view && (this.#where.path ?? null) === path) return;
@@ -109,7 +121,6 @@ export class ProjectLive {
 		this.#sendWhere();
 	}
 
-	/** The person's pointer over a view, as fractions of it: sent a few times a second at most, and only when someone else is here. */
 	point(view: string, x: number, y: number) {
 		if (!this.people.length) return;
 		const now = Date.now();
@@ -119,12 +130,36 @@ export class ProjectLive {
 		this.#link?.send(JSON.stringify({ op: 'cursor', view, x: clamp(x), y: clamp(y) }));
 	}
 
+	sendFocus(focus: FocusState, immediate = false) {
+		if (!this.people.length) return;
+		const now = Date.now();
+		if (!immediate && now - this.#lastFocus < FOCUS_MS) return;
+		this.#lastFocus = now;
+		this.#link?.send(JSON.stringify({ op: 'focus', ...focus }));
+	}
+
+	requestFollowSync(targetUserId: string) {
+		if (!targetUserId) return;
+		this.#link?.send(JSON.stringify({ op: 'follow_sync', target_user_id: targetUserId }));
+	}
+
 	#sendWhere() {
 		if (this.#where) this.#link?.send(JSON.stringify({ op: 'where', view: this.#where.view, path: this.#where.path ?? null }));
 	}
 
 	#handle(data: string) {
-		let event: { kind?: string; user_id?: string; name?: string; x?: number; y?: number; view?: string; event?: string; phase?: string };
+		let event: {
+			kind?: string;
+			user_id?: string;
+			target_user_id?: string;
+			name?: string;
+			x?: number;
+			y?: number;
+			view?: string;
+			event?: string;
+			phase?: string;
+			focus?: FocusState;
+		};
 		try {
 			event = JSON.parse(data);
 		} catch {
@@ -138,6 +173,12 @@ export class ProjectLive {
 		}
 		if (event.kind === 'Cursor' && event.user_id && event.user_id !== this.me && typeof event.x === 'number' && typeof event.y === 'number') {
 			this.pointers = { ...this.pointers, [event.user_id]: { name: event.name ?? '', x: event.x, y: event.y, view: event.view ?? 'preview', at: Date.now() } };
+		}
+		if (event.kind === 'Focus' && event.user_id && event.user_id !== this.me && event.focus && typeof event.focus.view === 'string') {
+			this.focuses = { ...this.focuses, [event.user_id]: { ...event.focus, name: event.name ?? '', at: Date.now() } };
+		}
+		if (event.kind === 'FollowSync' && event.target_user_id && event.target_user_id === this.me && event.user_id !== this.me) {
+			for (const listener of this.#followSyncListeners) listener();
 		}
 	}
 }
