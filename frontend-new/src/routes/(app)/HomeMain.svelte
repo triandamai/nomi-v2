@@ -13,6 +13,7 @@
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import { lengthBucket, track } from '$lib/analytics/track';
 	import type { MemberStore } from './memberStore.svelte';
 
 	type Props = { store: MemberStore };
@@ -118,6 +119,7 @@
 	const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
 	onMount(() => {
+		track('home.view', { theme: store.theme, has_active_threads: store.threads.length > 0 });
 		if (window.innerWidth >= 1024 && !store.searchOpen) {
 			composerEl?.focus();
 		}
@@ -145,6 +147,13 @@
 
 	function pickStarter(item: StarterChipItem) {
 		const full = starters.find((entry) => entry.label === item.label);
+		const starterIdx = starters.findIndex((entry) => entry.label === item.label);
+		const starterKey = starterIdx === 0 ? 'pos_qris' : starterIdx === 1 ? 'bca_recap' : starterIdx === 2 ? 'pitch_deck' : 'starter';
+		track('home.starter_click', {
+			starter_key: starterKey,
+			agent: item.agent,
+			mode: full?.mode === 'web' ? 'app' : full?.mode === 'presentation' ? 'deck' : 'chat',
+		});
 		draft = item.prompt;
 		if (full) composerMode = full.mode;
 		store.submitError = null;
@@ -156,6 +165,16 @@
 		if (!clean || store.uploadsBlocked || store.streaming) return;
 		const withFiles = store.uploads.uploaded.length > 0;
 		const looksLikeBuild = !withFiles && /\b(build|bangun|buat|app|aplikasi|website|toko|kasir|landing|portfolio)\b/i.test(clean);
+		const trackedMode = mode === 'web' || (mode === 'auto' && looksLikeBuild) ? 'app' : mode === 'presentation' ? 'deck' : 'chat';
+		track('home.composer_submit', {
+			mode: trackedMode,
+			has_files: withFiles,
+			file_count: store.uploads.uploaded.length,
+			has_mention: Boolean(recipient),
+			used_voice: false,
+			reasoning: store.selectedThinking.toLowerCase(),
+			len_bucket: lengthBucket(clean.length),
+		});
 		let ok = false;
 		if (mode === 'web' || (mode === 'auto' && looksLikeBuild)) {
 			ok = await store.startNewApp('web', clean);
@@ -171,6 +190,8 @@
 
 	async function selectWorkspace(id: string) {
 		wsOpen = false;
+		const chosen = store.workspaces.find((ws) => ws.id === id);
+		track('home.workspace_switch', { target_kind: chosen?.meta?.toLowerCase().includes('personal') ? 'personal' : 'team' });
 		await store.switchWorkspace(id);
 	}
 </script>
@@ -252,7 +273,10 @@
 				type="button"
 				class="hm-chip hm-search-btn"
 				aria-label={m.search_shortcut()}
-				onclick={() => (store.searchOpen = true)}
+				onclick={() => {
+					store.searchOpen = true;
+					track('home.palette_open', { trigger: 'button' });
+				}}
 			>
 				<span class="hm-mobile-icon"><Icon icon={Search} size={14} /></span>
 				<span class="hm-desk-only">{m.search_shortcut()}</span>
@@ -461,7 +485,10 @@
 								aria-selected={stackFilter === stack}
 								class="hm-cat-pill"
 								data-active={stackFilter === stack}
-								onclick={() => (stackFilter = stack)}
+								onclick={() => {
+								stackFilter = stack;
+								track('home.community_click', { stack, action: 'filter' });
+							}}
 							>
 								<span>{stack}</span>
 								<span class="hm-cat-num">{count}</span>
@@ -510,7 +537,10 @@
 							host={hostOf(item.url)}
 							busy={store.remixingId === item.id}
 							actionLabel={m.home_community_remix_label({ name: item.name })}
-							onclick={() => void store.remixShowcase(item.id)}
+							onclick={() => {
+								track('home.community_click', { stack: item.stack, action: 'remix' });
+								void store.remixShowcase(item.id);
+							}}
 						/>
 					{/each}
 				</div>

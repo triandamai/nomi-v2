@@ -50,6 +50,7 @@ export type PageKey =
 	| 'overview'
 	| 'live'
 	| 'usage'
+	| 'analytics'
 	| 'users'
 	| 'plans'
 	| 'terms'
@@ -86,6 +87,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'overview', href: '/admin', area: 'dashboard' },
 			{ key: 'live', href: '/admin/agents', area: 'dashboard' },
 			{ key: 'usage', href: '/admin/usage', area: 'dashboard' },
+			{ key: 'analytics', href: '/admin/analytics', area: 'dashboard' },
 		],
 	},
 	{

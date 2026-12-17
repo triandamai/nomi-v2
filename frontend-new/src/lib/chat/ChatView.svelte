@@ -78,6 +78,7 @@
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
 	import PhoneChatFlows from './PhoneChatFlows.svelte';
 	import { PhoneFlows } from './phoneFlows.svelte';
+	import { elapsedBucket, track } from '$lib/analytics/track';
 	import type { ChatPageData } from '$lib/server/chatPage';
 	import type { DeletePreview } from '$lib/server/chat';
 	import DeletedReply from '$lib/ds/chat/DeletedReply.svelte';
@@ -457,8 +458,18 @@
 			outbox.keep(outboxKey, text);
 			setPending(local.key, { status: 'queued' });
 			online = false;
+			track('chat.send', { thread_kind: data.chat.inProjectId ? 'project' : 'dm', offline_queued: true }, { sessionId: chatId });
 			return;
 		}
+		track(
+			'chat.send',
+			{
+				thread_kind: data.chat.inProjectId ? 'project' : 'dm',
+				has_files: text.includes('<attachment '),
+				offline_queued: false,
+			},
+			{ sessionId: chatId },
+		);
 		turn = turnSent(turn, Date.now());
 		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>(`${api}/messages`, { method: 'POST', body: { text } });
 		if (result.ok) {
@@ -529,6 +540,8 @@
 	/** Stop: the same "stop" a person could type, answered by the supervisor (there's no endpoint). */
 	async function stop() {
 		if (!working) return;
+		const elapsed = turn.startedAt ? Date.now() - turn.startedAt : 0;
+		track('chat.stream_stop', { elapsed_bucket: elapsedBucket(elapsed) }, { sessionId: chatId });
 		const result = await callJson<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>(`${api}/messages`, { method: 'POST', body: { text: 'stop' } });
 		if (!result.ok) {
 			toasts.show({ kind: 'error', title: result.message || m.rerun_failed() });
@@ -590,6 +603,7 @@
 	}
 
 	async function regenerate(replyId: string, style: RegenerateStyle) {
+		track('chat.reply_action', { action: 'regenerate', style }, { sessionId: chatId });
 		const result = await callJson<RerunResult>(`${api}/messages/${replyId}/regenerate`, { method: 'POST', body: { style } });
 		if (!result.ok) return void toasts.show({ kind: 'error', title: m.rerun_failed(), detail: result.message || undefined });
 		rerunStarted(result.data, {});
@@ -615,6 +629,7 @@
 	}
 
 	async function rate(message: RenderedMessage, rating: 'up' | 'down' | null): Promise<boolean> {
+		if (rating) track('chat.reply_action', { action: rating === 'up' ? 'like' : 'dislike' }, { sessionId: chatId });
 		const result = rating
 			? await callJson(`${api}/messages/${message.id}/feedback`, { method: 'PUT', body: { rating } })
 			: await callJson(`${api}/messages/${message.id}/feedback`, { method: 'DELETE' });
@@ -758,7 +773,10 @@
 	// chat moves to that model (the composer's chip says so), then the turn runs again on it.
 	const otherModels = $derived(models.flatMap((group) => group.models).filter((option) => !option.chosen));
 	async function regenerateWith(replyId: string, key: string) {
-		if (await useModel(key)) await regenerate(replyId, 'again');
+		if (await useModel(key)) {
+			track('chat.reply_action', { action: 'regenerate_model', style: 'model' }, { sessionId: chatId });
+			await regenerate(replyId, 'again');
+		}
 	}
 	/**
 	 * Select text (Message controls sKD62): your message's text, selected in place for the phone's own
@@ -845,6 +863,7 @@
 		if (!result.ok) return void toasts.show({ kind: 'error', title: m.link_failed(), detail: result.message || undefined });
 		shareLink = result.data;
 		shareDays = days;
+		track('chat.share_action', { action: 'create', scope: settings.scope, mask: settings.mask }, { sessionId: chatId });
 	}
 
 	async function share(replyId?: string) {
@@ -856,6 +875,7 @@
 
 	async function copyShare() {
 		await navigator.clipboard?.writeText(shareUrl).catch(() => undefined);
+		track('chat.share_action', { action: 'copy', scope: shareReply ? 'reply' : 'chat' }, { sessionId: chatId });
 		toasts.show({ kind: 'success', title: m.link_copied(), detail: shareUrl.replace(/^https?:\/\//, '') });
 	}
 
@@ -1159,6 +1179,7 @@
 	/** Sends without the pictures the model can't see; they're deleted, never sent. */
 	function sendTextOnly() {
 		visionOpen = false;
+		track('chat.attachment_issue', { diagnostic: 'vision_blocked', resolution: 'text_only' }, { sessionId: chatId });
 		const left = chips.filter((chip) => chip.status === 'warning');
 		for (const chip of left) uploads.remove(chip.key);
 		const text = draft;

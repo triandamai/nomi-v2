@@ -45,6 +45,7 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/')).toBe('dashboard');
 		expect(areaForPath('/admin/agents')).toBe('dashboard');
 		expect(areaForPath('/admin/usage')).toBe('dashboard');
+		expect(areaForPath('/admin/analytics')).toBe('dashboard');
 		expect(areaForPath('/admin/users/7c1d')).toBe('user');
 		expect(areaForPath('/admin/plans/new')).toBe('plans');
 		expect(areaForPath('/admin/models/providers')).toBe('models');
@@ -73,7 +74,7 @@ describe('pages and areas', () => {
 			navGroups({ dashboard: 'view', user: 'view', plans: 'view', notifications: 'view', models: 'view', tools: 'view', agents: 'view', support: 'view', maintenance: 'view', integrations: 'view', configuration: 'view', projects: 'view' }).flatMap(
 				(group) => group.pages.map((page) => page.area),
 			),
-		).toEqual(['dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'agents', 'projects', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration']);
+		).toEqual(['dashboard', 'dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'agents', 'projects', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration']);
 	});
 });
 

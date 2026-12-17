@@ -10,6 +10,7 @@
 	import CrewRow from '$lib/ui/blocks/CrewRow.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
+	import { track } from '$lib/analytics/track';
 	import type { MemberStore } from './memberStore.svelte';
 
 	type Props = {
@@ -103,6 +104,8 @@
 
 	function selectPaletteItem(item: CommandItem) {
 		const href = item.href ?? item.id;
+		const group = item.id.startsWith('app:') ? 'apps' : item.id.startsWith('set:') ? 'settings' : item.id.startsWith('thread:') ? 'chats' : 'chats';
+		track('home.palette_select', { group, zero_results: false });
 		searchQuery = '';
 		store.openFound(href);
 	}
@@ -118,7 +121,9 @@
 	function onkeydown(event: KeyboardEvent) {
 		if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
 			event.preventDefault();
-			store.searchOpen = !store.searchOpen;
+			const opening = !store.searchOpen;
+			store.searchOpen = opening;
+			if (opening) track('home.palette_open', { trigger: 'shortcut' });
 		}
 	}
 </script>

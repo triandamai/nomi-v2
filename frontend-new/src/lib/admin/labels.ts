@@ -7,6 +7,7 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	overview: m.admin_page_overview,
 	live: m.admin_page_live,
 	usage: m.admin_page_usage,
+	analytics: m.admin_page_analytics,
 	users: m.admin_page_users,
 	plans: m.admin_page_plans,
 	terms: m.admin_page_terms,
