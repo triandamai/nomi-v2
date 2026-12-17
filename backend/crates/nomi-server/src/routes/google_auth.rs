@@ -19,13 +19,16 @@ fn not_configured() -> (StatusCode, String) {
 async fn sign_in_config(origin: Option<&str>) -> Result<GoogleSignInConfig, (StatusCode, String)> {
     let c = GoogleConfig::current().await.ok_or_else(not_configured)?;
     let redirect_uri = c.callback_for(Callback::SignIn, origin).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let allowed_client_ids = c.allowed_client_ids();
     Ok(GoogleSignInConfig {
         client_id: c.client_id,
         client_secret: c.client_secret,
+        allowed_client_ids,
         redirect_uri,
         auth_url: c.auth_url,
         token_url: c.token_url,
         userinfo_url: c.userinfo_url,
+        jwks_url: c.jwks_url,
     })
 }
 
@@ -47,6 +50,8 @@ pub struct StartRequest {
     pub invite_code: Option<String>,
     /// The web app this started on (`https://new.nomi.example.com`): Google comes back there.
     pub origin: Option<String>,
+    #[serde(default)]
+    pub attribution: nomi_auth::onboarding::Attribution,
 }
 
 #[derive(Deserialize, Default)]
@@ -62,9 +67,9 @@ pub struct StartResponse {
 
 /// Public: the Google page for signing in or signing up.
 pub async fn start(State(state): State<AppState>, body: Option<Json<StartRequest>>) -> Result<Json<StartResponse>, (StatusCode, String)> {
-    let Json(StartRequest { invite_code, origin }) = body.unwrap_or_default();
+    let Json(StartRequest { invite_code, origin, attribution }) = body.unwrap_or_default();
     let config = sign_in_config(origin.as_deref()).await?;
-    let url = google_sign_in::start(&state.pool, &config, Purpose::SignIn { invite_code }).await.map_err(sign_in_error)?;
+    let url = google_sign_in::start(&state.pool, &config, Purpose::SignIn { invite_code, attribution }).await.map_err(sign_in_error)?;
     Ok(Json(StartResponse { url }))
 }
 
@@ -82,6 +87,15 @@ pub struct CallbackRequest {
     pub state: String,
 }
 
+#[derive(Deserialize)]
+pub struct IdTokenRequest {
+    pub id_token: String,
+    pub nonce: Option<String>,
+    pub invite_code: Option<String>,
+    #[serde(default)]
+    pub attribution: nomi_auth::onboarding::Attribution,
+}
+
 #[derive(Serialize)]
 pub struct CallbackResponse {
     pub email: String,
@@ -96,10 +110,7 @@ pub struct CallbackResponse {
     pub restored: bool,
 }
 
-pub async fn callback(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<CallbackRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
-    // `finish` trades the code with the address kept for this state.
-    let config = sign_in_config(None).await?;
-    let finished = google_sign_in::finish(&state.pool, &state.http_client, &config, &req.code, &req.state).await.map_err(sign_in_error)?;
+async fn finish_response(state: &AppState, headers: &axum::http::HeaderMap, finished: Finished) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
     match finished {
         Finished::Linked { email, .. } => Ok(Json(CallbackResponse { email, is_new: false, linked: true, access_token: None, refresh_token: None, restored: false })),
         Finished::SignedIn { user_id, email, is_new } => {
@@ -111,7 +122,7 @@ pub async fn callback(State(state): State<AppState>, headers: axum::http::Header
             let refresh_token = nomi_auth::refresh_token::issue_refresh_token(&state.pool, user_id)
                 .await
                 .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Signed in, but couldn't start your session. Try again.".to_string()))?;
-            super::auth::note_device(&state, &headers, &refresh_token).await;
+            super::auth::note_device(state, headers, &refresh_token).await;
             Ok(Json(CallbackResponse {
                 email,
                 is_new,
@@ -122,6 +133,30 @@ pub async fn callback(State(state): State<AppState>, headers: axum::http::Header
             }))
         }
     }
+}
+
+pub async fn callback(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<CallbackRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
+    // `finish` trades the code with the address kept for this state.
+    let config = sign_in_config(None).await?;
+    let finished = google_sign_in::finish(&state.pool, &state.http_client, &config, &req.code, &req.state).await.map_err(sign_in_error)?;
+    finish_response(&state, &headers, finished).await
+}
+
+/// Public: native sign-in with a Google-issued OIDC ID token.
+pub async fn id_token(State(state): State<AppState>, headers: axum::http::HeaderMap, Json(req): Json<IdTokenRequest>) -> Result<Json<CallbackResponse>, (StatusCode, String)> {
+    let config = sign_in_config(None).await?;
+    let finished = google_sign_in::finish_id_token(
+        &state.pool,
+        &state.http_client,
+        &config,
+        &req.id_token,
+        req.nonce.as_deref(),
+        req.invite_code,
+        req.attribution,
+    )
+    .await
+    .map_err(sign_in_error)?;
+    finish_response(&state, &headers, finished).await
 }
 
 #[derive(Serialize)]

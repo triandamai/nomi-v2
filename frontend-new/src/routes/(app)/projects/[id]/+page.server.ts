@@ -204,4 +204,18 @@ export const actions: Actions = {
 		const sent = await rollBack(event, event.params.id, id);
 		return sent.ok ? { rolledBack: id } : refused(sent);
 	},
+	/** Saves the project's SEO & OpenGraph metadata. */
+	seo: async (event) => {
+		const form = await event.request.formData();
+		const cardRaw = String(form.get('twitter_card') ?? '').trim();
+		const saved = await tools.saveProjectSeo(event, event.params.id, {
+			title: String(form.get('title') ?? ''),
+			description: String(form.get('description') ?? ''),
+			og_title: String(form.get('og_title') ?? ''),
+			og_description: String(form.get('og_description') ?? ''),
+			og_image_url: String(form.get('og_image_url') ?? ''),
+			twitter_card: cardRaw === 'summary' ? 'summary' : 'summary_large_image',
+		});
+		return saved.ok ? { seo: saved.seo } : fail(saved.status, { message: saved.message || m.seo_save_failed() });
+	},
 };

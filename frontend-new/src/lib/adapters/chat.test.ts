@@ -42,9 +42,16 @@ describe('phoneStarters', () => {
 });
 
 describe('mentions', () => {
-	it('offers the crew the design draws to mention, Nomi first', () => {
-		const rows = [{ agent: 'nomi' as const, name: 'Nomi', role: 'Talks with you' }, { name: 'Custom Bot', role: 'Inspects' }];
-		expect(mentionOptions(rows)).toEqual([{ kind: 'crew', agent: 'nomi', name: 'Nomi', role: 'Talks with you' }]);
+	it('offers the crew the design draws to mention, including custom agents with a look', () => {
+		const rows = [
+			{ agent: 'nomi' as const, name: 'Nomi', role: 'Talks with you' },
+			{ look: 'nomi' as const, name: 'Master Oda', role: 'Manga planner' },
+			{ name: 'Custom Bot', role: 'Inspects' },
+		];
+		expect(mentionOptions(rows)).toEqual([
+			{ kind: 'crew', agent: 'nomi', name: 'Nomi', role: 'Talks with you' },
+			{ kind: 'crew', agent: 'nomi', name: 'Master Oda', role: 'Manga planner' },
+		]);
 	});
 
 	it('says in the crew panel who replied in this chat and who is answering', () => {

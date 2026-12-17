@@ -297,6 +297,7 @@ pub async fn create_agent(
         soul: input.soul,
         tools: input.tools,
         template_key: None,
+        base_agent_type: None,
         shape: personal_crew::DEFAULT_SHAPE.to_string(),
         tone: personal_crew::DEFAULT_TONE.to_string(),
         motion: personal_crew::DEFAULT_MOTION.to_string(),

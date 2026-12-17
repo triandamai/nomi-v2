@@ -1,8 +1,12 @@
 export type Count = { key: string; count: number };
 export type Day = { date: string; visitors: number; submits: number };
 
-export type WaitlistSettings = { status: 'open' | 'closed'; closed_message: string; launch_date: string; updated_at: string };
+export type WaitlistSettings = { status: 'open' | 'closed'; closed_message: string; launch_date: string; hero_asset_url?: string; updated_at: string };
 export type BetaState = { beta: 'open' | 'closed'; staff_domains: string[]; changed_at: string };
+
+export type SourceRow = { key: string; visits: number; signups: number };
+export type Period = { visitors: number; submits: number; verified: number; campaign: number };
+export type Funnel = { visitors: number; manifesto_clicks: number; submitted: number; verified: number; joined: number };
 
 export type Summary = {
 	from: string;
@@ -20,9 +24,64 @@ export type Summary = {
 	days: Day[];
 	settings: WaitlistSettings;
 	beta: BetaState;
+	verified?: number;
+	campaign?: number;
+	pending?: number;
+	previous?: Period;
+	funnel?: Funnel;
+	landing_pages?: SourceRow[];
+	referrers?: SourceRow[];
+	utm_sources?: SourceRow[];
+	utm_mediums?: SourceRow[];
+	utm_campaigns?: SourceRow[];
+	period_business_types?: Count[];
 };
 
-export const RANGES = [7, 30, 90] as const;
+export type Insights = Required<Summary> & { detailed: boolean };
+
+export function insightsOf(s: Summary): Insights {
+	return {
+		...s,
+		verified: s.verified ?? 0,
+		campaign: s.campaign ?? 0,
+		pending: s.pending ?? 0,
+		previous: s.previous ?? { visitors: 0, submits: 0, verified: 0, campaign: 0 },
+		funnel: s.funnel ?? { visitors: s.visitors, manifesto_clicks: 0, submitted: s.submits, verified: 0, joined: 0 },
+		landing_pages: s.landing_pages ?? [],
+		referrers: s.referrers ?? [],
+		utm_sources: s.utm_sources ?? [],
+		utm_mediums: s.utm_mediums ?? [],
+		utm_campaigns: s.utm_campaigns ?? [],
+		period_business_types: s.period_business_types ?? [],
+		detailed: s.previous !== undefined,
+	};
+}
+
+export const ratio = (part: number, whole: number) => (whole > 0 ? part / whole : 0);
+
+export type Change = { direction: 'up' | 'down' | 'same' | 'new'; percent: number };
+
+export function change(current: number, previous: number): Change {
+	if (previous === 0) return current > 0 ? { direction: 'new', percent: 0 } : { direction: 'same', percent: 0 };
+	const percent = Math.round((Math.abs(current - previous) / previous) * 100);
+	if (percent === 0) return { direction: 'same', percent: 0 };
+	return { direction: current > previous ? 'up' : 'down', percent };
+}
+
+export function weekly(days: Day[]): Day[] {
+	const weeks: Day[] = [];
+	days.forEach((day, index) => {
+		if (index % 7 === 0) weeks.push({ date: day.date, visitors: 0, submits: 0 });
+		const week = weeks[weeks.length - 1];
+		week.visitors += day.visitors;
+		week.submits += day.submits;
+	});
+	return weeks;
+}
+
+export const RANGES = [7, 28, 90, 365] as const;
+export const DEFAULT_RANGE = 28;
+export const VISITS_KEPT_DAYS = 90;
 
 export const ENTRY_STATUSES = ['pending', 'waiting', 'emailed', 'joined', 'unsubscribed'] as const;
 export const SOURCES = ['form', 'beta'] as const;

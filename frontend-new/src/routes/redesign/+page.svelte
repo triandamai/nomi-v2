@@ -38,28 +38,31 @@
 
 <svelte:head>
 	<title>Nomi</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <div data-nv-root data-theme={store.theme}>
-	<AppShellV4 {store}>
-		{#if store.mode === 'app'}
-			<BuildWorkspaceView {store} />
-		{:else if store.agentPage === 'home'}
-			<HomeView {store} />
-		{:else if store.agentPage === 'crew'}
-			<CrewListView {store} />
-		{:else if store.agentPage === 'chat'}
-			<ChatViewV4 {store} />
-		{:else if store.agentPage === 'apps'}
-			<AppsListView {store} />
-		{:else if store.agentPage === 'inbox'}
-			<InboxView {store} />
-		{:else if store.agentPage === 'auth'}
-			<AuthFlowView {store} />
-		{:else if store.agentPage === 'onboarding'}
-			<OnboardingView {store} />
-		{:else}
-			<SettingsView {store} />
-		{/if}
-	</AppShellV4>
+	{#if store.mode !== 'app' && store.agentPage === 'auth'}
+		<AuthFlowView {store} />
+	{:else if store.mode !== 'app' && store.agentPage === 'onboarding'}
+		<OnboardingView {store} />
+	{:else}
+		<AppShellV4 {store}>
+			{#if store.mode === 'app'}
+				<BuildWorkspaceView {store} />
+			{:else if store.agentPage === 'home'}
+				<HomeView {store} />
+			{:else if store.agentPage === 'crew'}
+				<CrewListView {store} />
+			{:else if store.agentPage === 'chat'}
+				<ChatViewV4 {store} />
+			{:else if store.agentPage === 'apps'}
+				<AppsListView {store} />
+			{:else if store.agentPage === 'inbox'}
+				<InboxView {store} />
+			{:else}
+				<SettingsView {store} />
+			{/if}
+		</AppShellV4>
+	{/if}
 </div>

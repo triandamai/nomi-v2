@@ -35,8 +35,8 @@ test('serves the app in the person’s language and theme from the first byte', 
 test('opens the app shell even when the backend answers nothing it asks for', async ({ page, context }) => {
 	await context.addCookies([{ name: 'access_token', value: 'e2e-token', url: 'http://localhost:4175' }]);
 	await page.goto('/');
-	await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/, You\.$/);
+	await expect(page.getByRole('navigation', { name: 'Workspace navigation' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, You?');
 });
 
 test('sends someone signed out to sign in, and back where they were going after', async ({ request }) => {

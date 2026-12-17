@@ -1,5 +1,5 @@
-import { getSingletonHighlighter, type BundledLanguage, type Highlighter } from 'shiki';
 import { plainLines, type CodeKind, type CodeLine } from '$lib/ds/chat/code';
+import { SHIKI_THEMES, SHIKI_TOKENIZE_TIME_LIMIT, loadShikiLanguage, type SupportedLanguage } from './shiki';
 
 // The code view's syntax colours, worked out on the server like the chat's code blocks, so no
 // highlighter or grammar ships to the browser. Shiki reads the file; what each piece is (its
@@ -10,9 +10,9 @@ import { plainLines, type CodeKind, type CodeLine } from '$lib/ds/chat/code';
 export const MAX_HIGHLIGHT_CHARS = 200_000;
 
 /** Only its scopes are used, not its colours. */
-const THEME = 'github-dark';
+const THEME = SHIKI_THEMES.dark;
 
-const BY_EXTENSION: Record<string, BundledLanguage> = {
+const BY_EXTENSION: Record<string, SupportedLanguage> = {
 	ts: 'typescript',
 	mts: 'typescript',
 	cts: 'typescript',
@@ -42,10 +42,10 @@ const BY_EXTENSION: Record<string, BundledLanguage> = {
 	toml: 'toml',
 	prisma: 'prisma',
 };
-const BY_NAME: Record<string, BundledLanguage> = { dockerfile: 'dockerfile' };
+const BY_NAME: Record<string, SupportedLanguage> = { dockerfile: 'dockerfile' };
 
 /** The language a file is written in, from its name; null when the code view doesn't colour it. */
-export function languageOf(path: string): BundledLanguage | null {
+export function languageOf(path: string): SupportedLanguage | null {
 	const name = path.split('/').at(-1)?.toLowerCase() ?? '';
 	if (BY_NAME[name]) return BY_NAME[name];
 	const dot = name.lastIndexOf('.');
@@ -72,22 +72,19 @@ export function kindOf(scopes: string[]): CodeKind | undefined {
 	return undefined;
 }
 
-let highlighterPromise: Promise<Highlighter> | undefined;
-
-async function highlighterFor(language: BundledLanguage): Promise<Highlighter> {
-	highlighterPromise ??= getSingletonHighlighter({ themes: [THEME], langs: [] });
-	const highlighter = await highlighterPromise;
-	if (!highlighter.getLoadedLanguages().includes(language)) await highlighter.loadLanguage(language);
-	return highlighter;
-}
-
 /** A file's lines in the code view's tokens: coloured where its language is known, plain otherwise. */
 export async function highlightLines(code: string, path: string): Promise<CodeLine[]> {
 	const language = languageOf(path);
 	if (!language || code.length > MAX_HIGHLIGHT_CHARS) return plainLines(code);
 	try {
-		const highlighter = await highlighterFor(language);
-		const { tokens } = highlighter.codeToTokens(code, { lang: language, theme: THEME, includeExplanation: true });
+		const ready = await loadShikiLanguage(language);
+		if (!ready) return plainLines(code);
+		const { tokens } = ready.highlighter.codeToTokens(code, {
+			lang: ready.lang,
+			theme: THEME,
+			includeExplanation: 'scopeName',
+			tokenizeTimeLimit: SHIKI_TOKENIZE_TIME_LIMIT,
+		});
 		return tokens.map((line) => {
 			const out: CodeLine = [];
 			for (const token of line) {

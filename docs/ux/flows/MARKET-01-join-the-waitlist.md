@@ -5,6 +5,7 @@
 - **Routes:** `/(public)/waitlist`, `/(public)/waitlist/joined`, `/(public)/waitlist/verify/[token]`
 - **Backend:** `routes/waitlist.rs`, `waitlist.rs`, `routes/admin_waitlist.rs`, `nomi-worker/src/waitlist_mail.rs`
 - **Preview:** `/waitlist`
+- **Flow:** `docs/ux/flows/MARKET-01-join-the-waitlist.flow.json`
 - **PR:** #523
 - **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
 
@@ -14,6 +15,9 @@ As a UMKM owner, small business or small company that wants its own app or inter
 ## Acceptance
 - Signed-out visitors to `/`, `/welcome` and `/register` land on `/waitlist` while the public beta is closed.
 - The page says what Nomi builds, for whom, and the launch date, before asking for anything.
+- On environments with the launch video enabled (`PUBLIC_WAITLIST_VIDEO_URL` or `PUBLIC_WAITLIST_VIDEO_STAGE=1`), the launch video stage sits right after "How it works" in the second `AuraStage`, and the build workspace screenshot moves to the bottom right before the closing waitlist CTA email.
+- The launch video uses a click-to-play poster facade so zero third-party requests, cookies, or browser storage entries are added on page load.
+- The public header hides the "Try the demo" (`/play`) link by default until `PUBLIC_SHOW_DEMO=1` is enabled for the demo announcement.
 - Joining needs only an email; business type and "what do you want to build" are optional.
 - Joining twice with the same email gives the same calm confirmation and never reveals whether the address was already on the list.
 - After joining, `/waitlist/joined` confirms the email, offers an .ics and Google Calendar link for launch day, and a way to fix a typo.
@@ -29,11 +33,11 @@ As a UMKM owner, small business or small company that wants its own app or inter
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Form idle with the email field focused on demand; the helper line says launch news only. |
-| **Loading** | Submit button reads "Joining…" and is disabled; the form keeps its height. |
-| **Error** | Inline alert under the form: not saved, try again; rate limit and offline get their own plain messages. The typed values stay. |
-| **Populated** | Redirect to `/waitlist/joined` with the crew notes; closed list shows the closed note instead of the form. |
-| **Mobile** | Single column, form full width, the product stage stacks under the hero; 320 reflows without horizontal scroll. |
+| **Empty** | Form idle with the email field focused on demand; the helper line says launch news only. When the video stage is enabled without a video URL yet, `LaunchVideoStage` shows a calm coming-soon title card with no dead play button. |
+| **Loading** | Submit button reads "Joining…" and is disabled; the form keeps its height. Clicking play on the launch video locks the 16:9 frame and shows a calm loading state until media is ready. |
+| **Error** | Inline alert under the form: not saved, try again; rate limit and offline get their own plain messages. The typed values stay. Video load or offline failures show a plain recovery card with Retry and optional external link (no raw error codes). |
+| **Populated** | Redirect to `/waitlist/joined` with the crew notes; closed list shows the closed note instead of the form. When a launch video URL is configured, clicking play streams adaptive HLS `.m3u8` chunks (`hls.js` / native Safari HLS, `preload="none"`, `nodownload`) or byte-range media with captions, and the build screenshot sits above the closing CTA email. |
+| **Mobile** | Single column, form full width, the product stages and 16:9 launch video stack cleanly with 44px touch targets; 320 reflows without horizontal scroll. |
 
 ## Viewports
 - Desktop 1280×800: hero with the product stage beside it, sections one per screen, aura wash on every stage.
@@ -43,7 +47,8 @@ As a UMKM owner, small business or small company that wants its own app or inter
 ## Components
 - `frontend-new/src/lib/ui/shells/PublicShell.svelte`
 - `frontend-new/src/lib/ui/blocks/WaitlistForm.svelte`
-- Route-local: `AuraStage`, `ProductStage`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
+- `frontend-new/src/lib/ui/primitives/Button.svelte`
+- Route-local: `AuraStage`, `ProductStage`, `LaunchVideoStage`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
 
 ## Design system decisions
 - Ported from `$lib/ds`: none.

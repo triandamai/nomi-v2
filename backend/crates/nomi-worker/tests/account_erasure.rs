@@ -202,6 +202,8 @@ async fn fill(pool: &PgPool, stores: &Stores, person: Uuid, org: Uuid) -> Filled
         "INSERT INTO plan_waitlist (user_id, plan_id) SELECT $1, id FROM plans WHERE slug = 'pro'",
         "INSERT INTO design_artifacts (session_id, agent_session_id, user_id, direction_id, version, manifest) \
            SELECT session_id, id, $1, 'a', 1, '{}' FROM agent_sessions WHERE session_id IN (SELECT id FROM sessions WHERE user_id = $1) LIMIT 1",
+        "INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) \
+           VALUES ('user', $1, 'general', 'design', 'direction_win', 'Prefer warm editorial surfaces')",
         // Billing, kept for tax records.
         "INSERT INTO user_subscriptions (user_id, plan_id) SELECT $1, id FROM plans WHERE slug = 'pro'",
         "INSERT INTO subscription_changes (user_id, plan_id) SELECT $1, id FROM plans WHERE slug = 'pro'",

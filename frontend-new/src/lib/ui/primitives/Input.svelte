@@ -10,6 +10,10 @@
 		autocomplete?: HTMLInputElement['autocomplete'];
 		size?: 'sm' | 'md';
 		error?: string;
+		helper?: string;
+		required?: boolean;
+		maxlength?: number;
+		enterkeyhint?: 'enter' | 'done' | 'go' | 'next' | 'send';
 		disabled?: boolean;
 		class?: string;
 		oninput?: (value: string) => void;
@@ -26,6 +30,10 @@
 		autocomplete,
 		size = 'md',
 		error,
+		helper,
+		required = false,
+		maxlength,
+		enterkeyhint,
 		disabled = false,
 		class: className = '',
 		oninput,
@@ -34,6 +42,8 @@
 	const fallbackId = $props.id();
 	const fieldId = $derived(id ?? fallbackId);
 	const errorId = $derived(`${fieldId}-err`);
+	const helperId = $derived(`${fieldId}-help`);
+	const describedBy = $derived([helper ? helperId : '', error ? errorId : ''].filter(Boolean).join(' ') || undefined);
 </script>
 
 <div class={`nv-field ${className}`.trim()}>
@@ -48,14 +58,20 @@
 		{autocomplete}
 		{placeholder}
 		{disabled}
+		{required}
+		{maxlength}
+		{enterkeyhint}
 		bind:value
 		aria-invalid={error ? 'true' : undefined}
-		aria-describedby={error ? errorId : undefined}
+		aria-describedby={describedBy}
 		class="nv-input"
 		data-size={size}
 		data-invalid={error ? 'true' : undefined}
 		oninput={(e) => oninput?.(e.currentTarget.value)}
 	/>
+	{#if helper}
+		<span id={helperId} class="nv-helper">{helper}</span>
+	{/if}
 	{#if error}
 		<span id={errorId} class="nv-error">{error}</span>
 	{/if}
@@ -78,7 +94,7 @@
 	.nv-input {
 		width: 100%;
 		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border-strong);
+		border: 1px solid var(--nv-input-border);
 		background: var(--nv-bg);
 		color: var(--nv-text);
 		transition: border-color var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
@@ -112,6 +128,12 @@
 	.nv-input:disabled {
 		opacity: 0.45;
 		cursor: not-allowed;
+	}
+
+	.nv-helper {
+		font-size: 12px;
+		color: var(--nv-text-3);
+		text-wrap: pretty;
 	}
 
 	.nv-error {

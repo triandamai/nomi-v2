@@ -15,6 +15,7 @@ use crate::network::auth::{
     CredentialStore, Profile, Refresh, SignInResult, SignedInUser, VerificationInfo,
 };
 use crate::network::events::RealtimeEvent;
+use crate::network::google_loopback::DesktopGoogleAuthFlow;
 use crate::network::realtime::{normalize_topic, ConnectionState, RealtimeSettings, TopicWatch};
 use crate::network::Network;
 use crate::services::account::{
@@ -212,6 +213,36 @@ impl NomiSdk {
         let auth = self.network.auth.clone();
         self.on_runtime(async move { auth.finish_google_sign_in(&code, &state).await })
             .await
+    }
+
+    /// Signs in with a Google-issued OIDC ID token (from Android Credential Manager, iOS
+    /// GoogleSignIn, or Desktop loopback OAuth).
+    pub async fn sign_in_with_google_id_token(
+        &self,
+        id_token: String,
+        nonce: Option<String>,
+    ) -> Result<SignedInUser, NomiError> {
+        let auth = self.network.auth.clone();
+        self.on_runtime(async move {
+            auth.sign_in_with_google_id_token(&id_token, nonce.as_deref())
+                .await
+        })
+        .await
+    }
+
+    /// Starts a localhost loopback OAuth PKCE flow for Desktop Google Sign-In. Open the returned
+    /// flow's `auth_url()` in the system browser, then await `await_completion()`.
+    pub async fn start_desktop_google_sign_in(
+        &self,
+        client_id: String,
+        client_secret: Option<String>,
+    ) -> Result<Arc<DesktopGoogleAuthFlow>, NomiError> {
+        let handle = self.runtime()?;
+        let auth = self.network.auth.clone();
+        self.on_runtime(async move {
+            DesktopGoogleAuthFlow::start(handle, auth, client_id, client_secret).await
+        })
+        .await
     }
 
     /// Exchanges the refresh token for a new access token. `false` when there is no session or
@@ -469,6 +500,52 @@ impl NomiSdk {
         let sync = self.sync()?;
         self.on_runtime(async move { sync.discard_outbox(key).await })
             .await
+    }
+
+    /// Retries the failed outbox entry associated with `local_message_id`.
+    pub async fn retry_outbox_for_message(
+        &self,
+        local_message_id: String,
+    ) -> Result<bool, NomiError> {
+        let Some(store) = self.accounts.current() else {
+            return Ok(false);
+        };
+        let entries = store.outbox_entries().await?;
+        let Some(entry) = entries.into_iter().find(|e| {
+            matches!(
+                &e.operation,
+                crate::storage::models::OutboxOperation::SendMessage {
+                    local_message_id: id,
+                    ..
+                } if id == &local_message_id
+            )
+        }) else {
+            return Ok(false);
+        };
+        self.retry_outbox(entry.key).await
+    }
+
+    /// Discards the pending or failed outbox entry associated with `local_message_id`.
+    pub async fn discard_outbox_for_message(
+        &self,
+        local_message_id: String,
+    ) -> Result<bool, NomiError> {
+        let Some(store) = self.accounts.current() else {
+            return Ok(false);
+        };
+        let entries = store.outbox_entries().await?;
+        let Some(entry) = entries.into_iter().find(|e| {
+            matches!(
+                &e.operation,
+                crate::storage::models::OutboxOperation::SendMessage {
+                    local_message_id: id,
+                    ..
+                } if id == &local_message_id
+            )
+        }) else {
+            return Ok(false);
+        };
+        self.discard_outbox(entry.key).await
     }
 
     /// Refetches the chat list and the inbox, and sends what the outbox holds now (e.g. when the

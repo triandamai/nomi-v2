@@ -91,6 +91,9 @@ pub const GOOGLE: SectionDef = SectionDef {
         field("client_secret", "GOOGLE_CLIENT_SECRET", Kind::Secret),
         field("redirect_uri", "GOOGLE_REDIRECT_URI", Kind::Text),
         field("signin_redirect_uri", "GOOGLE_SIGNIN_REDIRECT_URI", Kind::Text),
+        field("ios_client_id", "GOOGLE_IOS_CLIENT_ID", Kind::Text),
+        field("android_client_id", "GOOGLE_ANDROID_CLIENT_ID", Kind::Text),
+        field("desktop_client_id", "GOOGLE_DESKTOP_CLIENT_ID", Kind::Text),
     ],
 };
 
@@ -144,6 +147,8 @@ pub const RELAY: SectionDef = SectionDef {
         field("sdk_version", "RELAY_SDK_VERSION", Kind::Text),
         field("cli_package", "RELAY_CLI_PACKAGE", Kind::Text),
         field("cli_version", "RELAY_CLI_VERSION", Kind::Text),
+        field("shared_dev_url", "RELAY_SHARED_DEV_URL", Kind::Text),
+        field("shared_dev_control_key", "RELAY_SHARED_DEV_CONTROL_KEY", Kind::Secret),
     ],
 };
 
@@ -259,6 +264,41 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare"];
+
+/// Where published user-built Nomi apps run (`shipyard` or `cloudflare` Workers for Platforms).
+/// App addresses use `DOMAINS.apps_base_domain` (`<slug>.<apps_base_domain>`), while Relay +
+/// Postgres stay on Shipyard.
+pub const HOSTING: SectionDef = SectionDef {
+    name: "hosting",
+    fields: &[
+        field("provider", "APP_HOSTING_PROVIDER", Kind::Choice(HOSTING_PROVIDERS)),
+        field("cf_account_id", "CF_APPS_ACCOUNT_ID", Kind::Text),
+        field("cf_api_token", "CF_APPS_API_TOKEN", Kind::Secret),
+        field("cf_dispatch_namespace", "CF_APPS_DISPATCH_NAMESPACE", Kind::Text),
+        field("cf_kv_namespace_id", "CF_APPS_KV_NAMESPACE_ID", Kind::Text),
+        field("cf_zone_id", "CF_APPS_ZONE_ID", Kind::Text),
+        field("cf_api_base", "CF_APPS_API_BASE", Kind::Text),
+    ],
+};
+
+pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "nirvana", "shipyard"];
+
+/// Which sandbox build runner executes `npm install && DEPLOY_TARGET=cloudflare npm run build`
+/// when publishing user apps to Cloudflare, and which fallback runners are enabled.
+pub const BUILD_RUNNER: SectionDef = SectionDef {
+    name: "build_runner",
+    fields: &[
+        field("primary", "APP_BUILD_RUNNER_PRIMARY", Kind::Choice(BUILD_RUNNER_KINDS)),
+        saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
+        saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
+        saved_only("shipyard_enabled", Kind::Choice(&["off", "on"])),
+        field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
+        field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
+        field("shipyard_builder_key", "SHIPYARD_BUILD_RUNNER_KEY", Kind::Secret),
+    ],
+};
+
 /// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
 /// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
 /// has its own page, not a form in Admin → Configuration.
@@ -267,8 +307,25 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 15] =
-    [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &PAYMENT, &XENDIT, &DOKU, &BILLING, &SANDBOX, &PLAYGROUND, &SUPPORT_FEATURE];
+pub const SECTIONS: [&SectionDef; 17] = [
+    &ATTACHMENTS,
+    &STORAGE,
+    &GOOGLE,
+    &GITHUB,
+    &SMTP,
+    &AGENT_LOOP,
+    &RELAY,
+    &DOMAINS,
+    &PAYMENT,
+    &XENDIT,
+    &DOKU,
+    &BILLING,
+    &SANDBOX,
+    &PLAYGROUND,
+    &SUPPORT_FEATURE,
+    &HOSTING,
+    &BUILD_RUNNER,
+];
 
 pub fn section_named(name: &str) -> Option<&'static SectionDef> {
     SECTIONS.into_iter().find(|s| s.name == name)
@@ -715,6 +772,102 @@ fn runtime_for_section(section: &Section, user_id: Uuid) -> &'static str {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HostingProvider {
+    #[default]
+    Shipyard,
+    Cloudflare,
+}
+
+impl HostingProvider {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "shipyard" => Some(Self::Shipyard),
+            "cloudflare" => Some(Self::Cloudflare),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Shipyard => "shipyard",
+            Self::Cloudflare => "cloudflare",
+        }
+    }
+}
+
+pub fn hosting_provider(section: &Section) -> HostingProvider {
+    section
+        .get("provider")
+        .as_deref()
+        .and_then(HostingProvider::from_name)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildRunnerKind {
+    Boat,
+    Nirvana,
+    Shipyard,
+}
+
+impl BuildRunnerKind {
+    pub const ALL: [Self; 3] = [Self::Boat, Self::Nirvana, Self::Shipyard];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "boat" => Some(Self::Boat),
+            "nirvana" => Some(Self::Nirvana),
+            "shipyard" => Some(Self::Shipyard),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Boat => "boat",
+            Self::Nirvana => "nirvana",
+            Self::Shipyard => "shipyard",
+        }
+    }
+
+    pub fn switch(self) -> &'static str {
+        match self {
+            Self::Boat => "boat_enabled",
+            Self::Nirvana => "nirvana_enabled",
+            Self::Shipyard => "shipyard_enabled",
+        }
+    }
+}
+
+impl std::fmt::Display for BuildRunnerKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Ordered chain of enabled build runners: `primary` first (default `Boat`), followed by the
+/// remaining runners in `[Boat, Nirvana, Shipyard]` fallback order, skipping any runner explicitly
+/// switched `"off"`.
+pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
+    let primary = section
+        .get("primary")
+        .as_deref()
+        .and_then(BuildRunnerKind::from_name)
+        .unwrap_or(BuildRunnerKind::Boat);
+
+    let mut candidates = vec![primary];
+    for kind in BuildRunnerKind::ALL {
+        if !candidates.contains(&kind) {
+            candidates.push(kind);
+        }
+    }
+    candidates
+        .into_iter()
+        .filter(|kind| section.get(kind.switch()).as_deref() != Some("off"))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -843,5 +996,38 @@ mod tests {
         let user = Uuid::new_v4();
         let rollout_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key"), ("rollout", "off")]);
         assert_eq!(runtime_for_section(&rollout_off, user), RUNTIME_BROWSER);
+    }
+
+    #[test]
+    fn hosting_and_build_runner_sections_order_primary_and_fallbacks() {
+        let default_hosting = Section::default();
+        assert_eq!(hosting_provider(&default_hosting), HostingProvider::Shipyard);
+        let cf_hosting = Section::from_pairs([("provider", "cloudflare")]);
+        assert_eq!(hosting_provider(&cf_hosting), HostingProvider::Cloudflare);
+        assert_eq!(hosting_provider(&cf_hosting).name(), "cloudflare");
+        assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        assert_eq!(HostingProvider::from_name("unknown"), None);
+
+        let default_runners = Section::default();
+        assert_eq!(
+            build_runner_order(&default_runners),
+            vec![BuildRunnerKind::Boat, BuildRunnerKind::Nirvana, BuildRunnerKind::Shipyard]
+        );
+
+        let shipyard_primary = Section::from_pairs([
+            ("primary", "shipyard"),
+            ("boat_enabled", "off"),
+        ]);
+        assert_eq!(
+            build_runner_order(&shipyard_primary),
+            vec![BuildRunnerKind::Shipyard, BuildRunnerKind::Nirvana]
+        );
+        assert_eq!(BuildRunnerKind::Shipyard.to_string(), "shipyard");
+        assert_eq!(BuildRunnerKind::from_name("unknown"), None);
+
+        for name in BUILD_RUNNER_KINDS {
+            let kind = BuildRunnerKind::from_name(name).unwrap();
+            assert!(BUILD_RUNNER.fields.iter().any(|f| f.name == kind.switch()));
+        }
     }
 }

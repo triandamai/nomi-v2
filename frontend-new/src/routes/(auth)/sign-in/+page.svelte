@@ -1,28 +1,22 @@
 <script lang="ts">
-	// Auth / Sign in or create (vDaAQ): Google first, then the email alone, "Continue with email",
-	// which emails a code that signs in or sets a new address up. "Use a password instead" is the
-	// email and password form (?with=password), with the ways back: the code, a new account, a
-	// forgotten password.
 	import { enhance } from '$app/forms';
-	import { ArrowRight, KeyRound, LockKeyhole, Mail } from '@lucide/svelte';
-	import AuthButton from '$lib/ds/auth/AuthButton.svelte';
-	import AuthField from '$lib/ds/auth/AuthField.svelte';
-	import AuthLink from '$lib/ds/auth/AuthLink.svelte';
-	import AuthNote from '$lib/ds/auth/AuthNote.svelte';
-	import GoogleButton from '$lib/ds/auth/GoogleButton.svelte';
-	import OrDivider from '$lib/ds/auth/OrDivider.svelte';
-	import ErrorCallout from '$lib/ds/conversation/ErrorCallout.svelte';
-	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import type { Attachment } from 'svelte/attachments';
 	import { withRedirect } from '$lib/auth/redirects';
-	import { alertCode, sayAlert, sayField, sayGoogle } from '$lib/auth/say';
+	import { sayAlert, sayField, sayGoogle } from '$lib/auth/say';
 	import { m } from '$lib/paraglide/messages';
+	import AuthCard from '$lib/ui/blocks/AuthCard.svelte';
+	import type { SubmitFunction } from './$types';
 
 	let { data, form } = $props();
-	let busy = $state(false);
+
+	let pending = $state(false);
 	let toGoogle = $state(false);
+	let lost = $state<'offline' | 'failed' | null>(null);
 	const method = $derived(form?.method ?? data.method);
 	const password = $derived(method === 'password');
-	/** The other form, keeping where the person is going and the email typed so far. */
+	const initial = () => form?.email ?? data.email;
+	let email = $state(initial());
+
 	function otherWay(typed: string): string {
 		const params = new URLSearchParams();
 		if (!password) params.set('with', 'password');
@@ -31,71 +25,71 @@
 		const query = params.toString();
 		return query ? `/sign-in?${query}` : '/sign-in';
 	}
-	const initial = () => form?.email ?? data.email;
-	let email = $state(initial());
+
+	const submit: SubmitFunction = ({ cancel }) => {
+		if (pending) return cancel();
+		pending = true;
+		lost = null;
+		return async ({ result, update }) => {
+			if (result.type === 'error') {
+				lost = navigator.onLine ? 'failed' : 'offline';
+				pending = false;
+				return;
+			}
+			await update({ reset: false });
+			pending = false;
+		};
+	};
+
+	const attach: Attachment<HTMLFormElement> = (node) => enhance(node, submit).destroy;
+
+	const alert = $derived.by(() => {
+		if (lost === 'offline') return { title: m.auth_offline() };
+		if (lost === 'failed') return { title: m.signin_failed() };
+		if (form?.alert) return { title: sayAlert(form.alert) };
+		if (data.googleError) return { title: sayGoogle(data.googleError) };
+		return undefined;
+	});
+	const lastUsed = $derived(
+		data.lastUsed === 'google' && data.google
+			? { method: 'google' as const, label: m.auth_last_google() }
+			: data.lastUsed === 'email'
+				? { method: 'email' as const, label: m.auth_last_email() }
+				: undefined,
+	);
+	const links = $derived(
+		password
+			? [
+					{ label: m.signin_use_code(), href: otherWay(email) },
+					{ label: m.signin_forgot(), href: '/forgot-password' },
+					{ label: m.signin_new(), href: withRedirect('/register', data.redirectTo) },
+				]
+			: [],
+	);
 </script>
 
-<svelte:head><title>{m.signin_page_title()}</title></svelte:head>
-
-<div class="flex flex-col gap-1.5">
-	<h1 class="text-display font-medium text-text">{password ? m.signin_title() : m.signin_create_title()}</h1>
-	<p class="text-body leading-normal text-text-2">{password ? m.signin_sub() : m.signin_create_sub()}</p>
-</div>
-
-{#if data.passwordChanged}<AuthNote text={m.signin_reset_done()} announce />{/if}
-{#if data.accountClosed}<AuthNote text={m.signin_account_closed()} announce />{/if}
-{#if data.googleError}<ErrorCallout title={sayGoogle(data.googleError)} code="google · {data.googleError}" />{/if}
-
-{#if data.google}
-	<form method="POST" action="/auth/google" onsubmit={() => (toGoogle = true)}>
-		<input type="hidden" name="redirect_to" value={data.redirectTo ?? ''} />
-		<GoogleButton lastUsed={data.lastUsed === 'google'} loading={toGoogle} />
-	</form>
-	<OrDivider />
-{/if}
-
-<form
-	method="POST"
-	novalidate
-	class="flex flex-col gap-5"
-	use:enhance={() => {
-		busy = true;
-		return async ({ update }) => {
-			await update({ reset: false });
-			busy = false;
-		};
+<AuthCard
+	{method}
+	copy={{
+		title: password ? m.signin_title() : m.signin_create_title(),
+		subtitle: password ? m.signin_sub() : m.signin_create_sub(),
+		email: m.auth_email(),
+		emailPlaceholder: m.auth_email_placeholder(),
+		password: m.auth_password(),
+		submit: password ? m.signin_submit() : m.signin_continue_email(),
+		submitting: password ? m.auth_signing_in() : m.auth_sending_code(),
+		or: m.auth_or(),
 	}}
->
-	<input type="hidden" name="method" value={method} />
-	{#if form?.alert}<ErrorCallout title={sayAlert(form.alert)} code={alertCode(form.alert)} />{/if}
-	<AuthField
-		label={m.auth_email()}
-		type="email"
-		name="email"
-		icon={Mail}
-		placeholder={m.auth_email_placeholder()}
-		autocomplete="email"
-		bind:value={email}
-		error={sayField(form?.fields.email)}
-	/>
-	{#if password}
-		<AuthField label={m.auth_password()} type="password" name="password" icon={LockKeyhole} autocomplete="current-password" error={sayField(form?.fields.password)} />
-	{/if}
-	<AuthButton label={password ? m.signin_submit() : m.signin_continue_email()} iconEnd={ArrowRight} loading={busy} />
-	<p class="flex items-center gap-2 text-caption text-text-3">
-		<span class="inline-flex shrink-0"><Icon icon={KeyRound} size={14} /></span>
-		<span>{password ? m.signin_hint() : m.signin_code_hint()}</span>
-	</p>
-</form>
-
-{#if password}
-	<p class="flex flex-wrap gap-x-4">
-		<AuthLink label={m.signin_use_code()} href={otherWay(email)} />
-		<AuthLink label={m.signin_new()} href={withRedirect('/register', data.redirectTo)} quiet />
-		<AuthLink label={m.signin_forgot()} href="/forgot-password" quiet />
-	</p>
-{:else}
-	<p class="flex">
-		<AuthLink label={m.signin_use_password()} href={otherWay(email)} />
-	</p>
-{/if}
+	bind:email
+	errors={{ email: sayField(form?.fields.email), password: sayField(form?.fields.password) }}
+	{alert}
+	notice={data.passwordChanged ? m.signin_reset_done() : data.accountClosed ? m.signin_account_closed() : undefined}
+	google={data.google ? { label: m.auth_google(), action: '/auth/google', fields: { redirect_to: data.redirectTo ?? '' } } : undefined}
+	{lastUsed}
+	hidden={{ method }}
+	{pending}
+	googlePending={toGoogle}
+	{links}
+	{attach}
+	ongoogle={() => (toGoogle = true)}
+/>

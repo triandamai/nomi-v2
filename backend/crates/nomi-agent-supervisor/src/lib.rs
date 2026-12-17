@@ -7,7 +7,6 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::prompts::SUPERVISOR_SYSTEM_PROMPT;
 use nomi_agent_core::SubAgent;
 use nomi_llm::ToolDefinition;
 
@@ -107,7 +106,7 @@ impl SubAgent for SupervisorAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(SUPERVISOR_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::SUPERVISOR))
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
@@ -256,8 +255,9 @@ pub async fn phrase_delegation_started(
 ) -> Result<String, String> {
     // Said by the crew member picking the work up, so a hand-off reads as the crew passing it
     // along in one thread rather than a supervisor stepping in between them.
+    let supervisor_prompt = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::SUPERVISOR);
     let base = format!(
-        "{SUPERVISOR_SYSTEM_PROMPT}\n\nRight now you speak as {target_display_name}, the crew member ({target_agent_type}) \
+        "{supervisor_prompt}\n\nRight now you speak as {target_display_name}, the crew member ({target_agent_type}) \
          who has just picked this task up from a teammate. Tell the user, in one short first-person sentence, \
          what you're starting on and that you'll report back here when it's done. Don't invent details about the \
          result. One sentence, no matter how expressive the personality is.\n\n\

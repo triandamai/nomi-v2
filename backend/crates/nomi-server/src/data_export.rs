@@ -53,6 +53,7 @@ pub const SECTIONS: &[Section] = &[
     section("account/sign-in.json", "web_credentials", "user_id", &["password_hash"]),
     section("account/google.json", "google_identities", "user_id", &[]),
     section("account/profile.json", "user_profiles", "user_id", &[]),
+    section("account/onboarding.json", "user_onboarding", "user_id", &[]),
     section("account/preferences.json", "user_preferences", "user_id", &[]),
     section("account/consent.json", "legal_acceptances", "user_id", &["ip_hash"]),
     section("memory/memories.json", "memory_items", "user_id", &["embedding"]),

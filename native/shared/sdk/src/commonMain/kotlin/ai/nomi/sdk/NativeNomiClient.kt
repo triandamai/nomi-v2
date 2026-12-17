@@ -94,6 +94,12 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
     override suspend fun finishGoogleSignIn(code: String, state: String): SignedInUser =
         userChange { sdk.finishGoogleSignIn(code, state) }
 
+    override suspend fun signInWithGoogleIdToken(idToken: String, nonce: String?): SignedInUser =
+        userChange { sdk.signInWithGoogleIdToken(idToken, nonce) }
+
+    override suspend fun startDesktopGoogleSignIn(clientId: String, clientSecret: String?): DesktopGoogleAuthFlow =
+        sdk.startDesktopGoogleSignIn(clientId, clientSecret)
+
     override suspend fun refreshSession(): Boolean = userChange { sdk.refreshSession() }
 
     override suspend fun signOut() = userChange { accountChange { sdk.signOut() } }
@@ -177,6 +183,12 @@ class NativeNomiClient(config: SdkConfig, credentials: CredentialStore) : NomiCl
     override suspend fun retryOutbox(key: String): Boolean = sdk.retryOutbox(key)
 
     override suspend fun discardOutbox(key: String): Boolean = sdk.discardOutbox(key)
+
+    override suspend fun retryOutboxForMessage(localMessageId: String): Boolean =
+        sdk.retryOutboxForMessage(localMessageId)
+
+    override suspend fun discardOutboxForMessage(localMessageId: String): Boolean =
+        sdk.discardOutboxForMessage(localMessageId)
 
     override suspend fun syncNow() = sdk.syncNow()
 

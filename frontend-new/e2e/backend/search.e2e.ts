@@ -19,12 +19,14 @@ test('finds a chat, a memory and a project’s file, and opens each where it liv
 	await api(account, `/api/projects/${project}/import/files`, { method: 'POST', body: JSON.stringify({ files: [{ path: 'belanja.html', content: '<h1>Belanja</h1>' }], finish: true }) });
 
 	await page.goto('/', { waitUntil: 'networkidle' });
-	const search = page.getByRole('combobox', { name: 'Search chats, memory, files' });
+	await page.keyboard.press('ControlOrMeta+k');
+	const search = page.getByRole('searchbox', { name: 'Search chats, memory, files' });
+	await expect(search).toBeFocused();
 	await search.fill('belanja');
-	const found = page.getByRole('listbox');
-	await expect(found.getByRole('group', { name: 'Chats' }).getByRole('option')).not.toHaveCount(0);
-	await expect(found.getByRole('group', { name: 'Memory' }).getByRole('option', { name: /pasar Kranggan/ })).toBeVisible();
-	const file = found.getByRole('group', { name: 'Files' }).getByRole('option', { name: /belanja\.html/ });
+	const found = page.getByRole('dialog', { name: 'Quick search' });
+	await expect(found.getByText('Chats', { exact: true })).toBeVisible();
+	await expect(found.getByRole('button', { name: /pasar Kranggan/ })).toBeVisible();
+	const file = found.getByRole('button', { name: /belanja\.html/ });
 	await expect(file).toBeVisible();
 
 	// The file opens in its project's code view, on that file.
@@ -36,9 +38,9 @@ test('finds a chat, a memory and a project’s file, and opens each where it liv
 	// ⌘K from a page without the field goes Home to it; the keys move through what's found.
 	await page.keyboard.press('ControlOrMeta+k');
 	await expect(page).toHaveURL(/\/$/);
-	await expect(page.getByRole('combobox', { name: 'Search chats, memory, files' })).toBeFocused();
+	await expect(page.getByRole('searchbox', { name: 'Search chats, memory, files' })).toBeFocused();
 	await page.keyboard.type('Oktober');
-	await expect(page.getByRole('group', { name: 'Chats' }).getByRole('option').first()).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'Quick search' }).getByRole('button', { name: /Budget belanja Oktober/ })).toBeVisible();
 	await page.keyboard.press('ArrowDown');
 	await page.keyboard.press('Enter');
 	await expect(page).toHaveURL(new RegExp(`/chat/${chat.session_id}$`));
@@ -48,12 +50,12 @@ test('says when nothing was found, and New chat is ⌘⇧O', async ({ page, cont
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/', { waitUntil: 'networkidle' });
-	const search = page.getByRole('combobox', { name: 'Search chats, memory, files' });
+	await page.getByRole('button', { name: 'Search (Cmd+K)' }).click();
+	const search = page.getByRole('searchbox', { name: 'Search chats, memory, files' });
 	await search.fill('zzqx');
 	await expect(page.getByText('Nothing found for “zzqx”')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('Nothing found for “zzqx”')).toHaveCount(0);
-	// Off the field, onto something that does nothing when clicked (the middle of Home is a starter).
 	await page.getByRole('heading', { level: 1 }).click();
 	await page.keyboard.press('ControlOrMeta+Shift+O');
 	await expect(page).toHaveURL(/\/chat\/new/);

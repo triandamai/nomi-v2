@@ -16,6 +16,9 @@ use super::http::{self, Http};
 use crate::error::{EmailCodeError, NomiError};
 use crate::event::{EventBus, SdkEvent};
 
+use ring::digest;
+use ring::rand::{SecureRandom as _, SystemRandom};
+
 const LOGIN_PATH: &str = "/api/auth/login";
 const VERIFY_PATH: &str = "/api/auth/verify";
 const RESEND_PATH: &str = "/api/auth/resend";
@@ -24,9 +27,54 @@ const LOGOUT_PATH: &str = "/api/auth/logout";
 const PROFILE_PATH: &str = "/api/profile";
 const FORGOT_PATH: &str = "/api/auth/forgot";
 const GOOGLE_CALLBACK_PATH: &str = "/api/auth/google/callback";
+const GOOGLE_ID_TOKEN_PATH: &str = "/api/auth/google/id-token";
 const ACTIVE_ORG_PATH: &str = "/api/auth/active-org";
 const API_ROOT: &str = "/api";
 const JWT_SEGMENTS: usize = 3;
+
+/// Nonce pair generated in Rust for native Google Sign-In. Pass `hashed_nonce` to the platform's
+/// Google Sign-In API and pass `raw_nonce` back to `NomiSdk::sign_in_with_google_id_token`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct GoogleSignInChallenge {
+    pub raw_nonce: String,
+    pub hashed_nonce: String,
+}
+
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+
+pub(crate) fn random_bytes<const N: usize>() -> Result<[u8; N], NomiError> {
+    let rng = SystemRandom::new();
+    let mut buf = [0u8; N];
+    rng.fill(&mut buf).map_err(|_| NomiError::Internal {
+        reason: "system RNG unavailable".into(),
+    })?;
+    Ok(buf)
+}
+
+pub(crate) fn sha256_hex(input: &[u8]) -> String {
+    let hash = digest::digest(&digest::SHA256, input);
+    hex_encode(hash.as_ref())
+}
+
+/// Generates a fresh cryptographic nonce pair for native Google Sign-In.
+#[uniffi::export]
+pub fn prepare_google_sign_in() -> Result<GoogleSignInChallenge, NomiError> {
+    let raw = random_bytes::<32>()?;
+    let raw_nonce = hex_encode(&raw);
+    let hashed_nonce = sha256_hex(raw_nonce.as_bytes());
+    Ok(GoogleSignInChallenge {
+        raw_nonce,
+        hashed_nonce,
+    })
+}
 
 /// The session's tokens, as the host stores them.
 #[derive(Clone, PartialEq, Eq, uniffi::Record)]
@@ -157,6 +205,13 @@ struct ForgotRequest<'a> {
 struct GoogleCallbackRequest<'a> {
     code: &'a str,
     state: &'a str,
+}
+
+#[derive(Serialize)]
+struct GoogleIdTokenRequest<'a> {
+    id_token: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    nonce: Option<&'a str>,
 }
 
 /// `/api/auth/google/callback`: a sign-in brings tokens; linking Google to a signed-in account doesn't.
@@ -330,6 +385,38 @@ impl Auth {
                 reason: "Google sign-in brought no session".into(),
             }),
         }
+    }
+
+    /// Finishes native Google Sign-In by sending a Google-issued OIDC ID token (and optional raw
+    /// nonce) to `/api/auth/google/id-token`.
+    pub async fn sign_in_with_google_id_token(
+        &self,
+        id_token: &str,
+        nonce: Option<&str>,
+    ) -> Result<SignedInUser, NomiError> {
+        let response = self
+            .post_public(
+                GOOGLE_ID_TOKEN_PATH,
+                &GoogleIdTokenRequest {
+                    id_token,
+                    nonce: nonce.map(str::trim).filter(|s| !s.is_empty()),
+                },
+            )
+            .await?;
+        let body = http::json::<GoogleCallbackResponse>(response).await?;
+        match (body.access_token, body.refresh_token) {
+            (Some(access_token), Some(refresh_token)) => self.begin_session(TokenPair {
+                access_token,
+                refresh_token,
+            }),
+            _ => Err(NomiError::InvalidResponse {
+                reason: "Google sign-in brought no session".into(),
+            }),
+        }
+    }
+
+    pub(crate) fn http_client(&self) -> &Client {
+        self.http.client()
     }
 
     /// Exchanges the refresh token for a new access token. With `stale_access`, a refresh that

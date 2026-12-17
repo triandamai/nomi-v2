@@ -119,10 +119,14 @@ impl AgentRegistry {
         labels.extend(extra_labels.iter().cloned());
         options.extend(extra_options.iter().cloned());
 
-        crate::prompts::INTENT_CLASSIFICATION_PROMPT_TEMPLATE
-            .replace("{labels}", &labels.join(", "))
-            .replace("{default_label}", default_agent.intent_label().as_ref())
-            .replace("{options}", &options.join("\n"))
+        nomi_soul::render(
+            nomi_soul::ids::INTENT_CLASSIFICATION,
+            &[
+                ("labels", &labels.join(", ")),
+                ("default_label", default_agent.intent_label().as_ref()),
+                ("options", &options.join("\n")),
+            ],
+        )
     }
 
     /// agent_type() of every non-default, delegation-eligible agent other than `excluding` —

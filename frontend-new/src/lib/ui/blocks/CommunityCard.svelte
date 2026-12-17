@@ -1,18 +1,72 @@
 <script lang="ts">
+	import { Globe, Sparkles } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+
 	type Props = {
 		name: string;
 		author: string;
 		category: string;
-		thumbnail: string;
+		thumbnail?: string | null;
+		blurb?: string | null;
+		host?: string | null;
+		busy?: boolean;
+		actionLabel?: string;
 		onclick?: () => void;
 	};
 
-	let { name, author, category, thumbnail, onclick }: Props = $props();
+	let {
+		name,
+		author,
+		category,
+		thumbnail = null,
+		blurb = null,
+		host = null,
+		busy = false,
+		actionLabel,
+		onclick,
+	}: Props = $props();
 </script>
 
-<button type="button" class="cc-card" {onclick}>
+<button
+	type="button"
+	class="cc-card"
+	disabled={busy}
+	aria-busy={busy}
+	aria-label={actionLabel}
+	{onclick}
+>
 	<div class="cc-media">
-		<img src={thumbnail} alt="{name} preview" class="cc-img" loading="lazy" />
+		{#if thumbnail}
+			<img src={thumbnail} alt="{name} preview" class="cc-img" width="640" height="360" loading="lazy" decoding="async" />
+		{:else}
+			<div class="cc-sheet" aria-hidden="true">
+				<div class="cc-chrome">
+					<span class="cc-dots">
+						<span></span>
+						<span></span>
+						<span></span>
+					</span>
+					{#if host}
+						<span class="cc-host">
+							<Icon icon={Globe} size={12} />
+							<span>{host}</span>
+						</span>
+					{/if}
+				</div>
+				<div class="cc-sheet-body">
+					{#if blurb}
+						<span class="cc-sheet-blurb">{blurb}</span>
+					{:else}
+						<span class="cc-sheet-title">{name}</span>
+					{/if}
+				</div>
+				{#if busy}
+					<span class="cc-busy-pill">
+						<Icon icon={Sparkles} size={12} />
+					</span>
+				{/if}
+			</div>
+		{/if}
 	</div>
 	<div class="cc-meta">
 		<span class="cc-name">{name}</span>
@@ -38,6 +92,11 @@
 		cursor: pointer;
 	}
 
+	.cc-card:disabled {
+		opacity: 0.65;
+		cursor: progress;
+	}
+
 	.cc-media {
 		position: relative;
 		width: 100%;
@@ -51,7 +110,7 @@
 	}
 
 	@media (hover: hover) {
-		.cc-card:hover .cc-media {
+		.cc-card:hover:not(:disabled) .cc-media {
 			transform: translateY(-2px);
 			box-shadow: var(--nv-shadow-card);
 		}
@@ -63,6 +122,96 @@
 		height: 100%;
 		object-fit: cover;
 		object-position: top center;
+	}
+
+	.cc-sheet {
+		display: flex;
+		width: 100%;
+		height: 100%;
+		flex-direction: column;
+		background: var(--nv-surface);
+	}
+
+	.cc-chrome {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 28px;
+		padding-inline: 10px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.cc-dots {
+		display: inline-flex;
+		gap: 4px;
+		flex-shrink: 0;
+	}
+
+	.cc-dots span {
+		width: 6px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
+	.cc-host {
+		display: inline-flex;
+		min-width: 0;
+		align-items: center;
+		gap: 4px;
+		font-size: 10.5px;
+		color: var(--nv-text-3);
+	}
+
+	.cc-host span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cc-sheet-body {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		flex-direction: column;
+		justify-content: center;
+		gap: 5px;
+		padding: 12px 14px;
+	}
+
+	.cc-sheet-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.cc-sheet-blurb {
+		display: -webkit-box;
+		overflow: hidden;
+		-webkit-line-clamp: 3;
+		line-clamp: 3;
+		-webkit-box-orient: vertical;
+		font-size: 12.5px;
+		line-height: 1.5;
+		color: var(--nv-text-2);
+	}
+
+	.cc-busy-pill {
+		position: absolute;
+		top: 6px;
+		inset-inline-end: 8px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		height: 22px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
 	}
 
 	.cc-meta {

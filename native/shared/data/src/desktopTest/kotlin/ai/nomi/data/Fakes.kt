@@ -95,6 +95,7 @@ class FakeAuthRepository(var session: Tokens? = null) : AuthRepository {
     val forgotten = mutableListOf<String>()
     var nextForgot: Result<Unit> = Result.success(Unit)
     val googleSignIns = mutableListOf<Pair<String, String>>()
+    val googleIdTokens = mutableListOf<Pair<String, String?>>()
     var nextGoogle: Result<Tokens> = Result.success(Tokens("a-google", "r-google"))
 
     override suspend fun forgotPassword(email: String, language: String) {
@@ -104,6 +105,11 @@ class FakeAuthRepository(var session: Tokens? = null) : AuthRepository {
 
     override suspend fun finishGoogleSignIn(code: String, state: String) {
         googleSignIns += code to state
+        session = nextGoogle.getOrThrow()
+    }
+
+    override suspend fun signInWithGoogleIdToken(idToken: String, nonce: String?) {
+        googleIdTokens += idToken to nonce
         session = nextGoogle.getOrThrow()
     }
 

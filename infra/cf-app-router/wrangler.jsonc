@@ -1,0 +1,24 @@
+{
+	"$schema": "https://unpkg.com/wrangler@4.151.1/config-schema.json",
+	"name": "nomi-app-router",
+	"main": "src/index.mjs",
+	"compatibility_date": "2025-09-01",
+	"placement": {
+		"mode": "smart"
+	},
+	"vars": {
+		"APPS_BASE_DOMAIN": "nomiapp.wb.id"
+	},
+	"dispatch_namespaces": [
+		{
+			"binding": "DISPATCHER",
+			"namespace": "nomi-apps-prod"
+		}
+	],
+	"kv_namespaces": [
+		{
+			"binding": "APP_ROUTES",
+			"id": "REPLACE_WITH_APP_ROUTES_KV_ID"
+		}
+	]
+}

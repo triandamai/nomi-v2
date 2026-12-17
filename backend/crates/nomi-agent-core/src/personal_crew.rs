@@ -242,14 +242,15 @@ pub async fn restore_soul(
 
 /// The soul.md, as it goes into the member's instructions.
 pub fn soul_prompt(soul: &str) -> String {
-    prompts::MEMBER_SOUL_TEMPLATE.replace("{soul}", soul.trim())
+    nomi_soul::render(nomi_soul::ids::MEMBER_SOUL_WRAPPER, &[("soul", soul.trim())])
 }
 
 /// The instructions of a member a person made for themselves.
 pub fn personal_member_prompt(name: &str, role: &str) -> String {
-    prompts::PERSONAL_MEMBER_SYSTEM_PROMPT_TEMPLATE
-        .replace("{name}", name.trim())
-        .replace("{role}", role.trim())
+    nomi_soul::render(
+        nomi_soul::ids::PERSONAL_MEMBER_TEMPLATE,
+        &[("name", name.trim()), ("role", role.trim())],
+    )
 }
 
 /// What a delegating or asking member reads when the member it named is switched off.
@@ -371,6 +372,8 @@ pub struct NewMember {
     pub soul: String,
     pub tools: Vec<String>,
     pub template_key: Option<&'static str>,
+    /// Optional built-in `agent_type` this custom agent remixes (layered live System Soul + Individual Soul).
+    pub base_agent_type: Option<String>,
     pub shape: String,
     pub tone: String,
     pub motion: String,
@@ -385,6 +388,7 @@ pub struct CreatedMember {
     pub tools: Vec<String>,
     /// 0 when it has no soul.md.
     pub soul_version: i32,
+    pub base_agent_type: Option<String>,
 }
 
 /// Why a member wasn't added. Each carries the text to show the person.
@@ -472,8 +476,18 @@ pub async fn create_member(
     catalog: &ToolCatalog,
     crew_names: &[String],
 ) -> Result<CreatedMember, CreateMemberError> {
-    let NewMember { name, role, soul, tools, template_key, shape, tone, motion } = member;
+    let NewMember { name, role, soul, tools, template_key, base_agent_type, shape, tone, motion } = member;
     check_member_text(&name, &role, &soul).map_err(CreateMemberError::Invalid)?;
+    let base_agent_type = base_agent_type
+        .map(|b| b.trim().to_lowercase())
+        .filter(|b| !b.is_empty());
+    if let Some(ref base) = base_agent_type {
+        if !nomi_soul::catalog::is_remixable_agent(base) {
+            return Err(CreateMemberError::Invalid(format!(
+                "agent '{base}' cannot be remixed"
+            )));
+        }
+    }
     let switches = ToolSwitches::load(conn).await;
     check_tool_names(catalog, &switches, &tools).map_err(CreateMemberError::Invalid)?;
     if crew_names.iter().any(|n| n.eq_ignore_ascii_case(&name)) {
@@ -504,8 +518,8 @@ pub async fn create_member(
     }
     let id = Uuid::new_v4();
     sqlx::query(
-        "INSERT INTO dynamic_agents (id, name, system_prompt, intent_label, intent_description, granted_tools, created_by, owner_user_id, template_key, shape, tone, motion) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11)",
+        "INSERT INTO dynamic_agents (id, name, system_prompt, intent_label, intent_description, granted_tools, created_by, owner_user_id, template_key, base_agent_type, shape, tone, motion) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $7, $8, $9, $10, $11, $12)",
     )
     .bind(id)
     .bind(&name)
@@ -515,6 +529,7 @@ pub async fn create_member(
     .bind(&tools)
     .bind(user_id)
     .bind(template_key)
+    .bind(&base_agent_type)
     .bind(&shape)
     .bind(&tone)
     .bind(&motion)
@@ -523,7 +538,7 @@ pub async fn create_member(
     let agent_type = id.to_string();
     let soul_version = if soul.is_empty() { 0 } else { save_soul(&mut tx, user_id, &agent_type, &soul).await? };
     tx.commit().await?;
-    Ok(CreatedMember { agent_type, name, role, tools, soul_version })
+    Ok(CreatedMember { agent_type, name, role, tools, soul_version, base_agent_type })
 }
 
 /// Replaces the tools of `user_id`'s own member `id`. False when they have no such member.

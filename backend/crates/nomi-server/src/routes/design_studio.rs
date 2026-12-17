@@ -192,6 +192,335 @@ pub async fn approve(
     Ok((StatusCode::CREATED, Json(approval)))
 }
 
+#[derive(Serialize)]
+pub struct SelectAndBuildOutcome {
+    pub approval: Approval,
+    pub handoff_version: i32,
+    pub direction_id: String,
+    pub design_system: nomi_agent_design::handoff::DesignSystemContract,
+    pub delegated_to: &'static str,
+    pub project_id: Option<Uuid>,
+}
+
+/// `POST /api/sessions/:id/design/select-and-build`: 1-click approval + deterministic
+/// `design-system.json` handoff (`0` LLM turns) + immediate dispatch to Koda (when a project
+/// exists) + async verified `direction_win` RAG memory write-back for Sora.
+pub async fn select_and_build(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<SelectAndBuildOutcome>), Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let version = version_of(&input)?;
+    let requested_direction = input
+        .get("direction_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_lowercase);
+    let screen_id = input
+        .get("screen_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let note = design_approval::note_of(&input).map_err(|why| (StatusCode::UNPROCESSABLE_ENTITY, why))?;
+
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
+    let directions_latest = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?;
+    let chosen_direction_id = requested_direction
+        .clone()
+        .unwrap_or_else(|| manifest.direction_id.clone());
+    let chosen_direction = directions_latest
+        .as_ref()
+        .and_then(|(_, _, set)| set.find(&chosen_direction_id).cloned());
+    let approval_note = note.clone().unwrap_or_else(|| {
+        chosen_direction
+            .as_ref()
+            .map(|d| format!("Selected {} ({})", d.name, d.id))
+            .unwrap_or_else(|| format!("Selected {chosen_direction_id}"))
+    });
+
+    let approval = design_approval::approve(&mut conn, session_id, claims.sub, version, Some(&approval_note))
+        .await
+        .map_err(unavailable)?;
+
+    let design_system = nomi_agent_design::handoff::extract_design_system(
+        &manifest,
+        &files,
+        chosen_direction.as_ref(),
+        screen_id.as_deref(),
+    );
+    let spec = nomi_agent_design::handoff::build_deterministic_spec(
+        &manifest,
+        &files,
+        chosen_direction.as_ref(),
+        screen_id.as_deref(),
+        Some(&approval_note),
+    )
+    .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+
+    let brief_latest = nomi_agent_core::design_brief::latest(&mut conn, session_id).await.map_err(unavailable)?;
+    let feedback_all = design_feedback::list(&mut conn, session_id).await.map_err(unavailable)?;
+    let published = nomi_agent_core::static_publish::latest(&mut conn, session_id, version).await.map_err(unavailable)?;
+    let agent_session_id: Uuid = sqlx::query_scalar(
+        "SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1",
+    )
+    .bind(session_id)
+    .bind(version)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(unavailable)?
+    .unwrap_or_else(Uuid::nil);
+
+    let package = nomi_agent_core::design_handoff::Package {
+        spec,
+        artifact_version: version,
+        direction_id: chosen_direction_id.clone(),
+        studio_link: nomi_agent_design::tools::studio_link(session_id, version),
+        published_url: published.map(|p| p.url),
+        brief_version: brief_latest.as_ref().map(|(v, _)| *v),
+        brief: brief_latest.map(|(_, b)| b),
+        feedback: feedback_all
+            .iter()
+            .map(nomi_agent_core::design_handoff::FeedbackOutcome::from)
+            .collect(),
+    };
+    let handoff_version = nomi_agent_core::design_handoff::save(
+        &mut conn,
+        session_id,
+        agent_session_id,
+        claims.sub,
+        &package,
+    )
+    .await
+    .map_err(unavailable)?;
+
+    let project_id: Option<Uuid> = sqlx::query_scalar("SELECT id FROM projects WHERE id = chat_project($1)")
+        .bind(session_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(unavailable)?;
+
+    let (delegated_to, task) = match project_id {
+        Some(pid) => (
+            nomi_agent_core::crew::CODING_AGENT_TYPE,
+            format!(
+                "Project {pid}: Build the approved design (version {version}, direction {chosen_direction_id}, handoff v{handoff_version}) matching the design-system tokens and visual layout faithfully."
+            ),
+        ),
+        None => (
+            DESIGN_AGENT_TYPE,
+            nomi_agent_core::prompts::DESIGN_APPROVED_TASK.replace("{version}", &version.to_string()),
+        ),
+    };
+    if let Err(why) = nomi_agent_core::delegation::create_delegation(
+        &mut conn,
+        None,
+        session_id,
+        APPROVED_BY,
+        delegated_to,
+        &task,
+        claims.sub,
+    )
+    .await
+    {
+        tracing::warn!(error = %why, %session_id, delegated_to, "design studio: select-and-build delegation failed");
+    }
+
+    // Async verified `direction_win` + `feedback_resolved` write-back into Sora's pgvector RAG memory.
+    let pool = state.pool.clone();
+    let settings_key = state.settings_key;
+    let http_client = state.http_client.clone();
+    let user_id = claims.sub;
+    let manifest_title = manifest.title.clone();
+    let manifest_kind = manifest.kind;
+    let chosen_id_bg = chosen_direction_id.clone();
+    let chosen_dir_bg = chosen_direction.clone();
+    let all_dirs_bg = directions_latest.map(|(_, _, set)| set.directions).unwrap_or_default();
+    let ds_fonts = design_system.google_fonts.clone();
+    let ds_ground = design_system.colors.first().map(|c| c.value.clone()).unwrap_or_default();
+    tokio::spawn(async move {
+        let embedder = crate::bootstrap::build_embedding_provider_from_settings_or_env(
+            &pool,
+            &settings_key,
+            http_client,
+            Some(user_id),
+        )
+        .await;
+        let Ok(mut bg_conn) = pool.acquire().await else {
+            return;
+        };
+        let vertical = nomi_agent_core::design_memory::infer_vertical(&manifest_title);
+        let modality = nomi_agent_core::design_memory::Modality::from_artifact_kind(manifest_kind);
+        let rejected: Vec<String> = all_dirs_bg
+            .iter()
+            .filter(|d| d.id != chosen_id_bg)
+            .map(|d| d.name.clone())
+            .collect();
+        let dir_label = chosen_dir_bg
+            .as_ref()
+            .map(|d| format!("{} ({} + {})", d.name, d.typography.heading, d.typography.body))
+            .unwrap_or_else(|| chosen_id_bg.clone());
+        let win_summary = if rejected.is_empty() {
+            format!("Preferred {dir_label} for {vertical} UI (ground {ds_ground})")
+        } else {
+            format!("Preferred {dir_label} over {} for {vertical} UI (ground {ds_ground})", rejected.join(" / "))
+        };
+        let win_lesson = nomi_agent_core::design_memory::NewDesignLesson {
+            scope: nomi_agent_core::design_memory::Scope::User,
+            user_id: Some(user_id),
+            vertical: vertical.to_string(),
+            modality,
+            lesson_kind: nomi_agent_core::design_memory::LessonKind::DirectionWin,
+            summary: win_summary,
+            evidence: serde_json::json!({
+                "version": version,
+                "chosen_direction": chosen_id_bg,
+                "rejected_directions": rejected,
+                "fonts": ds_fonts,
+                "ground_hex": ds_ground,
+            }),
+        };
+        if let Err(err) = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, win_lesson, Some(embedder.as_ref())).await {
+            tracing::warn!(%session_id, version, error = %err, "design memory: failed to store direction_win");
+        }
+        for item in feedback_all
+            .into_iter()
+            .filter(|f| f.status == nomi_agent_core::design_feedback::Status::Resolved && f.resolved_in_version == Some(version))
+            .take(3)
+        {
+            let resolution = item.resolution.as_deref().unwrap_or("applied in approved version");
+            let fb_lesson = nomi_agent_core::design_memory::NewDesignLesson {
+                scope: nomi_agent_core::design_memory::Scope::User,
+                user_id: Some(user_id),
+                vertical: vertical.to_string(),
+                modality,
+                lesson_kind: nomi_agent_core::design_memory::LessonKind::FeedbackResolved,
+                summary: format!("Approved Studio fix for \"{}\": {resolution}", item.body),
+                evidence: serde_json::json!({
+                    "version": version,
+                    "feedback_number": item.number,
+                }),
+            };
+            let _ = nomi_agent_core::design_memory::record_lesson(&mut bg_conn, fb_lesson, Some(embedder.as_ref())).await;
+        }
+    });
+
+    Ok((
+        StatusCode::CREATED,
+        Json(SelectAndBuildOutcome {
+            approval,
+            handoff_version,
+            direction_id: chosen_direction_id,
+            design_system,
+            delegated_to,
+            project_id,
+        }),
+    ))
+}
+
+#[derive(Serialize)]
+pub struct SwapPaletteOutcome {
+    pub version: i32,
+    pub palette_id: String,
+    pub palette_name: String,
+    pub updated_tokens: usize,
+}
+
+/// `POST /api/sessions/:id/design/swap-palette`: instant, zero-LLM `$color-*` / `$d{slot}-*`
+/// token mutation on an existing `.pen` preview version, saved cleanly as the next version.
+pub async fn swap_palette(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(session_id): Path<Uuid>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<(StatusCode, Json<SwapPaletteOutcome>), Refused> {
+    studio_access(&state, claims.sub, session_id).await?;
+    let version = version_of(&input)?;
+    let screen_id = input
+        .get("screen_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+
+    let (palette_id, palette_name, tokens) = if let Some(preset_id) = input
+        .get("palette_id")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let preset = nomi_agent_design::palette_swap::find_preset(preset_id)
+            .ok_or_else(|| refused(StatusCode::UNPROCESSABLE_ENTITY, "unknown palette_id preset"))?;
+        (preset.id.to_string(), preset.name.to_string(), preset.tokens)
+    } else if let Some(custom) = input.get("palette") {
+        let parsed: nomi_agent_design::palette_swap::PaletteTokens = serde_json::from_value(custom.clone())
+            .map_err(|_| refused(StatusCode::UNPROCESSABLE_ENTITY, "palette needs bg, surface, ink, muted, accent, and border hex colors"))?;
+        let valid = parsed.validate().map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+        ("custom".to_string(), "Custom Palette".to_string(), valid)
+    } else {
+        return Err(refused(StatusCode::UNPROCESSABLE_ENTITY, "palette_id or palette is required"));
+    };
+
+    let mut conn = state.pool.acquire().await.map_err(unavailable)?;
+    let manifest = design_artifact::version(&mut conn, session_id, version)
+        .await
+        .map_err(unavailable)?
+        .ok_or_else(|| refused(StatusCode::NOT_FOUND, "no such version"))?;
+    let files = design_artifact::files(&mut conn, session_id, version).await.map_err(unavailable)?;
+    let (swapped_files, updated_tokens) =
+        nomi_agent_design::palette_swap::swap_pen_palette(&files, &tokens, screen_id.as_deref())
+            .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+
+    let synth_input = serde_json::json!({
+        "direction_id": manifest.direction_id,
+        "title": manifest.title,
+        "kind": manifest.kind.name(),
+    });
+    let mut artifact = nomi_agent_core::design_artifact::DesignArtifact::from_files(&synth_input, swapped_files)
+        .map_err(|why| refused(StatusCode::UNPROCESSABLE_ENTITY, &why))?;
+    artifact.inherit_descriptions(&manifest, &synth_input);
+
+    let directions_version = design_directions::latest(&mut conn, session_id).await.map_err(unavailable)?.map(|(v, _, _)| v);
+    let agent_session_id: Uuid = sqlx::query_scalar(
+        "SELECT agent_session_id FROM design_artifacts WHERE session_id = $1 AND version = $2 LIMIT 1",
+    )
+    .bind(session_id)
+    .bind(version)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(unavailable)?
+    .unwrap_or_else(Uuid::nil);
+
+    let next_version = design_artifact::save(
+        &mut conn,
+        session_id,
+        agent_session_id,
+        claims.sub,
+        directions_version,
+        &artifact,
+    )
+    .await
+    .map_err(unavailable)?;
+
+    Ok((
+        StatusCode::CREATED,
+        Json(SwapPaletteOutcome {
+            version: next_version,
+            palette_id,
+            palette_name,
+            updated_tokens,
+        }),
+    ))
+}
+
 /// What publishing a version again came to.
 #[derive(Debug, Serialize)]
 pub struct PublishOutcome {

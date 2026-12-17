@@ -55,6 +55,12 @@ pub trait SubAgent: Send + Sync {
         false
     }
 
+    /// When `true`, `run_agent_turn` retrieves verified design RAG lessons (`design_memory_lessons`)
+    /// before the first LLM call and injects a `<= 300`-token `## Learned Design Memory` block.
+    fn uses_design_memory(&self) -> bool {
+        false
+    }
+
     /// What the agent is told after its response hit the output limit and was dropped: how to
     /// carry on in smaller pieces with its own tools. Koda's advice unless an agent has its own.
     fn cut_off_hint(&self) -> &'static str {
@@ -253,6 +259,13 @@ pub trait SubAgent: Send + Sync {
     /// own tables can say no for those.
     fn tool_needs_approval(&self, _tool_name: &str) -> bool {
         true
+    }
+
+    /// Input-aware version of `tool_needs_approval`: defaults to `tool_needs_approval(tool_name)`.
+    /// Lets an agent skip the approval card for read-only built-in calls (e.g. Sora querying
+    /// the built-in public `internet-aesthetics` MCP) while still prompting for user servers.
+    fn tool_call_needs_approval(&self, tool_name: &str, _input: &Value) -> bool {
+        self.tool_needs_approval(tool_name)
     }
 
     /// What the approval card says this call will do ("Send an email to …"), in the person's

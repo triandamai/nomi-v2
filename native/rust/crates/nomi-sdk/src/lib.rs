@@ -23,13 +23,14 @@ mod test_support;
 pub use client::{Diagnostics, NomiSdk};
 pub use config::{LogLevel, SdkConfig, DEFAULT_EVENT_BUFFER_CAPACITY};
 pub use device::DeviceInfo;
-pub use error::{EmailCodeError, NomiError};
+pub use error::{ClassifiedError, EmailCodeError, ErrorKind, NomiError};
 pub use event::{EventSubscription, LogRecord, SdkEvent, SdkState};
 pub use network::auth::{
-    CredentialStore, Credentials, Profile, ProfileDayActivity, ProfileStats, SignInResult,
-    SignOutReason, SignedInUser, VerificationInfo,
+    CredentialStore, Credentials, GoogleSignInChallenge, Profile, ProfileDayActivity, ProfileStats,
+    SignInResult, SignOutReason, SignedInUser, VerificationInfo,
 };
 pub use network::events::RealtimeEvent;
+pub use network::google_loopback::DesktopGoogleAuthFlow;
 pub use network::realtime::{ConnectionState, TopicWatch};
 pub use services::account::{
     ConnectionsOverview, CreatedProject, GoogleConnection, HealthConnection, Memory, PlanOption,

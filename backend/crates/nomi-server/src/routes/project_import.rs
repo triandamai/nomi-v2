@@ -124,9 +124,41 @@ async fn refuse_over_storage(conn: &mut sqlx::PgConnection, project_id: Uuid, pa
         .map_err(|hit| (StatusCode::PAYMENT_REQUIRED, hit.message()))
 }
 
+async fn clear_untouched_scaffold(
+    conn: &mut sqlx::PgConnection,
+    storage: &nomi_storage::ProjectStore,
+    project_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    let is_untouched: bool = sqlx::query_scalar(
+        "SELECT version = 0 AND template IS NOT NULL FROM projects WHERE id = $1",
+    )
+    .bind(project_id)
+    .fetch_optional(&mut *conn)
+    .await?
+    .unwrap_or(false);
+    if !is_untouched {
+        return Ok(());
+    }
+    let paths: Vec<String> = sqlx::query_scalar("SELECT path FROM project_files WHERE project_id = $1")
+        .bind(project_id)
+        .fetch_all(&mut *conn)
+        .await?;
+    for path in paths {
+        let _ = nomi_agent_coding::files::remove_file(&mut *conn, storage, project_id, &path).await;
+    }
+    sqlx::query("UPDATE projects SET template = NULL WHERE id = $1")
+        .bind(project_id)
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
+}
+
 async fn import_files(state: &AppState, project_id: Uuid, files: Vec<(String, Vec<u8>)>, skipped: usize) -> Result<ImportResult, ApiError> {
     let stack = detect_stack_of(&files);
     let mut conn = state.pool.acquire().await.map_err(internal("failed to import the code"))?;
+    clear_untouched_scaffold(&mut conn, &state.project_storage, project_id)
+        .await
+        .map_err(internal("failed to import the code"))?;
     let mut imported = 0;
     let mut skipped = skipped;
     for (path, content) in &files {
@@ -200,6 +232,9 @@ pub async fn import_batch(
         return Err((StatusCode::BAD_REQUEST, "send at most 500 files at a time".to_string()));
     }
     let mut conn = state.pool.acquire().await.map_err(internal("failed to import the code"))?;
+    clear_untouched_scaffold(&mut conn, &state.project_storage, project_id)
+        .await
+        .map_err(internal("failed to import the code"))?;
     let mut imported = 0;
     let mut skipped = 0;
     for file in &batch.files {

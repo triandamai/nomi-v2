@@ -1,0 +1,49 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "nomi-web",
+	"main": ".svelte-kit/cloudflare/worker-entry.js",
+	"compatibility_date": "2025-09-01",
+	"compatibility_flags": ["nodejs_compat", "nodejs_compat_populate_process_env"],
+	"workers_dev": true,
+	"keep_vars": true,
+	"assets": {
+		"directory": ".svelte-kit/cloudflare",
+		"binding": "ASSETS",
+		"run_worker_first": [
+			"/attachments",
+			"/profile/avatar",
+			"/admin/storage/public/upload",
+			"/hooks/sites/*",
+			"/unsubscribe/*/one-click",
+			"/chat/*/ws",
+			"/projects/*/ws",
+			"/activity/ws",
+			"/admin/agents/ws"
+		]
+	},
+	"observability": {
+		"enabled": true
+	},
+	"placement": {
+		"mode": "smart"
+	},
+	"env": {
+		"staging": {
+			"name": "nomi-web-staging",
+			"vars": {
+				"PUBLIC_APP_HOST": "app-staging.nomi.build",
+				"PUBLIC_LANDING_HOST": "staging.nomi.build",
+				"PUBLIC_ASSETS_HOST": "assets-staging.nomi.build",
+				"PUBLIC_WAITLIST_VIDEO_STAGE": "1"
+			}
+		},
+		"production": {
+			"name": "nomi-web",
+			"vars": {
+				"PUBLIC_APP_HOST": "app.nomi.build",
+				"PUBLIC_LANDING_HOST": "nomi.build",
+				"PUBLIC_ASSETS_HOST": "assets.nomi.build"
+			}
+		}
+	}
+}

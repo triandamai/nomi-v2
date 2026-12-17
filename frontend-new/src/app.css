@@ -270,6 +270,14 @@
 		background: var(--nm-bg);
 		overscroll-behavior: none;
 		overflow-x: clip;
+		-webkit-tap-highlight-color: transparent;
+		-webkit-text-size-adjust: 100%;
+	}
+
+	button,
+	a,
+	[role='button'] {
+		touch-action: manipulation;
 	}
 
 	/* When an app shell is present, the window/document never scrolls; all scrolling is internal */

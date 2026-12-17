@@ -1,5 +1,6 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { displayEmail } from '$lib/auth/format';
+import { m } from '$lib/paraglide/messages';
 import type { InviteProblem } from '$lib/auth/problems';
 import { apiFetch } from '$lib/server/api';
 import { readApiError } from '$lib/server/apiError';
@@ -25,7 +26,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const load: PageServerLoad = async (event) => {
 	const code = event.params.code;
-	const signedOut = { code, signedIn: false, invite: null, missing: false, failed: false };
+	const signedOut = { code, signedIn: false, invite: null, missing: false, failed: false, seo: { title: m.invite_page_title(), robots: 'noindex' as const } };
 	if (!event.locals.accessToken) return signedOut;
 	const response = await apiFetch(event, `/api/invites/${encodeURIComponent(code)}`, undefined, { signedOut: 'return' }).catch(() => null);
 	if (response?.status === 401) return signedOut;

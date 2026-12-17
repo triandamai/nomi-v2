@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { invalidate } from '$app/navigation';
 	import { untrack, tick } from 'svelte';
-	import { Activity, Code, Database, Eye, FileCode, FileText, Folder, Globe, History, KeyRound, Link, Palette, Plus, Rocket, Settings, SquareTerminal, Trash2, Undo2, Users, Download, GitBranch } from '@lucide/svelte';
+	import { Activity, AlertTriangle, Code, Database, Eye, FileCode, FileText, Folder, Globe, History, KeyRound, Link, Palette, Plus, Rocket, Search, Settings, SquareTerminal, Trash2, Undo2, Users, Download, GitBranch } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { goto } from '$app/navigation';
 	import ChatView from '$lib/chat/ChatView.svelte';
-	import DesignCanvas from '$lib/ds/design/DesignCanvas.svelte';
 	import WorkspaceSwitch from '$lib/ds/mobile/WorkspaceSwitch.svelte';
 	import NavBar from '$lib/ds/mobile/NavBar.svelte';
 	import SheetRow from '$lib/ds/mobile/SheetRow.svelte';
@@ -21,6 +20,7 @@
 	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
 	import PhoneToastRegion from '$lib/ds/overlays/PhoneToastRegion.svelte';
 	import DeleteProjectSheet from '$lib/ds/projects/DeleteProjectSheet.svelte';
+	import ProjectSeoEditor from '$lib/projects/ProjectSeoEditor.svelte';
 	import PhoneWorkspaceNav, { type PhonePill } from '$lib/ds/projects/PhoneWorkspaceNav.svelte';
 	import PhoneAskBar from '$lib/ds/projects/PhoneAskBar.svelte';
 	import PhonePreviewBar, { type Device } from '$lib/ds/projects/PhonePreviewBar.svelte';
@@ -41,7 +41,7 @@
 	import Checkbox from '$lib/ds/inputs/Checkbox.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { plainLines } from '$lib/ds/chat/code';
-	import { cellText } from '$lib/projects/database';
+	import DatabaseStudio from './DatabaseStudio.svelte';
 	import { domainView } from '$lib/projects/domains';
 	import { terminalLines } from '$lib/projects/terminal';
 	import { initials as initialsOf, whereLabel } from '$lib/projects/peers';
@@ -184,13 +184,31 @@
 
 	// ── Preview ───────────────────────────────────────────────────────────────────────────────
 	let device = $state<Device>('phone');
-	// The desktop layout is 1440 wide, drawn in the pen's 240-high card (PsC5F, Desktop Frame k964L):
-	// scaled to the card's inner width, as tall as its inner height allows.
+	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	$effect(() => {
+		ws.device = device;
+	});
+	$effect(() => {
+		const targetDevice = ws.followedPreviewFocus?.device;
+		if (targetDevice && device !== targetDevice) device = targetDevice;
+	});
+	$effect(() => {
+		const focus = ws.followedPreviewFocus;
+		const win = previewFrame?.contentWindow;
+		if (!focus || !win) return;
+		win.postMessage(
+			{
+				type: 'nomi:preview-sync',
+				scrollX: focus.device === 'phone' ? 0 : focus.scroll_x,
+				scrollY: focus.scroll_y,
+				path: focus.preview_path,
+			},
+			'*',
+		);
+	});
 	let frameWidth = $state(334);
 	let frameHeight = $state(216);
 	const scale = $derived(Math.min(1, frameWidth / 1440));
-	// The frame shows a quiet "Loading…" until it has loaded, so a slow app never looks like a blank
-	// screen; a new address, a reload or the other device starts it again.
 	let frameLoaded = $state(false);
 	$effect(() => {
 		void ws.frame;
@@ -199,7 +217,6 @@
 		frameLoaded = false;
 	});
 
-	// ── Tools ─────────────────────────────────────────────────────────────────────────────────
 	async function openExport() {
 		open('export');
 		await ws.openExport();
@@ -207,7 +224,6 @@
 	}
 	const kilobytes = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
 	const peopleCount = $derived(ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0);
-	const rowsShown = $derived(ws.database && !('error' in ws.database) && ws.database.rows ? ws.database.rows : null);
 	let addingSecret = $state(false);
 	let removingSecret = $state<string | null>(null);
 	let removingPerson = $state<{ id: string; name: string } | null>(null);
@@ -218,7 +234,6 @@
 		if (await ws.peopleAct('invite', { email, role: ws.inviteRole }, m.people_invited({ email }))) open('people');
 	}
 
-	// ── Who's here ────────────────────────────────────────────────────────────────────────────
 	const here = $derived(ws.peers.map((person) => ({ name: person.name, initials: person.initials, peer: person.peer, where: whereLabel(person.view, person.path, ws.where) })));
 	const myWhere = $derived(whereLabel(ws.view, ws.view === 'code' ? ws.codePath : null, ws.where));
 	function follow(index: number) {
@@ -235,6 +250,7 @@
 	);
 </script>
 
+<svelte:window onmessage={(event) => ws.reportPreviewMessage(event.data)} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
 
 <PhoneToastRegion />
@@ -293,18 +309,25 @@
 		<NavBar title={m.workspace_design()} who={{ agent: 'sora', name: m.pb_read_only() }} onback={() => (screen = null)} />
 		{#if ws.hasDesign || ws.soraActivity?.active}
 			<div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-				<DesignCanvas
-					sessionId={ws.project.session_id}
-					directions={data.design?.directions ?? null}
-					previews={data.design?.previews ?? []}
-					feedback={data.design?.feedback ?? []}
-					approval={data.design?.approval ?? null}
-					soraActivity={ws.soraActivity}
-					embedded
-					onrefresh={async () => {
-						await invalidate('app:workspace-project');
-					}}
-				/>
+				{#await import('$lib/ds/design/DesignCanvas.svelte') then { default: DesignCanvas }}
+					<DesignCanvas
+						sessionId={ws.project.session_id}
+						directions={data.design?.directions ?? null}
+						previews={data.design?.previews ?? []}
+						feedback={data.design?.feedback ?? []}
+						approval={data.design?.approval ?? null}
+						soraActivity={ws.soraActivity}
+						followFocus={ws.followedDesignFocus}
+						onfocuschange={ws.reportDesignFocus}
+						onuserinteract={() => {
+							if (ws.following) ws.following = null;
+						}}
+						embedded
+						onrefresh={async () => {
+							await invalidate('app:workspace-project');
+						}}
+					/>
+				{/await}
 			</div>
 		{:else}
 			<div class="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-5">
@@ -321,8 +344,6 @@
 		{#if here.length}
 			<PresenceStrip people={here} onopen={() => open('presence')} onfollow={ws.following ? undefined : () => follow(0)} />
 		{/if}
-		<!-- The chat stays put under the preview (its live link, draft and place in the thread), so
-		     switching tabs never reconnects it; only the tab on show is visible. -->
 		<div class={['min-h-0 flex-1 overflow-hidden', tab !== 'chat' ? 'hidden' : 'flex flex-col']}>
 			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 		</div>
@@ -335,7 +356,6 @@
 							href={ws.sandboxOn ? undefined : (ws.liveUrl ?? undefined)}
 							bind:device
 							onreload={async () => {
-								// A fresh grant for the static preview, then the frame again (as the desktop's Reload).
 								if (!ws.sandboxOn && !ws.liveUrl) await invalidate('app:workspace-project');
 								ws.reloads += 1;
 							}}
@@ -343,17 +363,16 @@
 						{#if device === 'phone'}
 							<div class="relative min-h-0 flex-1 overflow-hidden">
 								{#key ws.reloads}
-									<iframe src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => (frameLoaded = true)}></iframe>
+									<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => (frameLoaded = true)}></iframe>
 								{/key}
 								{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
 							</div>
 						{:else}
-							<!-- Desktop (PsC5F): the 1440 layout in a 240 card, then the hint, padded [12,16] 12 apart. -->
 							<div class="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto px-4 pt-3 pb-24">
 								<div class="relative h-60 w-full shrink-0 rounded-md bg-bg p-3 outline -outline-offset-1 outline-border-strong">
 									<div bind:clientWidth={frameWidth} bind:clientHeight={frameHeight} class="relative h-full w-full overflow-hidden rounded-xs">
 										{#key ws.reloads}
-											<iframe src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => (frameLoaded = true)}></iframe>
+											<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => (frameLoaded = true)}></iframe>
 										{/key}
 										{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
 									</div>
@@ -436,6 +455,7 @@
 	<div class="flex flex-col gap-0.5 px-4">
 		{#if ws.deploy}<SheetRow icon={History} label={m.workspace_deployments()} meta={ws.rows.length ? String(ws.rows.length) : undefined} more onclick={() => open('deployments')} />{/if}
 		{#if data.address}<SheetRow icon={Link} label={m.workspace_domain()} meta={ownDomain?.hostname ?? m.pb_free_address()} more onclick={() => open('domain')} />{/if}
+		<SheetRow icon={Search} label={m.workspace_seo()} more onclick={() => open('seo')} />
 		{#if ws.deploy}<SheetRow icon={Activity} label={m.workspace_monitor()} more onclick={() => open('monitor')} />{/if}
 		{#if data.database}<SheetRow icon={Database} label={m.workspace_database()} more onclick={() => open('database')} />{/if}
 		<SheetRow icon={Settings} label={m.project_settings()} more onclick={() => open('settings')} />
@@ -588,6 +608,29 @@
 	onclose={() => (ws.removingDomain = null)}
 />
 
+<BottomSheet open={sheet === 'seo'} title={m.seo_sheet_title()} subtitle={ws.project.name} onclose={closed('seo')}>
+	<div class="px-4 pb-3">
+		<ProjectSeoEditor
+			bind:title={ws.seoTitle}
+			bind:description={ws.seoDescription}
+			bind:ogTitle={ws.seoOgTitle}
+			bind:ogDescription={ws.seoOgDescription}
+			bind:ogImageUrl={ws.seoOgImageUrl}
+			bind:twitterCard={ws.seoTwitterCard}
+			fallbackTitle={ws.project.name}
+			fallbackDescription={ws.project.description ?? ''}
+			previewHost={ws.liveUrl ? ws.liveUrl.replace(/^https?:\/\//, '') : (ws.address?.hostname ?? 'your-app.nomi.app')}
+			canEdit={ws.canEditSeo}
+			saving={ws.seoSaving}
+			uploading={ws.seoUploading}
+			compact
+			onuploadbanner={ws.uploadSeoBanner}
+			onremovebanner={ws.removeSeoBanner}
+			onsave={ws.saveSeo}
+		/>
+	</div>
+</BottomSheet>
+
 <!-- Monitor (M4GVXb, a site's vhsAL): today, looked at again every 30 seconds while it's open. -->
 <BottomSheet open={sheet === 'monitor'} title={m.workspace_monitor()} subtitle={m.monitor_today()} onclose={closed('monitor')}>
 	<div class="flex flex-col gap-2.5 px-4 pb-2">
@@ -601,8 +644,12 @@
 			<div class="flex flex-col gap-2">
 				{#if ws.site}
 					<div class="flex gap-2">
-						<PhoneTile label={m.monitor_visits()} value={ws.stats?.visitors} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label={m.monitor_visits()} value={ws.analytics?.uniqueVisitors ?? ws.stats?.visitors} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label={m.monitor_pageviews()} value={ws.analytics?.pageviews} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+					</div>
+					<div class="flex gap-2">
 						<PhoneTile label={m.monitor_form_sends()} value={ws.siteNumbers?.formSends} note={ws.siteNumbers?.formShare ? m.monitor_form_share({ share: ws.siteNumbers.formShare }) : undefined} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label={m.monitor_uptime()} value={ws.siteNumbers?.uptime} note={ws.siteNumbers?.uptimeFor ? m.monitor_uptime_for({ time: ws.siteNumbers.uptimeFor }) : undefined} notMeasured={m.monitor_not_measured()} />
 					</div>
 				{:else}
 					<div class="flex gap-2">
@@ -610,20 +657,38 @@
 						<PhoneTile label={m.monitor_errors()} value={ws.stats?.errors} note={ws.stats?.errorShare ? m.monitor_error_share({ share: ws.stats.errorShare }) : undefined} notMeasured={m.monitor_not_measured()} />
 					</div>
 					<div class="flex gap-2">
-						<PhoneTile label="P95" value={ws.stats?.p95} note={m.monitor_p95_note()} notMeasured={m.monitor_not_measured()} />
-						<PhoneTile label={m.monitor_visitors()} value={ws.stats?.visitors} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label="P95" value={ws.stats?.p95 ?? ws.analytics?.p95Load} note={m.monitor_p95_note()} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label={m.monitor_visitors()} value={ws.analytics?.uniqueVisitors ?? ws.stats?.visitors} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+					</div>
+					<div class="flex gap-2">
+						<PhoneTile label={m.monitor_pageviews()} value={ws.analytics?.pageviews} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
+						<PhoneTile label={m.monitor_client_error_count()} value={ws.analytics?.clientErrorCount} note={m.monitor_today()} notMeasured={m.monitor_not_measured()} />
 					</div>
 				{/if}
 			</div>
-			{#if ws.site}
-				<p class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_sources()}</p>
-				{#if ws.sources?.length}
-					<PhoneList label={m.monitor_sources()}>
-						{#each ws.sources as source (source.name)}<PhoneListRow icon={Globe} title={source.name} meta={source.value} />{/each}
-					</PhoneList>
-				{:else}
-					<p class="text-ui text-text-3">{m.monitor_sources_none()}</p>
-				{/if}
+			<p class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_top_pages()}</p>
+			{#if ws.topPages?.length}
+				<PhoneList label={m.monitor_top_pages()}>
+					{#each ws.topPages as row (row.path)}<PhoneListRow icon={FileText} title={row.path} meta={row.value} />{/each}
+				</PhoneList>
+			{:else}
+				<p class="text-ui text-text-3">{m.monitor_top_pages_none()}</p>
+			{/if}
+			<p class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_sources()}</p>
+			{#if ws.sources?.length}
+				<PhoneList label={m.monitor_sources()}>
+					{#each ws.sources as source (source.name)}<PhoneListRow icon={Globe} title={source.name} meta={source.value} />{/each}
+				</PhoneList>
+			{:else}
+				<p class="text-ui text-text-3">{m.monitor_sources_none()}</p>
+			{/if}
+			<p class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_client_errors()}</p>
+			{#if ws.clientErrors?.length}
+				<PhoneList label={m.monitor_client_errors()}>
+					{#each ws.clientErrors as err (`${err.message}:${err.path ?? ''}`)}<PhoneListRow icon={AlertTriangle} title={err.path ? `${err.path} · ${err.message}` : err.message} meta={err.count} />{/each}
+				</PhoneList>
+			{:else}
+				<p class="text-ui text-text-3">{m.monitor_client_errors_none()}</p>
 			{/if}
 			<p class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_log()}</p>
 			{#if ws.monitoring.logs?.length}
@@ -637,32 +702,41 @@
 	</div>
 </BottomSheet>
 
-<!-- Database (jyEKQ): read only on a phone (D4), the live tables once published. -->
+<!-- Database (jyEKQ): read only on a phone (D4), with sub-menu for tables, SQL, files, functions and auth. -->
 <BottomSheet open={sheet === 'database'} title={m.workspace_database()} subtitle={ws.database && !('error' in ws.database) ? m.pb_tables({ count: ws.database.tables.length }) : undefined} onclose={closed('database')}>
 	<div class="flex flex-col gap-2.5 px-4 pb-2">
-		{#if !ws.canRead}
-			<EmptyState icon={Database} title={m.deploy_unavailable_title()} body={m.database_unavailable_body()} />
-		{:else if !ws.database && ws.dbLoading}
-			<p role="status" class="text-phone-sm text-text-3">{m.database_loading()}</p>
-		{:else if ws.database && 'error' in ws.database}
-			<EmptyState icon={Database} title={ws.database.status === 404 ? m.database_none_title() : m.database_failed_title()} body={ws.database.error || m.database_failed_body()} />
-		{:else if ws.database && !ws.database.tables.length}
-			<EmptyState icon={Database} title={m.database_empty_title()} body={m.database_empty_body()} />
-		{:else if ws.database}
-			{@const shownTable = ws.database.table}
-			<div role="radiogroup" aria-label={m.workspace_database()} class="flex flex-wrap gap-2">
-				{#each ws.database.tables as table (`${table.schema}.${table.name}`)}
-					{@const chosen = shownTable?.name === table.name && shownTable?.schema === table.schema}
-					<button type="button" role="radio" aria-checked={chosen} class={['inline-flex h-10 items-center rounded-full px-2.75 font-mono text-ui outline-offset-1', chosen ? 'border border-text bg-text text-bg' : 'cursor-pointer border border-border-strong text-text-2']} onclick={() => (ws.dbTable = `${table.schema}.${table.name}`)}>{table.name}</button>
-				{/each}
-			</div>
-			{#if rowsShown}
-				<PhoneList label={shownTable?.name}>
-					{#each rowsShown.rows.slice(0, 20) as row, index (index)}
-						<PhoneListRow title={cellText(row[0])} meta={row.slice(1, 4).map(cellText).join(' · ')} />
-					{/each}
-				</PhoneList>
-			{/if}
+		<DatabaseStudio
+			compact
+			projectId={ws.project.id}
+			source={ws.dbSource}
+			published={Boolean(ws.liveUrl)}
+			canRead={ws.canRead}
+			section={ws.dbSection}
+			database={ws.database}
+			dbLoading={ws.dbLoading}
+			relay={ws.relay}
+			relayLoading={ws.relayLoading}
+			relayRetrying={ws.relayRetrying}
+			editingRows={false}
+			browsed={ws.browsed}
+			dbKey={null}
+			querySql={ws.querySql}
+			queryRunning={ws.queryRunning}
+			queryResult={ws.queryResult}
+			queryError={ws.queryError}
+			onSourceChange={ws.setDatabaseSource}
+			onSectionChange={(next) => (ws.dbSection = next)}
+			onTableSelect={ws.selectDatabaseTable}
+			onToggleEdit={() => {}}
+			onSaveCell={ws.saveCell}
+			onRefresh={() => void ws.refreshDatabase()}
+			onRetryRelay={() => void ws.retryRelay()}
+			onQuerySqlChange={(sql) => (ws.querySql = sql)}
+			onRunQuery={(sql) => void ws.runQuery(sql)}
+			onOpenTableInQuery={ws.openTableInQuery}
+			onOpenSecrets={() => open('environment')}
+		/>
+		{#if ws.canRead && ws.dbSection === 'tables' && ws.database && !('error' in ws.database) && ws.database.tables.length}
 			<PhoneNote boxed text={m.pb_db_note()} />
 		{/if}
 	</div>
@@ -875,7 +949,7 @@
 		open={sheet === 'share'}
 		project={ws.project.name}
 		url={ws.liveUrl}
-		card={ws.site ? { title: ws.project.name, ...(ws.project.description && { description: ws.project.description }) } : undefined}
+		card={ws.sharePreview}
 		visibility={ws.site && data.showcase ? (ws.showcased ? 'public' : 'unlisted') : undefined}
 		onvisibility={data.showcase?.can_edit ? (next) => void ws.setShown(next === 'public') : undefined}
 		oninvite={ws.people && ws.projectAdmin ? () => open('invite') : undefined}

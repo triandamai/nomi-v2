@@ -13,7 +13,7 @@ async fn issue_and_refresh_roundtrip(pool: PgPool) {
         &pool,
         "carol@example.com",
         "correct-password",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -31,7 +31,7 @@ async fn refresh_rejects_after_revocation(pool: PgPool) {
         &pool,
         "dave@example.com",
         "correct-password",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -49,7 +49,7 @@ async fn refresh_rejects_after_expiry(pool: PgPool) {
         &pool,
         "erin@example.com",
         "correct-password",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -75,7 +75,7 @@ async fn refresh_recomputes_permissions_after_membership_change(pool: PgPool) {
         &pool,
         "frank@example.com",
         "correct-password",
-        OrgMode::Create { name: "First Org".to_string() },
+        OrgMode::Create { name: "First Org".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();

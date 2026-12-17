@@ -164,7 +164,7 @@
 									{#if block.kind === 'table'}
 										<div class="data-card">
 											<div class="data-card-head">{block.title}</div>
-											<div class="table-wrap" tabindex="0" role="region" aria-label="{block.title} table">
+											<div class="table-wrap" role="region" aria-label="{block.title} table">
 												<table class="data-table">
 													<thead>
 														<tr>

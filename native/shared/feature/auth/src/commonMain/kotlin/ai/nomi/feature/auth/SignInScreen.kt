@@ -161,20 +161,20 @@ data class SignInActions(
 )
 
 /**
- * The sign-in screen. [openGoogle] shows the web's Google hand-off page in the browser (null: no Google button).
+ * The sign-in screen. [signInWithGoogle] launches the platform's native Google Sign-In flow (null: no Google button).
  */
 @Composable
-fun SignInScreen(viewModel: SignInViewModel, modifier: Modifier = Modifier, openGoogle: ((String) -> Unit)? = null) {
+fun SignInScreen(
+    viewModel: SignInViewModel,
+    modifier: Modifier = Modifier,
+    signInWithGoogle: (suspend () -> ai.nomi.data.NativeGoogleSignInResult)? = null,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(state.toast) {
         val toast = state.toast ?: return@LaunchedEffect
         viewModel.toastShown()
         snackbar.showSnackbar(toast)
-    }
-    LifecycleResumeEffect(viewModel) {
-        viewModel.onResumed()
-        onPauseOrDispose {}
     }
     Box(modifier) {
         SignInContent(
@@ -192,7 +192,7 @@ fun SignInScreen(viewModel: SignInViewModel, modifier: Modifier = Modifier, open
                 onCloseForgot = viewModel::closeForgot,
                 onSendReset = viewModel::sendResetLink,
                 onForgotAgain = viewModel::forgotAgain,
-                onGoogle = openGoogle?.let { open -> { viewModel.continueWithGoogle(open) } },
+                onGoogle = signInWithGoogle?.let { launch -> { viewModel.continueWithGoogle(launch) } },
                 onDismissErrorSheet = viewModel::dismissErrorSheet,
             ),
         )

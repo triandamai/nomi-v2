@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import { ArrowDownRight, ArrowUpRight, DoorClosed, Link2, MailWarning, Minus } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
 	import { dateTime } from '$lib/admin/format';
-	import { countOf, RANGES, type Count } from '$lib/admin/waitlist';
+	import { change, countOf, insightsOf, RANGES, ratio, VISITS_KEPT_DAYS, weekly, type Change, type SourceRow } from '$lib/admin/waitlist';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import StatTile from '$lib/ds/admin/StatTile.svelte';
@@ -16,16 +17,24 @@
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import FunnelSteps from './_components/FunnelSteps.svelte';
+	import SourceList from './_components/SourceList.svelte';
 
 	let { data, form } = $props();
 
 	const language = getLocale();
-	const number = (value: number) => value.toLocaleString(language === 'en' ? 'en-GB' : 'id-ID');
+	const tag = language === 'en' ? 'en-GB' : 'id-ID';
+	const number = (value: number) => value.toLocaleString(tag);
+	const percent = (share: number) => `${(share * 100).toLocaleString(tag, { maximumFractionDigits: 1 })}%`;
+	const perDay = (value: number) => value.toLocaleString(tag, { maximumFractionDigits: value < 10 ? 1 : 0 });
 	const canManage = $derived(can(data.access, 'waitlist', 'manage'));
 	const initiallyOpen = () => (data.summary.ok ? data.summary.data.settings.status === 'open' : true);
+	const initialHeroAsset = () => (data.summary.ok ? (data.summary.data.settings.hero_asset_url ?? '') : '');
 	let open = $state(initiallyOpen());
+	let heroAssetUrl = $state(initialHeroAsset());
 
-	const dayLabel = (date: string) => new Intl.DateTimeFormat(language === 'en' ? 'en-GB' : 'id-ID', { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+	const dayLabel = (date: string) => new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+	const rangeLabel = (days: number) => (days === 365 ? m.admin_waitlist_range_year() : m.admin_waitlist_range_days({ days: String(days) }));
 
 	function roundUp(value: number): number {
 		if (value <= 5) return 5;
@@ -40,26 +49,42 @@
 		freelancer: m.waitlist_type_freelancer,
 		other: m.waitlist_type_other,
 	};
-	const sourceLabels: Record<string, () => string> = { form: m.admin_waitlist_source_form, beta: m.admin_waitlist_source_beta };
-	const localeLabels: Record<string, string> = { id: 'Bahasa Indonesia', en: 'English' };
+
+	function compare(days: number, now: number, before: number): string {
+		const moved = change(now, before);
+		const args = { days: String(days), previous: number(before), percent: String(moved.percent) };
+		if (moved.direction === 'up') return m.admin_waitlist_compare_up(args);
+		if (moved.direction === 'down') return m.admin_waitlist_compare_down(args);
+		if (moved.direction === 'new') return m.admin_waitlist_compare_new(args);
+		return m.admin_waitlist_compare_same(args);
+	}
+
+	function movedLabel(moved: Change): string {
+		if (moved.direction === 'up') return m.admin_waitlist_kpi_up({ percent: String(moved.percent) });
+		if (moved.direction === 'down') return m.admin_waitlist_kpi_down({ percent: String(moved.percent) });
+		if (moved.direction === 'new') return m.admin_waitlist_kpi_new();
+		return m.admin_waitlist_kpi_same();
+	}
+
+	const visitsCovered = $derived(data.days <= VISITS_KEPT_DAYS);
+
+	const before = (part: number, whole: number, days: string) => (whole > 0 ? m.admin_waitlist_kpi_before({ value: percent(ratio(part, whole)), days }) : m.admin_waitlist_kpi_new());
+
+	const visitRows = (rows: SourceRow[], label: (key: string) => string = (key) => key) =>
+		rows.map((row) => ({
+			key: row.key,
+			label: label(row.key),
+			signups: row.signups,
+			detail: visitsCovered ? m.admin_waitlist_row_detail({ visits: number(row.visits), percent: percent(ratio(row.signups, row.visits)) }) : undefined,
+		}));
 </script>
 
-{#snippet breakdown(title: string, counts: Count[], label: (key: string) => string)}
-	<section class="flex min-w-0 flex-col gap-2 rounded-md bg-bg p-4 outline -outline-offset-1 outline-border">
-		<h3 class="text-caption text-text-2">{title}</h3>
-		{#if counts.length === 0}
-			<p class="text-caption text-text-3">{m.admin_waitlist_none()}</p>
-		{:else}
-			<ul class="flex flex-col">
-				{#each counts as each (each.key)}
-					<li class="flex items-center justify-between gap-3 border-b border-border py-1.5 last:border-b-0">
-						<span class="min-w-0 truncate text-ui text-text">{label(each.key)}</span>
-						<span class="font-mono text-ui text-text tabular-nums">{number(each.count)}</span>
-					</li>
-				{/each}
-			</ul>
-		{/if}
-	</section>
+{#snippet kpi(label: string, value: string, lines: string[])}
+	<div class="flex min-w-0 flex-col gap-1.5">
+		<span class="text-caption text-text-2">{label}</span>
+		<span class="font-mono text-display text-text tabular-nums">{value}</span>
+		{#each lines as line, index (index)}<span class="text-caption text-text-3">{line}</span>{/each}
+	</div>
 {/snippet}
 
 <PageHeader title={m.admin_page_waitlist()} intro={m.admin_waitlist_intro()} />
@@ -69,41 +94,158 @@
 		<a
 			href={`?days=${range}`}
 			aria-current={data.days === range ? 'page' : undefined}
-			class={['rounded-full px-3 py-1.5 text-caption outline -outline-offset-1 outline-border hover:text-text', data.days === range ? 'bg-surface-2 text-text' : 'text-text-2']}
+			class={['rounded-full px-3 py-1.5 text-caption outline -outline-offset-1 outline-border hover:text-text pointer-coarse:min-h-11 pointer-coarse:py-3', data.days === range ? 'bg-surface-2 text-text' : 'text-text-2']}
 		>
-			{m.admin_waitlist_range_days({ days: String(range) })}
+			{rangeLabel(range)}
 		</a>
 	{/each}
 </nav>
 
 {#if data.summary.ok}
-	{@const s = data.summary.data}
-	{@const max = roundUp(Math.max(0, ...s.days.map((day) => day.submits)))}
-	{@const bars: ChartBar[] = s.days.map((day, index) => ({
+	{@const s = insightsOf(data.summary.data)}
+	{@const folded = data.days > 90}
+	{@const series = folded ? weekly(s.days) : s.days}
+	{@const max = roundUp(Math.max(0, ...series.map((day) => day.submits)))}
+	{@const every = folded ? 4 : 7}
+	{@const bars: ChartBar[] = series.map((day, index) => ({
 		key: day.date,
 		value: day.submits,
-		tick: index % 7 === 0 || (index === s.days.length - 1 && index % 7 >= 4) ? dayLabel(day.date) : undefined,
+		tick: index % every === 0 || (index === series.length - 1 && index % every >= every / 2 + 1) ? dayLabel(day.date) : undefined,
 		tooltip: [dayLabel(day.date), m.admin_waitlist_chart_tip({ submits: number(day.submits), visitors: number(day.visitors) })],
 	}))}
+	{@const days = String(data.days)}
+	{@const moved = change(s.submits, s.previous.submits)}
+	{@const todo = [
+		...(s.pending > 0
+			? [{ key: 'pending', icon: MailWarning, title: m.admin_waitlist_todo_pending_title({ count: number(s.pending) }), body: m.admin_waitlist_todo_pending_body({ percent: percent(ratio(s.pending, s.total)) }), href: '/admin/waitlist/people?status=pending', action: m.admin_waitlist_todo_pending_action() }]
+			: []),
+		...(s.settings.status === 'closed'
+			? [{ key: 'closed', icon: DoorClosed, title: m.admin_waitlist_todo_closed_title(), body: m.admin_waitlist_todo_closed_body(), href: '#form-settings', action: m.admin_waitlist_todo_closed_action() }]
+			: []),
+		...(s.detailed && s.visitors === 0 ? [{ key: 'quiet', icon: Link2, title: m.admin_waitlist_todo_quiet_title(), body: m.admin_waitlist_todo_quiet_body(), href: undefined, action: undefined }] : []),
+	]}
 	<div class="flex flex-col gap-6">
-		<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-			<StatTile label={m.admin_waitlist_total()} value={number(s.total)} note={m.admin_waitlist_total_note({ beta: number(countOf(s.by_source, 'beta')), form: number(countOf(s.by_source, 'form')) })} />
-			<StatTile label={m.admin_waitlist_waiting()} value={number(countOf(s.by_status, 'waiting'))} note={`${m.admin_waitlist_emailed()}: ${number(countOf(s.by_status, 'emailed'))}`} />
-			<StatTile label={m.admin_waitlist_joined()} value={number(countOf(s.by_status, 'joined'))} note={`${m.admin_waitlist_unsubscribed()}: ${number(countOf(s.by_status, 'unsubscribed'))}`} />
-			<StatTile label={m.admin_waitlist_conversion()} value={`${(s.conversion * 100).toLocaleString(language === 'en' ? 'en-GB' : 'id-ID', { maximumFractionDigits: 1 })}%`} note={`${m.admin_waitlist_submits()} ${number(s.submits)} · ${m.admin_waitlist_visitors()} ${number(s.visitors)}`} />
-		</div>
+		<section class="flex flex-col gap-5 rounded-md bg-bg p-5 outline -outline-offset-1 outline-border" aria-labelledby="wl-overview">
+			<header class="flex flex-col gap-1">
+				<h2 id="wl-overview" class="text-heading text-text">
+					{data.days === 365 ? m.admin_waitlist_headline_year({ count: number(s.submits) }) : m.admin_waitlist_headline({ count: number(s.submits), days })}
+				</h2>
+				{#if s.detailed}<p class="text-ui text-text-2">{compare(data.days, s.submits, s.previous.submits)}</p>{/if}
+			</header>
+			{#if s.detailed}
+				<div class="grid gap-6 border-t border-border pt-5 sm:grid-cols-2 xl:grid-cols-4">
+					<div class="flex min-w-0 flex-col gap-1.5">
+						<span class="text-caption text-text-2">{m.admin_waitlist_kpi_signups()}</span>
+						<span class="font-mono text-display text-text tabular-nums">{number(s.submits)}</span>
+						<span class={['inline-flex items-center gap-1 text-caption', moved.direction === 'up' ? 'text-accent' : moved.direction === 'down' ? 'text-danger' : 'text-text-3']}>
+							{#if moved.direction === 'up'}<ArrowUpRight size={14} aria-hidden="true" />{:else if moved.direction === 'down'}<ArrowDownRight size={14} aria-hidden="true" />{:else}<Minus size={14} aria-hidden="true" />{/if}
+							{movedLabel(moved)}
+						</span>
+						<span class="text-caption text-text-3">{m.admin_waitlist_kpi_vs_before({ days })}</span>
+						<span class="text-caption text-text-3">{m.admin_waitlist_kpi_per_day({ count: perDay(s.submits / data.days) })}</span>
+					</div>
+					{#if visitsCovered}
+						{@render kpi(m.admin_waitlist_kpi_conversion(), percent(ratio(s.submits, s.visitors)), [
+							before(s.previous.submits, s.previous.visitors, days),
+							m.admin_waitlist_kpi_conversion_note({ submits: number(s.submits), visitors: number(s.visitors) }),
+						])}
+					{:else}
+						{@render kpi(m.admin_waitlist_kpi_conversion(), '—', [m.admin_waitlist_visits_kept({ days: String(VISITS_KEPT_DAYS) })])}
+					{/if}
+					{@render kpi(m.admin_waitlist_kpi_verified(), percent(ratio(s.verified, s.submits)), [
+						before(s.previous.verified, s.previous.submits, days),
+						m.admin_waitlist_kpi_verified_note({ verified: number(s.verified), submits: number(s.submits) }),
+					])}
+					{@render kpi(m.admin_waitlist_kpi_campaign(), percent(ratio(s.campaign, s.submits)), [
+						before(s.previous.campaign, s.previous.submits, days),
+						m.admin_waitlist_kpi_campaign_note({ campaign: number(s.campaign), submits: number(s.submits) }),
+					])}
+				</div>
+			{:else}
+				<Notice kind="info" text={m.admin_waitlist_needs_update()} />
+			{/if}
+		</section>
 
-		<UsageChart title={m.admin_waitlist_chart()} {bars} {max} axis={[number(max), number(max / 2), '0']} />
+		{#if todo.length > 0}
+			<section class="flex flex-col gap-3" aria-labelledby="wl-todo">
+				<h2 id="wl-todo" class="text-ui font-medium text-text">{m.admin_waitlist_todo()}</h2>
+				<div class="grid gap-3 md:grid-cols-2">
+					{#each todo as item (item.key)}
+						{@const Glyph = item.icon}
+						<article class="flex flex-col gap-3 rounded-md bg-bg p-4 outline -outline-offset-1 outline-border">
+							<span class="flex size-9 items-center justify-center rounded-md bg-accent-bg text-accent" aria-hidden="true"><Glyph size={18} /></span>
+							<h3 class="text-ui font-medium text-text">{item.title}</h3>
+							<p class="text-caption text-text-2">{item.body}</p>
+							{#if item.href}<a href={item.href} class="w-fit text-caption text-accent underline-offset-2 hover:underline pointer-coarse:min-h-11 pointer-coarse:py-3">{item.action}</a>{/if}
+						</article>
+					{/each}
+				</div>
+			</section>
+		{/if}
 
-		<div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-			{@render breakdown(m.admin_waitlist_by_source(), s.by_source, (key) => sourceLabels[key]?.() ?? key)}
-			{@render breakdown(m.admin_waitlist_by_type(), s.by_business_type, (key) => typeLabels[key]?.() ?? key)}
-			{@render breakdown(m.admin_waitlist_by_utm(), s.by_utm_source, (key) => key || m.admin_waitlist_direct())}
-			{@render breakdown(m.admin_waitlist_by_locale(), s.by_locale, (key) => localeLabels[key] ?? key)}
-		</div>
+		<UsageChart title={folded ? m.admin_waitlist_chart_week() : m.admin_waitlist_chart()} {bars} {max} axis={[number(max), number(max / 2), '0']} />
+		{#if !visitsCovered}<p class="-mt-4 text-caption text-text-3">{m.admin_waitlist_visits_kept({ days: String(VISITS_KEPT_DAYS) })}</p>{/if}
+
+		{#if s.detailed}
+			<FunnelSteps
+				title={m.admin_waitlist_funnel()}
+				description={m.admin_waitlist_funnel_desc()}
+				steps={[
+					...(visitsCovered ? [{ key: 'visited', label: m.admin_waitlist_step_visited(), count: s.funnel.visitors }] : []),
+					{ key: 'submitted', label: m.admin_waitlist_step_submitted(), count: s.funnel.submitted },
+					{ key: 'verified', label: m.admin_waitlist_step_verified(), count: s.funnel.verified },
+					{ key: 'joined', label: m.admin_waitlist_step_joined(), count: s.funnel.joined },
+				]}
+				{number}
+				ofPrevious={(share) => m.admin_waitlist_step_of_previous({ percent: percent(share) })}
+			>
+				{#snippet aside()}
+					<span>{m.admin_waitlist_side_manifesto({ count: number(s.funnel.manifesto_clicks) })}</span>
+					<span>{m.admin_waitlist_side_demo({ count: number(s.playground_clicks) })}</span>
+				{/snippet}
+			</FunnelSteps>
+
+			<section class="flex flex-col gap-3" aria-labelledby="wl-sources">
+				<header class="flex flex-col gap-0.5">
+					<h2 id="wl-sources" class="text-ui font-medium text-text">{m.admin_waitlist_sources()}</h2>
+					<p class="text-caption text-text-3">{m.admin_waitlist_sources_desc()}</p>
+				</header>
+				<div class="grid items-start gap-3 lg:grid-cols-2">
+					<SourceList title={m.admin_waitlist_landing()} description={m.admin_waitlist_landing_desc()} rows={visitRows(s.landing_pages)} total={s.submits} empty={m.admin_waitlist_empty_period()} {number} {percent} />
+					<SourceList title={m.admin_waitlist_referrers()} description={m.admin_waitlist_referrers_desc()} rows={visitRows(s.referrers, (key) => (key === 'direct' ? m.admin_waitlist_direct() : key))} total={s.submits} empty={m.admin_waitlist_empty_period()} {number} {percent} />
+					<SourceList title={m.admin_waitlist_utm_sources()} description={m.admin_waitlist_utm_sources_desc()} rows={visitRows(s.utm_sources)} total={s.submits} empty={m.admin_waitlist_empty_utm()} {number} {percent} />
+					<SourceList title={m.admin_waitlist_utm_mediums()} description={m.admin_waitlist_utm_mediums_desc()} rows={visitRows(s.utm_mediums)} total={s.submits} empty={m.admin_waitlist_empty_utm()} {number} {percent} />
+					<SourceList title={m.admin_waitlist_utm_campaigns()} description={m.admin_waitlist_utm_campaigns_desc()} rows={visitRows(s.utm_campaigns)} total={s.submits} empty={m.admin_waitlist_empty_utm()} {number} {percent} />
+					<SourceList
+						title={m.admin_waitlist_types()}
+						description={m.admin_waitlist_types_desc()}
+						rows={s.period_business_types.map((each) => ({ key: each.key, label: typeLabels[each.key]?.() ?? each.key, signups: each.count }))}
+						total={s.submits}
+						empty={m.admin_waitlist_empty_period()}
+						{number}
+						{percent}
+					/>
+				</div>
+			</section>
+		{/if}
+
+		<section class="flex flex-col gap-3" aria-labelledby="wl-list">
+			<header class="flex flex-col gap-0.5">
+				<h2 id="wl-list" class="text-ui font-medium text-text">{m.admin_waitlist_whole_list()}</h2>
+				<p class="text-caption text-text-3">{m.admin_waitlist_whole_list_desc()}</p>
+			</header>
+			<div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+				<StatTile label={m.admin_waitlist_total()} value={number(s.total)} note={m.admin_waitlist_total_note({ beta: number(countOf(s.by_source, 'beta')), form: number(countOf(s.by_source, 'form')) })} />
+				<StatTile label={m.admin_waitlist_pending()} value={number(countOf(s.by_status, 'pending'))} />
+				<StatTile label={m.admin_waitlist_waiting()} value={number(countOf(s.by_status, 'waiting'))} />
+				<StatTile label={m.admin_waitlist_emailed()} value={number(countOf(s.by_status, 'emailed'))} />
+				<StatTile label={m.admin_waitlist_joined()} value={number(countOf(s.by_status, 'joined'))} />
+				<StatTile label={m.admin_waitlist_unsubscribed()} value={number(countOf(s.by_status, 'unsubscribed'))} />
+			</div>
+		</section>
 
 		{#snippet footer()}<Button label={m.admin_save()} variant="inverse" type="submit" />{/snippet}
-		<form method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
+		<form id="form-settings" class="scroll-mt-6" method="POST" action="?/save" use:enhance={() => ({ update }) => update({ reset: false })}>
 			<FormSection title={m.admin_waitlist_settings()} description={m.admin_waitlist_settings_desc()} footer={canManage ? footer : undefined}>
 				{#snippet aside()}
 					<Status kind={s.settings.status === 'open' ? 'live' : 'attention'} label={s.settings.status === 'open' ? m.admin_waitlist_open() : m.admin_waitlist_closed()} />
@@ -113,6 +255,32 @@
 					<input type="hidden" name="open" value={open ? 'on' : ''} />
 					<TextArea label={m.admin_waitlist_closed_message()} name="closed_message" value={s.settings.closed_message} helper={m.admin_waitlist_closed_message_helper()} maxlength={500} disabled={!canManage} />
 					<TextField label={m.admin_waitlist_launch_date()} name="launch_date" value={s.settings.launch_date} placeholder="2027-02-07" helper={m.admin_waitlist_launch_date_helper()} mono disabled={!canManage} autocomplete="off" />
+					<div class="flex flex-col gap-2">
+						<TextField
+							label={m.admin_waitlist_hero_asset()}
+							name="hero_asset_url"
+							bind:value={heroAssetUrl}
+							placeholder="https://assets.nomi.build/waitlist/hero.mp4"
+							helper={m.admin_waitlist_hero_asset_helper()}
+							mono
+							disabled={!canManage}
+							autocomplete="off"
+						/>
+						<a href="/admin/storage/public" class="w-fit text-caption text-accent underline-offset-2 hover:underline">
+							{m.admin_waitlist_hero_asset_manage()}
+						</a>
+						{#if heroAssetUrl.trim()}
+							<div class="overflow-hidden rounded-md bg-surface-2 p-2 outline -outline-offset-1 outline-border">
+								{#if /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(heroAssetUrl.trim())}
+									<video src={heroAssetUrl.trim()} controls playsinline muted class="max-h-56 w-full rounded">
+										<track kind="captions" />
+									</video>
+								{:else}
+									<img src={heroAssetUrl.trim()} alt="" class="max-h-56 w-full rounded object-contain" />
+								{/if}
+							</div>
+						{/if}
+					</div>
 					<p class="font-mono text-label text-text-3">{dateTime(s.settings.updated_at, language)}</p>
 				</div>
 				{#if form?.action === 'save' && form.ok}

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "SET-01",
+  "route": "/(app)/settings",
+  "previewUrl": "/redesign?view=settings",
+  "sections": [
+    {
+      "id": "set-01-primary",
+      "title": "SET-01 — Set my profile, language and theme",
+      "frameIds": [
+        "set-01-desktop",
+        "set-01-mobile"
+      ]
+    },
+    {
+      "id": "set-01-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-01-empty",
+        "set-01-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-01-desktop",
+      "name": "SET-01 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings",
+      "caption": "Open Settings → General: theme, language, timezone (Asia/Jakarta, WIB)."
+    },
+    {
+      "id": "set-01-mobile",
+      "name": "SET-01 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings",
+      "caption": "Open Profile: full name, username, Save."
+    },
+    {
+      "id": "set-01-empty",
+      "name": "SET-01 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings",
+      "caption": "Profile with only the email from sign-up."
+    },
+    {
+      "id": "set-01-error",
+      "name": "SET-01 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings",
+      "caption": "Not designed yet: save failed, username taken."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-01-e1",
+      "fromFrameId": "set-01-desktop",
+      "toFrameId": "set-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-01-e2",
+      "fromFrameId": "set-01-empty",
+      "toFrameId": "set-01-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-01-e3",
+      "fromFrameId": "set-01-desktop",
+      "toFrameId": "set-01-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

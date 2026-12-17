@@ -40,21 +40,30 @@ pub struct Settings {
     pub status: String,
     pub closed_message: String,
     pub launch_date: NaiveDate,
+    pub hero_asset_url: String,
     pub updated_at: DateTime<Utc>,
 }
 
 pub async fn settings(pool: &PgPool) -> Result<Settings, sqlx::Error> {
-    sqlx::query_as("SELECT status, closed_message, launch_date, updated_at FROM waitlist_settings WHERE singleton").fetch_one(pool).await
+    sqlx::query_as("SELECT status, closed_message, launch_date, hero_asset_url, updated_at FROM waitlist_settings WHERE singleton").fetch_one(pool).await
 }
 
-pub async fn save_settings(pool: &PgPool, by: Uuid, status: &str, closed_message: &str, launch_date: NaiveDate) -> Result<Settings, sqlx::Error> {
+pub async fn save_settings(
+    pool: &PgPool,
+    by: Uuid,
+    status: &str,
+    closed_message: &str,
+    launch_date: NaiveDate,
+    hero_asset_url: &str,
+) -> Result<Settings, sqlx::Error> {
     sqlx::query_as(
-        "UPDATE waitlist_settings SET status = $1, closed_message = $2, launch_date = $3, updated_by = $4, updated_at = now() WHERE singleton \
-         RETURNING status, closed_message, launch_date, updated_at",
+        "UPDATE waitlist_settings SET status = $1, closed_message = $2, launch_date = $3, hero_asset_url = $4, updated_by = $5, updated_at = now() WHERE singleton \
+         RETURNING status, closed_message, launch_date, hero_asset_url, updated_at",
     )
     .bind(status)
     .bind(clip(closed_message, 500))
     .bind(launch_date)
+    .bind(clip(hero_asset_url, 500))
     .bind(by)
     .fetch_one(pool)
     .await
@@ -316,6 +325,30 @@ pub struct Day {
     pub submits: i64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
+pub struct SourceRow {
+    pub key: String,
+    pub visits: i64,
+    pub signups: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Period {
+    pub visitors: i64,
+    pub submits: i64,
+    pub verified: i64,
+    pub campaign: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Funnel {
+    pub visitors: i64,
+    pub manifesto_clicks: i64,
+    pub submitted: i64,
+    pub verified: i64,
+    pub joined: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Summary {
     pub from: NaiveDate,
@@ -333,12 +366,73 @@ pub struct Summary {
     pub days: Vec<Day>,
     pub settings: Settings,
     pub beta: BetaState,
+    pub verified: i64,
+    pub campaign: i64,
+    pub pending: i64,
+    pub previous: Period,
+    pub funnel: Funnel,
+    pub landing_pages: Vec<SourceRow>,
+    pub referrers: Vec<SourceRow>,
+    pub utm_sources: Vec<SourceRow>,
+    pub utm_mediums: Vec<SourceRow>,
+    pub utm_campaigns: Vec<SourceRow>,
+    pub period_business_types: Vec<Count>,
 }
 
 async fn counts(pool: &PgPool, column: &str) -> Result<Vec<Count>, sqlx::Error> {
     sqlx::query_as(&format!("SELECT {column} AS key, count(*) AS count FROM waitlist_entries GROUP BY 1 ORDER BY 2 DESC, 1"))
         .fetch_all(pool)
         .await
+}
+
+const VIEWS: &str = "kind IN ('view', 'manifesto_view')";
+const FORM_SIGNUPS: &str = "source = 'form' AND created_at::date BETWEEN $1 AND $2";
+
+async fn period(pool: &PgPool, from: NaiveDate, to: NaiveDate) -> Result<Period, sqlx::Error> {
+    let (visitors, submits, verified, campaign): (i64, i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT (SELECT count(DISTINCT NULLIF(visitor_id, '')) FROM waitlist_events WHERE {VIEWS} AND created_at::date BETWEEN $1 AND $2), \
+                count(*), count(*) FILTER (WHERE verified_at IS NOT NULL), count(*) FILTER (WHERE utm_source <> '') \
+         FROM waitlist_entries WHERE {FORM_SIGNUPS}"
+    ))
+    .bind(from)
+    .bind(to)
+    .fetch_one(pool)
+    .await?;
+    Ok(Period { visitors, submits, verified, campaign })
+}
+
+async fn funnel(pool: &PgPool, from: NaiveDate, to: NaiveDate) -> Result<Funnel, sqlx::Error> {
+    let (visitors, manifesto_clicks, submitted, verified, joined): (i64, i64, i64, i64, i64) = sqlx::query_as(&format!(
+        "SELECT count(DISTINCT NULLIF(visitor_id, '')) FILTER (WHERE {VIEWS}), count(DISTINCT NULLIF(visitor_id, '')) FILTER (WHERE kind = 'cta_click'), \
+                (SELECT count(*) FROM waitlist_entries WHERE {FORM_SIGNUPS}), \
+                (SELECT count(*) FROM waitlist_entries WHERE {FORM_SIGNUPS} AND verified_at IS NOT NULL), \
+                (SELECT count(*) FROM waitlist_entries WHERE {FORM_SIGNUPS} AND status = 'joined') \
+         FROM waitlist_events WHERE created_at::date BETWEEN $1 AND $2"
+    ))
+    .bind(from)
+    .bind(to)
+    .fetch_one(pool)
+    .await?;
+    Ok(Funnel { visitors, manifesto_clicks, submitted, verified, joined })
+}
+
+async fn source_rows(pool: &PgPool, from: NaiveDate, to: NaiveDate, visit_key: &str, signups: &str) -> Result<Vec<SourceRow>, sqlx::Error> {
+    sqlx::query_as(&format!(
+        "WITH v AS (SELECT {visit_key} AS key, count(DISTINCT NULLIF(visitor_id, '')) AS visits FROM waitlist_events \
+                    WHERE {VIEWS} AND created_at::date BETWEEN $1 AND $2 GROUP BY 1), \
+              s AS ({signups} GROUP BY 1) \
+         SELECT COALESCE(v.key, s.key) AS key, COALESCE(v.visits, 0) AS visits, COALESCE(s.signups, 0) AS signups \
+         FROM v FULL OUTER JOIN s ON v.key = s.key WHERE COALESCE(v.key, s.key) <> '' \
+         ORDER BY 3 DESC, 2 DESC, 1 LIMIT 10"
+    ))
+    .bind(from)
+    .bind(to)
+    .fetch_all(pool)
+    .await
+}
+
+async fn signup_sources(pool: &PgPool, from: NaiveDate, to: NaiveDate, key: &str) -> Result<Vec<SourceRow>, sqlx::Error> {
+    source_rows(pool, from, to, key, &format!("SELECT {key} AS key, count(*) AS signups FROM waitlist_entries WHERE {FORM_SIGNUPS}")).await
 }
 
 pub async fn summary(pool: &PgPool, from: NaiveDate, to: NaiveDate) -> Result<Summary, sqlx::Error> {
@@ -376,6 +470,16 @@ pub async fn summary(pool: &PgPool, from: NaiveDate, to: NaiveDate) -> Result<Su
         .bind(to)
         .fetch_one(pool)
         .await?;
+    let current = period(pool, from, to).await?;
+    let span = (to - from).num_days() + 1;
+    let previous = period(pool, from - chrono::Duration::days(span), from - chrono::Duration::days(1)).await?;
+    let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM waitlist_entries WHERE status = 'pending'").fetch_one(pool).await?;
+    let period_business_types: Vec<Count> = sqlx::query_as(&format!("SELECT business_type AS key, count(*) AS count FROM waitlist_entries WHERE {FORM_SIGNUPS} GROUP BY 1 ORDER BY 2 DESC, 1"))
+        .bind(from)
+        .bind(to)
+        .fetch_all(pool)
+        .await?;
+    let referrer = "COALESCE(NULLIF(referrer_host, ''), 'direct')";
     Ok(Summary {
         from,
         to,
@@ -392,6 +496,17 @@ pub async fn summary(pool: &PgPool, from: NaiveDate, to: NaiveDate) -> Result<Su
         days,
         settings: settings(pool).await?,
         beta: beta_state(pool).await?,
+        verified: current.verified,
+        campaign: current.campaign,
+        pending,
+        previous,
+        funnel: funnel(pool, from, to).await?,
+        landing_pages: source_rows(pool, from, to, "path", "SELECT path AS key, count(*) AS signups FROM waitlist_events WHERE kind = 'submit' AND created_at::date BETWEEN $1 AND $2").await?,
+        referrers: signup_sources(pool, from, to, referrer).await?,
+        utm_sources: signup_sources(pool, from, to, "utm_source").await?,
+        utm_mediums: signup_sources(pool, from, to, "utm_medium").await?,
+        utm_campaigns: signup_sources(pool, from, to, "utm_campaign").await?,
+        period_business_types,
     })
 }
 

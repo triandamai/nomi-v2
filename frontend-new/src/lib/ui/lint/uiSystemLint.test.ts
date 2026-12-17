@@ -83,6 +83,31 @@ describe('nomi v4 ui design system lint', () => {
 			if (styleMatch && /#[0-9a-fA-F]{3,8}\b/.test(styleMatch[1])) {
 				problems.push(`${file}: no-raw-hex — consume --nv-* OKLCH semantic tokens from tokens.css`);
 			}
+
+			if (/\b[45]\d{2}\s*·\s*[a-z_]+/.test(source)) {
+				problems.push(`${file}: no-exposed-error-codes — show plain human copy + next action, never raw HTTP/backend error codes`);
+			}
+		}
+
+		const authDir = join(uiDir, '../../routes/(auth)');
+		for (const file of collectSvelte(authDir)) {
+			const source = readFileSync(join(authDir, file), 'utf8');
+			if (/\b[45]\d{2}\s*·\s*[a-z_]+|google\s*·\s*\$\{|\balertCode\b/.test(source)) {
+				problems.push(`routes/(auth)/${file}: no-exposed-error-codes — never render raw HTTP status or backend error codes in user-facing alerts`);
+			}
+		}
+
+		const guardedFiles = [
+			'../../routes/(app)/+page.svelte',
+			'../../routes/(app)/HomeShell.svelte',
+			'../../routes/(app)/HomeMain.svelte',
+			'../../routes/(app)/chats/+page.svelte',
+		];
+		for (const rel of guardedFiles) {
+			const source = readFileSync(join(uiDir, rel), 'utf8');
+			if (/\b[45]\d{2}\s*·\s*[a-z_]+|\balertCode\b|\bstatus:\s*data\.status\b/.test(source)) {
+				problems.push(`${rel}: no-exposed-error-codes — never render raw HTTP status or backend error codes in user-facing UI`);
+			}
 		}
 
 		expect(problems).toEqual([]);

@@ -48,7 +48,7 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
     }
 
     let catalog = nomi_server::build_tool_catalog(project_storage.clone());
-    let turn_registry = nomi_server::build_agent_registry(&pool, project_storage, catalog.clone());
+    let turn_registry = nomi_server::build_agent_registry_with_runtime(&pool, project_storage, catalog.clone(), settings_key, http_client.clone());
     let turns = std::sync::Arc::new(Turns {
         pool: pool.clone(),
         mqtt,

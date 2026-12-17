@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "SET-02",
+  "route": "/(app)/settings/models",
+  "previewUrl": "/redesign?view=settings",
+  "sections": [
+    {
+      "id": "set-02-primary",
+      "title": "SET-02 — Choose models or bring my own key",
+      "frameIds": [
+        "set-02-desktop",
+        "set-02-mobile"
+      ]
+    },
+    {
+      "id": "set-02-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-02-empty",
+        "set-02-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-02-desktop",
+      "name": "SET-02 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/models",
+      "caption": "Open Models & Keys."
+    },
+    {
+      "id": "set-02-mobile",
+      "name": "SET-02 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/models",
+      "caption": "Choose the default model."
+    },
+    {
+      "id": "set-02-empty",
+      "name": "SET-02 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/models",
+      "caption": "No keys yet: only Nomi-credit models."
+    },
+    {
+      "id": "set-02-error",
+      "name": "SET-02 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/models",
+      "caption": "Not designed yet: invalid key, provider down."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-02-e1",
+      "fromFrameId": "set-02-desktop",
+      "toFrameId": "set-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-02-e2",
+      "fromFrameId": "set-02-empty",
+      "toFrameId": "set-02-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-02-e3",
+      "fromFrameId": "set-02-desktop",
+      "toFrameId": "set-02-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

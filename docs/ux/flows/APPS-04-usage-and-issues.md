@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_usage.rs`, `project_issues.rs`, `usage.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/APPS-04-usage-and-issues.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

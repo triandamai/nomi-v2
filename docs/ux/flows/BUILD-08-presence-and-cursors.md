@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_presence.rs`, `realtime.rs`, `project_members.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/BUILD-08-presence-and-cursors.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

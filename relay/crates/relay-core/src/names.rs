@@ -118,6 +118,19 @@ pub fn slug(name: &str, project: Uuid) -> String {
     format!("{}-{id}", if words.is_empty() { "app" } else { words })
 }
 
+/// Path prefix for projects routed on a single shared Relay host: `/p/<slug>`.
+pub const PROJECT_PATH_PREFIX: &str = "/p/";
+
+/// `/p/<slug>`, the path prefix a project lives under on a path-routed shared Relay.
+pub fn project_path_prefix(slug: &str) -> String {
+    format!("{PROJECT_PATH_PREFIX}{slug}")
+}
+
+/// `https://<domain>/p/<slug>`: where an app reaches its backend on a path-routed shared Relay.
+pub fn public_path_url(domain: &str, slug: &str) -> String {
+    format!("https://{domain}{}", project_path_prefix(slug))
+}
+
 /// `https://<slug>.<domain>` for production, `https://<slug>-dev.<domain>` for dev.
 pub fn public_url(domain: &str, slug: &str, env: Env) -> String {
     match env {

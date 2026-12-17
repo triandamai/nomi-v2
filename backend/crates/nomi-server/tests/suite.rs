@@ -37,6 +37,8 @@ mod coverage_project_database;
 mod coverage_projects;
 #[path = "suite/coverage_small_routes.rs"]
 mod coverage_small_routes;
+#[path = "suite/code_interactor.rs"]
+mod code_interactor;
 #[path = "suite/coverage_tool_catalog.rs"]
 mod coverage_tool_catalog;
 #[path = "suite/crew_settings_routes.rs"]
@@ -83,6 +85,8 @@ mod message_rerun_routes;
 mod message_steps;
 #[path = "suite/multi_device.rs"]
 mod multi_device;
+#[path = "suite/onboarding_routes.rs"]
+mod onboarding_routes;
 #[path = "suite/organizations.rs"]
 mod organizations;
 #[path = "suite/orgs_routes.rs"]
@@ -145,6 +149,8 @@ mod sessions_routes;
 mod settings_routes;
 #[path = "suite/shares_routes.rs"]
 mod shares_routes;
+#[path = "suite/shared_dev_relay.rs"]
+mod shared_dev_relay;
 #[path = "suite/shipyard_quota.rs"]
 mod shipyard_quota;
 #[path = "suite/showcase_routes.rs"]

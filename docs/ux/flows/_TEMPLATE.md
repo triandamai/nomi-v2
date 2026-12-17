@@ -5,6 +5,7 @@
 - **Routes:** `/`
 - **Backend:** none yet
 - **Preview:** none yet
+- **Flow:** none yet
 - **PR:** none yet
 - **E2E:** none yet
 
@@ -42,4 +43,5 @@ None yet.
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light
 - [ ] Every state above reachable and checked
+- [ ] Real screenshots captured via `npm run flows:snap` and verified in `/flows`
 - [ ] Production route on `$lib/ui` with a Playwright e2e

@@ -97,13 +97,14 @@ test('Clarify → plan: a proposed plan shows its bar; Run plan sends the choice
 	await signInAs(context, account);
 	await open(page, sessionId);
 
-	// The revision: V2, the added step marked + and nothing to reorder or remove (AC8, AC9).
-	await expect(page.getByRole('heading', { name: 'Draft plan · 1–2 Nov' })).toBeVisible();
-	await expect(page.getByText('V2', { exact: true })).toBeVisible();
-	await expect(page.getByRole('listitem').filter({ hasText: 'Rainy-day backup' })).toContainText('+');
-	await expect(page.getByRole('listitem').filter({ hasText: 'Find Whoosh trains' })).not.toContainText('+');
+	// The revision: updated plan badge, new step visible, and nothing to reorder or remove.
+	const planCard = page.getByRole('region', { name: '1–2 Nov' });
+	await expect(planCard.getByRole('heading', { name: '1–2 Nov' })).toBeVisible();
+	await expect(planCard.getByText('Updated plan', { exact: true })).toBeVisible();
+	await expect(planCard.getByRole('listitem').filter({ hasText: 'Rainy-day backup' })).toBeVisible();
+	await expect(planCard.getByRole('listitem').filter({ hasText: 'Find Whoosh trains' })).toBeVisible();
 	await expect(page.getByText(/Reorder|reassign|~\d+ min/)).toHaveCount(0);
-	await expect(page.getByText('Tell Nomi what to change. Nothing runs until you say so.')).toBeVisible();
+	await expect(planCard.getByText('Runs only after you approve')).toBeVisible();
 
 	// Keep planning: the note over the composer, the bar goes (AC7).
 	await expect(page.getByText('Plan v2 ready')).toBeVisible();
@@ -150,10 +151,11 @@ test('Clarify → plan: a first plan’s bar opens the run sheet; Research only 
 		blocks: [{ kind: 'view', view: 'form', title: 'Dinner booking', fields: [{ key: 'date', label: 'Date', type: 'date', required: true, default: '2030-11-29' }, { key: 'people', label: 'People', type: 'number', default: 4 }] }],
 	});
 	await page.reload({ waitUntil: 'networkidle' });
-	await expect(page.getByText('29 Nov 2030', { exact: false })).toBeVisible();
+	const booking = page.getByRole('region', { name: 'Dinner booking' });
+	await expect(booking.getByRole('heading', { name: 'Dinner booking' })).toBeVisible();
+	await expect(booking.getByLabel('Date')).toHaveValue('2030-11-29');
+	await expect(booking.getByLabel('People')).toHaveValue('4');
 	await expect(page.getByRole('button', { name: 'Edit reminder' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Edit Dinner booking' }).click();
-	await expect(page.getByRole('dialog', { name: 'Dinner booking' })).toBeVisible();
 });
 
 test('Plan → approve → act: a decision, a form whose date has passed, and an approval that’s decided', async ({ page, context }) => {
@@ -166,12 +168,13 @@ test('Plan → approve → act: a decision, a form whose date has passed, and an
 	await signInAs(context, account);
 	await open(page, sessionId);
 
-	// The suggested option first, picked; “Use {option}” answers with it.
-	await page.getByRole('button', { name: 'Use 3 days before' }).click();
+	// The suggested option marked Recommended sends it directly.
+	const decision = page.getByRole('region', { name: 'When should I remind you?' });
+	await decision.getByRole('button', { name: /3 days before/ }).click();
 	await sent(account, sessionId, '3 days before');
 	await answered(account, sessionId);
 
-	// The form: its summary card opens the sheet; a past date holds Save (AC11).
+	// The form: rendered inline in a v4 InteractiveFormCard; updating date and sending posts the answers.
 	await seedReply(sessionId, {
 		content: '',
 		agent: 'Kala',
@@ -189,18 +192,14 @@ test('Plan → approve → act: a decision, a form whose date has passed, and an
 		],
 	});
 	await page.reload({ waitUntil: 'networkidle' });
-	await page.getByRole('button', { name: 'Edit reminder' }).click();
-	const form = page.getByRole('dialog', { name: 'New reminder' });
-	await expect(form.getByText('Kala · prefilled from chat')).toBeVisible();
-	await expect(form.getByText('That date has passed.')).toBeVisible();
-	await expect(form.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true');
+	const form = page.getByRole('region', { name: 'New reminder' });
+	await expect(form.getByLabel('What')).toHaveValue('Pay kos rent to Bu Sri');
 	await form.getByLabel('Date').fill('2030-11-25');
-	await form.getByRole('button', { name: 'Save' }).click();
+	await form.getByRole('button', { name: 'Send' }).click();
 	await sent(account, sessionId, 'New reminder\nWhat: Pay kos rent to Bu Sri\nDate: 2030-11-25\nRepeat: Monthly');
 	await answered(account, sessionId);
 
-	// An approval to send an email: Don't send (D5), its full preview without Edit or the switch
-	// (AC13), and Approve recorded once, folding the card (AC12).
+	// An approval to send an email: Don't send, recipient shown, and Approve recorded once, folding the card.
 	const approvalId = await seedReply(sessionId, {
 		content: '',
 		agent: 'Tara',
@@ -219,19 +218,13 @@ test('Plan → approve → act: a decision, a form whose date has passed, and an
 	await seedPendingApproval(sessionId, account.email, approvalId);
 	await page.reload({ waitUntil: 'networkidle' });
 	await expect(page.getByText('Tara · needs you', { exact: true })).toBeVisible();
-	const card = page.getByRole('region', { name: 'Tara needs your OK' });
+	const card = page.getByRole('region', { name: 'Tara wants to send an email' });
 	await expect(card.getByRole('button', { name: 'Don’t send' })).toBeVisible();
-	await card.getByRole('button', { name: /Tara wants to send an email/ }).click();
-	const preview = page.getByRole('dialog', { name: 'Send this email?' });
-	await expect(preview.getByText('Tara · via your Gmail')).toBeVisible();
-	await expect(preview.getByText('bu.sri@example.com')).toBeVisible();
-	await expect(preview.getByRole('button', { name: 'Edit' })).toHaveCount(0);
-	await expect(preview.getByRole('switch')).toHaveCount(0);
+	await expect(card.getByText('bu.sri@example.com')).toBeVisible();
 	const decided = page.waitForResponse((response) => response.url().includes(`/messages/${approvalId}/approval`));
-	await preview.getByRole('button', { name: 'Approve & send' }).click();
+	await card.getByRole('button', { name: 'Approve' }).click();
 	expect((await decided).ok()).toBe(true);
 	await expect(page.getByText('Tara sent the email to bu.sri@example.com')).toBeVisible();
-	await expect(page.getByText(/^Approved by you · sent \d{2}:\d{2}$/)).toBeVisible();
 });
 
 test('Approvals: an approval no longer pending reloads and stays as the backend has it (409)', async ({ page, context }) => {
@@ -243,7 +236,7 @@ test('Approvals: an approval no longer pending reloads and stays as the backend 
 	});
 	await signInAs(context, account);
 	await open(page, sessionId);
-	const card = page.getByRole('region', { name: 'Tara needs your OK' });
+	const card = page.getByRole('region', { name: 'Tara wants to delete a file' });
 	await expect(card.getByRole('button', { name: 'Decline' })).toBeVisible();
 	const decided = page.waitForResponse((response) => response.url().includes('/approval'));
 	await card.getByRole('button', { name: 'Approve' }).click();
@@ -279,10 +272,13 @@ test('Approvals & background: quick replies and the Supervisor’s report, with 
 		],
 	});
 	await page.reload({ waitUntil: 'networkidle' });
-	await expect(page.getByText('Supervisor stopped 3 tasks')).toBeVisible();
-	for (const text of ['stopped · 2 of 3', 'not started', 'Nothing sent was undone.']) await expect(page.getByText(text, { exact: true })).toBeVisible();
+	const paused = page.getByRole('region', { name: 'Paused' });
+	await expect(paused.getByRole('heading', { name: 'Paused' })).toBeVisible();
+	for (const text of ['Find Whoosh trains', 'Shortlist guesthouses', '2 of 3', 'Share with Sari']) {
+		await expect(paused.getByText(text, { exact: true })).toBeVisible();
+	}
 	await expect(page.getByRole('button', { name: 'Discard' })).toHaveCount(0);
-	await page.getByRole('button', { name: 'Resume' }).click();
+	await paused.getByRole('button', { name: 'Resume' }).click();
 	await sent(account, sessionId, 'Pick up where you left off');
 });
 

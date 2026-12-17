@@ -36,7 +36,19 @@
 	import CrewRow from '$lib/ui/blocks/CrewRow.svelte';
 	import ThinkingTimeline from '$lib/ui/blocks/ThinkingTimeline.svelte';
 	import ModelPicker from '$lib/ui/blocks/ModelPicker.svelte';
+	import FileChip from '$lib/ui/blocks/FileChip.svelte';
 	import MessageArtifactCard from '$lib/ui/blocks/MessageArtifactCard.svelte';
+	import DataViewCard from '$lib/ui/blocks/DataViewCard.svelte';
+	import ChartCard from '$lib/ui/blocks/ChartCard.svelte';
+	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
+	import CodeDiffCard from '$lib/ui/blocks/CodeDiffCard.svelte';
+	import ApprovalCard from '$lib/ui/blocks/ApprovalCard.svelte';
+	import ClarifyCard from '$lib/ui/blocks/ClarifyCard.svelte';
+	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
+	import InteractiveFormCard from '$lib/ui/blocks/InteractiveFormCard.svelte';
+	import CrewActionCard from '$lib/ui/blocks/CrewActionCard.svelte';
+	import MediaBlock from '$lib/ui/blocks/MediaBlock.svelte';
+	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import PreviewBar from '$lib/ui/blocks/PreviewBar.svelte';
 	import MilestoneCard from '$lib/ui/blocks/MilestoneCard.svelte';
@@ -45,7 +57,9 @@
 	import ProjectCard from '$lib/ui/blocks/ProjectCard.svelte';
 	import AuthCard from '$lib/ui/blocks/AuthCard.svelte';
 	import OtpInput from '$lib/ui/blocks/OtpInput.svelte';
-	import OnboardingFlow from '$lib/ui/blocks/OnboardingFlow.svelte';
+	import AuthStep from '$lib/ui/blocks/AuthStep.svelte';
+	import WorkspacePreview from '$lib/ui/blocks/WorkspacePreview.svelte';
+	import ChoiceChips from '$lib/ui/primitives/ChoiceChips.svelte';
 	import SettingsShell from '$lib/ui/blocks/SettingsShell.svelte';
 	import SettingRow from '$lib/ui/blocks/SettingRow.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
@@ -53,6 +67,7 @@
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import WaitlistForm, { type WaitlistFormCopy, type WaitlistStatus } from '$lib/ui/blocks/WaitlistForm.svelte';
 	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
+	import AuthShell, { type AuthShellMember } from '$lib/ui/shells/AuthShell.svelte';
 	import MobileTabBar from '$lib/ui/shells/MobileTabBar.svelte';
 	import TopBar from '$lib/ui/shells/TopBar.svelte';
 	import CommandPalette from '$lib/ui/shells/CommandPalette.svelte';
@@ -84,11 +99,37 @@
 	let demoSeg = $state('high');
 	let demoDialogOpen = $state(false);
 	let demoPopoverOpen = $state(false);
+	let demoApprovalStatus = $state<'pending' | 'approved' | 'rejected' | 'cancelled'>('pending');
+	let demoPlanState = $state<'proposed' | 'active' | 'done' | 'stopped'>('proposed');
+	let demoReminderDone = $state(false);
+	let demoMemoryUndone = $state(false);
+	let demoClarifySheet = $state(false);
+	let demoPlanSheet = $state(false);
 	let demoComposerText = $state('');
 	let demoWorking = $state(true);
 	let demoSettingsTab = $state<'general' | 'profile' | 'workspaces' | 'crew' | 'models' | 'connections' | 'memory' | 'notifications' | 'plan' | 'legal'>('general');
 	let demoMobileTab = $state<'home' | 'crew' | 'apps' | 'inbox' | 'settings'>('home');
 	let demoOtp = $state('482');
+	let demoRole = $state('business_owner');
+	let demoAuthEmail = $state('budi@warungkopi.id');
+	const demoAuthCopy = {
+		title: 'Masuk atau buat akun',
+		subtitle: 'Kami kirim kode 6 digit ke email kamu. Kalau belum punya akun, kami buatkan sekalian.',
+		email: 'Email',
+		emailPlaceholder: 'cth. budi@warungkopi.id',
+		password: 'Kata sandi',
+		submit: 'Lanjutkan dengan email',
+		submitting: 'Mengirim kode…',
+		or: 'atau',
+	};
+	const demoGoogle = { label: 'Lanjutkan dengan Google', action: '#', fields: {} };
+	const demoAuthCrew: AuthShellMember[] = [
+		{ agent: 'koda', name: 'Koda', role: 'Builder' },
+		{ agent: 'dana', name: 'Dana', role: 'Keuangan' },
+		{ agent: 'kala', name: 'Kala', role: 'Jadwal' },
+		{ agent: 'sora', name: 'Sora', role: 'Desain' },
+		{ agent: 'rena', name: 'Rena', role: 'Riset' },
+	];
 	let demoInboxDone = $state(false);
 	let copiedToken = $state('');
 
@@ -185,6 +226,7 @@
 
 <svelte:head>
 	<title>{currentMeta.label} · Nomi Design System</title>
+	<meta name="robots" content="noindex, nofollow" />
 </svelte:head>
 
 <svelte:window {onkeydown} />
@@ -649,6 +691,19 @@
 								<ModelPicker />
 							</div>
 						</SpecimenCard>
+						<SpecimenCard
+							title="Composer file chips"
+							responsive
+							code={`<FileChip name="bca-sep-2026.pdf" status="uploading" detail="42% · 1,8 of 4,2 MB" progress={0.42} removeLabel="Remove" onremove={remove} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="row-wrap">
+								<FileChip name="bca-sep-2026.pdf" status="uploading" detail="42% · 1,8 of 4,2 MB" progress={0.42} removeLabel="Remove" onremove={() => pushToast('Removed bca-sep-2026.pdf', undefined, 'info')} />
+								<FileChip name="menu-foto.png" status="ready" detail="PNG · 860 KB" removeLabel="Remove" onremove={() => pushToast('Removed menu-foto.png', undefined, 'info')} />
+								<FileChip name="nota-september.heic" status="failed" detail="Upload failed · connection lost" removeLabel="Remove" retryLabel="Retry" onremove={() => pushToast('Removed nota-september.heic', undefined, 'info')} onretry={() => pushToast('Uploading again', undefined, 'info')} />
+								<FileChip name="laporan.exe" status="rejected" detail=".exe files can’t be read" removeLabel="Remove" onremove={() => pushToast('Removed laporan.exe', undefined, 'info')} />
+							</div>
+						</SpecimenCard>
 					{:else if activePage === 'chat-blocks'}
 						<SpecimenCard
 							title="Turns & live artifact preview"
@@ -675,6 +730,492 @@
 									/>
 								</ChatTurn>
 								<MessageArtifactCard kind="project" title="Warung Kopi Menu" />
+							</div>
+						</SpecimenCard>
+					{:else if activePage === 'agent-views'}
+						<SpecimenCard
+							title="Numbers, tables & quick summaries"
+							responsive
+							align="stretch"
+							code={`<DataViewCard kind="comparison" title="Payment options" recommended={0} verdict="QRIS Instant matches your daily cashbook automatically." />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<DataViewCard
+									kind="answer"
+									label="Sales this week"
+									value="Rp 12.450.000"
+									detail="Up 14% from last week across 312 QRIS orders."
+									tone="positive"
+								/>
+								<DataViewCard
+									kind="table"
+									title="Recent QRIS payments"
+									source="BCA Merchant · Today"
+									columns={['Order', 'Channel', 'Amount']}
+									rows={[
+										['#1042', 'QRIS Counter', 'Rp 84.000'],
+										['#1043', 'Pre-Order', 'Rp 126.000'],
+										['#1044', 'QRIS Counter', 'Rp 45.000'],
+									]}
+								/>
+								<DataViewCard
+									kind="comparison"
+									title="Payment options"
+									options={['QRIS Instant', 'Bank Transfer', 'Cash Drawer']}
+									comparisonRows={[
+										{ label: 'Payout speed', values: ['Same day', 'Next morning', 'Manual'] },
+										{ label: 'Digital receipt', values: ['✓', '✓', '—'] },
+										{ label: 'Transaction fee', values: ['0.7%', 'Rp 0', 'Rp 0'] },
+									]}
+									recommended={0}
+									verdict="QRIS Instant matches Dana’s daily cashbook automatically."
+								/>
+								<DataViewCard
+									kind="list"
+									title="Morning prep checklist"
+									listStyle="check"
+									items={[
+										{ title: 'Restock Arabica beans (2 kg)', detail: 'Supplier Kopi Gayo', meta: 'Rp 360.000', done: true },
+										{ title: 'Check QRIS table standees', detail: 'Tables 1–8', done: false },
+									]}
+								/>
+								<DataViewCard
+									kind="card"
+									eyebrow="Saved"
+									title="Oat milk restock"
+									subtitle="Paid from Petty Cash"
+									highlight={{ label: 'Amount', value: 'Rp 450.000' }}
+									fields={[
+										{ label: 'Category', value: 'Ingredients' },
+										{ label: 'Date', value: '16 Dec 2026' },
+										{ label: 'Receipt', value: 'nota-oat.pdf' },
+									]}
+									actions={[{ label: 'Undo expense', message: 'Delete that expense', variant: 'secondary' }]}
+									link={{ label: 'Open cashbook', href: '#ledger' }}
+									tone="positive"
+									onAction={(msg) => pushToast('Action sent', msg, 'info')}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Charts · Bar, Line & Donut with Chart / Table switch"
+							responsive
+							align="stretch"
+							code={`<ChartCard chart="bar" title="Weekly orders by payment" labels={['Mon','Tue','Wed','Thu','Fri']} series={...} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<ChartCard
+									chart="bar"
+									title="Weekly orders by payment"
+									labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri']}
+									series={[
+										{ name: 'QRIS', values: [48, 62, 55, 74, 92] },
+										{ name: 'Cash', values: [24, 21, 19, 28, 34] },
+									]}
+								/>
+								<ChartCard
+									chart="line"
+									title="Visitors who placed an order"
+									format="percent"
+									labels={['Mon', 'Tue', 'Wed', 'Thu', 'Fri']}
+									series={[{ name: 'Order rate', values: [3.2, 4.1, 3.8, 5.0, 5.6] }]}
+								/>
+								<ChartCard
+									chart="donut"
+									title="Menu sales share"
+									labels={['Coffee', 'Non-coffee', 'Pastry', 'Beans']}
+									series={[{ name: 'Sales', values: [54, 22, 16, 8] }]}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Progress · Checklists, Steps, Schedule & Background Tasks"
+							responsive
+							align="stretch"
+							code={`<ProgressBlock kind="task" agent="dana" title="Checking October BCA statement" status="running" progress={0.68} eta="2 min" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<ProgressBlock
+									kind="todo"
+									agent="koda"
+									title="Koda’s build checklist"
+									todoItems={[
+										{ text: 'Build QRIS checkout page', state: 'done' },
+										{ text: 'Connect order history list', state: 'running' },
+										{ text: 'Test your app before publishing', state: 'waiting' },
+									]}
+								/>
+								<ProgressBlock
+									kind="stepper"
+									title="Publishing your storefront"
+									steps={[
+										{ title: 'Prepare your site', status: 'done' },
+										{ title: 'Connect kopikita.id', detail: 'Checking domain link', status: 'current' },
+										{ title: 'Publish live', status: 'upcoming' },
+									]}
+								/>
+								<ProgressBlock
+									kind="timeline"
+									title="Promo launch schedule"
+									events={[
+										{ at: '08:00', title: 'Menu banner goes live', detail: 'Homepage + table QR' },
+										{ at: '12:00', title: 'Midday sales check-in', detail: 'Dana sends summary' },
+									]}
+								/>
+								<ProgressBlock
+									kind="task"
+									agent="dana"
+									title="Checking October BCA bank statement"
+									detail="Matching 148 QRIS payments with orders"
+									status="running"
+									progress={0.68}
+									eta="2 min"
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Files & build activity · Code, Changes & Logs"
+							responsive
+							align="stretch"
+							code={`<CodeDiffCard kind="shell" summary="Publishing your web app" command="npm run build:cf" exitCode={0} output="..." />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<CodeDiffCard
+									kind="code"
+									file="src/lib/qris.ts"
+									language="typescript"
+									code={`export function formatIdr(amount: number): string {\n  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(amount);\n}`}
+									onCopy={() => pushToast('Copied snippet', undefined, 'info')}
+								/>
+								<CodeDiffCard
+									kind="diff"
+									files={[
+										{
+											path: 'src/routes/checkout/+page.svelte',
+											status: 'modified',
+											hunks: [
+												{
+													header: '@@ -12,3 +12,4 @@',
+													lines: [
+														{ kind: 'context', old: 12, new: 12, text: 'const fee = 0;' },
+														{ kind: 'del', old: 13, text: 'const label = "Pay now";' },
+														{ kind: 'add', new: 13, text: 'const label = "Pay with QRIS";' },
+														{ kind: 'add', new: 14, text: 'const instant = true;' },
+													],
+												},
+											],
+										},
+										{
+											path: 'src/lib/legacy-fee.ts',
+											status: 'deleted',
+											hunks: [
+												{
+													header: '@@ -1,1 +0,0 @@',
+													lines: [{ kind: 'del', old: 1, text: 'export const LEGACY_FEE = 2500;' }],
+												},
+											],
+										},
+									]}
+								/>
+								<CodeDiffCard
+									kind="shell"
+									summary="Publishing your web app"
+									cwd="frontend-new"
+									command="npm run build:cf"
+									output={'✓ built in 2.41s\n✓ Cloudflare worker bundle ready'}
+									exitCode={0}
+									onCopy={() => pushToast('Copied command', undefined, 'info')}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Approvals, Quick Questions & Choices"
+							responsive
+							align="stretch"
+							code={`<ApprovalCard agent="tara" title="Send October invoice to Bu Siti" subtitle="Via Gmail" status="pending" />\n<ClarifyCard kind="decision" question="Where should customer receipts go?" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<ApprovalCard
+									agent="tara"
+									title="Send October invoice to Bu Siti"
+									subtitle="Via Gmail"
+									status={demoApprovalStatus}
+									fields={[
+										{ key: 'To', value: 'siti@kopikita.id' },
+										{ key: 'Subject', value: 'Invoice #INV-2026-10' },
+										{ key: 'Attachment', value: 'INV-2026-10.pdf' },
+										{ key: 'Total', value: 'Rp 1.850.000' },
+										{ key: 'Reply-To', value: 'billing@warungkopi.id' },
+									]}
+									onApprove={() => {
+										demoApprovalStatus = 'approved';
+										pushToast('Approved', 'Tara sent the invoice', 'info');
+									}}
+									onDeny={() => {
+										demoApprovalStatus = 'rejected';
+										pushToast('Declined', 'No email was sent', 'info');
+									}}
+								/>
+								<ClarifyCard
+									kind="questions"
+									agent="dana"
+									title="Two quick questions before I make your report"
+									questions={[
+										{
+											topic: 'Question 1',
+											title: 'Which dates should I include?',
+											other: true,
+											options: [
+												{ title: 'This month so far', detail: 'Dec 1 – Dec 16', recommended: true },
+												{ title: 'Last full month', detail: 'November 2026' },
+											],
+										},
+										{
+											topic: 'Question 2',
+											title: 'Which sales channels should I count?',
+											multiple: true,
+											options: [
+												{ title: 'QRIS Counter' },
+												{ title: 'GrabFood / GoFood' },
+												{ title: 'Cash' },
+											],
+										},
+									]}
+									onSubmit={() => pushToast('Answers sent', 'Crew is continuing', 'info')}
+								/>
+								<ClarifyCard
+									kind="questions"
+									presentation="sheet"
+									bind:sheetOpen={demoClarifySheet}
+									agent="koda"
+									title="Confirm checkout options"
+									questions={[
+										{
+											topic: 'Checkout',
+											title: 'Let customers order without signing in?',
+											options: [
+												{ title: 'Yes, faster checkout', detail: 'Best for counter pickup', recommended: true },
+												{ title: 'Ask for phone number', detail: 'Saves loyalty points' },
+											],
+										},
+									]}
+									onSubmit={() => pushToast('Answers sent', undefined, 'info')}
+								/>
+								<ClarifyCard
+									kind="decision"
+									question="How should customers get their receipt?"
+									options={[
+										{
+											title: 'WhatsApp + web link',
+											detail: 'No paper rolls, sent right away.',
+											pros: ['Customers keep a copy', 'Easy to re-order'],
+											cons: ['Needs phone number'],
+											suggested: true,
+										},
+										{
+											title: 'Printed paper receipt',
+											detail: 'Standard counter printer.',
+											pros: ['No phone number needed'],
+											cons: ['Needs paper refills'],
+										},
+									]}
+									onPickDecision={(choice) => pushToast('Choice saved', choice, 'info')}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Plans, Quick Forms, Pickers & Restock Cart"
+							responsive
+							align="stretch"
+							code={`<PlanRunCard title="Launch Matcha Oat Latte promo" version={2} state="proposed" steps={...} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<PlanRunCard
+									title="Launch Matcha Oat Latte promo"
+									version={2}
+									state={demoPlanState}
+									steps={[
+										{ label: 'Design 6-slide promo deck', state: 'done', owner: { agent: 'sora', name: 'Sora' } },
+										{ label: 'Add promo banner to checkout screen', state: 'waiting', owner: { agent: 'koda', name: 'Koda' } },
+										{ label: 'Schedule Instagram reminder', state: 'waiting', owner: { agent: 'tara', name: 'Tara' }, added: true },
+									]}
+									onRun={(mode) => {
+										demoPlanState = 'active';
+										pushToast('Plan started', mode === 'research' ? 'Checking details first' : 'Crew is on it', 'info');
+									}}
+									onKeepPlanning={() => pushToast('Change plan', 'Tell the crew what to adjust', 'info')}
+									onStop={() => {
+										demoPlanState = 'stopped';
+										pushToast('Plan paused', undefined, 'info');
+									}}
+								/>
+								<PlanRunCard
+									title="Weekly restock check"
+									version={1}
+									state="proposed"
+									presentation="sheet"
+									bind:sheetOpen={demoPlanSheet}
+									steps={[
+										{ label: 'Check supplier stock', state: 'waiting', owner: { agent: 'dana', name: 'Dana' } },
+										{ label: 'Prepare purchase order', state: 'waiting', owner: { agent: 'tara', name: 'Tara' } },
+									]}
+									onRun={() => pushToast('Plan started', 'Crew is on it', 'info')}
+									onKeepPlanning={() => pushToast('Change plan', undefined, 'info')}
+								/>
+								<InteractiveFormCard
+									kind="form"
+									agent="tara"
+									title="Store pickup details"
+									intro="Fill this once so Nomi can create your counter QR."
+									submitLabel="Save details"
+									fields={[
+										{ key: 'shop', label: 'Shop name', type: 'text', required: true, placeholder: 'e.g. Warung Kopi Kita' },
+										{ key: 'open_time', label: 'Opening time', type: 'time', initial: '08:00' },
+										{ key: 'payments', label: 'Accepted payments', type: 'multiselect', options: ['QRIS', 'Cash', 'Card'] },
+										{ key: 'receipt', label: 'Send digital receipt automatically', type: 'checkbox', initial: true },
+									]}
+									onSubmitForm={() => pushToast('Details saved', 'Sent to Tara', 'info')}
+								/>
+								<InteractiveFormCard
+									kind="selection"
+									agent="dana"
+									question="Which monthly costs should I keep tracking?"
+									per="month"
+									confirmLabel="Track selected"
+									items={[
+										{ name: 'Online hosting', detail: 'Keeps your shop website live', amount: 'Rp 80.000', numericAmount: 80000 },
+										{ name: 'Domain kopikita.id', detail: 'Monthly average', amount: 'Rp 25.000', numericAmount: 25000 },
+										{ name: 'Unused stock photos', detail: 'No downloads in 60 days', amount: 'Rp 150.000', numericAmount: 150000 },
+									]}
+									initialSelected={[true, true, false]}
+									onConfirmSelection={(picked) => pushToast('Selection saved', `${picked.length} items tracked`, 'info')}
+								/>
+								<InteractiveFormCard
+									kind="cart"
+									title="Weekly café restock"
+									store="Sayurbox"
+									cartItems={[
+										{ name: 'Fresh Whole Milk 1L', detail: 'Pack of 6', quantity: 2, price: 'Rp 240.000', available: true },
+										{ name: 'Oat Barista 1L', detail: 'Out of stock today', quantity: 3, price: '—', available: false, swap: 'Soy Barista 1L (Rp 38.000)' },
+									]}
+									subtotal="Rp 240.000"
+									delivery="Rp 15.000"
+									total="Rp 255.000"
+									note="Prices checked on Sayurbox at 11:20 · Nomi never charges your card."
+									checkoutHref="https://sayurbox.com"
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Reminders, Connections, Sources & Helpful Notices"
+							responsive
+							align="stretch"
+							code={`<CrewActionCard kind="reminder" title="Pay shop electricity token" />\n<RunStateCard kind="failed" title="Couldn’t finish this reply" primaryLabel="Try again" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<CrewActionCard
+									kind="reminder"
+									title="Pay shop electricity token"
+									dueAt="Tomorrow · 09:00"
+									recurrence="Monthly"
+									done={demoReminderDone}
+									onDone={() => {
+										demoReminderDone = true;
+										pushToast('Marked done', undefined, 'info');
+									}}
+									onSnooze={() => pushToast('Reminder snoozed', 'We’ll remind you in 1 hour', 'info')}
+								/>
+								<CrewActionCard
+									kind="connect"
+									agent="tara"
+									service="Google"
+									reason="Schedule pickups and draft invoices."
+									scopes={['Calendar', 'Gmail']}
+									onConnect={() => pushToast('Connecting Google', undefined, 'info')}
+								/>
+								<CrewActionCard
+									kind="boundary"
+									title="I can’t send bank transfers for you"
+									reason="Money stays with you. Here’s what I can prepare instead:"
+									alternatives={[
+										{ agent: 'dana', title: 'Prepare the transfer details & QR code', detail: 'Ready to copy into your banking app', message: 'Draft the transfer summary' },
+										{ agent: 'tara', title: 'Set a monthly payment reminder', detail: 'Before the 5th of every month', message: 'Remind me on the 5th' },
+									]}
+									onAlternative={(alt) => pushToast('Option chosen', alt.title, 'info')}
+								/>
+								<CrewActionCard
+									kind="link"
+									href="https://kopikita.id/menu"
+									host="kopikita.id"
+									title="Kopi Kita · Seasonal Menu & Pre-Order"
+									description="Browse single-origin pour overs and order ahead with instant QRIS."
+								/>
+								<MediaBlock
+									kind="voice"
+									voiceLabel="Nomi voice summary"
+									transcript="Today’s sales reached Rp 3.2 million with 84 cups sold. Matcha Oat Latte was your top seller."
+								/>
+								<MediaBlock
+									kind="sources"
+									sources={[
+										{ kind: 'web', title: 'Bank Indonesia QRIS Guide', detail: 'bi.go.id', href: 'https://www.bi.go.id' },
+										{ kind: 'file', title: 'BCA-Statement-Oct.pdf', pages: [2, 3], fileId: 'f-1' },
+									]}
+									onOpenFile={(src) => pushToast('Opening source', `${src.title} (p. ${src.pages?.join(', ')})`, 'info')}
+								/>
+								<MediaBlock
+									kind="memory"
+									memoryMode="saved"
+									facts={['Shop closes at 22:00 WIB on weekends', 'Preferred receipt format: digital WhatsApp link']}
+									undone={demoMemoryUndone}
+									onUndoMemory={() => {
+										demoMemoryUndone = true;
+										pushToast('Note forgotten', undefined, 'info');
+									}}
+								/>
+								<RunStateCard kind="summary" replacedCount={18} />
+								<RunStateCard
+									kind="stopped"
+									title="Paused by you"
+									primaryLabel="Resume"
+									tasks={[
+										{ agent: 'dana', title: 'Checked October receipts', state: 'done' },
+										{ agent: 'koda', title: 'Updating checkout receipt layout', detail: 'Paused before saving', state: 'stopped' },
+										{ agent: 'sora', title: 'Design promo banner', state: 'waiting' },
+									]}
+									onPrimary={() => pushToast('Resuming tasks', undefined, 'info')}
+								/>
+								<RunStateCard
+									kind="quota"
+									title="You’ve used this month’s credits"
+									body="Upgrade your plan or add your own key to continue."
+									primaryLabel="Upgrade plan"
+									secondaryLabel="Use my own key"
+									onPrimary={() => pushToast('Opening plans', undefined, 'info')}
+									onSecondary={() => pushToast('Opening settings', undefined, 'info')}
+								/>
+								<RunStateCard
+									kind="failed"
+									title="Couldn’t finish this reply"
+									body="Your message is safe. Try again or switch models."
+									primaryLabel="Try again"
+									secondaryLabel="Switch model"
+									onPrimary={() => pushToast('Trying again', undefined, 'info')}
+									onSecondary={() => pushToast('Opening model picker', undefined, 'info')}
+								/>
 							</div>
 						</SpecimenCard>
 					{:else if activePage === 'build-workspace'}
@@ -726,25 +1267,142 @@
 						</SpecimenCard>
 					{:else if activePage === 'auth-onboarding'}
 						<SpecimenCard
-							title="AuthCard & OtpInput"
+							title="AuthShell · editorial with AuthCard"
 							responsive
 							align="stretch"
-							code={`<AuthCard onsubmit={handleSignIn} />\n<OtpInput bind:value={code} length={6} />`}
+							code={`<AuthShell layout="editorial" homeHref="/" homeLabel="Nomi" {crew} footer={legal}>\n  <AuthCard method="code" copy={copy} google={google} attach={submit} />\n</AuthShell>`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<AuthShell layout="editorial" homeHref="#" homeLabel="Nomi" crew={demoAuthCrew}>
+								{#snippet footer()}
+									<span>Ketentuan · Kebijakan Privasi</span>
+								{/snippet}
+								<AuthCard
+									method="code"
+									copy={demoAuthCopy}
+									bind:email={demoAuthEmail}
+									google={demoGoogle}
+									lastUsed={{ method: 'google', label: 'Terakhir kamu masuk dengan Google' }}
+								/>
+							</AuthShell>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="AuthCard · error, password and pending states"
+							responsive
+							align="stretch"
+							code={`<AuthCard method="password" copy={copy} errors={{ password: m.signin_wrong() }} />\n<AuthCard method="code" copy={copy} pending alert={{ title: m.signin_too_many_codes() }} />`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
 							<div class="block-stack">
-								<AuthCard onsubmit={({ email }) => pushToast('Signed in', email)} />
-								<OtpInput bind:value={demoOtp} oncomplete={(c) => pushToast('Code verified', c)} />
+								<AuthCard
+									method="password"
+									copy={{ ...demoAuthCopy, title: 'Masuk ke Nomi', subtitle: 'Selamat datang kembali.', submit: 'Masuk', submitting: 'Sedang masuk…' }}
+									email="budi@warungkopi.id"
+									errors={{ password: 'Kata sandinya belum cocok. Coba lagi, atau masuk dengan kode lewat email.' }}
+									links={[{ label: 'Masuk dengan kode lewat email', href: '#' }, { label: 'Lupa kata sandi?', href: '#forgot' }]}
+								/>
+								<AuthCard
+									method="code"
+									copy={demoAuthCopy}
+									email="budi@warungkopi.id"
+									pending
+									alert={{ title: 'Kamu sudah meminta terlalu banyak kode. Coba lagi sekitar 1 jam lagi.' }}
+								/>
 							</div>
 						</SpecimenCard>
 
 						<SpecimenCard
-							title="OnboardingFlow"
+							title="AuthStep & OtpInput"
 							responsive
-							code={`<OnboardingFlow oncomplete={enterWorkspace} />`}
+							align="stretch"
+							code={`<AuthStep title={m.verify_title()} subtitle={m.verify_sub({ email, minutes })}>\n  <OtpInput name="code" label={m.code_label()} digitLabel={(n) => m.code_digit({ n: String(n) })} bind:value={code} />\n</AuthStep>`}
 							onCopy={() => pushToast('Copied code', undefined, 'info')}
 						>
-							<OnboardingFlow oncomplete={({ workspaceName }) => pushToast('Workspace ready', workspaceName)} />
+							<div class="block-stack">
+								<AuthStep
+									title="Cek email kamu"
+									subtitle="Masukkan 6 digit kode yang kami kirim ke b•••@warungkopi.id. Kodenya berlaku 10 menit."
+								>
+									<OtpInput label="Kode 6 digit" digitLabel={(n) => `Digit ${n} dari 6`} bind:value={demoOtp} oncomplete={(c) => pushToast('Kode lengkap', c)} />
+								</AuthStep>
+								<AuthStep title="Cek email kamu" alert={{ title: 'Kode ini sudah tidak berlaku. Mulai lagi untuk dapat kode baru.', actionLabel: 'Mulai lagi', onAction: () => pushToast('Mulai lagi') }} />
+								<OtpInput label="Kode 6 digit" digitLabel={(n) => `Digit ${n} dari 6`} value="123456" error="Kodenya belum cocok. Sisa 4 kali coba." />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="AuthShell steps, ChoiceChips & WorkspacePreview"
+							responsive
+							align="stretch"
+							code={`<AuthShell layout="steps" homeHref="/" homeLabel="Nomi" progress={{ step: 2, total: 4, label: 'Langkah 2 dari 4' }} back={{ href: '?step=name', label: 'Kembali' }} previewLabel="Pratinjau workspace kamu">\n  <AuthStep size="lg" title="Apa peran kamu?">\n    <ChoiceChips name="role" label="Peran kamu" labelVisibility="hidden" options={roles} bind:value={role} />\n  </AuthStep>\n  {#snippet preview()}<WorkspacePreview ... />{/snippet}\n  {#snippet actions()}<Button variant="ghost">Lewati</Button><Button variant="primary">Lanjut</Button>{/snippet}\n</AuthShell>`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<AuthShell
+									layout="steps"
+									homeHref="#"
+									homeLabel="Nomi"
+									progress={{ step: 2, total: 4, label: 'Langkah 2 dari 4' }}
+									back={{ href: '#', label: 'Kembali' }}
+									previewLabel="Pratinjau workspace kamu"
+								>
+									<AuthStep size="lg" title="Apa peran kamu?" subtitle="Kru Nomi menyesuaikan saran dan cara menjelaskan dengan peran kamu.">
+										<ChoiceChips
+											name="ds-role"
+											label="Peran kamu"
+											labelVisibility="hidden"
+											options={[
+												{ value: 'business_owner', label: 'Pemilik usaha' },
+												{ value: 'founder', label: 'Founder' },
+												{ value: 'engineer', label: 'Engineer' },
+												{ value: 'designer', label: 'Desainer' },
+												{ value: 'marketer', label: 'Marketer' },
+											]}
+											bind:value={demoRole}
+										/>
+									</AuthStep>
+									{#snippet preview()}
+										<WorkspacePreview
+											workspace="Kopi Budi"
+											name="Budi Santoso"
+											role={demoRole ? 'Pemilik usaha' : ''}
+											greeting="Mau buat apa, Budi?"
+											composer="Ceritakan aplikasi yang kamu mau…"
+											starters={[
+												{ label: 'Kasir dan pre-order QRIS', prompt: 'Kasir dan pre-order QRIS', agent: 'koda' },
+												{ label: 'Stok bahan harian', prompt: 'Stok bahan harian', agent: 'dana' },
+											]}
+											nav={['Beranda', 'Obrolan', 'Proyek']}
+											highlight="profile"
+										/>
+									{/snippet}
+									{#snippet actions()}
+										<Button variant="ghost">Lewati</Button>
+										<Button variant="primary" onclick={() => pushToast('Lanjut')}>Lanjut</Button>
+									{/snippet}
+								</AuthShell>
+								<ChoiceChips
+									name="ds-size"
+									label="Berapa orang di tim kamu?"
+									options={[
+										{ value: '1_5', label: '1–5 orang' },
+										{ value: '6_10', label: '6–10 orang' },
+										{ value: '11_50', label: '11–50 orang' },
+									]}
+									value=""
+									error="Pilih salah satu dulu."
+								/>
+								<WorkspacePreview
+									workspace=""
+									name=""
+									role=""
+									greeting="Mau buat apa hari ini?"
+									composer="Ceritakan aplikasi yang kamu mau…"
+									starters={[{ label: 'Website usaha', prompt: 'Website usaha', agent: 'koda' }]}
+									nav={['Beranda', 'Obrolan', 'Proyek']}
+								/>
+							</div>
 						</SpecimenCard>
 					{:else if activePage === 'settings-plan'}
 						<SpecimenCard
@@ -1172,6 +1830,7 @@
 	}
 
 	.col-stack,
+
 	.block-stack {
 		display: flex;
 		width: 100%;

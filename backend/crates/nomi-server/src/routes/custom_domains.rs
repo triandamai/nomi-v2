@@ -218,6 +218,14 @@ pub(crate) async fn check_one(
     let Some((token, stored, was_verified)) = row else {
         return Ok(None);
     };
+    let proj_meta: Option<(String, Option<String>)> = sqlx::query_as(
+        "SELECT deploy_provider, cf_script_name FROM projects WHERE id = $1",
+    )
+    .bind(project_id)
+    .fetch_optional(pool)
+    .await?;
+    let (deploy_provider, cf_script_name) = proj_meta.unwrap_or_else(|| ("shipyard".to_string(), None));
+
     let app_host = app_hostname(pool, project_id).await?;
     // The app's address can move (renamed, published again): the records follow it.
     let mut records = match &app_host {
@@ -225,9 +233,56 @@ pub(crate) async fn check_one(
         None => stored.0,
     };
     look(&mut records, app_host.as_deref()).await;
-    let all_found = !records.is_empty() && records.iter().all(|r| r.status == FOUND);
+    let mut all_found = !records.is_empty() && records.iter().all(|r| r.status == FOUND);
+    let mut https_status = "pending";
+
+    if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+        let key_env = crate::relay_connection::settings_key_from_env();
+        if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(pool, key_env.as_ref()).await {
+            let http = crate::http_client();
+            let cf_client = nomi_cloudflare::CloudflareClient::new(&http, &cf_cfg);
+            match cf_client.ensure_custom_hostname(hostname).await {
+                Ok(Some(ch)) => {
+                    if let Some((txt_name, txt_val)) = &ch.ssl_txt {
+                        if !ch.is_https_active()
+                            && !records.iter().any(|r| r.name == *txt_name && r.value == *txt_val)
+                        {
+                            let mut ssl_rec = record(RecordKind::Txt, txt_name, txt_val);
+                            let txt_found = dns::resolver()
+                                .lookup(txt_name, RecordKind::Txt)
+                                .await
+                                .iter()
+                                .any(|v| v.trim_matches('"') == txt_val);
+                            ssl_rec.status = if txt_found { FOUND } else { WAITING }.to_string();
+                            records.push(ssl_rec);
+                        }
+                    }
+                    all_found = !records.is_empty() && records.iter().all(|r| r.status == FOUND);
+                    if all_found && ch.is_https_active() {
+                        https_status = "active";
+                    }
+                }
+                Ok(None) => {
+                    if all_found {
+                        https_status = "active";
+                    }
+                }
+                Err(e) => {
+                    tracing::warn!(%hostname, error = %e, "domains: Cloudflare custom hostname check failed");
+                }
+            }
+            if all_found {
+                if let Some(slug) = cf_script_name.as_deref() {
+                    if let Err(e) = cf_client.put_domain_route(hostname, slug).await {
+                        tracing::warn!(%hostname, %slug, error = %e, "domains: failed to write KV domain route");
+                    }
+                }
+            }
+        }
+    }
+
     let domain: CustomDomain = sqlx::query_as(&format!(
-        "UPDATE project_domains SET records = $3, checked_at = now(), \
+        "UPDATE project_domains SET records = $3, checked_at = now(), https = $5, \
          verified_at = CASE WHEN $4 THEN COALESCE(verified_at, now()) ELSE NULL END \
          WHERE project_id = $1 AND hostname = $2 RETURNING {COLUMNS}"
     ))
@@ -235,10 +290,30 @@ pub(crate) async fn check_one(
     .bind(hostname)
     .bind(sqlx::types::Json(&records))
     .bind(all_found)
+    .bind(https_status)
     .fetch_one(pool)
     .await?;
     if was_verified.is_some() != all_found {
         crate::project_events::changed(project_id, "domain.checked");
+        if all_found && deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+            if let (Some(shipyard), Some(key)) = (
+                nomi_shipyard::ShipyardConfig::from_env(),
+                crate::relay_connection::settings_key_from_env(),
+            ) {
+                let pool_bg = pool.clone();
+                let http_bg = crate::http_client();
+                tokio::spawn(async move {
+                    crate::relay_backend::refresh_production_origins(
+                        &pool_bg,
+                        &http_bg,
+                        &shipyard,
+                        &key,
+                        project_id,
+                    )
+                    .await;
+                });
+            }
+        }
     }
     Ok(Some(domain))
 }
@@ -319,7 +394,7 @@ pub async fn add(
         }
     }
     let hostname = clean_hostname(&req.hostname)?;
-    if let Some(base) = crate::configuration::apps_base_domain().await {
+    if let Some(base) = crate::configuration::apps_base_domain_for(&state.pool).await {
         if hostname == base || hostname.ends_with(&format!(".{base}")) {
             return Err((
                 StatusCode::BAD_REQUEST,
@@ -443,14 +518,29 @@ pub async fn remove(
     Path((project_id, hostname)): Path<(Uuid, String)>,
 ) -> Result<StatusCode, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
+    let clean = hostname.to_lowercase();
     let done = sqlx::query("DELETE FROM project_domains WHERE project_id = $1 AND hostname = $2")
         .bind(project_id)
-        .bind(hostname.to_lowercase())
+        .bind(&clean)
         .execute(&state.pool)
         .await
         .map_err(internal("failed to remove the domain"))?;
     if done.rows_affected() == 0 {
         return Err(not_found());
+    }
+    let deploy_provider: Option<String> =
+        sqlx::query_scalar("SELECT deploy_provider FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten();
+    if deploy_provider.as_deref() == Some(crate::cloudflare_deploy::PROVIDER_CLOUDFLARE) {
+        if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await {
+            let cf_client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
+            let _ = cf_client.delete_domain_route(&clean).await;
+            let _ = cf_client.delete_custom_hostname(&clean).await;
+        }
     }
     crate::project_events::changed(project_id, "domain.removed");
     Ok(StatusCode::NO_CONTENT)

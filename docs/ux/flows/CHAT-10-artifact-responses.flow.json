@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "CHAT-10",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-10-main",
+      "title": "CHAT-10 — Artifact & File Responses",
+      "frameIds": [
+        "chat-10-chat",
+        "chat-10-shared"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-10-chat",
+      "name": "1 · Reply with generated file",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Crew attaches summary files directly inside the reply.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
+      }
+    },
+    {
+      "id": "chat-10-shared",
+      "name": "2 · Downloadable crew files",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/shared/qa-share-token",
+      "caption": "Made-by-crew CSV and PDF artifacts with clean size/page metadata.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-08/shared-public-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-08/shared-public-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-10-e1",
+      "fromFrameId": "chat-10-chat",
+      "toFrameId": "chat-10-shared",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Share with files",
+      "kind": "happy"
+    }
+  ]
+}

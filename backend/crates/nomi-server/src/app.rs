@@ -83,6 +83,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/google/start", post(google_auth_routes::start))
         .route("/api/auth/google/link", post(google_auth_routes::start_link))
         .route("/api/auth/google/callback", post(google_auth_routes::callback))
+        .route("/api/auth/google/id-token", post(google_auth_routes::id_token))
         .route(
             "/api/whoami",
             get(|AuthClaims(claims): AuthClaims| async move { axum::Json(claims) }),
@@ -145,6 +146,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/sessions/:id/design", get(crate::routes::design_studio::list))
         .route("/api/sessions/:id/design/feedback", post(crate::routes::design_studio::add_feedback))
         .route("/api/sessions/:id/design/approval", post(crate::routes::design_studio::approve))
+        .route("/api/sessions/:id/design/select-and-build", post(crate::routes::design_studio::select_and_build))
+        .route("/api/sessions/:id/design/swap-palette", post(crate::routes::design_studio::swap_palette))
         .route("/api/sessions/:id/design/publish", post(crate::routes::design_studio::publish))
         .route("/api/sessions/:id/design/versions/:version/export", get(crate::routes::design_studio::export))
         .route("/api/sessions/:id/design/images/:file", get(crate::routes::design_studio::image))
@@ -314,6 +317,11 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/admin/dashboard", get(admin_dashboard_routes::get_dashboard))
         .route("/api/admin/usage", get(crate::routes::admin_usage::get_usage))
+        .route("/api/analytics/events", post(crate::routes::product_analytics::ingest_events))
+        .route("/api/admin/analytics/overview", get(crate::routes::product_analytics::get_overview))
+        .route("/api/admin/analytics/home", get(crate::routes::product_analytics::get_home))
+        .route("/api/admin/analytics/chat", get(crate::routes::product_analytics::get_chat))
+        .route("/api/admin/analytics/export", get(crate::routes::product_analytics::export_csv))
         .route("/api/maintenance", get(crate::routes::maintenance::get))
         .route("/api/showcase", get(crate::routes::showcase::list))
         .route("/api/showcase/:id/remix", post(crate::routes::project_edit::remix))
@@ -356,6 +364,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/support/questions", get(crate::routes::support::list_questions))
         .route("/api/admin/configuration", get(crate::routes::admin_configuration::get))
         .route("/api/admin/configuration/storage/test", post(crate::routes::admin_configuration::test_storage))
+        .route("/api/admin/configuration/hosting/test", post(crate::routes::admin_configuration::test_hosting))
+        .route("/api/admin/configuration/build_runner/shipyard", get(crate::routes::admin_configuration::get_shipyard_builder))
+        .route("/api/admin/configuration/build_runner/shipyard/provision", post(crate::routes::admin_configuration::provision_shipyard_builder))
+        .route("/api/admin/configuration/relay/dev", get(crate::routes::admin_configuration::get_shared_dev_relay))
+        .route("/api/admin/configuration/relay/dev/provision", post(crate::routes::admin_configuration::provision_shared_dev_relay))
         .route("/api/admin/configuration/:section", axum::routing::put(crate::routes::admin_configuration::save))
         .route(
             "/api/admin/payment/xendit",
@@ -398,6 +411,20 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/admin/shipyard/events/catch-up", post(crate::routes::admin_shipyard::catch_up))
         .route("/api/admin/shipyard/webhook", post(crate::routes::deploy::admin_register_webhook))
         .route("/api/admin/crew", get(crate::routes::admin_crew::list))
+        .route("/api/admin/souls", get(crate::routes::admin_souls::list))
+        .route("/api/admin/souls/sync", post(crate::routes::admin_souls::sync))
+        .route(
+            "/api/admin/souls/:group/:slug",
+            get(crate::routes::admin_souls::get_one).put(crate::routes::admin_souls::save),
+        )
+        .route("/api/admin/souls/:group/:slug/reset", post(crate::routes::admin_souls::reset))
+        .route("/api/admin/souls/:group/:slug/rollback", post(crate::routes::admin_souls::rollback))
+        .route("/api/admin/scaffolds", get(crate::routes::admin_scaffolds::list))
+        .route(
+            "/api/admin/scaffolds/:stack",
+            get(crate::routes::admin_scaffolds::get).put(crate::routes::admin_scaffolds::update),
+        )
+        .route("/api/admin/scaffolds/:stack/reset", post(crate::routes::admin_scaffolds::reset))
         .route("/api/admin/projects", get(crate::routes::admin_projects::list))
         .route(
             "/api/admin/projects/:id",
@@ -435,6 +462,21 @@ pub fn build_router(state: AppState) -> Router {
             "/api/admin/users/:id/storage/file",
             get(crate::routes::admin_storage::get_user_storage_file)
                 .delete(crate::routes::admin_storage::delete_user_storage_file),
+        )
+        .route(
+            "/api/admin/storage/public",
+            get(crate::routes::admin_storage::list_public_storage)
+                .post(crate::routes::admin_storage::upload_public_storage_file)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::admin_storage::MAX_PUBLIC_ASSET_BYTES)),
+        )
+        .route(
+            "/api/admin/storage/public/file",
+            get(crate::routes::admin_storage::get_public_storage_file)
+                .delete(crate::routes::admin_storage::delete_public_storage_file),
+        )
+        .route(
+            "/api/public/assets/*path",
+            get(crate::routes::admin_storage::serve_public_asset),
         )
         .route(
             "/api/admin/users/:id/profile",
@@ -490,6 +532,8 @@ pub fn build_router(state: AppState) -> Router {
             get(profile_routes::get_profile).put(profile_routes::put_profile),
         )
         .route("/api/profile/check-username", get(profile_routes::check_username))
+        .route("/api/onboarding", get(crate::routes::onboarding::get).put(crate::routes::onboarding::put))
+        .route("/api/onboarding/complete", post(crate::routes::onboarding::complete))
         .route("/api/public/profile/:username", get(profile_routes::get_public_profile))
         .route(
             "/api/attachments",
@@ -665,6 +709,17 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/hooks/shipyard", post(crate::routes::deploy::webhook))
         .route("/api/hooks/sites/:id", post(crate::routes::site_visits::report))
+        .route("/api/hooks/sites/:id/og-image/:file", get(crate::routes::project_seo::public_banner))
+        .route(
+            "/api/projects/:id/seo",
+            get(crate::routes::project_seo::get).put(crate::routes::project_seo::put),
+        )
+        .route(
+            "/api/projects/:id/seo/banner",
+            post(crate::routes::project_seo::upload_banner)
+                .delete(crate::routes::project_seo::delete_banner)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::project_seo::MAX_BANNER_BYTES + 1024)),
+        )
         .route(
             "/api/projects/:id/issues",
             get(crate::routes::project_issues::list_issues).post(crate::routes::project_issues::create_issue),

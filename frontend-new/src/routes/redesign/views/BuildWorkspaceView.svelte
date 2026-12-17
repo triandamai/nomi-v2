@@ -1327,14 +1327,6 @@
 		color: var(--nv-text);
 	}
 
-	.b-working {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 12.5px;
-		color: var(--nv-text-2);
-	}
-
 	.builder-foot {
 		display: flex;
 		flex-shrink: 0;
@@ -2915,11 +2907,6 @@
 		.kanban,
 		.stat-row {
 			grid-template-columns: 1fr;
-		}
-
-		.demo-header {
-			flex-wrap: wrap;
-			gap: 8px;
 		}
 
 		.sandbox-status span:last-child {

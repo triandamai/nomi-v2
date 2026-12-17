@@ -14,12 +14,12 @@
 	const otherLocale = locale === 'en' ? 'id' : 'en';
 	const nav = $derived([
 		{ label: m.public_nav_manifesto(), href: '/manifesto', current: page.url.pathname === '/manifesto' },
-		{ label: m.public_nav_play(), href: data.play },
+		...(data.play ? [{ label: m.public_nav_play(), href: data.play }] : []),
 	]);
 </script>
 
 <svelte:head>
-	{#if data.turnstileSiteKey}
+	{#if data.turnstileSiteKey && (page.url.pathname === '/' || page.url.pathname === '/waitlist' || page.url.pathname === '/manifesto')}
 		<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
 	{/if}
 </svelte:head>

@@ -1,12 +1,13 @@
 # HOME-04 — Switch between personal and client workspaces
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** HOME
 - **Routes:** `/(app)`, `/(app)/settings/workspaces`
 - **Backend:** `orgs.rs`
 - **Preview:** `/redesign`
-- **PR:** none yet
-- **E2E:** none yet
+- **Flow:** `docs/ux/flows/HOME-04-switch-workspace.flow.json`
+- **PR:** `#564`
+- **E2E:** `frontend-new/e2e/backend/settings-workspaces.e2e.ts`
 
 ## User story
 As a builder working for myself and for clients, I want to switch workspaces quickly, so that each client's apps, crew and billing stay apart.
@@ -24,16 +25,16 @@ As a builder working for myself and for clients, I want to switch workspaces qui
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Only "Personal" listed for a new user. |
-| **Loading** | Not designed yet: while the workspace switches. |
-| **Error** | Not designed yet: switch failed. |
-| **Populated** | Personal and Warung Kopi Team. |
-| **Mobile** | Not designed yet: where the switcher lives on phones. |
+| **Empty** | Only "Personal" listed for a new user, plus link to workspace settings. |
+| **Loading** | Workspace trigger enters `aria-busy` with "Switching workspace…" while `PUT /preferences/project-org` and `app:shell` + `app:projects` reload. |
+| **Error** | Inline `StateBanner` explains the switch failed without raw error codes, keeping the previous workspace active. |
+| **Populated** | Every workspace the user belongs to with role/member/project counts and active check mark. |
+| **Mobile** | Workspace pill in Home top bar opens a native-feeling bottom sheet via `Popover` with 44px rows. |
 
 ## Viewports
-- Desktop 1280×800: pill on Home.
-- Tablet 820×1180: pill on Home.
-- Mobile 390×844 and 320 reflow: not designed yet.
+- Desktop 1280×800: anchored popover from the workspace pill on Home.
+- Tablet 820×1180: anchored popover from the workspace pill on Home.
+- Mobile 390×844 and 320 reflow: workspace pill in Home top bar opens a bottom sheet via `Popover`.
 
 ## Components
 - `src/lib/ui/primitives/Popover.svelte`

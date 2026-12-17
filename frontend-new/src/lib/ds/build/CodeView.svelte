@@ -64,6 +64,8 @@
 		onimportfiles?: (files: FileList, folder: string) => Promise<ImportResult>;
 		onimporturl?: (url: string, path: string) => Promise<ImportResult>;
 		onimportgit?: (repo: string, ref: string) => Promise<ImportResult>;
+		followLine?: number | null;
+		onfocusline?: (line: number) => void;
 	};
 	let {
 		branch,
@@ -84,7 +86,9 @@
 		ondelete,
 		onimportfiles,
 		onimporturl,
-		onimportgit
+		onimportgit,
+		followLine = null,
+		onfocusline
 	}: Props = $props();
 
 	const ICONS = { folder: Folder, file: FileCode, database: Database, text: FileText } as const;
@@ -381,12 +385,39 @@
 		return () => document.removeEventListener('pointerdown', away);
 	});
 
+	let codeScrollEl: HTMLDivElement | undefined = $state();
+	let muteScrollUntil = 0;
+	const LINE_HEIGHT_PX = 22;
+
+	$effect(() => {
+		const target = followLine;
+		if (!target || !codeScrollEl || lines.length === 0) return;
+		const clamped = Math.max(1, Math.min(lines.length, target));
+		const top = Math.max(0, (clamped - 1) * LINE_HEIGHT_PX - codeScrollEl.clientHeight / 2 + LINE_HEIGHT_PX / 2);
+		muteScrollUntil = Date.now() + 260;
+		codeScrollEl.scrollTo({ top, behavior: 'smooth' });
+	});
+
+	function emitCodeScrollLine() {
+		if (!onfocusline || !codeScrollEl || Date.now() < muteScrollUntil || lines.length === 0) return;
+		const centerLine = Math.max(1, Math.min(lines.length, Math.floor((codeScrollEl.scrollTop + codeScrollEl.clientHeight / 2) / LINE_HEIGHT_PX) + 1));
+		onfocusline(centerLine);
+	}
+
+	function emitEditorCursorLine() {
+		if (!onfocusline || !editorArea) return;
+		const pos = editorArea.selectionStart ?? 0;
+		const line = draft.slice(0, pos).split('\n').length;
+		onfocusline(line);
+	}
+
 	function pick(line: number, extend: boolean) {
 		if (extend && anchor !== undefined) range = [Math.min(anchor, line), Math.max(anchor, line)];
 		else {
 			anchor = line;
 			range = [line, line];
 		}
+		onfocusline?.(line);
 	}
 
 	const selected = (line: number) => !!range && line >= range[0] && line <= range[1];
@@ -646,16 +677,19 @@
 					class="min-h-0 flex-1 resize-none overflow-auto bg-bg px-4 py-3 font-mono text-caption leading-5.5 text-text outline-none"
 					onscroll={() => {
 						if (editorGutter && editorArea) editorGutter.scrollTop = editorArea.scrollTop;
+						emitEditorCursorLine();
 					}}
+					onclick={emitEditorCursorLine}
+					onkeyup={emitEditorCursorLine}
 					onkeydown={onEditorKeydown}
 				></textarea>
 			</div>
 		{:else}
-			<div class="relative min-h-0 flex-1 overflow-auto py-3">
+			<div bind:this={codeScrollEl} class="relative min-h-0 flex-1 overflow-auto py-3" onscroll={emitCodeScrollLine}>
 				<code class="flex min-w-max flex-col font-mono text-caption text-text">
 					{#each lines as line, index (index)}
 						{@const n = index + 1}
-						<span data-line class={['group relative flex h-5.5 items-center', selected(n) && 'bg-accent-bg']}>
+						<span data-line class={['group relative flex h-5.5 items-center', (selected(n) || followLine === n) && 'bg-accent-bg']}>
 							<button
 								type="button"
 								aria-label={m.code_line_menu({ n: String(n) })}

@@ -8,7 +8,6 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::prompts::MONEY_SYSTEM_PROMPT;
 use nomi_agent_core::{SubAgent, ToolContext};
 use nomi_llm::ToolDefinition;
 
@@ -37,7 +36,7 @@ impl SubAgent for MoneyAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(MONEY_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::MONEY))
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {

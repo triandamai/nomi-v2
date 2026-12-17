@@ -8,10 +8,19 @@
 		active: MobileTabId;
 		crewBadge?: number;
 		inboxBadge?: number;
+		ariaLabel?: string;
+		labels?: Partial<Record<MobileTabId, string>>;
 		onselect?: (tab: MobileTabId) => void;
 	};
 
-	let { active = $bindable(), crewBadge = 0, inboxBadge = 0, onselect }: Props = $props();
+	let {
+		active = $bindable(),
+		crewBadge = 0,
+		inboxBadge = 0,
+		ariaLabel = 'Mobile navigation',
+		labels = {},
+		onselect,
+	}: Props = $props();
 
 	const ITEMS: { id: MobileTabId; label: string; icon: typeof House }[] = [
 		{ id: 'home', label: 'Home', icon: House },
@@ -22,7 +31,7 @@
 	];
 </script>
 
-<nav class="mtb-nav" aria-label="Mobile navigation">
+<nav class="mtb-nav" aria-label={ariaLabel}>
 	{#each ITEMS as item (item.id)}
 		{@const count = item.id === 'crew' ? crewBadge : item.id === 'inbox' ? inboxBadge : 0}
 		<button
@@ -41,7 +50,7 @@
 					<span class="mtb-badge">{count}</span>
 				{/if}
 			</span>
-			<span>{item.label}</span>
+			<span>{labels[item.id] ?? item.label}</span>
 		</button>
 	{/each}
 </nav>

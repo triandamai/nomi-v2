@@ -14,6 +14,7 @@ nomi-turn = { path = "../nomi-turn" }
 nomi-realtime = { path = "../nomi-realtime" }
 nomi-settings = { path = "../nomi-settings" }
 nomi-storage = { path = "../nomi-storage" }
+nomi-soul = { path = "../nomi-soul" }
 nomi-shipyard = { path = "../nomi-shipyard" }
 nomi-sandbox = { path = "../nomi-sandbox" }
 nomi-llm = { path = "../nomi-llm" }

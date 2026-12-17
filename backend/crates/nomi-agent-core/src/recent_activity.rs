@@ -99,7 +99,7 @@ pub async fn note_chat(pool: &PgPool, provider: &dyn LlmProvider, session_id: Uu
     }
 
     let request = LlmRequest {
-        system: Some(crate::prompts::RECENT_ACTIVITY_SYSTEM_PROMPT.to_string()),
+        system: Some(nomi_soul::body(nomi_soul::ids::RECENT_ACTIVITY)),
         messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: input }] }],
         tools: vec![],
         max_tokens: NOTE_MAX_TOKENS,

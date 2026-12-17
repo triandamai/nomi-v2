@@ -3,7 +3,18 @@
 	import type { AvatarMotion } from 'open-bot-avatar';
 	import type { MountedAvatar } from 'open-bot-avatar/dom';
 	import { CREW, type CrewId } from './crew';
-	import { CREW_LOOKS, FACE_COLOR, FACE_EYES, SHAPE_VIEW, TONE_BODY, TONE_STOPS, liveDefinition, shapePath } from './shapes';
+	import {
+		CREW_LOOKS,
+		FACE_COLOR,
+		FACE_EYES,
+		SHAPE_VIEW,
+		TONE_BODY,
+		TONE_STOPS,
+		liveDefinition,
+		shapePath,
+		type AgentShapeName,
+		type AgentTone,
+	} from './shapes';
 
 	// A crew member's agent shape, as frontend draws it (m3/AgentShape, which frontend's twin of this
 	// component renders): their own outline in their own gradient, with the two-dot face. This leaves
@@ -19,14 +30,28 @@
 	// the eyes would be too small to read and a list can hold dozens. Reduced motion is followed.
 	let {
 		agent,
+		shape,
+		tone,
 		size = 96,
 		label,
 		live = size >= 20,
 		mood = 'idle',
-	}: { agent: CrewId; size?: 96 | 32 | 20 | 16; label?: string; live?: boolean; mood?: AvatarMotion } = $props();
+	}: {
+		agent: CrewId;
+		shape?: AgentShapeName;
+		tone?: AgentTone;
+		size?: 96 | 32 | 20 | 16;
+		label?: string;
+		live?: boolean;
+		mood?: AvatarMotion;
+	} = $props();
 
 	const uid = $props.id();
-	const look = $derived(CREW_LOOKS[agent]);
+	const look = $derived({
+		...CREW_LOOKS[agent],
+		...(shape && { shape }),
+		...(tone && { tone }),
+	});
 	const stops = $derived(TONE_STOPS[look.tone]);
 	const name = $derived(CREW.find((member) => member.id === agent)?.name ?? agent);
 
@@ -39,7 +64,7 @@
 	$effect(() => {
 		if (!live || !host) return;
 		const el = host;
-		const definition = liveDefinition(agent, name);
+		const definition = liveDefinition(agent, name, look.shape);
 		const color = TONE_BODY[look.tone];
 		let mounted: MountedAvatar | undefined;
 		let gone = false;

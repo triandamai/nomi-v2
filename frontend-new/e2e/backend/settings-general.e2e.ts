@@ -104,8 +104,8 @@ test('who new chats start with and Enter sends reach Home', async ({ page, conte
 
 	// Home: the message goes to Dana unless picked otherwise, and Enter makes a new line.
 	await page.goto('/', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('button', { name: /Dana/ }).first()).toBeVisible();
-	const field = page.getByRole('textbox', { name: 'Message' });
+	await expect(page.getByText('To Dana')).toBeVisible();
+	const field = page.getByRole('textbox', { name: 'Prompt' });
 	await field.fill('Two');
 	await field.press('Enter');
 	await expect(field).toHaveValue('Two\n');

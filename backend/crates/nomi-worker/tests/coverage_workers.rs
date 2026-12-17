@@ -75,7 +75,7 @@ async fn a_pass_reads_waiting_files_gives_up_on_stuck_ones_and_clears_abandoned_
 #[test]
 fn each_kind_of_file_has_its_own_instructions() {
     use nomi_attachments::Kind;
-    let all: std::collections::HashSet<&str> = [Kind::Image, Kind::Voice, Kind::Audio, Kind::Video, Kind::Pdf].into_iter().map(nomi_worker::attachment_worker::instructions).collect();
+    let all: std::collections::HashSet<String> = [Kind::Image, Kind::Voice, Kind::Audio, Kind::Video, Kind::Pdf].into_iter().map(nomi_worker::attachment_worker::instructions).collect();
     assert_eq!(all.len(), 5);
     assert!(nomi_worker::attachment_worker::instructions(Kind::Voice).contains("Transcribe"));
 }

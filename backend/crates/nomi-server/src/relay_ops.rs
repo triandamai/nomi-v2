@@ -242,16 +242,31 @@ pub async fn preview_access(
     user_id: Uuid,
 ) -> Result<PreviewAccess, ApiError> {
     let role = project_role(pool, project_id, user_id).await?;
-    let backend: String = sqlx::query_scalar("SELECT backend FROM projects WHERE id = $1")
+    let backend: (String, String) = sqlx::query_as("SELECT backend, name FROM projects WHERE id = $1")
         .bind(project_id)
         .fetch_one(pool)
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("couldn't read the project: {e}")))?;
-    if backend != "relay" {
+    if backend.0 != "relay" {
         return Err((StatusCode::NOT_FOUND, "this project isn't on Relay".to_string()));
     }
     let config = config.ok_or((StatusCode::SERVICE_UNAVAILABLE, "this project is on Relay, and Relay isn't set up on this Nomi".to_string()))?;
-    let found = Relay::new(http_client, config).backend(project_id).await.map_err(relay_error)?;
+    let relay = Relay::new(http_client, config);
+    let found = match relay.backend(project_id).await {
+        Ok(found) => found,
+        Err(RelayError::NotFound(_)) => {
+            // Auto-provision this project's isolated schema and roles on the Shared Dev Relay
+            // when a user opens dev preview before Koda's first backend call.
+            let provisioned = relay.ensure_backend(project_id, &backend.1).await.map_err(relay_error)?;
+            let _ = sqlx::query("UPDATE projects SET relay_project_id = $1, updated_at = now() WHERE id = $2")
+                .bind(provisioned.id)
+                .bind(project_id)
+                .execute(pool)
+                .await;
+            provisioned
+        }
+        Err(other) => return Err(relay_error(other)),
+    };
     let dev = found.environment(DEV).ok_or((StatusCode::NOT_FOUND, "the project's backend has no dev environment".to_string()))?;
     Ok(PreviewAccess { url: dev.url.clone(), anon_key: dev.anon_key.clone(), service_key: (role == "admin").then(|| dev.service_key.clone()) })
 }
@@ -408,40 +423,49 @@ impl RelayOps for ServerRelayOps {
     }
 
     async fn is_available(&self) -> bool {
-        if self.config().await.is_some() {
+        if crate::shared_dev_relay::configured_override(&self.pool, self.settings_key().as_ref()).await.is_some() {
             return true;
         }
-        match (&self.shipyard, self.settings_key()) {
-            (Some(_), Some(key)) => crate::relay_backend::images_set(&self.pool, &key).await,
-            _ => false,
+        if let Ok(Some(stack)) = crate::shared_dev_relay::stack(&self.pool).await {
+            if stack.state == crate::shared_dev_relay::READY {
+                return true;
+            }
         }
+        self.config().await.is_some()
     }
 
     async fn ensure_backend(&self, user_id: Uuid, project_id: Uuid) -> Result<Uuid, String> {
         self.check_access(user_id, project_id, RelayEnv::Dev).await?;
-        // With Shipyard, the project gets its own Relay for development, made in the background;
-        // its production Relay is made on its first publish.
-        if let (Some(shipyard), Some(key)) = (&self.shipyard, self.settings_key()) {
-            if crate::relay_backend::images_set(&self.pool, &key).await {
-                crate::relay_backend::start(self.pool.clone(), self.http_client.clone(), shipyard.config.clone(), key, shipyard.project_storage.clone(), project_id, "dev", true).await?;
-                sqlx::query("UPDATE projects SET relay_project_id = $1, updated_at = now() WHERE id = $2")
-                    .bind(project_id)
-                    .bind(project_id)
-                    .execute(&self.pool)
-                    .await
-                    .map_err(|e| format!("couldn't remember the Relay backend: {e}"))?;
-                return Ok(project_id);
-            }
-        }
-        let Some(config) = self.config().await else {
-            return Err(NOT_SET_UP.to_string());
-        };
-        let relay = Relay::new(&self.http_client, &config);
         let name: String = sqlx::query_scalar("SELECT name FROM projects WHERE id = $1")
             .bind(project_id)
             .fetch_one(&self.pool)
             .await
             .map_err(|e| format!("couldn't read the project: {e}"))?;
+
+        // Shared development Relay provisioned in Admin → Configuration → Relay: create this
+        // project's isolated schema and roles inside it immediately. Production still gets its
+        // own dedicated Shipyard backend when published.
+        if let Some(shared_dev) = crate::shared_dev_relay::config(&self.pool, self.settings_key().as_ref()).await? {
+            let relay = Relay::new(&self.http_client, &shared_dev);
+            let backend = relay.ensure_backend(project_id, &name).await.map_err(|e| message(relay_error(e)))?;
+            sqlx::query("UPDATE projects SET relay_project_id = $1, updated_at = now() WHERE id = $2")
+                .bind(backend.id)
+                .bind(project_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| format!("couldn't remember the Relay backend: {e}"))?;
+            return Ok(backend.id);
+        }
+
+        let Some(config) = self.config().await else {
+            if let (Some(_), Some(key)) = (&self.shipyard, self.settings_key()) {
+                if crate::relay_backend::images_set(&self.pool, &key).await {
+                    return Err("The shared development Relay hasn't been provisioned yet. Open Admin → Configuration → Relay and click Provision.".to_string());
+                }
+            }
+            return Err(NOT_SET_UP.to_string());
+        };
+        let relay = Relay::new(&self.http_client, &config);
         let backend = relay.ensure_backend(project_id, &name).await.map_err(|e| message(relay_error(e)))?;
         sqlx::query("UPDATE projects SET relay_project_id = $1, updated_at = now() WHERE id = $2")
             .bind(backend.id)

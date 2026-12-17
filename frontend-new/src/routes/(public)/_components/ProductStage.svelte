@@ -6,31 +6,61 @@
 		view: 'home' | 'build';
 		theme: 'light' | 'dark';
 		alt: string;
+		assetUrl?: string;
 		priority?: boolean;
 	};
 
-	let { view, theme, alt, priority = false }: Props = $props();
+	let { view, theme, alt, assetUrl = '', priority = false }: Props = $props();
 
 	const HEIGHTS = { home: 900, build: 800 } as const;
 
 	const locale = getLocale() === 'en' ? 'en' : 'id';
 	const desktop = $derived(`/waitlist/${view}-desktop-${theme}-${locale}.webp`);
 	const mobile = $derived(`/waitlist/${view}-mobile-${theme}-${locale}.webp`);
+	const customUrl = $derived(assetUrl.trim());
+	const isVideo = $derived(/\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(customUrl));
 </script>
 
 <AuraStage flush>
-	<picture class="st-window">
-		<source media="(max-width: 640px)" srcset={mobile} width="390" height="844" />
-		<img
-			src={desktop}
-			width="1440"
-			height={HEIGHTS[view]}
-			{alt}
-			loading={priority ? 'eager' : 'lazy'}
-			fetchpriority={priority ? 'high' : 'auto'}
-			decoding="async"
-		/>
-	</picture>
+	{#if customUrl}
+		<div class="st-window">
+			{#if isVideo}
+				<video
+					src={customUrl}
+					autoplay
+					muted
+					loop
+					playsinline
+					controls
+					preload="metadata"
+					aria-label={alt}
+				>
+					<track kind="captions" />
+				</video>
+			{:else}
+				<img
+					src={customUrl}
+					{alt}
+					loading={priority ? 'eager' : 'lazy'}
+					fetchpriority={priority ? 'high' : 'auto'}
+					decoding="async"
+				/>
+			{/if}
+		</div>
+	{:else}
+		<picture class="st-window">
+			<source media="(max-width: 640px)" srcset={mobile} width="390" height="844" />
+			<img
+				src={desktop}
+				width="1440"
+				height={HEIGHTS[view]}
+				{alt}
+				loading={priority ? 'eager' : 'lazy'}
+				fetchpriority={priority ? 'high' : 'auto'}
+				decoding="async"
+			/>
+		</picture>
+	{/if}
 </AuraStage>
 
 <style>
@@ -38,7 +68,8 @@
 		display: block;
 	}
 
-	.st-window img {
+	.st-window img,
+	.st-window video {
 		display: block;
 		width: 100%;
 		height: auto;
@@ -55,6 +86,11 @@
 			object-fit: cover;
 			object-position: top;
 			border-radius: 26px 26px 0 0;
+		}
+
+		.st-window video {
+			width: 100%;
+			border-radius: var(--nv-r-md);
 		}
 	}
 </style>

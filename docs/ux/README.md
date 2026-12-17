@@ -10,7 +10,7 @@
 - **Live Design System Portal:** `http://localhost:5175/ds`
 - **Live Redesigned App Preview:** `http://localhost:5175/redesign`
 - **Design System Architecture Reference:** [docs/design-system-v4-wiki.md](../design-system-v4-wiki.md)
-- **Bundled Agent Skills (20 skills, zero setup):** `.agents/skills/` and `.claude/skills/`
+- **Bundled Agent Skills (zero setup):** `.agents/skills/` and `.claude/skills/`
 
 ## Active Guards
 

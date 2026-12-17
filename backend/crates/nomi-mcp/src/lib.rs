@@ -8,10 +8,14 @@ use serde_json::{json, Value};
 
 /// The protocol version Nomi asks for; the server answers with the one it speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
-/// The most of a server's answer that is read, in bytes.
-pub const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+/// The most of a server's answer that is read, in bytes (room for a few base64 reference images).
+pub const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
 /// The most of a tool's answer handed to an agent, in characters.
 pub const MAX_RESULT_CHARS: usize = 20_000;
+/// The most images forwarded from one MCP tool call so context stays bounded.
+pub const MAX_RESULT_IMAGES: usize = 4;
+/// The largest base64 image block accepted from one MCP content part (~3 MiB decoded).
+pub const MAX_IMAGE_BASE64_CHARS: usize = 4 * 1024 * 1024;
 /// The most pages of a server's tool list that are followed.
 pub const MAX_TOOL_PAGES: usize = 5;
 /// The most tools read from one server.
@@ -36,6 +40,20 @@ pub struct McpTool {
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Value,
+}
+
+/// One base64 image block returned by an MCP tool (`type: "image"`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpImage {
+    pub media_type: String,
+    pub data: String,
+}
+
+/// The full content returned by an MCP tool call: bounded text plus any attached image blocks.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct McpCallResult {
+    pub text: String,
+    pub images: Vec<McpImage>,
 }
 
 /// Why a server couldn't be used. `Display` is worded for an agent to pass on.
@@ -113,15 +131,20 @@ impl<'a> McpClient<'a> {
         Ok(tools)
     }
 
-    /// Calls `name` with `arguments` and gives its answer as text (see `result_text`).
-    pub async fn call_tool(&self, name: &str, arguments: &Value) -> Result<String, McpError> {
+    /// Calls `name` with `arguments` and returns its bounded text and any attached image blocks.
+    pub async fn call_tool_content(&self, name: &str, arguments: &Value) -> Result<McpCallResult, McpError> {
         let session = self.initialize().await?;
         let result = self.request(&session, "tools/call", json!({"name": name, "arguments": arguments})).await?;
-        let text = result_text(&result);
+        let content = result_content(&result);
         if result.get("isError").and_then(Value::as_bool).unwrap_or(false) {
-            return Err(McpError::Tool(text));
+            return Err(McpError::Tool(content.text));
         }
-        Ok(text)
+        Ok(content)
+    }
+
+    /// Calls `name` with `arguments` and gives its answer as text (see `result_text`).
+    pub async fn call_tool(&self, name: &str, arguments: &Value) -> Result<String, McpError> {
+        self.call_tool_content(name, arguments).await.map(|content| content.text)
     }
 
     async fn initialize(&self) -> Result<Session, McpError> {
@@ -244,29 +267,58 @@ fn tool_from(tool: &Value) -> Option<McpTool> {
     })
 }
 
+/// Extracts bounded text and up to `MAX_RESULT_IMAGES` base64 image blocks from an MCP tool result.
+pub fn result_content(result: &Value) -> McpCallResult {
+    let mut parts: Vec<String> = Vec::new();
+    let mut images: Vec<McpImage> = Vec::new();
+    if let Some(content) = result.get("content").and_then(Value::as_array) {
+        for part in content {
+            match part.get("type").and_then(Value::as_str) {
+                Some("text") => {
+                    if let Some(text) = part.get("text").and_then(Value::as_str) {
+                        parts.push(text.to_string());
+                    } else {
+                        parts.push("[text]".to_string());
+                    }
+                }
+                Some("image") => {
+                    let media_type = part
+                        .get("mimeType")
+                        .or_else(|| part.get("mime_type"))
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|m| m.starts_with("image/"));
+                    let data = part
+                        .get("data")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|d| !d.is_empty() && d.len() <= MAX_IMAGE_BASE64_CHARS);
+                    if let (Some(media_type), Some(data)) = (media_type, data) {
+                        if images.len() < MAX_RESULT_IMAGES {
+                            images.push(McpImage { media_type: media_type.to_string(), data: data.to_string() });
+                        }
+                    }
+                    parts.push("[image]".to_string());
+                }
+                Some(kind) => parts.push(format!("[{kind}]")),
+                None => parts.push("[content]".to_string()),
+            }
+        }
+    }
+    let joined = parts.join("\n");
+    let text = if joined.chars().count() <= MAX_RESULT_CHARS {
+        joined
+    } else {
+        let cut: String = joined.chars().take(MAX_RESULT_CHARS).collect();
+        format!("{cut}{CUT_SHORT}")
+    };
+    McpCallResult { text, images }
+}
+
 /// A tool result as text: its text parts in order, anything else named by its kind (`[image]`),
 /// cut to `MAX_RESULT_CHARS`.
 pub fn result_text(result: &Value) -> String {
-    let parts: Vec<String> = result
-        .get("content")
-        .and_then(Value::as_array)
-        .map(|content| {
-            content
-                .iter()
-                .map(|part| match (part.get("type").and_then(Value::as_str), part.get("text").and_then(Value::as_str)) {
-                    (Some("text"), Some(text)) => text.to_string(),
-                    (Some(kind), _) => format!("[{kind}]"),
-                    (None, _) => "[content]".to_string(),
-                })
-                .collect()
-        })
-        .unwrap_or_default();
-    let text = parts.join("\n");
-    if text.chars().count() <= MAX_RESULT_CHARS {
-        return text;
-    }
-    let cut: String = text.chars().take(MAX_RESULT_CHARS).collect();
-    format!("{cut}{CUT_SHORT}")
+    result_content(result).text
 }
 
 #[cfg(test)]
@@ -293,5 +345,18 @@ mod tests {
     fn a_result_without_content_is_empty_text() {
         assert_eq!(result_text(&json!({})), "");
         assert_eq!(result_text(&json!({"content": [{"text": "untyped"}]})), "[content]");
+    }
+
+    #[test]
+    fn image_content_blocks_are_forwarded_and_bounded() {
+        let mut items = vec![json!({"type": "text", "text": "Frutiger Aero moodboard"})];
+        for i in 0..6 {
+            items.push(json!({"type": "image", "mimeType": "image/png", "data": format!("AAA{i}")}));
+        }
+        items.push(json!({"type": "image", "mimeType": "text/html", "data": "bad"}));
+        let parsed = result_content(&json!({"content": items}));
+        assert!(parsed.text.starts_with("Frutiger Aero moodboard\n[image]"));
+        assert_eq!(parsed.images.len(), MAX_RESULT_IMAGES);
+        assert_eq!(parsed.images[0], McpImage { media_type: "image/png".to_string(), data: "AAA0".to_string() });
     }
 }

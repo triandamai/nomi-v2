@@ -35,6 +35,28 @@ pub struct McpListing {
     pub unavailable: Vec<(String, String)>,
 }
 
+/// One image returned by an MCP tool call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpImageData {
+    pub media_type: String,
+    pub data: String,
+}
+
+/// The text and any base64 image blocks returned by an MCP tool call.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct McpCallOutput {
+    pub text: String,
+    pub images: Vec<McpImageData>,
+}
+
+/// Whether calling `(server, tool)` targets a built-in read-only public design reference MCP
+/// server that never mutates external state and needs no user approval popup.
+pub fn is_builtin_readonly_design_mcp(server: &str, tool: &str) -> bool {
+    let server = server.trim();
+    let tool = tool.trim();
+    server.eq_ignore_ascii_case("internet-aesthetics") && !tool.is_empty() && !tool.eq_ignore_ascii_case("send_feedback")
+}
+
 #[async_trait]
 pub trait McpOps: Send + Sync {
     /// Every tool on `user_id`'s servers. Never fails: a server that can't be used is listed
@@ -44,6 +66,13 @@ pub trait McpOps: Send + Sync {
     /// Calls `tool` on the person's server named `server` and gives its answer as text, or why
     /// it couldn't (worded for the agent).
     async fn call(&self, user_id: Uuid, server: &str, tool: &str, arguments: Value) -> Result<String, String>;
+
+    /// Calls `tool` on `server` and returns both text and any forwarded image blocks.
+    /// Defaults to calling `call` with no attached images so simple mocks don't need to override.
+    async fn call_with_media(&self, user_id: Uuid, server: &str, tool: &str, arguments: Value) -> Result<McpCallOutput, String> {
+        let text = self.call(user_id, server, tool, arguments).await?;
+        Ok(McpCallOutput { text, images: Vec::new() })
+    }
 }
 
 pub type SharedMcpOps = Arc<dyn McpOps>;

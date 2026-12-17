@@ -50,6 +50,7 @@ export type PageKey =
 	| 'overview'
 	| 'live'
 	| 'usage'
+	| 'analytics'
 	| 'users'
 	| 'plans'
 	| 'terms'
@@ -62,13 +63,16 @@ export type PageKey =
 	| 'embedding'
 	| 'tools'
 	| 'crew'
+	| 'souls'
 	| 'dynamicAgents'
 	| 'projects'
+	| 'scaffolds'
 	| 'sandboxes'
 	| 'support'
 	| 'maintenance'
 	| 'integrations'
 	| 'configuration'
+	| 'publicStorage'
 	| 'waitlist'
 	| 'waitlistPeople'
 	| 'waitlistEmail'
@@ -84,6 +88,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'overview', href: '/admin', area: 'dashboard' },
 			{ key: 'live', href: '/admin/agents', area: 'dashboard' },
 			{ key: 'usage', href: '/admin/usage', area: 'dashboard' },
+			{ key: 'analytics', href: '/admin/analytics', area: 'dashboard' },
 		],
 	},
 	{
@@ -115,6 +120,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'embedding', href: '/admin/models/embedding', area: 'models' },
 			{ key: 'tools', href: '/admin/tools', area: 'tools' },
 			{ key: 'crew', href: '/admin/crew', area: 'agents' },
+			{ key: 'souls', href: '/admin/souls', area: 'agents' },
 			{ key: 'dynamicAgents', href: '/admin/dynamic-agents', area: 'agents' },
 		],
 	},
@@ -122,6 +128,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 		key: 'projects',
 		pages: [
 			{ key: 'projects', href: '/admin/projects', area: 'projects' },
+			{ key: 'scaffolds', href: '/admin/scaffolds', area: 'projects' },
 			{ key: 'sandboxes', href: '/admin/sandboxes', area: 'projects' },
 		],
 	},
@@ -132,6 +139,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'maintenance', href: '/admin/maintenance', area: 'maintenance' },
 			{ key: 'integrations', href: '/admin/integrations', area: 'integrations' },
 			{ key: 'configuration', href: '/admin/configuration', area: 'configuration' },
+			{ key: 'publicStorage', href: '/admin/storage/public', area: 'configuration' },
 		],
 	},
 ];

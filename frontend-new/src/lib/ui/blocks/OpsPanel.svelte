@@ -54,7 +54,7 @@
 			</div>
 		</div>
 	{:else}
-		<div class="op-table-wrap" tabindex="0" role="region" aria-label="Orders table">
+		<div class="op-table-wrap" role="region" aria-label="Orders table">
 			<table class="op-table">
 				<thead>
 					<tr>

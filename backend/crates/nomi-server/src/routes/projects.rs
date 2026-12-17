@@ -187,6 +187,10 @@ pub struct CreateProjectRequest {
     pub org_id: Option<Uuid>,
     /// `web` (the default), `presentation` or `video`.
     pub kind: Option<String>,
+    /// Optional initial SEO & OpenGraph metadata configured during project creation.
+    pub seo: Option<crate::routes::project_seo::UpdateProjectSeoRequest>,
+    /// Opt-in flag to pre-scaffold the `/admin` dashboard module on new web projects.
+    pub include_admin: Option<bool>,
 }
 
 /// The kinds of project there are.
@@ -230,6 +234,65 @@ pub async fn create_project_session(
     let created = start_project(&state, claims.sub, claims.active_org_id, org_id, "New project").await?;
     if kind != "web" {
         sqlx::query("UPDATE projects SET kind = $2 WHERE id = $1").bind(created.project_id).bind(kind).execute(&state.pool).await.map_err(internal("failed to create project"))?;
+    }
+    if let Some(ref seo) = req.seo {
+        if let Err((status, _)) = crate::routes::project_seo::apply_seo_update(&state.pool, created.project_id, seo).await {
+            if status == StatusCode::BAD_REQUEST {
+                return Err((StatusCode::BAD_REQUEST, "invalid SEO metadata"));
+            }
+            return Err((StatusCode::INTERNAL_SERVER_ERROR, "failed to save project SEO"));
+        }
+    }
+    if kind == "web" {
+        let is_playground: bool = sqlx::query_scalar("SELECT is_playground FROM users WHERE id = $1")
+            .bind(claims.sub)
+            .fetch_optional(&state.pool)
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or(false);
+        if !is_playground {
+            if let Ok(mut conn) = state.pool.acquire().await {
+                if let Err(e) = nomi_agent_coding::scaffolds::seed_project_with_options(
+                    &mut conn,
+                    &state.project_storage,
+                    created.project_id,
+                    "sveltekit",
+                    req.include_admin.unwrap_or(false),
+                )
+                .await
+                {
+                    tracing::warn!(error = %e, project_id = %created.project_id, "failed to seed default scaffold");
+                } else if let Ok(seo) = crate::routes::project_seo::load_seo(&state.pool, created.project_id).await {
+                if let Ok(Some(bytes)) = state
+                    .project_storage
+                    .get_bytes(&project_file_key(created.project_id, "src/app.html"))
+                    .await
+                {
+                    let mut html_files = vec![("src/app.html".to_string(), bytes)];
+                    let app_base = crate::public_url::app_url();
+                    if crate::routes::project_seo::with_seo_meta(
+                        &mut html_files,
+                        &seo,
+                        "New project",
+                        None,
+                        None,
+                        app_base.as_deref(),
+                    ) > 0
+                    {
+                        let _ = nomi_agent_coding::files::save_bytes(
+                            &mut conn,
+                            &state.project_storage,
+                            created.project_id,
+                            "src/app.html",
+                            &html_files[0].1,
+                        )
+                        .await;
+                    }
+                    }
+                }
+            }
+        }
     }
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -324,6 +387,8 @@ pub struct ProjectDetailResponse {
     /// Set when the chat asked about is one of the project's issue chats rather than its own.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub issue: Option<IssueChatRef>,
+    /// Project SEO & OpenGraph metadata for social sharing and search indexing.
+    pub seo: crate::routes::project_seo::ProjectSeo,
 }
 
 /// The issue a project's issue chat works on.
@@ -392,6 +457,9 @@ pub async fn get_project(
         tracing::error!(error = %e, "failed to load project context");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
+    let seo = crate::routes::project_seo::load_seo(&state.pool, project_id)
+        .await
+        .unwrap_or_default();
 
     Ok(Json(ProjectDetailResponse {
         id: project_id,
@@ -410,6 +478,7 @@ pub async fn get_project(
         open_issues,
         backend,
         issue: None,
+        seo,
     }))
 }
 
@@ -476,6 +545,10 @@ pub async fn get_project_by_session(
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to load project")
     })?;
 
+    let seo = crate::routes::project_seo::load_seo(&state.pool, project_id)
+        .await
+        .unwrap_or_default();
+
     Ok(Json(ProjectDetailResponse {
         id: project_id,
         name,
@@ -493,6 +566,7 @@ pub async fn get_project_by_session(
         open_issues,
         backend,
         issue,
+        seo,
     }))
 }
 

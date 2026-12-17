@@ -1,11 +1,9 @@
-import { APP_VERSION } from '$lib/version';
-import { getMaintenance } from '$lib/server/maintenance';
+import { env } from '$env/dynamic/public';
+import { domainsFrom, LANDING_ROUTE, landingUrl } from '$lib/domains';
+import { THEME_COOKIE } from '$lib/theme';
 import type { LayoutServerLoad } from './$types';
 
-// Every sign-in screen ends with this build's version and whether Nomi is up: the status line says
-// what's true, so it reads "under maintenance" while the backend says so.
-export const load: LayoutServerLoad = async ({ fetch }) => ({
-	version: APP_VERSION,
-	year: new Date().getFullYear(),
-	healthy: !(await getMaintenance(fetch)),
+export const load: LayoutServerLoad = async ({ cookies, url }) => ({
+	theme: cookies.get(THEME_COOKIE) === 'dark' ? ('dark' as const) : ('light' as const),
+	home: landingUrl(url, domainsFrom(env), LANDING_ROUTE),
 });

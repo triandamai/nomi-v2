@@ -1,0 +1,462 @@
+{
+  "suite": "release-smoke",
+  "mode": "mock",
+  "model": "nomi-eval-mock",
+  "startedAt": "2026-12-13T13:46:11.972Z",
+  "finishedAt": "2026-12-13T13:46:24.227Z",
+  "summary": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "taskSuccess": 1,
+    "passRate": 1,
+    "failureRate": 0,
+    "accuracy": 100,
+    "score": 100,
+    "tokensUsed": {
+      "prompt": 102620,
+      "completion": 706,
+      "total": 103326,
+      "meanPerTurn": 8611
+    },
+    "p50Ms": 802,
+    "p95Ms": 1618,
+    "medianScore": null
+  },
+  "byAgent": {
+    "supervisor": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 5291,
+        "completion": 56,
+        "total": 5347,
+        "meanPerTurn": 5347
+      },
+      "p50Ms": 832,
+      "p95Ms": 832,
+      "medianScore": null
+    },
+    "chitchat": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 5749,
+        "completion": 47,
+        "total": 5796,
+        "meanPerTurn": 5796
+      },
+      "p50Ms": 807,
+      "p95Ms": 807,
+      "medianScore": null
+    },
+    "planning": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 9891,
+        "completion": 23,
+        "total": 9914,
+        "meanPerTurn": 9914
+      },
+      "p50Ms": 799,
+      "p95Ms": 799,
+      "medianScore": null
+    },
+    "coding": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 9675,
+        "completion": 125,
+        "total": 9800,
+        "meanPerTurn": 9800
+      },
+      "p50Ms": 802,
+      "p95Ms": 802,
+      "medianScore": null
+    },
+    "design": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 21746,
+        "completion": 56,
+        "total": 21802,
+        "meanPerTurn": 21802
+      },
+      "p50Ms": 811,
+      "p95Ms": 811,
+      "medianScore": null
+    },
+    "files": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 5775,
+        "completion": 50,
+        "total": 5825,
+        "meanPerTurn": 5825
+      },
+      "p50Ms": 831,
+      "p95Ms": 831,
+      "medianScore": null
+    },
+    "money": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 5802,
+        "completion": 32,
+        "total": 5834,
+        "meanPerTurn": 5834
+      },
+      "p50Ms": 820,
+      "p95Ms": 820,
+      "medianScore": null
+    },
+    "reminders": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 5351,
+        "completion": 33,
+        "total": 5384,
+        "meanPerTurn": 5384
+      },
+      "p50Ms": 797,
+      "p95Ms": 797,
+      "medianScore": null
+    },
+    "health": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 7562,
+        "completion": 28,
+        "total": 7590,
+        "meanPerTurn": 7590
+      },
+      "p50Ms": 789,
+      "p95Ms": 789,
+      "medianScore": null
+    },
+    "workspace": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 9501,
+        "completion": 150,
+        "total": 9651,
+        "meanPerTurn": 9651
+      },
+      "p50Ms": 796,
+      "p95Ms": 796,
+      "medianScore": null
+    },
+    "personality": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 10222,
+        "completion": 55,
+        "total": 10277,
+        "meanPerTurn": 10277
+      },
+      "p50Ms": 1618,
+      "p95Ms": 1618,
+      "medianScore": null
+    },
+    "inspector": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "taskSuccess": 1,
+      "passRate": 1,
+      "failureRate": 0,
+      "accuracy": 100,
+      "score": 100,
+      "tokensUsed": {
+        "prompt": 6055,
+        "completion": 51,
+        "total": 6106,
+        "meanPerTurn": 6106
+      },
+      "p50Ms": 800,
+      "p95Ms": 800,
+      "medianScore": null
+    }
+  },
+  "results": [
+    {
+      "id": "SMOKE-SUPERVISOR",
+      "scenarioId": "SMOKE-SUPERVISOR",
+      "replicate": 1,
+      "agent": "supervisor",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 5291,
+        "completion": 56,
+        "total": 5347
+      },
+      "durationMs": 832,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-CHITCHAT",
+      "scenarioId": "SMOKE-CHITCHAT",
+      "replicate": 1,
+      "agent": "chitchat",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 5749,
+        "completion": 47,
+        "total": 5796
+      },
+      "durationMs": 807,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-PLANNING",
+      "scenarioId": "SMOKE-PLANNING",
+      "replicate": 1,
+      "agent": "planning",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 9891,
+        "completion": 23,
+        "total": 9914
+      },
+      "durationMs": 799,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-CODING",
+      "scenarioId": "SMOKE-CODING",
+      "replicate": 1,
+      "agent": "coding",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 9675,
+        "completion": 125,
+        "total": 9800
+      },
+      "durationMs": 802,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-DESIGN",
+      "scenarioId": "SMOKE-DESIGN",
+      "replicate": 1,
+      "agent": "design",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 21746,
+        "completion": 56,
+        "total": 21802
+      },
+      "durationMs": 811,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-FILES",
+      "scenarioId": "SMOKE-FILES",
+      "replicate": 1,
+      "agent": "files",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 5775,
+        "completion": 50,
+        "total": 5825
+      },
+      "durationMs": 831,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-MONEY",
+      "scenarioId": "SMOKE-MONEY",
+      "replicate": 1,
+      "agent": "money",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 5802,
+        "completion": 32,
+        "total": 5834
+      },
+      "durationMs": 820,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-REMINDERS",
+      "scenarioId": "SMOKE-REMINDERS",
+      "replicate": 1,
+      "agent": "reminders",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 5351,
+        "completion": 33,
+        "total": 5384
+      },
+      "durationMs": 797,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-HEALTH",
+      "scenarioId": "SMOKE-HEALTH",
+      "replicate": 1,
+      "agent": "health",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 7562,
+        "completion": 28,
+        "total": 7590
+      },
+      "durationMs": 789,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-WORKSPACE",
+      "scenarioId": "SMOKE-WORKSPACE",
+      "replicate": 1,
+      "agent": "workspace",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 9501,
+        "completion": 150,
+        "total": 9651
+      },
+      "durationMs": 796,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-PERSONALITY",
+      "scenarioId": "SMOKE-PERSONALITY",
+      "replicate": 1,
+      "agent": "personality",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 10222,
+        "completion": 55,
+        "total": 10277
+      },
+      "durationMs": 1618,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    },
+    {
+      "id": "SMOKE-INSPECTOR",
+      "scenarioId": "SMOKE-INSPECTOR",
+      "replicate": 1,
+      "agent": "inspector",
+      "passed": true,
+      "accuracy": 100,
+      "tokens": {
+        "prompt": 6055,
+        "completion": 51,
+        "total": 6106
+      },
+      "durationMs": 800,
+      "judgeScore": null,
+      "failures": [],
+      "notes": ""
+    }
+  ]
+}

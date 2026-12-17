@@ -6,27 +6,35 @@
 
 	type Props = {
 		title: string;
-		roleTag: string;
-		preview: string;
+		roleTag?: string;
+		preview?: string;
 		updated: string;
 		agent: CrewId;
 		members?: CrewId[];
 		unread?: number;
 		needsYou?: boolean;
+		working?: boolean;
 		active?: boolean;
+		needsLabel?: string;
+		unreadLabel?: string;
+		workingLabel?: string;
 		onclick?: () => void;
 	};
 
 	let {
 		title,
-		roleTag,
-		preview,
+		roleTag = '',
+		preview = '',
 		updated,
 		agent,
 		members,
 		unread = 0,
 		needsYou = false,
+		working = false,
 		active = false,
+		needsLabel = 'Needs decision',
+		unreadLabel,
+		workingLabel = 'Working',
 		onclick,
 	}: Props = $props();
 </script>
@@ -36,6 +44,7 @@
 	class="cr-row"
 	data-active={active}
 	data-needs={needsYou ? 'true' : undefined}
+	data-working={working ? 'true' : undefined}
 	{onclick}
 >
 	<span class="cr-mascot">
@@ -49,21 +58,27 @@
 			<Mascot {agent} size={32} live={false} />
 		{/if}
 		{#if needsYou}
-			<span class="cr-needs-dot" aria-label="Needs decision">
+			<span class="cr-needs-dot" aria-label={needsLabel}>
 				<Icon icon={HelpCircle} size={12} />
 			</span>
+		{:else if working}
+			<span class="cr-working-dot" aria-label={workingLabel}></span>
 		{:else if unread > 0}
-			<span class="cr-unread-dot" aria-label="{unread} unread">{unread}</span>
+			<span class="cr-unread-dot" aria-label={unreadLabel ?? `${unread} unread`}>{unread}</span>
 		{/if}
 	</span>
 
 	<span class="cr-body">
 		<span class="cr-top">
 			<span class="cr-name">{title}</span>
-			<span class="cr-role">{roleTag}</span>
+			{#if roleTag}
+				<span class="cr-role">{roleTag}</span>
+			{/if}
 			<span class="cr-time">{updated}</span>
 		</span>
-		<span class="cr-preview">{preview}</span>
+		{#if preview}
+			<span class="cr-preview">{preview}</span>
+		{/if}
 	</span>
 </button>
 
@@ -138,6 +153,17 @@
 	.cr-unread-dot {
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
+	}
+
+	.cr-working-dot {
+		position: absolute;
+		right: 0;
+		bottom: 0;
+		width: 11px;
+		height: 11px;
+		border-radius: 999px;
+		border: 2px solid var(--nv-rail);
+		background: var(--nv-accent);
 	}
 
 	.cr-body {

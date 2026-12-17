@@ -12,6 +12,8 @@
 	import TextField from '$lib/ds/inputs/TextField.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import BuildRunnerConfigSection from './BuildRunnerConfigSection.svelte';
+	import RelayConfigSection from './RelayConfigSection.svelte';
 	import SandboxConfigSection from './SandboxConfigSection.svelte';
 	import SupportFeatureConfigSection from './SupportFeatureConfigSection.svelte';
 
@@ -40,11 +42,47 @@
 						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
 					: null}
 			/>
+		{:else if section.name === 'relay'}
+			<RelayConfigSection
+				{section}
+				{canManage}
+				sharedDevRelay={mine('provisionRelayDev', section.name) && form?.ok && 'status' in form.data
+					? (form.data as { status: import('$lib/admin/api').SharedDevRelayStatus }).status
+					: data.sharedDevRelay}
+				feedback={mine('save', section.name)
+					? form?.ok
+						? { ok: true }
+						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
+					: null}
+				provisionFeedback={mine('provisionRelayDev', section.name)
+					? form?.ok
+						? { ok: true }
+						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
+					: null}
+			/>
 		{:else if section.name === 'support_feature'}
 			<SupportFeatureConfigSection
 				{section}
 				{canManage}
 				feedback={mine('save', section.name)
+					? form?.ok
+						? { ok: true }
+						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
+					: null}
+			/>
+		{:else if section.name === 'build_runner'}
+			<BuildRunnerConfigSection
+				{section}
+				{canManage}
+				shipyardBuilder={mine('provisionShipyardBuilder', section.name) && form?.ok && 'status' in form.data
+					? (form.data as { status: import('$lib/admin/api').ShipyardBuilderStatus }).status
+					: data.shipyardBuilder}
+				feedback={mine('save', section.name)
+					? form?.ok
+						? { ok: true }
+						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }
+					: null}
+				provisionFeedback={mine('provisionShipyardBuilder', section.name)
 					? form?.ok
 						? { ok: true }
 						: { ok: false, detail: form && !form.ok ? form.problem?.message || undefined : undefined }

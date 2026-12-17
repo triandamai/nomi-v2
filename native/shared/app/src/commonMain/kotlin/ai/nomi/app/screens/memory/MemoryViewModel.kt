@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.memory
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.MemoryRepository
 import ai.nomi.network.MemoryItemDto
 import androidx.lifecycle.ViewModel
@@ -54,7 +54,7 @@ class MemoryViewModel(
                 )
                 applyFilters()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "memory: load") { error, _ ->
+                Executor.handle(throwable, context = "memory: load") { error, _ ->
                     _uiState.value = _uiState.value.copy(loading = false, error = error.message)
                     errorCenter?.report(error, onRetry = ::loadMemories)
                 }
@@ -119,7 +119,7 @@ class MemoryViewModel(
                 _uiState.value = _uiState.value.copy(saving = false, editOpen = false, editingMemory = null)
                 loadMemories()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "memory: edit") { error, _ ->
+                Executor.handle(throwable, context = "memory: edit") { error, _ ->
                     _uiState.value = _uiState.value.copy(saving = false, error = error.message)
                     errorCenter?.report(error) { saveEdit(content, kind) }
                 }
@@ -132,7 +132,7 @@ class MemoryViewModel(
             repository.confirmMemory(id).onSuccess {
                 loadMemories()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "memory: confirm") { error, _ ->
+                Executor.handle(throwable, context = "memory: confirm") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { confirmMemory(id) }
                 }
@@ -145,7 +145,7 @@ class MemoryViewModel(
             repository.deleteMemory(id).onSuccess {
                 loadMemories()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "memory: delete") { error, _ ->
+                Executor.handle(throwable, context = "memory: delete") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { deleteMemory(id) }
                 }

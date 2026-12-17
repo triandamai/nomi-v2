@@ -27,6 +27,7 @@ pub async fn register_user(
     email: &str,
     password: &str,
     org_mode: OrgMode,
+    attribution: &crate::onboarding::Attribution,
 ) -> Result<Uuid, RegistrationError> {
     // An address held by an account closed past its grace is free again.
     let mut conn = pool.acquire().await?;
@@ -63,6 +64,7 @@ pub async fn register_user(
         return Err(RegistrationError::InvalidInvite);
     }
     crate::beta::note_signup(&mut tx, user_id, email).await?;
+    crate::onboarding::open(&mut tx, user_id, attribution).await?;
 
     tx.commit().await?;
     Ok(user_id)
@@ -72,7 +74,12 @@ pub async fn register_user(
 /// is of a random secret nobody knows, so password sign-in stays off until they set one), the
 /// email already confirmed by the code, and the invite's workspace, or a personal one of their own
 /// when there's no invite or it no longer works.
-pub async fn create_from_code(conn: &mut PgConnection, email: &str, invite_code: Option<&str>) -> Result<Uuid, RegistrationError> {
+pub async fn create_from_code(
+    conn: &mut PgConnection,
+    email: &str,
+    invite_code: Option<&str>,
+    attribution: &crate::onboarding::Attribution,
+) -> Result<Uuid, RegistrationError> {
     if !crate::beta::signup_open(conn, email).await? {
         return Err(RegistrationError::BetaClosed);
     }
@@ -110,6 +117,7 @@ pub async fn create_from_code(conn: &mut PgConnection, email: &str, invite_code:
             .await?;
     }
     crate::beta::note_signup(conn, user_id, email).await?;
+    crate::onboarding::open(conn, user_id, attribution).await?;
     Ok(user_id)
 }
 

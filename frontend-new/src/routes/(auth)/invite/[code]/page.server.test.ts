@@ -25,13 +25,13 @@ const open = (answer: Parameters<typeof fakeBackend>[0], signedIn = true) => {
 describe('an invite: the page', () => {
 	it('asks someone signed out to make an account or sign in first, without asking the backend', async () => {
 		const { api, run } = open(() => json(invite), false);
-		expect(await run()).toEqual({ code: 'Xk29', signedIn: false, invite: null, missing: false, failed: false });
+		expect(await run()).toEqual({ code: 'Xk29', signedIn: false, invite: null, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
 		expect(api.calls).toEqual([]);
 	});
 
 	it('shows what the invite is for and where it stands', async () => {
 		const { api, run } = open(() => json(invite));
-		expect(await run()).toEqual({ code: 'Xk29', signedIn: true, invite: { ...invite, email: 'a••@nomi.test' }, missing: false, failed: false });
+		expect(await run()).toEqual({ code: 'Xk29', signedIn: true, invite: { ...invite, email: 'a••@nomi.test' }, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/invites/Xk29', method: 'GET' });
 	});
 

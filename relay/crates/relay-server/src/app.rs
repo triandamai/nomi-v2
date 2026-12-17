@@ -257,6 +257,9 @@ pub fn router(relay: Arc<Relay>, control_key: String) -> Router {
             if let Some(mode) = relay.standalone() {
                 return standalone_route(&relay, mode, &control, &gateway, request).await;
             }
+            if let Some(mode) = relay.shared_mode().filter(|m| m.config.path_routing) {
+                return path_route(mode, &control, &gateway, request).await;
+            }
             let host = request.headers().get(HOST).and_then(|v| v.to_str().ok()).unwrap_or_default();
             let project = relay.live().ok().and_then(|live| relay_gateway::host::route(host, &live.settings.public_domain));
             match project {
@@ -271,12 +274,15 @@ pub fn router(relay: Arc<Relay>, control_key: String) -> Router {
 const CONTROL_PREFIX: &str = "/control";
 const HEALTH_PATH: &str = "/health";
 
+fn is_control_path(path: &str) -> bool {
+    path == HEALTH_PATH || path == CONTROL_PREFIX || path.starts_with(&format!("{CONTROL_PREFIX}/"))
+}
+
 /// A standalone Relay has one host for both: `/control/…` and `/health` go to the control plane
 /// (which still checks the control key), anything else to the gateway as its one project,
 /// whatever the hostname.
 async fn standalone_route(relay: &Relay, mode: &relay_control::StandaloneMode, control: &Router, gateway: &Gateway, request: Request) -> Response {
-    let path = request.uri().path();
-    if path == HEALTH_PATH || path == CONTROL_PREFIX || path.starts_with(&format!("{CONTROL_PREFIX}/")) {
+    if is_control_path(request.uri().path()) {
         return control.clone().oneshot(request).await.unwrap_or_else(|never| match never {});
     }
     match relay_control::state::environment(relay, mode.config.project, mode.config.env).await {
@@ -284,6 +290,39 @@ async fn standalone_route(relay: &Relay, mode: &relay_control::StandaloneMode, c
         Ok(None) => crate::gateway::refuse(StatusCode::SERVICE_UNAVAILABLE, relay_control::NOT_CONFIGURED, "this backend hasn't been set up yet"),
         Err(e) => crate::gateway::refuse(StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL", &e.to_string()),
     }
+}
+
+/// A path-routed shared Relay serves `/control/…` and `/health` at the root and each project
+/// under `/p/<slug>/…`, stripping `/p/<slug>` before handing the request to the gateway.
+async fn path_route(mode: &relay_control::SharedMode, control: &Router, gateway: &Gateway, mut request: Request) -> Response {
+    let path = request.uri().path().to_string();
+    if is_control_path(&path) {
+        return control.clone().oneshot(request).await.unwrap_or_else(|never| match never {});
+    }
+    let Some(after_prefix) = path.strip_prefix(relay_core::names::PROJECT_PATH_PREFIX) else {
+        return crate::gateway::refuse(StatusCode::NOT_FOUND, "RELAY_NOT_FOUND", "No project lives at this path: use /p/<slug>/….");
+    };
+    let (slug, rest) = match after_prefix.split_once('/') {
+        Some((slug, rest)) => (slug, format!("/{rest}")),
+        None => (after_prefix, "/".to_string()),
+    };
+    if slug.is_empty() {
+        return crate::gateway::refuse(StatusCode::NOT_FOUND, "RELAY_NOT_FOUND", "No project lives at this path: use /p/<slug>/….");
+    }
+    let path_and_query = match request.uri().query() {
+        Some(query) => format!("{rest}?{query}"),
+        None => rest,
+    };
+    let mut parts = request.uri().clone().into_parts();
+    parts.path_and_query = match path_and_query.parse() {
+        Ok(pq) => Some(pq),
+        Err(_) => return crate::gateway::refuse(StatusCode::BAD_REQUEST, "RELAY_BAD_PATH", "Invalid request path."),
+    };
+    match axum::http::Uri::from_parts(parts) {
+        Ok(uri) => *request.uri_mut() = uri,
+        Err(_) => return crate::gateway::refuse(StatusCode::BAD_REQUEST, "RELAY_BAD_PATH", "Invalid request path."),
+    }
+    gateway.handle(slug.to_string(), mode.config.env, request).await
 }
 
 fn control_router(relay: Arc<Relay>, control_key: String) -> Router {

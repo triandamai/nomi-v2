@@ -37,6 +37,11 @@ describe('joining the waiting list', () => {
 
 	it('carries a visitor sent from sign in with their address, and stays open when the backend can’t say', async () => {
 		const page = await load(fakeEvent({ url: 'http://localhost/waitlist?from=sign-in&email=budi%40gmail.com' }) as never);
-		expect(page).toMatchObject({ fromAuth: true, email: 'budi@gmail.com', status: { open: true, beta: 'open', launchDate: '2027-02-07' } });
+		expect(page).toMatchObject({
+			fromAuth: true,
+			email: 'budi@gmail.com',
+			status: { open: true, beta: 'open', launchDate: '2027-02-07' },
+			launchVideo: { video: null, showStage: false },
+		});
 	});
 });

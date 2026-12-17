@@ -1,45 +1,36 @@
-import PDFDocument from 'pdfkit';
+import { PDFDocument, PDFName, PDFString, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import { marked, type Token, type Tokens } from 'marked';
 import { m } from '$lib/paraglide/messages';
 import { legalDate } from '$lib/legal/dates';
 import type { LegalLang } from '$lib/legal/links';
 import type { LegalDoc } from './legal';
 
-// A legal document's PDF ("Unduh PDF"), made on request from the version the backend has, so a
-// document edited in Admin downloads as it now reads: A4, the header (LEGAL · VERSI x, the title,
-// the summary, the dates, the binding-language notice), the text, and the operator at the end; the
-// operator and the page on every page's foot. Pure JavaScript (pdfkit and its built-in Helvetica):
-// the production image has no browser to print with.
-
-const INK = '#1c1c1c';
-const GREY = '#5c5c5c';
-const FAINT = '#737373';
-const RULE = '#d9d9d9';
-
-const REGULAR = 'Helvetica';
-const BOLD = 'Helvetica-Bold';
-const ITALIC = 'Helvetica-Oblique';
-const BOLD_ITALIC = 'Helvetica-BoldOblique';
-const MONO = 'Courier';
-
+const A4_WIDTH = 595.28;
+const A4_HEIGHT = 841.89;
 const MARGIN = 56;
+const BOTTOM_MARGIN = 64;
 const BODY = 10.5;
+const LINE_GAP = 2.5;
 
+const INK = rgb(0x1c / 255, 0x1c / 255, 0x1c / 255);
+const GREY = rgb(0x5c / 255, 0x5c / 255, 0x5c / 255);
+const FAINT = rgb(0x73 / 255, 0x73 / 255, 0x73 / 255);
+const RULE = rgb(0xd9 / 255, 0xd9 / 255, 0xd9 / 255);
+
+type Color = ReturnType<typeof rgb>;
+type FontKind = 'regular' | 'bold' | 'italic' | 'boldItalic' | 'mono';
+type Fonts = Record<FontKind, PDFFont>;
 type Run = { text: string; bold?: boolean; italic?: boolean; mono?: boolean; link?: string };
-type Doc = PDFKit.PDFDocument;
 
-/** The file a document's PDF is saved as. */
 export const legalPdfName = (doc: Pick<LegalDoc, 'slug' | 'version' | 'lang'>) => `${doc.slug}-v${doc.version}-${doc.lang}.pdf`;
 
-// Helvetica's built-in encoding is Windows-1252: what it can't draw is spelled out or replaced.
 const CP1252 = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
-const SPELLED: Record<string, string> = { '→': '->', '←': '<-', '≤': '<=', '≥': '>=', '≈': '~', '✓': 'v', '−': '-', ' ': ' ', ' ': ' ', ' ': ' ' };
+const SPELLED: Record<string, string> = { '→': '->', '←': '<-', '≤': '<=', '≥': '>=', '≈': '~', '✓': 'v', '−': '-', '\u00a0': ' ', '\u2009': ' ', '\u202f': ' ' };
 const drawable = (text: string) => [...text].map((char) => (char.charCodeAt(0) <= 0xff || CP1252.has(char) ? char : (SPELLED[char] ?? '?'))).join('');
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
 const decode = (text: string) => text.replace(/&(amp|lt|gt|quot|#39);/g, (entity) => ENTITIES[entity] ?? entity);
 
-/** A block's inline Markdown as runs of one style each. */
 function runsOf(tokens: Token[] | undefined, style: Omit<Run, 'text'> = {}): Run[] {
 	return (tokens ?? []).flatMap((token): Run[] => {
 		switch (token.type) {
@@ -66,68 +57,191 @@ function runsOf(tokens: Token[] | undefined, style: Omit<Run, 'text'> = {}): Run
 	});
 }
 
-const fontOf = (run: Run) => (run.mono ? MONO : run.bold && run.italic ? BOLD_ITALIC : run.bold ? BOLD : run.italic ? ITALIC : REGULAR);
+const fontKeyOf = (run: Run): FontKind => (run.mono ? 'mono' : run.bold && run.italic ? 'boldItalic' : run.bold ? 'bold' : run.italic ? 'italic' : 'regular');
+
+type StyledWord = { text: string; font: PDFFont; color: Color; link?: string; newline?: boolean };
 
 class Writer {
+	page: PDFPage;
+	y: number;
+
 	constructor(
-		readonly pdf: Doc,
+		readonly pdf: PDFDocument,
+		readonly fonts: Fonts,
 		readonly origin: string,
-	) {}
+	) {
+		this.page = pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+		this.y = A4_HEIGHT - MARGIN;
+	}
 
 	get left() {
-		return this.pdf.page.margins.left;
-	}
-	get width() {
-		return this.pdf.page.width - this.pdf.page.margins.left - this.pdf.page.margins.right;
+		return MARGIN;
 	}
 
-	/** Runs as one paragraph from `x`, `width` wide. */
-	runs(runs: Run[], { size = BODY, color = INK, x = this.left, width = this.width, gap = 6 }: { size?: number; color?: string; x?: number; width?: number; gap?: number } = {}) {
+	get width() {
+		return A4_WIDTH - MARGIN * 2;
+	}
+
+	addPage() {
+		this.page = this.pdf.addPage([A4_WIDTH, A4_HEIGHT]);
+		this.y = A4_HEIGHT - MARGIN;
+	}
+
+	room(height: number) {
+		if (this.y - height < BOTTOM_MARGIN) this.addPage();
+	}
+
+	moveDown(lines: number, size = BODY) {
+		this.y -= lines * (size * 1.25 + LINE_GAP);
+		if (this.y < BOTTOM_MARGIN) this.addPage();
+	}
+
+	rule(y = this.y) {
+		this.page.drawLine({
+			start: { x: this.left, y },
+			end: { x: this.left + this.width, y },
+			thickness: 0.5,
+			color: RULE,
+		});
+	}
+
+	private addLinkAnnotation(x: number, y: number, width: number, height: number, href: string) {
+		const link = this.pdf.context.register(
+			this.pdf.context.obj({
+				Type: 'Annot',
+				Subtype: 'Link',
+				Rect: [x, y - 2, x + width, y + height],
+				Border: [0, 0, 0],
+				A: { Type: 'Action', S: 'URI', URI: PDFString.of(href) },
+			}),
+		);
+		const existing = this.page.node.Annots();
+		if (existing) existing.push(link);
+		else this.page.node.set(PDFName.of('Annots'), this.pdf.context.obj([link]));
+	}
+
+	runs(
+		runs: Run[],
+		{ size = BODY, color = INK, x = this.left, width = this.width, gap = 6 }: { size?: number; color?: Color; x?: number; width?: number; gap?: number } = {},
+	) {
 		const shown = runs.filter((run) => run.text.length > 0);
 		if (shown.length === 0) return;
-		this.pdf.fontSize(size);
-		shown.forEach((run, index) => {
-			const last = index === shown.length - 1;
+
+		const lineHeight = size * 1.25 + LINE_GAP;
+		const pieces: StyledWord[] = [];
+
+		for (const run of shown) {
+			const font = this.fonts[fontKeyOf(run)];
 			const link = run.link ? new URL(run.link, this.origin).href : undefined;
-			this.pdf.font(fontOf(run)).fillColor(link ? INK : color);
-			const options = { continued: !last, link, underline: Boolean(link), lineGap: 2.5, paragraphGap: last ? gap : 0 };
-			if (index === 0) this.pdf.text(drawable(run.text), x, this.pdf.y, { ...options, width });
-			else this.pdf.text(drawable(run.text), options);
-		});
-		this.pdf.x = this.left;
+			const runColor = link ? INK : color;
+			const clean = drawable(run.text);
+			const lines = clean.split('\n');
+			lines.forEach((segment, lineIndex) => {
+				if (lineIndex > 0) pieces.push({ text: '', font, color: runColor, newline: true });
+				const tokens = segment.match(/\S+|\s+/g) ?? [];
+				for (const token of tokens) {
+					pieces.push({ text: token, font, color: runColor, link });
+				}
+			});
+		}
+
+		let cursorX = x;
+		const maxX = x + width;
+		let lineHasContent = false;
+		/** @type {Array<{ text: string; x: number; w: number; font: PDFFont; color: Color; link?: string }>} */
+		let lineSpans: { text: string; x: number; w: number; font: PDFFont; color: Color; link?: string }[] = [];
+
+		const flushLine = () => {
+			if (lineSpans.length === 0) return;
+			const drawY = this.y - size;
+			// Merge adjacent spans sharing font, color, and link into single drawText calls.
+			let current = { ...lineSpans[0] };
+			const merged: typeof lineSpans = [];
+			for (let i = 1; i < lineSpans.length; i++) {
+				const next = lineSpans[i];
+				if (next.font === current.font && next.color === current.color && next.link === current.link) {
+					current.text += next.text;
+					current.w += next.w;
+				} else {
+					merged.push(current);
+					current = { ...next };
+				}
+			}
+			merged.push(current);
+
+			for (const span of merged) {
+				const trimmedEnd = span.text.replace(/\s+$/, '');
+				if (!trimmedEnd) continue;
+				const drawWidth = span.font.widthOfTextAtSize(trimmedEnd, size);
+				this.page.drawText(trimmedEnd, { x: span.x, y: drawY, size, font: span.font, color: span.color });
+				if (span.link) {
+					this.page.drawLine({ start: { x: span.x, y: drawY - 1.5 }, end: { x: span.x + drawWidth, y: drawY - 1.5 }, thickness: 0.5, color: span.color });
+					this.addLinkAnnotation(span.x, drawY, drawWidth, size, span.link);
+				}
+			}
+			lineSpans = [];
+		};
+
+		const nextLine = () => {
+			flushLine();
+			this.y -= lineHeight;
+			cursorX = x;
+			lineHasContent = false;
+			if (this.y - size < BOTTOM_MARGIN) this.addPage();
+		};
+
+		this.room(lineHeight);
+
+		for (const piece of pieces) {
+			if (piece.newline) {
+				nextLine();
+				continue;
+			}
+			const isSpace = /^\s+$/.test(piece.text);
+			if (isSpace && !lineHasContent) continue;
+
+			const w = piece.font.widthOfTextAtSize(piece.text, size);
+			if (lineHasContent && !isSpace && cursorX + w > maxX) {
+				nextLine();
+			}
+
+			if (!isSpace && w > width) {
+				for (const char of piece.text) {
+					const cw = piece.font.widthOfTextAtSize(char, size);
+					if (lineHasContent && cursorX + cw > maxX) nextLine();
+					lineSpans.push({ text: char, x: cursorX, w: cw, font: piece.font, color: piece.color, link: piece.link });
+					cursorX += cw;
+					lineHasContent = true;
+				}
+				continue;
+			}
+
+			lineSpans.push({ text: piece.text, x: cursorX, w, font: piece.font, color: piece.color, link: piece.link });
+			cursorX += w;
+			if (!isSpace) lineHasContent = true;
+		}
+
+		flushLine();
+		if (lineHasContent) this.y -= lineHeight;
+		this.y -= gap;
 	}
 
-	plain(text: string, options: { size?: number; color?: string; font?: string; gap?: number; x?: number; width?: number } = {}) {
-		this.pdf.font(options.font ?? REGULAR);
-		this.runs([{ text, mono: options.font === MONO, bold: options.font === BOLD }], options);
-	}
-
-	rule(y = this.pdf.y) {
-		this.pdf
-			.moveTo(this.left, y)
-			.lineTo(this.left + this.width, y)
-			.lineWidth(0.5)
-			.strokeColor(RULE)
-			.stroke();
-	}
-
-	/** Room for `height` on this page, or the next one. */
-	room(height: number) {
-		if (this.pdf.y + height > this.pdf.page.height - this.pdf.page.margins.bottom) this.pdf.addPage();
+	plain(text: string, options: { size?: number; color?: Color; font?: FontKind; gap?: number; x?: number; width?: number } = {}) {
+		this.runs([{ text, mono: options.font === 'mono', bold: options.font === 'bold', italic: options.font === 'italic' }], options);
 	}
 
 	blocks(tokens: Token[], indent = 0, color = INK) {
 		for (const token of tokens) this.block(token, indent, color);
 	}
 
-	block(token: Token, indent: number, color: string) {
+	block(token: Token, indent: number, color: Color) {
 		const x = this.left + indent;
 		const width = this.width - indent;
 		switch (token.type) {
 			case 'heading': {
 				const heading = token as Tokens.Heading;
 				this.room(60);
-				this.pdf.moveDown(heading.depth <= 2 ? 0.8 : 0.5);
+				this.moveDown(heading.depth <= 2 ? 0.6 : 0.4);
 				this.runs(runsOf(heading.tokens, { bold: true }), { size: heading.depth <= 2 ? 14 : 11.5, x, width, gap: 5 });
 				break;
 			}
@@ -144,15 +258,15 @@ class Writer {
 				this.blocks((token as Tokens.Blockquote).tokens, indent + 10, GREY);
 				break;
 			case 'code':
-				this.plain((token as Tokens.Code).text, { font: MONO, size: 9, x, width, color: GREY });
+				this.plain((token as Tokens.Code).text, { font: 'mono', size: 9, x, width, color: GREY });
 				break;
 			case 'table':
 				this.table(token as Tokens.Table);
 				break;
 			case 'hr':
-				this.pdf.moveDown(0.4);
+				this.moveDown(0.3);
 				this.rule();
-				this.pdf.moveDown(0.6);
+				this.moveDown(0.6);
 				break;
 			case 'html':
 				this.plain(decode(token.raw.replace(/<[^>]*>/g, '').trim()), { x, width, color });
@@ -162,58 +276,59 @@ class Writer {
 		}
 	}
 
-	list(list: Tokens.List, indent: number, color: string) {
+	list(list: Tokens.List, indent: number, color: Color) {
 		const start = typeof list.start === 'number' ? list.start : 1;
 		list.items.forEach((item, index) => {
 			this.room(30);
-			const marker = list.ordered ? `${start + index}.` : '•';
-			const y = this.pdf.y;
-			this.pdf.font(REGULAR).fontSize(BODY).fillColor(color).text(marker, this.left + indent, y, { width: 16, lineBreak: false });
-			this.pdf.y = y;
+			const marker = list.ordered ? `${start + index}.` : '-';
+			this.page.drawText(drawable(marker), {
+				x: this.left + indent,
+				y: this.y - BODY,
+				size: BODY,
+				font: this.fonts.regular,
+				color,
+			});
 			this.blocks(item.tokens, indent + 16, color);
 		});
-		this.pdf.x = this.left;
 	}
 
-	/** A table as one block per row: its first cell, then each other cell with its column's name (as a phone shows it). */
 	table(table: Tokens.Table) {
-		this.pdf.moveDown(0.2);
+		this.moveDown(0.2);
 		this.rule();
-		this.pdf.moveDown(0.5);
+		this.moveDown(0.5);
 		for (const row of table.rows) {
 			this.room(50);
 			row.forEach((cell, index) => {
 				if (index === 0) this.runs(runsOf(cell.tokens, { bold: true }), { size: 9.5, gap: 2 });
 				else this.runs([{ text: `${drawable(table.header[index]?.text ?? '')}: `, bold: false }, ...runsOf(cell.tokens)], { size: 9.5, color: INK, gap: 2 });
 			});
-			this.pdf.moveDown(0.4);
+			this.moveDown(0.3);
 			this.rule();
-			this.pdf.moveDown(0.5);
+			this.moveDown(0.5);
 		}
 	}
 }
 
-/** The document's PDF, as bytes. `origin` makes its links to other pages whole addresses. */
-export function renderLegalPdf(doc: LegalDoc, origin = 'https://nomi.build'): Promise<Uint8Array> {
+export async function renderLegalPdf(doc: LegalDoc, origin = 'https://nomi.build'): Promise<Uint8Array> {
 	const locale = { locale: doc.lang as LegalLang };
-	const pdf = new PDFDocument({
-		size: 'A4',
-		margins: { top: MARGIN, bottom: 64, left: MARGIN, right: MARGIN },
-		bufferPages: true,
-		lang: doc.lang,
-		info: { Title: drawable(doc.title), Subject: drawable(doc.summary), Author: drawable(m.legal_operator_name({}, locale)) },
-	});
-	const chunks: Buffer[] = [];
-	pdf.on('data', (chunk: Buffer) => chunks.push(chunk));
-	const done = new Promise<Uint8Array>((resolve, reject) => {
-		pdf.on('end', () => resolve(new Uint8Array(Buffer.concat(chunks))));
-		pdf.on('error', reject);
-	});
-	const write = new Writer(pdf, origin);
+	const pdf = await PDFDocument.create();
+	pdf.setTitle(drawable(doc.title));
+	if (doc.summary) pdf.setSubject(drawable(doc.summary));
+	pdf.setAuthor(drawable(m.legal_operator_name({}, locale)));
+	pdf.setLanguage(doc.lang);
 
-	// The header.
-	write.plain(m.legal_eyebrow_version({ version: doc.version }, locale).toUpperCase(), { font: MONO, size: 8, color: FAINT, gap: 8 });
-	write.plain(doc.title, { font: BOLD, size: 22, gap: 6 });
+	const fonts: Fonts = {
+		regular: await pdf.embedFont(StandardFonts.Helvetica),
+		bold: await pdf.embedFont(StandardFonts.HelveticaBold),
+		italic: await pdf.embedFont(StandardFonts.HelveticaOblique),
+		boldItalic: await pdf.embedFont(StandardFonts.HelveticaBoldOblique),
+		mono: await pdf.embedFont(StandardFonts.Courier),
+	};
+
+	const write = new Writer(pdf, fonts, origin);
+
+	write.plain(m.legal_eyebrow_version({ version: doc.version }, locale).toUpperCase(), { font: 'mono', size: 8, color: FAINT, gap: 8 });
+	write.plain(doc.title, { font: 'bold', size: 22, gap: 6 });
 	if (doc.summary) write.plain(doc.summary, { size: 11, color: GREY, gap: 6 });
 	const effective = legalDate(doc.effectiveAt, doc.lang);
 	const updated = legalDate(doc.publishedAt, doc.lang);
@@ -221,43 +336,38 @@ export function renderLegalPdf(doc: LegalDoc, origin = 'https://nomi.build'): Pr
 	if (dates) write.plain(dates, { size: 9, color: FAINT, gap: 6 });
 	write.plain(m.legal_binding_notice({}, locale), { size: 9, color: GREY, gap: 10 });
 	write.rule();
-	pdf.moveDown(0.8);
+	write.moveDown(0.8);
 
-	// The text.
 	write.blocks(marked.lexer(doc.body, { gfm: true }));
 
-	// The operator, kept whole at the end.
 	write.room(130);
-	pdf.moveDown(1);
+	write.moveDown(0.8);
 	write.rule();
-	pdf.moveDown(0.6);
-	write.plain(m.legal_operator({}, locale).toUpperCase(), { font: MONO, size: 8, color: FAINT, gap: 6 });
+	write.moveDown(0.6);
+	write.plain(m.legal_operator({}, locale).toUpperCase(), { font: 'mono', size: 8, color: FAINT, gap: 6 });
 	for (const [label, value] of [
 		[m.legal_operator_company({}, locale), m.legal_operator_name({}, locale)],
 		[m.legal_operator_nib({}, locale), m.legal_operator_nib_value({}, locale)],
 		[m.legal_operator_address({}, locale), m.legal_operator_address_value({}, locale)],
 		[m.legal_operator_contact({}, locale), m.legal_operator_contact_value({}, locale)],
 	]) {
-		const y = pdf.y;
-		pdf.font(REGULAR).fontSize(9.5).fillColor(FAINT).text(drawable(label), write.left, y, { width: 110 });
-		const labelBottom = pdf.y;
-		pdf.font(REGULAR).fontSize(9.5).fillColor(INK).text(drawable(value), write.left + 120, y, { width: write.width - 120 });
-		pdf.y = Math.max(pdf.y, labelBottom) + 4;
+		const startY = write.y;
+		write.plain(label, { size: 9.5, color: FAINT, x: write.left, width: 110, gap: 0 });
+		const labelBottom = write.y;
+		write.y = startY;
+		write.plain(value, { size: 9.5, color: INK, x: write.left + 120, width: write.width - 120, gap: 0 });
+		write.y = Math.min(write.y, labelBottom) - 4;
 	}
 
-	// Every page's foot: who and where, and the page.
-	const range = pdf.bufferedPageRange();
+	const pages = pdf.getPages();
 	const foot = drawable(`${m.legal_operator_name({}, locale)} · ${new URL(`/legal/${doc.slug}`, origin).host}/legal/${doc.slug} · v${doc.version}`);
-	for (let index = range.start; index < range.start + range.count; index++) {
-		pdf.switchToPage(index);
-		const bottom = pdf.page.margins.bottom;
-		pdf.page.margins.bottom = 0;
-		const y = pdf.page.height - 40;
-		pdf.font(REGULAR).fontSize(7.5).fillColor(FAINT);
-		pdf.text(foot, MARGIN, y, { width: pdf.page.width - MARGIN * 2 - 60, lineBreak: false });
-		pdf.text(`${index + 1} / ${range.count}`, pdf.page.width - MARGIN - 60, y, { width: 60, align: 'right', lineBreak: false });
-		pdf.page.margins.bottom = bottom;
-	}
-	pdf.end();
-	return done;
+	pages.forEach((page, index) => {
+		const y = 32;
+		page.drawText(foot, { x: MARGIN, y, size: 7.5, font: fonts.regular, color: FAINT });
+		const num = `${index + 1} / ${pages.length}`;
+		const numWidth = fonts.regular.widthOfTextAtSize(num, 7.5);
+		page.drawText(num, { x: A4_WIDTH - MARGIN - numWidth, y, size: 7.5, font: fonts.regular, color: FAINT });
+	});
+
+	return pdf.save({ useObjectStreams: false });
 }

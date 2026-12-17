@@ -5,6 +5,7 @@
 - **Routes:** `/(auth)/register`, `/(app)/settings/legal`
 - **Backend:** `legal.rs`, `account.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/AUTH-07-legal-consent.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

@@ -67,10 +67,13 @@ function pickStarters(list: { owner: string; label: () => string }[], crew: { na
 	});
 }
 
-/** The crew to "@" in the composer (those the design has a mascot for), by the names the server
- * routes on (nomi_agent_core::mention). */
-export function mentionOptions(crew: { agent?: CrewId; name: string; role: string }[]): MentionOption[] {
-	return crew.flatMap((member) => (member.agent ? [{ kind: 'crew' as const, agent: member.agent, name: member.name, role: member.role }] : []));
+/** The crew to "@" in the composer (built-ins and custom agents with a look), by the names the
+ * server routes on (nomi_agent_core::mention). */
+export function mentionOptions(crew: { agent?: CrewId; look?: CrewId; name: string; role: string }[]): MentionOption[] {
+	return crew.flatMap((member) => {
+		const mascot = member.agent ?? member.look;
+		return mascot ? [{ kind: 'crew' as const, agent: mascot, name: member.name, role: member.role }] : [];
+	});
 }
 
 /** The crew panel beside a chat: who replied in it says so, and who's answering now says working. */

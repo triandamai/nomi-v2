@@ -2,7 +2,7 @@ import { isRedirect } from '@sveltejs/kit';
 import { apiFetch, type ApiEvent } from './api';
 import { readApiError } from './apiError';
 import type { Outcome } from './chat';
-import type { FeedbackDraft, StudioApproval, StudioFeedback, StudioPublishOutcome, StudioResponse } from '$lib/design/designStudio';
+import type { FeedbackDraft, StudioApproval, StudioFeedback, StudioPublishOutcome, StudioResponse, StudioSelectAndBuildOutcome, StudioSwapPaletteOutcome } from '$lib/design/designStudio';
 
 /** A backend that can't be reached answers like one that's down. */
 async function call(event: ApiEvent, path: string, init?: RequestInit): Promise<Response> {
@@ -52,6 +52,42 @@ export async function approveStudioVersion(event: ApiEvent, sessionId: string, v
 	});
 	if (!response.ok) return failed(response);
 	return { ok: true, data: (await response.json()) as StudioApproval };
+}
+
+/** 1-click direction select + deterministic handoff straight to Koda. */
+export async function selectAndBuildStudioDirection(
+	event: ApiEvent,
+	sessionId: string,
+	payload: { version: number; direction_id?: string | null; screen_id?: string | null; note?: string | null },
+): Promise<Outcome<StudioSelectAndBuildOutcome>> {
+	const body: Record<string, unknown> = { version: payload.version };
+	if (payload.direction_id) body.direction_id = payload.direction_id;
+	if (payload.screen_id) body.screen_id = payload.screen_id;
+	if (payload.note) body.note = payload.note;
+	const response = await call(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/select-and-build`, {
+		method: 'POST',
+		body: JSON.stringify(body),
+	});
+	if (!response.ok) return failed(response);
+	return { ok: true, data: (await response.json()) as StudioSelectAndBuildOutcome };
+}
+
+/** Instant zero-LLM palette token swap on a `.pen` preview version. */
+export async function swapStudioPalette(
+	event: ApiEvent,
+	sessionId: string,
+	payload: { version: number; palette_id?: string | null; screen_id?: string | null; palette?: Record<string, unknown> | null },
+): Promise<Outcome<StudioSwapPaletteOutcome>> {
+	const body: Record<string, unknown> = { version: payload.version };
+	if (payload.palette_id) body.palette_id = payload.palette_id;
+	if (payload.screen_id) body.screen_id = payload.screen_id;
+	if (payload.palette) body.palette = payload.palette;
+	const response = await call(event, `/api/sessions/${encodeURIComponent(sessionId)}/design/swap-palette`, {
+		method: 'POST',
+		body: JSON.stringify(body),
+	});
+	if (!response.ok) return failed(response);
+	return { ok: true, data: (await response.json()) as StudioSwapPaletteOutcome };
 }
 
 /** Publishes a design preview version outside Nomi again after an earlier publish failure. */

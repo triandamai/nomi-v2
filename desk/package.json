@@ -20,6 +20,7 @@
 		"@fontsource-variable/geist-mono": "5.3.0",
 		"@fontsource/fraunces": "5.3.0",
 		"@lucide/svelte": "1.63.0",
+		"@sveltejs/adapter-cloudflare": "^7.2.10",
 		"@sveltejs/adapter-node": "5.5.7",
 		"@sveltejs/kit": "2.70.2",
 		"@sveltejs/vite-plugin-svelte": "7.3.0",
@@ -31,7 +32,8 @@
 		"tailwindcss": "4.3.3",
 		"typescript": "6.0.3",
 		"vite": "8.2.1",
-		"vitest": "4.1.12"
+		"vitest": "4.1.12",
+		"wrangler": "^4.151.1"
 	},
 	"dependencies": {
 		"@anthropic-ai/sdk": "1.8.0",

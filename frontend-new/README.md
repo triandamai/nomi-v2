@@ -25,9 +25,9 @@ npm run check && npm run test:unit && npm run test:components && npm run build &
 
 ## Run it in production
 
-`npm run build`, then `node server.js` with `API_URL` (and `ORIGIN` behind a proxy) set; see
-[.env.example](.env.example). Or the Docker image: `docker build -t nomi-frontend-new .`
+- **Cloudflare Workers (primary web & gallery edge deploy):** `npm run build:cf` builds the app with `@sveltejs/adapter-cloudflare` and wraps it with `cloudflare/proxy.js` (WebSocket relay, streaming uploads, site reports, one-click unsubscribe, and Vite scanner 404 filter) via `cloudflare/wrap-worker.mjs`. Deploy with `npm run deploy:cf:staging` / `npm run deploy:cf:prod` (and `npm run build:gallery` + `wrangler.gallery.jsonc` for the design-system gallery). See [../docs/cloudflare-deployment.md](../docs/cloudflare-deployment.md).
+- **Node / Docker:** `npm run build`, then `node server.js` with `API_URL` (and `ORIGIN` behind a proxy) set; see [.env.example](.env.example). Or the Docker image: `docker build -t nomi-frontend-new .`
 
 How to work in this folder (rules for every agent): see [../AGENTS.md](../AGENTS.md), which also
-holds the backend boundary: what the API lacks goes in [BACKEND_TODO.md](BACKEND_TODO.md), never
-into `backend/` from here.
+holds the backend boundary and Cloudflare Workers edge-compatibility rules: what the API lacks goes
+in [BACKEND_TODO.md](BACKEND_TODO.md), never into `backend/` from here.

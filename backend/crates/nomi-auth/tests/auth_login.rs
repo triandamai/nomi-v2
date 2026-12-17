@@ -9,7 +9,7 @@ async fn login_succeeds_with_correct_credentials(pool: PgPool) {
         &pool,
         "alice@example.com",
         "correct-password",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -33,7 +33,7 @@ async fn login_rejects_wrong_password(pool: PgPool) {
         &pool,
         "bob@example.com",
         "correct-password",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();

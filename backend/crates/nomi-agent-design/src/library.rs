@@ -29,17 +29,17 @@ include!(concat!(env!("OUT_DIR"), "/library.rs"));
 pub const MAX_SKILL_BYTES: usize = 16_000;
 
 pub const AREAS: &[(&str, &str)] = &[
-    ("taste", "Nomi house rules: hierarchy, color, unified typography, layout rhythm, and copy"),
-    ("styles", "eight curated 2026 directions and contrast-checked light/dark token systems"),
-    ("canvas", "OpenPencil .pen schema with gold exemplars, slop audit, UX states, and brand extraction"),
-    ("components", "compact shadcn-svelte design system strip and Koda handoff with motion notes"),
-    ("decks", "studio-grade HTML slide decks, storytelling arcs, and curated 10-theme runtime contract"),
-    ("video", "Nomi video composition contract (window.__nomiSeek + WAAPI), motion craft, and safe zones"),
+    ("taste", "Nomi house craft and critique rulebook: Operate/Persuade modes, 14 palettes, DS v4 Interface Craft precision, UX states, and surgical polish"),
+    ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (149 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
+    ("canvas", "OpenPencil .pen schema with gold exemplars and measured extract-taste + explain-interface brand extraction"),
+    ("components", "Koda shadcn-svelte design-system handoff and DS v4 frequency-based motion notes"),
+    ("decks", "studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs"),
+    ("video", "Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft"),
     ("images", "Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets"),
-    ("templates", "screen and document architecture for apps/POS, websites, and Indonesian business docs"),
+    ("templates", "screen and document architecture for marketing websites and Indonesian business docs"),
 ];
 
-pub const START_HERE: &[&str] = &["taste-core", "styles-index", "pen-format", "components-kit", "slop-audit", "image-art-direction"];
+pub const START_HERE: &[&str] = &["sora-craft", "sora-critique", "styles-index", "pen-format", "image-art-direction"];
 
 /// A skill's frontmatter.
 #[derive(Debug, Clone, PartialEq)]
@@ -100,7 +100,7 @@ pub fn tool_index() -> String {
         .filter_map(|name| LIBRARY.iter().find(|s| s.name == *name))
         .map(|s| format!("- {}: {}", s.name, description(s)))
         .collect();
-    format!("Areas (read index:<area> for its skills):\n{}\n\nStart with:\n{}", areas.join("\n"), start.join("\n"))
+    format!("Areas (read index:<area> for its skills, or search:<keywords> to find Taste References):\n{}\n\nStart with:\n{}", areas.join("\n"), start.join("\n"))
 }
 
 /// One area's skills, one line each; `None` for an area with none.
@@ -121,16 +121,129 @@ pub fn read_skill(skill: &Skill, reference: Option<&str>) -> Result<String, Stri
             .ok_or_else(|| format!("{} has no reference \"{wanted}\": it has {}", skill.name, names()));
     }
     let body = frontmatter(skill.text).map(|(_, body)| body).unwrap_or(skill.text).trim();
-    Ok(if skill.references.is_empty() { body.to_string() } else { format!("{body}\n\nMore in this skill (read_design_skill with reference): {}", names()) })
+    if skill.references.is_empty() {
+        Ok(body.to_string())
+    } else if skill.references.len() > 30 {
+        Ok(format!(
+            "{body}\n\nSearch all {} references with read_design_skill(topic: \"search:<vertical mood>\") or read one directly with reference: \"<slug>\".",
+            skill.references.len()
+        ))
+    } else {
+        Ok(format!("{body}\n\nMore in this skill (read_design_skill with reference): {}", names()))
+    }
+}
+
+fn expand_query_synonyms(term: &str) -> &'static [&'static str] {
+    match term {
+        "pos" | "kasir" => &["commerce", "merchant", "retail"],
+        "clinic" | "klinik" | "medical" | "health" => &["wellness", "telehealth", "biometric"],
+        "cafe" | "coffee" | "kopi" | "bakery" | "restaurant" => &["roastery", "hospitality", "editorial"],
+        "bank" | "wallet" | "payment" | "crypto" | "billing" => &["fintech", "treasury", "banking"],
+        "hotel" | "travel" | "booking" => &["hospitality", "stays", "scheduling"],
+        "music" | "podcast" => &["audio", "media"],
+        "car" | "ev" | "auto" => &["automotive", "mobility"],
+        "dashboard" | "admin" => &["console", "saas", "analytics"],
+        _ => &[],
+    }
+}
+
+/// Keyword search across all references (prioritizing curated `taste-references`) and skills.
+pub fn search_library(query: &str, only_skill: Option<&str>) -> String {
+    let terms: Vec<String> = query
+        .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+        .map(|t| t.trim().to_ascii_lowercase())
+        .filter(|t| t.len() >= 2)
+        .collect();
+    if terms.is_empty() {
+        return "Provide 1–4 keywords after `search:`, e.g. `search:fintech dark` or `search:telehealth olive`.".into();
+    }
+
+    let mut scored: Vec<(usize, String, String)> = Vec::new();
+    for skill in LIBRARY {
+        if let Some(filter) = only_skill {
+            if skill.name != filter {
+                continue;
+            }
+        }
+        for reference in skill.references {
+            let lower_name = reference.name.to_ascii_lowercase();
+            let lower_text = reference.text.to_ascii_lowercase();
+            let header: String = reference.text.lines().take(5).collect::<Vec<_>>().join(" ");
+            let lower_header = header.to_ascii_lowercase();
+            let mut score = 0usize;
+            for term in &terms {
+                if lower_name.contains(term) {
+                    score += 14;
+                }
+                if lower_header.contains(term) {
+                    score += 10;
+                }
+                if lower_text.contains(term) {
+                    score += 3;
+                }
+                for syn in expand_query_synonyms(term) {
+                    if lower_header.contains(syn) {
+                        score += 5;
+                    } else if lower_text.contains(syn) {
+                        score += 1;
+                    }
+                }
+            }
+            if score > 0 {
+                if skill.name == "taste-references" {
+                    score += 4;
+                }
+                let title = reference.text.lines().next().unwrap_or(reference.name).trim_start_matches('#').trim();
+                let meta = reference.text.lines().nth(1).unwrap_or("").trim();
+                let best_for = reference.text.lines().nth(2).unwrap_or("").trim();
+                let summary = match (meta.is_empty(), best_for.is_empty()) {
+                    (false, false) => format!("{title} — {meta} | {best_for}"),
+                    (false, true) => format!("{title} — {meta}"),
+                    _ => title.to_string(),
+                };
+                scored.push((score, format!("topic: \"{}\", reference: \"{}\"", skill.name, reference.name), summary));
+            }
+        }
+        if only_skill.is_none() {
+            let lower_name = skill.name.to_ascii_lowercase();
+            let lower_desc = description(skill).to_ascii_lowercase();
+            let mut score = 0usize;
+            for term in &terms {
+                if lower_name.contains(term) {
+                    score += 10;
+                }
+                if lower_desc.contains(term) {
+                    score += 5;
+                }
+            }
+            if score > 0 {
+                scored.push((score, format!("topic: \"{}\"", skill.name), description(skill)));
+            }
+        }
+    }
+
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    scored.truncate(6);
+    if scored.is_empty() {
+        return format!("No library match for \"{query}\". Read `taste-references` or `index` to browse all directions and skills.");
+    }
+    let lines: Vec<String> = scored
+        .into_iter()
+        .map(|(_, call, summary)| format!("- `{call}`: {summary}"))
+        .collect();
+    format!("Top library matches for \"{query}\" (call read_design_skill with the matching topic/reference):\n{}", lines.join("\n"))
 }
 
 /// `read_design_skill`: a skill (or one of its references), an area's index (`index:<area>`),
-/// or the list of areas (`index`).
+/// a keyword search (`search:<keywords>`), or the list of areas (`index`).
 pub fn read_design_skill(input: &Value) -> Result<String, String> {
     let text = |field: &str| input.get(field).and_then(Value::as_str).map(|t| t.trim().to_lowercase()).filter(|t| !t.is_empty());
     let Some(topic) = text("topic") else {
-        return Err(format!("topic is required: a skill's name, index:<area> (areas: {}) or index", area_names()));
+        return Err(format!("topic is required: a skill's name, search:<keywords>, index:<area> (areas: {}) or index", area_names()));
     };
+    if let Some(query) = topic.strip_prefix("search:") {
+        return Ok(search_library(query.trim(), None));
+    }
     if topic == "index" {
         let lines: Vec<String> = AREAS
             .iter()
@@ -146,6 +259,11 @@ pub fn read_design_skill(input: &Value) -> Result<String, String> {
         .iter()
         .find(|s| s.name == topic)
         .ok_or_else(|| format!("there is no design skill \"{topic}\": read index (or index:<area>) for the skills there are"))?;
+    if let Some(ref_val) = text("reference") {
+        if let Some(query) = ref_val.strip_prefix("search:") {
+            return Ok(search_library(query.trim(), Some(skill.name)));
+        }
+    }
     read_skill(skill, text("reference").as_deref())
 }
 
@@ -179,7 +297,7 @@ mod tests {
         let mut listed: Vec<(String, String)> = LIBRARY.iter().map(|s| (s.area.to_string(), s.name.to_string())).collect();
         listed.sort();
         assert_eq!(listed, skill_folders());
-        assert_eq!(LIBRARY.len(), 24, "expected 24 consolidated Nomi core skills, got {}", LIBRARY.len());
+        assert_eq!(LIBRARY.len(), 16, "expected 16 consolidated Nomi skills (incl. taste-references), got {}", LIBRARY.len());
     }
 
     #[test]
@@ -199,9 +317,9 @@ mod tests {
 
     #[test]
     fn frontmatter_is_read_from_the_lines_between_the_dashes() {
-        let text = "---\nname: taste-core\ndescription: \"Read first: the house rules.\"\nlicense: MIT\nsource: https://example.com/a\n---\n# Taste\n\nBody";
+        let text = "---\nname: sora-craft\ndescription: \"Read first: the house rules.\"\nlicense: MIT\nsource: https://example.com/a\n---\n# Taste\n\nBody";
         let (meta, body) = frontmatter(text).unwrap();
-        assert_eq!(meta.name, "taste-core");
+        assert_eq!(meta.name, "sora-craft");
         assert_eq!(meta.description, "Read first: the house rules.", "a colon inside the value and quotes around it are fine");
         assert_eq!(meta.license, "MIT");
         assert_eq!(meta.source, "https://example.com/a");
@@ -222,7 +340,9 @@ mod tests {
                 total += reference.text.len();
             }
         }
-        assert!(total <= 250_000, "the pruned library grew past 250 KB: {total} bytes");
+        assert!(total <= 800_000, "the library grew past 800 KB: {total} bytes");
+        let taste_refs = LIBRARY.iter().find(|s| s.name == "taste-references").expect("taste-references exists");
+        assert!(taste_refs.references.len() >= 160, "expected >= 160 Local Taste Library references, got {}", taste_refs.references.len());
     }
 
     #[test]
@@ -265,10 +385,13 @@ mod tests {
 
     #[test]
     fn reading_a_skill_gives_its_body_and_names_its_references() {
-        let taste = LIBRARY.iter().find(|s| s.name == "taste-core").expect("taste-core is in the library");
-        let read = read_design_skill(&json!({"topic": " Taste-Core "})).unwrap();
+        let critique = LIBRARY.iter().find(|s| s.name == "sora-critique").expect("sora-critique is in the library");
+        let read = read_design_skill(&json!({"topic": " Sora-Critique "})).unwrap();
         assert!(read.starts_with("# "), "the frontmatter isn't read out: {}", &read[..40]);
-        assert_eq!(read.trim(), frontmatter(taste.text).unwrap().1.trim(), "no references, so only the body");
+        assert_eq!(read.trim(), frontmatter(critique.text).unwrap().1.trim(), "no references, so only the body");
+        let craft_read = read_design_skill(&json!({"topic": " Sora-Craft "})).unwrap();
+        assert!(craft_read.contains("More in this skill (read_design_skill with reference):"), "{craft_read}");
+        assert!(read_design_skill(&json!({"topic": "sora-craft", "reference": "surfaces-and-color"})).unwrap().starts_with("# Surfaces"));
         let pen_read = read_design_skill(&json!({"topic": " Pen-Format "})).unwrap();
         assert!(pen_read.contains("More in this skill (read_design_skill with reference):"), "{pen_read}");
         assert!(read_design_skill(&json!({"topic": "pen-format", "reference": "app-pos-light"})).unwrap().starts_with("# Gold Exemplar"));
@@ -340,5 +463,17 @@ mod tests {
             assert!(sources.contains(said), "SOURCES.md names {said:?}");
         }
         assert!(sources.contains("reference only"), "rare-ui is only a reference");
+    }
+
+    #[test]
+    fn searching_returns_ranked_taste_references_and_skills() {
+        let fintech = read_design_skill(&json!({"topic": "search:periwinkle fintech"})).unwrap();
+        assert!(fintech.contains("taste-references") && fintech.contains("periwinkle-yield"), "{fintech}");
+        let clinic = read_design_skill(&json!({"topic": "taste-references", "reference": "search:telehealth olive"})).unwrap();
+        assert!(clinic.contains("clinical-olive-minimal"), "{clinic}");
+        let card = read_design_skill(&json!({"topic": "taste-references", "reference": "clinical-olive-minimal"})).unwrap();
+        assert!(card.contains("# Taste Card:") && card.contains("## Measured Tokens"), "{card}");
+        let miss = read_design_skill(&json!({"topic": "search:zzzznotamatch999"})).unwrap();
+        assert!(miss.contains("No library match"), "{miss}");
     }
 }

@@ -12,6 +12,10 @@ settings:
     SWIFT_VERSION: "5.0"
     # The Gradle build phase reads and writes outside the sandbox.
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+packages:
+  GoogleSignIn:
+    url: https://github.com/google/GoogleSignIn-iOS
+    from: "8.0.0"
 targets:
   iosApp:
     type: application
@@ -19,6 +23,9 @@ targets:
     scheme: {}
     sources:
       - path: iosApp
+    dependencies:
+      - package: GoogleSignIn
+        product: GoogleSignIn
     info:
       path: iosApp/Info.plist
       properties:
@@ -34,6 +41,11 @@ targets:
         # Lets Compose render at 120 Hz on ProMotion iPhones.
         CADisableMinimumFrameDurationOnPhone: true
         NomiApiUrl: $(NOMI_API_URL)
+        GIDClientID: $(NOMI_GOOGLE_IOS_CLIENT_ID)
+        GIDServerClientID: $(NOMI_GOOGLE_WEB_CLIENT_ID)
+        CFBundleURLTypes:
+          - CFBundleURLSchemes:
+              - $(NOMI_GOOGLE_IOS_URL_SCHEME)
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ai.nomi.app
@@ -47,6 +59,9 @@ targets:
           - -framework
           - Shared
         NOMI_API_URL: ""
+        NOMI_GOOGLE_IOS_CLIENT_ID: ""
+        NOMI_GOOGLE_WEB_CLIENT_ID: ""
+        NOMI_GOOGLE_IOS_URL_SCHEME: ""
     preBuildScripts:
       - name: Compile Kotlin framework
         basedOnDependencyAnalysis: false

@@ -4,6 +4,7 @@
 !.claude/settings.json
 !.claude/agents/
 !.claude/hooks/
+!.claude/rules/
 !.claude/skills/
 .junie/
 .superpowers/
@@ -31,3 +32,6 @@ backend/coverage.json
 .claude/state/
 
 .DS_Store
+
+# Isolated release eval & benchmark reports
+eval/results/

@@ -32,3 +32,4 @@ coverage
 # The static gallery (npm run build:gallery)
 /build-gallery
 /.svelte-kit-gallery
+.wrangler

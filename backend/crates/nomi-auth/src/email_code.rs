@@ -146,7 +146,13 @@ pub async fn start(pool: &PgPool, user_id: Uuid, purpose: Purpose) -> Result<(Ch
 
 /// Starts a code for an address with no account yet: entering it makes the account (see
 /// `verify`). Any earlier open code for the same address stops working.
-pub async fn start_for_email(pool: &PgPool, email: &str, invite_code: Option<&str>, language: Option<&str>) -> Result<(Challenge, String), CodeError> {
+pub async fn start_for_email(
+    pool: &PgPool,
+    email: &str,
+    invite_code: Option<&str>,
+    language: Option<&str>,
+    attribution: &crate::onboarding::Attribution,
+) -> Result<(Challenge, String), CodeError> {
     let recent: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM sign_in_challenges WHERE user_id IS NULL AND email = $1 AND created_at > now() - interval '1 hour'",
     )
@@ -165,8 +171,8 @@ pub async fn start_for_email(pool: &PgPool, email: &str, invite_code: Option<&st
     let id = Uuid::new_v4();
     let code = new_code();
     sqlx::query(
-        "INSERT INTO sign_in_challenges (id, email, invite_code, language, purpose, code_hash, expires_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7))",
+        "INSERT INTO sign_in_challenges (id, email, invite_code, language, purpose, code_hash, expires_at, attribution) \
+         VALUES ($1, $2, $3, $4, $5, $6, now() + make_interval(secs => $7), $8)",
     )
     .bind(id)
     .bind(email)
@@ -175,6 +181,7 @@ pub async fn start_for_email(pool: &PgPool, email: &str, invite_code: Option<&st
     .bind(Purpose::Register.as_str())
     .bind(hash_code(id, &code))
     .bind(CODE_TTL_SECONDS as f64)
+    .bind(Some(attribution.clone().cleaned()).filter(|a| !a.is_empty()).map(sqlx::types::Json))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -295,15 +302,15 @@ pub async fn find(pool: &PgPool, id: Uuid) -> Result<Option<Challenge>, sqlx::Er
 /// (or signs in to the one made for that address meanwhile).
 pub async fn verify(pool: &PgPool, id: Uuid, code: &str) -> Result<Verified, CodeError> {
     let mut tx = pool.begin().await?;
-    type Row = (Option<Uuid>, Option<String>, Option<String>, String, String, bool, i32);
+    type Row = (Option<Uuid>, Option<String>, Option<String>, String, String, bool, i32, Option<sqlx::types::Json<crate::onboarding::Attribution>>);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT user_id, email, invite_code, purpose, code_hash, (used_at IS NULL AND expires_at > now()), attempts \
+        "SELECT user_id, email, invite_code, purpose, code_hash, (used_at IS NULL AND expires_at > now()), attempts, attribution \
          FROM sign_in_challenges WHERE id = $1 FOR UPDATE",
     )
     .bind(id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((user_id, email, invite_code, purpose, code_hash, open, attempts)) = row else { return Err(CodeError::Expired) };
+    let Some((user_id, email, invite_code, purpose, code_hash, open, attempts, attribution)) = row else { return Err(CodeError::Expired) };
     // A code that confirms an account change never signs anyone in.
     if !open || !Purpose::parse(&purpose).signs_in() {
         return Err(CodeError::Expired);
@@ -325,7 +332,8 @@ pub async fn verify(pool: &PgPool, id: Uuid, code: &str) -> Result<Verified, Cod
             match existing {
                 Some(user_id) => (user_id, false),
                 None => {
-                    let user_id = crate::registration::create_from_code(&mut tx, &email, invite_code.as_deref()).await.map_err(|e| match e {
+                    let attribution = attribution.map(|a| a.0).unwrap_or_default();
+                    let user_id = crate::registration::create_from_code(&mut tx, &email, invite_code.as_deref(), &attribution).await.map_err(|e| match e {
                         crate::registration::RegistrationError::Db(e) => CodeError::Db(e),
                         crate::registration::RegistrationError::BetaClosed => CodeError::BetaClosed,
                         other => CodeError::Account(other.to_string()),

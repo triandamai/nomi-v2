@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.connections
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ConnectionsRepository
 import ai.nomi.network.ConnectionsOverviewDto
 import androidx.lifecycle.ViewModel
@@ -56,7 +56,7 @@ class ConnectionsViewModel(
                     error = null,
                 )
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "connections: load") { error, _ ->
+                Executor.handle(throwable, context = "connections: load") { error, _ ->
                     _uiState.value = _uiState.value.copy(loading = false, error = error.message)
                     errorCenter?.report(error, onRetry = ::loadOverview)
                 }

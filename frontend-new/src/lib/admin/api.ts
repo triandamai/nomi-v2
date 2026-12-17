@@ -337,6 +337,61 @@ export type DynamicAgent = {
 	motion: string;
 };
 
+export type SoulGroupId = 'core' | 'sub-agents' | 'agents';
+export type SoulSource = 'seed' | 'disk' | 's3';
+
+export type AdminSoulListItem = {
+	id: string;
+	group: SoulGroupId;
+	slug: string;
+	name: string;
+	agent_type: string | null;
+	description: string;
+	remixable: boolean;
+	variables: string[];
+	customized: boolean;
+	source: SoulSource;
+	current_version: number;
+	updated_at: string;
+};
+
+export type AdminSoulGroupView = {
+	id: SoulGroupId;
+	items: AdminSoulListItem[];
+};
+
+export type AdminSoulsListResponse = {
+	s3_enabled: boolean;
+	disk_dir: string;
+	groups: AdminSoulGroupView[];
+};
+
+export type AdminSoulVersion = {
+	version: number;
+	raw_markdown: string;
+	updated_by: string | null;
+	created_at: string;
+};
+
+export type AdminSoulDetail = {
+	id: string;
+	group: SoulGroupId;
+	slug: string;
+	name: string;
+	agent_type: string | null;
+	description: string;
+	remixable: boolean;
+	variables: string[];
+	customized: boolean;
+	source: SoulSource;
+	raw_markdown: string;
+	body: string;
+	default_markdown: string;
+	current_version: number;
+	updated_at: string;
+	versions: AdminSoulVersion[];
+};
+
 // Support (support.rs) ---------------------------------------------------------------------------
 
 export type Article = { id: string; title: string; body: string; tags: string[]; published: boolean; created_at: string; updated_at: string };
@@ -363,6 +418,26 @@ export type ConfigField = {
 export type ConfigSection = { name: string; fields: ConfigField[] };
 
 export type Configuration = { sections: ConfigSection[]; can_manage: boolean };
+
+export type SharedDevRelayStatus = {
+	shipyard_configured: boolean;
+	images_configured: boolean;
+	can_provision: boolean;
+	state: 'not_provisioned' | 'creating' | 'ready' | 'failed';
+	url: string | null;
+	version: string | null;
+	shipyard_org: string;
+	shipyard_app: string;
+	step: string | null;
+	error: string | null;
+	updated_at: string | null;
+};
+
+export type ShipyardBuilderStatus = {
+	configured: boolean;
+	shipyard_available: boolean;
+	url: string | null;
+};
 
 export type TestResult = { success: boolean; message: string };
 
@@ -517,3 +592,144 @@ export type AdminPayment = {
 };
 
 export type AdminPaymentPage = { items: AdminPayment[]; total: number; page: number; page_size: number };
+
+export type AdminScaffoldFile = { path: string; content: string };
+
+export type AdminScaffoldSummary = {
+	stack: string;
+	name: string;
+	description: string;
+	file_count: number;
+	is_custom: boolean;
+	updated_at: string | null;
+};
+
+export type AdminScaffoldsListResponse = { scaffolds: AdminScaffoldSummary[] };
+
+export type AdminScaffoldTemplate = {
+	stack: string;
+	name: string;
+	description: string;
+	files: AdminScaffoldFile[];
+	is_custom: boolean;
+	updated_at: string | null;
+};
+
+export type AnalyticsRange = '7d' | '30d' | '90d';
+export type AnalyticsViewport = 'all' | 'desktop' | 'tablet' | 'mobile';
+export type AnalyticsSection = 'overview' | 'home' | 'chat';
+
+export type AnalyticsNamedShare = {
+	key: string;
+	count: number;
+	share_pct: number;
+};
+
+export type AdminAnalyticsOverview = {
+	range: AnalyticsRange;
+	viewport: AnalyticsViewport;
+	kpis: {
+		dau: number;
+		wau: number;
+		mau: number;
+		stickiness_pct: number;
+		home_to_prompt_pct: number;
+		reply_completion_pct: number;
+		positive_feedback_pct: number | null;
+		total_prompts: number;
+		total_replies: number;
+		shares_created: number;
+		shared_views: number;
+	};
+	daily: {
+		date: string;
+		active_users: number;
+		prompts: number;
+		replies: number;
+		errors: number;
+	}[];
+	funnel: {
+		step: string;
+		users: number;
+		pct: number;
+	}[];
+};
+
+export type AdminAnalyticsHome = {
+	range: AnalyticsRange;
+	viewport: AnalyticsViewport;
+	entry_points: AnalyticsNamedShare[];
+	composer_modes: AnalyticsNamedShare[];
+	top_starters: {
+		starter_key: string;
+		agent: string;
+		clicks: number;
+	}[];
+	community_actions: AnalyticsNamedShare[];
+	palette: {
+		opens: number;
+		selections: number;
+		zero_result_pct: number;
+	};
+	custom_crew_funnel: {
+		opened: number;
+		step1_done: number;
+		created: number;
+		abandoned_pct: number;
+	};
+	viewport_split: {
+		viewport: string;
+		visits: number;
+		submits: number;
+	}[];
+};
+
+export type AdminAnalyticsCrewStat = {
+	agent_type: string;
+	name: string;
+	is_custom: boolean;
+	turns: number;
+	unique_users: number;
+	group_turns: number;
+	positive_pct: number | null;
+	stop_pct: number;
+	error_pct: number;
+};
+
+export type AdminAnalyticsChat = {
+	range: AnalyticsRange;
+	viewport: AnalyticsViewport;
+	thread_mix: {
+		dm_sessions: number;
+		group_sessions: number;
+		project_sessions: number;
+		avg_turns_per_session: number;
+	};
+	crew_leaderboard: AdminAnalyticsCrewStat[];
+	feature_adoption: {
+		mentions: number;
+		voice_sends: number;
+		attachments: number;
+		vision_switches: number;
+		made_files_ready: number;
+		made_files_downloaded: number;
+		plans_started: number;
+		approvals_approved: number;
+		approvals_denied: number;
+		regenerates: number;
+		model_switches: number;
+	};
+	feedback_reasons: AnalyticsNamedShare[];
+	attachment_issues: {
+		diagnostic: string;
+		count: number;
+		recovered_count: number;
+	}[];
+	shares: {
+		created: number;
+		masked_pct: number;
+		files_open_pct: number;
+		total_views: number;
+		open_reports: number;
+	};
+};

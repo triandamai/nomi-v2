@@ -1,0 +1,645 @@
+//! Project SEO & OpenGraph metadata: editable when creating a project or in the workspace SEO
+//! sheet, read by Koda when scaffolding, and synced into HTML files on publish so shared links
+//! always render a rich preview card.
+
+use axum::body::Bytes;
+use axum::extract::{Path, State};
+use axum::http::{header, HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use nomi_auth::extractor::AuthClaims;
+
+use crate::app::AppState;
+use crate::routes::deploy::{internal, project_role, require_builder, ApiError};
+
+pub const MAX_BANNER_BYTES: usize = 5 * 1024 * 1024;
+const TITLE_MAX_CHARS: usize = 120;
+const DESCRIPTION_MAX_CHARS: usize = 320;
+const IMAGE_URL_MAX_CHARS: usize = 2048;
+const ALLOWED_TWITTER_CARDS: [&str; 2] = ["summary_large_image", "summary"];
+const SEO_START_MARKER: &str = "<!-- nomi:seo:start -->";
+const SEO_END_MARKER: &str = "<!-- nomi:seo:end -->";
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProjectSeo {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub og_title: Option<String>,
+    pub og_description: Option<String>,
+    pub og_image_url: Option<String>,
+    pub twitter_card: String,
+}
+
+impl ProjectSeo {
+    pub fn normalized_twitter_card(&self) -> &str {
+        if ALLOWED_TWITTER_CARDS.contains(&self.twitter_card.as_str()) {
+            &self.twitter_card
+        } else {
+            "summary_large_image"
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct UpdateProjectSeoRequest {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub og_title: Option<String>,
+    pub og_description: Option<String>,
+    pub og_image_url: Option<String>,
+    pub twitter_card: Option<String>,
+}
+
+fn clean_opt(value: Option<&str>, max_chars: usize, label: &str) -> Result<Option<Option<String>>, ApiError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(Some(None));
+    }
+    if trimmed.chars().count() > max_chars {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("{label} can be at most {max_chars} characters"),
+        ));
+    }
+    Ok(Some(Some(trimmed.to_string())))
+}
+
+fn validate_image_url(value: Option<&str>) -> Result<Option<Option<String>>, ApiError> {
+    let Some(raw) = value else {
+        return Ok(None);
+    };
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(Some(None));
+    }
+    if trimmed.chars().count() > IMAGE_URL_MAX_CHARS {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            format!("banner URL can be at most {IMAGE_URL_MAX_CHARS} characters"),
+        ));
+    }
+    let valid = trimmed.starts_with("https://")
+        || trimmed.starts_with("http://")
+        || trimmed.starts_with("/hooks/sites/");
+    if !valid {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "banner URL must start with https://, http://, or be an uploaded banner".to_string(),
+        ));
+    }
+    Ok(Some(Some(trimmed.to_string())))
+}
+
+pub async fn load_seo(pool: &PgPool, project_id: Uuid) -> Result<ProjectSeo, sqlx::Error> {
+    let row: (
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        String,
+    ) = sqlx::query_as(
+        "SELECT seo_title, seo_description, og_title, og_description, og_image_url, twitter_card \
+         FROM projects WHERE id = $1",
+    )
+    .bind(project_id)
+    .fetch_one(pool)
+    .await?;
+
+    Ok(ProjectSeo {
+        title: row.0,
+        description: row.1,
+        og_title: row.2,
+        og_description: row.3,
+        og_image_url: row.4,
+        twitter_card: row.5,
+    })
+}
+
+pub async fn apply_seo_update(
+    pool: &PgPool,
+    project_id: Uuid,
+    req: &UpdateProjectSeoRequest,
+) -> Result<ProjectSeo, ApiError> {
+    let title = clean_opt(req.title.as_deref(), TITLE_MAX_CHARS, "title")?;
+    let description = clean_opt(req.description.as_deref(), DESCRIPTION_MAX_CHARS, "description")?;
+    let og_title = clean_opt(req.og_title.as_deref(), TITLE_MAX_CHARS, "OG title")?;
+    let og_description = clean_opt(
+        req.og_description.as_deref(),
+        DESCRIPTION_MAX_CHARS,
+        "OG description",
+    )?;
+    let og_image_url = validate_image_url(req.og_image_url.as_deref())?;
+    let twitter_card = match req.twitter_card.as_deref().map(str::trim) {
+        None => None,
+        Some(card) if ALLOWED_TWITTER_CARDS.contains(&card) => Some(card.to_string()),
+        Some(_) => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "twitter_card must be 'summary_large_image' or 'summary'".to_string(),
+            ));
+        }
+    };
+
+    let current = load_seo(pool, project_id)
+        .await
+        .map_err(internal("failed to load project SEO settings"))?;
+
+    let next_title = match title {
+        Some(v) => v,
+        None => current.title,
+    };
+    let next_description = match description {
+        Some(v) => v,
+        None => current.description,
+    };
+    let next_og_title = match og_title {
+        Some(v) => v,
+        None => current.og_title,
+    };
+    let next_og_description = match og_description {
+        Some(v) => v,
+        None => current.og_description,
+    };
+    let next_og_image_url = match og_image_url {
+        Some(v) => v,
+        None => current.og_image_url,
+    };
+    let next_twitter_card = twitter_card.unwrap_or(current.twitter_card);
+
+    sqlx::query(
+        "UPDATE projects \
+         SET seo_title = $2, seo_description = $3, og_title = $4, og_description = $5, \
+             og_image_url = $6, twitter_card = $7, updated_at = now() \
+         WHERE id = $1",
+    )
+    .bind(project_id)
+    .bind(&next_title)
+    .bind(&next_description)
+    .bind(&next_og_title)
+    .bind(&next_og_description)
+    .bind(&next_og_image_url)
+    .bind(&next_twitter_card)
+    .execute(pool)
+    .await
+    .map_err(internal("failed to save project SEO settings"))?;
+
+    Ok(ProjectSeo {
+        title: next_title,
+        description: next_description,
+        og_title: next_og_title,
+        og_description: next_og_description,
+        og_image_url: next_og_image_url,
+        twitter_card: next_twitter_card,
+    })
+}
+
+/// `GET /api/projects/:id/seo`: returns the project's SEO & OpenGraph metadata.
+pub async fn get(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+) -> Result<Json<ProjectSeo>, ApiError> {
+    project_role(&state.pool, project_id, claims.sub).await?;
+    let seo = load_seo(&state.pool, project_id)
+        .await
+        .map_err(internal("failed to load project SEO settings"))?;
+    Ok(Json(seo))
+}
+
+/// `PUT /api/projects/:id/seo`: updates the project's SEO & OpenGraph metadata.
+pub async fn put(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    Json(req): Json<UpdateProjectSeoRequest>,
+) -> Result<Json<ProjectSeo>, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    let seo = apply_seo_update(&state.pool, project_id, &req).await?;
+    crate::project_events::changed(project_id, "project.seo_updated");
+    Ok(Json(seo))
+}
+
+fn banner_key(project_id: Uuid, file: &str) -> String {
+    format!("project-seo/{project_id}/{file}")
+}
+
+fn banner_content_type(file: &str) -> Option<&'static str> {
+    let (stem, extension) = file.rsplit_once('.')?;
+    stem.parse::<Uuid>().ok()?;
+    match extension {
+        "png" => Some("image/png"),
+        "jpg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        _ => None,
+    }
+}
+
+fn looks_like_image(content_type: &str, bytes: &[u8]) -> bool {
+    match content_type {
+        "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg" => bytes.starts_with(b"\xff\xd8\xff"),
+        "image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
+        "image/webp" => bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP",
+        _ => false,
+    }
+}
+
+#[derive(Serialize)]
+pub struct BannerUploadResponse {
+    pub og_image_url: String,
+}
+
+/// `POST /api/projects/:id/seo/banner`: uploads an OpenGraph banner image for a project.
+pub async fn upload_banner(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<BannerUploadResponse>, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    let content_type = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_ascii_lowercase();
+    let extension = match content_type.as_str() {
+        "image/png" => "png",
+        "image/jpeg" => "jpg",
+        "image/webp" => "webp",
+        "image/gif" => "gif",
+        _ => {
+            return Err((
+                StatusCode::BAD_REQUEST,
+                "banner must be a PNG, JPEG, WebP or GIF".to_string(),
+            ));
+        }
+    };
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "banner image is empty".to_string()));
+    }
+    if body.len() > MAX_BANNER_BYTES {
+        return Err((
+            StatusCode::PAYLOAD_TOO_LARGE,
+            format!("banner can be at most {} MB", MAX_BANNER_BYTES / 1024 / 1024),
+        ));
+    }
+    if !looks_like_image(&content_type, &body) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "that file isn't the image format it claims to be".to_string(),
+        ));
+    }
+
+    let file = format!("{}.{extension}", Uuid::new_v4());
+    let key = banner_key(project_id, &file);
+    nomi_storage::blob::attachment_store()
+        .put_bytes(&key, body.to_vec(), &content_type)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, "failed to store SEO banner");
+            (StatusCode::BAD_GATEWAY, "couldn't store the banner image".to_string())
+        })?;
+
+    let og_image_url = format!("/hooks/sites/{project_id}/og-image/{file}");
+    sqlx::query("UPDATE projects SET og_image_url = $2, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .bind(&og_image_url)
+        .execute(&state.pool)
+        .await
+        .map_err(internal("failed to save SEO banner URL"))?;
+
+    crate::project_events::changed(project_id, "project.seo_updated");
+    Ok(Json(BannerUploadResponse { og_image_url }))
+}
+
+/// `DELETE /api/projects/:id/seo/banner`: clears the project's OpenGraph banner image.
+pub async fn delete_banner(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(project_id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    require_builder(&state.pool, project_id, claims.sub).await?;
+    sqlx::query("UPDATE projects SET og_image_url = NULL, updated_at = now() WHERE id = $1")
+        .bind(project_id)
+        .execute(&state.pool)
+        .await
+        .map_err(internal("failed to clear SEO banner"))?;
+    crate::project_events::changed(project_id, "project.seo_updated");
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `GET /api/hooks/sites/:project_id/og-image/:file`: unauthenticated public endpoint serving a
+/// project's uploaded OpenGraph banner so social crawlers (WhatsApp, X, Telegram, Slack) can render
+/// rich link previews.
+pub async fn public_banner(
+    Path((project_id, file)): Path<(Uuid, String)>,
+) -> Result<Response, ApiError> {
+    let content_type =
+        banner_content_type(&file).ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+    let bytes = nomi_storage::blob::attachment_store()
+        .get_bytes(&banner_key(project_id, &file))
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, %project_id, "failed to read SEO banner");
+            (StatusCode::BAD_GATEWAY, "couldn't read the banner image".to_string())
+        })?
+        .ok_or((StatusCode::NOT_FOUND, "not found".to_string()))?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+fn escape_html_attr(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '&' => out.push_str("&amp;"),
+            '"' => out.push_str("&quot;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn resolve_og_image(og_image_url: Option<&str>, app_base_url: Option<&str>) -> Option<String> {
+    let url = og_image_url?.trim();
+    if url.is_empty() {
+        return None;
+    }
+    if url.starts_with("https://") || url.starts_with("http://") {
+        return Some(url.to_string());
+    }
+    if url.starts_with('/') {
+        if let Some(base) = app_base_url {
+            return Some(format!("{}{}", base.trim_end_matches('/'), url));
+        }
+        return Some(url.to_string());
+    }
+    None
+}
+
+/// Builds the SEO & OpenGraph/Twitter meta tag block to inject into HTML `<head>`.
+pub fn build_seo_meta_block(
+    seo: &ProjectSeo,
+    project_name: &str,
+    project_description: Option<&str>,
+    live_url: Option<&str>,
+    app_base_url: Option<&str>,
+    include_title: bool,
+) -> String {
+    let title = seo
+        .title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(project_name);
+    let description = seo
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or_else(|| project_description.map(str::trim).filter(|s| !s.is_empty()));
+    let og_title = seo
+        .og_title
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(title);
+    let og_description = seo
+        .og_description
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .or(description);
+    let og_image = resolve_og_image(seo.og_image_url.as_deref(), app_base_url);
+    let card = seo.normalized_twitter_card();
+
+    let mut lines = Vec::new();
+    lines.push(SEO_START_MARKER.to_string());
+    if include_title && !title.is_empty() {
+        lines.push(format!("<title>{}</title>", escape_html_attr(title)));
+    }
+    if let Some(desc) = description {
+        lines.push(format!(
+            "<meta name=\"description\" content=\"{}\" />",
+            escape_html_attr(desc)
+        ));
+    }
+    lines.push("<meta property=\"og:type\" content=\"website\" />".to_string());
+    if !og_title.is_empty() {
+        lines.push(format!(
+            "<meta property=\"og:title\" content=\"{}\" />",
+            escape_html_attr(og_title)
+        ));
+    }
+    if let Some(og_desc) = og_description {
+        lines.push(format!(
+            "<meta property=\"og:description\" content=\"{}\" />",
+            escape_html_attr(og_desc)
+        ));
+    }
+    if let Some(url) = live_url.map(str::trim).filter(|s| !s.is_empty()) {
+        lines.push(format!(
+            "<meta property=\"og:url\" content=\"{}\" />",
+            escape_html_attr(url)
+        ));
+    }
+    if let Some(ref img) = og_image {
+        lines.push(format!(
+            "<meta property=\"og:image\" content=\"{}\" />",
+            escape_html_attr(img)
+        ));
+    }
+    lines.push(format!(
+        "<meta name=\"twitter:card\" content=\"{}\" />",
+        escape_html_attr(card)
+    ));
+    if !og_title.is_empty() {
+        lines.push(format!(
+            "<meta name=\"twitter:title\" content=\"{}\" />",
+            escape_html_attr(og_title)
+        ));
+    }
+    if let Some(og_desc) = og_description {
+        lines.push(format!(
+            "<meta name=\"twitter:description\" content=\"{}\" />",
+            escape_html_attr(og_desc)
+        ));
+    }
+    if let Some(ref img) = og_image {
+        lines.push(format!(
+            "<meta name=\"twitter:image\" content=\"{}\" />",
+            escape_html_attr(img)
+        ));
+    }
+    lines.push(SEO_END_MARKER.to_string());
+    lines.join("\n")
+}
+
+/// Injects or updates the SEO & OpenGraph meta tags in every HTML file (outside `node_modules`)
+/// that has a `</head>` tag. Returns the number of HTML files updated.
+pub fn with_seo_meta(
+    files: &mut [(String, Vec<u8>)],
+    seo: &ProjectSeo,
+    project_name: &str,
+    project_description: Option<&str>,
+    live_url: Option<&str>,
+    app_base_url: Option<&str>,
+) -> usize {
+    let mut updated = 0;
+    for (path, bytes) in files.iter_mut() {
+        if !path.ends_with(".html") || path.split('/').any(|part| part == "node_modules") {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            continue;
+        };
+        let lower = text.to_ascii_lowercase();
+        let Some(head_close) = lower.find("</head>") else {
+            continue;
+        };
+
+        // If a previous nomi:seo block exists, replace it in place.
+        if let (Some(start), Some(end)) = (text.find(SEO_START_MARKER), text.find(SEO_END_MARKER)) {
+            if end >= start {
+                let end_after = end + SEO_END_MARKER.len();
+                let before_and_after_has_title = text[..start].to_ascii_lowercase().contains("<title>")
+                    || text[end_after..].to_ascii_lowercase().contains("<title>");
+                let block = build_seo_meta_block(
+                    seo,
+                    project_name,
+                    project_description,
+                    live_url,
+                    app_base_url,
+                    !before_and_after_has_title,
+                );
+                let mut out = String::with_capacity(text.len() + block.len());
+                out.push_str(&text[..start]);
+                out.push_str(&block);
+                out.push_str(&text[end_after..]);
+                *bytes = out.into_bytes();
+                updated += 1;
+                continue;
+            }
+        }
+
+        let has_title = lower[..head_close].contains("<title>");
+        let block = build_seo_meta_block(
+            seo,
+            project_name,
+            project_description,
+            live_url,
+            app_base_url,
+            !has_title,
+        );
+        let mut out = String::with_capacity(text.len() + block.len() + 2);
+        out.push_str(&text[..head_close]);
+        out.push('\n');
+        out.push_str(&block);
+        out.push('\n');
+        out.push_str(&text[head_close..]);
+        *bytes = out.into_bytes();
+        updated += 1;
+    }
+    updated
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn injects_seo_and_og_tags_and_resolves_relative_banner() {
+        let mut files = vec![(
+            "src/app.html".to_string(),
+            b"<!doctype html><html><head><meta charset=\"utf-8\" /></head><body></body></html>"
+                .to_vec(),
+        )];
+        let seo = ProjectSeo {
+            title: Some("Kopi Nusantara".to_string()),
+            description: Some("Freshly roasted beans".to_string()),
+            og_title: Some("Kopi Nusantara — Order Online".to_string()),
+            og_description: Some("Same-day delivery in Jakarta".to_string()),
+            og_image_url: Some("/hooks/sites/11111111-1111-1111-1111-111111111111/og-image/22222222-2222-2222-2222-222222222222.png".to_string()),
+            twitter_card: "summary_large_image".to_string(),
+        };
+
+        let count = with_seo_meta(
+            &mut files,
+            &seo,
+            "Fallback",
+            None,
+            Some("https://kopi.nomi.app"),
+            Some("https://app.nomi.dev"),
+        );
+        assert_eq!(count, 1);
+        let html = String::from_utf8(files[0].1.clone()).unwrap();
+        assert!(html.contains("<title>Kopi Nusantara</title>"));
+        assert!(html.contains("<meta name=\"description\" content=\"Freshly roasted beans\" />"));
+        assert!(html.contains("<meta property=\"og:title\" content=\"Kopi Nusantara — Order Online\" />"));
+        assert!(html.contains("<meta property=\"og:description\" content=\"Same-day delivery in Jakarta\" />"));
+        assert!(html.contains("<meta property=\"og:url\" content=\"https://kopi.nomi.app\" />"));
+        assert!(html.contains("<meta property=\"og:image\" content=\"https://app.nomi.dev/hooks/sites/11111111-1111-1111-1111-111111111111/og-image/22222222-2222-2222-2222-222222222222.png\" />"));
+        assert!(html.contains("<meta name=\"twitter:card\" content=\"summary_large_image\" />"));
+    }
+
+    #[test]
+    fn replaces_existing_seo_block_idempotently() {
+        let mut files = vec![(
+            "index.html".to_string(),
+            b"<html><head><title>App</title></head><body></body></html>".to_vec(),
+        )];
+        let seo1 = ProjectSeo {
+            og_description: Some("First".to_string()),
+            twitter_card: "summary_large_image".to_string(),
+            ..Default::default()
+        };
+        let seo2 = ProjectSeo {
+            og_description: Some("Updated \"quoted\" & <safe>".to_string()),
+            twitter_card: "summary".to_string(),
+            ..Default::default()
+        };
+        with_seo_meta(&mut files, &seo1, "My App", None, None, None);
+        with_seo_meta(&mut files, &seo2, "My App", None, None, None);
+        let html = String::from_utf8(files[0].1.clone()).unwrap();
+        assert_eq!(html.matches(SEO_START_MARKER).count(), 1);
+        assert!(!html.contains("First"));
+        assert!(html.contains("Updated &quot;quoted&quot; &amp; &lt;safe&gt;"));
+        assert!(html.contains("<meta name=\"twitter:card\" content=\"summary\" />"));
+    }
+
+    #[test]
+    fn banner_filename_validation_blocks_traversal() {
+        assert_eq!(
+            banner_content_type("6f1c3f0e-6b8a-4d3c-9a77-2f1d3c4b5a69.webp"),
+            Some("image/webp")
+        );
+        assert_eq!(banner_content_type("../evil.png"), None);
+        assert_eq!(
+            banner_content_type("6f1c3f0e-6b8a-4d3c-9a77-2f1d3c4b5a69.svg"),
+            None
+        );
+    }
+}

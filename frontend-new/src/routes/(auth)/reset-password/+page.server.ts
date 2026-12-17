@@ -1,4 +1,5 @@
 import { fail, redirect } from '@sveltejs/kit';
+import { m } from '$lib/paraglide/messages';
 import type { Alert, Fields } from '$lib/auth/problems';
 import { callAuth, newPasswordProblem } from '$lib/server/authFlow';
 import { clearSession } from '$lib/server/session';
@@ -9,9 +10,10 @@ import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ url, fetch }) => {
 	const token = url.searchParams.get('token') ?? '';
-	if (!token) return { token, expired: true };
+	const seo = { title: m.reset_page_title(), robots: 'noindex' as const };
+	if (!token) return { token, expired: true, seo };
 	const response = await callAuth(fetch, `/api/auth/reset/${encodeURIComponent(token)}`);
-	return { token, expired: response?.status === 410 };
+	return { token, expired: response?.status === 410, seo };
 };
 
 const failure = (status: number, fields: Fields, alert: Alert | null = null, expired = false) => fail(status, { fields, alert, expired });

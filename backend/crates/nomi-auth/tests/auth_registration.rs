@@ -8,7 +8,7 @@ async fn create_mode_creates_org_and_owner_membership(pool: PgPool) {
         &pool,
         "founder@example.com",
         "hunter2-hunter2",
-        OrgMode::Create { name: "Acme".to_string() },
+        OrgMode::Create { name: "Acme".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -53,7 +53,7 @@ async fn join_mode_uses_invite_role_and_marks_invite_used(pool: PgPool) {
         &pool,
         "newmember@example.com",
         "hunter2-hunter2",
-        OrgMode::Join { invite_code: "JOINME".to_string() },
+        OrgMode::Join { invite_code: "JOINME".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -98,7 +98,7 @@ async fn join_mode_rejects_a_reused_invite_code(pool: PgPool) {
         &pool,
         "latecomer@example.com",
         "hunter2-hunter2",
-        OrgMode::Join { invite_code: "USEDUP".to_string() },
+        OrgMode::Join { invite_code: "USEDUP".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await;
 
@@ -122,7 +122,7 @@ async fn rejects_duplicate_email(pool: PgPool) {
         &pool,
         "dup@example.com",
         "hunter2-hunter2",
-        OrgMode::Create { name: "First Co".to_string() },
+        OrgMode::Create { name: "First Co".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await
     .unwrap();
@@ -131,7 +131,7 @@ async fn rejects_duplicate_email(pool: PgPool) {
         &pool,
         "dup@example.com",
         "different-password",
-        OrgMode::Create { name: "Second Co".to_string() },
+        OrgMode::Create { name: "Second Co".to_string() }, &nomi_auth::onboarding::Attribution::default(),
     )
     .await;
 

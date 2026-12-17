@@ -267,3 +267,49 @@ async fn a_closed_beta_stops_the_crew_before_any_model_call(pool: PgPool) {
     let mut stream = metered.complete_stream(request()).await.expect("open again");
     while stream.next().await.is_some() {}
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_summary_compares_periods_and_shows_where_signups_come_from(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let visit = |visitor: &str, path: &str, referrer: &str, utm: [&str; 3]| {
+        json!({ "kind": "view", "path": path, "visitor_id": visitor, "referrer_host": referrer, "utm_source": utm[0], "utm_medium": utm[1], "utm_campaign": utm[2] })
+    };
+    for event in [
+        visit("v1", "/waitlist", "instagram.com", ["instagram", "reel", "launch-7feb"]),
+        visit("v2", "/waitlist", "instagram.com", ["instagram", "reel", "launch-7feb"]),
+        visit("v3", "/manifesto", "", ["", "", ""]),
+        visit("v4", "/waitlist", "google.com", ["", "", ""]),
+        json!({ "kind": "cta_click", "path": "/waitlist", "visitor_id": "v1" }),
+        json!({ "kind": "cta_click", "path": "/waitlist", "visitor_id": "v2" }),
+        json!({ "kind": "submit", "path": "/waitlist", "visitor_id": "v1" }),
+        json!({ "kind": "submit", "path": "/waitlist", "visitor_id": "v2" }),
+        json!({ "kind": "submit", "path": "/manifesto", "visitor_id": "v3" }),
+    ] {
+        assert_eq!(app.call("POST", "/api/waitlist/events", None, Some(event)).await.0, StatusCode::NO_CONTENT);
+    }
+    let reel = json!({ "utm_source": "instagram", "utm_medium": "reel", "utm_campaign": "launch-7feb", "referrer_host": "instagram.com", "business_type": "umkm" });
+    for (n, email) in ["budi@kopisenja.id", "siti@contoh.id"].iter().enumerate() {
+        let mut body = reel.clone();
+        body["email"] = json!(email);
+        assert_eq!(join_from(&app, body, &format!("198.51.100.{}", 20 + n)).await.0, StatusCode::ACCEPTED);
+    }
+    assert_eq!(join_from(&app, json!({ "email": "agus@pt-maju.co.id", "business_type": "company" }), "198.51.100.30").await.0, StatusCode::ACCEPTED);
+    assert_eq!(verify_email(&app, &pool, "budi@kopisenja.id").await.0, StatusCode::OK);
+    assert_eq!(join_from(&app, json!({ "email": "dewi@gmail.com" }), "198.51.100.31").await.0, StatusCode::ACCEPTED);
+    sqlx::query("UPDATE waitlist_entries SET status = 'waiting', created_at = now() - interval '10 days', verified_at = now() - interval '10 days' WHERE email = 'dewi@gmail.com'").execute(&pool).await.unwrap();
+
+    let admin = app.admin("mario@nomi.build").await;
+    let today = chrono::Utc::now().date_naive();
+    let from = today - chrono::Duration::days(6);
+    let (status, s) = app.get(&format!("/api/admin/waitlist/summary?from={from}&to={today}"), &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((s["submits"].as_i64(), s["verified"].as_i64(), s["campaign"].as_i64(), s["pending"].as_i64()), (Some(3), Some(1), Some(2), Some(2)));
+    assert_eq!((s["previous"]["submits"].as_i64(), s["previous"]["verified"].as_i64(), s["previous"]["visitors"].as_i64()), (Some(1), Some(1), Some(0)));
+    assert_eq!(s["funnel"], json!({ "visitors": 4, "manifesto_clicks": 2, "submitted": 3, "verified": 1, "joined": 0 }));
+    assert_eq!(s["landing_pages"], json!([{ "key": "/waitlist", "visits": 3, "signups": 2 }, { "key": "/manifesto", "visits": 1, "signups": 1 }]));
+    assert_eq!(s["referrers"], json!([{ "key": "instagram.com", "visits": 2, "signups": 2 }, { "key": "direct", "visits": 1, "signups": 1 }, { "key": "google.com", "visits": 1, "signups": 0 }]));
+    assert_eq!(s["utm_sources"], json!([{ "key": "instagram", "visits": 2, "signups": 2 }]));
+    assert_eq!(s["utm_mediums"], json!([{ "key": "reel", "visits": 2, "signups": 2 }]));
+    assert_eq!(s["utm_campaigns"], json!([{ "key": "launch-7feb", "visits": 2, "signups": 2 }]));
+    assert_eq!(s["period_business_types"], json!([{ "key": "umkm", "count": 2 }, { "key": "company", "count": 1 }]));
+}

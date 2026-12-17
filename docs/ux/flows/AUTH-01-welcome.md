@@ -5,6 +5,7 @@
 - **Routes:** `/welcome`
 - **Backend:** `site_visits.rs`, `showcase.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/AUTH-01-welcome.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

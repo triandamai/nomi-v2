@@ -40,6 +40,8 @@ pub struct RegisterRequest {
     pub org: OrgModeRequest,
     /// The language the sign-up page was shown in, for the confirmation email.
     pub language: Option<String>,
+    #[serde(default)]
+    pub attribution: nomi_auth::onboarding::Attribution,
 }
 
 #[derive(Serialize)]
@@ -186,7 +188,7 @@ pub async fn register(
     if crate::disposable_email::is_blocked(&req.email) {
         return Err((StatusCode::BAD_REQUEST, "disposable_email"));
     }
-    let user_id = match register_user(&state.pool, &req.email, &req.password, req.org.into()).await {
+    let user_id = match register_user(&state.pool, &req.email, &req.password, req.org.into(), &req.attribution).await {
         Ok(user_id) => user_id,
         Err(nomi_auth::registration::RegistrationError::EmailTaken) => return register_closed(&state, &headers, &req.email, &req.password).await.map(Json),
         Err(nomi_auth::registration::RegistrationError::InvalidInvite) => {
@@ -278,6 +280,8 @@ pub struct StartRequest {
     pub language: Option<String>,
     /// A workspace invite to join when the address has no account yet.
     pub invite_code: Option<String>,
+    #[serde(default)]
+    pub attribution: nomi_auth::onboarding::Attribution,
 }
 
 /// `POST /api/auth/start`: sign in or create an account with the email alone. A code goes to the
@@ -324,7 +328,7 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     }
     let language = req.language.as_deref().and_then(nomi_i18n::Locale::from_code).map(|l| l.code().to_string());
     let (challenge, code) =
-        email_code::start_for_email(&state.pool, &email, invite_code, language.as_deref()).await.map_err(code_error)?;
+        email_code::start_for_email(&state.pool, &email, invite_code, language.as_deref(), &req.attribution).await.map_err(code_error)?;
     let locale = challenge_locale(&state, &challenge).await;
     email_the_code(mailer.as_ref(), &challenge, &code, locale).await?;
     Ok(Json(SignInResponse::Verification { verification: VerificationInfo::from(&challenge) }))

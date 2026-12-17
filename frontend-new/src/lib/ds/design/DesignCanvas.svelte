@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { ArrowLeft, BadgeCheck, ChevronDown, FileText, Hand, Image, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, PanelRight, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
+	import { ArrowLeft, ArrowRight, BadgeCheck, ChevronDown, FileText, Hand, Image, Maximize2, MessageSquarePlus, Monitor, Moon, MousePointer2, Palette, PanelRight, RefreshCw, Smartphone, Sun, Tablet, ZoomIn, ZoomOut } from '@lucide/svelte';
 	import { invalidateAll } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -12,6 +12,7 @@
 	import {
 		CANVAS_ARTBOARD_WIDTHS,
 		DEVICE_WIDTHS,
+		STUDIO_PALETTE_PRESETS,
 		activeDirectionForPreview,
 		annotateMessage,
 		annotationsOn,
@@ -47,6 +48,8 @@
 		type StudioElementKind,
 		type StudioFeedback,
 		type StudioPreview,
+		type StudioSelectAndBuildOutcome,
+		type StudioSwapPaletteOutcome,
 	} from '$lib/design/designStudio';
 
 	// The Design Studio: a chat's design directions, design system, and multi-page previews on an
@@ -62,23 +65,24 @@
 		embedded = false,
 		onrefresh,
 		soraActivity: forcedSoraActivity,
+		followFocus = null,
+		onfocuschange,
+		onuserinteract,
 	}: {
 		sessionId: string;
 		directions?: StudioDirectionSet | null;
 		previews: StudioPreview[];
 		feedback: StudioFeedback[];
 		approval: StudioApproval | null;
-		/** The version a link asked for (`?version=`). */
 		wanted?: string | null;
-		/** Inside a project page: no way back (the chat is beside it) and it fills its pane. */
 		embedded?: boolean;
-		/** Loads what there is now; the page reloads itself when not given. */
 		onrefresh?: () => Promise<void>;
-		/** Optional override of Sora's live activity (used by tests or parent workspaces). */
 		soraActivity?: SoraCanvasActivity | null;
+		followFocus?: { panX?: number; panY?: number; zoom?: number; wx?: number; wy?: number } | null;
+		onfocuschange?: (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => void;
+		onuserinteract?: () => void;
 	} = $props();
 	const data = $derived({ sessionId, directions, previews, wanted });
-	// frontend-new proxies the Studio's API under the chat (chatRoutes.ts).
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
 
 	let soraTracker = $state(createSoraTracker());
@@ -170,6 +174,40 @@
 	let panOrigin = $state<{ x: number; y: number; panX: number; panY: number } | null>(null);
 	let viewportEl = $state<HTMLElement | null>(null);
 	let stageEl = $state<HTMLElement | null>(null);
+	let applyingFollow = false;
+	$effect(() => {
+		const target = followFocus;
+		if (!target || !stageEl) return;
+		applyingFollow = true;
+		const nextZoom = typeof target.zoom === 'number' && Number.isFinite(target.zoom) ? clampZoom(target.zoom) : zoom;
+		zoom = nextZoom;
+		if (typeof target.wx === 'number' && Number.isFinite(target.wx) && typeof target.wy === 'number' && Number.isFinite(target.wy)) {
+			const width = stageEl.clientWidth || 1200;
+			const height = stageEl.clientHeight || 800;
+			panX = width / 2 - target.wx * nextZoom;
+			panY = height / 2 - target.wy * nextZoom;
+		} else if (typeof target.panX === 'number' && Number.isFinite(target.panX) && typeof target.panY === 'number' && Number.isFinite(target.panY)) {
+			panX = target.panX;
+			panY = target.panY;
+		}
+		queueMicrotask(() => {
+			applyingFollow = false;
+		});
+	});
+	$effect(() => {
+		const nextPanX = panX;
+		const nextPanY = panY;
+		const nextZoom = zoom;
+		if (applyingFollow || !onfocuschange) return;
+		onfocuschange({ panX: nextPanX, panY: nextPanY, zoom: nextZoom });
+	});
+	function handleStagePointerMove(event: PointerEvent) {
+		if (applyingFollow || !onfocuschange || !stageEl) return;
+		const rect = stageEl.getBoundingClientRect();
+		const wx = (event.clientX - rect.left - panX) / zoom;
+		const wy = (event.clientY - rect.top - panY) / zoom;
+		onfocuschange({ panX, panY, zoom, wx, wy });
+	}
 	let inspectorOpen = $state(false);
 	let pinPopoverOpen = $state(false);
 	// Where the comment was dropped, inside the stage; null puts the popover in its corner.
@@ -623,6 +661,109 @@
 		}
 	}
 
+	let selectedDirectionId = $state<string | null>(null);
+	const defaultDirectionId = $derived(
+		directionList.find((d) => d.recommended)?.id ?? directionList[0]?.id ?? null,
+	);
+	const effectiveDirectionId = $derived(
+		selectedDirectionId && directionList.some((d) => d.id === selectedDirectionId)
+			? selectedDirectionId
+			: defaultDirectionId,
+	);
+	const selectedDirectionIndex = $derived(
+		Math.max(0, directionList.findIndex((d) => d.id === effectiveDirectionId)),
+	);
+	const selectedDirection = $derived<StudioDirection | null>(
+		directionList[selectedDirectionIndex] ?? null,
+	);
+	const showDirectionPicker = $derived(
+		Boolean(current && directionList.length >= 2 && approval?.version !== current.version),
+	);
+	const showDirectionSkeleton = $derived(
+		Boolean(!current && directionList.length === 0 && soraActivity?.active),
+	);
+
+	let buildingDirection = $state(false);
+	let buildDirectionError = $state('');
+	let sentToKodaSlot = $state<number | null>(null);
+
+	function pickDirectionSlot(directionId: string) {
+		selectedDirectionId = directionId;
+		buildDirectionError = '';
+	}
+
+	async function buildSelectedDirection() {
+		if (!current || !selectedDirection || buildingDirection) return;
+		buildingDirection = true;
+		buildDirectionError = '';
+		const slotNumber = selectedDirectionIndex + 1;
+		try {
+			const response = await fetch(`${apiBase}/select-and-build`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					version: current.version,
+					direction_id: selectedDirection.id,
+					screen_id: `design-${slotNumber}`,
+				}),
+			});
+			if (!response.ok) {
+				const refused = (await response.json().catch(() => null)) as { message?: string } | null;
+				buildDirectionError = refused?.message || m.studio_approve_failed();
+				return;
+			}
+			const outcome = (await response.json()) as StudioSelectAndBuildOutcome;
+			approvedHere = outcome.approval;
+			sentToKodaSlot = slotNumber;
+			confirming = false;
+		} catch {
+			buildDirectionError = m.studio_approve_failed();
+		} finally {
+			buildingDirection = false;
+		}
+	}
+
+	function generateThreeMore() {
+		void sendDirectionMessage(m.studio_generate_more_prompt());
+	}
+
+	let paletteMenuOpen = $state(false);
+	let swappingPalette = $state(false);
+	let swapPaletteError = $state('');
+	let paletteAppliedName = $state('');
+
+	async function applyPalettePreset(paletteId: string) {
+		if (!current || swappingPalette) return;
+		swappingPalette = true;
+		swapPaletteError = '';
+		paletteAppliedName = '';
+		const screenId = showDirectionPicker ? `design-${selectedDirectionIndex + 1}` : null;
+		try {
+			const response = await fetch(`${apiBase}/swap-palette`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					version: current.version,
+					palette_id: paletteId,
+					...(screenId ? { screen_id: screenId } : {}),
+				}),
+			});
+			if (!response.ok) {
+				const refused = (await response.json().catch(() => null)) as { message?: string } | null;
+				swapPaletteError = refused?.message || m.studio_swap_palette_failed();
+				return;
+			}
+			const outcome = (await response.json()) as StudioSwapPaletteOutcome;
+			paletteAppliedName = outcome.palette_name;
+			paletteMenuOpen = false;
+			await refresh();
+		} catch {
+			swapPaletteError = m.studio_swap_palette_failed();
+		} finally {
+			swappingPalette = false;
+		}
+	}
+
 	// Asking Sora for a new version: a message in the chat, so the request and her answer are there.
 	let ask = $state('');
 	let asking = $state(false);
@@ -740,7 +881,7 @@
 						<Icon icon={BadgeCheck} size={14} />
 						<span>{m.studio_approved()}</span>
 					</span>
-				{:else}
+				{:else if !showDirectionPicker}
 					<button type="button" class="inline-flex cursor-pointer items-center gap-1.5 rounded-sm bg-accent px-3 py-1.5 text-caption font-medium text-accent-ink" aria-expanded={confirming} onclick={() => (confirming = !confirming)}>
 						{m.studio_approve()}
 					</button>
@@ -778,13 +919,170 @@
 		</section>
 	{/if}
 
-	{#if !current && directionList.length === 0 && !soraActivity?.active}
+	{#if sentToKodaSlot !== null && approval?.version === current?.version}
+		<div class="flex flex-wrap items-center gap-2 border-b border-border bg-accent-bg px-4 py-2 text-caption font-medium text-accent" role="status" data-testid="sent-to-koda-banner">
+			<Icon icon={BadgeCheck} size={14} />
+			<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
+		</div>
+	{/if}
+
+	{#if showDirectionPicker && selectedDirection}
+		<section
+			class="flex flex-col gap-2.5 border-b border-border bg-surface px-4 py-2.5 md:flex-row md:items-center md:justify-between"
+			aria-label={m.studio_direction_picker_label()}
+			data-testid="direction-picker-bar"
+		>
+			<div class="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-0.5 md:pb-0" role="radiogroup" aria-label={m.studio_direction_picker_label()}>
+				{#each directionList as dir, idx (dir.id)}
+					{@const chosen = dir.id === effectiveDirectionId}
+					<button
+						type="button"
+						role="radio"
+						aria-checked={chosen}
+						data-testid={`direction-card-${idx + 1}`}
+						class={[
+							'inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-2.5 rounded-sm px-3 py-1.5 text-left select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus',
+							chosen
+								? 'bg-accent-bg text-text outline-2 -outline-offset-2 outline-accent'
+								: 'bg-surface-2 text-text-2 outline -outline-offset-1 outline-border hover:text-text hover:outline-border-strong',
+						]}
+						onclick={() => pickDirectionSlot(dir.id)}
+					>
+						<span
+							class={[
+								'inline-flex size-4 shrink-0 items-center justify-center rounded-full border',
+								chosen ? 'border-accent bg-accent' : 'border-border-strong bg-surface',
+							]}
+							aria-hidden="true"
+						>
+							{#if chosen}
+								<span class="size-1.5 rounded-full bg-accent-ink"></span>
+							{/if}
+						</span>
+						<span class="flex min-w-0 flex-col">
+							<span class="flex items-center gap-1.5 text-caption font-semibold text-text">
+								<span>{m.studio_direction_slot({ number: String(idx + 1) })}</span>
+								<span class="truncate font-normal text-text-2">{dir.name}</span>
+							</span>
+							<span class="flex items-center gap-1.5 text-label text-text-3">
+								<span class="inline-flex items-center gap-1" aria-hidden="true">
+									{#each dir.palette.slice(0, 3) as swatch (swatch.name + swatch.hex)}
+										<span class="size-2.5 rounded-full border border-border" style:background-color={swatch.hex}></span>
+									{/each}
+								</span>
+								<span class="truncate">{dir.typography.heading}</span>
+							</span>
+						</span>
+					</button>
+				{/each}
+			</div>
+			<div class="relative flex shrink-0 flex-wrap items-center gap-2">
+				{#if current && isPenPreview(current)}
+					<div class="relative">
+						<button
+							type="button"
+							data-testid="swap-palette-trigger"
+							aria-expanded={paletteMenuOpen}
+							aria-haspopup="menu"
+							class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 px-3 py-1.5 text-caption font-medium text-text outline -outline-offset-1 outline-border hover:outline-border-strong disabled:opacity-50 md:min-h-9"
+							disabled={swappingPalette || buildingDirection}
+							onclick={() => {
+								paletteMenuOpen = !paletteMenuOpen;
+								swapPaletteError = '';
+							}}
+						>
+							<Icon icon={Palette} size={14} />
+							<span>{swappingPalette ? m.studio_swapping_palette() : m.studio_swap_palette()}</span>
+						</button>
+						{#if paletteMenuOpen}
+							<div
+								data-testid="palette-swap-popover"
+								role="menu"
+								aria-label={m.studio_swap_palette_title()}
+								class="absolute top-full right-0 z-40 mt-1.5 flex w-64 flex-col gap-1 rounded-md bg-surface p-2 shadow-float outline -outline-offset-1 outline-border-strong max-md:left-0 max-md:right-auto"
+							>
+								<span class="px-2 py-1 text-label font-medium text-text-3">{m.studio_swap_palette_title()}</span>
+								{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
+									<button
+										type="button"
+										role="menuitem"
+										data-testid={`palette-preset-${preset.id}`}
+										class="flex min-h-10 cursor-pointer items-center justify-between gap-2 rounded-xs px-2 py-1.5 text-left text-caption text-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-focus"
+										disabled={swappingPalette}
+										onclick={() => void applyPalettePreset(preset.id)}
+									>
+										<span class="flex items-center gap-2">
+											<span class="inline-flex items-center gap-1" aria-hidden="true">
+												{#each preset.swatches as hex (hex)}
+													<span class="size-3 rounded-full border border-border" style:background-color={hex}></span>
+												{/each}
+											</span>
+											<span class="font-medium">{preset.name}</span>
+										</span>
+										<span class="text-label text-text-3 capitalize">{preset.mode}</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+				<button
+					type="button"
+					data-testid="generate-more-directions"
+					class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm bg-surface-2 px-3 py-1.5 text-caption font-medium text-text outline -outline-offset-1 outline-border hover:outline-border-strong disabled:opacity-50 md:min-h-9"
+					disabled={sendingDirection || buildingDirection || swappingPalette}
+					onclick={generateThreeMore}
+				>
+					<Icon icon={RefreshCw} size={14} />
+					<span>{m.studio_generate_more()}</span>
+				</button>
+				<button
+					type="button"
+					data-testid="build-with-direction-cta"
+					class="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-sm bg-accent px-3.5 py-1.5 text-caption font-semibold text-accent-ink disabled:opacity-50 md:min-h-9"
+					disabled={buildingDirection || swappingPalette}
+					onclick={buildSelectedDirection}
+				>
+					<span>{buildingDirection ? m.studio_building_with_design() : m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}</span>
+					{#if !buildingDirection}
+						<Icon icon={ArrowRight} size={14} />
+					{/if}
+				</button>
+			</div>
+			{#if paletteAppliedName}
+				<p class="m-0 w-full text-caption text-accent" role="status" data-testid="palette-applied-status">{m.studio_palette_applied({ name: paletteAppliedName })}</p>
+			{/if}
+			{#if buildDirectionError || swapPaletteError}
+				<p class="m-0 w-full text-caption text-danger" role="alert">{buildDirectionError || swapPaletteError}</p>
+			{/if}
+		</section>
+	{/if}
+
+	{#if showDirectionSkeleton}
+		<section class="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto p-6" aria-busy="true" data-testid="directions-skeleton">
+			<p class="m-0 text-ui font-medium text-text-2" role="status">{m.studio_directions_loading()}</p>
+			<div class="grid w-full max-w-5xl grid-cols-1 gap-4 md:grid-cols-3">
+				{#each [1, 2, 3] as slot (slot)}
+					<div class="flex flex-col gap-3 rounded-md border border-border bg-surface p-4">
+						<div class="flex items-center justify-between">
+							<span class="text-caption font-medium text-text-2">{m.studio_direction_slot({ number: String(slot) })}</span>
+							<span class="h-3 w-16 rounded-xs bg-surface-2 motion-safe:animate-pulse"></span>
+						</div>
+						<div class="h-44 rounded-sm bg-surface-2 motion-safe:animate-pulse"></div>
+						<div class="h-3 w-3/4 rounded-xs bg-surface-2 motion-safe:animate-pulse"></div>
+						<div class="h-3 w-1/2 rounded-xs bg-surface-2 motion-safe:animate-pulse"></div>
+					</div>
+				{/each}
+			</div>
+		</section>
+	{:else if !current && directionList.length === 0 && !soraActivity?.active}
 		<section class="m-auto flex max-w-96 flex-col items-center gap-1.5 p-8 text-center">
 			<h2 class="m-0 text-body font-semibold text-text">{m.studio_empty_title()}</h2>
 			<p class="m-0 text-ui text-text-2">{m.studio_empty_body()}</p>
 		</section>
 	{:else}
-		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl}>
+		<!-- svelte-ignore a11y_no_static_element_interactions -->
+		<div class="relative flex min-h-0 flex-1 overflow-hidden bg-bg" bind:this={stageEl} onpointermove={handleStagePointerMove} onwheel={() => onuserinteract?.()}>
 			{#if canvasEngine === 'openpencil'}
 				<OpenPencilViewer
 					model={openPencilModel}

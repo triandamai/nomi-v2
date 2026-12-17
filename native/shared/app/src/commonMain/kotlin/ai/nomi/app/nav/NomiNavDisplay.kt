@@ -78,7 +78,7 @@ fun NomiNavDisplay(
         popTransitionSpec = pages.back(),
         predictivePopTransitionSpec = pages.predictiveBack(),
         entryProvider = entryProvider {
-            entry<SignIn> { SignInScreen(koinViewModel(), openGoogle = rememberGoogleSignIn()) }
+            entry<SignIn> { SignInScreen(koinViewModel(), signInWithGoogle = rememberGoogleSignIn()) }
             entry<Home> {
                 HomeScreen(
                     viewModel = koinViewModel(),

@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ConfigField } from './api';
-import { fieldLabel, partitionSandboxFields, sandboxProviderEnabled, sandboxProviderLabel, sectionLabel } from './configuration';
+import {
+	BUILD_RUNNER_KINDS,
+	TESTABLE,
+	buildRunnerEnabled,
+	buildRunnerLabel,
+	computeBuildRunnerOrder,
+	fieldLabel,
+	partitionSandboxFields,
+	sandboxProviderEnabled,
+	sandboxProviderLabel,
+	sectionLabel,
+} from './configuration';
 
 const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField => ({
 	name,
@@ -80,5 +91,30 @@ describe('sandbox configuration helpers', () => {
 
 		map.set('nirvana_api_key', field('nirvana_api_key', { kind: 'secret', source: 'none', set: false }));
 		expect(sandboxProviderEnabled(map, 'nirvana')).toBe(false);
+	});
+});
+
+describe('hosting and build runner configuration helpers', () => {
+	it('marks hosting as testable and names hosting and build runner fields', () => {
+		expect(TESTABLE).toContain('hosting');
+		expect(sectionLabel('hosting').title).toBe('App hosting');
+		expect(fieldLabel('hosting', 'cf_dispatch_namespace')).toBe('Workers for Platforms dispatch namespace');
+		expect(sectionLabel('build_runner').title).toBe('App build runner');
+		expect(BUILD_RUNNER_KINDS).toEqual(['boat', 'nirvana', 'shipyard']);
+		expect(buildRunnerLabel('shipyard')).toBe('Shipyard');
+		expect(fieldLabel('relay', 'shared_dev_url')).toBe('Shared dev Relay address');
+		expect(fieldLabel('relay', 'shared_dev_control_key')).toBe('Shared dev Relay control key');
+	});
+
+	it('orders primary build runner followed by enabled fallbacks', () => {
+		const map = new Map<string, ConfigField>([
+			['boat_enabled', field('boat_enabled', { source: 'saved', value: 'off', set: true })],
+			['nirvana_enabled', field('nirvana_enabled', { source: 'none', value: null, set: false })],
+			['shipyard_enabled', field('shipyard_enabled', { source: 'saved', value: 'on', set: true })],
+		]);
+		expect(buildRunnerEnabled(map, 'boat')).toBe(false);
+		expect(buildRunnerEnabled(map, 'nirvana')).toBe(true);
+		expect(buildRunnerEnabled(map, 'shipyard')).toBe(true);
+		expect(computeBuildRunnerOrder('shipyard', { boat: false, nirvana: true, shipyard: true })).toEqual(['shipyard', 'nirvana']);
 	});
 });

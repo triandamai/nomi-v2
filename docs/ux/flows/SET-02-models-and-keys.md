@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/settings/models`
 - **Backend:** `llm_models.rs`, `model_options.rs`, `provider_connections.rs`
 - **Preview:** `/redesign?view=settings`
+- **Flow:** `docs/ux/flows/SET-02-models-and-keys.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

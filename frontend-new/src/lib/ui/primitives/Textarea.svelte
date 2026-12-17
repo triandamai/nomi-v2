@@ -6,6 +6,7 @@
 		value?: string;
 		placeholder?: string;
 		rows?: number;
+		maxlength?: number;
 		error?: string;
 		disabled?: boolean;
 		class?: string;
@@ -19,6 +20,7 @@
 		value = $bindable(''),
 		placeholder = '',
 		rows = 3,
+		maxlength,
 		error,
 		disabled = false,
 		class: className = '',
@@ -38,6 +40,7 @@
 		id={fieldId}
 		{name}
 		{rows}
+		{maxlength}
 		{placeholder}
 		{disabled}
 		bind:value

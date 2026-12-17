@@ -5,18 +5,29 @@
 	type Props = {
 		plan?: string;
 		percent?: number;
+		usageText?: string;
+		usageLabel?: string;
 		resetDate?: string;
+		manageLabel?: string;
 		onclick?: () => void;
 	};
 
-	let { plan = 'Starter plan', percent = 62, resetDate = 'Resets 1 Oct', onclick }: Props = $props();
+	let {
+		plan = 'Starter plan',
+		percent = 62,
+		usageText,
+		usageLabel,
+		resetDate = 'Resets 1 Oct',
+		manageLabel = 'Manage',
+		onclick,
+	}: Props = $props();
 </script>
 
 <button type="button" class="pc-card" {onclick}>
 	<div class="pc-top">
 		<span class="pc-title">{plan}</span>
 		<span class="pc-manage">
-			<span>Manage</span>
+			<span>{manageLabel}</span>
 			<Icon icon={ArrowUpRight} size={12} />
 		</span>
 	</div>
@@ -24,8 +35,10 @@
 		<span class="pc-fill" style:width="{Math.max(0, Math.min(100, percent))}%"></span>
 	</div>
 	<div class="pc-meta">
-		<span class="pc-usage">{percent}% credits used</span>
-		<span class="pc-reset">{resetDate}</span>
+		<span class="pc-usage">{usageText ?? usageLabel ?? `${percent}% credits used`}</span>
+		{#if resetDate}
+			<span class="pc-reset">{resetDate}</span>
+		{/if}
 	</div>
 </button>
 
@@ -97,7 +110,8 @@
 	}
 
 	.pc-usage {
-		color: var(--nv-text-2);
+		color: var(--nv-accent-text);
+		font-weight: 500;
 	}
 
 	.pc-reset {

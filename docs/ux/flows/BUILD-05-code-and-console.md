@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_sandbox.rs`, `project_edit.rs`, `project_runtime.rs`
 - **Preview:** `/redesign?view=build&tool=code`
+- **Flow:** `docs/ux/flows/BUILD-05-code-and-console.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

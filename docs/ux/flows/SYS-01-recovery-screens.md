@@ -5,6 +5,7 @@
 - **Routes:** `/maintenance`
 - **Backend:** `maintenance.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/SYS-01-recovery-screens.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

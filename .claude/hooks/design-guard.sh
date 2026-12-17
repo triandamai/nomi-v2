@@ -16,11 +16,18 @@ print(inp.get("file_path") or inp.get("path") or "")
 
 [ -z "$file_path" ] && exit 0
 
+notes=()
+emit() {
+  [ "${#notes[@]}" -eq 0 ] && return 0
+  python3 -c 'import json, sys; print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": "\n".join(sys.argv[1:])}}))' "${notes[@]}"
+}
+trap emit EXIT
+
 repo_root="${CLAUDE_PROJECT_DIR:-$(pwd)}"
 rel="${file_path#"$repo_root"/}"
 
 case "$rel" in
-  frontend-new/src/routes/admin/*|frontend-new/src/routes/design-system/*|frontend-new/src/routes/ds/*|frontend-new/src/routes/redesign/*)
+  frontend-new/src/routes/admin/*|frontend-new/src/routes/design-system/*|frontend-new/src/routes/ds/*|frontend-new/src/routes/flows/*|frontend-new/src/routes/redesign/*)
     ;;
   frontend-new/src/routes/*)
     route_dir="${rel#frontend-new/src/routes}"
@@ -30,9 +37,17 @@ case "$rel" in
     if [ -d "$flows_dir" ]; then
       stories="$(grep -l -F -- "\`$route_dir\`" "$flows_dir"/*.md 2>/dev/null | xargs -n1 basename 2>/dev/null | sed 's/\.md$//' | tr '\n' ' ' || true)"
       if [ -n "$stories" ]; then
-        echo "User stories for $route_dir: ${stories}— update them in this PR if the flow, states or components change (docs/ux/INDEX.md)."
+        missing_pens=""
+        for s in $stories; do
+          [ ! -f "$flows_dir/$s.pen" ] && missing_pens="$missing_pens $s.pen"
+        done
+        if [ -n "$missing_pens" ]; then
+          notes+=("User stories for $route_dir: ${stories}— update their .md AND create missing .pen flow files (${missing_pens# }) via /flows or node scripts/seed-story-pens.mjs in this PR.")
+        else
+          notes+=("User stories for $route_dir: ${stories}— keep both docs/ux/flows/<story>.md and <story>.pen (screens + flow arrows) synced in this PR and verify at /flows.")
+        fi
       else
-        echo "No user story covers $route_dir yet. Add one: node scripts/new-user-story.mjs <DOMAIN> <slug> \"<title>\" --route \"$route_dir\""
+        notes+=("No user story covers $route_dir yet. Add one (+ starter .pen): node scripts/new-user-story.mjs <DOMAIN> <slug> \"<title>\" --route \"$route_dir\"")
       fi
     fi
     ;;
@@ -78,11 +93,11 @@ case "$rel" in
 esac
 
 if [ "${#warnings[@]}" -gt 0 ]; then
-  echo "Design Guard ($rel):"
+  notes+=("Design Guard ($rel):")
   for w in "${warnings[@]}"; do
-    echo "  - $w"
+    notes+=("  - $w")
   done
-  echo "  Run: cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/"
+  notes+=("  Run: cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/")
 fi
 
 exit 0

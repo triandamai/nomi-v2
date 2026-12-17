@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "CHAT-06",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-06-main",
+      "title": "CHAT-06 — Multi-Crew Group Chats & Long Threads",
+      "frameIds": [
+        "chat-06-group",
+        "chat-06-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-06-group",
+      "name": "1 · Dana & Koda group chat",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111112",
+      "caption": "Multiple crew members collaborate inside one group session with stacked mascots.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-06/chat-group-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-06/chat-group-desktop-light.webp"
+      }
+    },
+    {
+      "id": "chat-06-mobile",
+      "name": "2 · Mobile group chat",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111112",
+      "caption": "390px mobile multi-crew thread.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-06/chat-group-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-06/chat-group-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-06-e1",
+      "fromFrameId": "chat-06-group",
+      "toFrameId": "chat-06-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

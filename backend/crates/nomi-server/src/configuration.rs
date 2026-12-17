@@ -17,6 +17,14 @@ pub async fn apps_base_domain() -> Option<String> {
     config::current(&config::DOMAINS).await.get("apps_base_domain")
 }
 
+/// Pool-isolated read of `DOMAINS.apps_base_domain` (safe across parallel `sqlx::test` pools).
+pub async fn apps_base_domain_for(pool: &sqlx::PgPool) -> Option<String> {
+    match config::load(pool, None, &config::DOMAINS).await {
+        Ok(saved) => saved.with_env(|k| std::env::var(k).ok()).get("apps_base_domain"),
+        Err(_) => apps_base_domain().await,
+    }
+}
+
 /// Xendit payment gateway configuration as saved in Admin → Configuration or environment.
 pub async fn xendit_config() -> Option<nomi_payment::xendit::XenditConfig> {
     let xendit = config::current(&config::XENDIT).await;
@@ -212,6 +220,190 @@ pub async fn support_feature_enabled_for_pool(pool: &sqlx::PgPool, settings_key:
     }
 }
 
+pub const DEFAULT_BUILD_TIMEOUT_SECS: u64 = 300;
+
+/// Active app hosting provider chosen in Admin → Configuration → Hosting (`shipyard` by default).
+pub async fn hosting_provider() -> config::HostingProvider {
+    let section = config::current(&config::HOSTING).await;
+    config::hosting_provider(&section)
+}
+
+pub fn cloudflare_from_section(
+    section: &config::Section,
+    require_active_provider: bool,
+) -> Option<nomi_cloudflare::CloudflareAppsConfig> {
+    if require_active_provider && config::hosting_provider(section) != config::HostingProvider::Cloudflare {
+        return None;
+    }
+    let account_id = section.get("cf_account_id")?.trim().to_string();
+    let api_token = section.get("cf_api_token")?.trim().to_string();
+    if account_id.is_empty() || api_token.is_empty() {
+        return None;
+    }
+    let dispatch_namespace = section
+        .get("cf_dispatch_namespace")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| nomi_cloudflare::DEFAULT_DISPATCH_NAMESPACE.to_string());
+    let mut cfg = nomi_cloudflare::CloudflareAppsConfig::new(account_id, api_token, dispatch_namespace);
+    if let Some(base) = section.get("cf_api_base").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+        cfg = cfg.with_api_base(base);
+    }
+    cfg.kv_namespace_id = section.get("cf_kv_namespace_id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    cfg.zone_id = section.get("cf_zone_id").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    Some(cfg)
+}
+
+/// Cloudflare Workers for Platforms configuration when `hosting.provider == "cloudflare"` and
+/// credentials are set.
+pub async fn cloudflare_hosting_config() -> Option<nomi_cloudflare::CloudflareAppsConfig> {
+    let section = config::current(&config::HOSTING).await;
+    cloudflare_from_section(&section, true)
+}
+
+/// Cloudflare credentials whenever saved (even if future publishes are switched back to Shipyard),
+/// used to manage/delete/rollback apps already deployed on Cloudflare.
+pub async fn cloudflare_credentials() -> Option<nomi_cloudflare::CloudflareAppsConfig> {
+    let section = config::current(&config::HOSTING).await;
+    cloudflare_from_section(&section, false)
+}
+
+#[derive(Debug, Clone)]
+pub struct BuildRunnerSettings {
+    pub order: Vec<config::BuildRunnerKind>,
+    pub timeout_secs: u64,
+    pub shipyard_builder_url: Option<String>,
+    pub shipyard_builder_key: Option<String>,
+}
+
+pub fn build_runner_from_section(section: &config::Section) -> BuildRunnerSettings {
+    BuildRunnerSettings {
+        order: config::build_runner_order(section),
+        timeout_secs: section.number("timeout_secs").unwrap_or(DEFAULT_BUILD_TIMEOUT_SECS),
+        shipyard_builder_url: section.get("shipyard_builder_url").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+        shipyard_builder_key: section.get("shipyard_builder_key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()),
+    }
+}
+
+pub async fn build_runner_settings() -> BuildRunnerSettings {
+    let section = config::current(&config::BUILD_RUNNER).await;
+    build_runner_from_section(&section)
+}
+
+pub fn boat_credentials_from_sandbox(section: &config::Section) -> Option<(String, String, nomi_sandbox::Size)> {
+    let key = section.get("api_key")?.trim().to_string();
+    if key.is_empty() {
+        return None;
+    }
+    let base = section.get("api_base").unwrap_or_else(|| DEFAULT_API_BASE.to_string());
+    let size = match section.get("size").as_deref() {
+        Some("default") => nomi_sandbox::Size::Default,
+        Some("large") => nomi_sandbox::Size::Large,
+        _ => nomi_sandbox::Size::Small,
+    };
+    Some((base, key, size))
+}
+
+pub async fn boat_runner_credentials() -> Option<(String, String, nomi_sandbox::Size)> {
+    let section = config::current(&config::SANDBOX).await;
+    boat_credentials_from_sandbox(&section)
+}
+
+pub fn nirvana_credentials_from_sandbox(section: &config::Section) -> Option<(String, String, String, String)> {
+    let key = section.get("nirvana_api_key")?.trim().to_string();
+    let vm_id = section.get("nirvana_vm_id")?.trim().to_string();
+    if key.is_empty() || vm_id.is_empty() {
+        return None;
+    }
+    let base = section
+        .get("nirvana_api_base")
+        .unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_API_BASE.to_string());
+    let image = section
+        .get("nirvana_image")
+        .filter(|i| !i.trim().is_empty())
+        .unwrap_or_else(|| nomi_sandbox::nirvana::DEFAULT_IMAGE.to_string());
+    Some((base, key, vm_id, image))
+}
+
+pub async fn hosting_provider_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> config::HostingProvider {
+    match config::load(pool, settings_key, &config::HOSTING).await {
+        Ok(saved) => config::hosting_provider(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(_) => hosting_provider().await,
+    }
+}
+
+pub async fn cloudflare_hosting_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<nomi_cloudflare::CloudflareAppsConfig> {
+    let key_fallback = config::settings_key();
+    let key = settings_key.or(key_fallback.as_ref());
+    match config::load(pool, key, &config::HOSTING).await {
+        Ok(saved) => cloudflare_from_section(&saved.with_env(|k| std::env::var(k).ok()), true),
+        Err(_) => cloudflare_hosting_config().await,
+    }
+}
+
+pub async fn cloudflare_credentials_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<nomi_cloudflare::CloudflareAppsConfig> {
+    let key_fallback = config::settings_key();
+    let key = settings_key.or(key_fallback.as_ref());
+    match config::load(pool, key, &config::HOSTING).await {
+        Ok(saved) => cloudflare_from_section(&saved.with_env(|k| std::env::var(k).ok()), false),
+        Err(_) => cloudflare_credentials().await,
+    }
+}
+
+pub async fn build_runner_settings_for(
+    pool: &sqlx::PgPool,
+    settings_key: Option<&[u8; 32]>,
+) -> BuildRunnerSettings {
+    let key_fallback = config::settings_key();
+    let key = settings_key.or(key_fallback.as_ref());
+    match config::load(pool, key, &config::BUILD_RUNNER).await {
+        Ok(saved) => build_runner_from_section(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(_) => build_runner_settings().await,
+    }
+}
+
+pub async fn boat_runner_credentials_for(
+    pool: Option<&sqlx::PgPool>,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<(String, String, nomi_sandbox::Size)> {
+    if let Some(pool) = pool {
+        let key_fallback = config::settings_key();
+        let key = settings_key.or(key_fallback.as_ref());
+        if let Ok(saved) = config::load(pool, key, &config::SANDBOX).await {
+            return boat_credentials_from_sandbox(&saved.with_env(|k| std::env::var(k).ok()));
+        }
+    }
+    boat_runner_credentials().await
+}
+
+pub async fn nirvana_runner_credentials_for(
+    pool: Option<&sqlx::PgPool>,
+    settings_key: Option<&[u8; 32]>,
+) -> Option<(String, String, String, String)> {
+    if let Some(pool) = pool {
+        let key_fallback = config::settings_key();
+        let key = settings_key.or(key_fallback.as_ref());
+        if let Ok(saved) = config::load(pool, key, &config::SANDBOX).await {
+            return nirvana_credentials_from_sandbox(&saved.with_env(|k| std::env::var(k).ok()));
+        }
+    }
+    nirvana_runner_credentials().await
+}
+
+pub async fn nirvana_runner_credentials() -> Option<(String, String, String, String)> {
+    let section = config::current(&config::SANDBOX).await;
+    nirvana_credentials_from_sandbox(&section)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,5 +473,50 @@ mod tests {
         let cfg = sandbox_from_section(&nirvana_on_while_boat_off).unwrap();
         assert_eq!(cfg.backend.name(), "nirvana");
         assert_eq!(cfg.api_key, "nirvana-key");
+    }
+
+    #[test]
+    fn cloudflare_and_build_runner_parse_sections_cleanly() {
+        let cf_off = config::Section::from_pairs([
+            ("provider", "shipyard"),
+            ("cf_account_id", "acc-1"),
+            ("cf_api_token", "tok-1"),
+        ]);
+        assert!(cloudflare_from_section(&cf_off, true).is_none());
+        assert!(cloudflare_from_section(&cf_off, false).is_some());
+
+        let cf_on = config::Section::from_pairs([
+            ("provider", "cloudflare"),
+            ("cf_account_id", "acc-1"),
+            ("cf_api_token", "tok-1"),
+            ("cf_kv_namespace_id", "kv-1"),
+            ("cf_zone_id", "zone-1"),
+        ]);
+        let parsed = cloudflare_from_section(&cf_on, true).unwrap();
+        assert_eq!(parsed.account_id, "acc-1");
+        assert_eq!(parsed.dispatch_namespace, "nomi-apps-prod");
+        assert_eq!(parsed.kv_namespace_id.as_deref(), Some("kv-1"));
+        assert_eq!(parsed.zone_id.as_deref(), Some("zone-1"));
+
+        let br = build_runner_from_section(&config::Section::from_pairs([
+            ("primary", "shipyard"),
+            ("boat_enabled", "off"),
+            ("timeout_secs", "420"),
+            ("shipyard_builder_url", "https://builder.shipyard.test"),
+        ]));
+        assert_eq!(
+            br.order,
+            vec![config::BuildRunnerKind::Shipyard, config::BuildRunnerKind::Nirvana]
+        );
+        assert_eq!(br.timeout_secs, 420);
+        assert_eq!(br.shipyard_builder_url.as_deref(), Some("https://builder.shipyard.test"));
+
+        let sb = config::Section::from_pairs([
+            ("api_key", "boat-k"),
+            ("nirvana_api_key", "nirv-k"),
+            ("nirvana_vm_id", "vm-9"),
+        ]);
+        assert!(boat_credentials_from_sandbox(&sb).is_some());
+        assert!(nirvana_credentials_from_sandbox(&sb).is_some());
     }
 }

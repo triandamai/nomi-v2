@@ -3,30 +3,52 @@
 
 	type Props = {
 		railOpen?: boolean;
+		skipLabel?: string;
+		spineLabel?: string;
+		railLabel?: string;
+		onBackdropClick?: () => void;
 		spine?: Snippet;
 		rail?: Snippet;
+		topbar?: Snippet;
 		bottomBar?: Snippet;
 		children: Snippet;
 	};
 
-	let { railOpen = true, spine, rail, bottomBar, children }: Props = $props();
+	let {
+		railOpen = true,
+		skipLabel = 'Skip to main content',
+		spineLabel = 'Primary navigation',
+		railLabel = 'Workspace navigation',
+		onBackdropClick,
+		spine,
+		rail,
+		topbar,
+		bottomBar,
+		children,
+	}: Props = $props();
 </script>
 
 <div class="as-root">
-	<a href="#nv-shell-main" class="as-skip">Skip to main content</a>
+	<a href="#nv-shell-main" class="as-skip">{skipLabel}</a>
 	{#if spine}
-		<aside class="as-spine" aria-label="Primary navigation">
+		<aside class="as-spine" aria-label={spineLabel}>
 			{@render spine()}
 		</aside>
 	{/if}
 	{#if rail && railOpen}
-		<nav class="as-rail" aria-label="Workspace navigation">
+		<div class="as-scrim" role="presentation" onpointerdown={() => onBackdropClick?.()}></div>
+		<nav class="as-rail" aria-label={railLabel}>
 			{@render rail()}
 		</nav>
 	{/if}
-	<main id="nv-shell-main" tabindex="-1" class="as-stage" data-rail={railOpen}>
-		{@render children()}
-	</main>
+	<div class="as-stage" data-rail={railOpen}>
+		{#if topbar}
+			{@render topbar()}
+		{/if}
+		<main id="nv-shell-main" tabindex="-1" class="as-main">
+			{@render children()}
+		</main>
+	</div>
 	{#if bottomBar}
 		<div class="as-bottom">
 			{@render bottomBar()}
@@ -102,11 +124,31 @@
 		margin-inline-start: var(--nv-shell-inset);
 	}
 
-	.as-bottom {
+	.as-main {
+		display: flex;
+		min-height: 0;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.as-bottom,
+	.as-scrim {
 		display: none;
 	}
 
 	@media (max-width: 1023px) and (min-width: 769px) {
+		.as-scrim {
+			display: block;
+			position: fixed;
+			inset: 0;
+			left: 54px;
+			z-index: 55;
+			background: oklch(0 0 0 / 0.36);
+			backdrop-filter: blur(2px);
+		}
+
 		.as-rail {
 			position: fixed;
 			top: 0;

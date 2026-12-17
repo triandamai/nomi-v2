@@ -1,52 +1,61 @@
 package ai.nomi.app
 
-import ai.nomi.data.GoogleSignInReturns
+import ai.nomi.data.NativeGoogleSignInResult
+import ai.nomi.sdk.prepareGoogleSignIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import kotlinx.cinterop.ExperimentalForeignApi
-import platform.AuthenticationServices.ASPresentationAnchor
-import platform.AuthenticationServices.ASWebAuthenticationPresentationContextProvidingProtocol
-import platform.AuthenticationServices.ASWebAuthenticationSession
-import platform.Foundation.NSURL
-import platform.UIKit.UIApplication
-import platform.UIKit.UIWindow
-import platform.UIKit.UIWindowScene
-import platform.darwin.NSObject
+import kotlinx.coroutines.suspendCancellableCoroutine
+import platform.Foundation.NSBundle
+import kotlin.coroutines.resume
 
-private const val RETURN_SCHEME = "nomi"
-private const val CANCELLED_LINK = "${GoogleSignInReturns.LINK_PREFIX}?error=cancelled"
+/**
+ * Bridge registered from Swift (`iOSApp.swift`) so Kotlin/Native can invoke `GoogleSignIn-iOS`
+ * natively without cinterop against Swift-only SPM packages.
+ */
+interface IosGoogleSignInProvider {
+    fun signIn(
+        hashedNonce: String,
+        onResult: (idToken: String?, cancelled: Boolean, errorMessage: String?) -> Unit,
+    )
+}
 
-/** Shows the sheet over the app's key window. */
-private class KeyWindowAnchor : NSObject(), ASWebAuthenticationPresentationContextProvidingProtocol {
-    override fun presentationAnchorForWebAuthenticationSession(session: ASWebAuthenticationSession): ASPresentationAnchor =
-        UIApplication.sharedApplication.connectedScenes
-            .filterIsInstance<UIWindowScene>()
-            .flatMap { scene -> scene.windows.filterIsInstance<UIWindow>() }
-            .firstOrNull { it.isKeyWindow() } ?: UIWindow()
+object IosGoogleSignInBridge {
+    var provider: IosGoogleSignInProvider? = null
+}
+
+private fun hasConfiguredIosClientId(): Boolean {
+    val clientId = NSBundle.mainBundle.objectForInfoDictionaryKey("GIDClientID") as? String
+    return !clientId.isNullOrBlank() && !clientId.startsWith("$(")
 }
 
 /**
- * The system's web sign-in sheet, which ends on the `nomi://` link itself (no URL scheme to register). The anchor and
- * session are kept while the sheet is up.
+ * Native iOS Google Sign-In via `GoogleSignIn-iOS` bridged from `iOSApp.swift`.
+ * Generates the OIDC nonce in Rust (`prepareGoogleSignIn`) and returns the Google ID token.
  */
-@OptIn(ExperimentalForeignApi::class)
 @Composable
-actual fun rememberGoogleSignIn(): ((String) -> Unit)? = remember {
-    val anchor = KeyWindowAnchor()
-    var current: ASWebAuthenticationSession? = null
-    val open: (String) -> Unit = { url ->
-        val target = NSURL.URLWithString(url)
-        if (target != null) {
-            val session = ASWebAuthenticationSession(target, RETURN_SCHEME) { callback, error ->
-                current = null
-                val link = callback?.absoluteString
-                GoogleSignInReturns.deliver(if (error == null && link != null) link else CANCELLED_LINK)
+actual fun rememberGoogleSignIn(): (suspend () -> NativeGoogleSignInResult)? {
+    val provider = IosGoogleSignInBridge.provider ?: return null
+    if (!hasConfiguredIosClientId()) return null
+
+    return remember(provider) {
+        suspend {
+            val challenge = prepareGoogleSignIn()
+            suspendCancellableCoroutine { cont ->
+                provider.signIn(challenge.hashedNonce) { idToken, cancelled, errorMessage ->
+                    if (!cont.isActive) return@signIn
+                    val result = when {
+                        cancelled -> NativeGoogleSignInResult.Cancelled
+                        !idToken.isNullOrBlank() -> NativeGoogleSignInResult.IdToken(
+                            idToken = idToken,
+                            nonce = null,
+                        )
+                        else -> NativeGoogleSignInResult.Failed(
+                            errorMessage ?: "Google Sign-In failed.",
+                        )
+                    }
+                    cont.resume(result)
+                }
             }
-            session.presentationContextProvider = anchor
-            session.prefersEphemeralWebBrowserSession = false
-            current = session
-            session.start()
         }
     }
-    open
 }

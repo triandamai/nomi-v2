@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.projects
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ProjectsRepository
 import ai.nomi.network.ProjectDto
 import ai.nomi.network.WorkspaceDto
@@ -119,7 +119,7 @@ class ProjectsViewModel(
                     mutableState.value = previous?.copy(projects = projects) ?: ProjectsUiState.Ready(projects = projects)
                 }
                 .onFailure { e ->
-                    AppErrorHandler.handle(e, context = "projects: list") { error, _ ->
+                    Executor.handle(e, context = "projects: list") { error, _ ->
                         if (previous == null) {
                             mutableState.value = ProjectsUiState.Error(error.message)
                         } else {
@@ -146,7 +146,7 @@ class ProjectsViewModel(
         val name = current.workspaces.firstOrNull { it.id == id }?.name.orEmpty()
         viewModelScope.launch {
             repo.chooseWorkspace(id).onFailure { e ->
-                AppErrorHandler.handle(e, context = "projects: choose workspace") { error, _ ->
+                Executor.handle(e, context = "projects: choose workspace") { error, _ ->
                     onFailed()
                     errorCenter?.report(error) { chooseWorkspace(id, onChosen, onFailed) }
                 }
@@ -156,7 +156,7 @@ class ProjectsViewModel(
             onChosen(name)
             refresh()
             // The chats are read again on their own next refresh; the switch itself went through.
-            AppErrorHandler.run(context = "projects: refresh chats", onError = { _, _ -> }) {
+            Executor.run(context = "projects: refresh chats", onError = { _, _ -> }) {
                 refreshChats()
             }
         }
@@ -181,7 +181,7 @@ class ProjectsViewModel(
         val trimmed = text.trim()
         if (sessionId.isBlank() || trimmed.isEmpty()) return
         viewModelScope.launch {
-            val sent = AppErrorHandler.run(
+            val sent = Executor.run(
                 context = "projects: ask",
                 onError = { error, _ ->
                     onFailed()
@@ -206,7 +206,7 @@ class ProjectsViewModel(
         mutableNewProject.update { it.copy(starting = true, error = null) }
         viewModelScope.launch {
             val created = repo.create().getOrElse { e ->
-                AppErrorHandler.handle(e, context = "projects: create") { error, _ ->
+                Executor.handle(e, context = "projects: create") { error, _ ->
                     mutableNewProject.update { s -> s.copy(starting = false, error = MESSAGE_START_FAILED) }
                     errorCenter?.report(error) { startBuilding(onStarted) }
                 }
@@ -216,7 +216,7 @@ class ProjectsViewModel(
             val prompt = current.prompt.trim()
             if (prompt.isNotEmpty()) {
                 // The project exists either way; its chat shows the message as not sent, with Retry.
-                AppErrorHandler.run(context = "projects: send first message", onError = { _, _ -> }) {
+                Executor.run(context = "projects: send first message", onError = { _, _ -> }) {
                     sendFirstMessage(created.sessionId, prompt)
                 }
             }

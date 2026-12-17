@@ -14,6 +14,7 @@ export type PhoneSheet =
 	| 'mine'
 	| 'deployments'
 	| 'domain'
+	| 'seo'
 	| 'monitor'
 	| 'database'
 	| 'settings'

@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `design_studio.rs`, `project_export.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/BUILD-03-deck-studio.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

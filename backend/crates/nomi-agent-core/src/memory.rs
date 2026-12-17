@@ -466,7 +466,7 @@ async fn learn(
     prompt.push_str(&format!("The person wrote:\n{}\n\nThe assistant replied:\n{}", user_text.trim(), assistant_text.trim()));
 
     let request = LlmRequest {
-        system: Some(crate::prompts::MEMORY_EXTRACTION_SYSTEM_PROMPT.to_string()),
+        system: Some(nomi_soul::body(nomi_soul::ids::MEMORY_EXTRACTION)),
         messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: prompt }] }],
         tools: vec![],
         max_tokens: EXTRACTION_MAX_TOKENS,

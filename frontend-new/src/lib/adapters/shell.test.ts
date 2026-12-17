@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CrewMember, OrgList, SessionSummary, UsageBrief } from './api';
-import { accountLine, chatsCount, crewRows, crewSummary, firstName, formatTokens, personName, projectsWorkspace, recents, usageCard, workspaceRows } from './shell';
+import { accountLine, chatsCount, crewRows, crewSummary, firstName, formatTokens, personName, projectsWorkspace, recents, sidebarThreads, usageCard, usageMeter, workspaceRows } from './shell';
 
 const now = new Date('2026-10-21T08:14:30Z');
 
@@ -29,6 +29,19 @@ describe('usageCard', () => {
 	it('never shows more than full, and nothing used of no allowance', () => {
 		expect(usageCard({ ...brief, tokens_used: 3_000_000 }).used).toBe(1);
 		expect(usageCard({ ...brief, plan: { ...brief.plan, monthly_tokens: 0 } }).used).toBe(0);
+	});
+});
+
+describe('usageMeter', () => {
+	it('is the share used as a whole percent, and the day the allowance starts again', () => {
+		expect(usageMeter(brief, 'en')).toEqual({ share: '2% of tokens used', resets: 'Resets 1 Nov' });
+		expect(usageMeter({ ...brief, month: '2026-12' }, 'en').resets).toBe('Resets 1 Jan');
+	});
+
+	it('shows any use as at least 1%, and never more than 100%', () => {
+		expect(usageMeter({ ...brief, tokens_used: 400 }, 'en').share).toBe('1% of tokens used');
+		expect(usageMeter({ ...brief, tokens_used: 0 }, 'en').share).toBe('0% of tokens used');
+		expect(usageMeter({ ...brief, tokens_used: 3_000_000 }, 'en').share).toBe('100% of tokens used');
 	});
 });
 
@@ -79,6 +92,79 @@ describe('recents', () => {
 	it('counts chats, not projects’ own chats', () => {
 		expect(chatsCount(sessions)).toBe(4);
 	});
+
+	it('forwards pinned, working, and agents metadata when present', () => {
+		const rich = [
+			session({
+				id: 'g1',
+				title: 'Launch Squad',
+				pinned: true,
+				agent_active: true,
+				agents: ['money', 'coding', 'design'],
+				updated_at: '2026-10-21T08:14:00Z',
+			}),
+		];
+		expect(recents(rich, now)).toEqual([
+			{
+				href: '/chat/g1',
+				kind: 'chat',
+				title: 'Launch Squad',
+				when: 'now',
+				pinned: true,
+				working: true,
+				agents: ['money', 'coding', 'design'],
+			},
+		]);
+	});
+});
+
+describe('sidebarThreads', () => {
+	it('preserves agent mascots, room clusters, previews, and working flags from real sessions', () => {
+		const members: CrewMember[] = [
+			crew({ agent_type: 'money', name: 'Dana', role: 'Finance' }),
+			crew({ agent_type: 'coding', name: 'Koda', role: 'Engineering' }),
+		];
+		const rows = sidebarThreads(
+			[
+				session({
+					id: 'room-1',
+					title: 'Warung Kopi',
+					project_id: 'p1',
+					agents: ['coding', 'design', 'money'],
+					last_message: { content: 'Deployed preview v3', created_at: '2026-10-21T08:10:00Z', agent_type: 'coding' },
+				}),
+				session({
+					id: 'direct-1',
+					title: 'Mutasi BCA',
+					working_agent: 'money',
+					last_message: { content: '🧠 Rekap bulan Oktober', created_at: '2026-10-21T08:13:00Z', agent_type: 'money' },
+				}),
+				session({ id: 'empty-own', title: 'Blank app', project_id: 'p2', last_message: null }),
+			],
+			members,
+			now,
+		);
+
+		expect(rows).toHaveLength(2);
+		expect(rows[0]).toMatchObject({
+			id: 'room-1',
+			href: '/projects/p1',
+			group: 'workspace',
+			agent: 'koda',
+			members: ['koda', 'sora', 'dana'],
+			preview: 'Deployed preview v3',
+			working: false,
+		});
+		expect(rows[1]).toMatchObject({
+			id: 'direct-1',
+			href: '/chat/direct-1',
+			group: 'crew',
+			agent: 'dana',
+			roleTag: 'Dana',
+			preview: 'Rekap bulan Oktober',
+			working: true,
+		});
+	});
 });
 
 const crew = (over: Partial<CrewMember>): CrewMember => ({ agent_type: 'chitchat', name: 'Nomi', role: 'Talks with you and routes the work', is_dynamic: false, state: 'idle', status: '', ...over });
@@ -103,6 +189,32 @@ describe('crewRows', () => {
 	it('maps every crew member the design has a mascot for', () => {
 		const types = ['chitchat', 'money', 'reminders', 'files', 'planning', 'coding', 'workspace', 'health', 'personality', 'supervisor', 'inspector', 'design'];
 		expect(crewRows(types.map((agent_type) => crew({ agent_type }))).map((row) => row.agent)).toEqual(['nomi', 'dana', 'kala', 'maya', 'rena', 'koda', 'tara', 'raga', 'personality', 'supervisor', 'iris', 'sora']);
+	});
+
+	it('preserves a custom agent look, shape, tone, agentType, and ownership from backend', () => {
+		expect(
+			crewRows([
+				crew({
+					agent_type: 'custom-uuid-1',
+					name: 'Master Oda',
+					role: 'Manga story planner',
+					is_dynamic: true,
+					is_own: true,
+					shape: 'burst16',
+					tone: 'glow',
+				}),
+			]),
+		).toEqual([
+			{
+				look: 'nomi',
+				shape: 'burst16',
+				tone: 'glow',
+				agentType: 'custom-uuid-1',
+				isOwn: true,
+				name: 'Master Oda',
+				role: 'Manga story planner',
+			},
+		]);
 	});
 });
 

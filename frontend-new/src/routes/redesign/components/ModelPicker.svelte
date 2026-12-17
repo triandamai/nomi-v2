@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ModelPickerBlock from '$lib/ui/blocks/ModelPicker.svelte';
-	import { MODELS, type NomiRedesignStore } from '../store.svelte';
+	import type { NomiRedesignStore } from '../store.svelte';
 
 	type Props = {
 		store: NomiRedesignStore;
@@ -10,7 +10,7 @@
 </script>
 
 <ModelPickerBlock
-	models={MODELS}
+	models={store.models}
 	selectedModel={store.selectedModel}
 	selectedThinking={store.selectedThinking}
 	{align}

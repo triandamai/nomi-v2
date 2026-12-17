@@ -1,6 +1,6 @@
 # Nomi Design Engineering Playbook (Zero-to-PR)
 
-Code is Nomi's single source of truth for UI. Static design files (Figma, `.pen`, sketches) are for exploration; the live component library (`frontend-new/src/lib/ui/`), interactive Design System Portal (`/ds`), and live app routes are what ship.
+Code is the single source of truth, and `/flows` documents real shipped UI using **Playwright-captured Dark & Light WebP screenshots** paired with lightweight `.flow.json` manifests (zero hand-drawn `.pen` files under `docs/ux/flows/`): build production UI with the live component library (`frontend-new/src/lib/ui/`), run `npm run flows:snap` to capture live screenshots into `docs/ux/flows/captures/` and update `docs/ux/flows/<ID>-<slug>.flow.json`, and verify visually across **Nomi Flows (`/flows`)**, the **Design System Portal (`/ds`)**, and the live app routes.
 
 This guide takes any **Designer** or **Design Engineer** from a fresh laptop to merging a green PR on either a **Page Flow** or the **Nomi Design System v4**, with zero manual agent setup.
 
@@ -23,7 +23,7 @@ cd nomi-v2
 
 `bootstrap-designer.sh` automatically:
 1. Wires `git config core.hooksPath .githooks` (enforces **zero AI attribution** on every commit locally).
-2. Verifies Node.js, GitHub CLI auth, and all **20 pre-bundled repo skills**.
+2. Verifies Node.js, GitHub CLI auth, and every **pre-bundled repo skill**.
 3. Installs `frontend-new` dependencies (`npm ci`) if missing.
 4. Prints your active staging branch (`staging/0.1.xx`) and live URLs.
 
@@ -32,31 +32,36 @@ cd nomi-v2
 cd frontend-new
 npm run dev
 ```
-- **Design System Portal:** `http://localhost:5175/ds` — inspect all 14 primitives, 21 UI blocks, and 4 shells interactively with a live `Desktop | Tablet | Mobile` viewport frame switcher, `Dark / Light / System` toggle, `Search ⌘K`, and `Show code` / `Copy code`.
-- **Redesigned App Preview:** `http://localhost:5175/redesign` — live Desktop, Tablet, and Mobile preview of Home, Crew Messenger, Direct Chat, Build Workspace, Apps, Inbox, Settings, Auth, and Onboarding.
+- **Screenshot-Captured Flow Book:** `http://localhost:5175/flows` — inspect every user story's live-captured Dark & Light screenshots, click elements in **Dev Mode** for `$lib/ui` component specs, `--nv-*` color tokens, and Figma-style spacing redlines, trace connected orthogonal flow arrows, compare live routes via iframe sync, and edit/save `.flow.json` manifests directly back to `docs/ux/flows/`. Refresh captures anytime with `cd frontend-new && npm run build && npm run flows:snap`.
+- **Design System Portal:** `http://localhost:5175/ds` — inspect all primitives, UI blocks, and shells interactively with a live `Desktop | Tablet | Mobile` viewport frame switcher, `Dark / Light / System` toggle, `Search ⌘K`, and `Show code` / `Copy code`.
 
 ### 4. Zero-setup for any new AI agent
 Opening `nomi-v2` in **Antigravity, Claude Code, Cursor, or Codex** works out of the box with zero extra downloads:
 - **Root rules:** `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md`) load automatically on turn 1.
-- **20 pre-bundled skills:** Canonical copies live in `.claude/skills/` and are symlinked into `.agents/skills/`, so every agent sees the exact same skill suite immediately.
+- **Pre-bundled skills:** Canonical copies live in `.claude/skills/` and are symlinked into `.agents/skills/`, so every agent sees the exact same skill suite immediately.
 - **Session & edit guards:** `.claude/hooks/session-start.sh` wires `.githooks` and prints the active staging base; `.claude/hooks/design-guard.sh` nudges on `INDEX.md` sync, presentational boundaries, raw hex, `transition: all`, and OTP input semantics after UI edits without blocking iteration.
 - **Zero AI attribution (enforced everywhere):** `.claude/settings.json` sets `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` and `"includeCoAuthoredBy": false`; `.githooks/commit-msg` rejects commits locally; `.github/workflows/no-ai-attribution.yml` blocks PRs in CI.
 - **Optional Portal MCP:** Connect `nomi-portal` (`https://portal.nomi.build/api/mcp`) in your editor if you want automatic Kanban board updates (`nomi_start_task` / `nomi_link_pr`).
 
 ---
 
-## Part 2 — How to Use the 20 Bundled Skills
+## Part 2 — How to Use the Bundled Skills
 
-All 20 skills are already in `.agents/skills/` and `.claude/skills/`. They fall into two groups:
+Every skill is already in `.agents/skills/` and `.claude/skills/`. Read `nomi-interface-craft` before building a screen, form, transition or flow: it holds the judgment calls and v4 motion, form and flow values. They fall into two groups:
 
-1. **12 Craft & System Skills (auto-triggered or `/skill-name`):** Agents load these automatically when relevant, or you can invoke them explicitly by name (e.g. `/better-layout`, `/better-accessibility`).
-2. **8 Workflow Slash-Command Skills (invoke explicitly with `/skill-name`):** Marked `disable-model-invocation: true` so they only run when you explicitly ask for them (e.g. `/variant`, `/viewport-audit`, `/interface-review`).
+1. **Craft & System Skills (auto-triggered or `/skill-name`):** Agents load these automatically when relevant, or you can invoke them explicitly by name (e.g. `/better-layout`, `/better-accessibility`).
+2. **Workflow Slash-Command Skills (invoke explicitly with `/skill-name`):** Marked `disable-model-invocation: true` so they only run when you explicitly ask for them (e.g. `/variant`, `/viewport-audit`, `/interface-review`).
 
 ### Skill Lookup Table
 
 | Stage | Skill | Mode | When to use it |
 |---|---|---|---|
 | **Foundation** | `design-system` | Auto | Always-on Nomi DS v4 & v3 rules, OKLCH tokens, responsive contracts, and lint gates |
+| **Foundation** | `nomi-ui-flows` | Auto | Screenshot-captured `.flow.json` manifest schema, `npm run flows:snap` Dark/Light WebP captures, connected flow arrows, and `/flows` verification |
+| **Foundation** | `nomi-interface-craft` | Auto | Judgment and v4 values learned from the Interfaces magazine + Emil craft: when to animate, motion tokens, multi-step flows, sheets, gates, forms, and the hand-off checklist |
+| **Foundation** | `emil-design-eng` | Auto | Emil Kowalski's design-engineering philosophy: press/hover physics, popover origins, blur-masked transitions, optical polish, and invisible details |
+| **Foundation** | `apple-design` / `mobile-native` | Auto | Fluid physical motion, spring handoff, `44px` touch UX, `100dvh`, safe-area insets, `(hover: hover) and (pointer: fine)` gating, `touch-action`, and `16px` mobile inputs |
+| **Foundation** | `ask-emil` / `learn-taste` | Auto | Route to the right craft/motion skill, or turn recurring design corrections into permanent rules in `DESIGN.md` |
 | **Explore** | `/explain-interface` | Manual | Reverse-engineer how a live website, visual effect, or interaction works from a URL or screenshot |
 | **Explore** | `/variant` | Manual | Generate 3 distinct UI explorations of a Nomi component or section side-by-side to pick a direction |
 | **Explore** | `/build-design` | Auto | Translate a Figma frame or screenshot directly into code using Nomi's `$lib/ui/` tokens & components |
@@ -65,7 +70,9 @@ All 20 skills are already in `.agents/skills/` and `.claude/skills/`. They fall 
 | **Build** | `/better-ui` | Auto | Polish surfaces, border radii, optical alignment, shadows, image outlines, and icon states |
 | **Build** | `/better-colors` | Auto | Tune OKLCH semantic tokens, Dark/Light contrast pairs, and soft Nomi Aura surfaces |
 | **Build** | `/better-typography` | Auto | Fix type scale, font features (`tabular-nums`), wrapping, truncation, and line length |
-| **Build** | `/better-motion` | Auto | Decide what should move and apply exact durations, easing, springs, and `prefers-reduced-motion` |
+| **Build** | `/better-motion` / `animate` / `choreograph` / `gestures` / `animation-performance` | Auto | Decide what should move, pick composite-only GPU curves/durations, coordinate staggers/swaps, and build 1:1 interruptible drag/sheet gestures |
+| **Stress-Test** | `fix-layout-shift` / `interrupt-ui` | Auto | Hunt & eliminate CLS/numeric width jitter and verify every transition reverses cleanly mid-flight |
+| **Review** | `review-animations` / `remove-animations` / `improve-animations` | Auto | Critique motion against Emil's craft bar, subtract unnecessary high-frequency animations, or audit motion across a module |
 | **Build** | `/better-writing` | Auto | Tighten labels, empty states, errors, and confirmations to Nomi's honest Indonesian-builder voice |
 | **Stress-Test** | `/state-machine` | Manual | Render every state (Empty, Loading, Error, Populated, Overflow) on a throwaway switcher to inspect |
 | **Stress-Test** | `/break` | Manual | Stress-test a component under adversarial edge cases (long names, slow networks, tiny widths) |

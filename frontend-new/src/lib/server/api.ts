@@ -10,6 +10,14 @@ export type ApiEvent = { fetch: typeof fetch; cookies: Cookies; locals: App.Loca
 
 const apiBase = () => env.API_URL ?? 'http://localhost:8080';
 
+const SSR_READ_TIMEOUT_MS = 4_000;
+const AUTH_REFRESH_TIMEOUT_MS = 5_000;
+
+function readTimeoutSignal(init: RequestInit | undefined, timeoutMs: number): AbortSignal | undefined {
+	if (init?.signal || timeoutMs <= 0 || typeof AbortSignal?.timeout !== 'function') return init?.signal ?? undefined;
+	return AbortSignal.timeout(timeoutMs);
+}
+
 export function apiUrl(path: string): string {
 	return `${apiBase()}${path}`;
 }
@@ -27,6 +35,7 @@ async function requestNewAccessToken(event: ApiEvent): Promise<string | null> {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ refresh_token: refreshToken }),
+			signal: readTimeoutSignal(undefined, AUTH_REFRESH_TIMEOUT_MS),
 		})
 		.catch(() => null);
 	if (!response?.ok) {
@@ -60,8 +69,11 @@ export async function authenticate(event: ApiEvent): Promise<void> {
 }
 
 function withAuth(init: RequestInit | undefined, accessToken: string | undefined, origin?: string): RequestInit {
+	const method = (init?.method ?? 'GET').toUpperCase();
+	const signal = method === 'GET' || method === 'HEAD' ? readTimeoutSignal(init, SSR_READ_TIMEOUT_MS) : init?.signal;
 	return {
 		...init,
+		...(signal ? { signal } : {}),
 		headers: {
 			'Content-Type': 'application/json',
 			...(origin ? { 'X-App-Origin': origin } : {}),
@@ -71,18 +83,14 @@ function withAuth(init: RequestInit | undefined, accessToken: string | undefined
 	};
 }
 
-/**
- * Calls the backend as the person. A 401 renews the sign-in once and retries; when that fails
- * too, they're signed out and sent to sign in. `signedOut: 'return'` hands that 401 back instead,
- * for what a signed-out visitor may load too (an avatar on a shared page).
- */
-export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
+const sessionsInRequest = new WeakMap<App.Locals, Promise<Response>>();
+
+async function fetchWithAuthRetry(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
 	const sentWith = event.locals.accessToken;
 	const origin = (event as { url?: URL }).url?.origin;
 	const response = await event.fetch(apiUrl(path), withAuth(init, sentWith, origin));
 	if (response.status !== 401) return response;
 
-	// Another call in this request may have renewed it already.
 	const renewed = event.locals.accessToken !== sentWith && event.locals.accessToken ? event.locals.accessToken : await refreshOnce(event);
 	if (!renewed) {
 		if (options.signedOut === 'return') return response;
@@ -90,4 +98,21 @@ export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit
 		redirect(303, SIGN_IN_PATH);
 	}
 	return event.fetch(apiUrl(path), withAuth(init, renewed, origin));
+}
+
+export async function apiFetch(event: ApiEvent, path: string, init?: RequestInit, options: { signedOut?: 'redirect' | 'return' } = {}): Promise<Response> {
+	const isGet = !init?.method || init.method.toUpperCase() === 'GET';
+	if (isGet && path === '/api/sessions' && !init?.headers && !init?.signal && event.locals) {
+		let pending = sessionsInRequest.get(event.locals);
+		if (!pending) {
+			pending = fetchWithAuthRetry(event, path, init, options).then((res) => {
+				if (!res.ok) sessionsInRequest.delete(event.locals);
+				return res;
+			});
+			sessionsInRequest.set(event.locals, pending);
+		}
+		const resolved = await pending;
+		return resolved.clone();
+	}
+	return fetchWithAuthRetry(event, path, init, options);
 }

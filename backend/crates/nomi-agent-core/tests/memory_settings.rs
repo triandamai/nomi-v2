@@ -233,6 +233,64 @@ async fn a_failed_profile_rewrite_keeps_the_old_one(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn concurrent_user_profile_edit_is_not_clobbered_by_in_flight_refresh(pool: PgPool) {
+    use async_trait::async_trait;
+    use nomi_llm::{LlmError, LlmEventStream, LlmProvider, LlmRequest};
+
+    struct EditingDuringCall {
+        pool: PgPool,
+        user: Uuid,
+        user_text: &'static str,
+    }
+
+    #[async_trait]
+    impl LlmProvider for EditingDuringCall {
+        async fn complete_stream(&self, _request: LlmRequest) -> Result<LlmEventStream, LlmError> {
+            // Simulate the user saving their own profile while the background LLM rewrite is in flight.
+            memory_settings::set_profile(&self.pool, self.user, self.user_text)
+                .await
+                .unwrap();
+            Ok(nomi_llm::response_to_stream(answer("stale background rewrite")))
+        }
+    }
+
+    // Case 1: no profile existed when refresh started, user saves one before refresh finishes.
+    let user = seed_user(&pool).await;
+    seed_memory(&pool, user, "Short answers", 2.0, 0).await;
+    let llm = EditingDuringCall {
+        pool: pool.clone(),
+        user,
+        user_text: "Ana, Jakarta. Short answers, in Bahasa.",
+    };
+    assert!(!memory_settings::refresh_profile(&pool, &llm, user)
+        .await
+        .unwrap());
+    assert_eq!(
+        memory_settings::profile(&pool, user).await.unwrap().text,
+        "Ana, Jakarta. Short answers, in Bahasa."
+    );
+
+    // Case 2: an older profile existed when refresh started, user updates it before refresh finishes.
+    sqlx::query("UPDATE memory_profiles SET updated_at = now() - interval '24 hours' WHERE user_id = $1")
+        .bind(user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let llm2 = EditingDuringCall {
+        pool: pool.clone(),
+        user,
+        user_text: "Updated manually while refreshing.",
+    };
+    assert!(!memory_settings::refresh_profile(&pool, &llm2, user)
+        .await
+        .unwrap());
+    assert_eq!(
+        memory_settings::profile(&pool, user).await.unwrap().text,
+        "Updated manually while refreshing."
+    );
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn chats_are_not_noted_for_people_who_turned_off_past_chats(pool: PgPool) {
     let user = seed_user(&pool).await;
     let org: Uuid =

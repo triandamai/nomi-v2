@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+#[cfg(test)]
 use nomi_agent_core::prompts::{PLANNING_APP_PLAYBOOK, PLANNING_DESIGN_DISCOVERY};
 use nomi_agent_core::design_brief::{self, DesignBrief};
 use nomi_agent_core::ContentBlock;
@@ -103,10 +104,12 @@ pub async fn save_design_brief(conn: &mut PgConnection, session_id: Uuid, agent_
 /// while Sora is on (`design_on`), design discovery and what the
 /// chat already asked.
 pub fn app_context(design_on: bool, asked: &[String]) -> String {
+    let playbook = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::PLANNING_APP_PLAYBOOK);
     if !design_on {
-        return PLANNING_APP_PLAYBOOK.to_string();
+        return playbook;
     }
-    let mut context = format!("{PLANNING_APP_PLAYBOOK}\n\n{PLANNING_DESIGN_DISCOVERY}");
+    let discovery = nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::PLANNING_DESIGN_DISCOVERY);
+    let mut context = format!("{playbook}\n\n{discovery}");
     if let Some(section) = already_asked_section(asked) {
         context.push_str("\n\n");
         context.push_str(&section);

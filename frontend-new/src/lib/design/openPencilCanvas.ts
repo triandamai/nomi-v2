@@ -176,6 +176,46 @@ function bodyFont(d: StudioDirection): string {
 	);
 }
 
+function parseHexRgb(hex: string): [number, number, number] | null {
+	const cleaned = hex.trim().replace(/^#/, '');
+	const full =
+		cleaned.length === 3
+			? cleaned
+					.split('')
+					.map((c) => c + c)
+					.join('')
+			: cleaned.slice(0, 6);
+	if (!/^[0-9a-fA-F]{6}$/.test(full)) return null;
+	return [
+		parseInt(full.slice(0, 2), 16),
+		parseInt(full.slice(2, 4), 16),
+		parseInt(full.slice(4, 6), 16)
+	];
+}
+
+function relativeLuminance(hex: string): number {
+	const rgb = parseHexRgb(hex);
+	if (!rgb) return 0.5;
+	const [r, g, b] = rgb.map((v) => {
+		const s = v / 255;
+		return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+	});
+	return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastInk(bgHex: string): string {
+	return relativeLuminance(bgHex) < 0.36 ? '#FFFFFF' : '#111827';
+}
+
+function colorSaturation(hex: string): number {
+	const rgb = parseHexRgb(hex);
+	if (!rgb) return 0;
+	const [r, g, b] = rgb.map((v) => v / 255);
+	const max = Math.max(r, g, b);
+	const min = Math.min(r, g, b);
+	return max === 0 ? 0 : (max - min) / max;
+}
+
 function paletteColor(
 	direction: StudioDirection | null,
 	matcher: RegExp,
@@ -187,6 +227,37 @@ function paletteColor(
 	if (matched) return safeHex(matched.hex, fallbackHex);
 	const byIdx = direction.palette[fallbackIndex];
 	return byIdx ? safeHex(byIdx.hex, fallbackHex) : fallbackHex;
+}
+
+function pickAccentColor(
+	direction: StudioDirection | null,
+	bgHex: string,
+	fallbackHex: string
+): string {
+	if (!direction || !direction.palette || direction.palette.length === 0) return fallbackHex;
+	const matched = direction.palette.find((entry) =>
+		/accent|aksen|brand|primary|utama|cta|cobalt|signal/i.test(swatchLabel(entry))
+	);
+	if (matched) {
+		const hex = safeHex(matched.hex, fallbackHex);
+		if (Math.abs(relativeLuminance(hex) - relativeLuminance(bgHex)) > 0.08) return hex;
+	}
+	// Otherwise prefer the most saturated palette swatch distinct from background
+	let bestHex: string | null = null;
+	let bestSat = 0.18;
+	for (const entry of direction.palette) {
+		const hex = safeHex(entry.hex, '');
+		if (!hex) continue;
+		const sat = colorSaturation(hex);
+		if (sat > bestSat && Math.abs(relativeLuminance(hex) - relativeLuminance(bgHex)) > 0.08) {
+			bestSat = sat;
+			bestHex = hex;
+		}
+	}
+	if (bestHex) return bestHex;
+	// Fallback to a high-contrast ink/accent rather than white-on-white
+	const bgLum = relativeLuminance(bgHex);
+	return bgLum > 0.5 ? '#111827' : fallbackHex;
 }
 
 function slugifyId(raw: string): string {
@@ -223,11 +294,11 @@ export function buildStudioPenDocument(options: {
 	const pageNodeIds = new Map<string, string>();
 
 	const dir = activeDirection ?? directions[0] ?? null;
-	const bgHex = paletteColor(dir, /bg|background|canvas|paper/i, 0, '#FAF8F5');
-	const surfaceHex = paletteColor(dir, /surface|card|panel|muted/i, 1, '#F1ECE4');
-	const textHex = paletteColor(dir, /text|ink|fg|foreground|primary-text/i, 2, '#1A1917');
-	const accentHex = paletteColor(dir, /accent|brand|primary|cta/i, 3, '#C85A32');
-	const borderHex = paletteColor(dir, /border|line|divider|stroke/i, 1, '#DCD5CA');
+	const bgHex = paletteColor(dir, /bg|background|canvas|paper|latar/i, 0, '#FAF8F5');
+	const surfaceHex = paletteColor(dir, /surface|card|panel|muted|permukaan/i, 1, '#F1ECE4');
+	const textHex = paletteColor(dir, /text|ink|fg|foreground|primary-text|teks/i, 2, '#1A1917');
+	const accentHex = pickAccentColor(dir, bgHex, '#C85A32');
+	const borderHex = paletteColor(dir, /border|line|divider|stroke|garis/i, 1, '#DCD5CA');
 
 	variables['color-bg'] = { type: 'color', value: bgHex };
 	variables['color-surface'] = { type: 'color', value: surfaceHex };
@@ -256,40 +327,59 @@ export function buildStudioPenDocument(options: {
 	if (!preview && directions.length > 0) {
 		const tileW = 460;
 		const tileGap = 56;
+		const cardW = tileW - 56;
+		const innerTextW = cardW - 28;
 		directions.forEach((d, idx) => {
 			const frameId = `direction-frame-${slugifyId(d.id)}`;
-			const dBg = paletteColor(d, /bg|background|canvas|paper/i, 0, '#FAF8F5');
-			const dSurface = paletteColor(d, /surface|card|panel/i, 1, '#F1ECE4');
-			const dText = paletteColor(d, /text|ink|fg|foreground/i, 2, '#1A1917');
-			const dAccent = paletteColor(d, /accent|brand|primary/i, 3, '#C85A32');
+			const dBg = paletteColor(d, /bg|background|canvas|paper|latar/i, 0, '#FAF8F5');
+			const dSurface = paletteColor(d, /surface|card|panel|permukaan/i, 1, '#F1ECE4');
+			const rawText = paletteColor(d, /text|ink|fg|foreground|teks/i, 2, '#1A1917');
+			const dText =
+				Math.abs(relativeLuminance(rawText) - relativeLuminance(dSurface)) < 0.25
+					? contrastInk(dSurface)
+					: rawText;
+			const dAccent = pickAccentColor(d, dBg, '#C85A32');
+			const ctaInk = contrastInk(dAccent);
 			const ctaId = `pick-direction-${slugifyId(d.id)}`;
 			const dHeading = headingFont(d);
 			const dBody = bodyFont(d);
+			const swatchCount = Math.max(1, Math.min(6, (d.palette ?? []).length));
+			const swatchW = Math.floor((cardW - (swatchCount - 1) * 8) / swatchCount);
 
-			const swatches: PenNode[] = (d.palette ?? []).slice(0, 6).map((swatch, sIdx) => ({
-				type: 'frame',
-				id: `${frameId}-swatch-${sIdx}`,
-				name: `${swatchLabel(swatch)} (${swatch.hex})`,
-				width: 64,
-				height: 52,
-				cornerRadius: 8,
-				fill: safeHex(swatch.hex, dAccent),
-				stroke: { align: 'inside', thickness: 1, fill: borderHex },
-				layout: 'vertical',
-				padding: 6,
-				justifyContent: 'end',
-				children: [
-					{
-						type: 'text',
-						id: `${frameId}-swatch-hex-${sIdx}`,
-						name: swatchLabel(swatch),
-						content: swatch.hex,
-						fontSize: 9,
-						fontWeight: 600,
-						fill: dText
-					}
-				]
-			}));
+			const studioText = (node: PenNode & StudioTextMeta): PenNode => node;
+
+			const swatches: PenNode[] = (d.palette ?? []).slice(0, 6).map((swatch, sIdx) => {
+				const fillHex = safeHex(swatch.hex, dAccent);
+				return {
+					type: 'frame',
+					id: `${frameId}-swatch-${sIdx}`,
+					name: `${swatchLabel(swatch)} (${swatch.hex})`,
+					width: swatchW,
+					height: 54,
+					cornerRadius: 8,
+					clip: true,
+					fill: fillHex,
+					stroke: { align: 'inside', thickness: 1, fill: borderHex },
+					layout: 'vertical',
+					padding: 6,
+					justifyContent: 'end',
+					children: [
+						studioText({
+							type: 'text',
+							id: `${frameId}-swatch-hex-${sIdx}`,
+							name: swatchLabel(swatch),
+							content: swatch.hex,
+							width: swatchW - 12,
+							textGrowth: 'fixed-width',
+							textOverflow: 'ellipsis',
+							maxLines: 1,
+							fontSize: 9,
+							fontWeight: 600,
+							fill: contrastInk(fillHex)
+						})
+					]
+				};
+			});
 
 			const tileNode: PenNode = {
 				type: 'frame',
@@ -298,7 +388,8 @@ export function buildStudioPenDocument(options: {
 				x: idx * (tileW + tileGap),
 				y: 0,
 				width: tileW,
-				height: 580,
+				height: 628,
+				clip: true,
 				fill: dBg,
 				cornerRadius: 16,
 				stroke: {
@@ -308,47 +399,59 @@ export function buildStudioPenDocument(options: {
 				},
 				layout: 'vertical',
 				padding: 28,
-				gap: 18,
+				gap: 16,
 				children: [
 					{
 						type: 'frame',
 						id: `${frameId}-header`,
 						name: 'Direction Header',
-						width: tileW - 56,
-						height: 76,
+						width: cardW,
+						height: 112,
+						clip: true,
 						fill: dSurface,
 						cornerRadius: 10,
 						layout: 'vertical',
 						padding: 14,
 						gap: 6,
 						children: [
-							{
+							studioText({
 								type: 'text',
 								id: `${frameId}-title`,
 								name: d.name,
 								content: d.recommended ? `${d.name} · Recommended` : d.name,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 1,
 								fontFamily: dHeading,
-								fontSize: 20,
+								fontSize: 19,
+								lineHeight: 1.2,
 								fontWeight: 700,
 								fill: dText
-							},
-							{
+							}),
+							studioText({
 								type: 'text',
 								id: `${frameId}-summary`,
 								name: 'Look & Feel',
 								content: directionSummary(d),
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 3,
 								fontFamily: dBody,
 								fontSize: 12,
+								lineHeight: 1.4,
 								fill: dText
-							}
+							})
 						]
 					},
 					{
 						type: 'frame',
 						id: `${frameId}-palette`,
 						name: 'Colour Palette',
-						width: tileW - 56,
-						height: 60,
+						width: cardW,
+						height: 56,
+						clip: true,
 						layout: 'horizontal',
 						gap: 8,
 						children: swatches
@@ -357,80 +460,108 @@ export function buildStudioPenDocument(options: {
 						type: 'frame',
 						id: `${frameId}-type-card`,
 						name: 'Typography Specimen',
-						width: tileW - 56,
-						height: 112,
+						width: cardW,
+						height: 140,
+						clip: true,
 						fill: dSurface,
 						cornerRadius: 10,
 						layout: 'vertical',
 						padding: 14,
 						gap: 6,
 						children: [
-							{
+							studioText({
 								type: 'text',
 								id: `${frameId}-heading-font`,
 								name: 'Heading Specimen',
 								content: `Aa · ${dHeading}`,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 1,
 								fontFamily: dHeading,
-								fontSize: 22,
+								fontSize: 19,
+								lineHeight: 1.2,
 								fontWeight: 700,
 								fill: dText
-							},
-							{
+							}),
+							studioText({
 								type: 'text',
 								id: `${frameId}-body-font`,
 								name: 'Body Specimen',
 								content: `Body: ${dBody}`,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 2,
 								fontFamily: dBody,
 								fontSize: 12,
+								lineHeight: 1.35,
 								fill: dText
-							},
-							{
+							}),
+							studioText({
 								type: 'text',
 								id: `${frameId}-why`,
 								name: 'Why it fits',
 								content: directionRationale(d),
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 3,
 								fontSize: 11,
+								lineHeight: 1.4,
 								fill: dText
-							}
+							})
 						]
 					},
 					{
 						type: 'frame',
 						id: `${frameId}-layout-card`,
 						name: 'Layout & Trade-offs',
-						width: tileW - 56,
-						height: 124,
+						width: cardW,
+						height: 148,
+						clip: true,
 						fill: dSurface,
 						cornerRadius: 10,
 						layout: 'vertical',
 						padding: 14,
-						gap: 6,
+						gap: 8,
 						children: [
-							{
+							studioText({
 								type: 'text',
 								id: `${frameId}-layout-text`,
 								name: 'Layout Structure',
 								content: `Layout: ${d.layout}`,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 3,
 								fontSize: 12,
+								lineHeight: 1.35,
 								fontWeight: 600,
 								fill: dText
-							},
-							{
+							}),
+							studioText({
 								type: 'text',
 								id: `${frameId}-tradeoffs`,
 								name: 'Trade-offs',
 								content: `Trade-offs: ${directionTradeOffs(d)}`,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textOverflow: 'ellipsis',
+								maxLines: 3,
 								fontSize: 11,
+								lineHeight: 1.4,
 								fill: dText
-							}
+							})
 						]
 					},
 					{
 						type: 'frame',
 						id: ctaId,
 						name: `Pick ${d.name}`,
-						width: tileW - 56,
+						width: cardW,
 						height: 44,
+						clip: true,
 						fill: dAccent,
 						cornerRadius: 10,
 						layout: 'horizontal',
@@ -438,15 +569,20 @@ export function buildStudioPenDocument(options: {
 						alignItems: 'center',
 						padding: 10,
 						children: [
-							{
+							studioText({
 								type: 'text',
 								id: `${ctaId}-label`,
 								name: 'CTA Label',
 								content: `Pick ${d.name} → Build Design System`,
+								width: innerTextW,
+								textGrowth: 'fixed-width',
+								textAlign: 'center',
+								textOverflow: 'ellipsis',
+								maxLines: 1,
 								fontSize: 13,
 								fontWeight: 600,
-								fill: '#FFFFFF'
-							}
+								fill: ctaInk
+							})
 						]
 					}
 				]

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
-import { page } from '@vitest/browser/context';
+import { page } from 'vitest/browser';
+import '$lib/ui/tokens.css';
 import PlanBlock from './PlanBlock.svelte';
 
 const content = '- [ ] Write the brief\n- [ ] Draft the slides';
@@ -17,6 +18,15 @@ function backend(state: string, run: { status: number; body: unknown } = { statu
 		}),
 	);
 	return calls;
+}
+
+function inRoot(): HTMLElement {
+	const host = document.createElement('div');
+	host.setAttribute('data-nv-root', '');
+	host.setAttribute('data-theme', 'light');
+	host.style.width = '100%';
+	document.body.append(host);
+	return host;
 }
 
 const props = (extra: Record<string, unknown> = {}) => ({
@@ -37,50 +47,61 @@ afterEach(() => vi.unstubAllGlobals());
 describe('PlanBlock on a desktop', () => {
 	it('asks to run a proposed plan, and runs it through the backend’s run route', async () => {
 		const calls = backend('proposed');
-		await render(PlanBlock, props());
+		const host = inRoot();
+		await render(PlanBlock, { target: host, props: props() });
 		await expect.element(page.getByText('Write the brief')).toBeVisible();
-		await expect.element(page.getByText('Ready to run this plan?')).toBeVisible();
-		await page.getByRole('button', { name: 'Run plan' }).click();
+		await page.getByRole('button', { name: 'Start plan' }).click();
 		await expect.poll(() => calls.at(-1)).toEqual({ url: '/chat/c1/api/agent-plans/a1/run', method: 'POST', body: { mode: 'run' } });
-		await expect.element(page.getByText('Ready to run this plan?')).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).not.toBeInTheDocument();
 		await expect.element(page.getByText('Draft the slides')).toBeVisible();
+		host.remove();
 	});
 
-	it('researches only when that’s picked', async () => {
+	it('researches only when Check first is picked', async () => {
 		const calls = backend('updated');
-		await render(PlanBlock, props());
-		await page.getByRole('radio', { name: /Research only/ }).click();
-		await page.getByRole('button', { name: 'Run plan' }).click();
+		const host = inRoot();
+		await render(PlanBlock, { target: host, props: props() });
+		await page.getByRole('button', { name: 'Check first' }).click();
 		await expect.poll(() => calls.at(-1)?.body).toEqual({ mode: 'research' });
+		host.remove();
 	});
 
-	it('sends what to change as the person’s message when they keep planning', async () => {
+	it('sends what to change as the person’s message when Change plan is used', async () => {
 		backend('proposed');
 		const onsend = vi.fn();
-		await render(PlanBlock, props({ onsend }));
-		await page.getByRole('radio', { name: /Keep planning/ }).click();
-		await page.getByRole('textbox').fill('Add a slide on the team');
+		const host = inRoot();
+		await render(PlanBlock, { target: host, props: props({ onsend }) });
+		await page.getByRole('button', { name: 'Change plan' }).click();
+		await page.getByRole('textbox', { name: 'Plan changes' }).fill('Add a slide on the team');
 		await page.getByRole('button', { name: 'Send changes' }).click();
 		expect(onsend).toHaveBeenCalledWith('Add a slide on the team');
+		host.remove();
 	});
 
-	it('says so when the plan couldn’t start, and keeps the choice', async () => {
+	it('says so when the plan couldn’t start, and keeps the action bar', async () => {
 		backend('proposed', { status: 409, body: { error: 'busy' } });
-		await render(PlanBlock, props());
-		await page.getByRole('button', { name: 'Run plan' }).click();
+		const host = inRoot();
+		await render(PlanBlock, { target: host, props: props() });
+		await page.getByRole('button', { name: 'Start plan' }).click();
 		await expect.element(page.getByText('The plan couldn’t start. Try again.')).toBeVisible();
-		await expect.element(page.getByText('Ready to run this plan?')).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).toBeVisible();
+		host.remove();
 	});
 
-	it('shows a running plan without asking, and no ask while the crew works', async () => {
+	it('shows a running plan without Start plan, and hides actions while the crew works', async () => {
 		backend('active');
-		await render(PlanBlock, props());
+		const host = inRoot();
+		await render(PlanBlock, { target: host, props: props() });
 		await expect.element(page.getByText('Write the brief')).toBeVisible();
-		await expect.element(page.getByText('Ready to run this plan?')).not.toBeInTheDocument();
+		await expect.element(page.getByRole('button', { name: 'Start plan' })).not.toBeInTheDocument();
+		host.remove();
+
 		vi.unstubAllGlobals();
 		backend('proposed');
-		await render(PlanBlock, props({ working: true }));
+		const host2 = inRoot();
+		await render(PlanBlock, { target: host2, props: props({ working: true }) });
 		await expect.element(page.getByText('Draft the slides').last()).toBeVisible();
-		expect(page.getByText('Ready to run this plan?').elements()).toHaveLength(0);
+		expect(page.getByRole('button', { name: 'Start plan' }).elements()).toHaveLength(0);
+		host2.remove();
 	});
 });

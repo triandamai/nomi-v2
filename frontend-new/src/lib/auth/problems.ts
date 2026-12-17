@@ -10,21 +10,17 @@ export type FieldProblem =
 	| 'password_short'
 	| 'password_mismatch'
 	| 'wrong_credentials'
-	| 'email_taken'
-	| 'workspace_required'
-	| 'invite_invalid'
 	| 'name_required';
 
-export type Fields = Partial<Record<'email' | 'password' | 'confirm' | 'workspace' | 'invite' | 'name', FieldProblem>>;
+export type Fields = Partial<Record<'email' | 'password' | 'confirm' | 'name', FieldProblem>>;
 
 /** A problem with the whole form, shown above it: what happened, with the API's status and code. */
 export type AlertKind =
 	| 'too_many_codes'
+	| 'rate_limited'
 	| 'email_failed'
 	| 'code_email_failed'
-	| 'register_email_failed'
 	| 'sign_in_failed'
-	| 'register_failed'
 	| 'forgot_failed'
 	| 'reset_failed'
 	| 'firstrun_failed'

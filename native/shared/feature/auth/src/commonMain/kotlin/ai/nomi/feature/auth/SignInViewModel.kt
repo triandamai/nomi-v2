@@ -2,9 +2,8 @@ package ai.nomi.feature.auth
 
 import ai.nomi.core.AppError
 import ai.nomi.core.AppErrorEvent
-import ai.nomi.data.AppErrorHandler
-import ai.nomi.data.GoogleReturn
-import ai.nomi.data.GoogleSignInReturns
+import ai.nomi.data.Executor
+import ai.nomi.data.NativeGoogleSignInResult
 import ai.nomi.data.SessionGate
 import ai.nomi.network.EmailCodeError
 import ai.nomi.network.EmailCodeException
@@ -12,8 +11,6 @@ import ai.nomi.network.SignInResult
 import ai.nomi.network.VerificationInfo
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,7 +36,7 @@ data class SignInUiState(
     /** "Forgot password?": asking for a reset link, and [resetSentTo] once it's sent. */
     val forgot: Boolean = false,
     val resetSentTo: String? = null,
-    /** Off to Google's sign-in in the browser, or trading its answer for a session. */
+    /** Native Google Sign-In prompt is open, or trading its ID token for a Nomi session. */
     val googleBusy: Boolean = false,
     /** A passing note for the snackbar (the web's toast), cleared once shown. */
     val toast: String? = null,
@@ -75,14 +72,8 @@ private const val MESSAGE_RESEND_FAILED = "Couldn't send the code email. Try aga
 private const val MESSAGE_EMAIL_REQUIRED = "Enter your email."
 private const val MESSAGE_RESET_SENT = "Reset link sent."
 private const val MESSAGE_GOOGLE_CANCELLED = "Google sign-in was cancelled."
-private const val MESSAGE_GOOGLE_UNAVAILABLE = "Google sign-in isn't available right now."
-private const val GOOGLE_UNAVAILABLE = "unavailable"
 /** The reset email's language; the app speaks English. */
 private const val RESET_LANGUAGE = "en"
-/** The web page that sends the browser on to Google and hands its answer back to the app. */
-const val GOOGLE_NATIVE_PATH = "/auth/google/native"
-/** Back from the browser without an answer: wait this long for one to arrive before the button stops spinning. */
-private const val GOOGLE_RETURN_GRACE_MS = 1_500L
 
 private fun wrongCodeMessage(left: Int) = "That code isn't right. $left tries left."
 private fun waitMessage(seconds: Int) = "Wait $seconds seconds before asking for another code."
@@ -95,19 +86,9 @@ fun VerificationInfo.instructions(): String =
 /** Signing in routes the whole app: [SessionGate.signedIn] flips and the shell swaps the back stack. */
 class SignInViewModel(
     private val gate: SessionGate,
-    private val webUrl: String,
-    googleReturns: Flow<GoogleReturn> = GoogleSignInReturns.flow,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = mutableState.asStateFlow()
-    private var exchanging = false
-
-    init {
-        viewModelScope.launch { googleReturns.collect(::onGoogleReturn) }
-    }
-
-    /** Where "Continue with Google" opens in the browser. */
-    val googleUrl: String get() = webUrl.trimEnd('/') + GOOGLE_NATIVE_PATH
 
     fun togglePasswordVisible() = mutableState.update { it.copy(showPassword = !it.showPassword) }
 
@@ -115,52 +96,32 @@ class SignInViewModel(
 
     fun dismissErrorSheet() = mutableState.update { it.copy(errorSheet = null) }
 
-    /** Off to Google: [open] shows [googleUrl] in the browser; the answer comes back through the returns flow. */
-    fun continueWithGoogle(open: (String) -> Unit) {
+    /** Launches the platform's native Google Sign-In flow and trades the resulting ID token via the Rust SDK. */
+    fun continueWithGoogle(signIn: suspend () -> NativeGoogleSignInResult) {
         if (mutableState.value.busy || mutableState.value.googleBusy) return
         mutableState.update { it.copy(googleBusy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
-                context = "sign-in google open",
+            Executor.run(
+                context = "sign-in google",
                 onError = { error, _ ->
-                    mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error) { continueWithGoogle(open) }) }
+                    mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error) { continueWithGoogle(signIn) }) }
                 },
             ) {
-                open(googleUrl)
-            }
-        }
-    }
-
-    /** Back in the app: a browser closed without an answer stops the button spinning (the web's `pageshow`). */
-    fun onResumed() {
-        if (!mutableState.value.googleBusy) return
-        viewModelScope.launch {
-            delay(GOOGLE_RETURN_GRACE_MS)
-            if (!exchanging) mutableState.update { it.copy(googleBusy = false) }
-        }
-    }
-
-    private suspend fun onGoogleReturn(answer: GoogleReturn) {
-        when (answer) {
-            is GoogleReturn.Failed -> {
-                val message = if (answer.reason == GOOGLE_UNAVAILABLE) MESSAGE_GOOGLE_UNAVAILABLE else MESSAGE_GOOGLE_CANCELLED
-                mutableState.update { it.copy(googleBusy = false, error = message, toast = message) }
-            }
-            is GoogleReturn.Code -> {
-                exchanging = true
-                mutableState.update { it.copy(googleBusy = true, error = null, errorSheet = null) }
-                try {
-                    AppErrorHandler.run(
-                        context = "sign-in google",
-                        onError = { error, _ ->
-                            mutableState.update { it.copy(googleBusy = false, errorSheet = AppErrorEvent(error)) }
-                        },
-                    ) {
-                        gate.signInWithGoogle(answer.code, answer.state)
+                when (val result = signIn()) {
+                    is NativeGoogleSignInResult.IdToken -> {
+                        gate.signInWithGoogleIdToken(result.idToken, result.nonce)
                         mutableState.update { it.copy(googleBusy = false) }
                     }
-                } finally {
-                    exchanging = false
+                    NativeGoogleSignInResult.Completed -> {
+                        gate.completeExternalSignIn()
+                        mutableState.update { it.copy(googleBusy = false) }
+                    }
+                    NativeGoogleSignInResult.Cancelled -> {
+                        mutableState.update { it.copy(googleBusy = false, error = MESSAGE_GOOGLE_CANCELLED, toast = MESSAGE_GOOGLE_CANCELLED) }
+                    }
+                    is NativeGoogleSignInResult.Failed -> {
+                        mutableState.update { it.copy(googleBusy = false, error = result.message, toast = result.message) }
+                    }
                 }
             }
         }
@@ -185,7 +146,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in forgot-password",
                 onError = { error, _ ->
                     mutableState.update { it.copy(busy = false, errorSheet = AppErrorEvent(error, onRetry = ::sendResetLink)) }
@@ -215,7 +176,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in",
                 onError = { error, _ ->
                     if (error is AppError.Unauthorized) {
@@ -243,7 +204,7 @@ class SignInViewModel(
         }
         mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in verify-code",
                 onError = { error, raw ->
                     if (raw is EmailCodeException) {
@@ -272,7 +233,7 @@ class SignInViewModel(
         if (current.busy || current.mustStartOver) return
         mutableState.update { it.copy(busy = true, error = null, notice = null, errorSheet = null) }
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "sign-in resend-code",
                 onError = { error, raw ->
                     if (raw is EmailCodeException) {

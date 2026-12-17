@@ -38,10 +38,10 @@ test('a project opens in its workspace: chat, files and the preview', async ({ p
 	await chat.getByRole('button', { name: 'Send' }).click();
 	await expect(chat.getByText(REPLY)).toHaveCount(2);
 
-	// Nothing to show yet; no files yet.
+	// Nothing to preview yet; starter scaffold files are already present under Code.
 	await expect(page.getByText('Nothing to preview yet')).toBeVisible();
 	await page.getByRole('radio', { name: 'Code' }).click();
-	await expect(page.getByText('No files yet')).toBeVisible();
+	await expect(page.getByRole('treeitem', { name: /package\.json/ })).toBeVisible();
 	expect(await page.getByRole('radio', { name: 'Terminal' }).count()).toBe(0);
 
 	// A static site, imported: listed under Code, and shown in the preview.

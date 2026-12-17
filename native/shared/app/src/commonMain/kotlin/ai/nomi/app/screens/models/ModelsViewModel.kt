@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.models
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ModelsRepository
 import ai.nomi.network.LlmConnectionDto
 import ai.nomi.network.LlmProviderDto
@@ -52,7 +52,7 @@ class ModelsViewModel(
             val options = optionsResult.getOrNull()
             if (options == null) {
                 optionsResult.exceptionOrNull()?.let { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: refresh") { error, _ ->
+                    Executor.handle(throwable, context = "models: refresh") { error, _ ->
                         mutableState.update { it.copy(loading = false, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -85,7 +85,7 @@ class ModelsViewModel(
                     mutableState.update { it.copy(busy = false, currentModel = chosen ?: it.currentModel) }
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: select default") { error, _ ->
+                    Executor.handle(throwable, context = "models: select default") { error, _ ->
                         mutableState.update { it.copy(busy = false, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -103,7 +103,7 @@ class ModelsViewModel(
                     }
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: select coding") { error, _ ->
+                    Executor.handle(throwable, context = "models: select coding") { error, _ ->
                         mutableState.update { it.copy(busy = false, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -127,7 +127,7 @@ class ModelsViewModel(
         viewModelScope.launch {
             models.setVisibility(listOf(ModelVisibilityChangeDto(key, enabled)))
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: toggle visibility") { error, _ ->
+                    Executor.handle(throwable, context = "models: toggle visibility") { error, _ ->
                         mutableState.update { it.copy(error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -150,7 +150,7 @@ class ModelsViewModel(
                     refresh()
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: connect provider") { error, _ ->
+                    Executor.handle(throwable, context = "models: connect provider") { error, _ ->
                         mutableState.update { it.copy(busy = false, error = error.message) }
                         errorCenter?.report(error)
                     }
@@ -168,7 +168,7 @@ class ModelsViewModel(
                     refresh()
                 }
                 .onFailure { throwable ->
-                    AppErrorHandler.handle(throwable, context = "models: disconnect provider") { error, _ ->
+                    Executor.handle(throwable, context = "models: disconnect provider") { error, _ ->
                         mutableState.update { it.copy(busy = false, error = error.message) }
                         errorCenter?.report(error)
                     }

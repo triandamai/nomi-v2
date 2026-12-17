@@ -25,10 +25,10 @@ pub enum Step {
 
 pub fn required(step: Step) -> &'static [&'static str] {
     match step {
-        Step::Directions => &["taste-core", "taste-color", "taste-type", "styles-index"],
-        Step::Preview(Kind::Design) => &["pen-format", "slop-audit"],
-        Step::Preview(Kind::Asset) => &["pen-format", "visual-assets", "slop-audit"],
-        Step::Preview(Kind::Deck) => &["decks-html-ppt", "decks-runtime-notes"],
+        Step::Directions => &["sora-craft", "styles-index"],
+        Step::Preview(Kind::Design) => &["pen-format", "sora-critique"],
+        Step::Preview(Kind::Asset) => &["pen-format", "visual-assets", "sora-critique"],
+        Step::Preview(Kind::Deck) => &["decks-html-ppt"],
         Step::Preview(Kind::Video) => &["video-composition", "video-motion-craft"],
         Step::Handoff => &["components-handoff", "starter-systems"],
         Step::Image => &["image-art-direction"],
@@ -74,10 +74,10 @@ mod tests {
 
     #[test]
     fn each_step_names_the_skills_it_needs() {
-        assert_eq!(required(Step::Directions), ["taste-core", "taste-color", "taste-type", "styles-index"]);
-        assert_eq!(required(Step::Preview(Kind::Design)), ["pen-format", "slop-audit"]);
-        assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "visual-assets", "slop-audit"]);
-        assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt", "decks-runtime-notes"]);
+        assert_eq!(required(Step::Directions), ["sora-craft", "styles-index"]);
+        assert_eq!(required(Step::Preview(Kind::Design)), ["pen-format", "sora-critique"]);
+        assert_eq!(required(Step::Preview(Kind::Asset)), ["pen-format", "visual-assets", "sora-critique"]);
+        assert_eq!(required(Step::Preview(Kind::Deck)), ["decks-html-ppt"]);
         assert_eq!(required(Step::Preview(Kind::Video)), ["video-composition", "video-motion-craft"]);
         assert_eq!(required(Step::Handoff), ["components-handoff", "starter-systems"]);
         assert_eq!(required(Step::Image), ["image-art-direction"]);
@@ -105,27 +105,23 @@ mod tests {
     fn a_step_waits_until_its_skills_are_read_and_says_which() {
         let none = missing(Step::Directions, &read(&[])).unwrap();
         assert!(
-            none.contains("taste-core")
-                && none.contains("taste-color")
-                && none.contains("taste-type")
+            none.contains("sora-craft")
                 && none.contains("styles-index")
                 && none.contains("read_design_skill"),
             "{none}"
         );
-        let partial = missing(Step::Directions, &read(&["taste-core", "taste-color"])).unwrap();
+        let partial = missing(Step::Directions, &read(&["sora-craft"])).unwrap();
         assert!(
-            partial.contains("taste-type")
-                && partial.contains("styles-index")
-                && !partial.contains("taste-core"),
+            partial.contains("styles-index") && !partial.contains("sora-craft"),
             "only what is still unread: {partial}"
         );
         assert_eq!(
             missing(
                 Step::Directions,
-                &read(&["taste-core", "taste-color", "taste-type", "styles-index", "pen-format"])
+                &read(&["sora-craft", "styles-index", "pen-format"])
             ),
             None
         );
-        assert_eq!(missing(Step::Preview(Kind::Deck), &read(&["decks-html-ppt", "decks-runtime-notes"])), None);
+        assert_eq!(missing(Step::Preview(Kind::Deck), &read(&["decks-html-ppt"])), None);
     }
 }

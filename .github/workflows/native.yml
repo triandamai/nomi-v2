@@ -157,6 +157,11 @@ jobs:
         working-directory: .
         run: python3 .github/scripts/junit-summary.py native "Native tests — iOS simulator" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Regenerate Xcode project from project.yml
+        run: |
+          brew list xcodegen >/dev/null 2>&1 || brew install xcodegen
+          (cd iosApp && xcodegen generate)
+
       # The Xcode project's build phase compiles the Kotlin framework itself (embedAndSignAppleFrameworkForXcode).
       # arm64 only: the app ships the Apple-silicon simulator framework (iosSimulatorArm64), and a generic
       # simulator destination would otherwise also ask for x86_64.

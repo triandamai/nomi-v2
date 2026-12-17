@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "HOME-02",
+  "route": "/(app)/chats",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "home-02-main",
+      "title": "HOME-02 — Crew Messenger & Group Directory",
+      "frameIds": [
+        "home-02-desktop",
+        "home-02-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "home-02-desktop",
+      "name": "1 · Crew directory (Desktop)",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chats",
+      "caption": "Direct 1:1 crew cards, active multi-crew groups, and + New crew trigger.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-02/crew-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-02/crew-desktop-light.webp"
+      }
+    },
+    {
+      "id": "home-02-mobile",
+      "name": "2 · Crew directory (Mobile)",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chats",
+      "caption": "390px mobile crew list with touch-friendly rows.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-02/crew-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-02/crew-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "home-02-e1",
+      "fromFrameId": "home-02-desktop",
+      "toFrameId": "home-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

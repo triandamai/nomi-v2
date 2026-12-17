@@ -2,6 +2,9 @@ import type { Cookies } from '@sveltejs/kit';
 import { DEVICE_COOKIE, DEVICE_COOKIE_MAX_AGE, describeBrowser } from '$lib/device';
 import { APP_VERSION } from '$lib/version';
 import { apiFetch, type ApiEvent } from './api';
+import { withTimeout } from './publicCache';
+
+const DEVICE_REGISTER_TIMEOUT_MS = 2_000;
 
 /** Set once this browser is in the device list for this version; it registers again after a day. */
 export const REGISTERED_COOKIE = 'device_registered';
@@ -22,9 +25,16 @@ export function ensureDeviceId(cookies: Cookies): string {
 export async function registerDevice(event: ApiEvent, userAgent: string): Promise<void> {
 	const deviceId = event.cookies.get(DEVICE_COOKIE);
 	if (!deviceId || !event.locals.accessToken || event.cookies.get(REGISTERED_COOKIE) === APP_VERSION) return;
-	const response = await apiFetch(event, '/api/devices', {
-		method: 'POST',
-		body: JSON.stringify({ device_id: deviceId, platform: PLATFORM_WEB, app_version: APP_VERSION, ...describeBrowser(userAgent) }),
-	}).catch(() => null);
+	const response = await apiFetch(
+		event,
+		'/api/devices',
+		withTimeout(
+			{
+				method: 'POST',
+				body: JSON.stringify({ device_id: deviceId, platform: PLATFORM_WEB, app_version: APP_VERSION, ...describeBrowser(userAgent) }),
+			},
+			DEVICE_REGISTER_TIMEOUT_MS,
+		),
+	).catch(() => null);
 	if (response?.ok) event.cookies.set(REGISTERED_COOKIE, APP_VERSION, { path: '/', sameSite: 'lax', httpOnly: true, maxAge: REGISTER_EVERY_SECONDS });
 }

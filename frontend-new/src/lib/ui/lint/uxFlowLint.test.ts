@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { validateNomiFlow } from '../../flows/document';
+import type { NomiFlowDocument } from '../../flows/types';
 
 const repoRoot = fileURLToPath(new URL('../../../../../', import.meta.url));
 const uxDir = join(repoRoot, 'docs/ux');
@@ -15,7 +17,7 @@ const scaffolder = join(repoRoot, 'scripts/new-user-story.mjs');
 const STATUSES = ['proposed', 'designed', 'building', 'shipped', 'deprecated'] as const;
 type Status = (typeof STATUSES)[number];
 const RANK: Record<Status, number> = { proposed: 0, designed: 1, building: 2, shipped: 3, deprecated: -1 };
-const UNCOVERED_PREFIXES = ['/admin', '/design-system', '/ds', '/redesign'];
+const UNCOVERED_PREFIXES = ['/admin', '/design-system', '/ds', '/flows', '/redesign'];
 const SHARED_DS_IMPORTS = ['$lib/ds/agents/Mascot.svelte', '$lib/ds/agents/crew', '$lib/ds/foundations/Icon.svelte'];
 const STATE_ROWS = ['Empty', 'Loading', 'Error', 'Populated', 'Mobile'];
 const NOT_DESIGNED = /not designed/i;
@@ -45,7 +47,7 @@ function parseStory(file: string): Story {
 		sections[name.trim()] = body.join('\n').trim();
 	}
 	const fields: Record<string, string> = {};
-	for (const name of ['Status', 'Domain', 'Routes', 'Backend', 'Preview', 'PR', 'E2E', 'Superseded by']) fields[name] = field(text, name);
+	for (const name of ['Status', 'Domain', 'Routes', 'Backend', 'Preview', 'Flow', 'PR', 'E2E', 'Superseded by']) fields[name] = field(text, name);
 	const status = fields.Status.replace(/`/g, '') as Status;
 	const routes = [...fields.Routes.matchAll(/`(\/[^`]*)`/g)].map((m) => m[1]);
 	return { file, id: head?.[1] ?? '', title: head?.[2]?.trim() ?? '', status, fields, sections, routes };
@@ -183,6 +185,50 @@ describe('ux flow library (docs/ux)', () => {
 			.map((r) => `${r}: no user story covers this page — run node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route ${r}`);
 		expect(missing).toEqual([]);
 	});
+
+	it('forbids .pen files in docs/ux/flows/ and validates every .flow.json manifest and capture file', () => {
+		const storyBases = new Set(stories.map((s) => s.file.replace(/\.md$/, '')));
+		const entries = readdirSync(flowsDir);
+		const problems: string[] = [];
+
+		for (const penFile of entries.filter((f) => f.endsWith('.pen')).sort()) {
+			problems.push(`${penFile}: .pen files are retired from docs/ux/flows/ — use .flow.json + npm run flows:snap instead`);
+		}
+
+		const flowFiles = entries.filter((f) => f.endsWith('.flow.json')).sort();
+		for (const flowFile of flowFiles) {
+			const base = flowFile.replace(/\.flow\.json$/, '');
+			if (!storyBases.has(base)) {
+				problems.push(`${flowFile}: orphan .flow.json without matching docs/ux/flows/${base}.md`);
+				continue;
+			}
+			const raw = readFileSync(join(flowsDir, flowFile), 'utf8');
+			const errs = validateNomiFlow(raw);
+			for (const err of errs) {
+				problems.push(`${flowFile}: ${err}`);
+			}
+			if (errs.length === 0) {
+				const doc = JSON.parse(raw) as NomiFlowDocument;
+				for (const frame of doc.frames) {
+					if (frame.captures?.dark && !existsSync(join(repoRoot, frame.captures.dark))) {
+						problems.push(`${flowFile}: missing dark capture ${frame.captures.dark} — run npm run flows:snap`);
+					}
+					if (frame.captures?.light && !existsSync(join(repoRoot, frame.captures.light))) {
+						problems.push(`${flowFile}: missing light capture ${frame.captures.light} — run npm run flows:snap`);
+					}
+				}
+			}
+		}
+
+		for (const s of stories) {
+			const flowRef = s.fields.Flow.replace(/`/g, '');
+			if (flowRef && flowRef !== 'none yet' && !existsSync(join(repoRoot, flowRef))) {
+				problems.push(`${s.id}: Flow path ${flowRef} does not exist — generate it via /flows or npm run flows:snap`);
+			}
+		}
+
+		expect(problems).toEqual([]);
+	});
 });
 
 describe('scripts/new-user-story.mjs', () => {
@@ -197,7 +243,7 @@ describe('scripts/new-user-story.mjs', () => {
 	it('adds the next free id in a domain, writes the file and its INDEX row', () => {
 		const dir = sandbox();
 		try {
-			const before = readdirSync(join(dir, 'ux/flows')).filter((f) => f.startsWith('CHAT-')).length;
+			const before = readdirSync(join(dir, 'ux/flows')).filter((f) => f.startsWith('CHAT-') && f.endsWith('.md')).length;
 			const out = run(dir, ['CHAT', 'voice-notes', 'Record and send a voice note', '--route', '/(app)/chat/[id]']);
 			const next = `CHAT-${String(before + 1).padStart(2, '0')}`;
 			expect(out).toContain(`${next}-voice-notes.md`);
@@ -205,6 +251,9 @@ describe('scripts/new-user-story.mjs', () => {
 			expect(file).toMatch(new RegExp(`^# ${next} — Record and send a voice note$`, 'm'));
 			expect(file).toContain('- **Status:** `proposed`');
 			expect(file).toContain('`/(app)/chat/[id]`');
+			expect(file).toContain(`- **Flow:** \`docs/ux/flows/${next}-voice-notes.flow.json\``);
+			const flowRaw = readFileSync(join(dir, `ux/flows/${next}-voice-notes.flow.json`), 'utf8');
+			expect(validateNomiFlow(flowRaw)).toEqual([]);
 			const index = readFileSync(join(dir, 'ux/INDEX.md'), 'utf8');
 			expect(index).toContain(`| [${next}](flows/${next}-voice-notes.md) | Record and send a voice note | \`/(app)/chat/[id]\` | \`proposed\` |`);
 			expect(index.indexOf(`[${next}]`)).toBeGreaterThan(index.indexOf('[CHAT-01]'));

@@ -1,0 +1,10 @@
+{
+	"name": "@nomi/cf-app-router",
+	"private": true,
+	"version": "0.1.0",
+	"type": "module",
+	"scripts": {
+		"test": "node --test src/index.test.mjs",
+		"deploy": "npx --yes wrangler@4.151.1 deploy"
+	}
+}

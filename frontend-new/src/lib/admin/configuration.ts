@@ -10,7 +10,35 @@ export function sectionLabel(section: string): { title: string; description: str
 
 export const fieldLabel = (section: string, field: string): string => messages[`admin_cfg_${section}_${field}`]?.() ?? humanize(field);
 
-export const TESTABLE = ['storage', 'xendit', 'doku'];
+export const TESTABLE = ['storage', 'hosting', 'xendit', 'doku'];
+
+export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'shipyard'] as const;
+export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
+
+export function isBuildRunnerKind(value: string | null | undefined): value is BuildRunnerKind {
+	return value === 'boat' || value === 'nirvana' || value === 'shipyard';
+}
+
+export function buildRunnerLabel(kind: BuildRunnerKind): string {
+	return messages[`admin_cfg_build_runner_kind_${kind}`]?.() ?? humanize(kind);
+}
+
+export function buildRunnerEnabled(fields: Map<string, ConfigField>, kind: BuildRunnerKind): boolean {
+	const toggle = fields.get(`${kind}_enabled`);
+	if (toggle?.source === 'saved') return toggle.value !== 'off';
+	return true;
+}
+
+export function computeBuildRunnerOrder(
+	primary: BuildRunnerKind,
+	enabled: Record<BuildRunnerKind, boolean>,
+): BuildRunnerKind[] {
+	const ordered: BuildRunnerKind[] = [primary];
+	for (const kind of BUILD_RUNNER_KINDS) {
+		if (!ordered.includes(kind)) ordered.push(kind);
+	}
+	return ordered.filter((kind) => enabled[kind]);
+}
 
 export const SANDBOX_PROVIDERS = ['boat', 'nirvana'] as const;
 export type SandboxProvider = (typeof SANDBOX_PROVIDERS)[number];

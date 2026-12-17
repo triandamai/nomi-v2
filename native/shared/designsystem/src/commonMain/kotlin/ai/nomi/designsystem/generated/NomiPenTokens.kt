@@ -222,6 +222,7 @@ object NomiPenTracking {
     const val hero = -1.2f
     const val stat = -0.6f
     const val phoneLarge = -0.6f
+    const val phoneDisplay = -0.3f
 }
 
 object NomiPenFonts {

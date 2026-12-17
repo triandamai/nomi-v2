@@ -13,7 +13,8 @@ use sqlx::pool::PoolConnection;
 use sqlx::{PgConnection, Postgres};
 use uuid::Uuid;
 
-use nomi_agent_core::prompts::{RUN_COMMAND_DESCRIPTION, SANDBOX_FAILED, SANDBOX_STARTING, SANDBOX_STOPPED_MID_RUN};
+use nomi_agent_core::code_interactor::CommandStatus;
+use nomi_agent_core::prompts::{RUN_COMMAND_DESCRIPTION, SANDBOX_FAILED, SANDBOX_STARTING};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SandboxOps, WakeOutcome};
 use nomi_llm::ToolDefinition;
 
@@ -142,6 +143,80 @@ pub async fn run_command(conn: &mut PoolConnection<Postgres>, user_id: Uuid, inp
     run_command_with(conn, &NoSandboxOps, user_id, input).await
 }
 
+/// Queues a validated command in `project_runs` and waits until the active runtime (either the
+/// browser WebContainer or a remote sandbox worker) finishes it or goes offline.
+pub async fn queue_and_wait_run(
+    conn: &mut PgConnection,
+    project_id: Uuid,
+    words: &[String],
+    timeout: Duration,
+    in_sandbox: bool,
+) -> Result<CommandStatus, String> {
+    let run_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO project_runs (project_id, command, args, files_version) \
+         SELECT $1, $2, $3, files_version FROM projects WHERE id = $1 RETURNING id",
+    )
+    .bind(project_id)
+    .bind(&words[0])
+    .bind(json!(&words[1..]))
+    .fetch_one(&mut *conn)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if in_sandbox {
+        let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
+            .bind(project_id.to_string())
+            .execute(&mut *conn)
+            .await;
+    }
+
+    let timeout_secs = timeout.as_secs().clamp(10, MAX_TIMEOUT_SECS);
+    let timeout = Duration::from_secs(timeout_secs);
+    let started = Instant::now();
+    let mut attempt: u32 = 0;
+    loop {
+        tokio::time::sleep(poll_delay(attempt)).await;
+        attempt = attempt.saturating_add(1);
+        let (status, exit_code, output, online): (String, Option<i32>, Option<String>, bool) = sqlx::query_as(
+            "SELECT r.status, r.exit_code, r.output, \
+                 CASE WHEN $3 THEN COALESCE((SELECT s.state = 'running' FROM project_sandboxes s WHERE s.project_id = p.id), false) \
+                 ELSE COALESCE(p.runner_seen_at > now() - make_interval(secs => $2), false) END \
+             FROM project_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = $1",
+        )
+        .bind(run_id)
+        .bind((RUNNER_FRESH_SECS + 15) as f64)
+        .bind(in_sandbox)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(|e| e.to_string())?;
+        match status.as_str() {
+            "done" | "failed" => {
+                let output = output.unwrap_or_default();
+                let shown = tail(&output, OUTPUT_SHOWN);
+                let output_truncated = shown.len() < output.len();
+                return Ok(CommandStatus::Completed {
+                    exit_code,
+                    output: shown.to_string(),
+                    output_truncated,
+                });
+            }
+            _ if !online || started.elapsed() > timeout => {
+                sqlx::query("UPDATE project_runs SET status = 'timed_out', finished_at = now() WHERE id = $1 AND status IN ('pending', 'running')")
+                    .bind(run_id)
+                    .execute(&mut *conn)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                return Ok(if online {
+                    CommandStatus::TimedOut { timeout_secs }
+                } else {
+                    CommandStatus::StoppedMidRun { remote_sandbox: in_sandbox }
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 /// `run_command`, where a project that runs in a sandbox wakes it and waits for it instead of
 /// needing its page open in the browser; the run is queued and waited for the same way.
 pub async fn run_command_with(conn: &mut PoolConnection<Postgres>, sandbox: &dyn SandboxOps, user_id: Uuid, input: Value) -> Result<String, String> {
@@ -159,67 +234,8 @@ pub async fn run_command_with(conn: &mut PoolConnection<Postgres>, sandbox: &dyn
     } else if !runner_online(conn, project_id).await.map_err(|e| e.to_string())? {
         return Ok(NOT_OPEN.to_string());
     }
-    let run_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO project_runs (project_id, command, args, files_version) \
-         SELECT $1, $2, $3, files_version FROM projects WHERE id = $1 RETURNING id",
-    )
-        .bind(project_id)
-        .bind(&words[0])
-        .bind(json!(words[1..]))
-        .fetch_one(&mut **conn)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if in_sandbox {
-        let _ = sqlx::query("SELECT pg_notify('sandbox_events_channel', $1)")
-            .bind(project_id.to_string())
-            .execute(&mut **conn)
-            .await;
-    }
-
-    let started = Instant::now();
-    let mut attempt: u32 = 0;
-    loop {
-        tokio::time::sleep(poll_delay(attempt)).await;
-        attempt = attempt.saturating_add(1);
-        // The page's check-in decides whether a browser project is online; a sandbox project is
-        // online while its sandbox runs, so a closed tab doesn't end a command there.
-        let (status, exit_code, output, online): (String, Option<i32>, Option<String>, bool) = sqlx::query_as(
-            "SELECT r.status, r.exit_code, r.output, \
-                 CASE WHEN $3 THEN COALESCE((SELECT s.state = 'running' FROM project_sandboxes s WHERE s.project_id = p.id), false) \
-                 ELSE COALESCE(p.runner_seen_at > now() - make_interval(secs => $2), false) END \
-             FROM project_runs r JOIN projects p ON p.id = r.project_id WHERE r.id = $1",
-        )
-        .bind(run_id)
-        .bind((RUNNER_FRESH_SECS + 15) as f64)
-        .bind(in_sandbox)
-        .fetch_one(&mut **conn)
-        .await
-        .map_err(|e| e.to_string())?;
-        match status.as_str() {
-            "done" | "failed" => {
-                let output = output.unwrap_or_default();
-                let shown = tail(&output, OUTPUT_SHOWN);
-                let cut = if shown.len() < output.len() { "… (earlier output cut)\n" } else { "" };
-                return Ok(format!("$ {line}\nexit code {}\n{cut}{shown}", exit_code.map_or("?".to_string(), |c| c.to_string())));
-            }
-            _ if !online || started.elapsed() > Duration::from_secs(timeout) => {
-                sqlx::query("UPDATE project_runs SET status = 'timed_out', finished_at = now() WHERE id = $1 AND status IN ('pending', 'running')")
-                    .bind(run_id)
-                    .execute(&mut **conn)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                return Ok(if online {
-                    format!("$ {line}\nstopped waiting after {timeout}s with no result.")
-                } else if in_sandbox {
-                    format!("$ {line}\n{SANDBOX_STOPPED_MID_RUN}")
-                } else {
-                    format!("$ {line}\nThe user closed the project before it finished. {NOT_OPEN}")
-                });
-            }
-            _ => {}
-        }
-    }
+    let status = queue_and_wait_run(&mut **conn, project_id, &words, Duration::from_secs(timeout), in_sandbox).await?;
+    Ok(status.format_for_agent(line))
 }
 
 #[derive(Debug, Serialize)]

@@ -52,7 +52,33 @@ pub async fn get(State(state): State<AppState>, AuthClaims(claims): AuthClaims, 
     let role = project_role(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
     let can_edit = role == "admin";
-    let base_domain = crate::configuration::apps_base_domain().await;
+    let base_domain = crate::configuration::apps_base_domain_for(&state.pool).await;
+    let use_cf = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || (target.shipyard_app.is_none()
+            && crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await
+                == nomi_settings::config::HostingProvider::Cloudflare);
+    if use_cf {
+        let Some(slug) = target.cf_script_name.clone() else {
+            return Ok(Json(ProjectDomain {
+                hostname: None,
+                subdomain: None,
+                url: None,
+                can_edit,
+                base_domain,
+                pending_hostname: None,
+            }));
+        };
+        let hostname = base_domain.as_ref().map(|base| format!("{slug}.{base}"));
+        let url = hostname.as_ref().map(|h| format!("https://{h}"));
+        return Ok(Json(ProjectDomain {
+            hostname,
+            subdomain: Some(slug),
+            url,
+            can_edit,
+            base_domain,
+            pending_hostname: None,
+        }));
+    }
     let Some(app) = target.shipyard_app.as_deref() else {
         return Ok(Json(ProjectDomain { hostname: None, subdomain: None, url: None, can_edit, base_domain, pending_hostname: None }));
     };
@@ -154,8 +180,17 @@ pub async fn check(
 ) -> Result<Json<Value>, ApiError> {
     project_role(&state.pool, project_id, claims.sub).await?;
     let name = clean(&q.subdomain)?;
-    let hostname = full_hostname(&name).await;
     let target = target(&state, project_id).await?;
+    let use_cf = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || (target.shipyard_app.is_none()
+            && crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await
+                == nomi_settings::config::HostingProvider::Cloudflare);
+    if use_cf {
+        let base = crate::configuration::apps_base_domain_for(&state.pool).await;
+        let answer = crate::cloudflare_deploy::check_subdomain(&state.pool, project_id, &name, base.as_deref()).await?;
+        return Ok(Json(answer));
+    }
+    let hostname = full_hostname(&name).await;
     let app_env = target.shipyard_app.as_deref().map(|app| (app, ENV));
     let answer = client(&state)?.check_domain(&target.org_key(), wanted(&name, &hostname), app_env).await.map_err(shipyard_error)?;
     Ok(Json(with_label(answer)))
@@ -179,6 +214,39 @@ pub async fn change(
     let name = clean(&req.subdomain)?;
     let hostname = full_hostname(&name).await;
     let target = target(&state, project_id).await?;
+    if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+        let changed = match crate::cloudflare_deploy::rename_subdomain(&state, &target, &name).await? {
+            Ok(changed) => changed,
+            Err(conflict) => return Ok((StatusCode::CONFLICT, Json(conflict)).into_response()),
+        };
+        if let Some(url) = changed.get("url").and_then(Value::as_str) {
+            let latest: Option<Uuid> = sqlx::query_scalar(
+                "SELECT id FROM project_publishes WHERE project_id = $1 AND environment = $2 AND status = 'succeeded' \
+                 ORDER BY created_at DESC LIMIT 1",
+            )
+            .bind(project_id)
+            .bind(ENV)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(internal("failed to update the address"))?;
+            if let Some(latest) = latest {
+                sqlx::query("UPDATE project_publishes SET url = $2 WHERE id = $1")
+                    .bind(latest)
+                    .bind(url)
+                    .execute(&state.pool)
+                    .await
+                    .map_err(internal("failed to update the address"))?;
+            }
+            sqlx::query("UPDATE projects SET showcase_url = $2 WHERE id = $1 AND showcase_url IS NOT NULL")
+                .bind(project_id)
+                .bind(url)
+                .execute(&state.pool)
+                .await
+                .map_err(internal("failed to update the address"))?;
+        }
+        crate::project_events::changed(project_id, "domain.changed");
+        return Ok(Json(changed).into_response());
+    }
     let Some(app) = target.shipyard_app.as_deref() else {
         return Err((StatusCode::CONFLICT, "publish the app first: it gets an address on its first publish".to_string()));
     };

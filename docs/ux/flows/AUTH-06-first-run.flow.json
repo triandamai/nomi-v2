@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "storyId": "AUTH-06",
+  "route": "/(auth)/first-run",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "auth-06-desktop",
+      "title": "AUTH-06 — First-run Onboarding (Desktop)",
+      "frameIds": [
+        "auth-06-name",
+        "auth-06-business",
+        "auth-06-finish"
+      ]
+    },
+    {
+      "id": "auth-06-mobile",
+      "title": "Mobile 390px Onboarding",
+      "frameIds": [
+        "auth-06-business-mob",
+        "auth-06-finish-mob"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-06-name",
+      "name": "1 · Name your profile",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/first-run?step=name",
+      "caption": "First-run display name step on OnboardingShell.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-06/step-name-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-06/step-name-light.webp"
+      }
+    },
+    {
+      "id": "auth-06-business",
+      "name": "2 · Workspace & live preview",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/first-run?step=business",
+      "caption": "Workspace name + category + live WorkspacePreview rail.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-06/step-business-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-06/step-business-light.webp"
+      }
+    },
+    {
+      "id": "auth-06-finish",
+      "name": "3 · Plan offer & finish",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/first-run?step=finish",
+      "caption": "Accordion plan comparison with Start free or Upgrade CTA.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-06/step-finish-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-06/step-finish-light.webp"
+      }
+    },
+    {
+      "id": "auth-06-business-mob",
+      "name": "Mobile · Workspace setup",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/first-run?step=business",
+      "caption": "390px mobile workspace setup.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-06/step-business-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-06/step-business-mobile-light.webp"
+      }
+    },
+    {
+      "id": "auth-06-finish-mob",
+      "name": "Mobile · Plan offer",
+      "x": 1940,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/first-run?step=finish",
+      "caption": "390px mobile accordion paywall.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-06/step-finish-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-06/step-finish-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-06-e1",
+      "fromFrameId": "auth-06-name",
+      "toFrameId": "auth-06-business",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Save name & role",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-06-e2",
+      "fromFrameId": "auth-06-business",
+      "toFrameId": "auth-06-finish",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Save workspace",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-06-e3",
+      "fromFrameId": "auth-06-business-mob",
+      "toFrameId": "auth-06-finish-mob",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Continue on phone",
+      "kind": "happy"
+    }
+  ]
+}

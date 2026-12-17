@@ -33,7 +33,7 @@
 		},
 		{
 			title: 'UX & Design System',
-			description: 'Nomi.pen source-of-truth order, the 3-gate /ship pipeline, live design tokens, and honesty rules.',
+			description: 'Code-first Design System v4, screenshot-captured /flows, OKLCH tokens, lint gates, and honesty rules.',
 			tab: 'design',
 			icon: Palette,
 		},

@@ -11,7 +11,7 @@ const PASSWORD: &str = "correct-password";
 const SECRET: &str = "test-secret";
 
 async fn person(pool: &PgPool, email: &str) -> Uuid {
-    register_user(pool, email, PASSWORD, OrgMode::Create { name: "Warung".into() }).await.unwrap()
+    register_user(pool, email, PASSWORD, OrgMode::Create { name: "Warung".into() }, &nomi_auth::onboarding::Attribution::default()).await.unwrap()
 }
 
 /// What closing records, `days_ago`: the workspace closes with the account, memberships end.
@@ -106,13 +106,13 @@ async fn an_expired_account_frees_its_address_and_google_account(pool: PgPool) {
 
     // Still in its grace: the address is taken.
     assert!(matches!(
-        register_user(&pool, "ani@example.co.id", PASSWORD, OrgMode::Create { name: "Lain".into() }).await,
+        register_user(&pool, "ani@example.co.id", PASSWORD, OrgMode::Create { name: "Lain".into() }, &nomi_auth::onboarding::Attribution::default()).await,
         Err(RegistrationError::EmailTaken)
     ));
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(closed_account::release_expired(&mut conn, "ani@example.co.id", Some("g-ani")).await.unwrap(), 0);
     // Past it: registering takes the address over, and the Google account is let go.
-    let fresh = register_user(&pool, "Budi@example.co.id", PASSWORD, OrgMode::Create { name: "Baru".into() }).await.unwrap();
+    let fresh = register_user(&pool, "Budi@example.co.id", PASSWORD, OrgMode::Create { name: "Baru".into() }, &nomi_auth::onboarding::Attribution::default()).await.unwrap();
     assert_ne!(fresh, old);
     assert_eq!(closed_account::release_expired(&mut conn, "nobody@example.co.id", Some("g-budi")).await.unwrap(), 1);
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM google_identities WHERE user_id = $1").bind(old).fetch_one(&pool).await.unwrap();

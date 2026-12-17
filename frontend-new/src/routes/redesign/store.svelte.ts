@@ -1,4 +1,7 @@
 import type { CrewId } from '$lib/ds/agents/crew';
+import type { ModelOption } from '$lib/ui/blocks/ModelPicker.svelte';
+import type { Chip, ComposerUploads } from '$lib/chat/uploads.svelte';
+import type { SearchGroup } from '$lib/search';
 
 export type WorkspaceMode = 'agent' | 'app';
 export type AgentPage = 'home' | 'crew' | 'chat' | 'apps' | 'inbox' | 'settings' | 'auth' | 'onboarding';
@@ -209,11 +212,11 @@ export const CREW_LIST: CrewProfile[] = [
 	{ id: 'rena', name: 'Rena', role: 'Research', specialty: 'Suppliers, pricing & checks', status: 'idle' },
 ];
 
-export const MODELS = [
+export const MODELS: ModelOption[] = [
 	{
 		id: 'deepseek-v4',
 		label: 'DeepSeek V4 Flash',
-		group: 'nomi' as const,
+		group: 'nomi',
 		badge: 'Fast',
 		note: 'Everyday chat & rapid app iterations',
 		provider: 'Nomi Credits',
@@ -221,7 +224,7 @@ export const MODELS = [
 	{
 		id: 'claude-sonnet',
 		label: 'Claude Sonnet 4.5',
-		group: 'nomi' as const,
+		group: 'nomi',
 		badge: 'Best for code',
 		note: 'Complex multi-file builds & UI polish',
 		provider: 'Nomi Credits',
@@ -229,7 +232,7 @@ export const MODELS = [
 	{
 		id: 'gpt-5',
 		label: 'GPT-5 Mini',
-		group: 'byok' as const,
+		group: 'byok',
 		badge: 'BYOK',
 		note: 'Billed via your connected OpenAI key',
 		provider: 'OpenAI',
@@ -918,8 +921,11 @@ export class NomiRedesignStore {
 	exportOpen = $state<boolean>(false);
 	newAppOpen = $state<boolean>(false);
 
+	models = $state<ModelOption[]>(MODELS);
 	selectedModel = $state<string>(MODELS[0].id);
 	selectedThinking = $state<(typeof THINKING_LEVELS)[number]>('High');
+	person = $state<{ name: string; firstName: string; initials: string; plan: string }>({ name: 'Budi Santoso', firstName: 'Budi', initials: 'BS', plan: 'Starter Plan' });
+	planCard = $state<{ title: string; share: number; usage: string; reset: string } | null>({ title: 'Starter plan', share: 0.62, usage: '62% credits used', reset: 'Resets 1 Oct' });
 	activeWorkspace = $state<string>('Personal');
 	workspaces = $state<{ name: string; meta: string }[]>([
 		{ name: 'Personal', meta: '3 apps · 6 crew' },
@@ -955,7 +961,7 @@ export class NomiRedesignStore {
 	}
 
 	get currentModelLabel(): string {
-		return MODELS.find((m) => m.id === this.selectedModel)?.label ?? MODELS[0].label;
+		return this.models.find((m) => m.id === this.selectedModel)?.label ?? this.models[0]?.label ?? '';
 	}
 
 	toast(title: string, detail?: string, tone: 'ok' | 'info' = 'ok') {
@@ -969,6 +975,50 @@ export class NomiRedesignStore {
 	openHome() {
 		this.mode = 'agent';
 		this.agentPage = 'home';
+	}
+
+	composerFocus = $state(0);
+	enterSends = $state(true);
+	startsWith = $state<CrewId | null>(null);
+	liveSearch = false;
+	found = $state<SearchGroup[] | null>(null);
+	searching = $state(false);
+	searchFailed = $state(false);
+
+	lookUp(_query: string) {}
+
+	searchLabel(_kind: SearchGroup['kind']): string {
+		return '';
+	}
+
+	openFound(_href: string) {}
+
+	uploads: ComposerUploads | null = null;
+	uploadNote = $state('');
+	voiceInput = true;
+
+	get uploadHint(): string {
+		return '';
+	}
+
+	get uploadsBlocked(): boolean {
+		return false;
+	}
+
+	fileDetail(_chip: Chip): string {
+		return '';
+	}
+
+	focusComposer() {
+		this.openHome();
+		this.composerFocus += 1;
+	}
+
+	composerPrefill = '';
+
+	askCrew(member: CrewProfile) {
+		this.composerPrefill = member.id === 'nomi' ? '' : `@${member.name} `;
+		this.focusComposer();
 	}
 
 	openCrewList() {
@@ -1017,6 +1067,11 @@ export class NomiRedesignStore {
 
 	toggleTheme() {
 		this.theme = this.theme === 'dark' ? 'light' : 'dark';
+	}
+
+	switchWorkspace(name: string) {
+		this.activeWorkspace = name;
+		this.toast(`Switched to ${name}`, this.workspaces.find((ws) => ws.name === name)?.meta, 'info');
 	}
 
 	copyLiveLink() {

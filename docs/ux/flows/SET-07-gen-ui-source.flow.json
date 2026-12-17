@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "SET-07",
+  "route": "/(app)/settings/gen-ui",
+  "sections": [
+    {
+      "id": "set-07-primary",
+      "title": "SET-07 — Choose a Generative UI source",
+      "frameIds": [
+        "set-07-desktop",
+        "set-07-mobile"
+      ]
+    },
+    {
+      "id": "set-07-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-07-empty",
+        "set-07-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-07-desktop",
+      "name": "SET-07 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/gen-ui",
+      "caption": "Open Settings › Gen UI source, click Add source, choose Markdown catalog / URL / llms.txt, save (fetching and caching remote sources automatically), and confirm the new source is marked Active."
+    },
+    {
+      "id": "set-07-mobile",
+      "name": "SET-07 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/gen-ui",
+      "caption": "Mobile reflow for /settings/gen-ui at 390px."
+    },
+    {
+      "id": "set-07-empty",
+      "name": "SET-07 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/gen-ui",
+      "caption": "Nomi default is selected and an empty-state banner prompts adding the first custom Gen UI source."
+    },
+    {
+      "id": "set-07-error",
+      "name": "SET-07 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/gen-ui",
+      "caption": "Inline field validation errors on submit, dismissible error banner for action failures, and 503 error page if the list fails to load."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-07-e1",
+      "fromFrameId": "set-07-desktop",
+      "toFrameId": "set-07-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-07-e2",
+      "fromFrameId": "set-07-empty",
+      "toFrameId": "set-07-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-07-e3",
+      "fromFrameId": "set-07-desktop",
+      "toFrameId": "set-07-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

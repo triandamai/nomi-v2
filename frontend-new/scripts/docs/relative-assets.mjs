@@ -90,7 +90,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	gone.forEach((file) => rmSync(file));
 	console.log(`relative-assets: ${gone.length} unused font file(s) left out`);
 
-	const publicPageImages = existsSync(join(root, 'waitlist')) ? filesEnding(join(root, 'waitlist'), '') : [];
+	const publicPageImages = ['waitlist', 'redesign'].flatMap((dir) => (existsSync(join(root, dir)) ? filesEnding(join(root, dir), '') : []));
 	const unused = publicPageImages.filter((file) => !named.includes(basename(file)));
 	unused.forEach((file) => rmSync(file));
 	console.log(`relative-assets: ${unused.length} public-page image(s) left out`);

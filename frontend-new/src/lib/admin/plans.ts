@@ -7,6 +7,7 @@ import { endOfDayUtc } from './format';
 
 /** The tones a plan's card can wear, in the backend's order (CARD_TONES). */
 export const CARD_TONES = ['glow', 'ember', 'sky', 'tide', 'bloom', 'citrus', 'dusk', 'slate'] as const;
+export const SANDBOX_SIZES = ['small', 'default', 'large'] as const;
 
 export type PlanInput = {
 	slug: string;
@@ -81,6 +82,18 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 	const tone = text(form, 'card_tone');
 	const ends = text(form, 'promo_ends_at');
 	const order = text(form, 'sort_order');
+	const sandboxSize = text(form, 'sandbox_size').toLowerCase();
+	const parseLimit = (field: string): { ok: true; value: number | null } | { ok: false } => {
+		const raw = digits(form, field);
+		if (!raw) return { ok: true, value: null };
+		if (!/^\d+$/.test(raw)) return { ok: false };
+		return { ok: true, value: Number(raw) };
+	};
+	const maxProjects = parseLimit('max_projects');
+	const maxOrgs = parseLimit('max_orgs');
+	const maxOrgMembers = parseLimit('max_org_members');
+	const maxCustomCrew = parseLimit('max_custom_crew');
+	const maxStorageMb = parseLimit('max_storage_mb');
 	if (!name) return { ok: false, message: m.admin_plan_name_required() };
 	if (!/^[a-z0-9-]+$/.test(slug)) return { ok: false, message: m.admin_plan_slug_invalid() };
 	if (!/^\d+$/.test(tokens) || Number(tokens) <= 0) return { ok: false, message: m.admin_plan_tokens_invalid() };
@@ -90,6 +103,9 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 	const promoEndsAt = ends ? endOfDayUtc(ends) : null;
 	if (ends && !promoEndsAt) return { ok: false, message: m.admin_plan_promo_ends_invalid() };
 	if (order && !/^-?\d+$/.test(order)) return { ok: false, message: m.admin_plan_order_invalid() };
+	if (!maxProjects.ok || !maxOrgs.ok || !maxOrgMembers.ok || !maxCustomCrew.ok || !maxStorageMb.ok) return { ok: false, message: m.admin_plan_limit_invalid() };
+	if (sandboxSize && !(SANDBOX_SIZES as readonly string[]).includes(sandboxSize)) return { ok: false, message: m.admin_plan_sandbox_size_invalid() };
+	const customDomain = form.has('custom_domain') ? form.get('custom_domain') === 'on' : true;
 	const allModels = form.has('all_models') ? form.get('all_models') === 'on' : true;
 	const modelIds = allModels
 		? []
@@ -122,6 +138,13 @@ export function planFromForm(form: FormData): { ok: true; input: PlanInput } | {
 			promo_ends_at: promoEndsAt,
 			is_active: form.get('is_active') === 'on',
 			sort_order: order ? Number(order) : 0,
+			max_projects: maxProjects.value,
+			max_orgs: maxOrgs.value,
+			max_org_members: maxOrgMembers.value,
+			max_custom_crew: maxCustomCrew.value,
+			max_storage_mb: maxStorageMb.value,
+			custom_domain: customDomain,
+			sandbox_size: sandboxSize || null,
 			all_models: allModels,
 			model_ids: modelIds,
 		},

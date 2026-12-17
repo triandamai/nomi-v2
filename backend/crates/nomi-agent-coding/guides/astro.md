@@ -48,6 +48,11 @@ import type { APIRoute } from 'astro';
 export const GET: APIRoute = () => Response.json({ hello: 'world' });
 ```
 Islands: `<Counter client:load />` (Svelte 5 component with runes). Shared layout in
-`src/layouts/Layout.astro` with `<slot />`. With a database, follow the database guide, but read
+`src/layouts/Layout.astro` with `<slot />` — always include default SEO & OpenGraph meta tags
+(`<title>`, `<meta name="description">`, `og:type`, `og:title`, `og:description`, `og:image` when
+provided in the brief, and `twitter:card="summary_large_image"`) in `<head>`. Nomi automatically
+wires live analytics and observability (page views, referrers, form sends, page load timing,
+uptime, and runtime JS errors) on publish; call `window.__nomiAnalytics?.track(name)` from client
+scripts for custom events. With a database, follow the database guide, but read
 `DATABASE_URL` and `NOMI_PREVIEW` from `process.env` (there's no `$app/env/private` in Astro) and
 call `migrateDb()` at the top of `src/middleware.ts` or the first endpoint that needs it.

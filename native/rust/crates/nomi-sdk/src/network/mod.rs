@@ -3,6 +3,7 @@
 
 pub(crate) mod auth;
 pub(crate) mod events;
+pub(crate) mod google_loopback;
 pub(crate) mod http;
 pub(crate) mod realtime;
 #[cfg(test)]

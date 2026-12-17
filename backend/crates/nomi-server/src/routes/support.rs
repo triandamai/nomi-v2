@@ -381,18 +381,14 @@ fn system_prompt(
     } else {
         "{\"answered\": bool, \"answer\": string, \"follow_ups\": [string], \"ui\": {\"blocks\": [{\"type\": string, \"props\": object}]}, \"used\": [article numbers], \"draft_title\": string, \"draft_body\": string}"
     };
-    format!(
-        "You are the customer support assistant for {product}. Answer ONLY from the knowledge base below; \
-         never guess, invent policies, prices, steps or links. Write in the customer's language, friendly and short.\n\n\
-         If the knowledge base answers the question, reply with answered true and the answer.\n\
-         If it doesn't (or only partly), reply with answered false and an answer that says plainly you don't have that \
-         documented yet and the team has been told, without making anything up. Then draft a knowledge base article \
-         for the team: draft_title (a short how-to style title) and draft_body (an outline of what the article should \
-         cover, with open questions for the team marked TODO).\n\n\
-         In EVERY reply (whether answered is true or false), include 2 to 4 short, relevant next questions in \
-         `follow_ups` (in the customer's language, grounded in topics from the knowledge base) that help the visitor \
-         continue the conversation.\n\n\
-         Reply with only this JSON: {json_shape}{ui_instruction}\n\n## Knowledge base{kb}"
+    nomi_soul::render(
+        nomi_soul::ids::SUPPORT_WIDGET,
+        &[
+            ("product", product),
+            ("json_shape", json_shape),
+            ("ui_instruction", &ui_instruction),
+            ("kb", &kb),
+        ],
     )
 }
 

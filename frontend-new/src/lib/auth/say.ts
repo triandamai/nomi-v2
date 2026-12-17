@@ -11,9 +11,6 @@ const FIELDS: Record<FieldProblem, () => string> = {
 	password_short: m.err_password_short,
 	password_mismatch: m.err_password_mismatch,
 	wrong_credentials: m.signin_wrong,
-	email_taken: m.register_email_taken,
-	workspace_required: m.register_workspace_required,
-	invite_invalid: m.register_invite_invalid,
 	name_required: m.firstrun_name_required,
 };
 
@@ -23,11 +20,10 @@ export function sayField(problem: FieldProblem | undefined): string | undefined 
 
 const ALERTS: Record<AlertKind, () => string> = {
 	too_many_codes: m.signin_too_many_codes,
+	rate_limited: m.auth_rate_limited,
 	email_failed: m.signin_email_failed,
 	code_email_failed: m.signin_code_email_failed,
-	register_email_failed: m.register_email_failed,
 	sign_in_failed: m.signin_failed,
-	register_failed: m.register_failed,
 	forgot_failed: m.forgot_failed,
 	reset_failed: m.reset_failed,
 	firstrun_failed: m.firstrun_failed,
@@ -36,11 +32,6 @@ const ALERTS: Record<AlertKind, () => string> = {
 
 export function sayAlert(alert: Alert): string {
 	return ALERTS[alert.kind]();
-}
-
-/** The API's own reason, as the error callout quotes it: `502 · email_failed`. */
-export function alertCode(alert: Alert): string | undefined {
-	return [alert.status, alert.code].filter(Boolean).join(' · ') || undefined;
 }
 
 const GOOGLE: Record<GoogleError, () => string> = {

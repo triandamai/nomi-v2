@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { highlightLines, kindOf, languageOf, MAX_HIGHLIGHT_CHARS } from './codeTokens';
 
 const text = (lines: { text: string }[][]) => lines.map((line) => line.map((token) => token.text).join(''));
@@ -40,5 +40,21 @@ describe('the code view’s highlighting', () => {
 		expect(await highlightLines('just words\nmore words', 'notes.txt')).toEqual([[{ text: 'just words' }], [{ text: 'more words' }]]);
 		const big = 'x'.repeat(MAX_HIGHLIGHT_CHARS + 1);
 		expect(await highlightLines(big, 'big.ts')).toEqual([[{ text: big }]]);
+	});
+
+	it('still highlights when cold grammar regex compilation takes longer than Shiki’s 500ms default', async () => {
+		let calls = 0;
+		const now = vi.spyOn(Date, 'now').mockImplementation(() => {
+			calls += 1;
+			return calls === 1 ? 1_000 : 1_750;
+		});
+		try {
+			const lines = await highlightLines('const price = 249000;', 'src/lib/total.ts');
+			const tokens = lines[0] as { text: string; kind?: string }[];
+			expect(tokens.find((token) => token.text === 'const')?.kind).toBe('keyword');
+			expect(tokens.find((token) => token.text === '249000')?.kind).toBe('number');
+		} finally {
+			now.mockRestore();
+		}
 	});
 });

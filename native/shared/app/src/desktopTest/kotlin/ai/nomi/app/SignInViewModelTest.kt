@@ -1,6 +1,6 @@
 package ai.nomi.app
 
-import ai.nomi.data.GoogleSignInReturns
+import ai.nomi.data.NativeGoogleSignInResult
 import ai.nomi.data.SessionGate
 import ai.nomi.feature.auth.SignInStep
 import ai.nomi.feature.auth.SignInViewModel
@@ -120,17 +120,22 @@ class SignInViewModelTest {
     }
 
     @Test
-    fun google_opens_the_web_hand_off_and_its_answer_signs_in() {
+    fun google_native_id_token_signs_in() {
         val vm = koin.get<SignInViewModel>()
-        val opened = mutableListOf<String>()
 
-        vm.continueWithGoogle { opened += it }
-        assertTrue(vm.state.value.googleBusy)
-        assertTrue(opened.single().endsWith("/auth/google/native"))
+        vm.continueWithGoogle { NativeGoogleSignInResult.IdToken(idToken = "id-tok-123", nonce = "raw-nonce-1") }
 
-        GoogleSignInReturns.deliver("nomi://auth/google?code=c%2F0de&state=st")
+        assertEquals(listOf<Pair<String, String?>>("id-tok-123" to "raw-nonce-1"), graph.auth.googleIdTokens)
+        assertTrue(koin.get<SessionGate>().signedIn.value)
+        assertFalse(vm.state.value.googleBusy)
+    }
 
-        assertEquals(listOf("c/0de" to "st"), graph.auth.googleSignIns)
+    @Test
+    fun google_desktop_completed_starts_session() {
+        val vm = koin.get<SignInViewModel>()
+
+        vm.continueWithGoogle { NativeGoogleSignInResult.Completed }
+
         assertTrue(koin.get<SessionGate>().signedIn.value)
         assertFalse(vm.state.value.googleBusy)
     }
@@ -138,9 +143,7 @@ class SignInViewModelTest {
     @Test
     fun a_cancelled_google_sign_in_says_so() {
         val vm = koin.get<SignInViewModel>()
-        vm.continueWithGoogle { }
-
-        GoogleSignInReturns.deliver("nomi://auth/google?error=access_denied")
+        vm.continueWithGoogle { NativeGoogleSignInResult.Cancelled }
 
         assertFalse(vm.state.value.googleBusy)
         assertEquals("Google sign-in was cancelled.", vm.state.value.error)

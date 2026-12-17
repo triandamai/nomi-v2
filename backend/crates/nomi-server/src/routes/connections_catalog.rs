@@ -129,9 +129,39 @@ pub struct McpServer {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct RecommendedMcpServer {
+    pub name: &'static str,
+    pub url: &'static str,
+    pub description: &'static str,
+    /// `none` (works immediately) or `oauth` (requires browser OAuth 2.1).
+    pub auth: &'static str,
+    /// True when Sora already attaches this read-only public server automatically.
+    pub built_in: bool,
+}
+
+pub const RECOMMENDED_DESIGN_MCP_SERVERS: &[RecommendedMcpServer] = &[
+    RecommendedMcpServer {
+        name: "internet-aesthetics",
+        url: "https://internetaesthetics.com/mcp",
+        description: "168 named internet visual styles, palettes, markers, and live moodboard references for Sora.",
+        auth: "none",
+        built_in: true,
+    },
+    RecommendedMcpServer {
+        name: "getdesign",
+        url: "https://getdesign.md/api/mcp",
+        description: "Live DESIGN.md design-system search from getdesign.md (requires OAuth sign-in; 129 core systems are already in Sora's local library).",
+        auth: "oauth",
+        built_in: false,
+    },
+];
+
 #[derive(Serialize)]
 pub struct McpServers {
     pub servers: Vec<McpServer>,
+    /// Recommended design-reference MCP servers for Sora (including zero-auth built-ins).
+    pub recommended: &'static [RecommendedMcpServer],
     /// Whether anyone in this person's crew can call MCP tools: Sora can, while she
     /// is on. Otherwise servers are kept for when it is.
     pub callable: bool,
@@ -162,6 +192,7 @@ pub async fn list_mcp(
     .map_err(server_error)?;
     Ok(Json(McpServers {
         servers,
+        recommended: RECOMMENDED_DESIGN_MCP_SERVERS,
         callable: nomi_settings::config::agent_on(nomi_agent_core::crew::DESIGN_AGENT_TYPE).await,
     }))
 }

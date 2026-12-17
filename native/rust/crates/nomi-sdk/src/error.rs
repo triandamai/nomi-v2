@@ -73,3 +73,205 @@ impl From<std::io::Error> for NomiError {
         }
     }
 }
+
+const MAX_CLEAN_MESSAGE_LEN: usize = 180;
+
+/// High-level error classification for UI presentation, computed in Rust so Kotlin never
+/// substring-matches transport or HTTP error strings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ErrorKind {
+    DeviceClockSkew,
+    TlsError,
+    NoInternet,
+    ConnectionFailed,
+    Timeout,
+    Unauthorized,
+    Forbidden,
+    RateLimited,
+    ServerError,
+    ClientError,
+    SessionEnded,
+    InvalidResponse,
+    Storage,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ClassifiedError {
+    pub kind: ErrorKind,
+    pub status: Option<u16>,
+    pub server_message: Option<String>,
+}
+
+/// Strips JSON/HTML error payloads and trims plain-text backend messages for display.
+pub fn clean_server_message(body: &str) -> Option<String> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() || trimmed.starts_with('{') || trimmed.starts_with('<') {
+        return None;
+    }
+    if trimmed.len() <= MAX_CLEAN_MESSAGE_LEN {
+        return Some(trimmed.to_string());
+    }
+    let cut = (0..=MAX_CLEAN_MESSAGE_LEN)
+        .rev()
+        .find(|&idx| trimmed.is_char_boundary(idx))
+        .unwrap_or(0);
+    Some(trimmed[..cut].to_string())
+}
+
+#[uniffi::export]
+pub fn classify_http_error(status: u16, reason: String) -> ClassifiedError {
+    match status {
+        401 => ClassifiedError {
+            kind: ErrorKind::Unauthorized,
+            status: Some(status),
+            server_message: None,
+        },
+        403 => ClassifiedError {
+            kind: ErrorKind::Forbidden,
+            status: Some(status),
+            server_message: None,
+        },
+        429 => ClassifiedError {
+            kind: ErrorKind::RateLimited,
+            status: Some(status),
+            server_message: None,
+        },
+        500..=599 => ClassifiedError {
+            kind: ErrorKind::ServerError,
+            status: Some(status),
+            server_message: None,
+        },
+        400..=499 => ClassifiedError {
+            kind: ErrorKind::ClientError,
+            status: Some(status),
+            server_message: clean_server_message(&reason),
+        },
+        _ => ClassifiedError {
+            kind: ErrorKind::Unknown,
+            status: Some(status),
+            server_message: None,
+        },
+    }
+}
+
+#[uniffi::export]
+pub fn classify_network_error(reason: String) -> ErrorKind {
+    let lower = reason.to_ascii_lowercase();
+    if lower.contains("not valid yet")
+        || lower.contains("notvalidyet")
+        || lower.contains("not valid before")
+        || lower.contains("notvalidbefore")
+        || lower.contains("not valid after")
+        || lower.contains("notvalidafter")
+        || lower.contains("certificate expired")
+        || lower.contains("expired certificate")
+        || lower.contains("verification time")
+    {
+        ErrorKind::DeviceClockSkew
+    } else if lower.contains("invalid peer certificate")
+        || lower.contains("certificate")
+        || lower.contains("tls")
+        || lower.contains("ssl")
+        || lower.contains("handshake")
+    {
+        ErrorKind::TlsError
+    } else if lower.contains("timed out") || lower.contains("timeout") {
+        ErrorKind::Timeout
+    } else if lower.contains("dns")
+        || lower.contains("failed to lookup")
+        || lower.contains("no address associated")
+        || lower.contains("name or service not known")
+        || lower.contains("nodename nor servname")
+        || lower.contains("network is unreachable")
+        || lower.contains("no route to host")
+        || lower.contains("temporary failure in name resolution")
+    {
+        ErrorKind::NoInternet
+    } else {
+        ErrorKind::ConnectionFailed
+    }
+}
+
+#[uniffi::export]
+pub fn classify_message_error(message: String) -> ErrorKind {
+    let lower = message.to_ascii_lowercase();
+    if lower.contains("not valid yet")
+        || lower.contains("certificate expired")
+        || lower.contains("invalid peer certificate")
+        || lower.contains("dns")
+        || lower.contains("timed out")
+        || lower.contains("connection refused")
+        || lower.contains("network is unreachable")
+    {
+        classify_network_error(message)
+    } else if lower.contains("sqlite")
+        || lower.contains("disk full")
+        || lower.contains("no space left")
+    {
+        ErrorKind::Storage
+    } else {
+        ErrorKind::Unknown
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classifies_network_errors() {
+        assert_eq!(
+            classify_network_error("invalid peer certificate: NotValidYet".into()),
+            ErrorKind::DeviceClockSkew
+        );
+        assert_eq!(
+            classify_network_error("certificate expired".into()),
+            ErrorKind::DeviceClockSkew
+        );
+        assert_eq!(
+            classify_network_error("invalid peer certificate: UnknownIssuer".into()),
+            ErrorKind::TlsError
+        );
+        assert_eq!(
+            classify_network_error("the request timed out".into()),
+            ErrorKind::Timeout
+        );
+        assert_eq!(
+            classify_network_error("dns error: failed to lookup address".into()),
+            ErrorKind::NoInternet
+        );
+        assert_eq!(
+            classify_network_error("connection refused".into()),
+            ErrorKind::ConnectionFailed
+        );
+    }
+
+    #[test]
+    fn classifies_http_errors_and_cleans_body() {
+        assert_eq!(
+            classify_http_error(401, "".into()).kind,
+            ErrorKind::Unauthorized
+        );
+        assert_eq!(
+            classify_http_error(403, "".into()).kind,
+            ErrorKind::Forbidden
+        );
+        assert_eq!(
+            classify_http_error(429, "".into()).kind,
+            ErrorKind::RateLimited
+        );
+        assert_eq!(
+            classify_http_error(503, "down".into()).kind,
+            ErrorKind::ServerError
+        );
+        let client = classify_http_error(400, "Username already taken".into());
+        assert_eq!(client.kind, ErrorKind::ClientError);
+        assert_eq!(
+            client.server_message.as_deref(),
+            Some("Username already taken")
+        );
+        let json_body = classify_http_error(400, "{\"error\":\"raw\"}".into());
+        assert_eq!(json_body.server_message, None);
+    }
+}

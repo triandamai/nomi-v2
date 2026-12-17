@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.money
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.MoneyRepository
 import ai.nomi.data.parseAmountCents
 import ai.nomi.data.shiftYearMonth
@@ -52,7 +52,7 @@ class MoneyViewModel(
                     error = null,
                 )
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "money: load") { error, _ ->
+                Executor.handle(throwable, context = "money: load") { error, _ ->
                     _uiState.value = _uiState.value.copy(loading = false, error = error.message)
                     errorCenter?.report(error) { loadMonth(month) }
                 }
@@ -105,7 +105,7 @@ class MoneyViewModel(
                 _uiState.value = _uiState.value.copy(saving = false, addTransactionOpen = false)
                 loadMonth(_uiState.value.currentMonth)
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "money: create transaction") { error, _ ->
+                Executor.handle(throwable, context = "money: create transaction") { error, _ ->
                     _uiState.value = _uiState.value.copy(saving = false, error = error.message)
                     errorCenter?.report(error) { createTransaction(description, amountText, category, kind, occurredAt) }
                 }
@@ -125,7 +125,7 @@ class MoneyViewModel(
                 _uiState.value = _uiState.value.copy(saving = false, setBudgetOpen = false)
                 loadMonth(_uiState.value.currentMonth)
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "money: set budget") { error, _ ->
+                Executor.handle(throwable, context = "money: set budget") { error, _ ->
                     _uiState.value = _uiState.value.copy(saving = false, error = error.message)
                     errorCenter?.report(error) { setBudget(category, limitText) }
                 }

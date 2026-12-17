@@ -138,10 +138,43 @@ const RECOMMENDED_MODELS: &[&str] = &[
     "claude-haiku-5-5",
     "gpt-5-5",
     "gpt-5-4-mini",
-    "gemini-3-8-flash",
-    "gemini-3-1-pro-preview",
+    "qwen4-max",
+    "deepseek-v4-1-flash-fast",
     "deepseek-v4-flash",
     "deepseek-v4-pro",
+];
+
+/// Empirical production routing tier for Sora (OpenPencil `.pen` generation + visual critique).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SoraModelTier {
+    /// Production default: zero-crash `.pen` JSON, full multi-screen delivery, low token cost.
+    Standard,
+    /// Frontier visual craft ceiling for studio polish.
+    Premium,
+    /// Usable fallback when no Standard/Premium model is configured.
+    Fallback,
+    /// Models with known `.pen` JSON failures, clipped/dropped screens, or retired from Sora routing.
+    Avoid,
+}
+
+const SORA_STANDARD_MODELS: &[&str] = &[
+    "qwen4-max",
+    "deepseek-v4-1-flash-fast",
+    "deepseek-v4-pro",
+];
+
+const SORA_PREMIUM_MODELS: &[&str] = &[
+    "claude-sonnet-5-5",
+    "claude-opus-5-5",
+    "claude-sonnet-5",
+];
+
+const SORA_AVOID_MODELS: &[&str] = &[
+    "glm-5-4",
+    "kimi-k2-7-code",
+    "kimi-k2-7-code-highspeed",
+    "gemini-3-8-flash",
 ];
 
 /// A model id as compared above: its last path segment, lowercased, dots and colons as dashes,
@@ -149,6 +182,35 @@ const RECOMMENDED_MODELS: &[&str] = &[
 fn normalized(model_id: &str) -> String {
     let tail = model_id.rsplit('/').next().unwrap_or(model_id).trim_start_matches('~');
     tail.to_lowercase().replace(['.', ':', '_'], "-")
+}
+
+/// Sora production routing tier for `model_id`, based on OpenPencil `.pen` benchmark results.
+pub fn sora_model_tier(model_id: &str) -> SoraModelTier {
+    let name = normalized(model_id);
+    if SORA_AVOID_MODELS.contains(&name.as_str()) {
+        SoraModelTier::Avoid
+    } else if SORA_STANDARD_MODELS.contains(&name.as_str()) {
+        SoraModelTier::Standard
+    } else if SORA_PREMIUM_MODELS.contains(&name.as_str()) {
+        SoraModelTier::Premium
+    } else {
+        SoraModelTier::Fallback
+    }
+}
+
+/// Numeric routing priority for selecting the best enabled admin model for Sora (higher wins).
+pub fn sora_routing_priority(model_id: &str) -> u8 {
+    match normalized(model_id).as_str() {
+        "qwen4-max" => 100,
+        "deepseek-v4-1-flash-fast" => 95,
+        "claude-sonnet-5-5" => 90,
+        "claude-opus-5-5" => 88,
+        "deepseek-v4-pro" => 85,
+        "claude-sonnet-5" => 84,
+        "deepseek-v4-1-flash" => 45,
+        m if SORA_AVOID_MODELS.contains(&m) => 0,
+        _ => 50,
+    }
 }
 
 /// What `model_id` is good at: vision when it reads images (from the catalog's `input`), the
@@ -225,8 +287,26 @@ mod tests {
         assert!(recommended("claude-sonnet-5-5"));
         assert!(recommended("anthropic/claude-sonnet-5.5"));
         assert!(recommended("~deepseek/deepseek-v4-flash"));
+        assert!(recommended("Qwen/Qwen4-Max"));
+        assert!(recommended("deepseek/deepseek-v4.1-flash-fast"));
+        assert!(!recommended("google/gemini-3.8-flash"));
         assert!(!recommended("claude-sonnet-4-5"));
         assert!(!recommended("gpt-5.5-pro"));
+    }
+
+    #[test]
+    fn classifies_and_ranks_sora_production_models() {
+        assert_eq!(sora_model_tier("Qwen/Qwen4-Max"), SoraModelTier::Standard);
+        assert_eq!(sora_model_tier("deepseek/deepseek-v4.1-flash-fast"), SoraModelTier::Standard);
+        assert_eq!(sora_model_tier("claude-sonnet-5-5"), SoraModelTier::Premium);
+        assert_eq!(sora_model_tier("deepseek/deepseek-v4.1-flash"), SoraModelTier::Fallback);
+        assert_eq!(sora_model_tier("zai-org/GLM-5.4"), SoraModelTier::Avoid);
+        assert_eq!(sora_model_tier("moonshotai/Kimi-K2.7-Code"), SoraModelTier::Avoid);
+        assert_eq!(sora_model_tier("google/gemini-3.8-flash"), SoraModelTier::Avoid);
+        assert!(sora_routing_priority("Qwen/Qwen4-Max") > sora_routing_priority("deepseek/deepseek-v4.1-flash-fast"));
+        assert!(sora_routing_priority("deepseek/deepseek-v4.1-flash-fast") > sora_routing_priority("claude-sonnet-5-5"));
+        assert!(sora_routing_priority("claude-sonnet-5-5") > sora_routing_priority("deepseek/deepseek-v4.1-flash"));
+        assert_eq!(sora_routing_priority("zai-org/GLM-5.4"), 0);
     }
 
     #[test]

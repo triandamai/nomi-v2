@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use nomi_llm::{ContentBlock, LlmProvider, LlmRequest, LlmResponse, StopReason};
 use nomi_test_support::FakeLlmProvider;
-use nomi_usage::{MeteredProvider, ModelTag};
+use nomi_usage::{MeteredProvider, ModelTag, Tokens};
 
 async fn person(pool: &PgPool) -> Uuid {
     let id: Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id").fetch_one(pool).await.unwrap();
@@ -133,3 +133,46 @@ async fn a_project_with_no_calls_reads_as_zero(pool: PgPool) {
     assert!(usage.by_model.is_empty() && usage.by_person.is_empty());
     assert_eq!(usage.counted_since, None);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn collaborative_project_bills_org_owner_while_keeping_collaborator_attribution(pool: PgPool) {
+    let org_owner = person(&pool).await;
+    let collaborator = person(&pool).await;
+    let org: Uuid = sqlx::query_scalar("INSERT INTO organizations (name) VALUES ('Studio Kita') RETURNING id").fetch_one(&pool).await.unwrap();
+    sqlx::query("INSERT INTO memberships (org_id, user_id, role, status) VALUES ($1, $2, 'owner', 'active'), ($1, $3, 'member', 'active')")
+        .bind(org)
+        .bind(org_owner)
+        .bind(collaborator)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (project_id, primary_chat) = project(&pool, org_owner, org).await;
+    let personal_chat = chat(&pool, org).await;
+
+    assert_eq!(nomi_usage::billing_user_for_session(&pool, primary_chat, collaborator).await, org_owner);
+    assert_eq!(nomi_usage::billing_user_for_session(&pool, personal_chat, collaborator).await, collaborator);
+
+    let billing_user = nomi_usage::billing_user_for_session(&pool, primary_chat, collaborator).await;
+    nomi_usage::record_for_actor(
+        &pool,
+        billing_user,
+        Some(collaborator),
+        Some(primary_chat),
+        &tag(None, false),
+        Tokens { input: 20_000, output: 5_000, cached_input: 0 },
+    )
+    .await
+    .unwrap();
+
+    // Org owner's monthly credit is charged; collaborator's own credit is untouched.
+    let owner_brief = nomi_usage::brief(&pool, org_owner).await.unwrap();
+    let collab_brief = nomi_usage::brief(&pool, collaborator).await.unwrap();
+    assert_eq!(owner_brief.tokens_used, 25_000);
+    assert_eq!(collab_brief.tokens_used, 0);
+
+    // Project usage breakdown still attributes the call to the collaborator who triggered it.
+    let usage = nomi_usage::project::project_month(&pool, project_id, org_owner, None, true).await.unwrap();
+    assert_eq!(usage.by_person.len(), 1);
+    assert_eq!((usage.by_person[0].user_id, usage.by_person[0].tokens), (collaborator, 25_000));
+}
+

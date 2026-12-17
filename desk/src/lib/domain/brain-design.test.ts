@@ -32,6 +32,12 @@ describe('Source Brain: design system knowledge stays in step with the repo', ()
 		expect(DESIGN_SKILLS.map((s) => s.name).sort()).toEqual(bundledSkills());
 	});
 
+	it('never states a skill count that differs from the bundled skills', () => {
+		const text = [renderLlmsFull(SNAPSHOT), ...WIKI_SEED_CHAPTERS.map((c) => `${c.summary}\n${c.body}`)].join('\n');
+		const counts = [...text.matchAll(/(\d+) (?:bundled |pre-bundled |design )?skills\b/g)].map((m) => Number(m[1]));
+		for (const count of counts) expect(count).toBe(DESIGN_SKILLS.length);
+	});
+
 	it('names every bundled skill in the AI agents wiki chapter', () => {
 		const chapter = WIKI_SEED_CHAPTERS.find((c) => c.slug === 'working-with-ai-agents');
 		const missing = bundledSkills().filter((name) => !chapter?.body.includes(`/${name}`));

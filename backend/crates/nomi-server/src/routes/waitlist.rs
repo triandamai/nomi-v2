@@ -86,6 +86,7 @@ pub struct Status {
     pub open: bool,
     pub closed_message: String,
     pub launch_date: NaiveDate,
+    pub hero_asset_url: String,
     pub beta: String,
 }
 
@@ -96,6 +97,7 @@ pub async fn status(State(state): State<AppState>) -> Result<Json<Status>, ApiEr
         open: settings.status == "open",
         closed_message: settings.closed_message,
         launch_date: settings.launch_date,
+        hero_asset_url: settings.hero_asset_url,
         beta: beta.beta,
     }))
 }

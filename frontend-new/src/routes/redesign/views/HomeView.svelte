@@ -1,23 +1,110 @@
 <script lang="ts">
-	import { ArrowUp, ArrowUpRight, Check, ChevronDown, Globe, Layers, Lock, MessageSquare, Mic, Moon, Paperclip, Plus, Presentation, Search, Settings, Sun, X } from '@lucide/svelte';
+	import { tick, untrack } from 'svelte';
+	import { ArrowUp, ArrowUpRight, AtSign, Bell, Check, ChevronDown, Equal, Globe, Layers, Lock, MessageSquare, Mic, Moon, Paperclip, Plus, Presentation, Search, Settings, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import FileChip from '$lib/ui/blocks/FileChip.svelte';
+	import { m } from '$lib/paraglide/messages';
+	import { withMention } from '$lib/adapters/chat';
+	import { VoiceDictation } from '$lib/chat/voice.svelte';
+	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
+	import type { AgentShapeName, AgentTone } from '$lib/ds/agents/shapes';
 	import { COMMUNITY_BUILDS, type CommunityBuild, type NomiRedesignStore } from '../store.svelte';
 	import ModelPicker from '../components/ModelPicker.svelte';
 
-	type Props = { store: NomiRedesignStore };
-	let { store }: Props = $props();
+	type MentionCrewRow = {
+		agent?: CrewId;
+		look?: CrewId;
+		shape?: AgentShapeName;
+		tone?: AgentTone;
+		name: string;
+		role: string;
+	};
+
+	type Props = {
+		store: NomiRedesignStore;
+		crew?: MentionCrewRow[];
+		unread?: number;
+		onOpenDrawer?: () => void;
+	};
+	let { store, crew = [], unread = 0, onOpenDrawer }: Props = $props();
+
+	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
+	const voice = new VoiceDictation();
 
 	let draft = $state('');
 	let composerEl = $state<HTMLTextAreaElement>();
 	let composerMode = $state<'auto' | 'web' | 'presentation' | 'chat'>('auto');
 	let attached = $state<string[]>([]);
+	let picker = $state<HTMLInputElement>();
+	let toNomi = $state(false);
+	const recipient = $derived(toNomi || !store.startsWith || store.startsWith === 'nomi' ? null : (store.crew.find((member) => member.id === store.startsWith) ?? null));
 	let wsOpen = $state(false);
+	let wsWrapEl = $state<HTMLDivElement>();
 	let appsMenuOpen = $state(false);
+	let appsWrapEl = $state<HTMLDivElement>();
+	let summonOpen = $state(false);
+	let summonWrapEl = $state<HTMLDivElement>();
+	let mention = $state<{ start: number; query: string } | null>(null);
+	let mentionIndex = $state(0);
 	let scrolled = $state(false);
+	let dragDepth = $state(0);
+	const draggingFiles = $derived(dragDepth > 0 && Boolean(store.uploads));
 	let communityCategory = $state<'All' | CommunityBuild['category']>('All');
+
+	const mentionRoster = $derived.by(() => {
+		const source: { agent: CrewId; shape?: AgentShapeName; tone?: AgentTone; name: string; role: string }[] =
+			crew.length > 0
+				? crew
+						.filter((row) => !row.agent || !HIDDEN_CREW.has(row.agent))
+						.map((row) => ({
+							agent: row.agent ?? row.look ?? 'koda',
+							shape: row.shape,
+							tone: row.tone,
+							name: row.name,
+							role: row.role,
+						}))
+				: store.crew
+						.filter((row) => !HIDDEN_CREW.has(row.id))
+						.map((row) => ({
+							agent: row.id,
+							name: row.name,
+							role: row.role,
+						}));
+		return source;
+	});
+
+	const inlineMentions = $derived(
+		mention
+			? mentionRoster.filter((opt) => opt.name.toLowerCase().startsWith(mention!.query.toLowerCase()))
+			: [],
+	);
+
+	$effect(() => {
+		if (!wsOpen && !appsMenuOpen && !summonOpen) return;
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target as Node;
+			if (wsOpen && wsWrapEl && !wsWrapEl.contains(target)) wsOpen = false;
+			if (appsMenuOpen && appsWrapEl && !appsWrapEl.contains(target)) appsMenuOpen = false;
+			if (summonOpen && summonWrapEl && !summonWrapEl.contains(target)) summonOpen = false;
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') {
+				wsOpen = false;
+				appsMenuOpen = false;
+				summonOpen = false;
+				mention = null;
+			}
+		};
+		document.addEventListener('pointerdown', onPointerDown, true);
+		window.addEventListener('keydown', onKey);
+		return () => {
+			document.removeEventListener('pointerdown', onPointerDown, true);
+			window.removeEventListener('keydown', onKey);
+		};
+	});
 
 	const QUICK_PROMPTS: { label: string; prompt: string; agent: CrewId; mode: 'web' | 'chat' | 'presentation' }[] = [
 		{
@@ -60,6 +147,48 @@
 		return COMMUNITY_BUILDS.filter((item) => item.category === cat).length;
 	}
 
+	function attach() {
+		if (store.uploads) picker?.click();
+		else addSampleFile();
+	}
+
+	function pickFiles(event: Event & { currentTarget: HTMLInputElement }) {
+		const files = event.currentTarget.files;
+		if (files?.length) store.uploads?.add([...files]);
+		event.currentTarget.value = '';
+	}
+
+	function hasFilesDrag(event: DragEvent): boolean {
+		return Boolean(store.uploads && event.dataTransfer?.types && Array.from(event.dataTransfer.types).includes('Files'));
+	}
+
+	function onHomeDragEnter(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		dragDepth += 1;
+	}
+
+	function onHomeDragOver(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
+	function onHomeDragLeave(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		dragDepth = Math.max(0, dragDepth - 1);
+	}
+
+	function onHomeDrop(event: DragEvent) {
+		dragDepth = 0;
+		if (!store.uploads) return;
+		const files = event.dataTransfer?.files;
+		if (!files?.length) return;
+		event.preventDefault();
+		store.uploads.add([...files]);
+	}
+
 	function addSampleFile() {
 		const next = attached.includes('bca-sep-2026.pdf') ? 'menu-foto.png' : 'bca-sep-2026.pdf';
 		if (!attached.includes(next)) attached = [...attached, next];
@@ -67,8 +196,9 @@
 
 	function submit() {
 		const text = draft.trim();
-		if (!text) return;
-		const looksLikeBuild = /\b(build|bangun|buat|app|aplikasi|website|toko|kasir|landing|portfolio)\b/i.test(text);
+		if (!text || store.uploadsBlocked) return;
+		const withFiles = (store.uploads?.uploaded.length ?? 0) > 0;
+		const looksLikeBuild = !withFiles && /\b(build|bangun|buat|app|aplikasi|website|toko|kasir|landing|portfolio)\b/i.test(text);
 		if (composerMode === 'web' || (composerMode === 'auto' && looksLikeBuild)) {
 			const name = text.split(' ').slice(0, 3).join(' ');
 			store.startNewApp(name, 'web', text);
@@ -76,11 +206,23 @@
 			const name = text.split(' ').slice(0, 3).join(' ');
 			store.startNewApp(name, 'presentation', text);
 		} else {
-			store.startNewChat(text, 'nomi', attached);
+			store.startNewChat(recipient ? withMention(text, recipient.name) : text, 'nomi', attached);
 		}
 		draft = '';
 		attached = [];
 	}
+
+	$effect(() => {
+		if (store.composerFocus === 0) return;
+		untrack(() => {
+			if (store.composerPrefill) draft = store.composerPrefill;
+			store.composerPrefill = '';
+		});
+		void tick().then(() => {
+			composerEl?.focus();
+			composerEl?.setSelectionRange(draft.length, draft.length);
+		});
+	});
 
 	function pickPrompt(item: (typeof QUICK_PROMPTS)[number]) {
 		draft = item.prompt;
@@ -88,8 +230,75 @@
 		composerEl?.focus();
 	}
 
+	function findInlineMention() {
+		if (!composerEl) return;
+		const before = draft.slice(0, composerEl.selectionStart ?? draft.length);
+		const match = /(^|\s)@(\w*)$/.exec(before);
+		mention = match ? { start: before.length - match[2].length - 1, query: match[2] } : null;
+		mentionIndex = 0;
+	}
+
+	function pickInlineMention(opt: { name: string }) {
+		if (!mention || !composerEl) return;
+		const caret = composerEl.selectionStart ?? draft.length;
+		const inserted = `@${opt.name} `;
+		draft = draft.slice(0, mention.start) + inserted + draft.slice(caret);
+		const at = mention.start + inserted.length;
+		mention = null;
+		requestAnimationFrame(() => {
+			composerEl?.focus();
+			composerEl?.setSelectionRange(at, at);
+		});
+	}
+
+	function summonCrew(opt: { name: string }) {
+		summonOpen = false;
+		const tag = `@${opt.name} `;
+		if (!draft.toLowerCase().includes(`@${opt.name.toLowerCase()}`)) {
+			draft = draft.trim().length > 0 ? `${tag}${draft}` : tag;
+		}
+		requestAnimationFrame(() => {
+			if (!composerEl) return;
+			composerEl.focus();
+			composerEl.setSelectionRange(draft.length, draft.length);
+		});
+	}
+
+	$effect(() => () => voice.abort());
+
+	function toggleVoice() {
+		voice.toggle(draft, (nextDraft) => {
+			draft = nextDraft;
+			if (!window.matchMedia('(pointer: coarse)').matches) {
+				requestAnimationFrame(() => composerEl?.focus());
+			}
+		});
+	}
+
 	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Enter' && !event.shiftKey) {
+		if (inlineMentions.length > 0) {
+			if (event.key === 'ArrowDown') {
+				event.preventDefault();
+				mentionIndex = (mentionIndex + 1) % inlineMentions.length;
+				return;
+			}
+			if (event.key === 'ArrowUp') {
+				event.preventDefault();
+				mentionIndex = (mentionIndex - 1 + inlineMentions.length) % inlineMentions.length;
+				return;
+			}
+			if (event.key === 'Enter' || event.key === 'Tab') {
+				event.preventDefault();
+				pickInlineMention(inlineMentions[mentionIndex]);
+				return;
+			}
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				mention = null;
+				return;
+			}
+		}
+		if (event.key === 'Enter' && !event.shiftKey && (store.enterSends || event.metaKey || event.ctrlKey)) {
 			event.preventDefault();
 			submit();
 		}
@@ -100,17 +309,38 @@
 	}
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="home-page"
 	data-nv-scroll
 	onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 12)}
+	ondragenter={onHomeDragEnter}
+	ondragover={onHomeDragOver}
+	ondragleave={onHomeDragLeave}
+	ondrop={onHomeDrop}
 >
+	<FileDropOverlay active={draggingFiles} scope="viewport" />
 	<div class="hero-wash" data-nv-aura-backdrop aria-hidden="true"></div>
-	<header class="home-topbar" data-scrolled={scrolled}>
+	<header class="home-topbar" data-scrolled={scrolled} data-has-drawer={onOpenDrawer && !store.demo ? 'true' : undefined}>
+		{#if onOpenDrawer && !store.demo}
+			<div class="m-top-left">
+				<button
+					type="button"
+					class="m-glass-circle"
+					aria-label="Open navigation menu"
+					onclick={() => onOpenDrawer()}
+				>
+					<Icon icon={Equal} size={18} />
+					{#if unread > 0}
+						<span class="m-unread-dot" aria-label="{unread} unread"></span>
+					{/if}
+				</button>
+			</div>
+		{/if}
 		{#if store.demo}
 			<span class="ws-trigger demo-badge"><span class="ws-dot" aria-hidden="true"></span><span class="ws-label">Demo</span></span>
 		{:else}
-		<div class="ws-wrap">
+		<div class="ws-wrap" bind:this={wsWrapEl}>
 			<button
 				type="button"
 				class="ws-trigger"
@@ -136,9 +366,8 @@
 							class="ws-item"
 							data-active={store.activeWorkspace === ws.name}
 							onclick={() => {
-								store.activeWorkspace = ws.name;
 								wsOpen = false;
-								store.toast(`Switched to ${ws.name}`, ws.meta, 'info');
+								store.switchWorkspace(ws.name);
 							}}
 						>
 							<span class="ws-item-copy">
@@ -169,8 +398,14 @@
 		{/if}
 		<div class="top-right">
 			{#if !store.demo}
+			<a href="/inbox" class="m-glass-circle m-inbox-link" aria-label={unread > 0 ? `Inbox (${unread} unread)` : 'Inbox'}>
+				<Icon icon={Bell} size={18} />
+				{#if unread > 0}
+					<span class="m-unread-dot" aria-hidden="true"></span>
+				{/if}
+			</a>
 			<button type="button" class="top-chip top-search-btn" aria-label="Search" onclick={() => (store.searchOpen = true)}>
-				<span class="m-only-icon"><Icon icon={Search} size={14} /></span>
+				<span class="m-only-icon"><Icon icon={Search} size={18} /></span>
 				<span class="desk-only">Search</span>
 				<kbd class="desk-only">⌘K</kbd>
 			</button>
@@ -188,7 +423,7 @@
 			{#if store.demo}
 				<a class="top-chip demo-join" href={store.demo.waitlist}>Join the waitlist</a>
 			{:else}
-			<div class="apps-menu-wrap">
+			<div class="apps-menu-wrap" bind:this={appsWrapEl}>
 				<button
 					type="button"
 					class="top-chip top-chip-icon"
@@ -208,24 +443,28 @@
 				{#if appsMenuOpen}
 					<div class="apps-menu" role="menu">
 						<span class="pop-head">Jump to app</span>
-						{#each store.apps as app (app.id)}
-							<button
-								type="button"
-								role="menuitem"
-								class="apps-item"
-								onclick={() => {
-									appsMenuOpen = false;
-									store.openApp(app.id);
-								}}
-							>
-								<Mascot agent={app.agent} size={16} live={false} />
-								<span class="apps-item-copy">
-									<span class="apps-item-name">{app.name}</span>
-									<span class="apps-item-meta">{app.url}</span>
-								</span>
-								<span class="apps-st-dot" data-tone={app.status} aria-label={app.status}></span>
-							</button>
-						{/each}
+						{#if store.apps.length === 0}
+							<p class="apps-empty">No apps built yet. Describe one below or open Apps.</p>
+						{:else}
+							{#each store.apps as app (app.id)}
+								<button
+									type="button"
+									role="menuitem"
+									class="apps-item"
+									onclick={() => {
+										appsMenuOpen = false;
+										store.openApp(app.id);
+									}}
+								>
+									<Mascot agent={app.agent} size={16} live={false} />
+									<span class="apps-item-copy">
+										<span class="apps-item-name">{app.name}</span>
+										<span class="apps-item-meta">{app.url}</span>
+									</span>
+									<span class="apps-st-dot" data-tone={app.status} aria-label={app.status}></span>
+								</button>
+							{/each}
+						{/if}
 						<button
 							type="button"
 							role="menuitem"
@@ -235,7 +474,7 @@
 								store.openAppsList();
 							}}
 						>
-							<span>View all apps</span>
+							<span>{store.apps.length === 0 ? 'New app' : 'View all apps'}</span>
 							<Icon icon={ArrowUpRight} size={13} />
 						</button>
 					</div>
@@ -251,7 +490,7 @@
 				<span class="mascot-glow" data-nv-aura-halo aria-hidden="true"></span>
 				<Mascot agent="nomi" size={96} live mood={draft.trim() ? 'happy' : 'idle'} />
 			</div>
-			<h1 class="hero-title">{store.demo ? 'What are we building?' : 'What are we building, Budi?'}</h1>
+			<h1 class="hero-title">{store.demo ? 'What are we building?' : `What are we building, ${store.person.firstName}?`}</h1>
 			<p class="hero-sub">{store.demo ? 'Describe the app your business needs. The crew builds it and you publish it to a live link. No sign-up.' : 'Describe an app to ship, attach a file for your crew, or pick a prompt below.'}</p>
 		</section>
 
@@ -262,7 +501,22 @@
 			{#if !store.demo?.locked}
 			<div data-nv-composer data-active={store.streaming}>
 				<div class="composer-box" data-nv-composer-inner>
-					{#if attached.length > 0}
+					{#if store.uploads && store.uploads.chips.length > 0}
+						<div class="file-row">
+							{#each store.uploads.chips as chip (chip.key)}
+								<FileChip
+									name={chip.name}
+									status={chip.status}
+									detail={store.fileDetail(chip)}
+									progress={chip.progress}
+									removeLabel={m.files_remove()}
+									retryLabel={m.files_retry()}
+									onremove={() => store.uploads?.remove(chip.key)}
+									onretry={() => store.uploads?.retry(chip.key)}
+								/>
+							{/each}
+						</div>
+					{:else if attached.length > 0}
 						<div class="file-row">
 							{#each attached as file (file)}
 								<span class="file-chip">
@@ -276,10 +530,44 @@
 						</div>
 					{/if}
 
+					{#if recipient}
+						<span class="to-chip">
+							<Mascot agent={recipient.id} size={16} live={false} />
+							<span>To {recipient.name}</span>
+							<button type="button" aria-label="Send to Nomi instead" title="Send to Nomi instead" onclick={() => (toNomi = true)}>
+								<Icon icon={X} size={12} />
+							</button>
+						</span>
+					{/if}
+
+					{#if inlineMentions.length > 0}
+						<div class="home-mention-pop" role="listbox" aria-label="Mention a crew member">
+							{#each inlineMentions as opt, idx (opt.name)}
+								<button
+									type="button"
+									role="option"
+									aria-selected={idx === mentionIndex}
+									class="home-mention-row"
+									data-active={idx === mentionIndex}
+									onmousedown={(e) => {
+										e.preventDefault();
+										pickInlineMention(opt);
+									}}
+								>
+									<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+									<span class="home-mention-name">{opt.name}</span>
+									<span class="home-mention-role">{opt.role}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+
 					<textarea
 						bind:this={composerEl}
 						bind:value={draft}
 						rows="3"
+						enterkeyhint="send"
+						oninput={findInlineMention}
 						{onkeydown}
 						placeholder={store.demo || composerMode === 'web'
 							? 'Describe the app, pages, or checkout flow you want Koda to build…'
@@ -295,7 +583,10 @@
 							{#if store.demo}
 								<span class="mode-chip" data-active="true"><Icon icon={Lock} size={12} /><span>App</span></span>
 							{:else}
-							<button type="button" class="foot-pill-icon" onclick={addSampleFile} aria-label="Attach file" title="Attach file or screenshot">
+							{#if store.uploads}
+								<input bind:this={picker} type="file" multiple hidden onchange={pickFiles} />
+							{/if}
+							<button type="button" class="foot-pill-icon" onclick={attach} aria-label="Attach file" title="Attach file or screenshot">
 								<Icon icon={Plus} size={14} />
 								<span>Attach</span>
 							</button>
@@ -346,13 +637,51 @@
 							{/if}
 
 							<div class="foot-right">
-								{#if !store.demo}
+								{#if !store.demo && mentionRoster.length > 0}
+									<div class="summon-anchor" bind:this={summonWrapEl}>
+										<button
+											type="button"
+											class="foot-icon"
+											aria-label="Bring crew into prompt"
+											title="Mention a crew member (@)"
+											aria-haspopup="menu"
+											aria-expanded={summonOpen}
+											onclick={() => {
+												summonOpen = !summonOpen;
+												wsOpen = false;
+												appsMenuOpen = false;
+											}}
+										>
+											<Icon icon={AtSign} size={14} />
+										</button>
+										{#if summonOpen}
+											<div class="home-summon-pop" role="menu" aria-label="Mention crew">
+												<span class="home-summon-head">Bring into this chat</span>
+												{#each mentionRoster as opt (opt.name)}
+													<button
+														type="button"
+														role="menuitem"
+														class="home-mention-row"
+														onclick={() => summonCrew(opt)}
+													>
+														<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+														<span class="home-mention-name">{opt.name}</span>
+														<span class="home-mention-role">{opt.role}</span>
+													</button>
+												{/each}
+											</div>
+										{/if}
+									</div>
+								{/if}
+								{#if !store.demo && store.voiceInput}
 								<button
 									type="button"
 									class="foot-icon"
-									aria-label="Voice input"
-									title="Voice input"
-									onclick={() => store.toast('Voice input ready', 'Speak in Bahasa Indonesia or English', 'info')}
+									data-listening={voice.listening ? 'true' : undefined}
+									aria-label={voice.listening ? 'Stop voice input' : 'Voice input'}
+									aria-pressed={voice.listening}
+									title={voice.listening ? 'Stop voice input' : 'Voice input'}
+									onclick={toggleVoice}
 								>
 									<Icon icon={Mic} size={14} />
 								</button>
@@ -360,7 +689,7 @@
 								<button
 									type="button"
 									class="send-cta"
-									disabled={!draft.trim() || store.streaming}
+									disabled={!draft.trim() || store.streaming || store.uploadsBlocked}
 									aria-label={ctaLabel}
 									onclick={submit}
 								>
@@ -372,6 +701,10 @@
 					</div>
 				</div>
 			</div>
+			{#if store.uploadHint}
+				<p class="upload-hint" role="status">{store.uploadHint}</p>
+			{/if}
+			<span class="sr-only" aria-live="polite">{store.uploadNote}</span>
 
 			<div class="starter-row" aria-label="Quick prompt examples">
 				{#each starters as item (item.label)}
@@ -533,9 +866,51 @@
 		pointer-events: none;
 	}
 
+	.m-top-left,
 	.ws-wrap,
 	.top-right {
 		pointer-events: auto;
+	}
+
+	.m-glass-circle {
+		position: relative;
+		width: 42px;
+		height: 42px;
+		border-radius: 999px;
+		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
+		background: color-mix(in oklab, var(--nv-surface) 82%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		color: var(--nv-text);
+		text-decoration: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		flex-shrink: 0;
+		box-shadow: var(--nv-shadow-sm);
+		-webkit-tap-highlight-color: transparent;
+		transition: transform var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+	.m-top-left,
+	.m-inbox-link {
+		display: none;
+	}
+
+	.m-glass-circle:active {
+		transform: scale(0.94);
+	}
+
+	.m-unread-dot {
+		position: absolute;
+		top: 7px;
+		right: 7px;
+		width: 8px;
+		height: 8px;
+		border-radius: 999px;
+		background: var(--nv-accent);
+		box-shadow: 0 0 0 2px var(--nv-surface);
 	}
 
 	.home-topbar[data-scrolled='true'] .ws-trigger {
@@ -854,6 +1229,8 @@
 	}
 
 	.composer-wrap {
+		position: relative;
+		z-index: 15;
 		display: flex;
 		width: 100%;
 		max-width: 720px;
@@ -862,16 +1239,145 @@
 	}
 
 	.composer-box {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
 		padding: 16px 18px 13px;
 	}
 
+	.apps-empty {
+		margin: 0;
+		padding: 8px 10px 10px;
+		font-size: 12.5px;
+		line-height: 1.45;
+		color: var(--nv-text-3);
+	}
+
+	.summon-anchor {
+		position: relative;
+	}
+
+	.home-summon-pop,
+	.home-mention-pop {
+		position: absolute;
+		z-index: 40;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		width: min(300px, calc(100vw - 32px));
+		max-height: min(340px, 50dvh);
+		overflow-y: auto;
+		padding: 6px;
+		border-radius: 14px;
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.home-summon-pop {
+		bottom: calc(100% + 8px);
+		right: 0;
+	}
+
+	.home-summon-head {
+		padding: 6px 10px 4px;
+		font-size: 12px;
+		font-weight: 600;
+		color: var(--nv-text-3);
+	}
+
+	.home-mention-pop {
+		bottom: calc(100% + 6px);
+		left: 0;
+	}
+
+	.home-mention-row {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 7px 9px;
+		border: 0;
+		border-radius: 9px;
+		background: transparent;
+		color: var(--nv-text);
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.home-mention-row:hover {
+			background: var(--nv-surface-2);
+		}
+	}
+
+	.home-mention-row[data-active='true'] {
+		background: var(--nv-surface-2);
+	}
+
+	.home-mention-name {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+		flex-shrink: 0;
+	}
+
+	.home-mention-role {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
+	.foot-icon[data-listening='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
 	.file-row {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
+	}
+
+	.to-chip {
+		display: inline-flex;
+		align-self: flex-start;
+		align-items: center;
+		gap: 6px;
+		padding: 3px 4px 3px 6px;
+		border-radius: 999px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.to-chip button {
+		display: inline-flex;
+		padding: 2px;
+		border: 0;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.to-chip button:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	.upload-hint {
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--nv-danger);
+		text-align: center;
 	}
 
 	.file-chip {
@@ -957,9 +1463,11 @@
 		cursor: pointer;
 	}
 
-	.foot-pill-icon:hover {
-		border-color: var(--nv-border-strong);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.foot-pill-icon:hover {
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
 	}
 
 	.mode-pills {
@@ -987,8 +1495,10 @@
 		cursor: pointer;
 	}
 
-	.mode-chip:hover {
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.mode-chip:hover {
+			color: var(--nv-text);
+		}
 	}
 
 	.mode-chip[data-active='true'] {
@@ -1010,9 +1520,11 @@
 		cursor: pointer;
 	}
 
-	.foot-icon:hover {
-		background: var(--nv-surface-hover);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.foot-icon:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
 	}
 
 	.send-cta {
@@ -1063,10 +1575,12 @@
 		transition: border-color 120ms ease, color 120ms ease, transform 120ms ease;
 	}
 
-	.starter-chip:hover {
-		border-color: var(--nv-border-strong);
-		color: var(--nv-text);
-		transform: translateY(-1px);
+	@media (hover: hover) and (pointer: fine) {
+		.starter-chip:hover {
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+			transform: translateY(-1px);
+		}
 	}
 
 	.pop-head {
@@ -1124,9 +1638,11 @@
 		transition: border-color 120ms ease, color 120ms ease, background 120ms ease;
 	}
 
-	.cat-pill:hover {
-		border-color: var(--nv-border-strong);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.cat-pill:hover {
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
 	}
 
 	.cat-num {
@@ -1251,36 +1767,92 @@
 	}
 
 	@media (max-width: 768px) {
-		.desk-only {
+		.desk-only,
+		.apps-menu-wrap,
+		.m-theme-btn {
 			display: none;
 		}
 
+		.m-top-left,
 		.m-only-icon,
-		.m-theme-btn {
+		.m-inbox-link {
 			display: inline-flex;
 			align-items: center;
 			justify-content: center;
 		}
 
-		.top-search-btn,
-		.m-theme-btn {
-			width: 38px;
-			height: 38px;
+		.home-topbar {
+			height: auto;
+			min-height: 58px;
+			padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 8px;
+			gap: 8px;
+		}
+
+		.home-topbar[data-has-drawer='true'] {
+			display: grid;
+			grid-template-columns: 1fr auto 1fr;
+			align-items: center;
+		}
+
+		.home-topbar[data-has-drawer='true'] .m-top-left {
+			justify-self: start;
+		}
+
+		.home-topbar[data-has-drawer='true'] .ws-wrap {
+			justify-self: center;
+			min-width: 0;
+			max-width: 100%;
+		}
+
+		.home-topbar[data-has-drawer='true'] .top-right {
+			justify-self: end;
+			gap: 6px;
+		}
+
+		.home-topbar[data-has-drawer='true'] .ws-menu {
+			left: 50%;
+			inset-inline-start: 50%;
+			transform: translateX(-50%);
+		}
+
+		.ws-trigger {
+			min-height: 40px;
+			max-width: 152px;
+			padding-inline: 12px 10px;
+			border-radius: 999px;
+			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 78%, transparent);
+			background: color-mix(in oklab, var(--nv-surface) 82%, transparent);
+			backdrop-filter: blur(14px);
+			-webkit-backdrop-filter: blur(14px);
+			box-shadow: var(--nv-shadow-sm);
+		}
+
+		.ws-label {
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+		}
+
+		.top-search-btn {
+			width: 42px;
+			height: 42px;
 			padding-inline: 0;
 			justify-content: center;
+			border-radius: 999px;
+			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
+			background: color-mix(in oklab, var(--nv-surface) 82%, transparent);
+			backdrop-filter: blur(14px);
+			-webkit-backdrop-filter: blur(14px);
+			color: var(--nv-text);
+			box-shadow: var(--nv-shadow-sm);
 		}
 
-		.ws-trigger,
-		.top-chip-icon {
-			min-height: 38px;
-		}
-
-		.home-topbar {
-			padding-inline: 14px;
+		.top-search-btn:active {
+			transform: scale(0.94);
 		}
 
 		.home-stage {
-			padding: 16px 14px 28px;
+			padding: 14px 14px calc(28px + env(safe-area-inset-bottom, 0px));
 		}
 
 		.hero {
@@ -1359,12 +1931,20 @@
 			flex-wrap: nowrap;
 			justify-content: flex-start;
 			overflow-x: auto;
+			overscroll-behavior-x: contain;
+			scroll-snap-type: x proximity;
 			padding-bottom: 4px;
 			scrollbar-width: none;
 		}
 
+		.starter-row::-webkit-scrollbar,
+		.cat-pills::-webkit-scrollbar {
+			display: none;
+		}
+
 		.starter-chip {
 			flex-shrink: 0;
+			scroll-snap-align: start;
 		}
 
 		.community-section {
@@ -1375,12 +1955,30 @@
 		.cat-pills {
 			flex-wrap: nowrap;
 			overflow-x: auto;
+			overscroll-behavior-x: contain;
+			scroll-snap-type: x proximity;
 			width: 100%;
 			scrollbar-width: none;
 		}
 
 		.cat-pill {
 			flex-shrink: 0;
+			scroll-snap-align: start;
+		}
+	}
+
+	@media (max-width: 359px) {
+		.m-glass-circle,
+		.top-search-btn {
+			width: 38px;
+			height: 38px;
+		}
+
+		.ws-trigger {
+			min-height: 38px;
+			max-width: 126px;
+			padding-inline: 10px 8px;
+			font-size: 13px;
 		}
 	}
 </style>

@@ -57,6 +57,18 @@ async fn main() {
     // Chat attachments go to the same bucket as avatars, or to disk without one.
     nomi_storage::blob::init_attachment_store(s3.clone());
 
+    // System souls: seed missing .md files on first boot, sync with S3 when configured.
+    let soul_report = nomi_soul::init(s3.clone()).await;
+    tracing::info!(
+        pulled_from_s3 = soul_report.pulled_from_s3,
+        loaded_from_disk = soul_report.loaded_from_disk,
+        seeded_defaults = soul_report.seeded_defaults,
+        uploaded_to_s3 = soul_report.uploaded_to_s3,
+        errors = soul_report.errors,
+        "system souls ready"
+    );
+    nomi_soul::spawn_sync_loop(std::time::Duration::from_secs(30));
+
     let project_storage = nomi_storage::build_project_store(s3.clone());
 
     // Embedded by default so a single `cargo run` (or single production instance) is enough to

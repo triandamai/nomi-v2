@@ -28,6 +28,25 @@ async function signInWithPassword(page: Page, account: Account, path = '/sign-in
 	await expect(page).toHaveURL(/\/verify$/);
 }
 
+const firstStep = (page: Page) => page.getByRole('heading', { name: /^(Before you start|What should we call you\?)$/ });
+
+async function firstRun(page: Page, name: string, finish = 'Start building') {
+	await expect(firstStep(page)).toBeVisible();
+	if (await page.getByRole('heading', { name: 'Before you start' }).isVisible()) {
+		await page.getByText('I’m 18 or older').click();
+		await page.getByRole('button', { name: 'Agree and continue' }).click();
+	}
+	await expect(page.getByRole('heading', { name: 'What should we call you?' })).toBeVisible();
+	await page.getByRole('textbox', { name: 'Name' }).fill(name);
+	await page.getByRole('button', { name: 'Continue', exact: true }).click();
+	for (const title of ['What do you do?', 'Tell us about your business or team', 'Where did you hear about Nomi?']) {
+		await expect(page.getByRole('heading', { name: title })).toBeVisible();
+		await page.getByRole('button', { name: 'Skip', exact: true }).click();
+	}
+	await expect(page.getByRole('heading', { name: `You're all set, ${name.split(' ')[0]}!` })).toBeVisible();
+	await page.getByRole('button', { name: finish }).click();
+}
+
 /** Types the newest code of `subject` sent to `email` since `after`. */
 async function typeCode(page: Page, email: string, subject: RegExp, after: number) {
 	const code = await codeFor(email, subject, { after: after - 1000 });
@@ -37,21 +56,20 @@ async function typeCode(page: Page, email: string, subject: RegExp, after: numbe
 }
 
 test.describe('sign in or create with the email alone', () => {
-	test('a new address: the code makes the account, then a name', async ({ page, context }) => {
+	test('a new address: the code makes the account, then first run', async ({ page, context }) => {
 		const email = newEmail('start');
 		await page.goto('/sign-in', { waitUntil: 'networkidle' });
 		await expect(page.getByRole('heading', { name: 'Sign in or create an account' })).toBeVisible();
 		await expect(page.getByLabel('Password')).toHaveCount(0);
-		await expect(page.getByText('We’ll email a 6-digit code. No password to remember.')).toBeVisible();
+		await expect(page.getByText('We’ll email you a 6-digit code. If you don’t have an account yet, we’ll create one.')).toBeVisible();
 		await page.getByLabel('Email').fill(email);
 		const started = Date.now();
 		await page.getByRole('button', { name: 'Continue with email' }).click();
 
 		await expect(page).toHaveURL(/\/verify$/);
-		await expect(page.getByText('New to Nomi? After the code you’ll pick a name and meet the crew.', { exact: false })).toBeVisible();
 		await typeCode(page, email, /code|confirm/i, started);
 		await expect(page).toHaveURL(/\/first-run$/);
-		await expect(page.getByRole('textbox', { name: 'Your name' })).toBeVisible();
+		await expect(firstStep(page)).toBeVisible();
 		expect(await signedInAs(context)).not.toBeNull();
 	});
 
@@ -67,17 +85,21 @@ test.describe('sign in or create with the email alone', () => {
 		expect(await signedInAs(context)).not.toBeNull();
 	});
 
-	test('a mistyped address is said on its field; the password form keeps what was typed', async ({ page }) => {
+	test('a mistyped address is said on its field, and the code form offers no password', async ({ page }) => {
 		await page.goto('/sign-in', { waitUntil: 'networkidle' });
 		await page.getByLabel('Email').fill('ana');
 		await page.getByRole('button', { name: 'Continue with email' }).click();
 		await expect(page.getByText('That doesn’t look like an email address.')).toBeVisible();
-		await page.getByLabel('Email').fill('ana@nomi.test');
-		await page.getByRole('link', { name: 'Use a password instead' }).click();
+		await expect(page.getByRole('link', { name: 'Sign in with a password' })).toHaveCount(0);
+	});
+
+	test('the password form goes back to the code form with what was typed', async ({ page }) => {
+		await page.goto('/sign-in?with=password', { waitUntil: 'networkidle' });
 		await expect(page.getByRole('heading', { name: 'Sign in to Nomi' })).toBeVisible();
-		await expect(page.getByLabel('Email')).toHaveValue('ana@nomi.test');
-		await page.getByRole('link', { name: 'Email me a code instead' }).click();
+		await page.getByLabel('Email').fill('ana@nomi.test');
+		await page.getByRole('link', { name: 'Sign in with an email code' }).click();
 		await expect(page.getByRole('heading', { name: 'Sign in or create an account' })).toBeVisible();
+		await expect(page.getByLabel('Email')).toHaveValue('ana@nomi.test');
 	});
 });
 
@@ -85,26 +107,24 @@ test.describe('create an account', () => {
 	test('register, the emailed code, a name, and in', async ({ page, context }) => {
 		const email = newEmail('register');
 		await page.goto('/register', { waitUntil: 'networkidle' });
-		await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveCount(0);
+		await expect(page.getByRole('heading', { name: 'Create your Nomi account' })).toBeVisible();
+		await expect(page.getByLabel('Password')).toHaveCount(0);
+		await expect(page.getByLabel('Workspace name')).toHaveCount(0);
 		await page.getByLabel('Email').fill(email);
-		await page.getByLabel('Password').fill('correct-horse-9');
-		await page.getByLabel('Workspace name').fill('Family budget');
 		const started = Date.now();
 		await page.getByRole('button', { name: 'Create account' }).click();
 
 		await expect(page).toHaveURL(/\/verify$/);
 		await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 		await expect(page.getByText(/We sent a 6-digit code to r•+@nomi\.test\. It works for 10 minutes\./)).toBeVisible();
-		await expect(page.getByText('New to Nomi? After the code you’ll pick a name and meet the crew.', { exact: false })).toBeVisible();
-		await expect(page.getByRole('timer')).toHaveText(/resend in 0:[0-5]\d/);
-		await typeCode(page, email, /confirm/i, started);
+		await expect(page.getByRole('timer')).toHaveText(/Resend in \d+s/);
+		await expect(page.getByRole('button', { name: 'Change email' })).toBeVisible();
+		await typeCode(page, email, /code|confirm/i, started);
 
 		await expect(page).toHaveURL(/\/first-run$/);
-		const name = page.getByRole('textbox', { name: 'Your name' });
-		await expect(name).toHaveValue(email.split('@')[0]);
-		await name.fill('Ana Wijaya');
-		await page.getByRole('button', { name: 'Continue' }).click();
+		await firstRun(page, 'Ana Wijaya');
 		await expect(page).toHaveURL(/\/$/);
+		await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, Ana?');
 
 		expect(await signedInAs(context)).toMatch(/^[0-9a-f-]{36}$/);
 		const token = (await context.cookies()).find((cookie) => cookie.name === 'access_token')!.value;
@@ -112,36 +132,35 @@ test.describe('create an account', () => {
 		expect(profile.display_name).toBe('Ana Wijaya');
 	});
 
-	test('an address that already has an account is turned away on its field', async ({ page }) => {
+	test('an address that already has an account is signed in by the code, with no first run', async ({ page, context }) => {
 		const account = await createAccount();
 		await page.goto('/register', { waitUntil: 'networkidle' });
 		await page.getByLabel('Email').fill(account.email);
-		await page.getByLabel('Password').fill('another-horse-9');
-		await page.getByLabel('Workspace name').fill('Second');
+		const started = Date.now();
 		await page.getByRole('button', { name: 'Create account' }).click();
-		await expect(page.getByText('There’s already an account with this email. Sign in instead.')).toBeVisible();
-		await expect(page.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true');
-		await expect(page).toHaveURL(/\/register$/);
+		await expect(page).toHaveURL(/\/verify$/);
+		await typeCode(page, account.email, /sign-in code/i, started);
+		await expect(page).toHaveURL(/\/$/);
+		expect(await signedInAs(context)).not.toBeNull();
 	});
 
-	test('a short password and a missing workspace are caught before anything is sent', async ({ page }) => {
+	test('a mistyped address is caught before anything is sent', async ({ page }) => {
 		await page.goto('/register', { waitUntil: 'networkidle' });
-		await page.getByLabel('Email').fill(newEmail('short'));
-		await page.getByLabel('Password').fill('short');
+		await page.getByLabel('Email').fill('budi');
 		await page.getByRole('button', { name: 'Create account' }).click();
-		await expect(page.getByText('Use at least 8 characters.')).toBeVisible();
-		await expect(page.getByText('Name your workspace.')).toBeVisible();
+		await expect(page.getByText('That doesn’t look like an email address.')).toBeVisible();
+		await expect(page).toHaveURL(/\/register$/);
 	});
 });
 
 test.describe('sign in', () => {
 	test('the password, then the code, and on to where the person was going', async ({ page, context }) => {
-		const account = await createAccount();
+		const account = await createAccount({ onboarded: false });
 		const started = Date.now();
 		await signInWithPassword(page, account, '/sign-in?with=password&redirect_to=%2Ffirst-run');
 		await typeCode(page, account.email, /sign-in code/i, started);
 		await expect(page).toHaveURL(/\/first-run$/);
-		await expect(page.getByRole('heading', { name: 'What should we call you?' })).toBeVisible();
+		await expect(firstStep(page)).toBeVisible();
 		expect(await signedInAs(context)).not.toBeNull();
 	});
 
@@ -161,7 +180,7 @@ test.describe('sign in', () => {
 		await page.getByLabel('Email').fill(account.email);
 		await page.getByLabel('Password').fill('not-the-password');
 		await page.getByRole('button', { name: 'Sign in' }).click();
-		await expect(page.getByText('That email and password don’t match. Check both, or reset your password.')).toBeVisible();
+		await expect(page.getByText('That password doesn’t match. Try again, or sign in with an email code.')).toBeVisible();
 		await expect(page.getByLabel('Email')).toHaveValue(account.email);
 		await expect(page).toHaveURL(/\/sign-in\?with=password$/);
 	});
@@ -197,12 +216,12 @@ test.describe('sign in', () => {
 		const account = await createAccount();
 		await page.clock.install();
 		await signInWithPassword(page, account);
-		await expect(page.getByRole('timer')).toHaveText(/resend in 0:[0-5]\d/);
+		await expect(page.getByRole('timer')).toHaveText(/Resend in \d+s/);
 		// The page's clock runs ahead; the backend's doesn't, so it says to wait.
 		await page.clock.fastForward('01:05');
-		await page.getByRole('button', { name: 'send a new code' }).click();
+		await page.getByRole('button', { name: 'Resend code' }).click();
 		await expect(page.getByText('Too soon for a new code. Try again when the timer ends.')).toBeVisible();
-		await expect(page.getByRole('timer')).toHaveText(/resend in 0:[0-5]\d/);
+		await expect(page.getByRole('timer')).toHaveText(/Resend in \d+s/);
 	});
 
 	test('too many codes in an hour is said plainly', async ({ page }) => {
@@ -220,14 +239,14 @@ test.describe('sign in', () => {
 		await page.getByLabel('Email').fill(account.email);
 		await page.getByLabel('Password').fill(account.password);
 		await page.getByRole('button', { name: 'Sign in' }).click();
-		await expect(page.getByRole('alert')).toContainText('We’ve sent this account too many codes in the last hour.');
-		await expect(page.getByRole('alert')).toContainText('429 · too_many_codes');
+		await expect(page.getByRole('alert')).toContainText('You’ve asked for too many codes. Try again in about an hour.');
+		await expect(page.getByRole('alert')).not.toContainText(/429|too_many_codes/);
 	});
 
 	test('change goes back to the form', async ({ page }) => {
 		const account = await createAccount();
 		await signInWithPassword(page, account, '/sign-in?with=password&redirect_to=%2Ffirst-run');
-		await page.getByRole('button', { name: /Change the email/ }).click();
+		await page.getByRole('button', { name: 'Change email' }).click();
 		await expect(page).toHaveURL(/\/sign-in\?redirect_to=%2Ffirst-run$/);
 	});
 
@@ -241,7 +260,7 @@ test.describe('sign in', () => {
 
 	test('the language switch shows the screens in Indonesian', async ({ page }) => {
 		await page.goto('/sign-in', { waitUntil: 'networkidle' });
-		await page.getByRole('combobox', { name: 'Language' }).selectOption('id');
+		await page.getByRole('button', { name: 'Change language' }).click();
 		await expect(page.getByRole('heading', { name: 'Masuk atau buat akun' })).toBeVisible();
 		await expect(page.locator('html')).toHaveAttribute('lang', 'id');
 	});
@@ -314,14 +333,13 @@ test.describe('invites', () => {
 		// The invite email links to sign-up with the address filled in.
 		await page.goto(await linkFor(email, '/register?redirect_to='), { waitUntil: 'networkidle' });
 		await expect(page.getByLabel('Email')).toHaveValue(email);
-		await expect(page.getByLabel('Invite code')).toHaveValue(code);
-		await expect(page.getByLabel('Workspace name')).toHaveCount(0);
-		await page.getByLabel('Password').fill('invited-horse-9');
+		await expect(page.getByText('Enter your email to get a 6-digit code. After that, your account joins the workspace that invited you.')).toBeVisible();
+		await expect(page.getByLabel('Password')).toHaveCount(0);
 		const started = Date.now();
 		await page.getByRole('button', { name: 'Create account' }).click();
-		await typeCode(page, email, /confirm/i, started);
+		await typeCode(page, email, /code|confirm/i, started);
 		await expect(page).toHaveURL(new RegExp(`/first-run\\?redirect_to=%2Finvite%2F${code}$`));
-		await page.getByRole('button', { name: 'Continue' }).click();
+		await firstRun(page, 'Sari Lestari', 'Open the invite');
 
 		await expect(page).toHaveURL(new RegExp(`/invite/${code}$`));
 		await expect(page.getByRole('heading', { name: 'You’re already in Warung Bu Sari' })).toBeVisible();

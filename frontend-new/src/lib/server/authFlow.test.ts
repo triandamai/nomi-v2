@@ -3,7 +3,7 @@ import { fakeBackend, fakeEvent, json } from './testing/fakeEvent';
 
 vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }));
 
-const { alertFor, callAuth, emailProblem, googleAvailable, googleErrorFor, lastMethod, newPasswordProblem, rememberMethod } = await import('./authFlow');
+const { alertFor, callAuth, emailProblem, offerGoogle, googleErrorFor, lastMethod, newPasswordProblem, rememberMethod } = await import('./authFlow');
 
 describe('callAuth', () => {
 	it('posts JSON to the backend, without asking for problem details (they drop tries and waits)', async () => {
@@ -21,12 +21,12 @@ describe('callAuth', () => {
 	});
 });
 
-describe('googleAvailable', () => {
-	it('offers Google only when the server says it is set up', async () => {
-		expect(await googleAvailable(fakeBackend(() => json({ available: true })).fetch)).toBe(true);
-		expect(await googleAvailable(fakeBackend(() => json({ available: false })).fetch)).toBe(false);
-		expect(await googleAvailable(fakeBackend(() => 'unreachable').fetch)).toBe(false);
-		expect(await googleAvailable(fakeBackend(() => json({}, 500)).fetch)).toBe(false);
+describe('offerGoogle', () => {
+	it('offers Google unless the server says it is switched off', async () => {
+		expect(await offerGoogle(fakeBackend(() => json({ available: true })).fetch)).toBe(true);
+		expect(await offerGoogle(fakeBackend(() => json({ available: false })).fetch)).toBe(false);
+		expect(await offerGoogle(fakeBackend(() => 'unreachable').fetch)).toBe(true);
+		expect(await offerGoogle(fakeBackend(() => json({}, 500)).fetch)).toBe(true);
 	});
 });
 
@@ -58,6 +58,11 @@ describe('alertFor', () => {
 		expect(await alertFor(json({ error: 'too_many_codes' }, 429), 'sign_in_failed')).toEqual({ kind: 'too_many_codes', status: 429, code: 'too_many_codes' });
 		expect(await alertFor(json({ error: 'email_failed' }, 502), 'sign_in_failed')).toEqual({ kind: 'email_failed', status: 502, code: 'email_failed' });
 		expect(await alertFor(json({ error: 'login failed' }, 500), 'sign_in_failed')).toEqual({ kind: 'sign_in_failed', status: 500 });
+	});
+
+	it('tells any other rate limit from too many codes, since only the code limit is an hour', async () => {
+		expect(await alertFor(json({ error: 'rate_limited' }, 429), 'sign_in_failed')).toEqual({ kind: 'rate_limited', status: 429, code: 'rate_limited' });
+		expect(await alertFor(new Response('slow down', { status: 429 }), 'sign_in_failed')).toMatchObject({ kind: 'rate_limited', status: 429 });
 	});
 });
 

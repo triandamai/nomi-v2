@@ -13,17 +13,17 @@ describe('the reset link', () => {
 
 	it('asks for a new password while the link still works', async () => {
 		const { api, run } = open('http://localhost/reset-password?token=t0k3n', () => new Response(null, { status: 204 }));
-		expect(await run()).toEqual({ token: 't0k3n', expired: false });
+		expect(await run()).toEqual({ token: 't0k3n', expired: false, seo: { title: 'Choose a new password · Nomi', robots: 'noindex' } });
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/auth/reset/t0k3n', method: 'GET' });
 	});
 
 	it('says it has expired when the backend says so, or when there is no token', async () => {
-		expect(await open('http://localhost/reset-password?token=old', () => json({ error: 'expired' }, 410)).run()).toEqual({ token: 'old', expired: true });
-		expect(await open('http://localhost/reset-password', () => json({})).run()).toEqual({ token: '', expired: true });
+		expect(await open('http://localhost/reset-password?token=old', () => json({ error: 'expired' }, 410)).run()).toEqual({ token: 'old', expired: true, seo: { title: 'Choose a new password · Nomi', robots: 'noindex' } });
+		expect(await open('http://localhost/reset-password', () => json({})).run()).toEqual({ token: '', expired: true, seo: { title: 'Choose a new password · Nomi', robots: 'noindex' } });
 	});
 
 	it('lets them try when the backend only hiccuped', async () => {
-		expect(await open('http://localhost/reset-password?token=t', () => 'unreachable').run()).toEqual({ token: 't', expired: false });
+		expect(await open('http://localhost/reset-password?token=t', () => 'unreachable').run()).toEqual({ token: 't', expired: false, seo: { title: 'Choose a new password · Nomi', robots: 'noindex' } });
 	});
 });
 

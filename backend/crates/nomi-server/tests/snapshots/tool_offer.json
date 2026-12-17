@@ -178,12 +178,16 @@
         "edit_file",
         "delete_file",
         "run_command",
+        "ensure_dev_mode",
+        "get_preview_url",
         "publish_project"
       ],
       "own_needs_approval": {
         "add_attachment": false,
         "delete_file": false,
         "edit_file": false,
+        "ensure_dev_mode": false,
+        "get_preview_url": false,
         "list_files": false,
         "publish_project": true,
         "read_file": false,
@@ -274,8 +278,10 @@
       },
       "own": [
         "read_design_skill",
+        "browse_reference",
         "generate_image",
         "propose_directions",
+        "generate_visual_directions",
         "save_preview",
         "patch_preview",
         "read_preview",
@@ -288,8 +294,10 @@
       ],
       "own_needs_approval": {
         "approve_version": false,
+        "browse_reference": false,
         "create_handoff": false,
         "generate_image": true,
+        "generate_visual_directions": false,
         "list_connected_tools": false,
         "patch_preview": false,
         "propose_directions": false,
@@ -1101,6 +1109,8 @@
     "drive_search": "workspace",
     "edit_file": "coding",
     "edit_reminder": "reminders",
+    "ensure_dev_mode": "coding",
+    "get_preview_url": "coding",
     "gmail_draft": "workspace",
     "gmail_read": "workspace",
     "gmail_search": "workspace",
@@ -1350,6 +1360,21 @@
         },
         "required": [
           "questions"
+        ],
+        "type": "object"
+      }
+    },
+    "browse_reference": {
+      "description": "Inspect a public inspiration URL (SSRF-safe) and extract its palette hexes, CSS custom properties, Google Fonts, layout landmarks, and heading rhythm so you can distill structural craft into an original direction without copying third-party branding.",
+      "input_schema": {
+        "properties": {
+          "url": {
+            "description": "Public http:// or https:// reference website URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
         ],
         "type": "object"
       }
@@ -2063,6 +2088,24 @@
         "type": "object"
       }
     },
+    "ensure_dev_mode": {
+      "description": "Ensure the project's live dev mode and preview runtime are running (wakes the server sandbox when the project runs remotely, or checks if the browser workspace is open). Never run 'npm run dev' manually; use this tool when you need to wake or verify dev mode.",
+      "input_schema": {
+        "properties": {
+          "project_id": {
+            "type": "string"
+          },
+          "timeout_seconds": {
+            "description": "Optional wait limit in seconds (default 90, at most 120)",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
+        "type": "object"
+      }
+    },
     "find_tools": {
       "description": "Search every tool the crew can be given, by what a task needs (e.g. \"track my spending\", \"send an email\"). Returns the best matches with what each does, whether you have it (granted), and which crew members have it (carried_by). It only informs: you can still call only the tools you were given.",
       "input_schema": {
@@ -2143,6 +2186,143 @@
             "type": "array"
           }
         },
+        "type": "object"
+      }
+    },
+    "generate_visual_directions": {
+      "description": "Generate 3 complete, clearly distinct visual designs (Design 1, Design 2, Design 3) in parallel on one zoomable canvas so the person picks by looking at real screens instead of blind colour swatches. Saves both the structured direction set and a side-by-side .pen canvas preview, runs automatic layout and taste self-healing on each artboard, and attaches the overview screenshot. Use screen_type 'landing' for marketing/landing pages, 'webapp' for web apps/dashboards, or 'mobile' for mobile apps.",
+      "input_schema": {
+        "properties": {
+          "directions": {
+            "description": "The 2 to 4 (prefer 3) clearly distinct directions; each may optionally include taste_card_slug and inline pen JSON",
+            "items": {
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "imagery": {
+                  "type": "string"
+                },
+                "layout": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "palette": {
+                  "items": {
+                    "properties": {
+                      "hex": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "hex"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "pen": {
+                  "description": "Optional inline .pen JSON for this direction (skips worker call)",
+                  "type": "object"
+                },
+                "rationale": {
+                  "type": "string"
+                },
+                "recommended": {
+                  "type": "boolean"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "taste_card_slug": {
+                  "description": "Optional slug from taste-references to anchor this worker's craft",
+                  "type": "string"
+                },
+                "trade_offs": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "typography": {
+                  "properties": {
+                    "body": {
+                      "type": "string"
+                    },
+                    "heading": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "heading",
+                    "body"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "summary",
+                "rationale",
+                "trade_offs",
+                "palette",
+                "typography",
+                "layout"
+              ],
+              "type": "object"
+            },
+            "maxItems": 4,
+            "minItems": 2,
+            "type": "array"
+          },
+          "hero_image": {
+            "description": "Optional _images/<file> path shared across directions",
+            "type": "string"
+          },
+          "screen_type": {
+            "description": "Artboard geometry: landing (1280x1800), webapp (1280x900), or mobile (390x844)",
+            "enum": [
+              "landing",
+              "webapp",
+              "mobile"
+            ],
+            "type": "string"
+          },
+          "shared_copy": {
+            "description": "Real domain copy shared across all 3 directions for apples-to-apples comparison (brand, headline, subhead, primary_cta, secondary_cta, nav_items, metrics)",
+            "type": "object"
+          },
+          "title": {
+            "description": "Short project/exploration title (e.g. 'Kopi Pagi — 3 Directions')",
+            "type": "string"
+          }
+        },
+        "required": [
+          "screen_type",
+          "shared_copy",
+          "directions"
+        ],
+        "type": "object"
+      }
+    },
+    "get_preview_url": {
+      "description": "Get the project's current live preview URL and readiness status across whichever runtime currently hosts the project (browser workspace or server sandbox).",
+      "input_schema": {
+        "properties": {
+          "project_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "project_id"
+        ],
         "type": "object"
       }
     },
@@ -3172,7 +3352,7 @@
       }
     },
     "patch_preview": {
-      "description": "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after screenshot_preview, user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen.",
+      "description": "ALWAYS use this tool for ANY edit to an existing .pen preview (visual fixes after inspecting the rendered PNG, user feedback, copy/color/spacing tweaks, adding or removing nodes, appending or replacing top-level screens with parent_id=\"root\", or updating $variables). Saves a new version in seconds without rewriting canvas.pen and automatically attaches the updated overview PNG screenshot with layout and taste diagnostics inline.",
       "input_schema": {
         "properties": {
           "ops": {
@@ -3447,7 +3627,7 @@
       }
     },
     "read_design_skill": {
-      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills):\ntaste (5): Nomi house rules: hierarchy, color, unified typography, layout rhythm, and copy\nstyles (2): eight curated 2026 directions and contrast-checked light/dark token systems\ncanvas (4): OpenPencil .pen schema with gold exemplars, slop audit, UX states, and brand extraction\ncomponents (2): compact shadcn-svelte design system strip and Koda handoff with motion notes\ndecks (3): studio-grade HTML slide decks, storytelling arcs, and curated 10-theme runtime contract\nvideo (3): Nomi video composition contract (window.__nomiSeek + WAAPI), motion craft, and safe zones\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (3): screen and document architecture for apps/POS, websites, and Indonesian business docs\n\nStart with:\n- taste-core: Read first: Nomi's nine house design rules covering hierarchy, neutral surfaces, single accent CTA, real Indonesian content, imagery, states, and forced principle attribution.\n- styles-index: Curated menu of eight 2026 visual direction archetypes with concrete hex palettes, font pairings, and surface recipes for proposing 2-4 genuinely distinct directions.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- components-kit: Compact shadcn-svelte design system strip anatomy for canvas.pen: reusable buttons, inputs, tabs, badges, cards, dialogs, and table rows aligned with Koda.\n- slop-audit: Unified pre-save and post-screenshot critique-and-subtract audit for Sora: catches AI slop, aligns with render.rs Taste diagnostics, and requires citing two concrete visual fixes.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
+      "description": "Read one skill from your design library: what you know about design (Taste Skill is your rulebook), the canvas format, styles and systems to offer as directions, the components Koda builds from and more. Read what a step needs before you do it, and read it again when an older read was trimmed. A skill may name references: read one with reference. Areas (read index:<area> for its skills, or search:<keywords> to find Taste References):\ntaste (2): Nomi house craft and critique rulebook: Operate/Persuade modes, 14 palettes, DS v4 Interface Craft precision, UX states, and surgical polish\nstyles (3): eight curated 2026 directions, starter token systems, and Local Taste Library (149 product cards + 168 named Internet Aesthetics via search:<keywords>)\ncanvas (2): OpenPencil .pen schema with gold exemplars and measured extract-taste + explain-interface brand extraction\ncomponents (1): Koda shadcn-svelte design-system handoff and DS v4 frequency-based motion notes\ndecks (2): studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs\nvideo (2): Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft\nimages (2): Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets\ntemplates (2): screen and document architecture for marketing websites and Indonesian business docs\n\nStart with:\n- sora-craft: Read first: Nomi's unified craft rulebook blending Taste Skill, Impeccable, Interface Design, Emil Kowalski, Tactile Design, and DS v4 Interface Craft — Operate/Persuade/Read modes, 14 trade-matched palettes, tactile surface layering, typography, anti-slop copy, and collision-free .pen execution.\n- sora-critique: Unified impact-ranked visual audit, Squint + 4-Check deslop gate, What-is-NOT-Slop restraint filter, hard Refuse list, and surgical patch_preview steering moves blending Impeccable, Taste Skill, Interface Design, Tactile Design, and DS v4 better-interface.\n- styles-index: Curated menu of eight 2026 visual direction archetypes with concrete hex palettes, font pairings, and surface recipes for proposing 2-4 genuinely distinct directions.\n- pen-format: Exact OpenPencil (.pen) scene graph specification for Design Studio: document schema, nodes, layout, sizing, fills, gradients, images, strokes, shadows, text, themes, reusable components, and limits.\n- image-art-direction: Nomi House Art Direction for generate_image: eight reusable photography and illustration recipes, strict anti-slop negative rules, and real _images/ integration across .pen, decks, and video.",
       "input_schema": {
         "properties": {
           "reference": {
@@ -3755,7 +3935,7 @@
       }
     },
     "save_preview": {
-      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as compact single-line minified JSON (no indentation/newlines) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
+      "description": "Save a preview: for kind design or asset (sites, apps, posters, social cards), build the initial lean v1 OpenPencil scene graph (canvas.pen) as zero-indentation compact JSON (one short node per line, no leading spaces) and do not build raw HTML pages; for kind deck or video, save index.html following the deck or video skills. For canvas.pen v1, include design variables ($color-*, typography, spacing), a tiny compact design-system strip, and ONLY the 1 primary screen with a data-design-id / id slug on each frame, section and component (a lowercase slug, unique in its screen/frame, the same across screens that share the element) — then append every extra screen (mobile, secondary views) via patch_preview (op: \"insert\", parent_id: \"root\"). For .pen previews, save_preview automatically renders and attaches the overview PNG screenshot together with layout and taste diagnostics inline so you can visually inspect immediately without an extra screenshot_preview round-trip. A multi-file HTML preview can be sent in pieces with finished false, and finished true on the last call. Once a .pen preview exists, ALWAYS use patch_preview for every fix, polish pass, user feedback change, or extra screen — save_preview rejects rewriting an existing .pen file unless replace_all is explicitly true for a complete from-scratch redesign. Name in resolves the open feedback the new version dealt with.",
       "input_schema": {
         "properties": {
           "direction_id": {
@@ -4379,6 +4559,10 @@
       "gateable": false,
       "quiet": false
     },
+    "browse_reference": {
+      "gateable": true,
+      "quiet": false
+    },
     "calendar_add_event": {
       "gateable": true,
       "quiet": false
@@ -4455,11 +4639,23 @@
       "gateable": true,
       "quiet": false
     },
+    "ensure_dev_mode": {
+      "gateable": true,
+      "quiet": false
+    },
     "find_tools": {
       "gateable": false,
       "quiet": true
     },
     "generate_image": {
+      "gateable": true,
+      "quiet": false
+    },
+    "generate_visual_directions": {
+      "gateable": true,
+      "quiet": false
+    },
+    "get_preview_url": {
       "gateable": true,
       "quiet": false
     },

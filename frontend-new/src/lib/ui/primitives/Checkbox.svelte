@@ -5,6 +5,10 @@
 	type Props = {
 		checked?: boolean;
 		label: string;
+		name?: string;
+		value?: string;
+		required?: boolean;
+		error?: string;
 		disabled?: boolean;
 		class?: string;
 		onchange?: (checked: boolean) => void;
@@ -13,12 +17,17 @@
 	let {
 		checked = $bindable(false),
 		label,
+		name,
+		value = 'on',
+		required = false,
+		error,
 		disabled = false,
 		class: className = '',
 		onchange,
 	}: Props = $props();
 
 	const inputId = $props.id();
+	const errorId = `${inputId}-error`;
 </script>
 
 <label class={`nv-check-row ${className}`.trim()} for={inputId} data-disabled={disabled ? 'true' : undefined}>
@@ -26,7 +35,12 @@
 		<input
 			id={inputId}
 			type="checkbox"
+			{name}
+			{value}
+			{required}
 			{disabled}
+			aria-invalid={error ? 'true' : undefined}
+			aria-describedby={error ? errorId : undefined}
 			bind:checked
 			class="nv-check-native"
 			onchange={(e) => onchange?.(e.currentTarget.checked)}
@@ -37,8 +51,17 @@
 	</span>
 	<span class="nv-check-label">{label}</span>
 </label>
+{#if error}
+	<p id={errorId} class="nv-check-err" role="alert">{error}</p>
+{/if}
 
 <style>
+	.nv-check-err {
+		margin: 6px 0 0;
+		color: var(--nv-danger);
+		font-size: 12px;
+	}
+
 	.nv-check-row {
 		display: inline-flex;
 		min-height: 32px;
@@ -65,7 +88,7 @@
 		align-items: center;
 		justify-content: center;
 		border-radius: 5px;
-		border: 1.5px solid var(--nv-border-strong);
+		border: 1.5px solid var(--nv-input-border);
 		background: var(--nv-bg);
 		color: var(--nv-accent-ink);
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;

@@ -1,0 +1,268 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createCloudflareHandler, isSameOrigin, readCookie } from './proxy.js';
+
+function makeFakeSocket() {
+	/** @type {Map<string, Set<(ev: unknown) => void>>} */
+	const listeners = new Map();
+	return {
+		accepted: false,
+		closedCode: /** @type {number | undefined} */ (undefined),
+		sent: /** @type {unknown[]} */ ([]),
+		accept() {
+			this.accepted = true;
+		},
+		send(/** @type {unknown} */ data) {
+			this.sent.push(data);
+		},
+		close(/** @type {number | undefined} */ code) {
+			this.closedCode = code;
+		},
+		addEventListener(/** @type {string} */ type, /** @type {(ev: unknown) => void} */ fn) {
+			if (!listeners.has(type)) listeners.set(type, new Set());
+			listeners.get(type)?.add(fn);
+		},
+		emit(/** @type {string} */ type, /** @type {unknown} */ ev = {}) {
+			for (const fn of listeners.get(type) ?? []) fn(ev);
+		},
+	};
+}
+
+describe('Cloudflare worker proxy wrapper', () => {
+	const fallback = { fetch: vi.fn(async () => new Response('from-sveltekit', { status: 200 })) };
+	const env = { API_URL: 'https://api.nomi.test', APP_VERSION: 'v1.2.3' };
+
+	it('parses cookies and checks same-origin', () => {
+		expect(readCookie('a=1; access_token=tok%201; b=2', 'access_token')).toBe('tok 1');
+		expect(readCookie(null, 'access_token')).toBeUndefined();
+		const req = new Request('https://app.nomi.test/attachments', { headers: { origin: 'https://evil.test' } });
+		expect(isSameOrigin(req, new URL(req.url))).toBe(false);
+	});
+
+	it('streams authenticated uploads and blocks cross-origin or signed-out callers', async () => {
+		const calls = /** @type {{ url: string; headers: Headers; body: string }[]} */ ([]);
+		const fetcher = vi.fn(async (input, init) => {
+			const body = init?.body ? await new Response(init.body).text() : '';
+			calls.push({ url: String(input), headers: new Headers(init?.headers), body });
+			return new Response(JSON.stringify({ id: 'att-1' }), { status: 201, headers: { 'content-type': 'application/json' } });
+		});
+		const handler = createCloudflareHandler(fallback, { fetcher });
+
+		const badOrigin = await handler.fetch(
+			new Request('https://app.nomi.test/attachments', { method: 'POST', headers: { origin: 'https://other.test', cookie: 'access_token=t1' } }),
+			env,
+			{},
+		);
+		expect(badOrigin.status).toBe(403);
+
+		const noCookie = await handler.fetch(new Request('https://app.nomi.test/attachments', { method: 'POST' }), env, {});
+		expect(noCookie.status).toBe(401);
+
+		const ok = await handler.fetch(
+			new Request('https://app.nomi.test/attachments', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=secret-jwt',
+					'content-type': 'text/plain',
+					'x-file-name': 'note.txt',
+				},
+				body: 'hello',
+			}),
+			env,
+			{},
+		);
+		expect(ok.status).toBe(201);
+		expect(await ok.json()).toEqual({ id: 'att-1' });
+		expect(calls[0].url).toBe('https://api.nomi.test/api/attachments');
+		expect(calls[0].headers.get('authorization')).toBe('Bearer secret-jwt');
+		expect(calls[0].headers.get('x-client-version')).toBe('1.2.3');
+		expect(calls[0].headers.get('x-file-name')).toBe('note.txt');
+		expect(calls[0].body).toBe('hello');
+	});
+
+	it('forwards published site reports via waitUntil and always answers 204', async () => {
+		const projectId = '11111111-2222-3333-4444-555555555555';
+		const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
+		const pending = /** @type {Promise<unknown>[]} */ ([]);
+		const handler = createCloudflareHandler(fallback, { fetcher });
+
+		const res = await handler.fetch(
+			new Request(`https://app.nomi.test/hooks/sites/${projectId}`, { method: 'POST', body: '{"type":"visit"}' }),
+			env,
+			{ waitUntil: (p) => pending.push(p) },
+		);
+		expect(res.status).toBe(204);
+		expect(res.headers.get('access-control-allow-origin')).toBe('*');
+		await Promise.all(pending);
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(String(fetcher.mock.calls[0][0])).toBe(`https://api.nomi.test/api/hooks/sites/${projectId}`);
+	});
+
+	it('forwards RFC 8058 one-click unsubscribe without requiring Origin', async () => {
+		const token = 'a'.repeat(64);
+		const fetcher = vi.fn(async () => new Response(null, { status: 200 }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+
+		const res = await handler.fetch(
+			new Request(`https://app.nomi.test/unsubscribe/${token}/one-click`, {
+				method: 'POST',
+				body: 'List-Unsubscribe=One-Click',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe('Unsubscribed');
+		expect(String(fetcher.mock.calls[0][0])).toBe('https://api.nomi.test/api/email/unsubscribe');
+	});
+
+	it('proxies WebSocket upgrades, refreshes expired tokens on 401, and pipes frames', async () => {
+		const sessionId = '11111111-2222-3333-4444-555555555555';
+		const upstreamWs = makeFakeSocket();
+		let clientSocket;
+		let serverSocket;
+		class FakePair {
+			constructor() {
+				clientSocket = makeFakeSocket();
+				serverSocket = makeFakeSocket();
+				this[0] = clientSocket;
+				this[1] = serverSocket;
+			}
+		}
+
+		let wsCalls = 0;
+		const fetcher = vi.fn(async (input, init) => {
+			const target = String(input);
+			if (target.endsWith('/api/auth/refresh')) {
+				return new Response(JSON.stringify({ access_token: 'fresh-jwt' }), { status: 200 });
+			}
+			wsCalls++;
+			const auth = new Headers(init?.headers).get('authorization');
+			if (wsCalls === 1) {
+				expect(auth).toBe('Bearer stale-jwt');
+				return new Response(null, { status: 401 });
+			}
+			expect(auth).toBe('Bearer fresh-jwt');
+			expect(new Headers(init?.headers).get('x-device-id')).toBe('dev-1');
+			expect(new Headers(init?.headers).get('x-tab-id')).toBe('tab-9');
+			return /** @type {Response} */ (/** @type {unknown} */ ({ status: 101, webSocket: upstreamWs }));
+		});
+
+		const OriginalResponse = globalThis.Response;
+		class FakeResponse {
+			/**
+			 * @param {BodyInit | null | undefined} body
+			 * @param {{ status?: number; webSocket?: unknown }} [init]
+			 */
+			constructor(body, init) {
+				this.status = init?.status ?? 200;
+				this.ok = this.status >= 200 && this.status < 300;
+				this.webSocket = init?.webSocket;
+				this.body = body;
+			}
+			async json() {
+				return JSON.parse(String(this.body));
+			}
+		}
+		// @ts-expect-error Node Response rejects status 101; stub for unit testing Cloudflare's 101 Response init.
+		globalThis.Response = FakeResponse;
+		try {
+			const handler = createCloudflareHandler(fallback, { fetcher, WebSocketPair: /** @type {typeof WebSocketPair} */ (/** @type {unknown} */ (FakePair)) });
+			const res = await handler.fetch(
+				new Request(`https://app.nomi.test/chat/${sessionId}/ws?tab=tab-9`, {
+					headers: {
+						upgrade: 'websocket',
+						origin: 'https://app.nomi.test',
+						cookie: 'access_token=stale-jwt; refresh_token=ref-1; device_id=dev-1',
+					},
+				}),
+				env,
+				{},
+			);
+			expect(res.status).toBe(101);
+			expect(serverSocket.accepted).toBe(true);
+			expect(upstreamWs.accepted).toBe(true);
+
+			serverSocket.emit('message', { data: 'ping' });
+			expect(upstreamWs.sent).toEqual(['ping']);
+			upstreamWs.emit('message', { data: 'pong' });
+			expect(serverSocket.sent).toEqual(['pong']);
+		} finally {
+			globalThis.Response = OriginalResponse;
+		}
+	});
+
+	it('drops Vite dev-server exploit probes with a quiet 404 before waking SvelteKit', async () => {
+		const sveltekit = { fetch: vi.fn(async () => new Response('ok', { status: 200 })) };
+		const handler = createCloudflareHandler(sveltekit);
+		for (const path of ['/@id/__vite-browser-external:evil', '/@fs/etc/passwd', '/@vite/client']) {
+			const res = await handler.fetch(new Request(`https://app.nomi.test${path}`), env, {});
+			expect(res.status).toBe(404);
+		}
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+	});
+
+	it('proxies assets.nomi.build GET requests to backend /api/public/assets/* with Range header', async () => {
+		const fetcher = vi.fn(
+			async () =>
+				new Response('video-chunk', {
+					status: 206,
+					headers: {
+						'content-type': 'video/mp4',
+						'content-range': 'bytes 0-10/100',
+						'accept-ranges': 'bytes',
+						'cache-control': 'public, max-age=3600',
+					},
+				}),
+		);
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://assets.nomi.build/waitlist/hero.mp4', { headers: { range: 'bytes=0-10' } }),
+			{ ...env, PUBLIC_ASSETS_HOST: 'assets.nomi.build' },
+			{},
+		);
+		expect(res.status).toBe(206);
+		expect(res.headers.get('content-type')).toBe('video/mp4');
+		expect(res.headers.get('content-range')).toBe('bytes 0-10/100');
+		expect(await res.text()).toBe('video-chunk');
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/public/assets/waitlist/hero.mp4');
+		expect(new Headers(calledInit.headers).get('range')).toBe('bytes=0-10');
+	});
+
+	it('streams /admin/storage/public/upload with x-file-name and x-asset-folder headers', async () => {
+		const fetcher = vi.fn(async () => new Response(JSON.stringify({ path: 'waitlist/demo.mp4' }), { status: 201, headers: { 'content-type': 'application/json' } }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://app.nomi.test/admin/storage/public/upload', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'video/mp4',
+					'x-file-name': 'demo.mp4',
+					'x-asset-folder': 'waitlist',
+				},
+				body: 'mp4-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(201);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/admin/storage/public');
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('x-file-name')).toBe('demo.mp4');
+		expect(headers.get('x-asset-folder')).toBe('waitlist');
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+	});
+
+	it('delegates normal requests to SvelteKit', async () => {
+		const handler = createCloudflareHandler(fallback);
+		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe('from-sveltekit');
+	});
+});

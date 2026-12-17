@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "storyId": "AUTH-05",
+  "route": "/(auth)/invite/[code]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "auth-05-main",
+      "title": "AUTH-05 — Accept a workspace or project invite",
+      "frameIds": [
+        "auth-05-out",
+        "auth-05-in",
+        "auth-05-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-05-out",
+      "name": "1 · Invite gate (Signed out)",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/invite/demo-warung",
+      "caption": "Visitor signs in or creates an account before inspecting invite details.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-05/invite-signedout-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-05/invite-signedout-light.webp"
+      }
+    },
+    {
+      "id": "auth-05-in",
+      "name": "2 · Accept invite (Signed in)",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/invite/demo-warung",
+      "caption": "Shows inviter, workspace, project role, and Accept CTA.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-05/invite-signedin-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-05/invite-signedin-light.webp"
+      }
+    },
+    {
+      "id": "auth-05-mobile",
+      "name": "Mobile · Accept invite",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/invite/demo-warung",
+      "caption": "390px mobile invite acceptance.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-05/invite-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-05/invite-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-05-e1",
+      "fromFrameId": "auth-05-out",
+      "toFrameId": "auth-05-in",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Sign in & return",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-05-e2",
+      "fromFrameId": "auth-05-in",
+      "toFrameId": "auth-05-mobile",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

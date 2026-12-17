@@ -1,0 +1,141 @@
+{
+  "version": 1,
+  "storyId": "AUTH-02",
+  "route": "/(auth)/register",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "auth-02-desktop",
+      "title": "AUTH-02 — Register & Verify (Desktop)",
+      "frameIds": [
+        "auth-02-register",
+        "auth-02-verify",
+        "auth-02-error"
+      ]
+    },
+    {
+      "id": "auth-02-mobile",
+      "title": "Mobile 390px Reflow",
+      "frameIds": [
+        "auth-02-register-mob",
+        "auth-02-verify-mob"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-02-register",
+      "name": "1 · Create account",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/register",
+      "caption": "Google OAuth + email registration form on AuthShell.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-02/register-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-02/register-desktop-light.webp"
+      }
+    },
+    {
+      "id": "auth-02-verify",
+      "name": "2 · Verify 6-digit code",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/verify",
+      "caption": "6-digit OtpInput with resend countdown and change-email action.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-02/verify-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-02/verify-desktop-light.webp"
+      }
+    },
+    {
+      "id": "auth-02-error",
+      "name": "Error · Expired code",
+      "x": 1420,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "error",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/verify",
+      "caption": "Plain-language expired-code recovery with zero raw error codes.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-02/verify-error-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-02/verify-error-light.webp"
+      }
+    },
+    {
+      "id": "auth-02-register-mob",
+      "name": "Mobile · Create account",
+      "x": 0,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/register",
+      "caption": "390px mobile registration form.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-02/register-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-02/register-mobile-light.webp"
+      }
+    },
+    {
+      "id": "auth-02-verify-mob",
+      "name": "Mobile · Verify code",
+      "x": 520,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/verify",
+      "caption": "390px mobile OTP verification.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-02/verify-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-02/verify-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-02-e1",
+      "fromFrameId": "auth-02-register",
+      "toFrameId": "auth-02-verify",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Send 6-digit code",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-02-e2",
+      "fromFrameId": "auth-02-verify",
+      "toFrameId": "auth-02-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Code expired",
+      "kind": "error"
+    },
+    {
+      "id": "auth-02-e3",
+      "fromFrameId": "auth-02-register-mob",
+      "toFrameId": "auth-02-verify-mob",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Continue on phone",
+      "kind": "happy"
+    }
+  ]
+}
