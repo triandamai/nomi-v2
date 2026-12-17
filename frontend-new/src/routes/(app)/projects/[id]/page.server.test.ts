@@ -79,14 +79,18 @@ describe('a project’s workspace', () => {
 		const grant = sealPreview('p1', 'token-1');
 		const { api, event } = at(() => new Response('<h1>Warung</h1>', { headers: { 'content-type': 'text/html' } }), { id: 'p1', path: `~${grant}/` });
 		const response = await preview.GET({ ...event, locals: {} } as never);
-		expect([response.status, response.headers.get('content-type'), await response.text()]).toEqual([200, 'text/html', '<h1>Warung</h1>']);
+		const html = await response.text();
+		expect([response.status, response.headers.get('content-type')]).toEqual([200, 'text/html']);
+		expect(html).toContain('<h1>Warung</h1>');
+		expect(html).toContain('nomi:preview-state');
+		expect(html).toContain('nomi:preview-sync');
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/projects/p1/preview', headers: { authorization: 'Bearer token-1' } });
-		// The project's files are code Koda wrote: they run in a sandbox of their own origin, never as this app.
 		expect(response.headers.get('content-security-policy')).toBe('sandbox allow-scripts');
 		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 		expect(response.headers.get('referrer-policy')).toBe('no-referrer');
 		const asset = at(() => new Response('body{}', { headers: { 'content-type': 'text/css' } }), { id: 'p1', path: `~${grant}/css/app.css` });
-		await preview.GET(asset.event as never);
+		const assetRes = await preview.GET(asset.event as never);
+		expect(await assetRes.text()).toBe('body{}');
 		expect(asset.api.calls[0].url).toBe('http://api.test/api/projects/p1/preview/css/app.css');
 		for (const path of ['', 'index.html', `~${grant}`, `~${grant}/../../users`, `~${grant}/./a.css`, `~${sealPreview('p2', 'token-1')}/`, '~made-up/']) {
 			const refused = at(() => new Response('<h1>Warung</h1>'), { id: 'p1', path });
