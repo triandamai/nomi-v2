@@ -1184,8 +1184,9 @@
 				label: m.action_undo(),
 				onclick: () => {
 					if (later.undo(id)) {
-						header.leaving = header.leaving.filter((one) => one !== id);
-						void goto(`/chat/${id}`);
+						void goto(`/chat/${id}`).finally(() => {
+							header.leaving = header.leaving.filter((one) => one !== id);
+						});
 					}
 				},
 			},
