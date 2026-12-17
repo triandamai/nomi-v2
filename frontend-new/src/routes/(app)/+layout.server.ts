@@ -25,7 +25,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, fetch, url, requ
 			if (await getMaintenance(fetch)) redirect(307, '/maintenance');
 			redirect(303, signIn);
 		}
-		const [maintenance, status] = await Promise.all([getMaintenance(fetch), getPlatformStatus(fetch)]);
+		const [maintenance, status] = await Promise.all([getMaintenance(fetch), getPlatformStatus(fetch, { fresh: true })]);
 		if (maintenance) redirect(307, '/maintenance');
 		redirect(303, status.beta === 'closed' ? landingUrl(url, domainsFrom(env), '/waitlist') : '/welcome');
 	}

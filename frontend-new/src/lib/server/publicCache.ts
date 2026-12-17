@@ -71,11 +71,17 @@ export function clearPublicCache(): void {
 	cache.clear();
 }
 
-export function invalidatePublicCache(key: string): void {
+export async function invalidatePublicCache(key: string): Promise<void> {
 	const cacheKey = `${apiUrl('')}:${key}`;
 	cache.delete(cacheKey);
 	const store = edgeCache();
-	if (store) void store.delete(edgeCacheRequest(cacheKey)).catch(() => {});
+	if (store) {
+		try {
+			await store.delete(edgeCacheRequest(cacheKey));
+		} catch {
+			// Edge cache deletes are best-effort.
+		}
+	}
 }
 
 export type PublicCacheOptions<T> = {
@@ -85,10 +91,11 @@ export type PublicCacheOptions<T> = {
 	fallbackTtlMs?: number;
 	fallback: T;
 	forceCache?: boolean;
+	fresh?: boolean;
 };
 
 /**
- * Two-tier (in-isolate L1 Map + Cloudflare POP L2 caches.default) TTL + stale-if-error
+ * Shared Cloudflare POP (caches.default) or in-process fallback TTL + stale-if-error
  * cache for public, non-user-specific API reads. Never shares in-flight Promises across
  * requests so Cloudflare Workers never throws cross-request promise resolution errors.
  */
@@ -97,18 +104,20 @@ export async function cachedPublic<T>(options: PublicCacheOptions<T>, loader: ()
 	const useCache = options.forceCache === true || (!isTestEnv() && !isLocalApiUrl(base));
 	const cacheKey = `${base}:${options.key}`;
 	const now = Date.now();
+	const hasEdge = edgeCache() !== null;
 	let staleHit: CacheEntry<T> | undefined;
 
 	if (useCache) {
-		const hit = (cache.get(cacheKey) as CacheEntry<T> | undefined) ?? (await readEdgeCache<T>(cacheKey)) ?? undefined;
+		const hit = hasEdge
+			? ((await readEdgeCache<T>(cacheKey)) ?? undefined)
+			: (cache.get(cacheKey) as CacheEntry<T> | undefined);
 		if (hit) {
-			cache.set(cacheKey, hit);
-			if (now < hit.expiresAt) return hit.value;
+			if (!options.fresh && now < hit.expiresAt) return hit.value;
 			if (now < hit.staleUntil) staleHit = hit;
 		}
 	}
 
-	return refreshEntry(cacheKey, options, loader, useCache, staleHit);
+	return refreshEntry(cacheKey, options, loader, useCache, hasEdge, staleHit);
 }
 
 async function refreshEntry<T>(
@@ -116,6 +125,7 @@ async function refreshEntry<T>(
 	options: PublicCacheOptions<T>,
 	loader: () => Promise<{ ok: true; value: T } | { ok: false }>,
 	useCache = true,
+	hasEdge = false,
 	staleHit?: CacheEntry<T>,
 ): Promise<T> {
 	try {
@@ -125,8 +135,8 @@ async function refreshEntry<T>(
 			if (useCache) {
 				const staleMs = options.staleMs ?? options.ttlMs * 10;
 				const entry: CacheEntry<T> = { value: result.value, expiresAt: now + options.ttlMs, staleUntil: now + options.ttlMs + staleMs };
-				cache.set(cacheKey, entry);
-				await writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000);
+				if (hasEdge) await writeEdgeCache(cacheKey, entry, (options.ttlMs + staleMs) / 1000);
+				else cache.set(cacheKey, entry);
 			}
 			return result.value;
 		}
@@ -140,8 +150,8 @@ async function refreshEntry<T>(
 	if (useCache && fallbackTtl > 0) {
 		const staleUntil = staleHit ? Math.max(staleHit.staleUntil, now + fallbackTtl) : now + fallbackTtl;
 		const entry: CacheEntry<T> = { value, expiresAt: now + fallbackTtl, staleUntil };
-		cache.set(cacheKey, entry);
-		await writeEdgeCache(cacheKey, entry, (staleUntil - now) / 1000);
+		if (hasEdge) await writeEdgeCache(cacheKey, entry, (staleUntil - now) / 1000);
+		else cache.set(cacheKey, entry);
 	}
 	return value;
 }
