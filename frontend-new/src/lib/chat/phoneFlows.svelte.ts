@@ -1,4 +1,4 @@
-import type { ClarifyProgress } from '$lib/ds/thread/PhoneClarifySheet.svelte';
+import type { ClarifyProgress } from './clarifyProgress';
 
 // What the phone's chat flows keep while a chat is open (UX contract phone-chat-flows): the
 // questions the person is part-way through (by the block's key: closing the sheet parks them, and

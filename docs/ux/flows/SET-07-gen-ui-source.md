@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/settings/gen-ui`
 - **Backend:** `GET/POST /api/gen-ui-sources`, `GET/PUT/DELETE /api/gen-ui-sources/:id`, `POST /api/gen-ui-sources/:id/refresh`, `PUT /api/gen-ui-sources/selected`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/SET-07-gen-ui-source.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

@@ -30,6 +30,7 @@
 		enterSends?: boolean;
 		clearOnSubmit?: boolean;
 		showVoice?: boolean;
+		voiceState?: 'idle' | 'listening';
 		attached?: string[];
 		models?: ModelOption[];
 		modelsLoading?: boolean;
@@ -39,8 +40,11 @@
 		modelLabels?: ModelPickerLabels;
 		textarea?: HTMLTextAreaElement;
 		header?: Snippet;
+		actions?: Snippet;
 		onattach?: () => void;
 		onvoice?: () => void;
+		oninput?: () => void;
+		onkeydown?: (event: KeyboardEvent) => void;
 		onManageKeys?: () => void;
 		onsubmit?: (payload: { text: string; mode: ComposerMode }) => void;
 	};
@@ -54,6 +58,7 @@
 		enterSends = true,
 		clearOnSubmit = true,
 		showVoice = true,
+		voiceState = 'idle',
 		attached = $bindable<string[]>([]),
 		models,
 		modelsLoading = false,
@@ -63,8 +68,11 @@
 		modelLabels,
 		textarea = $bindable<HTMLTextAreaElement | undefined>(),
 		header,
+		actions,
 		onattach,
 		onvoice,
+		oninput,
+		onkeydown: onKeyDownProp,
 		onManageKeys,
 		onsubmit,
 	}: Props = $props();
@@ -87,6 +95,8 @@
 	}
 
 	function onkeydown(event: KeyboardEvent) {
+		onKeyDownProp?.(event);
+		if (event.defaultPrevented) return;
 		if (event.key === 'Enter' && !event.shiftKey && (enterSends || event.metaKey || event.ctrlKey)) {
 			event.preventDefault();
 			handleSubmit();
@@ -124,6 +134,8 @@
 			bind:this={textarea}
 			bind:value
 			rows={compact ? 2 : 3}
+			enterkeyhint="send"
+			{oninput}
 			{onkeydown}
 			placeholder={labels.placeholder ?? 'Ask Nomi anything, attach receipts for Dana, or describe an app to build…'}
 			aria-label={labels.ariaLabel ?? 'Prompt'}
@@ -189,8 +201,18 @@
 					{onManageKeys}
 				/>
 				<div class="pc-actions">
+					{#if actions}
+						{@render actions()}
+					{/if}
 					{#if showVoice}
-						<button type="button" class="pc-mic" aria-label={labels.voiceAria ?? 'Voice input'} onclick={() => onvoice?.()}>
+						<button
+							type="button"
+							class="pc-mic"
+							data-listening={voiceState === 'listening' ? 'true' : undefined}
+							aria-pressed={voiceState === 'listening'}
+							aria-label={labels.voiceAria ?? 'Voice input'}
+							onclick={() => onvoice?.()}
+						>
 							<Icon icon={Mic} size={14} />
 						</button>
 					{/if}
@@ -289,13 +311,28 @@
 		gap: 5px;
 		height: 30px;
 		padding-inline: 10px;
-		border-radius: 8px;
+		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 		color: var(--nv-text-2);
 		font-size: 12px;
 		font-weight: 500;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-attach:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pc-attach:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
 	}
 
 	.pc-pills {
@@ -314,13 +351,27 @@
 		gap: 5px;
 		height: 24px;
 		padding-inline: 8px;
-		border-radius: 6px;
+		border-radius: var(--nv-r-xs);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text-3);
 		font-size: 12px;
 		font-weight: 500;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-pill:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pc-pill:hover {
+			color: var(--nv-text);
+		}
 	}
 
 	.pc-pill[data-active='true'] {
@@ -349,13 +400,33 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 30px;
-		height: 30px;
-		border-radius: 8px;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--nv-r-sm);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text-2);
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-mic:active {
+		transform: scale(0.95);
+	}
+
+	.pc-mic[data-listening='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pc-mic:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
 	}
 
 	.pc-send {
@@ -372,6 +443,14 @@
 		font-size: 12.5px;
 		font-weight: 600;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-send:not(:disabled):active {
+		transform: scale(0.97);
 	}
 
 	.pc-send:disabled {
@@ -379,9 +458,19 @@
 		cursor: not-allowed;
 	}
 
+	@media (pointer: coarse) {
+		.pc-input {
+			font-size: 16px;
+		}
+	}
+
 	@container (max-width: 620px) {
 		.pc-inner {
 			padding: 12px 12px 10px;
+		}
+
+		.pc-input {
+			font-size: 16px;
 		}
 
 		.pc-foot {
@@ -396,15 +485,28 @@
 		}
 
 		.pc-attach {
-			width: 30px;
+			width: 40px;
+			height: 40px;
 			padding-inline: 0;
 			justify-content: center;
+			border-radius: var(--nv-r-md);
+		}
+
+		.pc-pill {
+			height: 34px;
+			padding-inline: 10px;
+		}
+
+		.pc-mic {
+			width: 40px;
+			height: 40px;
 		}
 
 		.pc-send {
-			width: 34px;
-			height: 34px;
+			width: 42px;
+			height: 42px;
 			padding-inline: 0;
+			border-radius: var(--nv-r-md);
 		}
 	}
 </style>

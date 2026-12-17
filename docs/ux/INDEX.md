@@ -2,20 +2,21 @@
 
 Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read the story before you change a page, and update it in the same PR.
 
-49 stories · 18 designed · 28 proposed · 3 building · 0 shipped
+51 stories · 15 designed · 16 proposed · 8 building · 12 shipped
 
 ## How this works
 
-- **Add a story (+ `.pen` flow):** `node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>` picks the next free id, writes both `flows/<ID>-<slug>.md` and `flows/<ID>-<slug>.pen` (starter screens + flow arrows), and adds its row here. Ids are never reused or renumbered; a new area gets a new domain.
-- **Preview & edit flows visually:** Open `/flows` locally (`http://localhost:5175/flows`) or on the live staging/production `nomi-gallery` Cloudflare link to browse every story's synced `.pen` canvas, edit frames/arrows, and save directly back to the repo.
+- **Add a story (+ `.flow.json` manifest):** `node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>` picks the next free id, writes both `flows/<ID>-<slug>.md` and `flows/<ID>-<slug>.flow.json` (starter frames + connected flow arrows), and adds its row here. Ids are never reused or renumbered; a new area gets a new domain.
+- **Capture real Dark & Light screenshots:** Code is the single source of truth — zero `.pen` files live under `docs/ux/flows/`. After building or updating a route on `$lib/ui/`, run `cd frontend-new && npm run build && npm run flows:snap` to auto-capture real Dark & Light WebP screenshots (`1280×800` desktop + `390×844` mobile) into `docs/ux/flows/captures/<ID>/` and sync `<ID>-<slug>.flow.json`.
+- **Preview & edit flows visually:** Open `/flows` locally (`http://localhost:5175/flows`) or on the live staging/production `nomi-gallery` Cloudflare link to browse every story's screenshot-captured flow canvas, toggle Dark/Light captures, edit frames/arrows, and save directly back to the repo.
 - **Statuses:**
   - `proposed`: the story and acceptance are agreed.
   - `designed`: it works in `/redesign` and `/ds`, with happy path, states, viewports and `$lib/ui` components written down. States still marked "Not designed yet" are allowed here.
   - `building`: the production route is moving to `$lib/ui` (needs the PR number, and every state designed).
   - `shipped`: the production route renders with `$lib/ui`, has a Playwright e2e and every verification box is ticked.
   - `deprecated`: replaced; "Superseded by" names the new story.
-- **Same PR:** a new page needs a story; a changed flow updates its story; a component promoted to `$lib/ui` names the stories that use it.
-- **Enforced by** `frontend-new/src/lib/ui/lint/uxFlowLint.test.ts`: this table and `flows/` stay in sync, every user-facing page is covered, every route and `src/lib/ui` path exists, and each status has the detail it needs.
+- **Same PR:** a new page needs a story; a changed flow updates its story, `.flow.json`, and captured screenshots; a component promoted to `$lib/ui` names the stories that use it.
+- **Enforced by** `frontend-new/src/lib/ui/lint/uxFlowLint.test.ts`: this table and `flows/` stay in sync, zero `.pen` files exist under `docs/ux/flows/`, every `.flow.json` and referenced capture WebP exists and is valid, every user-facing page is covered, every route and `src/lib/ui` path exists, and each status has the detail it needs.
 
 ## AUTH — Sign-up, sign-in and legal
 
@@ -34,27 +35,27 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 
 | ID | Story | Routes | Status |
 |---|---|---|---|
-| [HOME-01](flows/HOME-01-home-composer.md) | Start from one calm composer | `/(app)` | `designed` |
-| [HOME-02](flows/HOME-02-crew-list.md) | Chat with any crew member directly | `/(app)/chats` | `designed` |
-| [HOME-03](flows/HOME-03-command-palette.md) | Jump anywhere with ⌘K | `/(app)` | `designed` |
-| [HOME-04](flows/HOME-04-switch-workspace.md) | Switch between personal and client workspaces | `/(app)`, `/(app)/settings/workspaces` | `designed` |
-| [HOME-05](flows/HOME-05-custom-crew.md) | Create and tune my own crew member | `/(app)/settings/crew` | `proposed` |
+| [HOME-01](flows/HOME-01-home-composer.md) | Start from one calm composer | `/(app)` | `building` |
+| [HOME-02](flows/HOME-02-crew-list.md) | Chat with any crew member directly | `/(app)/chats` | `shipped` |
+| [HOME-03](flows/HOME-03-command-palette.md) | Jump anywhere with ⌘K | `/(app)` | `building` |
+| [HOME-04](flows/HOME-04-switch-workspace.md) | Switch between personal and client workspaces | `/(app)`, `/(app)/settings/workspaces` | `building` |
+| [HOME-05](flows/HOME-05-custom-crew.md) | Create and tune my own crew member | `/(app)/settings/crew` | `building` |
 
 ## CHAT — Chat with the crew
 
 | ID | Story | Routes | Status |
 |---|---|---|---|
-| [CHAT-01](flows/CHAT-01-send-and-watch.md) | Send a message and watch the crew work | `/(app)/chat/[id]`, `/(app)/chat/new` | `designed` |
-| [CHAT-02](flows/CHAT-02-approve-a-plan.md) | Approve a plan before the crew runs it | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-03](flows/CHAT-03-text-responses.md) | Read text replies clearly: prose, code, tables and sources | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-04](flows/CHAT-04-files-and-voice.md) | Attach files or speak, with honest limits | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-05](flows/CHAT-05-message-actions.md) | Copy, rate, edit, retry or delete a message | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-06](flows/CHAT-06-long-threads.md) | Keep long multi-crew threads under control | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-07](flows/CHAT-07-weak-connection.md) | Keep working on a weak connection | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-08](flows/CHAT-08-share-a-chat.md) | Share a read-only chat link | `/(app)/chat/[id]`, `/shared/[token]` | `proposed` |
-| [CHAT-09](flows/CHAT-09-specialist-cards.md) | See specialist results as clear cards | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-10](flows/CHAT-10-artifact-responses.md) | Open what the crew made: files, designs, decks and builds | `/(app)/chat/[id]` | `proposed` |
-| [CHAT-11](flows/CHAT-11-honest-failures.md) | Understand when a reply fails or stops | `/(app)/chat/[id]` | `proposed` |
+| [CHAT-01](flows/CHAT-01-send-and-watch.md) | Send a message and watch the crew work | `/(app)/chat/[id]`, `/(app)/chat/new` | `shipped` |
+| [CHAT-02](flows/CHAT-02-approve-a-plan.md) | Approve a plan before the crew runs it | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-03](flows/CHAT-03-text-responses.md) | Read text replies clearly: prose, code, tables and sources | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-04](flows/CHAT-04-files-and-voice.md) | Attach files or speak, with honest limits | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-05](flows/CHAT-05-message-actions.md) | Copy, rate, edit, retry or delete a message | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-06](flows/CHAT-06-long-threads.md) | Keep long multi-crew threads under control | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-07](flows/CHAT-07-weak-connection.md) | Keep working on a weak connection | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-08](flows/CHAT-08-share-a-chat.md) | Share a read-only chat link | `/(app)/chat/[id]`, `/shared/[token]` | `shipped` |
+| [CHAT-09](flows/CHAT-09-specialist-cards.md) | See specialist results as clear cards | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-10](flows/CHAT-10-artifact-responses.md) | Open what the crew made: files, designs, decks and builds | `/(app)/chat/[id]` | `shipped` |
+| [CHAT-11](flows/CHAT-11-honest-failures.md) | Understand when a reply fails or stops | `/(app)/chat/[id]` | `shipped` |
 
 ## BUILD — Build workspace and studios
 

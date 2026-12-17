@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "storyId": "AUTH-03",
+  "route": "/(auth)/sign-in",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "auth-03-main",
+      "title": "AUTH-03 — Sign in",
+      "frameIds": [
+        "auth-03-entry",
+        "auth-03-password",
+        "auth-03-error",
+        "auth-03-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-03-entry",
+      "name": "1 · Sign in (Email / Google)",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/sign-in",
+      "caption": "Primary sign-in entry with Google OAuth and email code.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-03/signin-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-03/signin-desktop-light.webp"
+      }
+    },
+    {
+      "id": "auth-03-password",
+      "name": "2 · Sign in with password",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/sign-in?with=password",
+      "caption": "Password sign-in fallback with show/hide toggle and forgot-password link.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-03/signin-password-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-03/signin-password-light.webp"
+      }
+    },
+    {
+      "id": "auth-03-error",
+      "name": "Error · Wrong credentials",
+      "x": 1420,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "error",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/sign-in?with=password",
+      "caption": "Plain human error banner with preserved email input.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-03/signin-error-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-03/signin-error-light.webp"
+      }
+    },
+    {
+      "id": "auth-03-mobile",
+      "name": "Mobile · Sign in",
+      "x": 0,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/sign-in",
+      "caption": "390px mobile sign-in.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/AUTH-03/signin-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/AUTH-03/signin-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-03-e1",
+      "fromFrameId": "auth-03-entry",
+      "toFrameId": "auth-03-password",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Use password",
+      "kind": "branch"
+    },
+    {
+      "id": "auth-03-e2",
+      "fromFrameId": "auth-03-password",
+      "toFrameId": "auth-03-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Invalid credentials",
+      "kind": "error"
+    },
+    {
+      "id": "auth-03-e3",
+      "fromFrameId": "auth-03-entry",
+      "toFrameId": "auth-03-mobile",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

@@ -15,27 +15,26 @@ async function chatWithPlan(title: string) {
 	return { account, sessionId: session_id };
 }
 
-test('a proposed plan asks under its steps, and Run plan starts it as the person’s go-ahead', async ({ page, context }) => {
+test('a proposed plan shows its steps, and Start plan runs it as the person’s go-ahead', async ({ page, context }) => {
 	const { account, sessionId } = await chatWithPlan('Pitch deck');
 	await signInAs(context, account);
 	await page.goto(`/chat/${sessionId}`, { waitUntil: 'networkidle' });
 
 	await expect(page.getByText('Draft the slides')).toBeVisible();
-	await expect(page.getByText('Ready to run this plan?')).toBeVisible();
-	await page.getByRole('button', { name: 'Run plan' }).click();
+	await expect(page.getByText('Ready to review')).toBeVisible();
+	await page.getByRole('button', { name: 'Start plan' }).click();
 	await expect
 		.poll(async () => (await messagesOf(account, sessionId)).some((message) => message.sender === 'user' && message.content.startsWith('Run the plan "Pitch deck" now')))
 		.toBe(true);
-	await expect(page.getByText('Ready to run this plan?')).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Start plan' })).toHaveCount(0);
 });
 
-test('Research only asks the crew to look into it without running anything', async ({ page, context }) => {
+test('Check first asks the crew to look into it without running anything', async ({ page, context }) => {
 	const { account, sessionId } = await chatWithPlan('Bank deck');
 	await signInAs(context, account);
 	await page.goto(`/chat/${sessionId}`, { waitUntil: 'networkidle' });
 
-	await page.getByRole('radio', { name: /Research only/ }).check();
-	await page.getByRole('button', { name: 'Run plan' }).click();
+	await page.getByRole('button', { name: 'Check first' }).click();
 	await expect
 		.poll(async () => (await messagesOf(account, sessionId)).some((message) => message.sender === 'user' && message.content.startsWith('Only research the plan "Bank deck"')))
 		.toBe(true);

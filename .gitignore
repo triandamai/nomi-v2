@@ -4,6 +4,7 @@
 !.claude/settings.json
 !.claude/agents/
 !.claude/hooks/
+!.claude/rules/
 !.claude/skills/
 .junie/
 .superpowers/

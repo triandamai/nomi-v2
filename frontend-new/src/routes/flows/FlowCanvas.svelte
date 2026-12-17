@@ -1,6 +1,8 @@
 <script lang="ts">
 	import {
 		ArrowRight,
+		Camera,
+		Crosshair,
 		Eye,
 		Hand,
 		Maximize2,
@@ -8,23 +10,19 @@
 		MousePointer2,
 		Pencil,
 		Plus,
-		RectangleHorizontal,
 		Redo2,
 		Save,
 		SlidersHorizontal,
-		Square,
 		SquarePlus,
-		TextCursorInput,
-		Type,
 		Undo2,
 	} from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import { hitTestFlowScene, paintFlowScene } from '$lib/flows/canvas';
-	import { findPenNode, getSceneBounds, type InsertElementKind, type ParsedFlowScene } from '$lib/flows/document';
+	import { getSceneBounds, resolveFrameCapturePath, type ParsedFlowScene } from '$lib/flows/document';
+	import { computeRedlines, hitTestInspectElement, type RedlineSegment } from '$lib/flows/inspect';
 	import { anchorPoint, inferBestSides, routeDraftArrow, routeFlowEdge, type Point, type RoutedEdge } from '$lib/flows/routing';
-	import type { FlowEdgeSide, FlowTheme } from '$lib/flows/types';
+	import type { FlowEdgeSide, FlowFrame, FlowInspectElement, FlowTheme } from '$lib/flows/types';
 	import FlowMinimap from './FlowMinimap.svelte';
 
 	type CanvasTool = 'select' | 'pan' | 'connect';
@@ -32,6 +30,9 @@
 	type Props = {
 		scene: ParsedFlowScene;
 		theme: FlowTheme;
+		captures: Record<string, string>;
+		inspectByCapture: Record<string, FlowInspectElement[]>;
+		capturesLoading: boolean;
 		presetKey: string;
 		devMode: boolean;
 		editMode: boolean;
@@ -40,21 +41,21 @@
 		saveLabel: string;
 		appOrigin: string;
 		landingOrigin: string;
-		selectedNodeId: string | null;
+		selectedFrameId: string | null;
 		selectedEdgeId: string | null;
+		selectedInspect: { frameId: string; elementId: string } | null;
 		liveFrameIds: string[];
 		canUndo: boolean;
 		canRedo: boolean;
 		inspectorOpen: boolean;
-		onselectNode: (nodeId: string | null) => void;
+		onselectFrame: (frameId: string | null) => void;
 		onselectEdge: (edgeId: string | null) => void;
+		onselectInspect: (sel: { frameId: string; elementId: string } | null) => void;
 		onbeginGesture: () => void;
 		onmoveFrame: (frameId: string, x: number, y: number) => void;
 		onresizeFrame: (frameId: string, width: number, height: number) => void;
-		onupdateText: (nodeId: string, content: string) => void;
-		oncreateEdge: (fromFrameId: string, toFrameId: string, fromSide: FlowEdgeSide, toSide: FlowEdgeSide, fromNodeId?: string) => void;
+		oncreateEdge: (fromFrameId: string, toFrameId: string, fromSide: FlowEdgeSide, toSide: FlowEdgeSide) => void;
 		onaddFrame: () => void;
-		onaddElement: (kind: InsertElementKind) => void;
 		ondeleteSelected: () => void;
 		ontoggleEdit: () => void;
 		ontoggleInspector: () => void;
@@ -67,6 +68,9 @@
 	let {
 		scene,
 		theme,
+		captures,
+		inspectByCapture,
+		capturesLoading,
 		presetKey,
 		devMode,
 		editMode,
@@ -75,21 +79,21 @@
 		saveLabel,
 		appOrigin,
 		landingOrigin,
-		selectedNodeId,
+		selectedFrameId,
 		selectedEdgeId,
+		selectedInspect,
 		liveFrameIds,
 		canUndo,
 		canRedo,
 		inspectorOpen,
-		onselectNode,
+		onselectFrame,
 		onselectEdge,
+		onselectInspect,
 		onbeginGesture,
 		onmoveFrame,
 		onresizeFrame,
-		onupdateText,
 		oncreateEdge,
 		onaddFrame,
-		onaddElement,
 		ondeleteSelected,
 		ontoggleEdit,
 		ontoggleInspector,
@@ -99,36 +103,35 @@
 		onsave,
 	}: Props = $props();
 
-	const MIN_ZOOM = 0.2;
-	const MAX_ZOOM = 2.4;
+	const MIN_ZOOM = 0.08;
+	const MAX_ZOOM = 2.0;
 
 	let hostEl = $state<HTMLDivElement>();
-	let canvasEl = $state<HTMLCanvasElement>();
 	let stageSize = $state({ w: 0, h: 0 });
 	let panX = $state(80);
 	let panY = $state(96);
-	let zoom = $state(0.68);
+	let zoom = $state(0.5);
 	let tool = $state<CanvasTool>('select');
 	let spaceHeld = $state(false);
-	let hoveredNodeId = $state<string | null>(null);
+	let hoveredFrameId = $state<string | null>(null);
 	let hoveredEdgeId = $state<string | null>(null);
-	let fps = $state(60);
-	let lastRenderMs = $state(0);
+	let hoveredInspect = $state<{ frameId: string; element: FlowInspectElement } | null>(null);
 
 	let panDrag = $state<{ pointerId: number; x: number; y: number; originX: number; originY: number; moved: boolean } | null>(null);
 	let frameDrag = $state<{ pointerId: number; frameId: string; startWorldX: number; startWorldY: number; origX: number; origY: number; moved: boolean; recorded: boolean } | null>(null);
 	let resizeDrag = $state<{ pointerId: number; frameId: string; startWorldX: number; startWorldY: number; origW: number; origH: number; recorded: boolean } | null>(null);
-	let connectDrag = $state<{ fromFrameId: string; fromNodeId?: string; fromSide: FlowEdgeSide; start: Point; cursor: Point } | null>(null);
-	let inlineEdit = $state<{ nodeId: string; x: number; y: number; width: number; value: string } | null>(null);
+	let connectDrag = $state<{ fromFrameId: string; fromSide: FlowEdgeSide; start: Point; cursor: Point } | null>(null);
 	let fittedKey = $state('');
 
+	const inspectActive = $derived(devMode && !editMode);
 	const activeTool = $derived<CanvasTool>(spaceHeld ? 'pan' : editMode ? tool : 'pan');
+	const invZoom = $derived(Math.max(0.5, Math.min(4, 1 / Math.max(0.15, zoom))));
 
 	const routedEdges = $derived.by<RoutedEdge[]>(() => {
 		const out: RoutedEdge[] = [];
 		for (const edge of scene.edges) {
-			const fromRect = (edge.fromNodeId ? scene.nodeBounds.get(edge.fromNodeId) : undefined) ?? scene.nodeBounds.get(edge.fromFrameId);
-			const toRect = (edge.toNodeId ? scene.nodeBounds.get(edge.toNodeId) : undefined) ?? scene.nodeBounds.get(edge.toFrameId);
+			const fromRect = scene.frameBounds.get(edge.fromFrameId);
+			const toRect = scene.frameBounds.get(edge.toFrameId);
 			if (!fromRect || !toRect) continue;
 			out.push(routeFlowEdge(edge, fromRect, toRect));
 		}
@@ -151,17 +154,47 @@
 				minY = Math.min(minY, f.y);
 			}
 			if (Number.isFinite(minX) && Number.isFinite(minY)) {
-				out.push({ id: sec.id, title: sec.title, x: minX, y: minY - 46 });
+				out.push({ id: sec.id, title: sec.title, x: minX, y: minY - 56 });
 			}
 		}
 		return out;
 	});
 
+	function hitTestFrame(worldX: number, worldY: number): FlowFrame | null {
+		for (let i = scene.frames.length - 1; i >= 0; i--) {
+			const f = scene.frames[i];
+			if (worldX >= f.x && worldX <= f.x + f.width && worldY >= f.y && worldY <= f.y + f.height) {
+				return f;
+			}
+		}
+		return null;
+	}
+
+	function frameImageSrc(frame: FlowFrame): string | null {
+		const rel = resolveFrameCapturePath(frame, theme);
+		if (!rel) return null;
+		return captures[rel] ?? null;
+	}
+
+	function frameInspectElements(frame: FlowFrame): FlowInspectElement[] {
+		const rel = resolveFrameCapturePath(frame, theme);
+		if (!rel) return [];
+		return inspectByCapture[rel] ?? [];
+	}
+
+	function redlinesForFrame(frame: FlowFrame, elements: FlowInspectElement[]): RedlineSegment[] {
+		if (!inspectActive || !selectedInspect || selectedInspect.frameId !== frame.id) return [];
+		const sel = elements.find((el) => el.id === selectedInspect.elementId);
+		if (!sel) return [];
+		const target = hoveredInspect && hoveredInspect.frameId === frame.id ? hoveredInspect.element : null;
+		return computeRedlines(sel, target, frame.width, frame.height);
+	}
+
 	export function fitToScreen() {
 		if (stageSize.w < 10 || stageSize.h < 10) return;
 		const bounds = getSceneBounds(scene.frames);
-		const padX = 96;
-		const padY = 120;
+		const padX = Math.min(96, Math.max(24, stageSize.w * 0.06));
+		const padY = Math.min(120, Math.max(64, stageSize.h * 0.1));
 		const zx = (stageSize.w - padX * 2) / Math.max(1, bounds.width);
 		const zy = (stageSize.h - padY * 2) / Math.max(1, bounds.height);
 		const nextZoom = Math.max(MIN_ZOOM, Math.min(1, Math.min(zx, zy)));
@@ -170,11 +203,37 @@
 		panY = Math.round((stageSize.h - bounds.height * zoom) / 2 - bounds.y * zoom + 16);
 	}
 
-	export function focusNode(nodeId: string) {
-		const b = scene.nodeBounds.get(nodeId);
+	export function focusFrame(frameId: string) {
+		const b = scene.frameBounds.get(frameId);
 		if (!b || stageSize.w < 10) return;
+		const targetZoom = Math.max(zoom, Math.min(0.85, (stageSize.w * 0.72) / Math.max(1, b.width)));
+		zoom = Math.round(targetZoom * 100) / 100;
 		panX = Math.round(stageSize.w / 2 - (b.x + b.width / 2) * zoom);
 		panY = Math.round(stageSize.h / 2 - (b.y + b.height / 2) * zoom);
+	}
+
+	export function focusInspectElement(frameId: string, _element: FlowInspectElement) {
+		const b = scene.frameBounds.get(frameId);
+		const w = hostEl?.clientWidth || stageSize.w;
+		const h = hostEl?.clientHeight || stageSize.h;
+		if (!b || w < 10) return;
+		const zx = (w - 64) / Math.max(1, b.width);
+		const zy = (h - 116) / Math.max(1, b.height);
+		const targetZoom = Math.max(0.32, Math.min(0.92, Math.min(zx, zy)));
+		zoom = Math.round(targetZoom * 100) / 100;
+		panX = Math.round((w - b.width * zoom) / 2 - b.x * zoom);
+		panY = Math.round((h - b.height * zoom) / 2 - b.y * zoom + 16);
+	}
+
+	function inspectTagLayout(el: FlowInspectElement, frame: FlowFrame, forceBelow = false): { alignRight: boolean; style: string } {
+		const alignRight = el.x > frame.width - 170 * invZoom;
+		const placeBelow = forceBelow || el.y < 36 * invZoom;
+		const x = alignRight ? el.x + el.w : el.x;
+		const y = placeBelow ? el.y + el.h + 6 * invZoom : el.y - 24 * invZoom;
+		const style = alignRight
+			? `transform: translate(${x}px, ${y}px) translateX(-100%) scale(${invZoom});`
+			: `transform: translate(${x}px, ${y}px) scale(${invZoom});`;
+		return { alignRight, style };
 	}
 
 	$effect(() => {
@@ -187,7 +246,7 @@
 	});
 
 	$effect(() => {
-		const storyKey = `${scene.doc.flow?.storyId ?? 'none'}:${presetKey}:${scene.frames.length > 0}`;
+		const storyKey = `${scene.doc.storyId}:${presetKey}:${scene.frames.length}`;
 		if (stageSize.w > 40 && storyKey !== fittedKey) {
 			fittedKey = storyKey;
 			fitToScreen();
@@ -195,37 +254,7 @@
 	});
 
 	$effect(() => {
-		void stageSize.w;
-		void stageSize.h;
-		if (!canvasEl) return;
-		const t0 = performance.now();
-		paintFlowScene(canvasEl, scene, {
-			panX,
-			panY,
-			zoom,
-			theme,
-			selectedNodeId,
-			hoveredNodeId: activeTool === 'pan' ? null : hoveredNodeId,
-		});
-		lastRenderMs = Math.max(0.1, Math.round((performance.now() - t0) * 10) / 10);
-	});
-
-	$effect(() => {
-		if (!devMode) return;
-		let framesCount = 0;
-		let start = performance.now();
-		let raf = 0;
-		const tick = (now: number) => {
-			framesCount += 1;
-			if (now - start >= 1000) {
-				fps = Math.round((framesCount * 1000) / (now - start));
-				framesCount = 0;
-				start = now;
-			}
-			raf = requestAnimationFrame(tick);
-		};
-		raf = requestAnimationFrame(tick);
-		return () => cancelAnimationFrame(raf);
+		if (!inspectActive) hoveredInspect = null;
 	});
 
 	function toWorld(clientX: number, clientY: number): { localX: number; localY: number; worldX: number; worldY: number } {
@@ -259,7 +288,7 @@
 		if (!hostEl) return;
 		if (event.pointerType === 'mouse' && event.button !== 0 && event.button !== 1) return;
 		const at = toWorld(event.clientX, event.clientY);
-		const hit = hitTestFlowScene(scene, at.worldX, at.worldY, editMode);
+		const hit = hitTestFrame(at.worldX, at.worldY);
 
 		if (event.button === 1 || activeTool === 'pan' || !hit) {
 			hostEl.setPointerCapture(event.pointerId);
@@ -268,13 +297,12 @@
 		}
 
 		if (editMode && tool === 'connect') {
-			const rect = scene.nodeBounds.get(hit.nodeId) ?? scene.nodeBounds.get(hit.frameId);
+			const rect = scene.frameBounds.get(hit.id);
 			if (rect) {
 				hostEl.setPointerCapture(event.pointerId);
 				const start = anchorPoint(rect, 'right');
 				connectDrag = {
-					fromFrameId: hit.frameId,
-					fromNodeId: hit.isFrame ? undefined : hit.nodeId,
+					fromFrameId: hit.id,
 					fromSide: 'right',
 					start,
 					cursor: { x: at.worldX, y: at.worldY },
@@ -283,52 +311,26 @@
 			}
 		}
 
-		if (editMode && tool === 'select' && hit.isFrame) {
-			const f = scene.frames.find((item) => item.id === hit.frameId);
-			if (f) {
-				hostEl.setPointerCapture(event.pointerId);
-				frameDrag = {
-					pointerId: event.pointerId,
-					frameId: f.id,
-					startWorldX: at.worldX,
-					startWorldY: at.worldY,
-					origX: f.x,
-					origY: f.y,
-					moved: false,
-					recorded: false,
-				};
-				onselectEdge(null);
-				onselectNode(f.id);
-				return;
-			}
+		if (editMode && tool === 'select') {
+			hostEl.setPointerCapture(event.pointerId);
+			frameDrag = {
+				pointerId: event.pointerId,
+				frameId: hit.id,
+				startWorldX: at.worldX,
+				startWorldY: at.worldY,
+				origX: hit.x,
+				origY: hit.y,
+				moved: false,
+				recorded: false,
+			};
+			onselectEdge(null);
+			onselectInspect(null);
+			onselectFrame(hit.id);
+			return;
 		}
 
 		onselectEdge(null);
-		onselectNode(hit.nodeId);
-	}
-
-	function handleDoubleClick(event: MouseEvent) {
-		if (!editMode || !hostEl) return;
-		const at = toWorld(event.clientX, event.clientY);
-		const hit = hitTestFlowScene(scene, at.worldX, at.worldY, true);
-		if (!hit) return;
-		const penNode = findPenNode(scene.doc.children, hit.nodeId);
-		if (!penNode || penNode.type !== 'text') return;
-		const b = scene.nodeBounds.get(hit.nodeId);
-		if (!b) return;
-		inlineEdit = {
-			nodeId: hit.nodeId,
-			x: b.x,
-			y: b.y,
-			width: Math.max(200, Math.min(340, b.width + 24)),
-			value: penNode.content ?? '',
-		};
-	}
-
-	function commitInlineEdit() {
-		if (!inlineEdit) return;
-		onupdateText(inlineEdit.nodeId, inlineEdit.value);
-		inlineEdit = null;
+		onselectFrame(hit.id);
 	}
 
 	function startResize(event: PointerEvent, frameId: string, width: number, height: number) {
@@ -392,8 +394,20 @@
 			return;
 		}
 
+		if (inspectActive) {
+			const hitFrame = hitTestFrame(at.worldX, at.worldY);
+			if (hitFrame && !liveFrameIds.includes(hitFrame.id)) {
+				const els = frameInspectElements(hitFrame);
+				const hitEl = hitTestInspectElement(els, at.worldX - hitFrame.x, at.worldY - hitFrame.y);
+				hoveredInspect = hitEl ? { frameId: hitFrame.id, element: hitEl } : null;
+			} else {
+				hoveredInspect = null;
+			}
+			return;
+		}
+
 		if (activeTool !== 'pan') {
-			hoveredNodeId = hitTestFlowScene(scene, at.worldX, at.worldY, editMode)?.nodeId ?? null;
+			hoveredFrameId = hitTestFrame(at.worldX, at.worldY)?.id ?? null;
 		}
 	}
 
@@ -404,12 +418,12 @@
 		const at = toWorld(event.clientX, event.clientY);
 
 		if (connectDrag) {
-			const target = hitTestFlowScene(scene, at.worldX, at.worldY, false);
-			if (target && target.frameId !== connectDrag.fromFrameId) {
-				const fromRect = scene.nodeBounds.get(connectDrag.fromFrameId);
-				const toRect = scene.nodeBounds.get(target.frameId);
+			const target = hitTestFrame(at.worldX, at.worldY);
+			if (target && target.id !== connectDrag.fromFrameId) {
+				const fromRect = scene.frameBounds.get(connectDrag.fromFrameId);
+				const toRect = scene.frameBounds.get(target.id);
 				const sides = fromRect && toRect ? inferBestSides(fromRect, toRect) : { fromSide: connectDrag.fromSide, toSide: 'left' as FlowEdgeSide };
-				oncreateEdge(connectDrag.fromFrameId, target.frameId, connectDrag.fromSide, sides.toSide, connectDrag.fromNodeId);
+				oncreateEdge(connectDrag.fromFrameId, target.id, connectDrag.fromSide, sides.toSide);
 			}
 			connectDrag = null;
 			return;
@@ -429,13 +443,25 @@
 			const wasMoved = panDrag.moved;
 			panDrag = null;
 			if (!wasMoved) {
-				const hit = hitTestFlowScene(scene, at.worldX, at.worldY, false);
+				const hit = hitTestFrame(at.worldX, at.worldY);
 				if (hit) {
+					if (inspectActive && !liveFrameIds.includes(hit.id)) {
+						const els = frameInspectElements(hit);
+						const hitEl = hitTestInspectElement(els, at.worldX - hit.x, at.worldY - hit.y);
+						if (hitEl) {
+							onselectEdge(null);
+							onselectFrame(hit.id);
+							onselectInspect({ frameId: hit.id, elementId: hitEl.id });
+							return;
+						}
+					}
 					onselectEdge(null);
-					onselectNode(hit.nodeId);
+					onselectInspect(null);
+					onselectFrame(hit.id);
 				} else {
 					onselectEdge(null);
-					onselectNode(null);
+					onselectInspect(null);
+					onselectFrame(null);
 				}
 			}
 		}
@@ -443,7 +469,7 @@
 
 	function startPortConnect(event: PointerEvent, frameId: string, side: FlowEdgeSide) {
 		event.stopPropagation();
-		const rect = scene.nodeBounds.get(frameId);
+		const rect = scene.frameBounds.get(frameId);
 		if (!rect || !hostEl) return;
 		hostEl.setPointerCapture(event.pointerId);
 		const start = anchorPoint(rect, side);
@@ -489,6 +515,10 @@
 			event.preventDefault();
 			return;
 		}
+		if (event.key === 'Escape' && selectedInspect) {
+			onselectInspect(null);
+			return;
+		}
 		if (!editMode) return;
 		const key = event.key.toLowerCase();
 		if (key === 'v') tool = 'select';
@@ -518,17 +548,15 @@
 	bind:this={hostEl}
 	class="fc-stage"
 	data-nv-dot-canvas
-	data-cursor={connectDrag ? 'crosshair' : panDrag?.moved ? 'grabbing' : activeTool === 'pan' ? 'grab' : tool === 'connect' ? 'crosshair' : 'default'}
+	data-cursor={connectDrag ? 'crosshair' : panDrag?.moved ? 'grabbing' : inspectActive && hoveredInspect ? 'pointer' : activeTool === 'pan' ? 'grab' : tool === 'connect' ? 'crosshair' : 'default'}
 	role="application"
 	aria-label="Interactive UI flow canvas"
 	onwheel={handleWheel}
-	ondblclick={handleDoubleClick}
 	onpointerdown={handlePointerDown}
 	onpointermove={handlePointerMove}
 	onpointerup={handlePointerUp}
+	onpointerleave={() => (hoveredInspect = null)}
 >
-	<canvas bind:this={canvasEl} class="fc-canvas"></canvas>
-
 	<div class="fc-world" style={`transform: translate(${panX}px, ${panY}px) scale(${zoom});`}>
 		{#each sectionHeaders as sec (sec.id)}
 			<div class="fc-sec-title" style={`transform: translate(${sec.x}px, ${sec.y}px);`}>
@@ -537,15 +565,28 @@
 		{/each}
 
 		{#each scene.frames as frame (frame.id)}
-			{@const isSelected = selectedNodeId === frame.id}
+			{@const isSelected = selectedFrameId === frame.id}
+			{@const isHovered = hoveredFrameId === frame.id && activeTool !== 'pan'}
 			{@const isLive = liveFrameIds.includes(frame.id)}
+			{@const captureSrc = frameImageSrc(frame)}
+			{@const hasCaptureRef = Boolean(frame.captures?.dark || frame.captures?.light)}
+			{@const inspectEls = frameInspectElements(frame)}
+			{@const selInspectEl = inspectActive && selectedInspect?.frameId === frame.id ? inspectEls.find((e) => e.id === selectedInspect.elementId) ?? null : null}
+			{@const hovInspectEl = inspectActive && hoveredInspect?.frameId === frame.id ? hoveredInspect.element : null}
+			{@const redlines = redlinesForFrame(frame, inspectEls)}
+			{@const radius = frame.viewport === 'mobile' ? 36 : 14}
+
 			<div
 				class="fc-frame-head"
-				style={`transform: translate(${frame.x}px, ${frame.y - 24}px); width: ${frame.width}px;`}
+				style={`transform: translate(${frame.x}px, ${frame.y - 28}px); width: ${frame.width}px;`}
 			>
 				<span class="fc-frame-name" data-selected={isSelected}>{frame.name}</span>
-				<span class="fc-frame-meta">{frame.meta.state}</span>
-				{#if frame.meta.liveRoute}
+				<span class="fc-frame-meta">{frame.state}</span>
+				<span class="fc-frame-dims">{frame.width}×{frame.height}</span>
+				{#if inspectActive && inspectEls.length > 0}
+					<span class="fc-inspect-count">{inspectEls.length} els</span>
+				{/if}
+				{#if frame.liveRoute}
 					<button
 						type="button"
 						class="fc-live-btn"
@@ -560,21 +601,136 @@
 				{/if}
 			</div>
 
-			{#if isLive && frame.meta.liveRoute}
-				<div
-					class="fc-live-overlay"
-					role="region"
-					aria-label={`Live preview frame ${frame.name}`}
-					style={`transform: translate(${frame.x}px, ${frame.y}px); width: ${frame.width}px; height: ${frame.height}px; border-radius: ${frame.meta.viewport === 'mobile' ? '36px' : '14px'};`}
-					onpointerdown={(e) => e.stopPropagation()}
-				>
-					<iframe
-						title={`Live preview for ${frame.name}`}
-						src={resolveLiveIframeUrl(frame.meta.liveRoute)}
-						class="fc-live-iframe"
-					></iframe>
-				</div>
-			{/if}
+			<div
+				class="fc-frame-card"
+				data-selected={isSelected}
+				data-hovered={isHovered}
+				data-viewport={frame.viewport}
+				data-captured={Boolean(captureSrc)}
+				style={`transform: translate(${frame.x}px, ${frame.y}px); width: ${frame.width}px; height: ${frame.height}px; border-radius: ${radius}px;`}
+			>
+				{#if isLive && frame.liveRoute}
+					<div class="fc-live-box" role="region" aria-label={`Live preview frame ${frame.name}`} onpointerdown={(e) => e.stopPropagation()}>
+						<iframe
+							title={`Live preview for ${frame.name}`}
+							src={resolveLiveIframeUrl(frame.liveRoute)}
+							class="fc-live-iframe"
+						></iframe>
+					</div>
+				{:else if captureSrc}
+					<img
+						src={captureSrc}
+						alt={frame.name}
+						draggable="false"
+						class="fc-shot"
+					/>
+					{#if inspectActive && (hovInspectEl || selInspectEl || redlines.length > 0)}
+						<svg
+							class="fc-inspect-svg"
+							width={frame.width}
+							height={frame.height}
+							viewBox={`0 0 ${frame.width} ${frame.height}`}
+							aria-hidden="true"
+						>
+							{#if hovInspectEl && hovInspectEl.id !== selInspectEl?.id}
+								<rect
+									x={hovInspectEl.x}
+									y={hovInspectEl.y}
+									width={hovInspectEl.w}
+									height={hovInspectEl.h}
+									class="fc-insp-hover"
+									stroke-width={1.5 * invZoom}
+								/>
+							{/if}
+
+							{#if selInspectEl}
+								<rect
+									x={selInspectEl.x}
+									y={selInspectEl.y}
+									width={selInspectEl.w}
+									height={selInspectEl.h}
+									class="fc-insp-sel"
+									stroke-width={2 * invZoom}
+								/>
+							{/if}
+
+							{#each redlines as seg (seg.id)}
+								<line
+									x1={seg.x1}
+									y1={seg.y1}
+									x2={seg.x2}
+									y2={seg.y2}
+									class="fc-redline"
+									stroke-width={1.25 * invZoom}
+									stroke-dasharray={`${4 * invZoom} ${3 * invZoom}`}
+								/>
+							{/each}
+						</svg>
+
+						{#if hovInspectEl && hovInspectEl.id !== selInspectEl?.id}
+							{@const hovBelow = Boolean(selInspectEl && selInspectEl.y + selInspectEl.h <= hovInspectEl.y + 4)}
+							{@const hovTag = inspectTagLayout(hovInspectEl, frame, hovBelow)}
+							<div
+								class="fc-insp-tag fc-insp-tag-hover"
+								data-align={hovTag.alignRight ? 'right' : 'left'}
+								style={hovTag.style}
+							>
+								{hovInspectEl.component ?? hovInspectEl.tag} · {hovInspectEl.w}×{hovInspectEl.h}
+							</div>
+						{/if}
+
+						{#if selInspectEl}
+							{@const selBelow = Boolean(hovInspectEl && hovInspectEl.id !== selInspectEl.id && hovInspectEl.y + hovInspectEl.h <= selInspectEl.y + 4)}
+							{@const selTag = inspectTagLayout(selInspectEl, frame, selBelow)}
+							<div
+								class="fc-insp-tag fc-insp-tag-sel"
+								data-align={selTag.alignRight ? 'right' : 'left'}
+								style={selTag.style}
+							>
+								{selInspectEl.component ?? selInspectEl.tag} · {selInspectEl.w}×{selInspectEl.h}
+							</div>
+						{/if}
+
+						{#each redlines as seg (seg.id)}
+							<div
+								class="fc-redline-pill"
+								style={`transform: translate(${seg.midX}px, ${seg.midY}px) translate(-50%, -50%) scale(${invZoom});`}
+							>
+								{seg.label}
+							</div>
+						{/each}
+					{/if}
+				{:else if hasCaptureRef && capturesLoading}
+					<div class="fc-spec-card">
+						<div class="fc-spec-head">
+							<span class="fc-spec-badge">{scene.doc.storyId}</span>
+							<span class="fc-spec-state">{frame.state}</span>
+						</div>
+						<div class="fc-spec-body">
+							<p class="fc-spec-title">{frame.name}</p>
+							<p class="fc-spec-caption">Loading captured screen…</p>
+						</div>
+					</div>
+				{:else}
+					<div class="fc-spec-card">
+						<div class="fc-spec-head">
+							<span class="fc-spec-badge">{scene.doc.storyId}</span>
+							<span class="fc-spec-route">{frame.liveRoute ?? scene.doc.route}</span>
+							<span class="fc-spec-state">{frame.state}</span>
+						</div>
+						<div class="fc-spec-body">
+							<div class="fc-spec-icon">
+								<Icon icon={Camera} size={22} />
+							</div>
+							<p class="fc-spec-title">{frame.name}</p>
+							{#if frame.caption}
+								<p class="fc-spec-caption">{frame.caption}</p>
+							{/if}
+							<p class="fc-spec-hint">Run <code>npm run flows:snap</code> after building this screen on <code>$lib/ui/</code> to capture live Dark &amp; Light screenshots.</p>
+						</div>
+					</div>
+				{/if}
+			</div>
 		{/each}
 
 		<svg class="fc-arrows" aria-label="Flow connections">
@@ -589,13 +745,15 @@
 					data-active={active}
 					onpointerdown={(e) => {
 						e.stopPropagation();
-						onselectNode(null);
+						onselectFrame(null);
+						onselectInspect(null);
 						onselectEdge(re.edge.id);
 					}}
 					onkeydown={(e) => {
 						if (e.key === 'Enter' || e.key === ' ') {
 							e.preventDefault();
-							onselectNode(null);
+							onselectFrame(null);
+							onselectInspect(null);
 							onselectEdge(re.edge.id);
 						}
 					}}
@@ -604,9 +762,9 @@
 				>
 					<path d={re.path} class="fc-edge-hit" />
 					<path d={re.path} class="fc-edge-line" />
-					<circle cx={re.start.x} cy={re.start.y} r="3.5" class="fc-edge-origin" />
+					<circle cx={re.start.x} cy={re.start.y} r="4" class="fc-edge-origin" />
 					<polygon
-						points="-8,-4 0,0 -8,4"
+						points="-9,-4.5 0,0 -9,4.5"
 						transform={`translate(${re.end.x}, ${re.end.y}) rotate(${re.arrowAngle})`}
 						class="fc-edge-tip"
 					/>
@@ -617,7 +775,7 @@
 				<g class="fc-edge-group" data-kind="happy" data-active="true">
 					<path d={draftArrow.path} class="fc-edge-draft" />
 					<polygon
-						points="-8,-4 0,0 -8,4"
+						points="-9,-4.5 0,0 -9,4.5"
 						transform={`translate(${connectDrag.cursor.x}, ${connectDrag.cursor.y}) rotate(${draftArrow.angle})`}
 						class="fc-edge-tip"
 					/>
@@ -635,7 +793,8 @@
 					style={`transform: translate(${re.labelX}px, ${re.labelY}px) translate(-50%, -50%);`}
 					onpointerdown={(e) => {
 						e.stopPropagation();
-						onselectNode(null);
+						onselectFrame(null);
+						onselectInspect(null);
 						onselectEdge(re.edge.id);
 					}}
 					onpointerenter={() => (hoveredEdgeId = re.edge.id)}
@@ -658,7 +817,7 @@
 						onpointerdown={(e) => startPortConnect(e, frame.id, side)}
 					></button>
 				{/each}
-				{#if selectedNodeId === frame.id}
+				{#if selectedFrameId === frame.id}
 					<button
 						type="button"
 						class="fc-resize-handle"
@@ -668,28 +827,13 @@
 					></button>
 				{/if}
 			{/each}
-
-			{#if inlineEdit}
-				<textarea
-					class="fc-inline-edit"
-					style={`transform: translate(${inlineEdit.x}px, ${inlineEdit.y}px); width: ${inlineEdit.width}px;`}
-					bind:value={inlineEdit.value}
-					rows="3"
-					onpointerdown={(e) => e.stopPropagation()}
-					onblur={commitInlineEdit}
-					onkeydown={(e) => {
-						if (e.key === 'Escape') inlineEdit = null;
-						else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) commitInlineEdit();
-					}}
-				></textarea>
-			{/if}
 		{/if}
 	</div>
 
 	<div class="fc-top-left" role="toolbar" tabindex="-1" aria-label="Canvas quick actions" onpointerdown={(e) => e.stopPropagation()}>
 		<button type="button" class="fc-float-btn" data-active={editMode} onclick={ontoggleEdit}>
 			<Icon icon={Pencil} size={13} />
-			<span>{editMode ? 'Editing .pen' : 'Edit .pen'}</span>
+			<span>{editMode ? 'Editing flow' : 'Edit flow'}</span>
 		</button>
 		<span class="fc-float-sep" aria-hidden="true"></span>
 		<button
@@ -704,14 +848,10 @@
 		</button>
 	</div>
 
-	{#if devMode}
-		<div class="fc-hud" role="region" aria-label="Canvas diagnostics" onpointerdown={(e) => e.stopPropagation()}>
-			<div><span>fps</span><strong>{fps}</strong></div>
-			<div><span>render</span><strong>{lastRenderMs} ms</strong></div>
-			<div><span>frames</span><strong>{scene.frames.length}</strong></div>
-			<div><span>arrows</span><strong>{scene.edges.length}</strong></div>
-			<div><span>nodes</span><strong>{scene.nodeBounds.size}</strong></div>
-			<div><span>lint</span><strong>{scene.lintCount}</strong></div>
+	{#if inspectActive}
+		<div class="fc-dev-pill" role="status" onpointerdown={(e) => e.stopPropagation()}>
+			<Icon icon={Crosshair} size={13} />
+			<span>{selectedInspect ? 'Hover another element to measure distance' : 'Hover & click any UI element to inspect tokens'}</span>
 		</div>
 	{/if}
 
@@ -729,7 +869,7 @@
 	</div>
 
 	{#if editMode}
-		<div class="fc-edit-bar" data-compact={stageSize.w < 920} role="toolbar" tabindex="-1" aria-label="Pen editor tools" onpointerdown={(e) => e.stopPropagation()}>
+		<div class="fc-edit-bar" data-compact={stageSize.w < 820} role="toolbar" tabindex="-1" aria-label="Flow editor tools" onpointerdown={(e) => e.stopPropagation()}>
 			<button type="button" class="fc-tool" data-active={tool === 'select'} title="Select & move frames (V)" onclick={() => (tool = 'select')}>
 				<Icon icon={MousePointer2} size={14} />
 				<span>Select</span>
@@ -746,22 +886,6 @@
 			<button type="button" class="fc-tool" title="Add screen frame" onclick={onaddFrame}>
 				<Icon icon={SquarePlus} size={14} />
 				<span>Frame</span>
-			</button>
-			<button type="button" class="fc-tool" title="Add text block" onclick={() => onaddElement('text')}>
-				<Icon icon={Type} size={14} />
-				<span>Text</span>
-			</button>
-			<button type="button" class="fc-tool" title="Add primary button" onclick={() => onaddElement('button')}>
-				<Icon icon={RectangleHorizontal} size={14} />
-				<span>Button</span>
-			</button>
-			<button type="button" class="fc-tool" title="Add input field" onclick={() => onaddElement('input')}>
-				<Icon icon={TextCursorInput} size={14} />
-				<span>Input</span>
-			</button>
-			<button type="button" class="fc-tool" title="Add surface card" onclick={() => onaddElement('card')}>
-				<Icon icon={Square} size={14} />
-				<span>Card</span>
 			</button>
 			<span class="fc-float-sep" aria-hidden="true"></span>
 			<button type="button" class="fc-tool" disabled={!canUndo} aria-label="Undo" onclick={onundo}>
@@ -821,12 +945,8 @@
 		cursor: crosshair;
 	}
 
-	.fc-canvas {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		display: block;
+	.fc-stage[data-cursor='pointer'] {
+		cursor: pointer;
 	}
 
 	.fc-world {
@@ -841,8 +961,9 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		font-size: 15px;
+		font-size: 18px;
 		font-weight: 600;
+		letter-spacing: -0.01em;
 		color: var(--nv-text);
 		white-space: nowrap;
 	}
@@ -854,7 +975,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		font-size: 11.5px;
+		font-size: 12px;
 		pointer-events: auto;
 	}
 
@@ -863,19 +984,28 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-weight: 500;
+		font-weight: 600;
 		color: var(--nv-text-2);
 	}
 
 	.fc-frame-name[data-selected='true'] {
 		color: var(--nv-accent-text);
-		font-weight: 600;
 	}
 
-	.fc-frame-meta {
+	.fc-frame-meta,
+	.fc-frame-dims,
+	.fc-inspect-count {
+		flex-shrink: 0;
 		font-family: var(--font-mono, monospace);
 		font-size: 10.5px;
 		color: var(--nv-text-3);
+	}
+
+	.fc-inspect-count {
+		padding: 1px 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
 	}
 
 	.fc-live-btn {
@@ -883,8 +1013,8 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 4px;
-		height: 20px;
-		padding: 0 7px;
+		height: 22px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-surface);
@@ -900,15 +1030,119 @@
 		color: var(--nv-accent-text);
 	}
 
-	.fc-live-overlay {
+	.fc-frame-card {
 		position: absolute;
 		top: 0;
 		left: 0;
-		overflow: hidden;
-		border: 1px solid var(--nv-accent);
-		background: var(--nv-bg);
-		pointer-events: auto;
+		overflow: visible;
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
 		box-shadow: var(--nv-shadow-float);
+		pointer-events: none;
+	}
+
+	.fc-frame-card[data-viewport='mobile'] {
+		border-width: 2px;
+	}
+
+	.fc-frame-card[data-hovered='true'] {
+		border-color: var(--nv-accent);
+	}
+
+	.fc-frame-card[data-selected='true'] {
+		border-color: var(--nv-accent);
+		box-shadow: 0 0 0 3px var(--nv-accent-soft), var(--nv-shadow-float);
+	}
+
+	.fc-shot {
+		width: 100%;
+		height: 100%;
+		display: block;
+		border-radius: inherit;
+		object-fit: cover;
+		object-position: top left;
+		background: var(--nv-bg);
+	}
+
+	.fc-inspect-svg {
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		overflow: visible;
+	}
+
+	.fc-insp-hover {
+		fill: var(--nv-info);
+		fill-opacity: 0.12;
+		stroke: var(--nv-info);
+	}
+
+	.fc-insp-sel {
+		fill: var(--nv-accent);
+		fill-opacity: 0.14;
+		stroke: var(--nv-accent);
+	}
+
+	.fc-redline {
+		stroke: var(--nv-danger);
+	}
+
+	.fc-insp-tag {
+		position: absolute;
+		top: 0;
+		left: 0;
+		z-index: 4;
+		transform-origin: top left;
+		padding: 2px 6px;
+		border-radius: var(--nv-r-xs);
+		font-family: var(--font-mono, monospace);
+		font-size: 10.5px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		pointer-events: none;
+		box-shadow: var(--nv-shadow-card);
+	}
+
+	.fc-insp-tag[data-align='right'] {
+		transform-origin: top right;
+	}
+
+	.fc-insp-tag-hover {
+		background: var(--nv-info);
+		color: var(--nv-bg);
+	}
+
+	.fc-insp-tag-sel {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.fc-redline-pill {
+		position: absolute;
+		top: 0;
+		left: 0;
+		z-index: 5;
+		transform-origin: center center;
+		padding: 1px 5px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-danger);
+		color: var(--nv-bg);
+		font-family: var(--font-mono, monospace);
+		font-size: 10px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		pointer-events: none;
+		box-shadow: var(--nv-shadow-card);
+	}
+
+	.fc-live-box {
+		width: 100%;
+		height: 100%;
+		border-radius: inherit;
+		overflow: hidden;
+		pointer-events: auto;
 	}
 
 	.fc-live-iframe {
@@ -916,6 +1150,109 @@
 		height: 100%;
 		border: 0;
 		display: block;
+		background: var(--nv-bg);
+	}
+
+	.fc-spec-card {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		height: 100%;
+		border-radius: inherit;
+		overflow: hidden;
+		padding: 24px;
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		box-sizing: border-box;
+	}
+
+	.fc-spec-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding-bottom: 14px;
+		border-bottom: 1px solid var(--nv-border);
+		font-family: var(--font-mono, monospace);
+		font-size: 11px;
+	}
+
+	.fc-spec-badge {
+		padding: 2px 7px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.fc-spec-route {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		color: var(--nv-text-2);
+	}
+
+	.fc-spec-state {
+		margin-inline-start: auto;
+		color: var(--nv-text-3);
+	}
+
+	.fc-spec-body {
+		flex: 1;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 12px;
+		text-align: center;
+		padding: 24px;
+		margin-top: 16px;
+		border-radius: var(--nv-r-lg);
+		border: 1px dashed var(--nv-border-strong);
+		background: var(--nv-bg);
+	}
+
+	.fc-spec-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 44px;
+		height: 44px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+	}
+
+	.fc-spec-title {
+		margin: 0;
+		font-size: 18px;
+		font-weight: 600;
+		color: var(--nv-text);
+		max-width: 34ch;
+	}
+
+	.fc-spec-caption {
+		margin: 0;
+		font-size: 13.5px;
+		line-height: 1.5;
+		color: var(--nv-text-2);
+		max-width: 46ch;
+	}
+
+	.fc-spec-hint {
+		margin: 4px 0 0;
+		font-size: 12px;
+		line-height: 1.5;
+		color: var(--nv-text-3);
+		max-width: 44ch;
+	}
+
+	.fc-spec-hint code {
+		padding: 1px 5px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-surface-2);
+		font-family: var(--font-mono, monospace);
+		color: var(--nv-text-2);
 	}
 
 	.fc-port {
@@ -930,7 +1267,7 @@
 		background: var(--nv-bg);
 		pointer-events: auto;
 		cursor: crosshair;
-		transition: transform var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+		transition: background var(--nv-dur-fast) ease;
 	}
 
 	@media (hover: hover) {
@@ -953,23 +1290,6 @@
 		cursor: nwse-resize;
 	}
 
-	.fc-inline-edit {
-		position: absolute;
-		top: 0;
-		left: 0;
-		z-index: 10;
-		padding: 6px 8px;
-		border-radius: var(--nv-r-xs);
-		border: 2px solid var(--nv-accent);
-		background: var(--nv-elevated);
-		color: var(--nv-text);
-		font-size: 14px;
-		line-height: 1.4;
-		pointer-events: auto;
-		resize: both;
-		box-shadow: var(--nv-shadow-float);
-	}
-
 	.fc-arrows {
 		position: absolute;
 		top: 0;
@@ -988,21 +1308,21 @@
 	.fc-edge-hit {
 		fill: none;
 		stroke: transparent;
-		stroke-width: 14;
+		stroke-width: 16;
 	}
 
 	.fc-edge-line {
 		fill: none;
 		stroke: var(--nv-accent);
-		stroke-opacity: 0.72;
-		stroke-width: 1.75;
+		stroke-opacity: 0.78;
+		stroke-width: 2.2;
 		transition: stroke-width var(--nv-dur-fast) ease, stroke-opacity var(--nv-dur-fast) ease;
 	}
 
 	.fc-edge-draft {
 		fill: none;
 		stroke: var(--nv-accent);
-		stroke-width: 2;
+		stroke-width: 2.2;
 		stroke-dasharray: 6 4;
 	}
 
@@ -1022,7 +1342,7 @@
 
 	.fc-edge-group[data-kind='branch'] .fc-edge-line {
 		stroke: var(--nv-info);
-		stroke-dasharray: 5 3;
+		stroke-dasharray: 6 4;
 	}
 
 	.fc-edge-group[data-kind='branch'] .fc-edge-origin,
@@ -1032,20 +1352,20 @@
 
 	.fc-edge-group[data-active='true'] .fc-edge-line {
 		stroke-opacity: 1;
-		stroke-width: 2.6;
+		stroke-width: 3.2;
 	}
 
 	.fc-edge-label {
 		position: absolute;
 		top: 0;
 		left: 0;
-		padding: 3px 9px;
+		padding: 4px 10px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-elevated);
 		color: var(--nv-text);
 		font-family: var(--font-mono, monospace);
-		font-size: 11px;
+		font-size: 11.5px;
 		font-weight: 500;
 		white-space: nowrap;
 		pointer-events: auto;
@@ -1118,35 +1438,23 @@
 		margin-inline: 2px;
 	}
 
-	.fc-hud {
+	.fc-dev-pill {
 		position: absolute;
 		top: 14px;
 		right: 14px;
 		z-index: 25;
-		display: flex;
-		flex-direction: column;
-		gap: 4px;
-		min-width: 152px;
-		padding: 10px 12px;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		height: 36px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border-strong);
+		border: 1px solid var(--nv-accent);
 		background: var(--nv-elevated);
-		font-family: var(--font-mono, monospace);
-		font-size: 11px;
-		font-variant-numeric: tabular-nums;
+		color: var(--nv-accent-text);
+		font-size: 12px;
+		font-weight: 500;
 		box-shadow: var(--nv-shadow-float);
-	}
-
-	.fc-hud > div {
-		display: flex;
-		justify-content: space-between;
-		gap: 14px;
-		color: var(--nv-text-3);
-	}
-
-	.fc-hud strong {
-		font-weight: 600;
-		color: var(--nv-text);
 	}
 
 	.fc-zoom-rail {
@@ -1261,6 +1569,10 @@
 			left: 10px;
 			right: 10px;
 			overflow-x: auto;
+		}
+
+		.fc-dev-pill {
+			display: none;
 		}
 
 		.fc-zoom-rail {

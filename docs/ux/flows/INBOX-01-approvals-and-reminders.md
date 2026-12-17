@@ -5,7 +5,7 @@
 - **Routes:** `/(app)/inbox`
 - **Backend:** `notifications.rs`, `approval_actions.rs`, `reminders.rs`
 - **Preview:** `/redesign?view=inbox`
-- **Pen:** `docs/ux/flows/INBOX-01-approvals-and-reminders.pen`
+- **Flow:** `docs/ux/flows/INBOX-01-approvals-and-reminders.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 
@@ -31,12 +31,12 @@ As a builder, I want one inbox for crew approvals, reminders and updates, with t
 | **Loading** | Not designed yet. |
 | **Error** | Not designed yet. |
 | **Populated** | "Bayar invoice Roastery Malabar · Rp 1.150.000", "Rekap mingguan BCA selesai · Rp 1.850.000 bersih". |
-| **Mobile** | Filters scroll sideways, rows wrap, 44px check targets. |
+| **Mobile** | 100% `$lib/ui/` mobile Inbox inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Inbox` · `[✓✓]` `[+]` topbar, sideways snap-scrolling filter tabs, Needs you cards, Today/Coming up timeline rows, Earlier disclosure, and v4 `Dialog` quick-reminder and row-action sheets (no bottom tab bar). |
 
 ## Viewports
 - Desktop 1280×800: list in the stage.
 - Tablet 820×1180: same.
-- Mobile 390×844 and 320 reflow: full-width rows with tab bar.
+- Mobile 390×844 and 320 reflow: full-width cards and timeline rows with floating topbar and slide-out `MobileDrawer` (no bottom tab bar).
 
 ## Components
 - `src/lib/ui/blocks/InboxRow.svelte`

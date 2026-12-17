@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/inbox`, `/(app)/settings/notifications`
 - **Backend:** `notifications.rs`, `devices.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/INBOX-02-notifications.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

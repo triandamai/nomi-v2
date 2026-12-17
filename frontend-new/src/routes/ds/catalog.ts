@@ -15,6 +15,7 @@ export type DsPageId =
 	| 'thinking-timeline'
 	| 'model-picker'
 	| 'chat-blocks'
+	| 'agent-views'
 	| 'build-workspace'
 	| 'ops-projects'
 	| 'auth-onboarding'
@@ -61,6 +62,7 @@ export const DS_NAV: NavSection[] = [
 			{ id: 'thinking-timeline', label: 'Thinking Timeline' },
 			{ id: 'model-picker', label: 'Model Picker & Files' },
 			{ id: 'chat-blocks', label: 'Chat & Artifacts' },
+			{ id: 'agent-views', label: 'Crew Views', tag: 'New' },
 			{ id: 'build-workspace', label: 'Build Workspace' },
 			{ id: 'ops-projects', label: 'Ops & Projects' },
 			{ id: 'auth-onboarding', label: 'Auth & Onboarding' },

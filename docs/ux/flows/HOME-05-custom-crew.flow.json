@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "storyId": "HOME-05",
+  "route": "/(app)/chats",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "home-05-main",
+      "title": "HOME-05 — Create Custom Crew (2-Step Flow)",
+      "frameIds": [
+        "home-05-step1",
+        "home-05-step2",
+        "home-05-done"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "home-05-step1",
+      "name": "1 · What is the job?",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chats",
+      "caption": "Step 1: Describe the custom crew member job in plain words.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-05/new-crew-step1-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-05/new-crew-step1-light.webp"
+      }
+    },
+    {
+      "id": "home-05-step2",
+      "name": "2 · Name, avatar shape & color",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chats",
+      "caption": "Step 2: Pick a custom name, animated mascot shape, and color palette.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-05/new-crew-step2-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-05/new-crew-step2-light.webp"
+      }
+    },
+    {
+      "id": "home-05-done",
+      "name": "3 · Added to Crew directory",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chats",
+      "caption": "New custom crew member immediately joins the sidebar and Crew directory.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-02/crew-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-02/crew-desktop-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "home-05-e1",
+      "fromFrameId": "home-05-step1",
+      "toFrameId": "home-05-step2",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Next",
+      "kind": "happy"
+    },
+    {
+      "id": "home-05-e2",
+      "fromFrameId": "home-05-step2",
+      "toFrameId": "home-05-done",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Create crew",
+      "kind": "happy"
+    }
+  ]
+}

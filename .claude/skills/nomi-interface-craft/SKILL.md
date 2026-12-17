@@ -7,9 +7,9 @@ description: Nomi's interface craft rules, learned from all 21 issues of the Int
 
 Three layers, read in this order:
 
-1. `design-system` says where things live: layers, tokens, the component index and the "not X, use Y" list.
-2. This skill holds the judgment calls and the Nomi values. Where a number here differs from a `better-*` default, this file wins, because it is our project convention.
-3. The `better-*`, `viewport-audit` and `interface-review` skills carry the detailed rules. Run them on the block you just built.
+1. `DESIGN.md` (repo root) is Nomi's authoritative Design Agent constitution blending Nomi tokens, Interfaces.dev (21 issues), and Emil Kowalski's 16 web-craft skills.
+2. `design-system` says where things live: layers, tokens, the component index and the "not X, use Y" list.
+3. This skill holds the Svelte 5 judgment calls and Nomi v4 values; the `better-*`, `emil-design-eng`, `mobile-native`, `apple-design`, `animate`, `interrupt-ui`, `fix-layout-shift`, `viewport-audit`, and `interface-review` skills carry the detailed workflows.
 
 The magazine is paid. Never paste its text, code or demos into the repo. Write the rule in our own words and link the issue (sources at the end).
 
@@ -50,9 +50,15 @@ The magazine is paid. Never paste its text, code or demos into the repo. Write t
   - stop loops and show a static mark instead.
   - In CSS, put movement inside `@media (prefers-reduced-motion: no-preference)`, so forgetting it fails safe. In JS, read `prefersReducedMotion` from `svelte/motion`. (#15, #19)
 - **What to animate:**
-  - only `transform`, `opacity`, `filter` and `clip-path`, plus height when it is measured;
-  - never `left`/`top`, never `transition: all`;
+  - only `transform`, `opacity`, `filter` (blur `<= 4px`) and `clip-path`, plus height only when measured for accordions/multi-step cards;
+  - progress bars animate `transform: scaleX(...)` from `transform-origin: left center`, never `width`;
+  - never `left`/`top`, never `transition: all`, never `scale(0)` entrances (start from `0.95–0.98`);
+  - never drive a child's `transform` via a parent CSS variable during drags;
   - turn transitions off during a theme switch.
+- **Mobile-native & touch craft (Emil + Apple HIG):**
+  - gate all hover rules behind `@media (hover: hover) and (pointer: fine)`;
+  - set `touch-action: manipulation`, `-webkit-tap-highlight-color: transparent`, and `user-select: none` on controls (never on message/body text);
+  - inside `@container (max-width: 440px)`, upgrade card footer buttons to `min-height: 44px; font-size: 13.5px; border-radius: var(--nv-r-md)` with full-width single/stacked CTAs or equal 50/50 secondary+primary pairs (see `.agents/rules/mobile-adaptive-components.md`).
 
 ## 3. Svelte 5 equivalents
 

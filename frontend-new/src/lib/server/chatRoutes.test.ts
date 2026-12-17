@@ -16,17 +16,36 @@ const request = (method: string, body?: unknown, url = 'http://localhost/chat/s1
 describe('the chat page’s own endpoints', () => {
 	it('makes a share link with its settings, changes them, and turns it off', async () => {
 		const { backend, event } = eventWith(() => json({ id: 'sh1', token: 't1' }));
-		const settings = { scope: 'reply', message_id: 'm1', mask: true, anyone: false, expires_in_days: 30 };
+		const settings = { scope: 'reply', message_id: 'm1', mask: true, anyone: false, expires_in_days: 30, files_open: false };
 		await chatRequest(event, 's1', ['share'], request('POST', settings));
-		await chatRequest(event, 's1', ['share', 'sh1'], request('PUT', { ...settings, expires_in_days: null }));
+		await chatRequest(event, 's1', ['share', 'sh1'], request('PUT', { ...settings, mask: false, files_open: true, expires_in_days: null }));
 		await chatRequest(event, 's1', ['share', 'sh1'], request('DELETE'));
 		expect(backend.calls.map((call) => [call.method, call.url, call.body])).toEqual([
 			['POST', 'http://api.test/api/sessions/s1/shares', settings],
-			['PUT', 'http://api.test/api/sessions/s1/shares/sh1', { ...settings, expires_in_days: null }],
+			['PUT', 'http://api.test/api/sessions/s1/shares/sh1', { ...settings, mask: false, files_open: true, expires_in_days: null }],
 			['DELETE', 'http://api.test/api/sessions/s1/shares/sh1', undefined],
 		]);
 		expect((await chatRequest(event, 's1', ['share'], request('POST', { scope: 'all' }))).status).toBe(400);
 		expect((await chatRequest(event, 's1', ['share'], request('POST', { scope: 'chat', expires_in_days: 3 }))).status).toBe(400);
+	});
+
+	it('proxies crew-made file preview, remake, and delete calls', async () => {
+		const { backend, event } = eventWith((call) => {
+			if (call.url.includes('/preview')) return json({ file_id: 'f1', name: 'may.csv', rows: [['a', 'b']], total_rows: 1, truncated: false });
+			if (call.url.endsWith('/remake')) return json({ user_message_id: 'm1', turn_job_id: 't1' }, 202);
+			return json({ file_id: 'f1', deleted_at: '2026-11-18T10:00:00Z', sources_exist: true });
+		});
+		const preview = await chatRequest(event, 's1', ['files', 'f1', 'preview'], request('GET', undefined, 'http://localhost/chat/s1/api/files/f1/preview?rows=20'));
+		expect(preview.status).toBe(200);
+		const remade = await chatRequest(event, 's1', ['files', 'f1', 'remake'], request('POST'));
+		expect(remade.status).toBe(202);
+		const removed = await chatRequest(event, 's1', ['files', 'f1'], request('DELETE'));
+		expect(removed.status).toBe(200);
+		expect(backend.calls.map((call) => `${call.method} ${call.url}`)).toEqual([
+			'GET http://api.test/api/sessions/s1/files/f1/preview?rows=20',
+			'POST http://api.test/api/sessions/s1/files/f1/remake',
+			'DELETE http://api.test/api/sessions/s1/files/f1',
+		]);
 	});
 
 	it('records a decision on an approval, remembered or not', async () => {

@@ -4,8 +4,8 @@
 	import { page } from '$app/state';
 	import { m } from '$lib/paraglide/messages';
 	import type { Theme } from '$lib/theme';
-	import '$lib/ui/tokens.css';
-	import HomeShell from './HomeShell.svelte';
+	import { getThemeContext } from '$lib/themeContext';
+	import ChatWorkspaceShell from './ChatWorkspaceShell.svelte';
 	import HomeMain from './HomeMain.svelte';
 	import { MemberStore, type MemberData, type ThemeMode } from './memberStore.svelte';
 	import type { HomeStream } from './+page.server';
@@ -13,16 +13,19 @@
 
 	let { data }: PageProps = $props();
 
+	const themeCtx = getThemeContext();
+
 	const resolve = (theme: Theme): ThemeMode =>
 		theme === 'light' || theme === 'dark' ? theme : browser && matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
 
 	let streamed = $state<HomeStream>({ projects: [], models: { groups: [], current: null }, showcase: { items: [], failed: false } });
 	let streamLoading = $state(true);
+	let drawerOpen = $state(false);
 
 	const member = (from: typeof data, extra: HomeStream, loading: boolean): MemberData => ({
 		person: from.person,
 		usage: from.usage ? { plan: from.usage.card.plan, used: from.usage.card.used, ...from.usage.meter } : null,
-		theme: resolve(from.theme),
+		theme: resolve(themeCtx?.theme ?? from.theme),
 		unread: from.unread,
 		workspaces: from.workspaces,
 		projectsWorkspace: from.projectsWorkspace,
@@ -37,6 +40,20 @@
 
 	const store = new MemberStore(untrack(() => member(data, streamed, streamLoading)));
 	if (untrack(() => page.state.search)) store.searchOpen = true;
+	const baseToggle = store.toggleTheme.bind(store);
+	store.toggleTheme = () => {
+		const next: ThemeMode = store.theme === 'dark' ? 'light' : 'dark';
+		if (themeCtx) {
+			store.theme = next;
+			void themeCtx.changeTheme(next);
+		} else {
+			baseToggle();
+		}
+	};
+
+	$effect(() => {
+		if (themeCtx) store.theme = resolve(themeCtx.theme);
+	});
 
 	$effect(() => {
 		let cancelled = false;
@@ -64,14 +81,18 @@
 
 <svelte:head><title>{m.app_name()}</title></svelte:head>
 
-<div class="home-v4" data-nv-root data-theme={store.theme}>
-	<HomeShell {store}>
-		<HomeMain {store} />
-	</HomeShell>
-</div>
-
-<style>
-	.home-v4 {
-		min-height: 100svh;
-	}
-</style>
+<ChatWorkspaceShell
+	theme={data.theme}
+	personName={data.person.name}
+	recents={data.recents}
+	unread={data.unread}
+	usage={data.usage}
+	crew={data.crew.rows}
+	streaming={store.streaming}
+	crewScope="active"
+	bind:searchOpen={store.searchOpen}
+	bind:drawerOpen
+	onNewChat={() => store.focusComposer()}
+>
+	<HomeMain {store} unread={data.unread} onOpenDrawer={() => (drawerOpen = true)} />
+</ChatWorkspaceShell>

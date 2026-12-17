@@ -276,7 +276,7 @@ export async function chatsPage(event: ApiEvent): Promise<{ sessions: SessionSum
 
 /** A link to the whole chat (a seam until the share dialog lands): masked, open to anyone, 7 days. */
 /** How a link shares: the whole chat or one reply, masked or not, for anyone or signed-in people, for 1, 7 or 30 days or for good. */
-export type ShareSettings = { scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_in_days: 1 | 7 | 30 | null };
+export type ShareSettings = { scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_in_days: 1 | 7 | 30 | null; files_open?: boolean };
 
 /** What a share link is and what it opens with (`POST`/`PUT …/shares`). */
 export type ShareLink = {
@@ -287,6 +287,7 @@ export type ShareLink = {
 	mask: boolean;
 	anyone: boolean;
 	expires_at: string | null;
+	files_open?: boolean;
 	preview: string;
 	preview_by: string | null;
 	chat_messages: number;
@@ -297,12 +298,14 @@ export function shareSettings(input: Record<string, unknown>): ShareSettings | n
 	if (input.scope !== 'chat' && input.scope !== 'reply') return null;
 	const days = input.expires_in_days ?? null;
 	if (days !== null && days !== 1 && days !== 7 && days !== 30) return null;
+	const mask = input.mask !== false;
 	return {
 		scope: input.scope,
 		message_id: typeof input.message_id === 'string' ? input.message_id : null,
-		mask: input.mask !== false,
+		mask,
 		anyone: input.anyone !== false,
 		expires_in_days: days as ShareSettings['expires_in_days'],
+		files_open: mask ? false : input.files_open === true,
 	};
 }
 

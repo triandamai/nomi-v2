@@ -98,6 +98,10 @@
 		text-decoration: none;
 		white-space: nowrap;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-touch-callout: none;
 		-webkit-tap-highlight-color: transparent;
 		transition:
 			background var(--nv-dur-fast) ease,

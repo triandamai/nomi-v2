@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "MARKET-03",
+  "route": "/(public)/beta-closed",
+  "previewUrl": "/beta-closed",
+  "sections": [
+    {
+      "id": "market-03-primary",
+      "title": "MARKET-03 — Learn the beta closed and take your work",
+      "frameIds": [
+        "market-03-desktop",
+        "market-03-mobile"
+      ]
+    },
+    {
+      "id": "market-03-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "market-03-empty",
+        "market-03-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "market-03-desktop",
+      "name": "MARKET-03 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/beta-closed",
+      "caption": "Budi Santoso signs in after the beta closed and lands on `/beta-closed`."
+    },
+    {
+      "id": "market-03-mobile",
+      "name": "MARKET-03 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/beta-closed",
+      "caption": "He reads the letter with the real beta counts (builders, apps, chats)."
+    },
+    {
+      "id": "market-03-empty",
+      "name": "MARKET-03 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/beta-closed",
+      "caption": "No projects: \"You didn't make any projects during the beta.\" Data export still offered."
+    },
+    {
+      "id": "market-03-error",
+      "name": "MARKET-03 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/beta-closed",
+      "caption": "Projects that fail to load say to reload; a failed export says to try again."
+    }
+  ],
+  "edges": [
+    {
+      "id": "market-03-e1",
+      "fromFrameId": "market-03-desktop",
+      "toFrameId": "market-03-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "market-03-e2",
+      "fromFrameId": "market-03-empty",
+      "toFrameId": "market-03-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "market-03-e3",
+      "fromFrameId": "market-03-desktop",
+      "toFrameId": "market-03-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

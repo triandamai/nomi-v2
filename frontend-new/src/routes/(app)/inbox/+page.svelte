@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlarmClock, AlarmClockPlus, ArrowRight, Calendar, Check, CircleCheck, Clock, Ellipsis, ExternalLink, Inbox, MessageSquare, Repeat, X } from '@lucide/svelte';
+	import { AlarmClock, AlarmClockPlus, ArrowRight, Calendar, Check, CheckCheck, ChevronDown, CircleCheck, Clock, Ellipsis, Equal, ExternalLink, Inbox, MessageSquare, Plus, Repeat, X } from '@lucide/svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -24,18 +24,13 @@
 	import EarlierToggle from '$lib/ds/inbox/EarlierToggle.svelte';
 	import QuickReminder from '$lib/ds/inbox/QuickReminder.svelte';
 	import Agenda from '$lib/ds/inbox/Agenda.svelte';
-	import { CheckCheck } from '@lucide/svelte';
 	import { phoneView } from '$lib/phone.svelte';
-	import LargeTitle from '$lib/ds/chrome/LargeTitle.svelte';
-	import ThemePickerButton from '$lib/ds/chrome/ThemePickerButton.svelte';
-	import Fab from '$lib/ds/chrome/Fab.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import PhoneFilters from '$lib/ds/projects/PhoneFilters.svelte';
-	import PhonePill from '$lib/ds/actions/PhonePill.svelte';
-	import PhoneInboxCard from '$lib/ds/inbox/PhoneInboxCard.svelte';
-	import PhoneTimelineRow from '$lib/ds/inbox/PhoneTimelineRow.svelte';
-	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
-	import SheetRow from '$lib/ds/mobile/SheetRow.svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import Badge from '$lib/ui/primitives/Badge.svelte';
+	import V4Button from '$lib/ui/primitives/Button.svelte';
+	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import ChatWorkspaceShell from '../ChatWorkspaceShell.svelte';
 
 	// The Inbox (App / Inbox BFoiZ): the feed (padded [24,32,20,32], its sections 18 apart) beside
 	// the Coming up column (340, its left stroke), which goes under the feed on narrower screens.
@@ -52,6 +47,7 @@
 	// timeline, and New reminder floating over the tab bar, opening the quick reminder in a sheet.
 	const guess = () => data.phone;
 	const phone = phoneView(guess());
+	let drawerOpen = $state(false);
 	let reminderOpen = $state(false);
 	let rowSheet = $state<InboxEntry | null>(null);
 	let markingRead = $state(false);
@@ -85,9 +81,8 @@
 	const today = $derived(dayKey(time.now, zone));
 	const more = $derived(data.shown < data.pages);
 	const nothing = $derived(!feed.needs.length && !feed.today.length && !feed.later.length && !feed.earlier.length && !more);
-	// A phone has no Coming up column, so the week ahead follows Today in its timeline (Reminders
-	// already lists later days in the feed itself; Updates has none).
 	const phoneLater = $derived(filter === 'reminders' ? feed.later : filter === 'all' ? coming.filter((day) => day.day !== today) : []);
+	const phoneNothing = $derived(nothing && phoneLater.length === 0);
 	// What's still ahead today, for the phone's line when nothing needs the person (C6vql9).
 	const laterToday = $derived(entries.filter((entry) => dayKey(new Date(entry.at), zone) === today && Date.parse(entry.at) > time.now.getTime() && !(entry.kind === 'reminder' && entry.status !== 'active')).length);
 	const filters = $derived([
@@ -212,108 +207,289 @@
 {#snippet phoneRow(entry: InboxEntry)}
 	{@const done = entry.kind === 'reminder' && (entry.status === 'done' || entry.status === 'cancelled')}
 	{@const ahead = !done && Date.parse(entry.at) > time.now.getTime()}
-	<PhoneTimelineRow time={entryTime(entry, time.now, zone, language)} title={entry.title} meta={entryTag(entry, language)} state={entryCaption(entry, time.now) || undefined} done={done || (!ahead && entry.kind === 'notification' && entry.read)}>
-		{#snippet tools()}
-			{#if entry.kind === 'notification' && inApp(entry.link)}
-				<button type="button" aria-label={m.inbox_open()} class="inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-text-2 outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus" onclick={() => open(entry)}><Icon icon={ExternalLink} size={18} /></button>
-			{:else if entry.kind === 'task' || (entry.kind === 'reminder' && entry.status === 'active')}
-				<button type="button" aria-label={m.inbox_more({ title: entry.title })} class="inline-flex size-11 cursor-pointer items-center justify-center rounded-full text-text-2 outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus" onclick={() => (rowSheet = entry)}><Icon icon={Ellipsis} size={18} /></button>
-			{/if}
-		{/snippet}
-	</PhoneTimelineRow>
+	{@const muted = done || (!ahead && entry.kind === 'notification' && entry.read)}
+	{@const stateText = entryCaption(entry, time.now)}
+	<li class="mi-tl-row" data-muted={muted ? 'true' : undefined}>
+		<span class="mi-tl-time">{entryTime(entry, time.now, zone, language)}</span>
+		<span class="mi-tl-copy">
+			<span class="mi-tl-title">{entry.title}</span>
+			<span class="mi-tl-meta">
+				<span>{entryTag(entry, language)}</span>
+				{#if stateText}<span>· {stateText}</span>{/if}
+			</span>
+		</span>
+		{#if entry.kind === 'notification' && inApp(entry.link)}
+			<button type="button" aria-label={m.inbox_open()} class="mi-tl-act" onclick={() => open(entry)}>
+				<Icon icon={ExternalLink} size={16} />
+			</button>
+		{:else if entry.kind === 'task' || (entry.kind === 'reminder' && entry.status === 'active')}
+			<button type="button" aria-label={m.inbox_more({ title: entry.title })} class="mi-tl-act" onclick={() => (rowSheet = entry)}>
+				<Icon icon={Ellipsis} size={16} />
+			</button>
+		{/if}
+	</li>
 {/snippet}
 
 {#if phone.current}
-	<div class="flex h-full flex-col overflow-hidden">
-		<div class="shrink-0 bg-bg">
-			<LargeTitle title={m.nav_inbox()}>
-				{#snippet trailing()}
-					<button type="button" aria-label={m.inbox_mark_all_read()} disabled={data.notifications.every((one) => one.read) || markingRead} class="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full text-text outline-offset-1 focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-default disabled:text-text-3" onclick={markAllRead}>
-						<Icon icon={CheckCheck} size={22} />
+	<ChatWorkspaceShell
+		theme={data.theme}
+		personName={data.person.name}
+		recents={data.recents}
+		unread={data.unread}
+		usage={data.usage}
+		crew={data.crew.rows}
+		bind:drawerOpen
+	>
+		<div class="mi-root">
+			<header class="mi-head">
+				<button
+					type="button"
+					class="mi-glass"
+					aria-label="Open navigation menu"
+					onclick={() => (drawerOpen = true)}
+				>
+					<Icon icon={Equal} size={18} />
+					{#if data.unread > 0}
+						<span class="mi-dot" aria-label="{data.unread} unread"></span>
+					{/if}
+				</button>
+				<h1 class="mi-title">{m.nav_inbox()}</h1>
+				<div class="mi-head-acts">
+					<button
+						type="button"
+						class="mi-glass"
+						aria-label={m.inbox_mark_all_read()}
+						disabled={data.notifications.every((one) => one.read) || markingRead}
+						onclick={markAllRead}
+					>
+						<Icon icon={CheckCheck} size={18} />
 					</button>
-					<ThemePickerButton />
-				{/snippet}
-			</LargeTitle>
-			<p class="px-5 pb-3 text-phone-sm text-text-3">
-				{counts.needs > 0 ? m.inbox_meta({ needs: counts.needs, coming: coming.reduce((sum, day) => sum + day.entries.length, 0) }) : m.phone_inbox_sub_clear({ coming: laterToday })}
-			</p>
-			<PhoneFilters label={m.inbox_filter_label()} options={filters} value={filter} onchange={(value) => (filter = value as Filter)} />
+					<button
+						type="button"
+						class="mi-glass mi-glass-accent"
+						aria-label={m.inbox_new_reminder()}
+						onclick={() => (reminderOpen = true)}
+					>
+						<Icon icon={Plus} size={18} />
+					</button>
+				</div>
+			</header>
+
+			<div class="mi-scroll" data-nv-scroll>
+				<p class="mi-sub">
+					{counts.needs > 0 ? m.inbox_meta({ needs: counts.needs, coming: coming.reduce((sum, day) => sum + day.entries.length, 0) }) : m.phone_inbox_sub_clear({ coming: laterToday })}
+				</p>
+
+				<div class="mi-filters" role="tablist" aria-label={m.inbox_filter_label()}>
+					{#each filters as opt (opt.value)}
+						<button
+							type="button"
+							role="tab"
+							aria-selected={filter === opt.value}
+							class="mi-filter-pill"
+							data-active={filter === opt.value}
+							onclick={() => (filter = opt.value as Filter)}
+						>
+							<span>{opt.label}</span>
+							{#if opt.count > 0}
+								<span class="mi-filter-count">{opt.count}</span>
+							{/if}
+						</button>
+					{/each}
+				</div>
+
+				{#if feed.needs.length}
+					<section class="mi-sec">
+						<div class="mi-sec-bar">
+							<h2 class="mi-sec-head">{m.inbox_filter_needs()}</h2>
+							<span class="mi-sec-num">{feed.needs.length}</span>
+						</div>
+						<div class="mi-cards">
+							{#each feed.needs as entry (key(entry))}
+								{@const caption = entryCaption(entry, time.now)}
+								<article class="mi-card" aria-label={entry.title} data-unread={entry.kind === 'notification' ? 'true' : undefined}>
+									<div class="mi-card-top">
+										<Badge tone={entry.kind === 'notification' ? 'accent' : 'neutral'}>{entryTag(entry, language)}</Badge>
+										<span class="mi-card-time">{entryTime(entry, time.now, zone, language)}</span>
+									</div>
+									<h3 class="mi-card-title">{entry.title}</h3>
+									{#if caption}
+										<p class="mi-card-body">{caption}</p>
+									{/if}
+									<div class="mi-card-acts">
+										{#if entry.kind === 'notification'}
+											{#if inApp(entry.link)}
+												<V4Button variant="primary" size="sm" loading={busy === key(entry)} onclick={() => open(entry)}>
+													{m.inbox_open()}
+												</V4Button>
+											{/if}
+											<V4Button variant="secondary" size="sm" onclick={() => run(entry, 'read', { id: entry.id })}>
+												{m.inbox_mark_read()}
+											</V4Button>
+										{:else}
+											<V4Button variant="primary" size="sm" loading={busy === key(entry)} onclick={() => finish(entry)}>
+												<Icon icon={Check} size={14} />
+												<span>{m.inbox_done()}</span>
+											</V4Button>
+											<V4Button variant="secondary" size="sm" onclick={() => snooze(entry)}>
+												<Icon icon={AlarmClockPlus} size={14} />
+												<span>{m.inbox_snooze_hour()}</span>
+											</V4Button>
+										{/if}
+									</div>
+								</article>
+							{/each}
+						</div>
+					</section>
+				{:else if filter === 'all' && !phoneNothing}
+					<div class="mi-clear-card">
+						<span class="mi-clear-mascot" aria-hidden="true"><Mascot agent="kala" size={32} live /></span>
+						<div class="mi-clear-copy">
+							<p class="mi-clear-card-title">{m.inbox_empty_needs_title()}</p>
+							<p class="mi-clear-card-body">{m.phone_inbox_clear_body()}</p>
+						</div>
+					</div>
+				{/if}
+
+				{#if feed.today.length}
+					<section class="mi-sec">
+						<div class="mi-sec-bar">
+							<h2 class="mi-sec-head">{m.inbox_today({ date: dayName(today, language) })}</h2>
+						</div>
+						<ul class="mi-tl-list">
+							{#each feed.today as entry (key(entry))}{@render phoneRow(entry)}{/each}
+						</ul>
+					</section>
+				{/if}
+
+				{#each phoneLater as day (day.day)}
+					<section class="mi-sec">
+						<div class="mi-sec-bar">
+							<h2 class="mi-sec-head">{dayName(day.day, language)}</h2>
+						</div>
+						<ul class="mi-tl-list">
+							{#each day.entries as entry (key(entry))}{@render phoneRow(entry)}{/each}
+						</ul>
+					</section>
+				{/each}
+
+				{#if feed.earlier.length || more}
+					<section class="mi-sec">
+						<button
+							type="button"
+							class="mi-earlier-btn"
+							aria-expanded={expanded}
+							onclick={() => (expanded = !expanded)}
+						>
+							<span>{m.inbox_earlier()}</span>
+							{#if feed.earlier.length}
+								<span class="mi-sec-num">{feed.earlier.length}</span>
+							{/if}
+							<span class="mi-earlier-ic" data-open={expanded ? 'true' : undefined}>
+								<Icon icon={ChevronDown} size={15} />
+							</span>
+						</button>
+						{#if expanded}
+							{#if feed.earlier.length}
+								<ul class="mi-tl-list">
+									{#each feed.earlier as entry (key(entry))}{@render phoneRow(entry)}{/each}
+								</ul>
+							{/if}
+							{#if more}
+								<div class="mi-more-wrap">
+									<V4Button variant="ghost" size="sm" onclick={() => goto(`?shown=${data.shown + 1}`, { noScroll: true, keepFocus: true })}>
+										{m.inbox_show_older()}
+									</V4Button>
+								</div>
+							{/if}
+						{/if}
+					</section>
+				{/if}
+
+				{#if phoneNothing}
+					<div class="mi-clear">
+						<Mascot agent="kala" size={32} live />
+						<p class="mi-clear-title">{empty.title}</p>
+						<p class="mi-clear-body">{empty.body}</p>
+					</div>
+				{/if}
+			</div>
 		</div>
 
-		<div class="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-24">
-			{#if feed.needs.length}
-				<section class="flex flex-col">
-					<div class="flex items-center px-5 pt-3.5 pb-2">
-						<h2 class="flex-1 font-mono text-label tracking-label text-text-3 uppercase">{m.inbox_filter_needs()}</h2>
-						<span class="font-mono text-label text-text-3">{feed.needs.length}</span>
-					</div>
-					<div class="flex flex-col gap-2.5 px-4 pb-1.5">
-						{#each feed.needs as entry (key(entry))}
-							<PhoneInboxCard kind={entryTag(entry, language)} when={entryTime(entry, time.now, zone, language)} title={entry.title} body={entryCaption(entry, time.now) || undefined} unread={entry.kind === 'notification'}>
-								{#snippet actions()}
-									{#if entry.kind === 'notification'}
-										{#if inApp(entry.link)}<PhonePill label={m.inbox_open()} variant="inverse" loading={busy === key(entry)} onclick={() => open(entry)} />{/if}
-										<PhonePill label={m.inbox_mark_read()} onclick={() => run(entry, 'read', { id: entry.id })} />
-									{:else}
-										<PhonePill label={m.inbox_done()} variant="inverse" icon={Check} loading={busy === key(entry)} onclick={() => finish(entry)} />
-										<PhonePill label={m.inbox_snooze_hour()} icon={AlarmClockPlus} onclick={() => snooze(entry)} />
-									{/if}
-								{/snippet}
-							</PhoneInboxCard>
+		<V4Dialog open={reminderOpen} title={m.inbox_new_reminder()} size="sm" onclose={() => (reminderOpen = false)}>
+			<form
+				class="mi-rem-form"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void remind();
+				}}
+			>
+				<label class="mi-rem-label" for={QUICK_REMINDER}>{m.inbox_quick()}</label>
+				<input
+					id={QUICK_REMINDER}
+					bind:value={line}
+					type="text"
+					placeholder={m.inbox_quick_placeholder()}
+					class="mi-rem-input outline-none"
+				/>
+				{#if chips.length > 0}
+					<div class="mi-rem-chips">
+						{#each chips as chip (chip.label)}
+							<span class="mi-rem-chip">
+								<Icon icon={chip.icon} size={12} />
+								<span>{chip.label}</span>
+							</span>
 						{/each}
 					</div>
-				</section>
-			{:else if filter === 'all' && !nothing}
-				<!-- Inbox, all clear (C6vql9): nothing waits on the person; what's still coming follows. -->
-				<div class="px-4 pt-6"><EmptyState icon={CircleCheck} title={m.inbox_empty_needs_title()} body={m.phone_inbox_clear_body()} /></div>
-			{/if}
+				{/if}
+				{#if quickError}
+					<p class="mi-rem-err" role="alert">{quickError}</p>
+				{:else}
+					<p class="mi-rem-hint">{hint}</p>
+				{/if}
+				<V4Button type="submit" variant="primary" loading={setting} disabled={!line.trim()}>
+					{m.inbox_new_reminder()}
+				</V4Button>
+			</form>
+		</V4Dialog>
 
-			{#if feed.today.length}
-				<section class="flex flex-col">
-					<h2 class="px-5 pt-3.5 pb-2 font-mono text-label tracking-label text-text-3 uppercase">{m.inbox_today({ date: dayName(today, language) })}</h2>
-					<ul class="flex flex-col px-5">
-						{#each feed.today as entry (key(entry))}{@render phoneRow(entry)}{/each}
-					</ul>
-				</section>
-			{/if}
-
-			{#each phoneLater as day (day.day)}
-				<section class="flex flex-col">
-					<h2 class="px-5 pt-3.5 pb-2 font-mono text-label tracking-label text-text-3 uppercase">{dayName(day.day, language)}</h2>
-					<ul class="flex flex-col px-5">{#each day.entries as entry (key(entry))}{@render phoneRow(entry)}{/each}</ul>
-				</section>
-			{/each}
-
-			{#if feed.earlier.length || more}
-				<section class="flex flex-col gap-2 px-5 pt-3.5">
-					<EarlierToggle label={m.inbox_earlier()} count={feed.earlier.length} bind:expanded />
-					{#if expanded}
-						{#if feed.earlier.length}<ul class="flex flex-col">{#each feed.earlier as entry (key(entry))}{@render phoneRow(entry)}{/each}</ul>{/if}
-						{#if more}<span><PhonePill label={m.inbox_show_older()} variant="ghost" onclick={() => goto(`?shown=${data.shown + 1}`, { noScroll: true, keepFocus: true })} /></span>{/if}
+		{#if rowSheet && rowSheet.kind !== 'notification'}
+			{@const entry = rowSheet}
+			<V4Dialog open title={entry.title} onclose={() => (rowSheet = null)}>
+				<div class="mi-sheet-list">
+					{#if entry.kind === 'reminder' && !entry.repeat}
+						<button
+							type="button"
+							class="mi-sheet-row"
+							onclick={() => {
+								const chosen = entry;
+								rowSheet = null;
+								finishEarly(chosen);
+							}}
+						>
+							<span class="mi-sheet-ic"><Icon icon={Check} size={18} /></span>
+							<span class="mi-sheet-label">{m.inbox_mark_done()}</span>
+						</button>
 					{/if}
-				</section>
-			{/if}
-
-			{#if nothing}<div class="px-4 pt-6"><EmptyState icon={empty.icon} title={empty.title} body={empty.body} /></div>{/if}
-		</div>
-	</div>
-	<div class="fixed right-4 bottom-14"><Fab label={m.inbox_new_reminder()} icon={AlarmClockPlus} iconSize={22} onclick={() => (reminderOpen = true)} /></div>
-	<BottomSheet bind:open={reminderOpen} title={m.inbox_new_reminder()}>
-		<div class="px-4 pb-2">
-			<QuickReminder id={QUICK_REMINDER} label={m.inbox_quick()} placeholder={m.inbox_quick_placeholder()} bind:value={line} {chips} {hint} error={quickError} busy={setting} onsubmit={remind} />
-		</div>
-	</BottomSheet>
-	{#if rowSheet && rowSheet.kind !== 'notification'}
-		{@const entry = rowSheet}
-		<BottomSheet open title={entry.title} onclose={() => rowSheet === entry && (rowSheet = null)}>
-			{#if entry.kind === 'reminder' && !entry.repeat}
-				<SheetRow icon={Check} label={m.inbox_mark_done()} onclick={() => ((rowSheet = null), finishEarly(entry))} />
-			{/if}
-			{#each menu(entry).filter((item): item is MenuItem => typeof item === 'object' && 'label' in item) as item (item.label)}
-				<SheetRow icon={item.icon ?? MessageSquare} label={item.label} danger={item.danger} onclick={() => ((rowSheet = null), item.onselect?.())} />
-			{/each}
-		</BottomSheet>
-	{/if}
+					{#each menu(entry).filter((item): item is MenuItem => typeof item === 'object' && 'label' in item) as item (item.label)}
+						<button
+							type="button"
+							class="mi-sheet-row"
+							data-danger={item.danger ? 'true' : undefined}
+							onclick={() => {
+								const act = item.onselect;
+								rowSheet = null;
+								act?.();
+							}}
+						>
+							<span class="mi-sheet-ic"><Icon icon={item.icon ?? MessageSquare} size={18} /></span>
+							<span class="mi-sheet-label">{item.label}</span>
+						</button>
+					{/each}
+				</div>
+			</V4Dialog>
+		{/if}
+	</ChatWorkspaceShell>
 {:else}
 <div class="flex h-full flex-col overflow-y-auto xl:flex-row xl:overflow-hidden">
 	<div class="flex min-w-0 flex-1 flex-col gap-4.5 px-4 pt-6 pb-5 lg:px-8 xl:overflow-y-auto">
@@ -419,3 +595,534 @@
 	</aside>
 </div>
 {/if}
+
+<style>
+	.mi-root {
+		position: relative;
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		flex-direction: column;
+		overflow: hidden;
+		background: var(--nv-bg);
+	}
+
+	.mi-head {
+		position: absolute;
+		top: 0;
+		inset-inline: 0;
+		z-index: 20;
+		display: grid;
+		grid-template-columns: 1fr auto 1fr;
+		align-items: center;
+		gap: 8px;
+		padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 14px;
+		background: linear-gradient(
+			to bottom,
+			var(--nv-bg) 55%,
+			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
+		);
+		pointer-events: none;
+	}
+
+	.mi-head > * {
+		pointer-events: auto;
+	}
+
+	.mi-head > :first-child {
+		justify-self: start;
+	}
+
+	.mi-title {
+		margin: 0;
+		justify-self: center;
+		font-size: 16px;
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		color: var(--nv-text);
+	}
+
+	.mi-head-acts {
+		justify-self: end;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.mi-glass {
+		position: relative;
+		width: 42px;
+		height: 42px;
+		border-radius: 999px;
+		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
+		background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		color: var(--nv-text);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		cursor: pointer;
+		box-shadow: var(--nv-shadow-sm);
+		-webkit-tap-highlight-color: transparent;
+		transition: transform var(--nv-dur-fast) ease, opacity var(--nv-dur-fast) ease;
+	}
+
+	.mi-glass:disabled {
+		opacity: 0.4;
+		cursor: default;
+	}
+
+	.mi-glass:active:not(:disabled) {
+		transform: scale(0.94);
+	}
+
+	.mi-glass-accent {
+		background: var(--nv-accent);
+		border-color: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.mi-dot {
+		position: absolute;
+		top: 7px;
+		right: 7px;
+		width: 8px;
+		height: 8px;
+		border-radius: 999px;
+		background: var(--nv-accent);
+		box-shadow: 0 0 0 2px var(--nv-surface);
+	}
+
+	.mi-scroll {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		overscroll-behavior-y: contain;
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		padding: calc(68px + env(safe-area-inset-top, 0px)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
+	}
+
+	.mi-sub {
+		margin: 0;
+		padding: 0 2px;
+		font-size: 13px;
+		color: var(--nv-text-3);
+	}
+
+	.mi-filters {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+		scroll-snap-type: x proximity;
+		scrollbar-width: none;
+		padding-bottom: 2px;
+	}
+
+	.mi-filters::-webkit-scrollbar {
+		display: none;
+	}
+
+	.mi-filter-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		flex-shrink: 0;
+		min-height: 34px;
+		padding: 0 12px;
+		border-radius: 999px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: 13px;
+		font-weight: 500;
+		scroll-snap-align: start;
+		cursor: pointer;
+		-webkit-tap-highlight-color: transparent;
+	}
+
+	.mi-filter-pill[data-active='true'] {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.mi-filter-count {
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mi-sec {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.mi-sec-bar {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding: 2px 4px 0;
+	}
+
+	.mi-sec-head {
+		margin: 0;
+		font-size: 12px;
+		font-weight: 600;
+		letter-spacing: 0.01em;
+		color: var(--nv-text-3);
+	}
+
+	.mi-sec-num {
+		font-family: var(--nv-font-mono);
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mi-cards {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.mi-card {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 14px;
+		border-radius: 18px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.mi-card[data-unread='true'] {
+		border-color: color-mix(in oklab, var(--nv-accent) 36%, var(--nv-border));
+	}
+
+	.mi-card-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.mi-card-time {
+		font-size: 12px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mi-card-title {
+		margin: 0;
+		font-size: 15px;
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--nv-text);
+	}
+
+	.mi-card-body {
+		margin: 0;
+		font-size: 13.5px;
+		line-height: 1.45;
+		color: var(--nv-text-2);
+	}
+
+	.mi-card-acts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		padding-top: 2px;
+	}
+
+	.mi-tl-list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-direction: column;
+		border-radius: 18px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		overflow: hidden;
+	}
+
+	.mi-tl-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		min-height: 56px;
+		padding: 10px 10px 10px 14px;
+	}
+
+	.mi-tl-row + .mi-tl-row {
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.mi-tl-row[data-muted='true'] {
+		opacity: 0.6;
+	}
+
+	.mi-tl-time {
+		width: 48px;
+		flex-shrink: 0;
+		font-family: var(--nv-font-mono);
+		font-size: 12px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mi-tl-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.mi-tl-title {
+		font-size: 14.5px;
+		font-weight: 500;
+		color: var(--nv-text);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.mi-tl-meta {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 5px;
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
+	.mi-tl-act {
+		width: 40px;
+		height: 40px;
+		border-radius: 999px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		cursor: pointer;
+	}
+
+	.mi-earlier-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		align-self: flex-start;
+		min-height: 36px;
+		padding: 0 10px;
+		border: 1px solid var(--nv-border);
+		border-radius: 999px;
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: 13px;
+		font-weight: 500;
+		cursor: pointer;
+	}
+
+	.mi-earlier-ic {
+		display: inline-flex;
+		transition: transform var(--nv-dur-fast) ease;
+	}
+
+	.mi-earlier-ic[data-open='true'] {
+		transform: rotate(180deg);
+	}
+
+	.mi-more-wrap {
+		display: flex;
+		justify-content: center;
+	}
+
+	.mi-clear-card {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		padding: 14px;
+		border-radius: 18px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.mi-clear-mascot {
+		display: inline-flex;
+		flex-shrink: 0;
+		margin-top: 2px;
+	}
+
+	.mi-clear-copy {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		min-width: 0;
+	}
+
+	.mi-clear-card-title {
+		margin: 0;
+		font-size: 14.5px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.mi-clear-card-body {
+		margin: 0;
+		font-size: 13px;
+		line-height: 1.45;
+		color: var(--nv-text-2);
+	}
+
+	.mi-clear {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		text-align: center;
+		gap: 8px;
+		padding: 40px 20px;
+	}
+
+	.mi-clear-title {
+		margin: 4px 0 0;
+		font-size: 16px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.mi-clear-body {
+		margin: 0;
+		max-width: 280px;
+		font-size: 13.5px;
+		line-height: 1.5;
+		color: var(--nv-text-2);
+	}
+
+	.mi-rem-form {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.mi-rem-form :global(.nv-btn) {
+		width: 100%;
+		min-height: 44px;
+	}
+
+	.mi-rem-label {
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--nv-text-2);
+	}
+
+	.mi-rem-input {
+		width: 100%;
+		height: 46px;
+		padding: 0 14px;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: 16px;
+	}
+
+	.mi-rem-input:focus {
+		border-color: var(--nv-accent);
+	}
+
+	.mi-rem-chips {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.mi-rem-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 4px 9px;
+		border-radius: 999px;
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-size: 12px;
+		font-weight: 500;
+	}
+
+	.mi-rem-hint {
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--nv-text-3);
+	}
+
+	.mi-rem-err {
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--nv-danger);
+	}
+
+	.mi-sheet-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.mi-sheet-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		width: 100%;
+		min-height: 48px;
+		padding: 10px 12px;
+		border: 0;
+		border-radius: 12px;
+		background: transparent;
+		color: var(--nv-text);
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.mi-sheet-row:active {
+		background: var(--nv-surface-2);
+	}
+
+	.mi-sheet-row[data-danger='true'] {
+		color: var(--nv-danger);
+	}
+
+	.mi-sheet-row[data-danger='true'] .mi-sheet-ic,
+	.mi-sheet-row[data-danger='true'] .mi-sheet-label {
+		color: var(--nv-danger);
+	}
+
+	.mi-sheet-ic {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 22px;
+		flex-shrink: 0;
+		color: var(--nv-text-2);
+	}
+
+	.mi-sheet-label {
+		font-size: 15px;
+		font-weight: 500;
+		color: var(--nv-text);
+	}
+
+	@media (max-width: 359px) {
+		.mi-glass {
+			width: 38px;
+			height: 38px;
+		}
+	}
+</style>

@@ -50,12 +50,12 @@
 	import LegalGate from '$lib/legal/LegalGate.svelte';
 	import { ACCEPTED_DOCUMENTS, legalHref } from '$lib/legal/links';
 	import SessionExpired from '$lib/ds/chat/SessionExpired.svelte';
-	import PhoneSignedOutSheet from '$lib/ds/thread/PhoneSignedOutSheet.svelte';
+	import MobileSignedOutDialog from '$lib/chat/MobileSignedOutDialog.svelte';
 	import NeedsYouToast from '$lib/chat/NeedsYouToast.svelte';
 	import Dialog from '$lib/ds/overlays/Dialog.svelte';
 	import Modal from '$lib/ds/overlays/Modal.svelte';
 	import ToastRegion from '$lib/ds/overlays/ToastRegion.svelte';
-	import PhoneToastRegion from '$lib/ds/overlays/PhoneToastRegion.svelte';
+	import MobileToasts from '$lib/chat/MobileToasts.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import IconButton from '$lib/ds/actions/IconButton.svelte';
@@ -95,15 +95,15 @@
 	const inThread = $derived(isChat || page.route.id === NEW_CHAT);
 	const isInbox = $derived(page.route.id === INBOX && !page.error);
 	const isProjects = $derived(page.route.id === PROJECTS && !page.error);
-	// A project's workspace has its own bar and no sidebar (Flow / Build draws it edge to edge).
 	const isWorkspace = $derived(page.route.id === WORKSPACE && !page.error && page.data.kind !== 'presentation' && page.data.kind !== 'video');
-	const isV4 = $derived(page.data.v4 === true && !page.error);
-	// A presentation or a video opens in its studio, inside the app's frame (Flow / Presentation Studio,
-	// Flow / Video Maker Studio).
+	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
+	const guess = () => data.phone;
+	const phone = phoneView(guess());
+	const isV4 = $derived(
+		(page.data.v4 === true || (phone.current && (isProjects || isInbox || isYou))) && !page.error,
+	);
 	const isStudio = $derived(page.route.id === WORKSPACE && !page.error && (page.data.kind === 'presentation' || page.data.kind === 'video'));
 	const isSettings = $derived(!!page.route.id?.startsWith('/(app)/settings') && !page.error);
-	// Settings' own index is the You tab on a phone, with its large title.
-	const isYou = $derived(page.route.id === '/(app)/settings' && !page.error);
 	// Settings pages that are their own phone screens (Flow / Mobile — You & Settings): they draw the
 	// back bar to You and their title; the rest keep the settings top bar with its back link.
 	const PHONE_SETTINGS = new Set(['/(app)/settings/general', '/(app)/settings/notifications', '/(app)/settings/profile', '/(app)/settings/plan', '/(app)/settings/crew', '/(app)/settings/models', '/(app)/settings/memory', '/(app)/settings/gen-ui', '/(app)/settings/workspaces', '/(app)/settings/workspaces/[id]', '/(app)/settings/connections']);
@@ -115,6 +115,17 @@
 	// place shows a shimmering placeholder saying which page is coming, instead of the old page
 	// sitting still. A quick one just swaps.
 	const going = $derived(opensAnotherPage(page.url.pathname, navigating.to?.url.pathname) ? (navigating.to?.url.pathname ?? null) : null);
+	const loadingVariant = $derived<'default' | 'home' | 'chat'>(
+		going === '/'
+			? 'home'
+			: going && (going === '/chats' || going.startsWith('/chat/'))
+				? 'chat'
+				: isV4
+					? isHome
+						? 'home'
+						: 'chat'
+					: 'default',
+	);
 	let slow = $state(false);
 	$effect(() => {
 		if (!going) {
@@ -171,11 +182,6 @@
 		{ href: '/inbox', label: m.nav_inbox(), icon: Inbox, current: isInbox },
 		{ href: '/settings', label: m.nav_you(), icon: User, current: isSettings },
 	]);
-	// The server's guess is only for the first paint; the width decides from then on.
-	const guess = () => data.phone;
-	const phone = phoneView(guess());
-	// A screen inside a tab (a project opened from Projects) hides the tab bar as a chat does.
-	/** Counts the person's chats moving on, for the phone's needs-you toast to look again. */
 	let chatChanges = $state(0);
 	const phoneScreenState = new PhoneScreen();
 	setPhoneScreen(phoneScreenState);
@@ -273,7 +279,12 @@
 
 	const pageTitle = $derived(page.data as { title?: string; meta?: string; autosave?: boolean; csv?: string; connect?: string; exportLink?: { href: string; label: string } });
 	const leaving = $derived(new Set(header.leaving.map((id) => `/chat/${id}`)));
-	const recentItems = $derived(data.recents.filter((recent) => !leaving.has(recent.href)).map((recent) => ({ ...recent, active: recent.href === path })));
+	const recentItems = $derived(
+		data.recents
+			.filter((recent) => !leaving.has(recent.href))
+			.slice(0, 4)
+			.map((recent) => ({ ...recent, active: recent.href === path })),
+	);
 	const chatData = $derived(page.data as { chat?: { id: string; pinned: boolean } });
 	const projectsWorkspace = $derived(data.projectsWorkspace);
 	const workspaceSettings = $derived(projectsWorkspace ? `/settings/workspaces/${projectsWorkspace.id}` : undefined);
@@ -695,10 +706,10 @@
 {/snippet}
 
 {#snippet content()}
-	{#if going && slow}<PageLoading label={loadingLabel} />{:else}{@render children()}{/if}
+	{#if going && slow}<PageLoading label={loadingLabel} variant={loadingVariant} {theme} />{:else}{@render children()}{/if}
 {/snippet}
 
-{#if isWorkspace || isV4}
+{#if isWorkspace || isV4 || (going && slow && loadingVariant !== 'default')}
 	{@render content()}
 {:else}
 	<AppShell {sidebar} {topbar} panel={isHome || inThread ? crew : undefined}>
@@ -736,17 +747,12 @@
 		titleOf={(sessionId) => data.recents.find((recent) => recent.href === `/chat/${sessionId}`)?.title ?? m.recents_untitled()}
 		onopen={(sessionId) => void goto(`/chat/${sessionId}`)}
 	/>
-	<!-- On a phone (Mobile Chat — Errors & recovery, scenario 7): a sheet that can't be dismissed. -->
-	<PhoneSignedOutSheet open={sessionOver || header.signedOutDraft !== null} draft={header.signedOutDraft || undefined} signInHref={signInAgain} />
+	<MobileSignedOutDialog open={sessionOver || header.signedOutDraft !== null} draft={header.signedOutDraft || undefined} signInHref={signInAgain} {theme} />
 {:else}
 <Modal open={sessionOver || header.signedOutDraft !== null} labelledby="session-over-title">
-	<!-- SessionExpired's heading has no id to point at (its props are the old app twin's). A message
-	     sent as the sign-in ran out shows here; it waits on this device and goes after signing in. -->
 	<span id="session-over-title" hidden>{m.session_title()}</span>
 	<SessionExpired draft={header.signedOutDraft || undefined} signInHref={signInAgain} />
 </Modal>
 {/if}
 
-<!-- On a phone the toasts come at the top of the screen (Flow / Mobile — You & Settings, step 23),
-     clear of the tab bar and the thumb; a project's workspace shows its own region. -->
-{#if !phone.current}<ToastRegion />{:else if !isWorkspace && !isV4}<PhoneToastRegion />{/if}
+{#if !phone.current}<ToastRegion />{:else if !isWorkspace}<MobileToasts {theme} />{/if}

@@ -46,12 +46,12 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 	await open(page);
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, Dinda?');
 
-	await open(page, '/chats');
+	await open(page, '/inbox');
 	await expect(main(page).getByRole('button', { name: 'Dinda Rahma' })).toBeVisible();
 	await expect(main(page).getByRole('button', { name: 'Projects from Kopi Kita' })).toBeVisible();
 	await expect(main(page).getByRole('link', { name: /^Chats/ })).toHaveText(/Chats\s*1/);
 	await expect(main(page).getByRole('link', { name: /^Projects/ })).toHaveText(/Projects\s*1/);
-	await expect(main(page).getByRole('link', { name: /^Chats/ })).toHaveAttribute('aria-current', 'page');
+	await expect(main(page).getByRole('link', { name: /^Inbox/ })).toHaveAttribute('aria-current', 'page');
 	await expect(main(page).locator(`a[href="/chat/${session_id}"]`)).toHaveText(/now$/);
 	await expect(main(page).getByRole('meter', { name: /plan$/ })).toBeVisible();
 });
@@ -59,7 +59,7 @@ test('the sidebar shows the person, their workspace, their counts and recents', 
 test('the theme picked in the account menu applies at once and stays after a reload', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await open(page, '/chats');
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
 	await page.getByRole('menuitemradio', { name: 'Light' }).click();
@@ -79,7 +79,7 @@ test('the theme picked in the account menu applies at once and stays after a rel
 test('a new workspace can be made, then picked for projects, and that stays', async ({ page, context }) => {
 	const account = await createAccount({ workspace: 'E2E space' });
 	await signInAs(context, account);
-	await open(page, '/chats');
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: 'Projects from E2E space' }).click();
 	await page.getByRole('menuitem', { name: 'Create workspace' }).click();
@@ -111,7 +111,7 @@ test('a new workspace can be made, then picked for projects, and that stays', as
 test('logging out ends the sign-in: it lands on sign in, and the app asks for it again', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await open(page, '/chats');
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
 	await page.getByRole('menuitem', { name: 'Log out' }).click();

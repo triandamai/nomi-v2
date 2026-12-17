@@ -5,6 +5,7 @@
 	type Props = {
 		plan?: string;
 		percent?: number;
+		usageText?: string;
 		usageLabel?: string;
 		resetDate?: string;
 		manageLabel?: string;
@@ -14,6 +15,7 @@
 	let {
 		plan = 'Starter plan',
 		percent = 62,
+		usageText,
 		usageLabel,
 		resetDate = 'Resets 1 Oct',
 		manageLabel = 'Manage',
@@ -33,7 +35,7 @@
 		<span class="pc-fill" style:width="{Math.max(0, Math.min(100, percent))}%"></span>
 	</div>
 	<div class="pc-meta">
-		<span class="pc-usage">{usageLabel ?? `${percent}% credits used`}</span>
+		<span class="pc-usage">{usageText ?? usageLabel ?? `${percent}% credits used`}</span>
 		{#if resetDate}
 			<span class="pc-reset">{resetDate}</span>
 		{/if}
@@ -108,7 +110,8 @@
 	}
 
 	.pc-usage {
-		color: var(--nv-text-2);
+		color: var(--nv-accent-text);
+		font-weight: 500;
 	}
 
 	.pc-reset {

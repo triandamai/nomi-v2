@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/settings/connections`
 - **Backend:** `connections.rs`, `connections_catalog.rs`, `github.rs`, `tool_catalog.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/SET-04-connections.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

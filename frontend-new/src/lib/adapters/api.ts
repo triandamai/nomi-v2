@@ -44,6 +44,12 @@ export type CrewMember = {
 	name: string;
 	role: string;
 	is_dynamic: boolean;
+	shape?: string | null;
+	tone?: string | null;
+	motion?: string | null;
+	enabled?: boolean;
+	is_own?: boolean;
+	tools?: string[];
 	/** What it's doing for this person right now, across all chats. */
 	state: 'working' | 'waiting' | 'done' | 'idle';
 	status: string;

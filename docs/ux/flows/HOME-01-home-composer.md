@@ -1,12 +1,12 @@
 # HOME-01 — Start from one calm composer
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** HOME
 - **Routes:** `/(app)`
 - **Backend:** `home.rs`, `sessions.rs`, `showcase.rs`, `project_edit.rs`, `model_options.rs`
 - **Preview:** `/redesign`
-- **Pen:** `docs/ux/flows/HOME-01-home-composer.pen`
-- **PR:** none yet
+- **Flow:** `docs/ux/flows/HOME-01-home-composer.flow.json`
+- **PR:** `#564`
 - **E2E:** `frontend-new/e2e/backend/chat.e2e.ts`
 
 ## User story
@@ -14,7 +14,8 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 
 ## Acceptance
 - The composer is the first thing on Home and is focused on desktop.
-- App, Deck and Chat modes change the button label ("Build app", "Create deck", "Ask Nomi"), localized in `en` and `id`.
+- App, Deck and Chat modes change the button label ("Build app", "Create deck", "Ask Nomi"), localized in `en` and `id`, and users can attach files (picker or drag-and-drop), dictate by voice (`VoiceDictation`), or `@` mention any crew member directly.
+- The Home sidebar includes a `[ Crew | App ]` switcher and lists only active chats, groups, and project rooms (never cold crew placeholders).
 - Starter chips fill the composer and live community showcase builds (`GET /api/showcase`) remix directly into the active workspace (`POST /api/showcase/:id/remix`).
 - Submitting opens the right place: Build for apps and decks, Chat for questions; failures preserve the draft and uploaded files with an inline `StateBanner`.
 
@@ -28,16 +29,16 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | First visit: greeting, composer, starter chips, and an honest empty `StateBanner` if the showcase has 0 published apps. The submit button stays disabled until there is text. |
-| **Loading** | Streams `projects`, `models`, and `showcase` via `ready`: shows `Skeleton` placeholders in the model trigger, My apps counter, and 3-card 16:9 showcase grid. |
+| **Empty** | First visit: greeting, composer, starter chips, and an honest empty `StateBanner` if the showcase has 0 published apps; sidebar shows a calm "No active chats yet" empty cue. The submit button stays disabled until there is text. |
+| **Loading** | Streams `projects`, `models`, and `showcase` via `ready`: shows `Skeleton` placeholders in the model trigger, My apps counter, sidebar, and 3-card 16:9 showcase grid. |
 | **Error** | Prompt failed or offline: preserves `draft` and uploaded `FileChip`s and shows an inline `StateBanner` with Retry (zero raw HTTP status codes). Showcase failure shows an inline `StateBanner` with Retry without blocking Home. |
-| **Populated** | Active workspace pill, My apps popover with status dots, streamed models, and live community showcase grid with dynamic stack filters. |
-| **Mobile** | Icon-only mode chips, stacked composer footer, sideways-scrolling starter chips, bottom-sheet popovers, community grid 2 then 1 column under 440px. |
+| **Populated** | Active workspace pill, My apps popover with status dots, `[ Crew | App ]` sidebar switcher with active DMs, groups, and project rooms, `@` crew mention picker, drag-and-drop `FileDropOverlay`, streamed models, and live community showcase grid with dynamic stack filters. |
+| **Mobile** | Edge-to-edge `100dvh` canvas with floating glassy topbar (`[=]` minimalist borderless slide-out `MobileDrawer`, centered workspace pill, Inbox & Search), snap-scrolling starter chips, compact borderless "Continue" active threads strip (hidden when empty), 16px inputs, and single-column community cards under 440px (no 5-tab bottom bar). |
 
 ## Viewports
 - Desktop 1280×800: shell rail plus a centred composer, 3 community cards.
 - Tablet 820×1180: sidebar as overlay with backdrop scrim, 2-column cards.
-- Mobile 390×844 and 320 reflow: full-bleed, tab bar, 1-column cards under 440px.
+- Mobile 390×844 and 320 reflow: full-bleed with 1:1 swipeable minimalist `MobileDrawer`, compact "Continue" active threads strip, and 1-column cards under 440px.
 
 ## Components
 - `src/lib/ui/shells/AppShell.svelte`
@@ -57,7 +58,7 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 - Route-local: `HomeShell.svelte`, `HomeMain.svelte`, `memberStore.svelte.ts` (detached from `/redesign`).
 
 ## Notes from production
-- Production `/(app)/+page.svelte` renders directly from `$lib/ui/` with real `ComposerUploads` file attachment, live `GET /api/showcase`, and `POST /api/showcase/:id/remix` (voice input stays hidden until backend audio transcription lands).
+- Production `/(app)/+page.svelte` renders inside `ChatWorkspaceShell` (`$lib/ui/`) with `HomeMain.svelte`, real `ComposerUploads` file attachment + drag-and-drop `FileDropOverlay`, `@` crew mention picker, `VoiceDictation` when supported by the browser, live `GET /api/showcase`, and `POST /api/showcase/:id/remix`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light in the preview

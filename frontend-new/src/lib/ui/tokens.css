@@ -12,6 +12,13 @@
 	--nv-dur-menu: 250ms;
 	--nv-dur-sheet: 400ms;
 	--nv-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+	--nv-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+	--nv-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+	--nv-text-kpi: 24px;
+	--nv-text-title: 15px;
+	--nv-text-body: 14px;
+	--nv-text-control: 13px;
+	--nv-text-meta: 12px;
 
 	--nv-bg: oklch(0.142 0.006 260);
 	--nv-rail: oklch(0.168 0.007 260);
@@ -54,14 +61,38 @@
 	color-scheme: dark;
 	background: var(--nv-bg);
 	color: var(--nv-text);
+	-webkit-tap-highlight-color: transparent;
+}
+
+[data-nv-root][data-theme-switching],
+[data-nv-root][data-theme-switching] *,
+[data-nv-root][data-theme-switching] *::before,
+[data-nv-root][data-theme-switching] *::after {
+	transition: none !important;
+}
+
+@media (max-width: 640px) {
+	[data-nv-root] {
+		--nv-text-title: 16px;
+		--nv-text-body: 14.5px;
+		--nv-text-control: 14px;
+		--nv-text-meta: 12.5px;
+	}
+}
+
+[data-nv-root] [data-vp='mobile'] {
+	--nv-text-title: 16px;
+	--nv-text-body: 14.5px;
+	--nv-text-control: 14px;
+	--nv-text-meta: 12.5px;
 }
 
 [data-nv-root][data-theme='light'] {
 	--nv-bg: oklch(0.985 0.002 95);
-	--nv-rail: oklch(0.962 0.003 95);
+	--nv-rail: oklch(0.97 0.002 95);
 	--nv-surface: oklch(1 0 0);
-	--nv-surface-2: oklch(0.948 0.004 95);
-	--nv-surface-hover: oklch(0.928 0.005 95);
+	--nv-surface-2: oklch(0.954 0.003 95);
+	--nv-surface-hover: oklch(0.936 0.004 95);
 	--nv-elevated: oklch(1 0 0);
 	--nv-border: oklch(0 0 0 / 0.075);
 	--nv-border-strong: oklch(0 0 0 / 0.14);
@@ -184,6 +215,7 @@
 
 [data-nv-composer] {
 	position: relative;
+	isolation: isolate;
 	border-radius: var(--nv-r-xl);
 	padding: 1.5px;
 	background: linear-gradient(
@@ -197,9 +229,14 @@
 	transition: box-shadow var(--nv-dur-base) var(--nv-ease-out), background var(--nv-dur-base) ease;
 }
 
-[data-nv-composer]:focus-within {
+[data-nv-composer]::before {
+	content: '';
+	position: absolute;
+	inset: -4px;
+	z-index: -1;
+	border-radius: inherit;
 	background: conic-gradient(
-		from 140deg in oklab,
+		from var(--nv-angle) in oklab,
 		var(--nv-aura-1),
 		var(--nv-aura-2),
 		var(--nv-aura-4),
@@ -207,9 +244,29 @@
 		var(--nv-aura-3),
 		var(--nv-aura-1)
 	);
-	box-shadow:
-		var(--nv-shadow-float),
-		0 0 0 3px var(--nv-accent-soft);
+	filter: blur(14px);
+	opacity: 0;
+	pointer-events: none;
+	transition: opacity var(--nv-dur-base) var(--nv-ease-out);
+}
+
+[data-nv-composer]:focus-within {
+	background: conic-gradient(
+		from var(--nv-angle) in oklab,
+		var(--nv-aura-1),
+		var(--nv-aura-2),
+		var(--nv-aura-4),
+		var(--nv-aura-5),
+		var(--nv-aura-3),
+		var(--nv-aura-1)
+	);
+	box-shadow: var(--nv-shadow-float);
+	animation: nv-spin-rim 6s linear infinite;
+}
+
+[data-nv-composer]:focus-within::before {
+	opacity: 0.45;
+	animation: nv-spin-rim 6s linear infinite;
 }
 
 [data-nv-composer][data-active='true'] {
@@ -222,6 +279,11 @@
 		oklch(0.86 0.1 322),
 		oklch(0.82 0.11 254)
 	);
+	animation: nv-spin-rim 4.5s linear infinite;
+}
+
+[data-nv-composer][data-active='true']::before {
+	opacity: 0.55;
 	animation: nv-spin-rim 4.5s linear infinite;
 }
 
@@ -248,13 +310,13 @@
 	outline-offset: 2px;
 }
 
-[data-nv-root] :is(input, textarea):focus-visible {
+[data-nv-root] :is(input, textarea):not(.outline-none):focus-visible {
 	outline: 2px solid var(--nv-accent);
 	outline-offset: -1px;
 }
 
-[data-nv-composer] :is(input, textarea):focus-visible,
-[data-nv-search-field] input:focus-visible {
+[data-nv-root] [data-nv-composer] :is(input, textarea):not(.nv-keep-outline):focus-visible,
+[data-nv-root] [data-nv-search-field] input:not(.nv-keep-outline):focus-visible {
 	outline: none;
 }
 
@@ -264,7 +326,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	[data-nv-composer][data-active='true'] {
+	[data-nv-composer]:focus-within,
+	[data-nv-composer]:focus-within::before,
+	[data-nv-composer][data-active='true'],
+	[data-nv-composer][data-active='true']::before {
 		animation: none;
 	}
 }

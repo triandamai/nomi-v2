@@ -5,7 +5,7 @@
 - **Routes:** `/(app)/settings`, `/(app)/settings/general`, `/(app)/settings/profile`
 - **Backend:** `profile.rs`, `settings.rs`
 - **Preview:** `/redesign?view=settings`
-- **Pen:** `docs/ux/flows/SET-01-profile-and-preferences.pen`
+- **Flow:** `docs/ux/flows/SET-01-profile-and-preferences.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 
@@ -27,12 +27,12 @@ As a user, I want to set my name, photo, language (Bahasa Indonesia or English),
 | **Loading** | Not designed yet. |
 | **Error** | Not designed yet: save failed, username taken. |
 | **Populated** | Budi Santoso, Bahasa Indonesia, dark theme. |
-| **Mobile** | Section nav becomes a sideways-scrolling row. |
+| **Mobile** | 100% `$lib/ui/` mobile Settings index inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · `Settings` · theme toggle circle, Profile card, Plan usage meter card, grouped Account/AI/Workspace/Legal cards, and full-width `Log out` action (no bottom tab bar). |
 
 ## Viewports
 - Desktop 1280×800: left section rail.
 - Tablet 820×1180: section pills.
-- Mobile 390×844 and 320 reflow: section pills, one column.
+- Mobile 390×844 and 320 reflow: grouped v4 settings cards with floating topbar and slide-out `MobileDrawer`.
 
 ## Components
 - `src/lib/ui/blocks/SettingsShell.svelte`

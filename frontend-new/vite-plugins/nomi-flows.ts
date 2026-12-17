@@ -1,12 +1,17 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import type { Plugin } from 'vite';
-import type { FlowCatalog, FlowDeployEntry, FlowDomainMeta, FlowStoryRecord, StoryStatus } from '../src/lib/flows/types.ts';
+import type { FlowCatalog, FlowDeployEntry, FlowDomainMeta, FlowStoryRecord, NomiFlowDocument, StoryStatus } from '../src/lib/flows/types.ts';
 
 const VIRTUAL_ID = 'virtual:nomi-flows';
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
-const SAFE_PEN_NAME = /^[A-Z]{2,10}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.pen$/;
+const CAPTURES_INDEX_ID = 'virtual:nomi-flow-captures';
+const RESOLVED_CAPTURES_INDEX_ID = `\0${CAPTURES_INDEX_ID}`;
+const CAPTURES_STORY_PREFIX = 'virtual:nomi-flow-captures/';
+const RESOLVED_CAPTURES_STORY_PREFIX = `\0${CAPTURES_STORY_PREFIX}`;
+
+const SAFE_FLOW_NAME = /^[A-Z]{2,10}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.flow\.json$/;
 const REPO_URL = 'https://github.com/triandamai/nomi-v2';
 
 function extractField(text: string, name: string): string {
@@ -127,6 +132,41 @@ function buildDeploys(repoRoot: string, currentEnv: 'local' | 'staging' | 'produ
 	return merged;
 }
 
+function collectCapturePathsFromFlowJson(flowJson: string | null): string[] {
+	if (!flowJson) return [];
+	try {
+		const doc = JSON.parse(flowJson) as Partial<NomiFlowDocument>;
+		if (!Array.isArray(doc.frames)) return [];
+		const paths = new Set<string>();
+		for (const frame of doc.frames) {
+			if (frame?.captures?.dark) paths.add(frame.captures.dark);
+			if (frame?.captures?.light) paths.add(frame.captures.light);
+		}
+		return [...paths].sort();
+	} catch {
+		return [];
+	}
+}
+
+function countCapturedFramesInJson(flowJson: string | null): number {
+	if (!flowJson) return 0;
+	try {
+		const doc = JSON.parse(flowJson) as Partial<NomiFlowDocument>;
+		if (!Array.isArray(doc.frames)) return 0;
+		return doc.frames.filter((f) => Boolean(f?.captures?.dark || f?.captures?.light)).length;
+	} catch {
+		return 0;
+	}
+}
+
+function encodeCaptureDataUri(absPath: string): string | null {
+	if (!existsSync(absPath)) return null;
+	const ext = extname(absPath).toLowerCase();
+	const mime = ext === '.png' ? 'image/png' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : 'image/webp';
+	const b64 = readFileSync(absPath).toString('base64');
+	return `data:${mime};base64,${b64}`;
+}
+
 export function loadFlowCatalog(repoRoot: string): FlowCatalog {
 	const uxDir = join(repoRoot, 'docs', 'ux');
 	const flowsDir = join(uxDir, 'flows');
@@ -152,11 +192,11 @@ export function loadFlowCatalog(repoRoot: string): FlowCatalog {
 			const previewUrl = previewRaw && previewRaw !== 'none yet' ? previewRaw : null;
 			const prRaw = extractField(text, 'PR').replace(/`/g, '');
 			const pr = prRaw && prRaw !== 'none yet' ? prRaw : null;
-			const penField = extractField(text, 'Pen').replace(/`/g, '');
-			const defaultPenRel = `docs/ux/flows/${id}-${slug}.pen`;
-			const penRel = penField && penField !== 'none yet' ? penField : existsSync(join(repoRoot, defaultPenRel)) ? defaultPenRel : null;
-			const penAbs = penRel ? join(repoRoot, penRel) : null;
-			const penJson = penAbs && existsSync(penAbs) ? readFileSync(penAbs, 'utf8') : null;
+			const flowField = extractField(text, 'Flow').replace(/`/g, '');
+			const defaultFlowRel = `docs/ux/flows/${id}-${slug}.flow.json`;
+			const flowRel = flowField && flowField !== 'none yet' ? flowField : existsSync(join(repoRoot, defaultFlowRel)) ? defaultFlowRel : null;
+			const flowAbs = flowRel ? join(repoRoot, flowRel) : null;
+			const flowJson = flowAbs && existsSync(flowAbs) ? readFileSync(flowAbs, 'utf8') : null;
 			const sections = parseSections(text);
 			const components = [...(sections.Components ?? '').matchAll(/`(src\/lib\/ui\/[^`]+\.svelte)`/g)].map((m) => m[1]);
 			const routeFiles = routes
@@ -178,8 +218,9 @@ export function loadFlowCatalog(repoRoot: string): FlowCatalog {
 				routeFiles,
 				previewUrl,
 				pr,
-				penPath: penJson ? penRel : null,
-				penJson,
+				flowPath: flowJson ? flowRel : null,
+				flowJson,
+				capturedFrameCount: countCapturedFramesInJson(flowJson),
 				userStory: sections['User story'] ?? '',
 				acceptance: parseListLines(sections.Acceptance),
 				happyPath: parseListLines(sections['Happy path']),
@@ -210,15 +251,15 @@ export function loadFlowCatalog(repoRoot: string): FlowCatalog {
 	};
 }
 
-function linkPenInStoryMarkdown(mdPath: string, penRel: string) {
+function linkFlowInStoryMarkdown(mdPath: string, flowRel: string) {
 	if (!existsSync(mdPath)) return;
 	const text = readFileSync(mdPath, 'utf8');
-	if (/^- \*\*Pen:\*\*/m.test(text)) {
-		const updated = text.replace(/^- \*\*Pen:\*\*.+$/m, `- **Pen:** \`${penRel}\``);
+	if (/^- \*\*Flow:\*\*/m.test(text)) {
+		const updated = text.replace(/^- \*\*Flow:\*\*.+$/m, `- **Flow:** \`${flowRel}\``);
 		if (updated !== text) writeFileSync(mdPath, updated);
 		return;
 	}
-	const updated = text.replace(/^- \*\*Preview:\*\*.*$/m, (line) => `${line}\n- **Pen:** \`${penRel}\``);
+	const updated = text.replace(/^- \*\*Preview:\*\*.*$/m, (line) => `${line}\n- **Flow:** \`${flowRel}\``);
 	if (updated !== text) writeFileSync(mdPath, updated);
 }
 
@@ -234,25 +275,73 @@ export function nomiFlows(): Plugin {
 		},
 		resolveId(source) {
 			if (source === VIRTUAL_ID) return RESOLVED_ID;
+			if (source === CAPTURES_INDEX_ID) return RESOLVED_CAPTURES_INDEX_ID;
+			if (source.startsWith(CAPTURES_STORY_PREFIX)) return `\0${source}`;
 		},
 		load(loadId) {
-			if (loadId !== RESOLVED_ID) return;
-			const indexPath = join(repoRoot, 'docs', 'ux', 'INDEX.md');
-			if (existsSync(indexPath)) this.addWatchFile(indexPath);
-			if (existsSync(flowsDir)) {
-				for (const entry of readdirSync(flowsDir)) {
-					if (entry.endsWith('.md') || entry.endsWith('.pen')) {
-						this.addWatchFile(join(flowsDir, entry));
+			if (loadId === RESOLVED_ID) {
+				const indexPath = join(repoRoot, 'docs', 'ux', 'INDEX.md');
+				if (existsSync(indexPath)) this.addWatchFile(indexPath);
+				if (existsSync(flowsDir)) {
+					for (const entry of readdirSync(flowsDir)) {
+						if (entry.endsWith('.md') || entry.endsWith('.flow.json')) {
+							this.addWatchFile(join(flowsDir, entry));
+						}
 					}
 				}
+				const catalog = loadFlowCatalog(repoRoot);
+				return `export default ${JSON.stringify(catalog)};\n`;
 			}
-			const catalog = loadFlowCatalog(repoRoot);
-			return `export default ${JSON.stringify(catalog)};\n`;
+
+			if (loadId === RESOLVED_CAPTURES_INDEX_ID) {
+				const catalog = loadFlowCatalog(repoRoot);
+				const entries: string[] = [];
+				for (const story of catalog.stories) {
+					const paths = collectCapturePathsFromFlowJson(story.flowJson);
+					if (paths.length === 0) continue;
+					entries.push(`\t${JSON.stringify(story.id)}: () => import(${JSON.stringify(`${CAPTURES_STORY_PREFIX}${story.id}`)}),`);
+				}
+				return `export const storyCaptureLoaders = {\n${entries.join('\n')}\n};\n`;
+			}
+
+			if (loadId.startsWith(RESOLVED_CAPTURES_STORY_PREFIX)) {
+				const storyId = loadId.slice(RESOLVED_CAPTURES_STORY_PREFIX.length);
+				const catalog = loadFlowCatalog(repoRoot);
+				const story = catalog.stories.find((s) => s.id === storyId);
+				const images: Record<string, string> = {};
+				const inspect: Record<string, unknown[]> = {};
+				if (story) {
+					if (story.flowPath) this.addWatchFile(join(repoRoot, story.flowPath));
+					for (const rel of collectCapturePathsFromFlowJson(story.flowJson)) {
+						const abs = join(repoRoot, rel);
+						if (existsSync(abs)) {
+							this.addWatchFile(abs);
+							const uri = encodeCaptureDataUri(abs);
+							if (uri) images[rel] = uri;
+						}
+						const inspectRel = rel.replace(/\.webp$/, '.inspect.json');
+						const inspectAbs = join(repoRoot, inspectRel);
+						if (existsSync(inspectAbs)) {
+							this.addWatchFile(inspectAbs);
+							try {
+								const parsed = JSON.parse(readFileSync(inspectAbs, 'utf8'));
+								if (Array.isArray(parsed)) inspect[rel] = parsed;
+							} catch {
+								/* ignore malformed inspect map */
+							}
+						}
+					}
+				}
+				return `export default ${JSON.stringify({ images, inspect })};\n`;
+			}
 		},
 		hotUpdate({ file }) {
 			if (!file.startsWith(join(repoRoot, 'docs', 'ux'))) return;
-			const mod = this.environment.moduleGraph.getModuleById(RESOLVED_ID);
-			if (mod) this.environment.moduleGraph.invalidateModule(mod);
+			for (const [id, mod] of this.environment.moduleGraph.idToModuleMap) {
+				if (id === RESOLVED_ID || id === RESOLVED_CAPTURES_INDEX_ID || id.startsWith(RESOLVED_CAPTURES_STORY_PREFIX)) {
+					this.environment.moduleGraph.invalidateModule(mod);
+				}
+			}
 		},
 		configureServer(server) {
 			server.middlewares.use('/__flows/create-story', (req, res, next) => {
@@ -305,35 +394,35 @@ export function nomiFlows(): Plugin {
 				let body = '';
 				req.on('data', (chunk) => {
 					body += chunk;
-					if (body.length > 5_000_000) req.destroy();
+					if (body.length > 2_000_000) req.destroy();
 				});
 				req.on('end', () => {
 					res.setHeader('Content-Type', 'application/json');
 					try {
 						const payload = JSON.parse(body) as { file?: string; json?: string };
 						const file = payload.file?.trim() ?? '';
-						if (!SAFE_PEN_NAME.test(file)) {
+						if (!SAFE_FLOW_NAME.test(file)) {
 							res.statusCode = 400;
-							res.end(JSON.stringify({ ok: false, message: 'Invalid .pen filename' }));
+							res.end(JSON.stringify({ ok: false, message: 'Invalid .flow.json filename' }));
 							return;
 						}
 						const parsed = JSON.parse(payload.json ?? '');
-						if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.children)) {
+						if (!parsed || typeof parsed !== 'object' || parsed.version !== 1 || !Array.isArray(parsed.frames)) {
 							res.statusCode = 400;
-							res.end(JSON.stringify({ ok: false, message: 'Invalid .pen document structure' }));
+							res.end(JSON.stringify({ ok: false, message: 'Invalid .flow.json document structure' }));
 							return;
 						}
-						const penPath = join(flowsDir, file);
-						writeFileSync(penPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
-						const mdPath = join(flowsDir, file.replace(/\.pen$/, '.md'));
-						linkPenInStoryMarkdown(mdPath, `docs/ux/flows/${file}`);
+						const flowPath = join(flowsDir, file);
+						writeFileSync(flowPath, `${JSON.stringify(parsed, null, 2)}\n`, 'utf8');
+						const mdPath = join(flowsDir, file.replace(/\.flow\.json$/, '.md'));
+						linkFlowInStoryMarkdown(mdPath, `docs/ux/flows/${file}`);
 						const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
 						if (mod) server.moduleGraph.invalidateModule(mod);
 						res.statusCode = 200;
 						res.end(JSON.stringify({ ok: true, path: `docs/ux/flows/${file}` }));
 					} catch {
 						res.statusCode = 400;
-						res.end(JSON.stringify({ ok: false, message: 'Could not save .pen file' }));
+						res.end(JSON.stringify({ ok: false, message: 'Could not save .flow.json file' }));
 					}
 				});
 			});

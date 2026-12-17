@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "SET-06",
+  "route": "/(app)/settings/workspaces",
+  "sections": [
+    {
+      "id": "set-06-primary",
+      "title": "SET-06 — Manage a workspace, export my data or delete my account",
+      "frameIds": [
+        "set-06-desktop",
+        "set-06-mobile"
+      ]
+    },
+    {
+      "id": "set-06-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-06-empty",
+        "set-06-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-06-desktop",
+      "name": "SET-06 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/workspaces",
+      "caption": "Open /settings/workspaces with real Indonesian builder context."
+    },
+    {
+      "id": "set-06-mobile",
+      "name": "SET-06 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/workspaces",
+      "caption": "Complete the primary action and review feedback."
+    },
+    {
+      "id": "set-06-empty",
+      "name": "SET-06 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/workspaces",
+      "caption": "Not designed yet."
+    },
+    {
+      "id": "set-06-error",
+      "name": "SET-06 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/workspaces",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-06-e1",
+      "fromFrameId": "set-06-desktop",
+      "toFrameId": "set-06-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-06-e2",
+      "fromFrameId": "set-06-empty",
+      "toFrameId": "set-06-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-06-e3",
+      "fromFrameId": "set-06-desktop",
+      "toFrameId": "set-06-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

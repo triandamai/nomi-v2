@@ -5,7 +5,7 @@
 - **Routes:** `/(app)/projects`
 - **Backend:** `projects.rs`
 - **Preview:** `/redesign?view=apps`
-- **Pen:** `docs/ux/flows/APPS-01-apps-list.pen`
+- **Flow:** `docs/ux/flows/APPS-01-apps-list.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 
@@ -29,12 +29,12 @@ As a builder, I want to see all my apps with their status and filter them, so th
 | **Loading** | Not designed yet. |
 | **Error** | Not designed yet. |
 | **Populated** | Warung Kopi Menu (Live · v3), Laundry Bu Ani Tracker (building), Deck Promo Kopi Susu (Live · v2). |
-| **Mobile** | One-column grid, full-width search. |
+| **Mobile** | 100% `$lib/ui/` mobile Apps screen inside `ChatWorkspaceShell` + `MobileDrawer`: floating `[=]` · centered `[● Workspace ▾]` pill · `[⇅]` `[+]` topbar, filter tabs, single-column v4 app cards, bottom-docked search pill, v4 detail view with `Ask Koda` bar, and v4 `Dialog` sheets (New app, Sort, Workspace, Rename, Stop, Publish, typed-name Delete, Move). |
 
 ## Viewports
 - Desktop 1280×800: 3-column grid.
 - Tablet 820×1180: 2 columns.
-- Mobile 390×844 and 320 reflow: 1 column.
+- Mobile 390×844 and 320 reflow: 1-column v4 app cards with floating topbar, bottom-docked search pill, and slide-out `MobileDrawer` (no bottom tab bar).
 
 ## Components
 - `src/lib/ui/blocks/ProjectCard.svelte`

@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/settings/workspaces`, `/(app)/settings/workspaces/[id]`, `/(app)/settings/legal`
 - **Backend:** `orgs.rs`, `account.rs`, `legal.rs`, `project_export.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/SET-06-workspace-data-and-account.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

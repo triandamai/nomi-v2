@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "CHAT-04",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-04-main",
+      "title": "CHAT-04 — Files, Attachments & Voice Notes",
+      "frameIds": [
+        "chat-04-desktop",
+        "chat-04-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-04-desktop",
+      "name": "1 · PDF attachment in thread",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Uploaded PDF chip in user message + attach/voice buttons in composer.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
+      }
+    },
+    {
+      "id": "chat-04-mobile",
+      "name": "2 · Mobile attachments & voice",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "390px mobile composer with + attach and mic controls.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-04-e1",
+      "fromFrameId": "chat-04-desktop",
+      "toFrameId": "chat-04-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

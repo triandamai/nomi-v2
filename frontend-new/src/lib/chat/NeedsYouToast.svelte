@@ -1,18 +1,19 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import { Bell } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { CREW } from '$lib/ds/agents/crew';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { crewOf } from '$lib/adapters/shell';
-	import PhoneToast from '$lib/ds/mobile/PhoneToast.svelte';
 	import { topLayer } from '$lib/ds/overlays/topLayer';
 	import { newNeedsYou, type NeedsYou } from './needsYou';
 
-	// On a phone, when a crew member in another chat stops for the person's OK while they're elsewhere
-	// in the app (Flow / Mobile Chat — Approvals & background, step 5's interim, UX contract D2 / G2):
-	// Mobile / Toast at the top, "{chat}: {Agent} needs your OK" with Open. It shows for 6 s and
-	// waits while it has focus. Home lists the same under needs you. Looked for whenever the person's
-	// chats move on (`changes`), never on a timer.
-	type Props = { changes: number; openChat: string | null; titleOf: (sessionId: string) => string; onopen: (sessionId: string) => void };
+	type Props = {
+		changes: number;
+		openChat: string | null;
+		titleOf: (sessionId: string) => string;
+		onopen: (sessionId: string) => void;
+	};
 	let { changes, openChat, titleOf, onopen }: Props = $props();
 
 	const seen = new Set<string>();
@@ -42,26 +43,98 @@
 		return () => clearTimeout(timer);
 	});
 
-	const agentName = (type: string) => CREW.find((member) => member.id === crewOf(type))?.name ?? type.charAt(0).toUpperCase() + type.slice(1);
+	const agentName = (type: string) =>
+		CREW.find((member) => member.id === crewOf(type))?.name ?? type.charAt(0).toUpperCase() + type.slice(1);
 </script>
 
 {#if shown}
 	{@const item = shown}
 	<div class="contents">
-		<div {@attach topLayer} popover="manual" class="fixed inset-x-2 top-2 bottom-auto m-0 w-auto overflow-visible border-0 bg-transparent p-0" onfocusin={() => (focused = true)} onfocusout={() => (focused = false)}>
-			<PhoneToast
-				kind="info"
-				title={m.phone_notify_toast({ chat: titleOf(item.sessionId), agent: agentName(item.agent) })}
-				action={{
-					label: m.notification_open(),
-					onclick: () => {
-						// Read before clearing: `item` follows `shown`, and is gone once it's null.
+		<div
+			{@attach topLayer}
+			popover="manual"
+			class="nyt-wrap"
+			onfocusin={() => (focused = true)}
+			onfocusout={() => (focused = false)}
+		>
+			<div class="nyt-card" role="status">
+				<span class="nyt-ic" aria-hidden="true">
+					<Icon icon={Bell} size={16} />
+				</span>
+				<span class="nyt-title">
+					{m.phone_notify_toast({ chat: titleOf(item.sessionId), agent: agentName(item.agent) })}
+				</span>
+				<button
+					type="button"
+					class="nyt-act"
+					onclick={() => {
 						const sessionId = item.sessionId;
 						shown = null;
 						onopen(sessionId);
-					},
-				}}
-			/>
+					}}
+				>
+					{m.notification_open()}
+				</button>
+			</div>
 		</div>
 	</div>
 {/if}
+
+<style>
+	.nyt-wrap {
+		position: fixed;
+		inset-inline: 14px;
+		top: calc(10px + env(safe-area-inset-top, 0px));
+		bottom: auto;
+		margin: 0;
+		width: auto;
+		overflow: visible;
+		border: 0;
+		background: transparent;
+		padding: 0;
+	}
+
+	.nyt-card {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-height: 46px;
+		padding: 10px 12px;
+		border-radius: 16px;
+		border: 1px solid color-mix(in oklab, var(--nv-accent) 42%, var(--nv-border-strong));
+		background: color-mix(in oklab, var(--nv-elevated) 92%, transparent);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+		color: var(--nv-text);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.nyt-ic {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-accent-text);
+	}
+
+	.nyt-title {
+		flex: 1;
+		min-width: 0;
+		font-size: 13.5px;
+		font-weight: 500;
+		line-height: 1.35;
+		color: var(--nv-text);
+	}
+
+	.nyt-act {
+		flex-shrink: 0;
+		min-height: 32px;
+		padding: 0 12px;
+		border: 0;
+		border-radius: 999px;
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		font-size: 12.5px;
+		font-weight: 600;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+</style>

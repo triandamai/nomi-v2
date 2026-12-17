@@ -1,0 +1,114 @@
+{
+  "version": 1,
+  "storyId": "HOME-01",
+  "route": "/(app)",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "home-01-desktop",
+      "title": "HOME-01 — Home Composer & Active Conversations",
+      "frameIds": [
+        "home-01-desktop",
+        "home-01-mention"
+      ]
+    },
+    {
+      "id": "home-01-mobile",
+      "title": "Mobile 390px Home & Minimalist Drawer",
+      "frameIds": [
+        "home-01-mobile",
+        "home-01-drawer"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "home-01-desktop",
+      "name": "1 · Home workspace",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Sidebar with crew grid + groups, greeting, PromptComposer, and active chats/apps.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-01/home-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-01/home-desktop-light.webp"
+      }
+    },
+    {
+      "id": "home-01-mention",
+      "name": "2 · @ Crew summon picker",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Clicking @ opens crew mention picker to route or start a group chat.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-01/home-mention-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-01/home-mention-light.webp"
+      }
+    },
+    {
+      "id": "home-01-mobile",
+      "name": "Mobile · Home composer",
+      "x": 0,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "390px home with Continue strip and sticky composer.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-01/home-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-01/home-mobile-light.webp"
+      }
+    },
+    {
+      "id": "home-01-drawer",
+      "name": "Mobile · Minimalist drawer",
+      "x": 520,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Slide-in minimalist MobileDrawer with Crew, Apps, Inbox, and profile.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-01/home-mobile-drawer-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-01/home-mobile-drawer-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "home-01-e1",
+      "fromFrameId": "home-01-desktop",
+      "toFrameId": "home-01-mention",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Type @ or click @",
+      "kind": "happy"
+    },
+    {
+      "id": "home-01-e2",
+      "fromFrameId": "home-01-mobile",
+      "toFrameId": "home-01-drawer",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tap menu",
+      "kind": "branch"
+    }
+  ]
+}

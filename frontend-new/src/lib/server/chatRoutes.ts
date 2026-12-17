@@ -120,6 +120,44 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 			}
 			return json({ error: 'not_found' }, { status: 404 });
 		}
+		// Files the crew made in this chat (`make_file`): download, row/text preview, delete, and remake.
+		if (path[0] === 'files' && path[1]) {
+			const fileId = encodeURIComponent(path[1]);
+			const base = `/api/sessions/${encodeURIComponent(sessionId)}/files/${fileId}`;
+			if (method === 'GET' && path.length === 3 && path[2] === 'content') {
+				const range = request.headers.get('range');
+				const response = await apiFetch(event, `${base}/content`, range ? { headers: { range } } : undefined);
+				if (!response.ok) return json({ error: 'file_unavailable' }, { status: response.status });
+				const headers = new Headers();
+				for (const name of ['content-type', 'content-disposition', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'x-content-type-options']) {
+					const value = response.headers.get(name);
+					if (value) headers.set(name, value);
+				}
+				if (new URL(request.url).searchParams.has('download')) {
+					const disposition = headers.get('content-disposition');
+					if (disposition) headers.set('content-disposition', disposition.replace(/^inline/, 'attachment'));
+				}
+				return new Response(response.body, { status: response.status, headers });
+			}
+			if (method === 'GET' && path.length === 3 && path[2] === 'preview') {
+				const rows = new URL(request.url).searchParams.get('rows');
+				const suffix = rows && /^\d+$/.test(rows) ? `?rows=${rows}` : '';
+				const response = await apiFetch(event, `${base}/preview${suffix}`);
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data) : json({ error: 'preview_failed' }, { status: response.ok ? 502 : response.status });
+			}
+			if (method === 'DELETE' && path.length === 2) {
+				const response = await apiFetch(event, base, { method: 'DELETE' });
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data) : json({ error: 'delete_failed' }, { status: response.ok ? 502 : response.status });
+			}
+			if (method === 'POST' && path.length === 3 && path[2] === 'remake') {
+				const response = await apiFetch(event, `${base}/remake`, { method: 'POST' });
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data, { status: 202 }) : json({ error: 'remake_failed' }, { status: response.ok ? 502 : response.status });
+			}
+			return json({ error: 'not_found' }, { status: 404 });
+		}
 		// A crew member's plans: agent-plans/:agentSession, running one: …/run, and a step: …/:plan/items/:index.
 		if (path[0] === 'agent-plans' && path[1]) {
 			if (method === 'GET' && path.length === 2) return answer(await chat.agentPlans(event, sessionId, path[1]));

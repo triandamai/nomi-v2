@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { Copy, CornerDownRight, Paperclip, ThumbsDown, ThumbsUp } from '@lucide/svelte';
+	import { Check, Copy, CornerDownRight, Paperclip, ThumbsDown, ThumbsUp } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -36,6 +36,18 @@
 		onFollowUp,
 		children,
 	}: Props = $props();
+
+	let copied = $state(false);
+	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function triggerCopy() {
+		copied = true;
+		onCopy?.();
+		clearTimeout(copyTimer);
+		copyTimer = setTimeout(() => {
+			copied = false;
+		}, 1600);
+	}
 </script>
 
 {#if sender === 'user'}
@@ -58,7 +70,7 @@
 {:else}
 	<article class="ct-crew">
 		<div class="ct-head">
-			<Mascot {agent} size={20} live={false} />
+			<Mascot {agent} size={20} live />
 			<span class="ct-speaker">{speaker}</span>
 			<span class="ct-role">{role}</span>
 			{#if elapsed}
@@ -73,8 +85,21 @@
 		<p class="ct-prose">{text}</p>
 
 		<div class="ct-actions">
-			<button type="button" class="ct-icon" aria-label="Copy reply" onclick={() => onCopy?.()}>
-				<Icon icon={Copy} size={13} />
+			<button
+				type="button"
+				class="ct-icon"
+				data-copied={copied ? 'true' : undefined}
+				aria-label={copied ? 'Copied' : 'Copy reply'}
+				onclick={triggerCopy}
+			>
+				<span class="ct-swap-wrap" aria-hidden="true">
+					<span class="ct-swap-icon" data-shown={!copied ? 'true' : 'false'}>
+						<Icon icon={Copy} size={13} />
+					</span>
+					<span class="ct-swap-icon" data-shown={copied ? 'true' : 'false'}>
+						<Icon icon={Check} size={13} />
+					</span>
+				</span>
 			</button>
 			<button
 				type="button"
@@ -150,6 +175,7 @@
 		margin: 0;
 		font-size: 14px;
 		line-height: 1.5;
+		overflow-wrap: anywhere;
 	}
 
 	.ct-time {
@@ -159,8 +185,10 @@
 	}
 
 	.ct-crew {
+		container-type: inline-size;
 		display: flex;
 		width: 100%;
+		min-width: 0;
 		flex-direction: column;
 		gap: 10px;
 	}
@@ -197,7 +225,7 @@
 		max-width: 65ch;
 		font-size: 14.5px;
 		line-height: 1.6;
-		text-wrap: pretty;
+		overflow-wrap: anywhere;
 	}
 
 	.ct-actions {
@@ -207,21 +235,80 @@
 	}
 
 	.ct-icon {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 30px;
-		height: 30px;
-		border-radius: 7px;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--nv-r-sm);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text-3);
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ct-icon[data-active='true'] {
+	.ct-icon::after {
+		position: absolute;
+		inset: -6px;
+		content: '';
+	}
+
+	.ct-icon:active {
+		transform: scale(0.94);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ct-icon:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.ct-icon[data-active='true'],
+	.ct-icon[data-copied='true'] {
 		background: var(--nv-surface-hover);
-		color: var(--nv-text);
+		color: var(--nv-accent-text);
+	}
+
+	.ct-swap-wrap {
+		display: grid;
+		place-items: center;
+		width: 14px;
+		height: 14px;
+	}
+
+	.ct-swap-icon {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out), transform var(--nv-dur-base) var(--nv-ease-out), filter var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	.ct-swap-icon[data-shown='false'] {
+		opacity: 0;
+		transform: scale(0.5);
+		filter: blur(3px);
+		pointer-events: none;
+	}
+
+	.ct-swap-icon[data-shown='true'] {
+		opacity: 1;
+		transform: scale(1);
+		filter: blur(0);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ct-swap-icon {
+			transition: opacity var(--nv-dur-fast) ease;
+			transform: none;
+			filter: none;
+		}
 	}
 
 	.ct-followups {
@@ -233,13 +320,41 @@
 	.ct-followup {
 		display: inline-flex;
 		width: fit-content;
+		max-width: 100%;
+		min-height: 36px;
 		align-items: center;
 		gap: 7px;
-		padding: 4px 0;
+		padding: 4px 8px 4px 0;
 		border: 0;
+		border-radius: var(--nv-r-sm);
 		background: transparent;
 		color: var(--nv-text-2);
 		font-size: 13px;
+		text-align: start;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ct-followup:active {
+		transform: scale(0.98);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ct-followup:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	@container (max-width: 440px) {
+		.ct-followup {
+			min-height: 44px;
+			width: 100%;
+			padding: 8px 10px;
+			border: 1px solid var(--nv-border);
+			background: var(--nv-surface);
+		}
 	}
 </style>

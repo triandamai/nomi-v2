@@ -5,7 +5,7 @@
 - **Routes:** `/(play)/play`
 - **Backend:** `routes/playground.rs`, `nomi-usage/src/playground.rs`, `bootstrap/providers.rs`, `nomi-worker/src/account_erasure.rs`
 - **Preview:** `/play`
-- **Pen:** `docs/ux/flows/MARKET-04-try-the-demo.pen`
+- **Flow:** `docs/ux/flows/MARKET-04-try-the-demo.flow.json`
 - **PR:** #528 (backend #527)
 - **E2E:** none yet
 

@@ -125,11 +125,11 @@ export const BRAIN_SECTIONS: BrainSectionMeta[] = [
 	{ id: 'overview', label: 'Overview', summary: 'Product promise, legal operator, domains, and stealth naming rule.' },
 	{ id: 'crew', label: 'The Crew', summary: '12 built-in specialist agents, crates, approvals, and custom crew.' },
 	{ id: 'architecture', label: 'Architecture', summary: '5 workspaces, 48 backend crates, Relay BaaS, Desk, and Native KMP.' },
-	{ id: 'design', label: 'UX & Design', summary: 'Code-first DS v4: user stories, design loop, lint and guards, bundled skills, tokens, and craft rules.' },
+	{ id: 'design', label: 'UX & Design', summary: 'Code-first DS v4: screenshot-captured /flows, user stories, design loop, lint and guards, bundled skills, tokens, and craft rules.' },
 	{ id: 'playbook', label: 'Playbook', summary: 'Local dev boot, staging PR base, Desk releases, and code rules.' },
 	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, shipped milestones, and open backlog.' },
 	{ id: 'onboarding', label: 'Onboarding', summary: 'Interactive Day 0 to Week 1 checklist by role.' },
-	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Zero-setup 20-skill bundle, copy-ready prompts, and llms.txt / JSON endpoints.' },
+	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Zero-setup 40-skill bundle, copy-ready prompts, and llms.txt / JSON endpoints.' },
 ];
 
 export const PRODUCT_OVERVIEW = {
@@ -357,7 +357,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 			'Non-blocking SSR across remote API: public status/config calls use src/lib/server/publicCache.ts (edge TTL + SWR + 1.5s timeout), apiFetch caps SSR GETs at 4s, and Home streams projects & models without blocking initial paint.',
 			'Gated by svelte-check, uiSystemLint.test.ts + ds lint, unit + cloudflare/proxy.test.js + Chromium component tests, Playwright E2E, and real-backend E2E.',
 			'Full Desktop, Tablet, and Mobile product flows preview live at /redesign across Dark & Light modes.',
-			'Every user-facing page has a user story in docs/ux/flows (46 at launch, listed in docs/ux/INDEX.md); uxFlowLint.test.ts keeps status honest: proposed → designed → building → shipped.',
+			'Every user-facing page has a user story in docs/ux/flows/ paired with a screenshot-captured .flow.json manifest (Dark & Light WebP captures under docs/ux/flows/captures/, zero .pen files); uxFlowLint.test.ts enforces coverage, valid captures, and honest status: proposed → designed → building → shipped.',
 		],
 	},
 	{
@@ -377,14 +377,14 @@ export const WORKSPACES: WorkspaceDoc[] = [
 	{
 		path: 'desk/',
 		name: 'Nomi Desk (portal.nomi.build)',
-		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Postgres · $ds shared · Cloudflare Workers',
-		port: '5180 (prod 3000 / CF Workers)',
-		deployTarget: 'Cloudflare Workers + Hyperdrive/TCP Postgres (nomi-desk via desk-release.yml)',
+		stack: 'SvelteKit 2.70 · Svelte 5 runes · Tailwind v4 · Postgres · $ds shared · Node 22',
+		port: '5180 (prod 3000)',
+		deployTarget: 'Shipyard Docker (desk/Dockerfile via desk-release.yml)',
 		summary: 'Unified internal team portal for GTM content calendar, Launch Plan, GitHub Branches & Releases, Ask Nomi (⌘K), Team management, and Source Brain.',
 		highlights: [
 			'Restricted to @nomi.build accounts with scrypt password hashing and SHA-256 session cookies.',
 			'Borrows Nomi’s exact design system directly from ../frontend-new/src/lib/ds via link-ds.mjs.',
-			'Workers-ready DB layer: SQL migrations bundle via Vite import.meta.glob, Smart Placement is enabled, and hooks.server.ts scopes each request Postgres connection via AsyncLocalStorage (runWithRequestDb) closed in waitUntil.',
+			'Deploys to Shipyard via Docker (`desk/Dockerfile`) with direct private Postgres access and automatic SQL migrations on startup.',
 			'Controls platform and native release tags with 2-approval production gating and live GitHub Actions pipeline polling.',
 			'Hosts Source Brain (/brain) and read-only agent context APIs (/api/brain/llms.txt, llms-full.txt, context.json).',
 		],
@@ -414,16 +414,16 @@ export const TURN_LIFECYCLE = [
 export const SOURCE_OF_TRUTH_ORDER = [
 	{ rank: '1', source: 'frontend-new/src/lib/ui/', role: 'Single source of truth for Nomi DS v4: OKLCH tokens.css, 14 primitives, 21 product blocks, and 4 responsive shells. Code wins over static mockups.' },
 	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
-	{ rank: '3', source: 'http://localhost:5175/ds & /redesign', role: 'Live interactive Design System Portal (Desktop/Tablet/Mobile switcher + Copy code) and full redesigned app preview.' },
-	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Status follows production; add one with node scripts/new-user-story.mjs.' },
+	{ rank: '3', source: 'http://localhost:5175/flows, /ds & /redesign', role: 'Live Screenshot-Captured Flow Book (.flow.json + Dark/Light WebP screenshots via npm run flows:snap), interactive Design System Portal, and full redesigned app preview.' },
+	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story (.md + .flow.json + WebP captures, zero .pen files) per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Add one with node scripts/new-user-story.mjs.' },
 	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the pre-bundled design skills in .agents/skills/ and .claude/skills/.' },
 ];
 
 export const UX_GATES = [
 	{ gate: '01 · Reuse', owner: 'Designer / Agent', artifact: 'docs/ux/INDEX.md, src/lib/ui/INDEX.md & /ds', action: 'Read the page\'s user story, check existing primitives, blocks, and shells, and port a $lib/ds twin before creating anything new. Single-use components stay beside their route; promote on Rule of Two.' },
 	{ gate: '02 · Build', owner: 'Design Engineer', artifact: 'routes/* or $lib/ui/*', action: 'Compose one-way layers (tokens → primitives → blocks → shells) with closed union props, bare Mascots, OKLCH tokens, and all 5 states.' },
-	{ gate: '03 · Lint', owner: 'Mechanical CI', artifact: 'uiSystemLint.test.ts + uxFlowLint.test.ts + design-guard.sh', action: 'Enforces user-story coverage and honest status, two-way INDEX.md sync, presentational boundaries, closed unions, zero raw hex, zero transition:all, WCAG 2.2 inputs, and zero comments.' },
-	{ gate: '04 · Visual QA', owner: 'Design Engineer', artifact: '6-viewport browser check', action: 'Verify Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes with 0 console errors and 0 overflow.' },
+	{ gate: '03 · Lint', owner: 'Mechanical CI', artifact: 'uiSystemLint.test.ts + uxFlowLint.test.ts + design-guard.sh', action: 'Forbids .pen files in docs/ux/flows/, validates .flow.json + WebP captures, enforces user-story coverage and honest status, two-way INDEX.md sync, presentational boundaries, closed unions, zero raw hex, zero transition:all, WCAG 2.2 inputs, and zero comments.' },
+	{ gate: '04 · Snap & Visual QA', owner: 'Design Engineer', artifact: 'npm run flows:snap + 6-viewport browser check', action: 'Run npm run flows:snap to capture live Dark & Light WebP screenshots into /flows, then verify Desktop (1280×800), Tablet (820×1180), and Mobile (390×844 + 320px reflow) in Dark & Light modes with 0 console errors and 0 overflow.' },
 	{ gate: '05 · Ship', owner: 'Staging PR', artifact: 'origin/$(.github/scripts/pr-base.sh)', action: 'Open one PR targeting active staging with screenshots, Closes KAN-XX, zero AI attribution, and watch CI until 100% green.' },
 ];
 
@@ -465,8 +465,9 @@ export type DesignSkillDoc = { name: string; group: 'craft' | 'workflow' | 'nomi
 
 export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'design-system', group: 'nomi', use: 'Nomi DS v4 structure, user stories, Rule 0 and the "not X, use Y" rules. Loads for any UI work in frontend-new or desk.' },
-	{ name: 'nomi-ui-flows', group: 'nomi', use: 'Repo-synced per-user-story .pen flow schema, connected flow arrows (flow.edges), and /flows preview and editor workflow.' },
+	{ name: 'nomi-ui-flows', group: 'nomi', use: 'Screenshot-captured .flow.json schema, npm run flows:snap Dark & Light WebP capture workflow, connected flow arrows, and /flows verification (zero .pen in docs/ux/flows/).' },
 	{ name: 'nomi-interface-craft', group: 'nomi', use: 'Judgment and v4 values learned from the Interfaces magazine: when to animate, motion tokens, multi-step flows, sheets, gates, forms and the hand-off checklist.' },
+	{ name: 'final-visual-gate', group: 'nomi', use: 'Zero-tolerance final visual, alignment, overflow, and interactive QA gate across Desktop, Tablet, Mobile, and 320px reflow in Light and Dark modes.' },
 	{ name: 'build-design', group: 'nomi', use: 'Turn a Figma frame or a design image into UI built from $lib/ui tokens and components.' },
 	{ name: 'better-interface', group: 'craft', use: 'One ranked review of a screen or flow across accessibility, layout, writing, type, colour, UI and motion.' },
 	{ name: 'better-accessibility', group: 'craft', use: 'Keyboard and focus, ARIA, accessible names, forms, announcements, motion and zoom against WCAG 2.2.' },
@@ -478,6 +479,15 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'better-writing', group: 'craft', use: 'Labels, errors, empty states and confirmations in Nomi\'s voice.' },
 	{ name: 'bahasa-indonesia-plain', group: 'craft', use: 'Plain Indonesian UI copy: kamu, active voice, one idea per sentence, errors that say what to do next.' },
 	{ name: 'better-design-system', group: 'craft', use: 'Structure, naming, props, tokens, index and lint of the component library.' },
+	{ name: 'animate', group: 'craft', use: 'Build an animation from scratch with exact decisions on purpose, properties, curve, duration, interruption, and exit.' },
+	{ name: 'animation-performance', group: 'craft', use: 'Keep web animations inside the frame budget using composite-only properties and off-main-thread transitions.' },
+	{ name: 'animation-vocabulary', group: 'craft', use: 'Reverse-lookup glossary turning a motion description into its exact design-engineering term.' },
+	{ name: 'apple-design', group: 'craft', use: 'Fluid, physical motion, springs, sheets, optical typography, and restraint translated for the web.' },
+	{ name: 'ask-emil', group: 'craft', use: 'Focused design-engineering consultation for tricky UI polish and interaction decisions.' },
+	{ name: 'choreograph', group: 'craft', use: 'Coordinate multi-element entrances, staggers, view swaps, and shared-element morphs as one cohesive motion.' },
+	{ name: 'emil-design-eng', group: 'craft', use: 'Design-engineering craft for press and hover states, popover origins, tooltip timing, and subtle tactile details.' },
+	{ name: 'gestures', group: 'craft', use: 'Build 1:1 interruptible drag, swipe, fling, and bottom-sheet interactions.' },
+	{ name: 'mobile-native', group: 'craft', use: 'Make a web app feel native on phones: hover media guards, tap highlights, dvh, input zoom, and safe areas.' },
 	{ name: 'setup-design-system', group: 'workflow', use: 'Rewrite the design-system skill when it no longer matches the code.' },
 	{ name: 'interface-review', group: 'workflow', use: 'Review a branch or PR for the interface problems it introduced or regressed.' },
 	{ name: 'viewport-audit', group: 'workflow', use: 'Check every width from 320px to desktop, fix what breaks and save before/after screenshots.' },
@@ -485,6 +495,13 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'break', group: 'workflow', use: 'Stress-test a component under every scenario that can reach it.' },
 	{ name: 'variant', group: 'workflow', use: 'Build several variants of a component side by side and pick one.' },
 	{ name: 'explain-interface', group: 'workflow', use: 'Explain how a site, effect or animation was built from a URL or screenshot.' },
+	{ name: 'find-animation-opportunities', group: 'workflow', use: 'Audit a UI for places that lack purposeful motion and reject unnecessary animation.' },
+	{ name: 'fix-layout-shift', group: 'workflow', use: 'Locate and eliminate CLS and post-interaction layout jumps at their root cause.' },
+	{ name: 'improve-animations', group: 'workflow', use: 'Produce a prioritized motion audit and implementation roadmap across a codebase.' },
+	{ name: 'interrupt-ui', group: 'workflow', use: 'Test every animation mid-flight to eliminate jumps, restarts, and blocked input.' },
+	{ name: 'learn-taste', group: 'workflow', use: 'Distill repeatable visual and interaction taste heuristics from reviewed references.' },
+	{ name: 'remove-animations', group: 'workflow', use: 'Find and subtract unnecessary motion from high-frequency and functional surfaces.' },
+	{ name: 'review-animations', group: 'workflow', use: 'Critique motion diffs for timing, easing, interruption, and reduced-motion compliance.' },
 	{ name: 'upskill', group: 'workflow', use: 'Study past sessions and propose the skills, hooks and automations that would save the most time.' },
 	{ name: 'afk', group: 'workflow', use: 'Work through the project while you are away and leave a report with a local branch.' },
 ];
@@ -502,7 +519,7 @@ export const DESIGN_LINT: DesignLintDoc[] = [
 		name: 'uxFlowLint.test.ts',
 		file: 'frontend-new/src/lib/ui/lint/uxFlowLint.test.ts',
 		when: 'CI on every frontend-new or docs/ux PR.',
-		checks: ['docs/ux/INDEX.md and docs/ux/flows/ stay in sync', 'Every user-facing page is covered by a story', 'Routes and src/lib/ui paths in stories exist', 'Each status carries its detail: designed needs states and blocks, building needs every state designed and a PR, shipped needs an e2e', 'A shipped story\'s route no longer imports $lib/ds'],
+		checks: ['Forbids any .pen file under docs/ux/flows/', 'Validates every .flow.json manifest and verifies every referenced Dark/Light WebP capture exists on disk', 'docs/ux/INDEX.md and docs/ux/flows/ stay in sync', 'Every user-facing page is covered by a story', 'Routes and src/lib/ui paths in stories exist', 'Each status carries its detail: designed needs states and blocks, building needs every state designed and a PR, shipped needs an e2e', 'A shipped story\'s route no longer imports $lib/ds'],
 	},
 	{
 		name: 'design-guard.sh',
@@ -524,10 +541,10 @@ export const USER_STORIES = {
 	index: 'docs/ux/INDEX.md',
 	total: 51,
 	byStatus: [
-		{ status: 'proposed', count: 27, meaning: 'Story and acceptance agreed; no design yet.' },
-		{ status: 'designed', count: 20, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
-		{ status: 'building', count: 4, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
-		{ status: 'shipped', count: 0, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
+		{ status: 'proposed', count: 16, meaning: 'Story and acceptance agreed; no design yet.' },
+		{ status: 'designed', count: 15, meaning: 'Works in /redesign with happy path, states, viewports and $lib/ui blocks written down; missing states are named.' },
+		{ status: 'building', count: 8, meaning: 'Production route moving to $lib/ui; every state designed and the PR linked.' },
+		{ status: 'shipped', count: 12, meaning: 'Production route renders with $lib/ui, has a Playwright e2e, every box ticked.' },
 		{ status: 'deprecated', count: 0, meaning: 'Replaced by another story.' },
 	],
 	byDomain: [
@@ -562,9 +579,14 @@ export const LOCAL_DEV_COMMANDS: CommandStep[] = [
 		detail: 'Boots Docker Postgres 16+pgvector (:5432), EMQX (:1883), nomi-orchestrator (:8080), and legacy frontend (:5173).',
 	},
 	{
-		title: 'Run frontend-new v2 (with /ds portal & /redesign)',
+		title: 'Run frontend-new v2 (with /flows, /ds & /redesign)',
 		command: 'cd frontend-new && npm ci && npm run dev',
-		detail: 'Runs SvelteKit v2 on http://localhost:5175 serving /ds (Design System v4) and /redesign.',
+		detail: 'Runs SvelteKit v2 on http://localhost:5175 serving /flows (Screenshot-Captured Flow Book), /ds (Design System v4), and /redesign.',
+	},
+	{
+		title: 'Capture fresh Dark & Light screenshots for /flows',
+		command: 'cd frontend-new && npm run build && npm run flows:snap',
+		detail: 'Launches Playwright against the built app, captures real Desktop (1280×800) & Mobile (390×844) WebP screenshots plus .inspect.json DOM/token maps for /flows Dev Mode into docs/ux/flows/captures/, and updates .flow.json manifests.',
 	},
 	{
 		title: 'Run Nomi Desk (portal.nomi.build locally)',
@@ -653,8 +675,8 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
 		id: 'day1-pen-and-ds',
 		phase: 'Day 1',
 		roles: ['product', 'engineer'],
-		title: 'Walk through /ds, /redesign, and the Design Engineering Playbook',
-		detail: 'Browse all 14 primitives, 21 blocks, and 4 shells at http://localhost:5175/ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md and docs/ux/INDEX.md (the user stories).',
+		title: 'Walk through /flows, /ds, /redesign, and the Design Engineering Playbook',
+		detail: 'Inspect live-captured user flows at http://localhost:5175/flows, browse all 14 primitives, 21 blocks, and 4 shells at /ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md and docs/ux/INDEX.md.',
 	},
 	{
 		id: 'day1-gtm-cadence',
@@ -766,7 +788,7 @@ Track the work on Portal:
 
 Build:
 - Code is the source of truth, and /redesign is the approved v4 look: start from its views and wire them to the real API instead of drawing a new screen.
-- Read the page's user story first and update it in the same PR. A new page needs a story: node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>. Status follows production, and uxFlowLint enforces it.
+- Read the page's user story first and update its .md, .flow.json, and real WebP screenshots (npm run flows:snap) in the same PR — never create .pen files under docs/ux/flows/. A new page needs a story: node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>. Status follows production, and uxFlowLint enforces it.
 - Reuse $lib/ui primitives, blocks, and shells. Port a $lib/ds twin before writing a new component. Single-use components stay beside their route; promote to $lib/ui only on Rule of Two.
 - One-way layers (tokens.css → primitives → blocks → shells → routes), presentational-only $lib/ui, closed union props, OKLCH --nv-* tokens, Nomi emerald primary actions, bare Mascots.
 - A new or changed $lib/ui component gets its /ds entry in frontend-new/src/routes/ds/catalog.ts with a live specimen, and its line in frontend-new/src/lib/ui/INDEX.md, in the same PR.
@@ -879,7 +901,7 @@ export function renderLlmsTxt(origin: string): string {
 		'## Non-Negotiable Agent Rules',
 		`- Branch from origin/$(.github/scripts/pr-base.sh) (currently ${BRAIN_BASELINE.stagingBranch}) and prefer one single PR directly into staging/<version> (never another feature branch); fix any failing PR CI checks until green; never push directly to main, staging/**, or release/**.`,
 		'- Zero AI attribution in commits, PRs, tags, or release notes.',
-		'- Follow the code-first Design Engineering workflow (src/lib/ui/INDEX.md -> /ds -> uiSystemLint.test.ts -> 6-viewport QA) with zero code comments.',
+		'- Follow the code-first Design Engineering workflow (src/lib/ui/INDEX.md -> /ds -> npm run flows:snap -> /flows -> uiSystemLint.test.ts + uxFlowLint.test.ts -> 6-viewport QA, zero .pen files in docs/ux/flows/) with zero code comments.',
 		`- External Stealth Naming Rule (${PRODUCT_OVERVIEW.stealthRule.source}): never name ${PRODUCT_OVERVIEW.stealthRule.forbiddenNames.join(', ')} in public or legal docs.`,
 		'',
 		'## Sections Covered',

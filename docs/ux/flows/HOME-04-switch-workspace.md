@@ -1,13 +1,13 @@
 # HOME-04 — Switch between personal and client workspaces
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** HOME
 - **Routes:** `/(app)`, `/(app)/settings/workspaces`
 - **Backend:** `orgs.rs`
 - **Preview:** `/redesign`
-- **Pen:** `docs/ux/flows/HOME-04-switch-workspace.pen`
-- **PR:** none yet
-- **E2E:** none yet
+- **Flow:** `docs/ux/flows/HOME-04-switch-workspace.flow.json`
+- **PR:** `#564`
+- **E2E:** `frontend-new/e2e/backend/settings-workspaces.e2e.ts`
 
 ## User story
 As a builder working for myself and for clients, I want to switch workspaces quickly, so that each client's apps, crew and billing stay apart.

@@ -5,7 +5,7 @@
 - **Routes:** `/(auth)/register`, `/(auth)/verify`
 - **Backend:** `auth.rs`, `google_auth.rs`, `email_code.rs`
 - **Preview:** `/redesign?view=auth`
-- **Pen:** `docs/ux/flows/AUTH-02-register-and-verify.pen`
+- **Flow:** `docs/ux/flows/AUTH-02-register-and-verify.flow.json`
 - **PR:** none yet
 - **E2E:** `frontend-new/e2e/backend/auth.e2e.ts`
 

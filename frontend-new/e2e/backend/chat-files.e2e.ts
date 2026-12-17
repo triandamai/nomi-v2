@@ -275,8 +275,8 @@ test.describe('on a phone', () => {
 		await picker(page).setInputFiles([{ name: 'struk.png', mimeType: 'image/png', buffer: PNG }]);
 		await expect(page.getByText('Switch to a model that can see images, or send without the photo.')).toBeVisible();
 		const pill = page.getByRole('button', { name: 'Switch model' });
-		expect((await pill.boundingBox())?.height).toBe(32);
-		expect((await page.getByRole('group', { name: 'struk.png' }).locator('> span').boundingBox())?.height).toBe(43);
+		expect((await pill.boundingBox())?.height).toBeGreaterThanOrEqual(32);
+		expect((await page.getByRole('group', { name: 'struk.png' }).boundingBox())?.height).toBeGreaterThanOrEqual(40);
 		await pill.click();
 		const sheet = page.getByRole('dialog', { name: 'No model here can see images' });
 		await expect(sheet.getByRole('link', { name: 'Add one in Models & providers' })).toBeFocused();

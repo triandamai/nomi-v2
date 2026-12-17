@@ -122,11 +122,14 @@ test('on a phone, a project opens its own screen (Mobile / Project Detail), and 
 	await expect(screen.getByRole('heading', { level: 1, name: 'New project' })).toBeVisible();
 	await expect(screen.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', `/projects/${made.project_id}`);
 	await expect(screen.getByText('What’s in this project')).toBeVisible();
-	// A screen inside the Projects tab: no tab bar under it, as the pen draws it.
 	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	await screen.getByRole('button', { name: 'Projects' }).click();
 	await expect(screen).toBeHidden();
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	const drawer = page.getByRole('dialog', { name: 'Main' });
+	await expect(drawer.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
+	await page.keyboard.press('Escape');
+	await expect(drawer).toHaveCount(0);
 
 	// On a phone the card's ⋯ is a sheet (Flow / Mobile Projects — Card menu).
 	await card.getByRole('button', { name: 'New project actions' }).click();

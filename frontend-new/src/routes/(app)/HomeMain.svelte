@@ -1,10 +1,12 @@
 <script lang="ts">
-	import { onMount, tick, untrack } from 'svelte';
-	import { ArrowUpRight, Check, ChevronDown, Layers, Moon, Search, Settings, Sun, X } from '@lucide/svelte';
+	import { onDestroy, onMount, tick, untrack } from 'svelte';
+	import { ArrowUpRight, AtSign, Bell, Check, ChevronDown, Equal, Layers, Moon, Search, Settings, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import { withMention } from '$lib/adapters/chat';
+	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
+	import { VoiceDictation } from '$lib/chat/voice.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import PromptComposer, { type ComposerMode } from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips, { type StarterChipItem } from '$lib/ui/blocks/StarterChips.svelte';
@@ -14,10 +16,14 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
-	import type { MemberStore } from './memberStore.svelte';
+	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
-	type Props = { store: MemberStore };
-	let { store }: Props = $props();
+	type Props = {
+		store: MemberStore;
+		unread?: number;
+		onOpenDrawer?: () => void;
+	};
+	let { store, unread = 0, onOpenDrawer }: Props = $props();
 
 	let draft = $state('');
 	let composerMode = $state<ComposerMode>('auto');
@@ -26,13 +32,32 @@
 	let toNomi = $state(false);
 	let wsOpen = $state(false);
 	let appsOpen = $state(false);
+	let summonOpen = $state(false);
 	let scrolled = $state(false);
 	let stackFilter = $state<string>('__all__');
+	let dragDepth = $state(0);
+	let draggingFiles = $state(false);
+	let mention = $state<{ start: number; query: string } | null>(null);
+	let mentionActive = $state(0);
+	const voice = new VoiceDictation();
+	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
+
+	const mentionableCrew = $derived<HomeCrewMember[]>(
+		store.crew.filter((member) => !HIDDEN_CREW.has(member.id) || member.isOwn),
+	);
+
+	const mentionMatches = $derived(
+		mention
+			? mentionableCrew.filter((member) => member.name.toLowerCase().startsWith(mention!.query.toLowerCase()))
+			: [],
+	);
+
+	const activeResume = $derived(store.threads.slice(0, 4));
 
 	const recipient = $derived(
 		toNomi || !store.startsWith || store.startsWith === 'nomi'
 			? null
-			: (store.crew.find((member) => member.id === store.startsWith) ?? null),
+			: (store.crew.find((member) => member.id === store.startsWith && !member.isOwn) ?? null),
 	);
 
 	type HomeStarter = StarterChipItem & { mode: 'web' | 'chat' | 'presentation' };
@@ -125,6 +150,102 @@
 		}
 	});
 
+	onDestroy(() => {
+		voice.stop();
+	});
+
+	function findMention() {
+		if (!composerEl) return;
+		const caret = composerEl.selectionStart ?? draft.length;
+		const before = draft.slice(0, caret);
+		const match = /(^|\s)@(\w*)$/.exec(before);
+		mention = match ? { start: before.length - match[2].length - 1, query: match[2] } : null;
+		mentionActive = 0;
+	}
+
+	function pickMention(member: HomeCrewMember) {
+		if (!mention) return;
+		const caret = composerEl?.selectionStart ?? draft.length;
+		const inserted = `@${member.name} `;
+		draft = draft.slice(0, mention.start) + inserted + draft.slice(caret);
+		const at = mention.start + inserted.length;
+		mention = null;
+		requestAnimationFrame(() => {
+			composerEl?.focus();
+			composerEl?.setSelectionRange(at, at);
+		});
+	}
+
+	function summonCrewMember(member: HomeCrewMember) {
+		summonOpen = false;
+		const tag = `@${member.name} `;
+		if (!draft.toLowerCase().includes(`@${member.name.toLowerCase()}`)) {
+			draft = draft.trim().length > 0 ? `${tag}${draft}` : tag;
+		}
+		composerMode = 'chat';
+		requestAnimationFrame(() => {
+			composerEl?.focus();
+			composerEl?.setSelectionRange(draft.length, draft.length);
+		});
+	}
+
+	function onComposerKeyDown(event: KeyboardEvent) {
+		if (mentionMatches.length === 0) return;
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			mentionActive = (mentionActive + 1) % mentionMatches.length;
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			mentionActive = (mentionActive - 1 + mentionMatches.length) % mentionMatches.length;
+		} else if (event.key === 'Enter' || event.key === 'Tab') {
+			event.preventDefault();
+			pickMention(mentionMatches[mentionActive]);
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			mention = null;
+		}
+	}
+
+	function toggleVoice() {
+		voice.toggle((transcript) => {
+			draft = draft.trim() ? `${draft.trimEnd()} ${transcript}` : transcript;
+			composerEl?.focus();
+		});
+	}
+
+	function hasDraggedFiles(event: DragEvent): boolean {
+		return Boolean(event.dataTransfer?.types && Array.from(event.dataTransfer.types).includes('Files'));
+	}
+
+	function onPageDragEnter(event: DragEvent) {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		dragDepth += 1;
+		draggingFiles = true;
+	}
+
+	function onPageDragOver(event: DragEvent) {
+		if (!hasDraggedFiles(event)) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
+	function onPageDragLeave(event: DragEvent) {
+		if (!draggingFiles) return;
+		event.preventDefault();
+		dragDepth = Math.max(0, dragDepth - 1);
+		if (dragDepth === 0) draggingFiles = false;
+	}
+
+	function onPageDrop(event: DragEvent) {
+		if (!draggingFiles && !hasDraggedFiles(event)) return;
+		event.preventDefault();
+		dragDepth = 0;
+		draggingFiles = false;
+		const files = event.dataTransfer?.files;
+		if (files?.length) store.uploads.add([...files]);
+	}
+
 	$effect(() => {
 		if (store.composerFocus === 0) return;
 		void tick().then(() => {
@@ -164,13 +285,14 @@
 		const clean = text.trim();
 		if (!clean || store.uploadsBlocked || store.streaming) return;
 		const withFiles = store.uploads.uploaded.length > 0;
-		const looksLikeBuild = !withFiles && /\b(build|bangun|buat|app|aplikasi|website|toko|kasir|landing|portfolio)\b/i.test(clean);
+		const hasMention = /@\w+/.test(clean);
+		const looksLikeBuild = !withFiles && !hasMention && /\b(build|bangun|buat|app|aplikasi|website|toko|kasir|landing|portfolio)\b/i.test(clean);
 		const trackedMode = mode === 'web' || (mode === 'auto' && looksLikeBuild) ? 'app' : mode === 'presentation' ? 'deck' : 'chat';
 		track('home.composer_submit', {
 			mode: trackedMode,
 			has_files: withFiles,
 			file_count: store.uploads.uploaded.length,
-			has_mention: Boolean(recipient),
+			has_mention: Boolean(recipient) || hasMention,
 			used_voice: false,
 			reasoning: store.selectedThinking.toLowerCase(),
 			len_bucket: lengthBucket(clean.length),
@@ -181,10 +303,11 @@
 		} else if (mode === 'presentation') {
 			ok = await store.startNewApp('presentation', clean);
 		} else {
-			ok = await store.startNewChat(recipient ? withMention(clean, recipient.name) : clean);
+			ok = await store.startNewChat(recipient && !hasMention ? withMention(clean, recipient.name) : clean);
 		}
 		if (ok) {
 			draft = '';
+			mention = null;
 		}
 	}
 
@@ -196,14 +319,33 @@
 	}
 </script>
 
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	class="hm-page"
 	data-nv-scroll
 	onscroll={(e) => (scrolled = e.currentTarget.scrollTop > 12)}
+	ondragenter={onPageDragEnter}
+	ondragover={onPageDragOver}
+	ondragleave={onPageDragLeave}
+	ondrop={onPageDrop}
 >
+	<FileDropOverlay active={draggingFiles} />
 	<div class="hm-wash" data-nv-aura-backdrop aria-hidden="true"></div>
 
 	<header class="hm-topbar" data-scrolled={scrolled}>
+		{#if onOpenDrawer}
+			<button
+				type="button"
+				class="hm-mobile-drawer hm-glass-circle"
+				aria-label="Open navigation menu"
+				onclick={onOpenDrawer}
+			>
+				<Icon icon={Equal} size={18} />
+				{#if unread > 0}
+					<span class="hm-unread-dot" aria-label="{unread} unread"></span>
+				{/if}
+			</button>
+		{/if}
 		<div class="hm-top-left">
 			{#if store.workspaces.length > 0 || store.activeWorkspace}
 				<Popover bind:open={wsOpen} align="start" ariaLabel={m.workspace_switcher()}>
@@ -269,6 +411,18 @@
 		</div>
 
 		<div class="hm-top-right">
+			{#if onOpenDrawer}
+				<a
+					href="/inbox"
+					class="hm-mobile-inbox hm-glass-circle"
+					aria-label={unread > 0 ? `Inbox (${unread} unread)` : 'Inbox'}
+				>
+					<Icon icon={Bell} size={18} />
+					{#if unread > 0}
+						<span class="hm-unread-dot" aria-hidden="true"></span>
+					{/if}
+				</a>
+			{/if}
 			<button
 				type="button"
 				class="hm-chip hm-search-btn"
@@ -397,15 +551,63 @@
 				disabled={store.uploadsBlocked}
 				enterSends={store.enterSends}
 				clearOnSubmit={false}
-				showVoice={false}
+				showVoice={true}
+				voiceState={voice.listening ? 'listening' : 'idle'}
 				models={store.models}
 				modelsLoading={store.streamLoading && store.models.length === 0}
 				labels={composerLabels}
 				{modelLabels}
 				onattach={() => picker?.click()}
+				onvoice={toggleVoice}
+				oninput={findMention}
+				onkeydown={onComposerKeyDown}
 				onManageKeys={() => store.openSettings('models')}
 				onsubmit={(payload) => void submitPrompt(payload)}
 			>
+				{#snippet actions()}
+					{#if mentionableCrew.length > 0}
+						<Popover bind:open={summonOpen} align="end" ariaLabel="Mention crew">
+							{#snippet trigger()}
+								<button
+									type="button"
+									class="hm-mention-trigger"
+									aria-label="Mention crew"
+									aria-expanded={summonOpen}
+									aria-haspopup="menu"
+									onclick={() => (summonOpen = !summonOpen)}
+								>
+									<Icon icon={AtSign} size={14} />
+								</button>
+							{/snippet}
+							{#snippet content()}
+								<div class="hm-menu hm-crew-menu" role="menu" aria-label="Mention crew">
+									<span class="hm-pop-head">Mention crew</span>
+									{#each mentionableCrew as member (member.name)}
+										<button
+											type="button"
+											role="menuitem"
+											class="hm-crew-opt"
+											onclick={() => summonCrewMember(member)}
+										>
+											<Mascot
+												agent={member.id}
+												shape={member.shape}
+												tone={member.tone}
+												size={20}
+												live
+												mood={member.status === 'working' ? 'thinking' : 'idle'}
+											/>
+											<span class="hm-crew-copy">
+												<span class="hm-crew-name">{member.name}</span>
+												<span class="hm-crew-role">{member.role}</span>
+											</span>
+										</button>
+									{/each}
+								</div>
+							{/snippet}
+						</Popover>
+					{/if}
+				{/snippet}
 				{#snippet header()}
 					{#if store.uploads.chips.length > 0}
 						<div class="hm-file-row">
@@ -460,7 +662,68 @@
 			<div class="hm-starters">
 				<StarterChips items={starters} ariaLabel={m.home_starters_aria()} onpick={pickStarter} />
 			</div>
+
+			{#if mentionMatches.length > 0}
+				<div class="hm-mention-list" role="listbox" aria-label="Crew mentions">
+					{#each mentionMatches as member, idx (member.name)}
+						<button
+							type="button"
+							role="option"
+							aria-selected={idx === mentionActive}
+							class="hm-crew-opt"
+							data-active={idx === mentionActive ? 'true' : undefined}
+							onmousedown={(event) => {
+								event.preventDefault();
+								pickMention(member);
+							}}
+						>
+							<Mascot
+								agent={member.id}
+								shape={member.shape}
+								tone={member.tone}
+								size={20}
+								live
+								mood={member.status === 'working' ? 'thinking' : 'idle'}
+							/>
+							<span class="hm-crew-copy">
+								<span class="hm-crew-name">{member.name}</span>
+								<span class="hm-crew-role">{member.role}</span>
+							</span>
+						</button>
+					{/each}
+				</div>
+			{/if}
 		</section>
+
+		{#if activeResume.length > 0}
+			<section class="hm-continue" aria-label="Continue">
+				<div class="hm-cont-head">
+					<span class="hm-cont-label">Continue</span>
+					<a href="/chats" class="hm-cont-all">All crew</a>
+				</div>
+				<div class="hm-cont-strip">
+					{#each activeResume as thread (thread.id)}
+						<a href={thread.href} class="hm-cont-pill">
+							{#if thread.members && thread.members.length > 1}
+								<span class="hm-cont-stack" aria-hidden="true">
+									{#each thread.members.slice(0, 3) as memberId, idx (`${memberId}-${idx}`)}
+										<span class="hm-cont-stack-item">
+											<Mascot agent={memberId} size={16} live mood={thread.working ? 'thinking' : 'idle'} />
+										</span>
+									{/each}
+								</span>
+							{:else}
+								<Mascot agent={thread.agent} size={20} live mood={thread.working ? 'thinking' : 'idle'} />
+							{/if}
+							<span class="hm-cont-title">{thread.title}</span>
+							{#if thread.working}
+								<span class="hm-cont-dot" aria-label="Working"></span>
+							{/if}
+						</a>
+					{/each}
+				</div>
+			</section>
+		{/if}
 
 		<section class="hm-community" aria-labelledby="hm-comm-heading">
 			<div class="hm-comm-head">
@@ -592,6 +855,44 @@
 		align-items: center;
 		gap: 8px;
 		pointer-events: auto;
+	}
+
+	.hm-glass-circle {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 42px;
+		height: 42px;
+		border-radius: 999px;
+		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
+		background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		color: var(--nv-text);
+		text-decoration: none;
+		cursor: pointer;
+		flex-shrink: 0;
+		pointer-events: auto;
+		box-shadow: var(--nv-shadow-sm);
+		-webkit-tap-highlight-color: transparent;
+		touch-action: manipulation;
+	}
+
+	.hm-mobile-drawer,
+	.hm-mobile-inbox {
+		display: none;
+	}
+
+	.hm-unread-dot {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		width: 8px;
+		height: 8px;
+		border-radius: 999px;
+		background: var(--nv-accent);
+		box-shadow: 0 0 0 2px var(--nv-surface);
 	}
 
 	.hm-ws-trigger {
@@ -945,6 +1246,201 @@
 		padding-top: 2px;
 	}
 
+	.hm-mention-trigger {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--nv-r-sm);
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.hm-mention-trigger:active {
+		transform: scale(0.95);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.hm-mention-trigger:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.hm-crew-menu {
+		width: 260px;
+		max-height: 280px;
+		overflow-y: auto;
+	}
+
+	.hm-mention-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		width: 100%;
+		max-height: 240px;
+		overflow-y: auto;
+		padding: 6px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.hm-crew-opt {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		min-height: 40px;
+		padding: 6px 10px;
+		border: 0;
+		border-radius: var(--nv-r-sm);
+		background: transparent;
+		color: var(--nv-text);
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.hm-crew-opt[data-active='true'],
+	.hm-crew-opt:active {
+		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.hm-crew-opt:hover {
+			background: var(--nv-surface-2);
+		}
+	}
+
+	.hm-crew-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.hm-crew-name {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--nv-text);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hm-crew-role {
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hm-continue {
+		display: none;
+		width: 100%;
+		max-width: 720px;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.hm-cont-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		padding-inline: 2px;
+	}
+
+	.hm-cont-label {
+		font-size: 11.5px;
+		font-weight: 600;
+		letter-spacing: 0.04em;
+		text-transform: uppercase;
+		color: var(--nv-text-3);
+	}
+
+	.hm-cont-all {
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--nv-text-2);
+		text-decoration: none;
+	}
+
+	.hm-cont-strip {
+		display: flex;
+		gap: 8px;
+		overflow-x: auto;
+		scrollbar-width: none;
+		padding-bottom: 2px;
+		scroll-snap-type: x proximity;
+	}
+
+	.hm-cont-strip::-webkit-scrollbar {
+		display: none;
+	}
+
+	.hm-cont-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		max-width: 220px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: 13.5px;
+		font-weight: 500;
+		text-decoration: none;
+		flex-shrink: 0;
+		scroll-snap-align: start;
+		transition: background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.hm-cont-pill:active {
+		background: var(--nv-surface-2);
+		transform: scale(0.97);
+	}
+
+	.hm-cont-stack {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
+	.hm-cont-stack-item {
+		display: inline-flex;
+	}
+
+	.hm-cont-stack-item + .hm-cont-stack-item {
+		margin-left: -6px;
+	}
+
+	.hm-cont-title {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.hm-cont-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		flex-shrink: 0;
+	}
+
 	.hm-community {
 		display: flex;
 		width: 100%;
@@ -1017,6 +1513,10 @@
 	}
 
 	@media (max-width: 960px) {
+		.hm-continue {
+			display: flex;
+		}
+
 		.hm-comm-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
@@ -1024,7 +1524,44 @@
 
 	@media (max-width: 768px) {
 		.hm-topbar {
-			padding-inline: 12px 14px;
+			display: grid;
+			grid-template-columns: minmax(42px, 1fr) minmax(0, auto) minmax(42px, 1fr);
+			align-items: center;
+			height: auto;
+			padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+			background: linear-gradient(
+				to bottom,
+				var(--nv-bg) 55%,
+				color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
+			);
+		}
+
+		.hm-mobile-drawer {
+			display: inline-flex;
+			justify-self: start;
+		}
+
+		.hm-top-left {
+			justify-self: center;
+		}
+
+		.hm-top-right {
+			justify-self: end;
+		}
+
+		.hm-ws-trigger {
+			height: 40px;
+			padding-inline: 14px 12px;
+			border-radius: 999px;
+			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
+			background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
+			backdrop-filter: blur(14px);
+			-webkit-backdrop-filter: blur(14px);
+			box-shadow: var(--nv-shadow-sm);
+		}
+
+		.hm-mobile-inbox {
+			display: inline-flex;
 		}
 
 		.hm-desk-only {
@@ -1035,17 +1572,27 @@
 			display: inline-flex;
 		}
 
-		.hm-theme-btn {
-			display: inline-flex;
+		.hm-theme-btn,
+		.hm-chip-icon {
+			display: none;
 		}
 
 		.hm-search-btn {
-			padding-inline: 8px;
+			width: 42px;
+			height: 42px;
+			padding: 0;
+			border-radius: 999px;
+			justify-content: center;
+			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
+			background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
+			backdrop-filter: blur(14px);
+			-webkit-backdrop-filter: blur(14px);
+			box-shadow: var(--nv-shadow-sm);
 		}
 
 		.hm-stage {
 			gap: 22px;
-			padding: 18px 14px 32px;
+			padding: 16px 14px calc(32px + env(safe-area-inset-bottom, 0px));
 		}
 
 		.hm-ws-item,
@@ -1057,6 +1604,11 @@
 		.hm-menu,
 		.hm-apps-menu {
 			width: 100%;
+		}
+
+		.hm-mention-trigger {
+			width: 40px;
+			height: 40px;
 		}
 	}
 

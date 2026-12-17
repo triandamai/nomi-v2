@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { CircleAlert, FileX, Paperclip, X } from '@lucide/svelte';
+	import { CircleAlert, Ellipsis, FileX, Paperclip, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 
 	type Props = {
@@ -7,27 +7,87 @@
 		status: 'uploading' | 'ready' | 'failed' | 'rejected' | 'warning';
 		detail: string;
 		progress?: number;
+		thumb?: string;
 		removeLabel: string;
 		retryLabel?: string;
+		moreLabel?: string;
 		onremove: () => void;
 		onretry?: () => void;
+		onpreview?: () => void;
+		onmore?: () => void;
 	};
 
-	let { name, status, detail, progress = 0, removeLabel, retryLabel, onremove, onretry }: Props = $props();
+	let {
+		name,
+		status,
+		detail,
+		progress = 0,
+		thumb,
+		removeLabel,
+		retryLabel,
+		moreLabel = 'File options',
+		onremove,
+		onretry,
+		onpreview,
+		onmore,
+	}: Props = $props();
 
 	const icon = $derived(status === 'rejected' ? FileX : status === 'failed' || status === 'warning' ? CircleAlert : Paperclip);
+	const retryAria = $derived(retryLabel ? (retryLabel.includes(name) ? retryLabel : `${retryLabel} ${name}`) : '');
+	const removeAria = $derived(removeLabel.includes(name) ? removeLabel : `${removeLabel} ${name}`);
+
+	function chipKeys(node: HTMLElement) {
+		node.tabIndex = 0;
+		function handleKeydown(event: KeyboardEvent) {
+			if (event.target !== node) return;
+			if (event.key === 'Backspace' || event.key === 'Delete') {
+				event.preventDefault();
+				onremove();
+			}
+		}
+		node.addEventListener('keydown', handleKeydown);
+		return {
+			destroy() {
+				node.removeEventListener('keydown', handleKeydown);
+			},
+		};
+	}
 </script>
 
-<span class="fc" data-status={status} role="group" aria-label={name}>
-	<span class="fc-icon" aria-hidden="true"><Icon {icon} size={13} /></span>
-	<span class="fc-copy">
-		<span class="fc-name">{name}</span>
-		<span class="fc-detail">{detail}</span>
-	</span>
-	{#if status === 'failed' && onretry && retryLabel}
-		<button type="button" class="fc-retry" onclick={onretry}>{retryLabel}</button>
+<span class="fc" use:chipKeys data-file-chip={status} data-status={status} role="group" aria-label={name}>
+	{#if onpreview}
+		<button type="button" class="fc-main fc-main-btn" onclick={onpreview}>
+			{#if thumb}
+				<img src={thumb} alt="" class="fc-thumb" />
+			{:else}
+				<span class="fc-icon" aria-hidden="true"><Icon {icon} size={13} /></span>
+			{/if}
+			<span class="fc-copy">
+				<span class="fc-name">{name}</span>
+				<span class="fc-detail">{detail}</span>
+			</span>
+		</button>
+	{:else}
+		<span class="fc-main">
+			{#if thumb}
+				<img src={thumb} alt="" class="fc-thumb" />
+			{:else}
+				<span class="fc-icon" aria-hidden="true"><Icon {icon} size={13} /></span>
+			{/if}
+			<span class="fc-copy">
+				<span class="fc-name">{name}</span>
+				<span class="fc-detail">{detail}</span>
+			</span>
+		</span>
 	{/if}
-	<button type="button" class="fc-remove" aria-label={removeLabel} title={removeLabel} onclick={onremove}>
+	{#if status === 'failed' && onmore}
+		<button type="button" class="fc-remove" aria-label={moreLabel} title={moreLabel} onclick={onmore}>
+			<Icon icon={Ellipsis} size={13} />
+		</button>
+	{:else if status === 'failed' && onretry && retryLabel}
+		<button type="button" class="fc-retry" aria-label={retryAria} onclick={onretry}>{retryLabel}</button>
+	{/if}
+	<button type="button" class="fc-remove" aria-label={removeAria} title={removeLabel} onclick={onremove}>
 		<Icon icon={X} size={12} />
 	</button>
 	{#if status === 'uploading'}
@@ -68,6 +128,29 @@
 
 	.fc[data-status='warning'] .fc-icon {
 		color: var(--nv-warn);
+	}
+
+	.fc-main {
+		display: inline-flex;
+		min-width: 0;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.fc-main-btn {
+		border: 0;
+		padding: 0;
+		background: transparent;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.fc-thumb {
+		width: 28px;
+		height: 28px;
+		border-radius: 6px;
+		object-fit: cover;
+		flex-shrink: 0;
 	}
 
 	.fc-copy {
@@ -112,10 +195,20 @@
 		font-size: 11.5px;
 		font-weight: 500;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.fc-retry:hover {
-		border-color: var(--nv-border-strong);
+	.fc-retry:active {
+		transform: scale(0.96);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.fc-retry:hover {
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.fc-remove {
@@ -127,15 +220,25 @@
 		width: 22px;
 		height: 22px;
 		border: 0;
-		border-radius: 6px;
+		border-radius: var(--nv-r-xs);
 		background: transparent;
 		color: var(--nv-text-3);
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.fc-remove:hover {
-		background: var(--nv-surface-hover);
-		color: var(--nv-text);
+	.fc-remove:active {
+		transform: scale(0.92);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.fc-remove:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
 	}
 
 	.fc-remove::after {
@@ -156,7 +259,7 @@
 		display: block;
 		height: 100%;
 		background: var(--nv-accent);
-		transform-origin: left;
-		transition: transform 150ms ease-out;
+		transform-origin: left center;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 </style>

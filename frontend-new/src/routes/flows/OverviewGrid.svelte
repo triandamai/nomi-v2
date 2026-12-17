@@ -4,7 +4,7 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Segmented from '$lib/ui/primitives/Segmented.svelte';
-	import { parseNomiPen, routeToLivePath } from '$lib/flows/document';
+	import { parseNomiFlow, routeToLivePath } from '$lib/flows/document';
 	import type { FlowDomainMeta, FlowStoryRecord, StoryStatus } from '$lib/flows/types';
 
 	type Props = {
@@ -12,40 +12,46 @@
 		domains: FlowDomainMeta[];
 		canWriteDisk: boolean;
 		onopen: (storyId: string) => void;
-		oncreatePen: (story: FlowStoryRecord) => void;
+		oncreateFlow: (story: FlowStoryRecord) => void;
 	};
 
-	let { stories, domains, canWriteDisk, onopen, oncreatePen }: Props = $props();
+	let { stories, domains, canWriteDisk, onopen, oncreateFlow }: Props = $props();
 
-	let filter = $state<'all' | 'pen' | 'designed' | 'building' | 'proposed'>('all');
+	let filter = $state<'all' | 'captured' | 'designed' | 'building' | 'proposed'>('all');
 	let query = $state('');
 
 	const countsByStory = $derived.by(() => {
-		const map = new Map<string, { frames: number; edges: number }>();
+		const map = new Map<string, { frames: number; captured: number; edges: number }>();
 		for (const s of stories) {
-			if (!s.penJson) continue;
-			const parsed = parseNomiPen(s.penJson);
-			map.set(s.id, { frames: parsed.frames.length, edges: parsed.edges.length });
+			if (!s.flowJson) continue;
+			const parsed = parseNomiFlow(s.flowJson);
+			map.set(s.id, {
+				frames: parsed.frames.length,
+				captured: parsed.capturedCount,
+				edges: parsed.edges.length,
+			});
 		}
 		return map;
 	});
 
 	const summary = $derived.by(() => {
-		let withPen = 0;
+		let withFlow = 0;
+		let totalCaptured = 0;
 		let totalFrames = 0;
 		let totalEdges = 0;
 		for (const c of countsByStory.values()) {
-			withPen += 1;
+			withFlow += 1;
+			totalCaptured += c.captured;
 			totalFrames += c.frames;
 			totalEdges += c.edges;
 		}
-		return { total: stories.length, withPen, totalFrames, totalEdges };
+		return { total: stories.length, withFlow, totalCaptured, totalFrames, totalEdges };
 	});
 
 	const visibleStories = $derived.by(() => {
 		const q = query.trim().toLowerCase();
 		return stories.filter((s) => {
-			if (filter === 'pen' && !s.penJson) return false;
+			if (filter === 'captured' && (countsByStory.get(s.id)?.captured ?? 0) === 0) return false;
 			if (filter === 'designed' && s.status !== 'designed') return false;
 			if (filter === 'building' && s.status !== 'building') return false;
 			if (filter === 'proposed' && s.status !== 'proposed') return false;
@@ -71,12 +77,12 @@
 			.filter((id) => (map.get(id)?.length ?? 0) > 0)
 			.map((id) => {
 				const list = map.get(id) ?? [];
-				const synced = list.filter((s) => !!s.penJson).length;
+				const captured = list.filter((s) => (countsByStory.get(s.id)?.captured ?? 0) > 0).length;
 				return {
 					id,
 					title: domains.find((d) => d.id === id)?.title ?? id,
 					stories: list,
-					synced,
+					captured,
 				};
 			});
 	});
@@ -97,18 +103,18 @@
 <div class="ov-scroll" data-nv-scroll>
 	<div class="ov-doc">
 		<header class="ov-header">
-			<span class="ov-eyebrow">NOMI V4 · PRODUCT FLOWS</span>
+			<span class="ov-eyebrow">NOMI V4 · SCREENSHOT FLOWS</span>
 			<h1 class="ov-title">User story flow documentation</h1>
 			<p class="ov-lede">
-				End-to-end v4 user flows synced with <code>docs/ux/flows/</code>. Every story pairs its specification with a managed <code>.pen</code> canvas and connected screen arrows.
+				End-to-end v4 user flows synced with <code>docs/ux/flows/</code>. Every built story renders live-captured Dark &amp; Light screenshots inside connected <code>.flow.json</code> canvases.
 			</p>
 
 			<div class="ov-stats" aria-label="Flow coverage">
 				<span class="ov-stat"><strong>{summary.total}</strong> stories</span>
 				<span class="ov-sep" aria-hidden="true">·</span>
-				<span class="ov-stat ov-stat-accent"><strong>{summary.withPen}</strong> synced .pen</span>
+				<span class="ov-stat ov-stat-accent"><strong>{summary.totalCaptured}</strong> live screenshots</span>
 				<span class="ov-sep" aria-hidden="true">·</span>
-				<span class="ov-stat"><strong>{summary.totalFrames}</strong> screens</span>
+				<span class="ov-stat"><strong>{summary.withFlow}</strong> flow maps</span>
 				<span class="ov-sep" aria-hidden="true">·</span>
 				<span class="ov-stat"><strong>{summary.totalEdges}</strong> flow arrows</span>
 			</div>
@@ -132,7 +138,7 @@
 				bind:value={filter}
 				options={[
 					{ value: 'all', label: 'All' },
-					{ value: 'pen', label: 'Synced .pen' },
+					{ value: 'captured', label: 'Captured' },
 					{ value: 'building', label: 'Building' },
 					{ value: 'designed', label: 'Designed' },
 					{ value: 'proposed', label: 'Proposed' },
@@ -145,7 +151,7 @@
 				{#each grouped as domain (domain.id)}
 					<a href={`#domain-${domain.id}`} class="ov-toc-pill">
 						<span class="ov-toc-id">{domain.id}</span>
-						<span class="ov-toc-count">{domain.synced}/{domain.stories.length}</span>
+						<span class="ov-toc-count">{domain.captured}/{domain.stories.length}</span>
 					</a>
 				{/each}
 			</nav>
@@ -160,7 +166,7 @@
 						<div class="ov-sec-head">
 							<span class="ov-sec-id">{domain.id}</span>
 							<h2 class="ov-sec-title">{domain.title}</h2>
-							<span class="ov-sec-ratio">{domain.synced} of {domain.stories.length} synced</span>
+							<span class="ov-sec-ratio">{domain.captured} of {domain.stories.length} captured</span>
 						</div>
 
 						<div class="ov-table-wrap">
@@ -171,7 +177,7 @@
 										<th scope="col" class="col-story">User story</th>
 										<th scope="col" class="col-route">Route</th>
 										<th scope="col" class="col-status">Status</th>
-										<th scope="col" class="col-pen">Flow (.pen)</th>
+										<th scope="col" class="col-flow">Flow screens</th>
 										<th scope="col" class="col-act"><span class="sr-only">Action</span></th>
 									</tr>
 								</thead>
@@ -200,11 +206,13 @@
 													{story.status}
 												</Badge>
 											</td>
-											<td class="col-pen">
-												{#if counts}
-													<span class="ov-pen-meta">{counts.frames} frames · {counts.edges} arrows</span>
+											<td class="col-flow">
+												{#if counts && counts.captured > 0}
+													<span class="ov-flow-meta">{counts.captured}/{counts.frames} shots · {counts.edges} arrows</span>
+												{:else if counts}
+													<span class="ov-flow-spec">{counts.frames} spec · {counts.edges} arrows</span>
 												{:else}
-													<span class="ov-pen-none">Not created</span>
+													<span class="ov-flow-none">Not created</span>
 												{/if}
 											</td>
 											<td class="col-act">
@@ -214,9 +222,9 @@
 														<Icon icon={ArrowRight} size={13} />
 													</Button>
 												{:else if canWriteDisk}
-													<Button variant="secondary" size="sm" onclick={() => oncreatePen(story)}>
+													<Button variant="secondary" size="sm" onclick={() => oncreateFlow(story)}>
 														<Icon icon={Plus} size={13} />
-														<span>Create .pen</span>
+														<span>Create flow</span>
 													</Button>
 												{:else}
 													<Button variant="ghost" size="sm" onclick={() => onopen(story.id)}>
@@ -510,8 +518,8 @@
 		white-space: nowrap;
 	}
 
-	.col-pen {
-		width: 156px;
+	.col-flow {
+		width: 176px;
 		white-space: nowrap;
 	}
 
@@ -569,14 +577,21 @@
 		overflow-wrap: anywhere;
 	}
 
-	.ov-pen-meta {
+	.ov-flow-meta {
 		font-family: var(--font-mono, monospace);
 		font-size: 11.5px;
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-accent-text);
 	}
 
-	.ov-pen-none {
+	.ov-flow-spec {
+		font-family: var(--font-mono, monospace);
+		font-size: 11.5px;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-2);
+	}
+
+	.ov-flow-none {
 		font-family: var(--font-mono, monospace);
 		font-size: 11.5px;
 		color: var(--nv-text-3);
@@ -584,7 +599,7 @@
 
 	@media (max-width: 900px) {
 		.col-route,
-		.col-pen {
+		.col-flow {
 			display: none;
 		}
 	}
@@ -603,8 +618,18 @@
 			font-size: 16px;
 		}
 
-		.col-id {
+		.col-id,
+		.col-act {
 			display: none;
+		}
+
+		.col-story {
+			min-width: 0;
+			width: auto;
+		}
+
+		.col-status {
+			width: auto;
 		}
 
 		.ov-table td,

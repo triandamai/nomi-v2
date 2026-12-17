@@ -5,7 +5,7 @@
 - **Routes:** `/(auth)/invite/[code]`
 - **Backend:** `orgs.rs`, `auth.rs`
 - **Preview:** `/redesign?view=auth`
-- **Pen:** `docs/ux/flows/AUTH-05-accept-invite.pen`
+- **Flow:** `docs/ux/flows/AUTH-05-accept-invite.flow.json`
 - **PR:** none yet
 - **E2E:** `frontend-new/e2e/backend/auth.e2e.ts`
 

@@ -46,6 +46,8 @@ export type LiveTurn = {
 	stopRequested: boolean;
 	/** The reply ended short of a message, with what was written kept. */
 	end: { status: 'stopped' | 'interrupted'; elapsedMs: number; reason: string } | null;
+	/** Accumulated live token usage for the current turn, when reported by stream Done events. */
+	tokens?: { input: number; output: number } | null;
 };
 
 export const idleTurn = (): LiveTurn => ({
@@ -61,6 +63,7 @@ export const idleTurn = (): LiveTurn => ({
 	phase: null,
 	stopRequested: false,
 	end: null,
+	tokens: null,
 });
 
 export const isWorking = (turn: LiveTurn) => turn.pending || turn.openTurns.length > 0;
@@ -129,6 +132,13 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 			const reply = applyStreamEvent(turn.end ? emptyStream() : turn.reply, event.event);
 			const thinkingStartedAt = turn.thinkingStartedAt ?? (reply.thinking && !turn.reply.thinking ? now : null);
 			const textStarted = reply.text !== '' && turn.reply.text === '';
+			const donePayload = ((event.event ?? {}) as Record<string, Record<string, unknown> | undefined>).Done;
+			const doneIn = typeof donePayload?.input_tokens === 'number' && Number.isFinite(donePayload.input_tokens) ? donePayload.input_tokens : 0;
+			const doneOut = typeof donePayload?.output_tokens === 'number' && Number.isFinite(donePayload.output_tokens) ? donePayload.output_tokens : 0;
+			const tokens =
+				doneIn > 0 || doneOut > 0
+					? { input: (turn.tokens?.input ?? 0) + doneIn, output: (turn.tokens?.output ?? 0) + doneOut }
+					: turn.tokens ?? null;
 			return {
 				...turn,
 				pending: false,
@@ -139,6 +149,7 @@ export function applyChatEvent(turn: LiveTurn, event: ChatEvent, now: number): L
 				end: null,
 				thinkingStartedAt,
 				thoughtFor: turn.thoughtFor ?? (textStarted && thinkingStartedAt !== null ? now - thinkingStartedAt : null),
+				tokens,
 			};
 		}
 		case 'TurnCompleted':

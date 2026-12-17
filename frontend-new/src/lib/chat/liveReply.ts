@@ -5,9 +5,9 @@
 // starts over, as its earlier text is posted on its own.
 // Ported from the old app's liveReply (frontend/src/lib/liveReply.ts), with the thinking added.
 
-export type LiveReply = { text: string; thinking: string; textBlocks: number[]; ended: boolean };
+export type LiveReply = { text: string; thinking: string; textBlocks: number[]; ended: boolean; tokens?: { input: number; output: number } | null };
 
-export const emptyStream = (): LiveReply => ({ text: '', thinking: '', textBlocks: [], ended: false });
+export const emptyStream = (): LiveReply => ({ text: '', thinking: '', textBlocks: [], ended: false, tokens: null });
 
 type Tagged = Record<string, Record<string, unknown> | undefined>;
 
@@ -34,6 +34,13 @@ export function applyStreamEvent(reply: LiveReply, event: unknown): LiveReply {
 		const fresh = base();
 		return { ...fresh, thinking: fresh.thinking + thinking.text };
 	}
-	if (tagged.Done) return { ...reply, ended: true };
+	const done = tagged.Done;
+	if (done) {
+		const input = typeof done.input_tokens === 'number' && Number.isFinite(done.input_tokens) ? done.input_tokens : 0;
+		const output = typeof done.output_tokens === 'number' && Number.isFinite(done.output_tokens) ? done.output_tokens : 0;
+		const prev = reply.tokens;
+		const tokens = input > 0 || output > 0 ? { input: (prev?.input ?? 0) + input, output: (prev?.output ?? 0) + output } : prev ?? null;
+		return { ...reply, ended: true, tokens };
+	}
 	return reply;
 }

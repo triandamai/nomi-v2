@@ -3,12 +3,14 @@
 	import {
 		Activity,
 		ArrowUpRight,
+		Bot,
 		ChevronDown,
 		Code2,
 		Database,
 		Download,
 		Eye,
 		FolderKanban,
+		FolderPlus,
 		Globe,
 		HelpCircle,
 		History,
@@ -16,6 +18,7 @@
 		Inbox,
 		KeyRound,
 		Layers,
+		MessageCircle,
 		MessageSquare,
 		Moon,
 		Palette,
@@ -38,11 +41,15 @@
 
 	type Props = {
 		store: NomiRedesignStore;
+		onNewAgent?: () => void;
+		onNewChat?: () => void;
+		onNewApp?: () => void;
 		children: Snippet;
 	};
-	let { store, children }: Props = $props();
+	let { store, onNewAgent, onNewChat, onNewApp, children }: Props = $props();
 
 	let appSwitcherOpen = $state(false);
+	let plusOpen = $state(false);
 	let crewFilter = $state<'all' | 'unread'>('all');
 	let railQuery = $state('');
 	let searchQuery = $state('');
@@ -128,6 +135,7 @@
 			store.exportOpen = false;
 			store.newAppOpen = false;
 			appSwitcherOpen = false;
+			plusOpen = false;
 		}
 	}
 
@@ -150,14 +158,22 @@
 		onclick={() => store.openChat(chat.id)}
 	>
 		<span class="crew-mascot-slot">
-			{#if chat.members?.length}
+			{#if chat.members?.length && chat.group !== 'workspace'}
+				<span class="group-stack" aria-hidden="true">
+					{#each chat.members.slice(0, 3) as memberId, idx (idx)}
+						<span class="group-stack-item">
+							<Mascot agent={memberId} size={20} live />
+						</span>
+					{/each}
+				</span>
+			{:else if chat.members?.length}
 				<span class="cluster-grid" aria-hidden="true">
-					{#each chat.members.slice(0, 4) as memberId (memberId)}
+					{#each chat.members.slice(0, 4) as memberId, idx (idx)}
 						<Mascot agent={memberId} size={16} live={false} />
 					{/each}
 				</span>
 			{:else}
-				<Mascot agent={chat.agent} size={32} live={false} />
+				<Mascot agent={chat.agent} size={32} live />
 			{/if}
 			{#if chat.needsYou}
 				<span class="needs-dot" aria-label="Needs decision">
@@ -335,12 +351,66 @@
 			{#if store.mode === 'agent'}
 				<div class="crew-search-bar">
 					<label class="rail-search">
-						<Icon icon={Search} size={13} />
-						<input bind:value={railQuery} type="search" placeholder="Search crew…" aria-label="Search crew" />
+						<Icon icon={Search} size={14} />
+						<input bind:value={railQuery} type="search" placeholder="Search" aria-label="Search chats" class="outline-none" />
 					</label>
-					<button type="button" class="rail-plus" aria-label="New chat" title="New chat" onclick={() => store.openHome()}>
-						<Icon icon={Plus} size={15} />
-					</button>
+					<div class="rail-plus-anchor">
+						<button
+							type="button"
+							class="rail-plus"
+							aria-label="New"
+							title="New crew, chat, or app"
+							aria-haspopup="menu"
+							aria-expanded={plusOpen}
+							onclick={() => (plusOpen = !plusOpen)}
+						>
+							<Icon icon={Plus} size={16} />
+						</button>
+						{#if plusOpen}
+							<div class="rail-plus-backdrop" role="presentation" onclick={() => (plusOpen = false)}></div>
+							<div class="rail-plus-menu" role="menu" aria-label="Create new">
+								<button
+									type="button"
+									role="menuitem"
+									class="rail-plus-item"
+									onclick={() => {
+										plusOpen = false;
+										if (onNewAgent) onNewAgent();
+										else store.focusComposer();
+									}}
+								>
+									<Icon icon={Bot} size={16} />
+									<span>New crew</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									class="rail-plus-item"
+									onclick={() => {
+										plusOpen = false;
+										if (onNewChat) onNewChat();
+										else store.focusComposer();
+									}}
+								>
+									<Icon icon={MessageCircle} size={16} />
+									<span>{m.nav_new_chat()}</span>
+								</button>
+								<button
+									type="button"
+									role="menuitem"
+									class="rail-plus-item"
+									onclick={() => {
+										plusOpen = false;
+										if (onNewApp) onNewApp();
+										else store.newAppOpen = true;
+									}}
+								>
+									<Icon icon={FolderPlus} size={16} />
+									<span>New app</span>
+								</button>
+							</div>
+						{/if}
+					</div>
 				</div>
 
 				<div class="crew-filter-tabs" role="tablist" aria-label="Crew chat filter">
@@ -463,7 +533,7 @@
 							aria-expanded={appSwitcherOpen}
 							onclick={() => (appSwitcherOpen = !appSwitcherOpen)}
 						>
-							<Mascot agent={store.activeApp.agent} size={20} live={false} />
+							<Mascot agent={store.activeApp.agent} size={20} live />
 							<span class="switcher-copy">
 								<span class="switcher-name">{store.activeApp.name}</span>
 								<span class="switcher-sub">{store.activeApp.workspace} · {store.activeApp.version}</span>
@@ -807,7 +877,7 @@
 			<form class="modal-form" onsubmit={submitNewApp}>
 				<div class="modal-head">
 					<div class="modal-title-wrap">
-						<Mascot agent="koda" size={20} live={false} />
+						<Mascot agent="koda" size={20} live />
 						<h3>Create a new project</h3>
 					</div>
 					<button type="button" class="icon-x" aria-label="Close" onclick={() => (store.newAppOpen = false)}>
@@ -1088,11 +1158,15 @@
 		height: 34px;
 		align-items: center;
 		gap: 8px;
-		padding: 0 11px;
+		padding: 0 12px;
 		border-radius: 999px;
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 		color: var(--nv-text-3);
+	}
+
+	.rail-search:focus-within {
+		border-color: var(--nv-border-strong);
 	}
 
 	.rail-search input {
@@ -1105,6 +1179,58 @@
 		outline: none;
 	}
 
+	.rail-search input::placeholder {
+		color: var(--nv-text-3);
+	}
+
+	.rail-plus-anchor {
+		position: relative;
+		flex-shrink: 0;
+	}
+
+	.rail-plus-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 40;
+	}
+
+	.rail-plus-menu {
+		position: absolute;
+		top: calc(100% + 6px);
+		right: 0;
+		z-index: 50;
+		width: 196px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 6px;
+		border-radius: 14px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
+	}
+
+	.rail-plus-item {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding: 9px 11px;
+		border-radius: 9px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 13.5px;
+		font-weight: 500;
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast, 120ms) ease;
+	}
+
+	.rail-plus-item:hover {
+		background: var(--nv-surface-2);
+	}
+
 	.rail-plus {
 		display: inline-flex;
 		align-items: center;
@@ -1113,15 +1239,16 @@
 		height: 34px;
 		flex-shrink: 0;
 		border-radius: 999px;
-		border: 0;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
 		cursor: pointer;
-		transition: transform 120ms ease, opacity 120ms ease;
+		transition: background 120ms ease, transform 120ms ease;
 	}
 
 	.rail-plus:hover {
-		opacity: 0.9;
+		background: var(--nv-surface-hover);
 	}
 
 	.rail-plus:active {
@@ -1280,6 +1407,22 @@
 		display: grid;
 		grid-template-columns: 16px 16px;
 		gap: 2px;
+	}
+
+	.group-stack {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.group-stack-item {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.group-stack-item + .group-stack-item {
+		margin-left: -8px;
 	}
 
 	.unread-dot,

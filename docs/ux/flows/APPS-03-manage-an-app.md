@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects`
 - **Backend:** `projects.rs`, `project_transfers.rs`, `project_members.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/APPS-03-manage-an-app.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

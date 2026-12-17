@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { ParsedFlowFrame } from '$lib/flows/document';
 	import { getSceneBounds } from '$lib/flows/document';
 	import type { RoutedEdge } from '$lib/flows/routing';
+	import type { FlowFrame } from '$lib/flows/types';
 
 	type Props = {
-		frames: ParsedFlowFrame[];
+		frames: FlowFrame[];
 		routedEdges: RoutedEdge[];
 		panX: number;
 		panY: number;
@@ -121,6 +121,7 @@
 				height={Math.max(4, frame.height * scale)}
 				rx="2"
 				class="mm-frame"
+				data-captured={Boolean(frame.captures?.dark || frame.captures?.light)}
 			/>
 		{/each}
 
@@ -162,6 +163,12 @@
 		fill: var(--nv-surface-2);
 		stroke: var(--nv-border-strong);
 		stroke-width: 0.75;
+	}
+
+	.mm-frame[data-captured='true'] {
+		fill: var(--nv-surface);
+		stroke: var(--nv-accent);
+		stroke-opacity: 0.7;
 	}
 
 	.mm-edge {

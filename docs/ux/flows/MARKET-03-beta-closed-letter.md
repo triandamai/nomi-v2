@@ -5,7 +5,7 @@
 - **Routes:** `/(public)/beta-closed`
 - **Backend:** `nomi-auth/src/beta.rs`, `routes/admin_waitlist.rs`, data export routes
 - **Preview:** `/beta-closed`
-- **Pen:** `docs/ux/flows/MARKET-03-beta-closed-letter.pen`
+- **Flow:** `docs/ux/flows/MARKET-03-beta-closed-letter.flow.json`
 - **PR:** #523
 - **E2E:** none yet
 

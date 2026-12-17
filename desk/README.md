@@ -129,10 +129,8 @@ npm test                                   # unit tests
 DESK_TEST_DATABASE_URL=postgres://desk:desk@localhost:5433/desk_test npm test   # plus the database tests
 ```
 
-## Deploy (Cloudflare Workers)
+## Deploy (Shipyard)
 
-`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, and Cloudflare Workers dry-run build verification (`npm run build:cf`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which deploys Desk directly to Cloudflare Workers (`nomi-desk-staging` for `-staging*` tags, `nomi-desk` for production tags).
-
-SQL migrations are bundled at build time via `import.meta.glob`, and `runWithRequestDb` in `src/hooks.server.ts` scopes each Postgres connection per request for Cloudflare Hyperdrive or direct `DATABASE_URL` TCP sockets. Manual deploy: `npm run deploy:cf:staging` / `npm run deploy:cf:prod`. Full setup: [../docs/cloudflare-deployment.md](../docs/cloudflare-deployment.md).
+`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, `npm run build`, and Docker image build verification (`desk/Dockerfile`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which builds and pushes the `desk` Docker image to the Shipyard registry (`desk:staging` for `-staging*` tags, `desk:latest` for production tags) and triggers the Shipyard deploy webhook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` / `SHIPYARD_DESK_DEPLOY_HOOK`).
 
 Health check: `GET /health`.

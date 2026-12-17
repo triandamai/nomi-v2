@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `design_studio.rs`, `project_export.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/BUILD-04-video-studio.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

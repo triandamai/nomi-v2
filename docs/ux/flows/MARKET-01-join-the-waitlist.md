@@ -5,7 +5,7 @@
 - **Routes:** `/(public)/waitlist`, `/(public)/waitlist/joined`, `/(public)/waitlist/verify/[token]`
 - **Backend:** `routes/waitlist.rs`, `waitlist.rs`, `routes/admin_waitlist.rs`, `nomi-worker/src/waitlist_mail.rs`
 - **Preview:** `/waitlist`
-- **Pen:** `docs/ux/flows/MARKET-01-join-the-waitlist.pen`
+- **Flow:** `docs/ux/flows/MARKET-01-join-the-waitlist.flow.json`
 - **PR:** #523
 - **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
 

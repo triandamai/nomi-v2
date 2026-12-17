@@ -89,6 +89,7 @@ pub mod reminders;
 pub mod sessions;
 pub mod shares;
 pub mod site_visits;
+pub mod product_analytics;
 pub mod custom_domains;
 pub mod project_database_edit;
 pub mod settings;

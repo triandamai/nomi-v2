@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/chat/[id]/design`
 - **Backend:** `design_studio.rs`, `design_bridge.js`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/BUILD-02-design-with-sora.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

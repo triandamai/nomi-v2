@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "MARKET-02",
+  "route": "/(public)/manifesto",
+  "previewUrl": "/manifesto",
+  "sections": [
+    {
+      "id": "market-02-primary",
+      "title": "MARKET-02 — Read the manifesto as a book",
+      "frameIds": [
+        "market-02-desktop",
+        "market-02-mobile"
+      ]
+    },
+    {
+      "id": "market-02-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "market-02-empty",
+        "market-02-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "market-02-desktop",
+      "name": "MARKET-02 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/manifesto",
+      "caption": "Reader opens `/manifesto` and sees the closed book on the aura desk."
+    },
+    {
+      "id": "market-02-mobile",
+      "name": "MARKET-02 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/manifesto",
+      "caption": "They press \"Open the manifesto\" or swipe; the cover turns."
+    },
+    {
+      "id": "market-02-empty",
+      "name": "MARKET-02 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/manifesto",
+      "caption": "Closed book with the cover and the \"Open the manifesto\" button; the turn hint is hidden."
+    },
+    {
+      "id": "market-02-error",
+      "name": "MARKET-02 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/manifesto",
+      "caption": "Joining from the last page shows the WaitlistForm error and offline messages in place."
+    }
+  ],
+  "edges": [
+    {
+      "id": "market-02-e1",
+      "fromFrameId": "market-02-desktop",
+      "toFrameId": "market-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "market-02-e2",
+      "fromFrameId": "market-02-empty",
+      "toFrameId": "market-02-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "market-02-e3",
+      "fromFrameId": "market-02-desktop",
+      "toFrameId": "market-02-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

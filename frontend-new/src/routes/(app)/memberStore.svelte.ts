@@ -4,7 +4,9 @@ import { page } from '$app/state';
 import type { ModelOptions, ProjectKind, ProjectSummary, ShowcaseApp, ThinkingLevel as ApiThinkingLevel } from '$lib/adapters/api';
 import type { SidebarThread, WorkspaceRow } from '$lib/adapters/shell';
 import type { CrewId } from '$lib/ds/agents/crew';
+import type { AgentShapeName, AgentTone } from '$lib/agentShapes';
 import { blockedReason, composeMessage, extensionOf, formatBytes, kindLabel, progressParts } from '$lib/chat/attachments';
+import { formatGroupName, mentionedAgents, rememberGroupChat } from '$lib/chat/dmThreads';
 import { startChat } from '$lib/chat/start';
 import { ComposerUploads, type Chip } from '$lib/chat/uploads.svelte';
 import { m } from '$lib/paraglide/messages';
@@ -29,6 +31,9 @@ export type HomeCrewMember = {
 	id: CrewId;
 	name: string;
 	role: string;
+	shape?: AgentShapeName;
+	tone?: AgentTone;
+	isOwn?: boolean;
 	status: 'working' | 'idle';
 };
 
@@ -50,7 +55,7 @@ export type MemberData = {
 	projects: ProjectSummary[];
 	models: ModelOptions;
 	showcase: { items: ShowcaseApp[]; failed: boolean };
-	crew: { agent?: CrewId; name: string; role: string; state?: string }[];
+	crew: { agent?: CrewId; look?: CrewId; shape?: AgentShapeName; tone?: AgentTone; agentType?: string; isOwn?: boolean; name: string; role: string; state?: string }[];
 	chat: { enterSends: boolean; startsWith: CrewId | null };
 	streamLoading: boolean;
 };
@@ -183,11 +188,21 @@ export class MemberStore {
 		this.apps = data.projects.map(appOf);
 		this.showcase = data.showcase.items;
 		this.showcaseFailed = data.showcase.failed;
-		this.crew = data.crew.flatMap((member) =>
-			member.agent
-				? [{ id: member.agent, name: member.name, role: member.role, status: member.state ? ('working' as const) : ('idle' as const) }]
-				: [],
-		);
+		this.crew = data.crew.flatMap((member) => {
+			const id = member.agent ?? member.look;
+			if (!id) return [];
+			return [
+				{
+					id,
+					name: member.name,
+					role: member.role,
+					shape: member.shape,
+					tone: member.tone,
+					isOwn: member.isOwn,
+					status: member.state ? ('working' as const) : ('idle' as const),
+				},
+			];
+		});
 		this.enterSends = data.chat.enterSends;
 		this.startsWith = data.chat.startsWith;
 		this.models = modelsOf(data.models);
@@ -336,6 +351,11 @@ export class MemberStore {
 		if (this.streaming) return false;
 		this.streaming = true;
 		this.submitError = null;
+		const crewLookup = (this.data?.crew ?? []).flatMap((member) => {
+			const mascot = member.agent ?? member.look;
+			return mascot ? [{ agent: mascot, name: member.name }] : [];
+		});
+		const mentioned = mentionedAgents(text, crewLookup);
 		const started = await startChat(this.#withFiles(text), {
 			model: this.selectedModel || null,
 			thinking: this.selectedThinking.toLowerCase() as ApiThinkingLevel,
@@ -343,6 +363,16 @@ export class MemberStore {
 		this.streaming = false;
 		if (started.kind === 'opened') {
 			this.uploads.clear();
+			const sessionId = started.href.startsWith('/chat/') ? started.href.slice('/chat/'.length) : '';
+			if (sessionId && mentioned.length >= 2) {
+				rememberGroupChat(
+					sessionId,
+					mentioned.map((a) => a.agent),
+					formatGroupName(mentioned.map((a) => a.name)),
+					mentioned.map((a) => a.name),
+					true,
+				);
+			}
 			await goto(started.href);
 			return true;
 		}

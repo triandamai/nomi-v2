@@ -16,7 +16,7 @@ async function chatAfter(text: string) {
 	return { account, sessionId: session_id };
 }
 
-test('a reply’s table, decision, code, boundary and a view the app can’t show yet are all drawn', async ({ page, context }) => {
+test('a reply’s table, chart, decision, code, boundary and an unknown view are all drawn', async ({ page, context }) => {
 	const { account, sessionId } = await chatAfter('Rangkum belanja Oktober');
 	await seedReply(sessionId, {
 		content: 'Here’s October.',
@@ -25,7 +25,8 @@ test('a reply’s table, decision, code, boundary and a view the app can’t sho
 			{ kind: 'table', variant: 'data', title: 'October spending', source: 'BCA statement', columns: [{ key: 'cat', label: 'Category' }, { key: 'sum', label: 'Spent' }], rows: [{ cat: 'Food', sum: 1250000 }] },
 			{ kind: 'view', view: 'code', code: 'SUM(amount)', language: 'sql' },
 			{ kind: 'view', view: 'boundary', title: 'I can’t move money', reason: 'Payments stay with you.' },
-			{ kind: 'view', view: 'chart', labels: ['Food'], series: [{ name: 'Spent', values: [1] }] },
+			{ kind: 'view', view: 'chart', title: 'Spending chart', labels: ['Food'], series: [{ name: 'Spent', values: [1] }] },
+			{ kind: 'view', view: 'future_widget' },
 			{ kind: 'view', view: 'decision', question: 'Which budget next?', options: [{ label: 'November', recommended: true }, { label: 'December' }] },
 		],
 	});
@@ -37,11 +38,11 @@ test('a reply’s table, decision, code, boundary and a view the app can’t sho
 	await expect(thread.getByRole('cell', { name: '1,250,000' })).toBeVisible();
 	await expect(thread.getByText('SUM(amount)')).toBeVisible();
 	await expect(thread.getByText('I can’t move money')).toBeVisible();
-	await expect(thread.getByText('This reply has a chart the app can’t show yet.')).toBeVisible();
+	await expect(thread.getByText('Spending chart')).toBeVisible();
+	await expect(thread.getByText('This reply has a future_widget the app can’t show yet.')).toBeVisible();
 
 	// A decision answers with the option picked, as the next message.
-	await thread.getByRole('radio', { name: /November/ }).click();
-	await thread.getByRole('button', { name: /November/ }).last().click();
+	await thread.getByRole('button', { name: /November/ }).click();
 	await expect(thread.getByText('You answered: November')).toBeVisible();
 	await expect(thread.getByText(REPLY)).toHaveCount(2);
 });

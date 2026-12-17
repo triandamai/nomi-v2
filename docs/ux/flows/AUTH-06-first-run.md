@@ -5,7 +5,7 @@
 - **Routes:** `/(auth)/first-run`
 - **Backend:** `nomi-auth/src/onboarding.rs`, `orgs.rs`, `memory.rs`, `plan_checkout.rs`
 - **Preview:** `/redesign?view=onboarding`
-- **Pen:** `docs/ux/flows/AUTH-06-first-run.pen`
+- **Flow:** `docs/ux/flows/AUTH-06-first-run.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

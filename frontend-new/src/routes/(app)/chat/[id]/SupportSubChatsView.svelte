@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { ArrowLeft, ChevronRight, MessageSquare } from '@lucide/svelte';
+	import { ArrowLeft, ChevronRight, MessageSquare, Search } from '@lucide/svelte';
 	import type { SessionSummary } from '$lib/adapters/api';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { clock as timeOf, dayKey, dayLabel } from '$lib/chat/dates';
 	import { clock } from '$lib/clock';
-	import Search from '$lib/ds/inputs/Search.svelte';
-	import EmptyState from '$lib/ds/lists/EmptyState.svelte';
-	import Tag from '$lib/ds/status/Tag.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Badge from '$lib/ui/primitives/Badge.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 
 	type Props = {
 		title: string;
@@ -39,71 +39,72 @@
 	}
 </script>
 
-<div class="h-full overflow-y-auto">
-	<div class="mx-auto flex w-full max-w-220 flex-col gap-6 px-4 pt-6 pb-12 sm:px-8">
-		<div class="flex flex-col gap-3">
-			<a
-				href="/chats"
-				class="inline-flex w-fit items-center gap-1.5 text-caption text-text-3 transition-colors hover:text-text"
-			>
-				<ArrowLeft size={14} />
-				Back to chats
+<div class="ssv-root" data-nv-scroll>
+	<div class="ssv-inner">
+		<div class="ssv-head-wrap">
+			<a href="/chats" class="ssv-back">
+				<Icon icon={ArrowLeft} size={14} />
+				<span>Back to chats</span>
 			</a>
 
-			<header class="flex flex-wrap items-center justify-between gap-3">
-				<div class="flex flex-col gap-1">
-					<div class="flex flex-wrap items-center gap-2">
-						<h1 class="text-display font-medium tracking-display text-text">{title}</h1>
-						<Tag kind="neutral" label="{sessions.length} {sessions.length === 1 ? 'sub-chat' : 'sub-chats'}" />
-					</div>
-					<p class="text-caption text-text-3">
-						Visitor conversations grouped under this support key. Select a sub-chat to inspect the full thread.
-					</p>
+			<header class="ssv-head">
+				<div class="ssv-title-row">
+					<h1 class="ssv-title">{title}</h1>
+					<Badge tone="neutral">{sessions.length} {sessions.length === 1 ? 'sub-chat' : 'sub-chats'}</Badge>
 				</div>
+				<p class="ssv-sub">
+					Visitor conversations grouped under this support key. Select a sub-chat to inspect the full thread.
+				</p>
 			</header>
 		</div>
 
 		{#if sessions.length > 0}
-			<Search placeholder="Search visitor sessions or messages" bind:value={query} />
+			<label class="ssv-search">
+				<span class="ssv-search-ic" aria-hidden="true"><Icon icon={Search} size={15} /></span>
+				<input
+					type="search"
+					bind:value={query}
+					placeholder="Search visitor sessions or messages"
+					aria-label="Search visitor sessions or messages"
+					class="ssv-search-in"
+				/>
+			</label>
 		{/if}
 
 		{#if sessions.length === 0}
-			<EmptyState
-				icon={MessageSquare}
+			<StateBanner
+				kind="empty"
 				title="No visitor sub-chats yet"
-				body="When visitors ask questions using this support key, each external session will appear here."
+				detail="When visitors ask questions using this support key, each external session will appear here."
 			/>
 		{:else if filtered.length === 0}
-			<EmptyState
-				icon={MessageSquare}
+			<StateBanner
+				kind="empty"
 				title="No matching sub-chats"
-				body="Try a different visitor ID, name, or message keyword."
+				detail="Try a different visitor ID, name, or message keyword."
 			/>
 		{:else}
-			<ul class="flex flex-col divide-y divide-border border-y border-border">
+			<ul class="ssv-list">
 				{#each filtered as sub (sub.id)}
 					{@const preview = previewOf(sub)}
 					<li>
-						<a
-							href="/chat/{sub.id}?from=support"
-							class="group flex items-center gap-3.5 py-3.5 transition-colors hover:bg-surface sm:px-2"
-						>
-							<span class="flex size-9 shrink-0 items-center justify-center rounded-sm border border-border bg-surface text-text-2">
-								<MessageSquare size={16} />
+						<a href="/chat/{sub.id}?from=support" class="ssv-row">
+							<span class="ssv-row-ic" aria-hidden="true">
+								<Icon icon={MessageSquare} size={16} />
 							</span>
-							<div class="flex min-w-0 flex-1 flex-col gap-0.5">
-								<div class="flex items-center gap-2">
-									<span class="truncate text-ui font-medium text-text">{sub.title?.trim() || sub.external_ref_id || 'Visitor'}</span>
+							<div class="ssv-row-copy">
+								<div class="ssv-row-top">
+									<span class="ssv-row-name">{sub.title?.trim() || sub.external_ref_id || 'Visitor'}</span>
 									{#if sub.external_ref_id && sub.title && !sub.title.includes(sub.external_ref_id)}
-										<span class="hidden truncate font-mono text-label text-text-3 sm:inline">{sub.external_ref_id}</span>
+										<span class="ssv-row-ref">{sub.external_ref_id}</span>
 									{/if}
 								</div>
 								{#if preview}
-									<p class="truncate text-caption text-text-3">{preview}</p>
+									<p class="ssv-row-preview">{preview}</p>
 								{/if}
 							</div>
-							<span class="shrink-0 font-mono text-label text-text-3">{timeLabel(sub)}</span>
-							<ChevronRight size={15} class="shrink-0 text-text-3 transition-transform group-hover:translate-x-0.5 group-hover:text-text" />
+							<span class="ssv-row-time">{timeLabel(sub)}</span>
+							<span class="ssv-row-chev" aria-hidden="true"><Icon icon={ChevronRight} size={15} /></span>
 						</a>
 					</li>
 				{/each}
@@ -111,3 +112,187 @@
 		{/if}
 	</div>
 </div>
+
+<style>
+	.ssv-root {
+		height: 100%;
+		overflow-y: auto;
+	}
+
+	.ssv-inner {
+		display: flex;
+		width: 100%;
+		max-width: 880px;
+		margin-inline: auto;
+		flex-direction: column;
+		gap: 20px;
+		padding: 24px 20px 48px;
+	}
+
+	.ssv-head-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.ssv-back {
+		display: inline-flex;
+		width: fit-content;
+		align-items: center;
+		gap: 6px;
+		font-size: 13px;
+		color: var(--nv-text-3);
+		text-decoration: none;
+	}
+
+	.ssv-back:hover {
+		color: var(--nv-text);
+	}
+
+	.ssv-head {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.ssv-title-row {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ssv-title {
+		margin: 0;
+		font-size: var(--nv-text-h1);
+		font-weight: 600;
+		letter-spacing: -0.02em;
+		color: var(--nv-text);
+	}
+
+	.ssv-sub {
+		margin: 0;
+		font-size: 13px;
+		color: var(--nv-text-3);
+	}
+
+	.ssv-search {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		height: 40px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.ssv-search-ic {
+		display: inline-flex;
+		color: var(--nv-text-3);
+	}
+
+	.ssv-search-in {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 14px;
+		outline: none;
+	}
+
+	.ssv-list {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.ssv-list li {
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.ssv-row {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 13px 8px;
+		color: var(--nv-text);
+		text-decoration: none;
+		border-radius: var(--nv-r-sm);
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.ssv-row:hover {
+		background: var(--nv-surface);
+	}
+
+	.ssv-row-ic {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+	}
+
+	.ssv-row-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ssv-row-top {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ssv-row-name {
+		font-size: 14px;
+		font-weight: 500;
+		color: var(--nv-text);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ssv-row-ref {
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ssv-row-preview {
+		margin: 0;
+		font-size: 12.5px;
+		color: var(--nv-text-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ssv-row-time {
+		flex-shrink: 0;
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ssv-row-chev {
+		display: inline-flex;
+		color: var(--nv-text-3);
+		flex-shrink: 0;
+	}
+</style>

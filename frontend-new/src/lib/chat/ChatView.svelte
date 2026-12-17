@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { onMount, tick, untrack, type Snippet } from 'svelte';
-	import { ArrowUpRight, Check, Copy, Cpu, Download, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
+	import { ArrowDown, ArrowUpRight, Check, ChevronDown, CircleAlert, Copy, CornerDownRight, Cpu, Download, FilePlus2, FolderCheck, FolderInput, Hourglass, ImageOff, Info, KeyRound, List, LogIn, Maximize2, Minimize2, Paperclip, Pencil, Pin, PinOff, RefreshCw, RotateCcw, RotateCw, Share, Sparkles, Square, TextSelect, ThumbsDown, ThumbsUp, Trash2, Undo2, Unplug, X } from '@lucide/svelte';
+	import { browser } from '$app/environment';
 	import { goto, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
+	import { getThemeContext } from '$lib/themeContext';
+	import '$lib/ui/tokens.css';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import type { AgentStatus, MessageItem, MessageVersion, RenderedMessage, RerunResult, ThinkingLevel } from '$lib/adapters/api';
@@ -13,6 +16,8 @@
 	import { connectChat, type ChatEvent } from '$lib/chat/events';
 	import { chatFileName, chatMarkdown } from '$lib/chat/exportChat';
 	import { chatHeader, type ChatAction } from '$lib/chat/header.svelte';
+	import { formatGroupName, getGroupChat, mentionedAgents, rememberGroupChat, renameGroupChat } from '$lib/chat/dmThreads';
+	import { startChat } from '$lib/chat/start';
 	import { later } from '$lib/chat/later';
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
@@ -38,6 +43,12 @@
 	import MoveDialog from '$lib/ds/chat/MoveDialog.svelte';
 	import PhoneMoveSheet from '$lib/ds/thread/PhoneMoveSheet.svelte';
 	import ShareDialog from '$lib/ds/chat/ShareDialog.svelte';
+	import ChatShareDialog from '$lib/chat/ChatShareDialog.svelte';
+	import ChatMoveDialog from '$lib/chat/ChatMoveDialog.svelte';
+	import V4Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import V4Button from '$lib/ui/primitives/Button.svelte';
+	import FileChip from '$lib/ui/blocks/FileChip.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Dialog from '$lib/ds/overlays/Dialog.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
 	import AgentReply from '$lib/ds/thread/AgentReply.svelte';
@@ -45,9 +56,21 @@
 	import HighlightedReply from '$lib/chat/HighlightedReply.svelte';
 	import { hasCodeBlocks, hasGenUiCodeView, hasSupportGenUiMeta, isSupportReply } from '$lib/chat/codeHighlight';
 	import ReplyBar, { type Dislike, type RegenerateStyle } from '$lib/ds/thread/ReplyBar.svelte';
-	import FailedReply from '$lib/ds/thread/FailedReply.svelte';
+	import ChatReplyBar from '$lib/chat/ChatReplyBar.svelte';
+	import FileDropOverlay from '$lib/chat/FileDropOverlay.svelte';
 	import TurnNote from '$lib/ds/thread/TurnNote.svelte';
 	import ChatComposer from '$lib/ds/thread/ChatComposer.svelte';
+	import AuraChatComposer, { type ComposerCrewOption } from '$lib/chat/AuraChatComposer.svelte';
+	import MobileChatHeader, { type MobileCrewMember } from '$lib/chat/MobileChatHeader.svelte';
+	import MobileChatActionBar from '$lib/chat/MobileChatActionBar.svelte';
+	import MobileChatSheets, { type MobileSheetState } from '$lib/chat/MobileChatSheets.svelte';
+	import ChatMessageEditor from '$lib/chat/ChatMessageEditor.svelte';
+	import ChatProse from '$lib/chat/ChatProse.svelte';
+	import ChatVisionMenu from '$lib/chat/ChatVisionMenu.svelte';
+	import ChatFileViewer from '$lib/chat/ChatFileViewer.svelte';
+	import ChatPhotoViewer from '$lib/chat/ChatPhotoViewer.svelte';
+	import ChatMadeFiles, { type MadeFileCard } from '$lib/chat/ChatMadeFiles.svelte';
+	import MobileMessageEditor from '$lib/chat/MobileMessageEditor.svelte';
 	import PhoneComposer from '$lib/ds/thread/PhoneComposer.svelte';
 	import PhoneMessageEditor from '$lib/ds/thread/PhoneMessageEditor.svelte';
 	import PhoneDislikeSheet from '$lib/ds/thread/PhoneDislikeSheet.svelte';
@@ -55,8 +78,6 @@
 	import SheetTiles from '$lib/ds/overlays/SheetTiles.svelte';
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
 	import { longPress } from '$lib/longPress';
-	import NavBar from '$lib/ds/thread/PhoneChatNavBar.svelte';
-	import ProjectChip from '$lib/ds/thread/ProjectChip.svelte';
 	import { latestProject, opensByItself, projectHref } from './projectCard';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import PhoneUserMessage from '$lib/ds/thread/PhoneMessageBubble.svelte';
@@ -67,16 +88,21 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { imagesLine, imagesOf, replyBlocks, type MadeImage } from '$lib/adapters/blocks';
 	import ReplyBlocks from '$lib/chat/ReplyBlocks.svelte';
+	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
+	import ThinkingTimeline, { type ThinkingStep } from '$lib/ui/blocks/ThinkingTimeline.svelte';
+	import type { MediaSource } from '$lib/ui/blocks/MediaBlock.svelte';
 	import CodeQuote from '$lib/ds/build/CodeQuote.svelte';
 	import PhoneErrorCard from '$lib/ds/thread/PhoneErrorCard.svelte';
 	import PhoneCutNotice from '$lib/ds/thread/PhoneCutNotice.svelte';
 	import PhonePendingMessage from '$lib/ds/thread/PhonePendingMessage.svelte';
 	import PhoneCrewWorking from '$lib/ds/thread/PhoneCrewWorking.svelte';
 	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
-	import { CREW } from '$lib/ds/agents/crew';
-	import { crewOf } from '$lib/adapters/shell';
+	import { CREW, type CrewId } from '$lib/ds/agents/crew';
+	import { crewOf, formatTokens } from '$lib/adapters/shell';
 	import { countdown, phoneFailureView, resetsOn, type PhoneFailureAction } from '$lib/adapters/phoneChat';
 	import PhoneChatFlows from './PhoneChatFlows.svelte';
+	import MobileChatFlows from './MobileChatFlows.svelte';
+	import MobileFileSheets from './MobileFileSheets.svelte';
 	import { PhoneFlows } from './phoneFlows.svelte';
 	import { elapsedBucket, track } from '$lib/analytics/track';
 	import type { ChatPageData } from '$lib/server/chatPage';
@@ -97,6 +123,15 @@
 	import FileSheetHeader from '$lib/ds/thread/FileSheetHeader.svelte';
 	import type { Shell } from '$lib/server/shell';
 
+	const themeCtx = getThemeContext();
+	const paneTheme = $derived<'dark' | 'light'>(
+		themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
+			? themeCtx.theme
+			: browser && window.matchMedia('(prefers-color-scheme: light)').matches
+				? 'light'
+				: 'dark',
+	);
+
 	// A chat, as its page and a project's workspace show it.
 	// Flow / Chat — Ask → think → answer (ENb07), Message controls (Cf6GO), Like & dislike (HKYo1),
 	// Manage chat & long threads (J3ks0) and Errors & recovery (TpuRc): a chat, live. The thread
@@ -109,6 +144,12 @@
 		data: ChatPageData & Pick<Shell, 'crew' | 'usage'>;
 		/** In a project's workspace: the 520 chat pane, 20 in, with the project's own placeholder. */
 		pane?: boolean;
+		/** When this chat is a 1:1 agent DM, summoning another @agent opens a dedicated group chat session. */
+		dmAgent?: { id: CrewId; name: string; custom?: boolean } | null;
+		groupTitle?: string;
+		groupMembers?: MobileCrewMember[];
+		addableCrew?: MobileCrewMember[];
+		onManageCrew?: () => void;
 		/** Lines picked in the code view, quoted above the composer and sent ahead of the message. */
 		quote?: { file: string; range: string; snippet: string; text: string } | null;
 		onunquote?: () => void;
@@ -124,7 +165,7 @@
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 	};
-	let { data, pane = false, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -135,15 +176,7 @@
 	const phoneGuess = () => Boolean(page.data.phone);
 	const phoneWidth = phoneView(phoneGuess());
 	const phone = $derived(phoneWidth.current);
-	type Sheet =
-		| { kind: 'chat' }
-		| { kind: 'rename' }
-		| { kind: 'reply'; message: RenderedMessage; latest: boolean; asked?: RenderedMessage }
-		| { kind: 'regen'; message: RenderedMessage }
-		| { kind: 'dislike'; message: RenderedMessage }
-		| { kind: 'mine'; message: RenderedMessage; latest: boolean }
-		| { kind: 'model'; retry?: { message: RenderedMessage; reason: string } }
-		| { kind: 'crew' };
+	type Sheet = MobileSheetState;
 	let sheet = $state<Sheet | null>(null);
 	// The phone's chat flows (UX contract phone-chat-flows): questions, the plan's bar, the crew at
 	// work, kept per chat.
@@ -176,8 +209,33 @@
 
 	type Pending = { key: number; text: string; status: 'sending' | 'queued' | 'failed'; reason?: string };
 
+	function mascotForName(name: string | null | undefined): CrewId {
+		if (!name) return 'nomi';
+		const lower = name.trim().toLowerCase();
+		const match = data.crew.rows.find((row) => row.name.toLowerCase() === lower);
+		if (match?.agent) return match.agent;
+		if (match?.look) return match.look;
+		return crewIdOf(name);
+	}
+
+	function lookForName(name: string | null | undefined) {
+		if (!name) return { agent: 'nomi' as CrewId };
+		const lower = name.trim().toLowerCase();
+		const match = data.crew.rows.find((row) => row.name.toLowerCase() === lower);
+		if (match) {
+			return {
+				agent: (match.agent ?? match.look ?? 'koda') as CrewId,
+				shape: match.shape,
+				tone: match.tone,
+			};
+		}
+		return { agent: crewIdOf(name) };
+	}
+
 	function crewNameOf(agentType: string): string {
 		const crewId = crewOf(agentType);
+		const custom = data.crew.rows.find((row) => row.agentType === agentType);
+		if (custom) return custom.name;
 		return CREW.find((member) => member.id === crewId)?.name ?? (agentType ? agentType.charAt(0).toUpperCase() + agentType.slice(1) : 'Nomi');
 	}
 
@@ -247,6 +305,9 @@
 	let lateNotes = $state<Record<string, string>>({});
 	/** Replies whose thinking was timed live, in seconds. */
 	let thoughtFor = $state<Record<string, number>>({});
+	let replyTokens = $state<Record<string, { input: number; output: number }>>({});
+	let madeFiles = $state<MadeFileCard[]>([]);
+	const showReplyTokens = $derived(Boolean((page.data as { showReplyTokens?: boolean }).showReplyTokens));
 	/** A failure retried here, folded above the reply that came after it. */
 	let recovered = $state<{ after: string; reason: string; credits?: boolean } | null>(null);
 	/** The reply continued after the stream was cut off, and when it was. */
@@ -272,6 +333,17 @@
 	const working = $derived(isWorking(turn));
 	const entries = $derived(threadEntries(messages, { locale: language, now: time.now, timeZone: time.timeZone, newFromId }));
 	const crew = $derived(mentionOptions(data.crew.rows));
+	const v4Crew = $derived<ComposerCrewOption[]>(
+		crew.map((option) => {
+			if (option.kind !== 'crew') return option;
+			const match = data.crew.rows.find((row) => row.name.toLowerCase() === option.name.toLowerCase());
+			return {
+				...option,
+				shape: match?.shape,
+				tone: match?.tone,
+			};
+		}),
+	);
 	const models = $derived(modelMenu(data.models, modelKey));
 	const modelLabel = $derived(models.flatMap((group) => group.models).find((option) => option.chosen)?.label ?? data.model?.label ?? data.models.current?.label);
 	const canUseCredits = $derived(data.models.groups.some((group) => group.source === 'nomi' && group.models.some((option) => option.enabled)));
@@ -291,15 +363,68 @@
 
 	// The shell's top bar and crew panel follow this chat. Attaching reads what the header holds,
 	// which detaching changes: untracked, or each would set off the other.
+	function mentionInComposer(name: string) {
+		const tag = `@${name} `;
+		if (!draft.toLowerCase().includes(`@${name.toLowerCase()}`)) {
+			draft = draft.trim().length > 0 ? `${tag}${draft}` : tag;
+		}
+		requestAnimationFrame(() => {
+			if (!field) return;
+			field.focus();
+			field.setSelectionRange(draft.length, draft.length);
+		});
+	}
+
 	$effect(() => {
 		const id = chatId;
-		untrack(() => header.attach(id, { pick: onMenu, rename, share }));
+		untrack(() => header.attach(id, { pick: onMenu, rename, share, mention: mentionInComposer }));
 		return () => header.detach(id);
 	});
 	$effect(() => {
 		const replied = [...new Set(messages.filter((message) => message.sender === 'assistant' && message.agent_display_name).map((message) => message.agent_display_name!))];
 		header.crew = { replied, working: working ? (turn.agent ?? 'Nomi') : null };
 	});
+	$effect(() => {
+		if (pane) return;
+		header.modelLabel = modelLabel ?? null;
+		header.models = models;
+		header.thinking = thinkingChoice ?? null;
+		header.onModel = (key: string) => void useModel(key);
+		header.onThinking = (level: string) => void useThinking(level);
+	});
+
+	const V4_ROLE_SHORT: Partial<Record<CrewId, string>> = {
+		nomi: 'Team lead',
+		koda: 'Builder',
+		dana: 'Finance',
+		sora: 'Design',
+		kala: 'Schedule',
+		rena: 'Research',
+		tara: 'Workspace',
+		maya: 'Files',
+		raga: 'Health',
+		iris: 'Data',
+	};
+
+	function v4RoleFor(agent: CrewId): string {
+		return V4_ROLE_SHORT[agent] ?? 'Crew';
+	}
+
+	function v4ThinkingSteps(chunks: string[]): ThinkingStep[] {
+		const cleaned = chunks.map((c) => c.trim()).filter(Boolean);
+		if (cleaned.length === 0) return [];
+		return cleaned.map((text, idx) => ({
+			tool: cleaned.length === 1 ? 'Thought' : `Step ${idx + 1}`,
+			detail: text,
+			kind: 'think',
+		}));
+	}
+
+	function v4ThinkingElapsed(messageId?: string, ms?: number | null): string {
+		if (messageId && thoughtFor[messageId]) return `${thoughtFor[messageId]}s`;
+		if (ms && ms > 0) return workingFor(Math.max(1000, ms));
+		return '1s';
+	}
 
 	// Another chat starts clean; the same chat reloaded keeps what came in live meanwhile.
 	let shownId = untrack(() => data.chat.id);
@@ -400,9 +525,45 @@
 				if (event.message_id !== NIL) {
 					const timed = before.streams.findLast((stream) => stream.thoughtFor)?.thoughtFor ?? before.thoughtFor;
 					if (timed) thoughtFor = { ...thoughtFor, [event.message_id]: Math.max(1, Math.round(timed / 1000)) };
+					if (before.tokens && (before.tokens.input > 0 || before.tokens.output > 0)) {
+						replyTokens = { ...replyTokens, [event.message_id]: before.tokens };
+					}
 					void fetchMessage(event.message_id);
 				}
 				break;
+			case 'file_generating': {
+				const next: MadeFileCard = { id: event.file_id, status: 'generating', name: event.name, step: event.step, startedAt: event.started_at };
+				madeFiles = madeFiles.some((f) => f.id === event.file_id)
+					? madeFiles.map((f) => (f.id === event.file_id ? next : f))
+					: [...madeFiles, next];
+				break;
+			}
+			case 'file_ready': {
+				const next: MadeFileCard = {
+					id: event.file_id,
+					status: 'ready',
+					name: event.name,
+					mime: event.mime,
+					size: event.size,
+					rows: event.rows,
+					summary: event.summary,
+				};
+				madeFiles = madeFiles.some((f) => f.id === event.file_id)
+					? madeFiles.map((f) => (f.id === event.file_id ? next : f))
+					: [...madeFiles, next];
+				break;
+			}
+			case 'file_failed': {
+				const existing = madeFiles.find((f) => f.id === event.file_id);
+				const next: MadeFileCard = {
+					id: event.file_id,
+					status: 'failed',
+					name: existing?.name ?? 'File',
+					code: event.code,
+				};
+				madeFiles = existing ? madeFiles.map((f) => (f.id === event.file_id ? next : f)) : [...madeFiles, next];
+				break;
+			}
 			case 'MessageCreated':
 			case 'MessageUpdated':
 				void fetchMessage(event.message_id);
@@ -447,6 +608,59 @@
 	// Sending. Offline, it waits in the outbox; signed out, it waits for the sign-in; refused, it
 	// stays where it was written with Retry and Edit.
 	async function send(text: string, options: { late?: boolean; note?: string } = {}) {
+		if (!pane && !options.late) {
+			const crewLookup = crew
+				.filter((c): c is Extract<(typeof crew)[number], { kind: 'crew' }> => c.kind === 'crew')
+				.map((c) => ({ agent: c.agent, name: c.name }));
+			const mentioned = mentionedAgents(text, crewLookup);
+			if (dmAgent) {
+				const others = mentioned.filter(
+					(c) => c.name.toLowerCase() !== dmAgent.name.toLowerCase(),
+				);
+				if (others.length > 0) {
+					const all = [{ agent: dmAgent.id, name: dmAgent.name }, ...others];
+					const groupName = formatGroupName(all.map((a) => a.name));
+					const started = await startChat(text, { model: modelKey, thinking });
+					if (started.kind === 'opened') {
+						const newSessionId = started.href.startsWith('/chat/') ? started.href.slice('/chat/'.length) : '';
+						if (newSessionId) {
+							rememberGroupChat(
+								newSessionId,
+								all.map((a) => a.agent),
+								groupName,
+								all.map((a) => a.name),
+								true,
+							);
+						}
+						toasts.show({ kind: 'info', title: `Opened group chat with ${groupName}` });
+						await invalidate('app:shell');
+						void goto(started.href);
+						return;
+					}
+				}
+			} else if (mentioned.length > 0) {
+				const existingGroup = getGroupChat(chatId);
+				if (existingGroup) {
+					const baseNames =
+						existingGroup.memberNames && existingGroup.memberNames.length >= 2
+							? [...existingGroup.memberNames]
+							: existingGroup.agents.map(
+									(cid) => CREW.find((c) => c.id === cid)?.name ?? cid,
+								);
+					const baseLower = new Set(baseNames.map((n) => n.toLowerCase()));
+					const added = mentioned.filter((c) => !baseLower.has(c.name.toLowerCase()));
+					if (added.length > 0) {
+						const nextAgents = [...existingGroup.agents, ...added.map((a) => a.agent)];
+						const nextNames = [...baseNames, ...added.map((a) => a.name)];
+						rememberGroupChat(chatId, nextAgents, formatGroupName(nextNames), nextNames, false);
+						toasts.show({
+							kind: 'info',
+							title: `${added.map((a) => a.name).join(' & ')} joined this group`,
+						});
+					}
+				}
+			}
+		}
 		const local: Pending = { key: nextKey++, text, status: 'sending' };
 		pending = [...pending, local];
 		flows.notice = null;
@@ -497,7 +711,7 @@
 			outbox.keep(`${outboxKey}#signin`, text);
 			header.signedOutDraft = text;
 		} else {
-			const reason = result.status === 413 ? m.send_failed_long() : result.status === 429 ? m.send_failed_busy() : m.send_failed_server({ status: String(result.status) });
+			const reason = result.status === 413 ? m.send_failed_long() : result.status === 429 ? m.send_failed_busy() : "Couldn't send that right now. Try again.";
 			setPending(local.key, { status: 'failed', reason });
 		}
 	}
@@ -673,7 +887,9 @@
 
 	/** The model picker in the composer, opened from a failure's "Choose a model". */
 	function openModelPicker() {
-		const chip = [...document.querySelectorAll<HTMLButtonElement>('[data-composer] button[aria-haspopup="menu"]')].find((button) => button.textContent?.trim() === modelLabel);
+		const chip = [...document.querySelectorAll<HTMLButtonElement>('[data-composer] button[aria-haspopup="menu"]')].find(
+			(button) => button.classList.contains('mp-trigger') || (modelLabel && button.textContent?.includes(modelLabel)),
+		);
 		chip?.click();
 	}
 
@@ -743,17 +959,21 @@
 	}
 
 	const shownTitle = $derived(header.shown(chatId, 'title', data.chat.title));
-	// Who answers in this chat, for the phone's nav bar: whoever is at it, else the last to reply.
-	const answering = $derived.by(() => {
-		const name = working ? (turn.agent ?? 'Nomi') : (messages.findLast((message) => message.sender === 'assistant' && message.agent_display_name)?.agent_display_name ?? 'Nomi');
-		// On a phone the nav bar also says who waits on the person, or how many work in the background.
-		const asking = phone && !working ? latestApproval : null;
-		if (asking) return { agent: crewIdOf(asking), name: m.phone_approval_nav({ agent: asking }) };
-		if (phone && !working && flows.working.length > 0) return { agent: crewIdOf(flows.working[0]), name: m.phone_crew_working({ count: String(flows.working.length) }) };
-		// A chat in a project names the project under the title (Manage chat & long threads, step 4 NCfNM).
-		if (phone && !working && projectName) return { agent: crewIdOf(name), name: projectName };
-		return { agent: crewIdOf(name), name: working ? m.chat_nav_working({ name }) : name };
+	const mobileHeaderWho = $derived.by(() => {
+		const rawName = dmAgent?.name ?? (working ? (turn.agent ?? 'Nomi') : (messages.findLast((message) => message.sender === 'assistant' && message.agent_display_name)?.agent_display_name ?? 'Nomi'));
+		return { ...lookForName(rawName), name: rawName };
 	});
+	const mobileHeaderTitle = $derived(groupMembers.length > 1 ? (groupTitle || shownTitle || m.nav_new_chat()) : mobileHeaderWho.name);
+	const mobileHeaderSubtitle = $derived.by(() => {
+		if (working) return 'Thinking…';
+		if (latestApproval) return m.phone_approval_nav({ agent: latestApproval });
+		if (projectName) return projectName;
+		if (groupMembers.length > 1) return `${groupMembers.length} crew`;
+		return 'Main chat';
+	});
+	const hasMobileTopBanners = $derived(
+		Boolean(phone && !pane && (madeProject || !online || backOnline || quota !== null || flows.working.length > 0)),
+	);
 	/** The project the chat is filed under: what the page loaded, or where it was just moved. */
 	const projectName = $derived(header.shown(chatId, 'meta', data.projects.find((one) => one.id === data.chat.inProjectId)?.name ?? null));
 	/** Who of the crew waits on an approval in the latest reply. */
@@ -803,9 +1023,15 @@
 	async function rename(name: string) {
 		header.renaming = false;
 		const before = shownTitle;
-		if (!name.trim() || name.trim() === before) return;
-		header.title = name.trim();
-		if (!(await patch({ title: name.trim() }))) header.title = before;
+		const next = name.trim();
+		if (!next || next === before) return;
+		header.title = next;
+		const existingGroup = getGroupChat(chatId);
+		if (existingGroup) renameGroupChat(chatId, next);
+		if (!(await patch({ title: next }))) {
+			header.title = before;
+			if (existingGroup) renameGroupChat(chatId, existingGroup.name);
+		}
 	}
 
 	async function pin() {
@@ -849,18 +1075,23 @@
 	// Share & delete (TnscX): a link to the whole chat (the top bar's Share) or one reply (the reply's
 	// Share), masked and open to anyone for 7 days at first; the dialog changes what it shares, who
 	// may open it and for how long, on the same link.
-	type ShareLink = { id: string; token: string; scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_at: string | null; preview: string; preview_by: string | null; chat_messages: number };
+	type ShareLink = { id: string; token: string; scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; files_open?: boolean; expires_at: string | null; preview: string; preview_by: string | null; chat_messages: number };
 	const EXPIRY = [7, 30, null, 1] as const;
 	let shareOpen = $state(false);
 	let shareLink = $state<ShareLink | null>(null);
 	let shareDays = $state<(typeof EXPIRY)[number]>(7);
 	let shareReply = $state<string | null>(null);
 	const shareUrl = $derived(shareLink ? `${page.url.origin}/shared/${shareLink.token}` : '');
+	const chatHasFiles = $derived(
+		madeFiles.some((f) => f.status === 'ready') || messages.some((msg) => splitAttachments(msg.content).files.length > 0),
+	);
 
-	async function saveShare(settings: { scope: 'chat' | 'reply'; mask: boolean; anyone: boolean }, days: (typeof EXPIRY)[number]) {
-		const body = { ...settings, message_id: settings.scope === 'reply' ? shareReply : null, expires_in_days: days };
+	async function saveShare(settings: { scope: 'chat' | 'reply'; mask: boolean; anyone: boolean; files_open?: boolean }, days: (typeof EXPIRY)[number]) {
+		const effectiveScope: 'chat' | 'reply' = settings.scope === 'reply' && shareReply ? 'reply' : 'chat';
+		const filesOpen = settings.mask ? false : Boolean(settings.files_open);
+		const body = { ...settings, files_open: filesOpen, scope: effectiveScope, message_id: effectiveScope === 'reply' ? shareReply : null, expires_in_days: days };
 		const result = shareLink ? await callJson<ShareLink>(`${api}/share/${shareLink.id}`, { method: 'PUT', body }) : await callJson<ShareLink>(`${api}/share`, { method: 'POST', body });
-		if (!result.ok) return void toasts.show({ kind: 'error', title: m.link_failed(), detail: result.message || undefined });
+		if (!result.ok) return void toasts.show({ kind: 'error', title: m.link_failed() });
 		shareLink = result.data;
 		shareDays = days;
 		track('chat.share_action', { action: 'create', scope: settings.scope, mask: settings.mask }, { sessionId: chatId });
@@ -869,7 +1100,7 @@
 	async function share(replyId?: string) {
 		shareLink = null;
 		shareReply = replyId ?? null;
-		await saveShare({ scope: replyId ? 'reply' : 'chat', mask: true, anyone: true }, 7);
+		await saveShare({ scope: replyId ? 'reply' : 'chat', mask: true, anyone: true, files_open: false }, 7);
 		if (shareLink) shareOpen = true;
 	}
 
@@ -1085,6 +1316,8 @@
 	// only); a file that failed or was refused keeps Send off until it's retried or removed. What's in
 	// the composer is kept for a trip to Settings and back (draft.ts).
 	let picker: HTMLInputElement | undefined = $state();
+	let dragDepth = $state(0);
+	const draggingFiles = $derived(dragDepth > 0);
 	let liveText = $state('');
 	let alertText = $state('');
 	/** "bca-oct-2026.pdf removed · 1 file ready", after a file that didn't make it is taken out. */
@@ -1093,6 +1326,9 @@
 	let sentNotes = $state<Record<string, string>>({});
 	let visionOpen = $state(false);
 	let switchButton: HTMLButtonElement | undefined = $state();
+	$effect(() => {
+		if (!pane && warning && switchButton) switchButton.focus();
+	});
 	/** The failed file whose sheet is open, on a phone. */
 	let fileSheet = $state<Chip | null>(null);
 	const fixId = $props.id();
@@ -1116,6 +1352,87 @@
 	);
 	const REASONS = { connection_lost: m.files_reason_connection_lost, server_error: m.files_reason_server_error, storage_full: m.files_reason_storage_full, too_large: m.files_reason_too_large, rejected: m.files_reason_server_error };
 
+	type FileReadOutcome = { result: 'ok' | 'locked' | 'no_text' | 'damaged' | 'partial'; read?: number; total?: number };
+	type FileEstimate = {
+		tokens: number;
+		payer: 'credits' | 'byok';
+		provider_label: string;
+		cost_idr?: number;
+		plan?: { used_pct: number; after_pct: number };
+		threshold_tokens: number;
+	};
+	let fileReads = $state<Record<string, FileReadOutcome>>({});
+	let fileEstimate = $state<FileEstimate | null>(null);
+
+	$effect(() => {
+		if (!browser || pane) return;
+		const readyNonImages = uploads.uploaded.filter((file) => file.kind !== 'image' && !(file.id in fileReads));
+		if (readyNonImages.length === 0) return;
+		let cancelled = false;
+		const timers: ReturnType<typeof setTimeout>[] = [];
+		for (const file of readyNonImages) {
+			const poll = async (attempt: number) => {
+				if (cancelled) return;
+				const response = await fetch(`/attachments/${encodeURIComponent(file.id)}`).catch(() => null);
+				if (cancelled || !response?.ok) return;
+				const info = (await response.json().catch(() => null)) as { read?: FileReadOutcome | null } | null;
+				if (cancelled) return;
+				if (info?.read?.result) {
+					fileReads = { ...fileReads, [file.id]: info.read };
+					return;
+				}
+				if (attempt < 4) {
+					timers.push(setTimeout(() => void poll(attempt + 1), 1500));
+				}
+			};
+			void poll(0);
+		}
+		return () => {
+			cancelled = true;
+			for (const timer of timers) clearTimeout(timer);
+		};
+	});
+
+	$effect(() => {
+		if (!browser || pane) return;
+		const ids = uploads.uploaded.map((file) => file.id);
+		const key = modelKey;
+		if (ids.length === 0 || !key) {
+			fileEstimate = null;
+			return;
+		}
+		const controller = new AbortController();
+		void fetch('/attachments/estimate', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ attachment_ids: ids, model_key: key }),
+			signal: controller.signal,
+		})
+			.then((res) => (res.ok ? res.json() : null))
+			.then((body: FileEstimate | null) => {
+				if (!controller.signal.aborted && body && typeof body.tokens === 'number') {
+					fileEstimate = body;
+				}
+			})
+			.catch(() => {
+				if (!controller.signal.aborted) fileEstimate = null;
+			});
+		return () => controller.abort();
+	});
+
+	function formatEstimateLine(est: FileEstimate): string {
+		const parts = [`~${formatTokens(est.tokens)} tokens`];
+		if (est.payer === 'credits' && est.plan) {
+			const delta = Math.max(0, Math.round(est.plan.after_pct - est.plan.used_pct));
+			parts.push(delta > 0 ? `+${delta}% of monthly allowance` : `${Math.round(est.plan.after_pct)}% of allowance`);
+		} else if (est.cost_idr && est.cost_idr > 0) {
+			parts.push(`~Rp ${Math.round(est.cost_idr).toLocaleString('id-ID')}`);
+		} else if (est.provider_label) {
+			parts.push(est.provider_label);
+		}
+		return parts.join(' · ');
+	}
+
 	function chipDetail(chip: Chip): string {
 		if (chip.status === 'uploading') {
 			const progress = m.files_progress(progressParts(chip.progress ?? 0, chip.size));
@@ -1124,6 +1441,11 @@
 		if (chip.status === 'failed') return m.files_upload_failed({ reason: REASONS[chip.failure ?? 'server_error']() });
 		if (chip.status === 'rejected') return extensionOf(chip.name) ? m.files_rejected({ ext: extensionOf(chip.name) }) : m.files_rejected_plain();
 		if (chip.status === 'warning') return m.files_model_warning({ model: modelLabel ?? '' });
+		const read = chip.uploaded ? fileReads[chip.uploaded.id] : undefined;
+		if (read?.result === 'locked') return 'Password-protected — remove password to read';
+		if (read?.result === 'no_text') return 'No readable text found';
+		if (read?.result === 'damaged') return "Couldn't open this file";
+		if (read?.result === 'partial' && read.read && read.total) return `Read ${read.read} of ${read.total} · ${formatBytes(chip.size)}`;
 		return `${kindLabel({ name: chip.name, kind: chip.uploaded?.kind ?? '' })} · ${formatBytes(chip.size)}`;
 	}
 
@@ -1141,6 +1463,37 @@
 			uploads.add([...files]);
 		}
 		event.currentTarget.value = '';
+	}
+
+	function hasFilesDrag(event: DragEvent): boolean {
+		return Boolean(event.dataTransfer?.types && Array.from(event.dataTransfer.types).includes('Files'));
+	}
+
+	function onStageDragEnter(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		dragDepth += 1;
+	}
+
+	function onStageDragOver(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+	}
+
+	function onStageDragLeave(event: DragEvent) {
+		if (!hasFilesDrag(event)) return;
+		event.preventDefault();
+		dragDepth = Math.max(0, dragDepth - 1);
+	}
+
+	function onStageDrop(event: DragEvent) {
+		dragDepth = 0;
+		const files = event.dataTransfer?.files;
+		if (!files?.length) return;
+		event.preventDefault();
+		removedLine = null;
+		uploads.add([...files]);
 	}
 
 	/**
@@ -1222,7 +1575,7 @@
 
 	// The viewer (G12): a sent file opened beside the chat (a PDF at page 1, the browser's own
 	// reader drawing it), a photo in the lightbox; anything else downloads.
-	type Viewer = { file: SentFile; trigger: HTMLElement | null; status: 'loading' | 'ready' | 'error'; pages: number | null; started: number; code: string | null; attempt: number };
+	type Viewer = { file: SentFile; trigger: HTMLElement | null; status: 'loading' | 'ready' | 'error'; pages: number | null; page: number; started: number; code: string | null; attempt: number };
 	let viewer = $state<Viewer | null>(null);
 	let photo = $state<{ file: SentFile; src?: string; trigger: HTMLElement | null; index: number; count: number; at: string } | null>(null);
 	let viewerNow = $state(Date.now());
@@ -1243,20 +1596,26 @@
 			photo = { file, src, trigger, index: imageChips.indexOf(chip) + 1, count: imageChips.length, at: '' };
 		} else if (chip.uploaded?.kind === 'pdf') {
 			const file: SentFile = { id: chip.uploaded.id, name: chip.uploaded.name, kind: 'pdf', size: chip.uploaded.size };
-			viewer = { file, trigger, status: 'loading', pages: null, started: Date.now(), code: null, attempt: 0 };
+			viewer = { file, trigger, status: 'loading', pages: null, page: 1, started: Date.now(), code: null, attempt: 0 };
 			void loadViewer();
 		}
 	}
 
-	function openFile(file: SentFile, all: SentFile[], at: string) {
+	function openFile(file: SentFile, all: SentFile[], at: string, initialPage = 1) {
 		const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 		if (file.kind === 'image') {
 			const photos = all.filter((one) => one.kind === 'image');
 			photo = { file, trigger, index: photos.indexOf(file) + 1, count: photos.length, at };
 		} else if (file.kind === 'pdf') {
-			viewer = { file, trigger, status: 'loading', pages: null, started: Date.now(), code: null, attempt: 0 };
+			viewer = { file, trigger, status: 'loading', pages: null, page: Math.max(1, initialPage), started: Date.now(), code: null, attempt: 0 };
 			void loadViewer();
 		} else window.location.assign(`/attachments/${file.id}/content?download`);
+	}
+
+	function openSourceFile(source: MediaSource) {
+		if (!source.fileId) return;
+		const file: SentFile = { id: source.fileId, name: source.title, kind: 'pdf' };
+		openFile(file, [file], '', source.pages?.[0] ?? 1);
 	}
 
 	async function loadViewer() {
@@ -1267,7 +1626,7 @@
 		const response = await fetch(`/attachments/${opened.file.id}`).catch(() => null);
 		if (viewer?.attempt !== attempt) return;
 		if (!response?.ok) {
-			viewer = { ...viewer, status: 'error', code: `preview_failed · ${response?.status ?? 'offline'}` };
+			viewer = { ...viewer, status: 'error', code: null };
 			liveText = m.files_viewer_error_title();
 			return;
 		}
@@ -1275,7 +1634,7 @@
 		viewer = { ...viewer, pages: details?.pages || null };
 		setTimeout(() => {
 			if (viewer?.attempt === attempt && viewer.status === 'loading') {
-				viewer = { ...viewer, status: 'error', code: 'preview_timeout · 30 s' };
+				viewer = { ...viewer, status: 'error', code: null };
 				liveText = m.files_viewer_error_title();
 			}
 		}, PREVIEW_TIMEOUT_MS);
@@ -1334,26 +1693,114 @@
 <svelte:window {onkeydown} />
 
 
+{#snippet v4SentFiles(items: SentFileItem[], align: 'start' | 'end' = 'end')}
+	<ul class="cv-v4-sent" aria-label={m.files_sent_files()} data-align={align}>
+		{#each items as item, idx (`${item.name}-${idx}`)}
+			<li>
+				{#if item.onopen}
+					<button type="button" class="cv-v4-sent-chip" aria-label={m.files_open_name({ name: item.name })} onclick={item.onopen}>
+						{#if item.image}
+							<img src={item.image} alt={item.name} class="cv-v4-sent-thumb" />
+						{:else}
+							<span class="cv-v4-sent-ic" aria-hidden="true"><Icon icon={Paperclip} size={14} /></span>
+						{/if}
+						<span class="cv-v4-sent-copy">
+							<span class="cv-v4-sent-name">{item.name}</span>
+							{#if item.meta}<span class="cv-v4-sent-meta">{item.meta}</span>{/if}
+						</span>
+					</button>
+				{:else}
+					<span class="cv-v4-sent-chip">
+						{#if item.image}
+							<img src={item.image} alt={item.name} class="cv-v4-sent-thumb" />
+						{:else}
+							<span class="cv-v4-sent-ic" aria-hidden="true"><Icon icon={Paperclip} size={14} /></span>
+						{/if}
+						<span class="cv-v4-sent-copy">
+							<span class="cv-v4-sent-name">{item.name}</span>
+							{#if item.meta}<span class="cv-v4-sent-meta">{item.meta}</span>{/if}
+						</span>
+					</span>
+				{/if}
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{#snippet v4Note(text: string, glyph: typeof Info | undefined, align: 'start' | 'end' = 'start', boxed = false, tone: 'neutral' | 'danger' = 'neutral')}
+	<p class="cv-v4-note" data-align={align} data-boxed={boxed ? 'true' : undefined} data-tone={tone}>
+		{#if glyph}<span class="cv-v4-note-ic" aria-hidden="true"><Icon icon={glyph} size={13} /></span>{/if}
+		<span>{text}</span>
+	</p>
+{/snippet}
+
 {#snippet userMessage(message: RenderedMessage, latest: boolean)}
 	{@const total = (message.versions ?? 0) + 1}
 	{@const shown = viewing[message.id] ? versions[message.id]?.[viewing[message.id] - 1] : undefined}
 	{@const parts = splitAttachments(shown?.text ?? message.content)}
-	{#if editing === message.id && phone}
+	{#if editing === message.id && phone && !pane}
+		<MobileMessageEditor value={message.content} version={m.edit_saves_as({ version: total + 1 })} onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
+	{:else if editing === message.id && !pane}
+		<ChatMessageEditor value={message.content} version="{total} / {total + 1}" onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
+	{:else if editing === message.id && phone}
 		<PhoneMessageEditor value={message.content} version={m.edit_saves_as({ version: total + 1 })} onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
 	{:else if editing === message.id}
 		<MessageEditor value={message.content} version="{total} / {total + 1}" onsave={(text) => saveEdit(message, text)} oncancel={() => (editing = null)} />
+	{:else if phone && !pane}
+		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
+		{#if parts.text}
+			<div class={['cv-v4-user', sheet?.kind === 'mine' && sheet.message.id === message.id && 'invisible']} use:longPress={() => (sheet = { kind: 'mine', message, latest: latest && !working && !shown && !parts.files.length })}>
+				<div class="cv-v4-bubble cv-v4-bubble-phone">
+					<p class="cv-v4-text">{parts.text}</p>
+				</div>
+			</div>
+		{/if}
+		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
+		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
 	{:else if phone}
 		{#if parts.files.length}<SentFiles phone files={sentItems(parts.files, clock(message.created_at, time.timeZone))} />{/if}
 		{#if parts.text}
-			<!-- Long-pressing your message opens its sheet (Message controls, step 3), lifting the bubble
-			     over the scrim: its place in the thread stays, empty, until the sheet closes (nzT7f). -->
-			<!-- A message with files isn't edited in place (editing with files is P1), so its sheet has no Edit. -->
 			<div class={[sheet?.kind === 'mine' && sheet.message.id === message.id && 'invisible']} use:longPress={() => (sheet = { kind: 'mine', message, latest: latest && !working && !shown && !parts.files.length })}>
 				<PhoneUserMessage text={parts.text} />
 			</div>
 		{/if}
 		{#if sentNotes[message.id]}<FileNote icon={ImageOff} mono align="end" text={sentNotes[message.id]} />{/if}
 		{#if lateNotes[message.id]}<TurnNote icon={LogIn} align="end" text={lateNotes[message.id]} />{/if}
+	{:else if !pane}
+		{#if parts.files.length}{@render v4SentFiles(sentItems(parts.files, clock(message.created_at, time.timeZone)), 'end')}{/if}
+		{#if parts.text}
+			{@const timeText = sentNotes[message.id] ? undefined : clock(message.edited_at ?? message.created_at, time.timeZone)}
+			{@const canEdit = latest && !working && !shown && !parts.files.length && !sentNotes[message.id]}
+			{@const curVer = viewing[message.id] || total}
+			<div class="cv-v4-user">
+				<div class="cv-v4-bubble">
+					<p class="cv-v4-text">{parts.text}</p>
+				</div>
+				<div class="cv-v4-user-meta">
+					{#if total > 1 && message.edited_at}
+						<span class="cv-v4-ver">
+							<button type="button" class="cv-v4-mini" aria-label="Previous version" disabled={curVer <= 1} onclick={() => step(message, curVer - 1)}>‹</button>
+							<span>{curVer} / {total}</span>
+							<button type="button" class="cv-v4-mini" aria-label="Next version" disabled={curVer >= total} onclick={() => step(message, curVer + 1)}>›</button>
+						</span>
+					{/if}
+					{#if canEdit}
+						<button type="button" class="cv-v4-edit" aria-label={m.action_edit()} onclick={() => (editing = message.id)}>
+							<Pencil size={12} />
+							<span>{m.action_edit()}</span>
+						</button>
+					{/if}
+					{#if message.edited_at && !shown}
+						<span class="cv-v4-time">Edited</span>
+					{/if}
+					{#if timeText}
+						<span class="cv-v4-time">{timeText}</span>
+					{/if}
+				</div>
+			</div>
+		{/if}
+		{#if sentNotes[message.id]}{@render v4Note(sentNotes[message.id], ImageOff, 'end')}{/if}
+		{#if lateNotes[message.id]}{@render v4Note(lateNotes[message.id], LogIn, 'end')}{/if}
 	{:else}
 		{#if parts.files.length}<SentFiles files={sentItems(parts.files, clock(message.created_at, time.timeZone))} />{/if}
 		{#if parts.text}<MessageUser
@@ -1369,103 +1816,275 @@
 {/snippet}
 
 {#snippet composerFiles()}
-	<div class={['flex flex-col', phone ? 'gap-2' : 'gap-1.5']}>
-		{#if chips.length}
-			<div class={['flex items-center overflow-x-auto pt-1.5 pr-1.5', phone ? 'gap-1.5' : 'gap-2']}>
-				{#each chips as chip (chip.key)}
-					<ComposerFile
-						name={chip.name}
-						status={chip.status}
-						detail={chipDetail(chip)}
-						progress={chip.progress}
-						thumb={chip.thumb}
-						{phone}
-						onretry={() => uploads.retry(chip.key)}
-						onremove={() => void removeChip(chip)}
-						onmore={() => (fileSheet = chip)}
-						onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
-					/>
-				{/each}
-			</div>
-		{/if}
-		<!-- A phone's Notice is padded [0,4] (S61SO), as the failed-upload Notice is; a desktop's helper sits flush. -->
-		{#if removedLine}<div class={[phone && 'px-1']}><FileNote icon={phone ? Check : undefined} mono text={removedLine} /></div>{/if}
-	</div>
+	{#if !pane}
+		<div class="cv-v4-files-col">
+			{#if chips.length}
+				<div class="cv-v4-files-row">
+					{#each chips as chip (chip.key)}
+						<FileChip
+							name={chip.name}
+							status={chip.status}
+							detail={chipDetail(chip)}
+							progress={chip.progress}
+							thumb={chip.thumb}
+							removeLabel={m.files_remove()}
+							retryLabel={m.files_retry()}
+							moreLabel={m.files_more({ name: chip.name })}
+							onretry={() => uploads.retry(chip.key)}
+							onremove={() => void removeChip(chip)}
+							onmore={phone ? () => (fileSheet = chip) : undefined}
+							onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
+						/>
+					{/each}
+				</div>
+			{/if}
+			{#if fileEstimate && fileEstimate.tokens > 0}
+				<p class="cv-v4-estimate" data-high={fileEstimate.tokens >= fileEstimate.threshold_tokens ? 'true' : undefined}>
+					<span>{formatEstimateLine(fileEstimate)}</span>
+					{#if fileEstimate.tokens >= fileEstimate.threshold_tokens}
+						<span class="cv-v4-estimate-warn">Large file context</span>
+					{/if}
+				</p>
+			{/if}
+			{#if removedLine}{@render v4Note(removedLine, phone ? Check : undefined, 'start')}{/if}
+		</div>
+	{:else}
+		<div class={['flex flex-col', phone ? 'gap-2' : 'gap-1.5']}>
+			{#if chips.length}
+				<div class={['flex items-center overflow-x-auto pt-1.5 pr-1.5', phone ? 'gap-1.5' : 'gap-2']}>
+					{#each chips as chip (chip.key)}
+						<ComposerFile
+							name={chip.name}
+							status={chip.status}
+							detail={chipDetail(chip)}
+							progress={chip.progress}
+							thumb={chip.thumb}
+							{phone}
+							onretry={() => uploads.retry(chip.key)}
+							onremove={() => void removeChip(chip)}
+							onmore={() => (fileSheet = chip)}
+							onpreview={canPreviewChip(chip) ? () => previewChip(chip) : undefined}
+						/>
+					{/each}
+				</div>
+			{/if}
+			{#if removedLine}<div class={[phone && 'px-1']}><FileNote icon={phone ? Check : undefined} mono text={removedLine} /></div>{/if}
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet modelFix()}
-	<div class="relative">
-		<ModelFix {phone} focus labelId="{fixId}-fix" bind:switchButton onswitch={() => (visionOpen = !visionOpen)} ontextonly={sendTextOnly} />
-		{#if visionOpen && !phone}
-			<div class="absolute right-0 bottom-full z-20 mb-2">
-				<VisionModelMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+	{#if !pane}
+		<div class="cv-v4-fix-wrap">
+			<div class="cv-v4-fix" role="alert">
+				<span id="{fixId}-fix" class="cv-v4-fix-text">
+					<Icon icon={ImageOff} size={14} />
+					<span>{phone ? m.files_fix_phone() : m.files_fix()}</span>
+				</span>
+				<div class="cv-v4-fix-acts">
+					<button
+						bind:this={switchButton}
+						type="button"
+						class="cv-v4-fix-primary"
+						onclick={() => (visionOpen = !visionOpen)}
+					>
+						{m.files_switch_model()}
+					</button>
+					<button type="button" class="cv-v4-fix-ghost" onclick={sendTextOnly}>
+						{m.files_send_text_only()}
+					</button>
+				</div>
 			</div>
-		{/if}
-	</div>
+			{#if visionOpen && !phone}
+				<div class="absolute right-0 bottom-full z-20 mb-2">
+					<ChatVisionMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+				</div>
+			{/if}
+		</div>
+	{:else}
+		<div class="relative">
+			<ModelFix {phone} focus labelId="{fixId}-fix" bind:switchButton onswitch={() => (visionOpen = !visionOpen)} ontextonly={sendTextOnly} />
+			{#if visionOpen && !phone}
+				<div class="absolute right-0 bottom-full z-20 mb-2">
+					<VisionModelMenu groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+				</div>
+			{/if}
+		</div>
+	{/if}
 {/snippet}
 
 {#snippet fileViewer(open: Viewer)}
 	{@const pages = pagesText(open.pages)}
-	<FileViewer
-		name={open.file.name}
-		meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
-		status={open.status}
-		step={open.pages ? m.files_opening({ page: '1', pages: String(open.pages) }) : m.files_opening_page({ page: '1' })}
-		elapsed={shortElapsed(viewerNow - open.started)}
-		note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
-		error={open.code ? { body: m.files_viewer_error_body({ page: '1' }), code: open.code } : undefined}
-		{phone}
-		downloadHref="/attachments/{open.file.id}/content?download"
-		onretry={() => void loadViewer()}
-		onclose={() => void closeViewer()}
-	>
-		{#key open.attempt}
-			<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page=1" class="min-h-0 w-full flex-1 rounded-sm bg-surface outline -outline-offset-1 outline-border" onload={viewerLoaded}></iframe>
-		{/key}
-	</FileViewer>
+	{#if !pane}
+		<ChatFileViewer
+			name={open.file.name}
+			meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
+			status={open.status}
+			step={open.pages ? m.files_opening({ page: String(open.page), pages: String(open.pages) }) : m.files_opening_page({ page: String(open.page) })}
+			elapsed={shortElapsed(viewerNow - open.started)}
+			note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
+			error={open.status === 'error' ? { body: m.files_viewer_error_body({ page: String(open.page) }) } : undefined}
+			{phone}
+			downloadHref="/attachments/{open.file.id}/content?download"
+			onretry={() => void loadViewer()}
+			onclose={() => void closeViewer()}
+		>
+			{#key open.attempt}
+				<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page={open.page}" class="cv-v4-pdf-frame" onload={viewerLoaded}></iframe>
+			{/key}
+		</ChatFileViewer>
+	{:else}
+		<FileViewer
+			name={open.file.name}
+			meta={[kindLabel(open.file), pages ?? (open.file.size !== undefined ? formatBytes(open.file.size) : null), phone ? m.files_yours_phone() : m.files_yours()].filter(Boolean).join(' · ')}
+			status={open.status}
+			step={open.pages ? m.files_opening({ page: String(open.page), pages: String(open.pages) }) : m.files_opening_page({ page: String(open.page) })}
+			elapsed={shortElapsed(viewerNow - open.started)}
+			note={phone ? m.files_viewer_note_phone() : m.files_viewer_note()}
+			error={open.status === 'error' ? { body: m.files_viewer_error_body({ page: String(open.page) }), code: '' } : undefined}
+			{phone}
+			downloadHref="/attachments/{open.file.id}/content?download"
+			onretry={() => void loadViewer()}
+			onclose={() => void closeViewer()}
+		>
+			{#key open.attempt}
+				<iframe title={open.file.name} src="/attachments/{open.file.id}/content#page={open.page}" class="min-h-0 w-full flex-1 rounded-sm bg-surface outline -outline-offset-1 outline-border" onload={viewerLoaded}></iframe>
+			{/key}
+		</FileViewer>
+	{/if}
 {/snippet}
 
-<div class="flex h-full w-full min-h-0 flex-1">
-<div class="flex h-full min-h-0 min-w-0 flex-1 flex-col">
-	{#if phone && !pane}<NavBar title={shownTitle ?? m.nav_new_chat()} who={answering} onback={() => void goto('/chats')} onmenu={() => (sheet = { kind: 'chat' })} />{/if}
-	{#if phone && !pane && madeProject}
-		<!-- The project this chat started, pinned under the nav bar (Mobile Chat — Open the project you asked for). -->
-		<div class="flex justify-center px-4 pb-2"><ProjectChip name={madeProject.name} type={madeProject.type} href={madeProject.href} /></div>
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+	class="relative flex h-full w-full min-h-0 flex-1"
+	data-nv-root={pane ? '' : undefined}
+	data-theme={pane ? paneTheme : undefined}
+	ondragenter={onStageDragEnter}
+	ondragover={onStageDragOver}
+	ondragleave={onStageDragLeave}
+	ondrop={onStageDrop}
+>
+<FileDropOverlay active={draggingFiles} />
+<div class="relative flex h-full min-h-0 min-w-0 flex-1 flex-col">
+	{#if phone && !pane}
+		<MobileChatHeader
+			title={mobileHeaderTitle}
+			subtitle={mobileHeaderSubtitle}
+			who={mobileHeaderWho}
+			{groupMembers}
+			{working}
+			onback={() => void goto('/chats')}
+			onshare={() => void share()}
+			onmenu={() => (sheet = { kind: 'chat' })}
+			onGroupClick={groupMembers.length > 1 ? () => (sheet = { kind: 'group' }) : undefined}
+			{onManageCrew}
+		/>
 	{/if}
-	{#if phone && (!online || backOnline || quota !== null || flows.working.length > 0)}
-		<!-- On a phone the banners stay under the nav bar, wherever the person is in the thread (UX
-		     contract S3.4, S4 5.1, 6.2): the connection or the month's credits, then who's at work
-		     (Approvals & background HsE8N) with Stop all. -->
-		<div data-phone-banners class="flex flex-col gap-2 px-4 pt-3">
-			{#if !online}
-				<Banner kind="offline" text={m.phone_net_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
-			{:else if backOnline}
-				<Banner kind="online" text={pending.length === 0 ? m.banner_online_sent() : m.banner_online()} />
-			{:else if quota !== null}
-				<Banner kind="quota" text={m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })} action={{ label: m.phone_credits_usage(), href: '/settings/plan' }} />
-			{/if}
-			{#if flows.working.length > 0}<PhoneCrewWorking crew={flows.working.map((name) => crewIdOf(name))} onstop={() => void stopAll()} />{/if}
+	{#if phone && !pane && madeProject}
+		<div class="cv-v4-m-proj-wrap">
+			<a href={madeProject.href} class="cv-v4-m-proj-pill">
+				<span>{madeProject.name}</span>
+				<ArrowUpRight size={13} />
+			</a>
 		</div>
 	{/if}
-	<!-- The thread scrolls up and down only: nothing in it may slide it sideways on a phone. -->
-	<div bind:this={scroller} {onscroll} class={['min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain', phone ? 'px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10']}>
-		<!-- On a phone a short thread sits at the bottom, over the composer, as the pen draws it. -->
-		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? 'min-h-full justify-end gap-6 pb-5' : 'gap-8 pb-8']}>
-			{#if !phone}
+	{#if phone && (!online || backOnline || quota !== null || flows.working.length > 0)}
+		{#if !pane}
+			<div data-phone-banners class="cv-v4-m-banners" data-below-proj={madeProject ? 'true' : undefined}>
 				{#if !online}
-					<Banner kind="offline" text={m.banner_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
+					<div role="status" class="cv-v4-m-banner" data-tone="warn">
+						<span class="cv-v4-m-banner-text">{m.phone_net_offline()}</span>
+						<button type="button" class="cv-v4-m-banner-act" onclick={() => void flushOutbox()}>{m.banner_retry_now()}</button>
+					</div>
+				{:else if backOnline}
+					<div role="status" class="cv-v4-m-banner" data-tone="accent">
+						<span class="cv-v4-m-banner-text">{pending.length === 0 ? m.banner_online_sent() : m.banner_online()}</span>
+					</div>
+				{:else if quota !== null}
+					<div role="status" class="cv-v4-m-banner" data-tone="warn">
+						<span class="cv-v4-m-banner-text">{m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })}</span>
+						<a href="/settings/plan" class="cv-v4-m-banner-act">{m.phone_credits_usage()}</a>
+					</div>
+				{/if}
+				{#if flows.working.length > 0}
+					<div role="status" class="cv-v4-m-working">
+						<span class="cv-v4-m-work-stack" aria-hidden="true">
+							{#each flows.working as name, index (`${name}-${index}`)}
+								{@const look = lookForName(name)}
+								<span class="cv-v4-m-work-item"><Mascot agent={look.agent} shape={look.shape} tone={look.tone} size={20} live mood="thinking" /></span>
+							{/each}
+						</span>
+						<span class="cv-v4-m-work-label">{m.phone_crew_working({ count: String(flows.working.length) })}</span>
+						<V4Button variant="ghost" size="sm" onclick={() => void stopAll()}>
+							<Square size={12} strokeWidth={1.75} />
+							<span>{m.crew_stop_all()}</span>
+						</V4Button>
+					</div>
+				{/if}
+			</div>
+		{:else}
+			<div data-phone-banners class="flex flex-col gap-2 px-4 pt-3">
+				{#if !online}
+					<Banner kind="offline" text={m.phone_net_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
 				{:else if backOnline}
 					<Banner kind="online" text={pending.length === 0 ? m.banner_online_sent() : m.banner_online()} />
 				{:else if quota !== null}
-					<Banner kind="quota" text={m.banner_quota({ percent: quota })} action={{ label: m.banner_see_usage(), href: '/settings/plan' }} />
+					<Banner kind="quota" text={m.phone_credits_low({ percent: String(quota), date: resetsOn(time.now, language, time.timeZone) })} action={{ label: m.phone_credits_usage(), href: '/settings/plan' }} />
+				{/if}
+				{#if flows.working.length > 0}<PhoneCrewWorking crew={flows.working.map((name) => crewIdOf(name))} onstop={() => void stopAll()} />{/if}
+			</div>
+		{/if}
+	{/if}
+	<!-- The thread scrolls up and down only: nothing in it may slide it sideways on a phone. -->
+	<div
+		bind:this={scroller}
+		{onscroll}
+		class={[
+			'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain',
+			phone && !pane ? 'cv-v4-m-scroller' : phone ? 'px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10',
+		]}
+		data-has-banners={hasMobileTopBanners ? 'true' : undefined}
+	>
+		<!-- On a phone a short thread sits at the bottom, over the composer, as the pen draws it. -->
+		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? 'min-h-full justify-end gap-6 pb-5' : 'gap-8 pb-8']}>
+			{#if !phone}
+				{#if !pane}
+					{#if !online}
+						<div role="status" class="cv-v4-m-banner" data-tone="warn">
+							<span class="cv-v4-m-banner-text">{m.banner_offline()}</span>
+							<button type="button" class="cv-v4-m-banner-act" onclick={() => void flushOutbox()}>{m.banner_retry_now()}</button>
+						</div>
+					{:else if backOnline}
+						<div role="status" class="cv-v4-m-banner" data-tone="accent">
+							<span class="cv-v4-m-banner-text">{pending.length === 0 ? m.banner_online_sent() : m.banner_online()}</span>
+						</div>
+					{:else if quota !== null}
+						<div role="status" class="cv-v4-m-banner" data-tone="warn">
+							<span class="cv-v4-m-banner-text">{m.banner_quota({ percent: quota })}</span>
+							<a href="/settings/plan" class="cv-v4-m-banner-act">{m.banner_see_usage()}</a>
+						</div>
+					{/if}
+				{:else}
+					{#if !online}
+						<Banner kind="offline" text={m.banner_offline()} action={{ label: m.banner_retry_now(), onclick: () => void flushOutbox() }} />
+					{:else if backOnline}
+						<Banner kind="online" text={pending.length === 0 ? m.banner_online_sent() : m.banner_online()} />
+					{:else if quota !== null}
+						<Banner kind="quota" text={m.banner_quota({ percent: quota })} action={{ label: m.banner_see_usage(), href: '/settings/plan' }} />
+					{/if}
 				{/if}
 			{/if}
 
 			{#if hasOlder}
-				{#if loadingOlder}
+				{#if loadingOlder && !pane}
+					<div class="cv-v4-older-loading" role="status" aria-live="polite">
+						<span class="cv-v4-pulse-dot" aria-hidden="true"></span>
+						<span>Loading earlier messages…</span>
+					</div>
+				{:else if loadingOlder}
 					<LoadingOlder />
 				{:else}
-					<button type="button" class="cursor-pointer self-center rounded-xs font-mono text-label text-text-3 outline-offset-2 hover:text-text pointer-coarse:min-h-11" onclick={loadOlder}>
+					<button type="button" class="cv-v4-older-btn" onclick={loadOlder}>
 						{olderFailed ? m.chat_older_failed() : m.chat_load_older()}
 					</button>
 				{/if}
@@ -1473,10 +2092,28 @@
 
 			{#each entries as entry, index (entry.type === 'day' ? `day-${entry.key}` : entry.type === 'new' ? 'new' : entry.message.id)}
 				{#if entry.type === 'day'}
-					<!-- On a phone a thread of one day has no divider (Answer yr0gh). -->
-					{#if !phone || entries.filter((one) => one.type === 'day').length > 1}<DateDivider label={entry.label} />{/if}
+					{#if !phone || entries.filter((one) => one.type === 'day').length > 1}
+						{#if !pane}
+							<div class="cv-v4-divider" role="separator" aria-label={entry.label}>
+								<span class="cv-v4-divider-line" aria-hidden="true"></span>
+								<span class="cv-v4-divider-label">{entry.label}</span>
+								<span class="cv-v4-divider-line" aria-hidden="true"></span>
+							</div>
+						{:else}
+							<DateDivider label={entry.label} />
+						{/if}
+					{/if}
 				{:else if entry.type === 'new'}
-					<NewDivider count={entry.count} />
+					{#if !pane}
+						{@const newLabel = entry.count === 1 ? m.new_divider_one() : m.new_divider({ count: String(entry.count) })}
+						<div class="cv-v4-divider" data-tone="accent" role="separator" aria-label={newLabel}>
+							<span class="cv-v4-divider-line" aria-hidden="true"></span>
+							<span class="cv-v4-divider-label">{newLabel}</span>
+							<span class="cv-v4-divider-line" aria-hidden="true"></span>
+						</div>
+					{:else}
+						<NewDivider count={entry.count} />
+					{/if}
 				{:else if entry.type === 'user' && entry.message.author_name}
 					<!-- A teammate's message in a shared project chat (Invite & build together TnwQT, step 6): hers, in her colour, with whom she asked. -->
 					{@const author = entry.message.author_name}
@@ -1501,7 +2138,7 @@
 						{/if}
 					</div>
 				{:else if entry.type === 'user'}
-					<div class="flex flex-col gap-1.5" data-message-id={entry.message.id}>{@render userMessage(entry.message, entry.latest)}</div>
+					<div class="cv-user-turn flex flex-col gap-1.5" data-fresh={!loadedAtStart.has(entry.message.id) ? 'true' : undefined} data-message-id={entry.message.id}>{@render userMessage(entry.message, entry.latest)}</div>
 				{:else}
 					{@const message = entry.message}
 					{@const start = entries.slice(0, index).findLast((one) => one.type === 'user')}
@@ -1512,98 +2149,215 @@
 					{#if earlier}
 						{#if firstOfTurn}
 							{#each earlier.replies as reply, at (at)}
-								<AgentReply agent={crewIdOf(reply.agent_display_name)} name={reply.agent_display_name ?? 'Nomi'} meta={m.version_earlier({ current: viewing[asked!.id], total: takes })} version={!asked!.edited_at && at === 0 ? { current: viewing[asked!.id], total: takes, onprev: () => step(asked!, viewing[asked!.id] - 1), onnext: () => step(asked!, viewing[asked!.id] + 1) } : undefined}>
-									<Prose html={reply.content_html} />
-								</AgentReply>
+								{#if !pane}
+									{@const eLook = lookForName(reply.agent_display_name)}
+									<article class="cv-v4-reply" aria-label={reply.agent_display_name ?? 'Nomi'}>
+										<div class="cv-v4-rhead">
+											<Mascot agent={eLook.agent} shape={eLook.shape} tone={eLook.tone} size={20} live />
+											<span class="cv-v4-speaker">{reply.agent_display_name ?? 'Nomi'}</span>
+											<span class="cv-v4-role">{v4RoleFor(eLook.agent)}</span>
+											{#if !asked!.edited_at && at === 0}
+												<span class="cv-v4-ver">
+													<button type="button" class="cv-v4-mini" aria-label="Previous version" disabled={viewing[asked!.id] <= 1} onclick={() => step(asked!, viewing[asked!.id] - 1)}>‹</button>
+													<span>{viewing[asked!.id]} / {takes}</span>
+													<button type="button" class="cv-v4-mini" aria-label="Next version" disabled={viewing[asked!.id] >= takes} onclick={() => step(asked!, viewing[asked!.id] + 1)}>›</button>
+												</span>
+											{/if}
+											<span class="cv-v4-rmeta">{m.version_earlier({ current: viewing[asked!.id], total: takes })}</span>
+										</div>
+										<div class="cv-v4-rbody">
+											<ChatProse {phone} html={reply.content_html} />
+										</div>
+									</article>
+								{:else}
+									<AgentReply agent={crewIdOf(reply.agent_display_name)} name={reply.agent_display_name ?? 'Nomi'} meta={m.version_earlier({ current: viewing[asked!.id], total: takes })} version={!asked!.edited_at && at === 0 ? { current: viewing[asked!.id], total: takes, onprev: () => step(asked!, viewing[asked!.id] - 1), onnext: () => step(asked!, viewing[asked!.id] + 1) } : undefined}>
+										<Prose html={reply.content_html} />
+									</AgentReply>
+								{/if}
 							{/each}
 						{/if}
 					{:else if message.id in deletedReplies}
 					<div data-message-id={message.id} class="flex flex-col">
-						<DeletedReply name={nameOf(message)} onundo={deletedReplies[message.id] === 'waiting' ? () => undoDeleteReply(message.id) : undefined} />
+						{#if !pane}
+							<p class="cv-v4-deleted">
+								<span class="cv-v4-deleted-ic" aria-hidden="true"><Trash2 size={14} /></span>
+								<span class="cv-v4-deleted-text">{m.deleted_reply({ name: nameOf(message) })}</span>
+								{#if deletedReplies[message.id] === 'waiting'}
+									<button type="button" class="cv-v4-deleted-undo" onclick={() => undoDeleteReply(message.id)}>{m.action_undo()}</button>
+								{/if}
+							</p>
+						{:else}
+							<DeletedReply name={nameOf(message)} onundo={deletedReplies[message.id] === 'waiting' ? () => undoDeleteReply(message.id) : undefined} />
+						{/if}
 					</div>
 					{:else}
-					<div data-message-id={message.id} class="flex flex-col" use:longPress={() => phone && (sheet = { kind: 'reply', message, latest: entry.latest, asked })}>
-							<AgentReply
-								{phone}
-								agent={crewIdOf(message.agent_display_name)}
-								name={nameOf(message)}
-								meta={replyMeta(
-									message,
-									entry.turnStart,
-									cutOff === message.id
-										? m.meta_stopped()
-										: continued && message.created_at > continued.after
-											? m.meta_continued()
-											: phone && firstOfTurn && recovered?.credits && message.created_at > recovered.after
-												? m.phone_meta_credits()
-												: phone && firstOfTurn && retried && message.created_at > retried.after
-													? m.phone_meta_retried()
-													: undefined,
-								)}
-								version={asked && takes > 1 && !asked.edited_at && firstOfTurn ? { current: takes, total: takes, onprev: () => step(asked, takes - 1), onnext: () => {} } : undefined}
-								dimmed={editing !== null && asked?.id === editing}
-							>
-								{#if recovered && firstOfTurn && message.created_at > recovered.after}
-									<TurnNote kind="box" icon={RotateCcw} text={phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason })} />
-								{:else if phone && retried && firstOfTurn && message.created_at > retried.after}
-									<TurnNote kind="box" icon={Hourglass} text={m.phone_retried_note({ seconds: String(retried.seconds) })} />
-								{/if}
-								{#if entry.reasoning.length > 0}
-									<LiveThinking label={reasoningLabel(message.id)} count={wordCount(entry.reasoning.join('\n\n'))} text={entry.reasoning.join('\n\n')} />
-								{/if}
-								{#if entry.thinkingOnly}
-									<!-- Thinking that never reached a reply (stopped, or still on its way). -->
-								{:else if cutOff === message.id && turn.end && phone}
-									<!-- Errors & recovery, scenario 5 step 3 (UTrnr): what was written stays, then when it was cut off. -->
-									<p class="text-phone leading-phone whitespace-pre-wrap wrap-anywhere text-text">{turn.reply.text}</p>
-									<PhoneCutNotice seconds={Math.round(turn.end.elapsedMs / 1000)} oncontinue={continueReply} onrestart={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined} />
-								{:else if cutOff === message.id && turn.end}
-									<ReplyText text={turn.reply.text} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
-								{:else if entry.failure && phone}
-									{@const view = phoneFailure(message, entry.failure)}
-									<PhoneErrorCard sentence={entry.failure.text} {...view} />
-								{:else if entry.failure}
-									{@const view = failureActions(message, entry.failure)}
-									<FailedReply text={entry.failure.text} title={view.title} actions={view.actions} />
+					{@const speakerLook = lookForName(message.agent_display_name)}
+					{@const agentId = speakerLook.agent}
+					{@const speakerName = nameOf(message)}
+					{@const prevEntry = entries[index - 1]}
+					{@const prevSpeaker = prevEntry?.type === 'reply' ? nameOf(prevEntry.message) : null}
+					{@const handoffFrom = !pane && prevSpeaker && prevSpeaker !== speakerName ? prevSpeaker : null}
+					{@const replyMetaStr = replyMeta(
+						message,
+						entry.turnStart,
+						cutOff === message.id
+							? m.meta_stopped()
+							: continued && message.created_at > continued.after
+								? m.meta_continued()
+								: phone && firstOfTurn && recovered?.credits && message.created_at > recovered.after
+									? m.phone_meta_credits()
+									: phone && firstOfTurn && retried && message.created_at > retried.after
+										? m.phone_meta_retried()
+										: undefined,
+					)}
+					{@const v4TimeLabel = clock(message.created_at, time.timeZone)}
+					{@const v4Version = asked && takes > 1 && !asked.edited_at && firstOfTurn ? { current: takes, total: takes, onprev: () => step(asked, takes - 1) } : undefined}
+					{#snippet replyInner()}
+						{#if recovered && firstOfTurn && message.created_at > recovered.after}
+							{#if !pane}
+								{@render v4Note(phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason }), RotateCcw, 'start', true)}
+							{:else}
+								<TurnNote kind="box" icon={RotateCcw} text={phone && recovered.credits ? m.phone_recovered_credits({ reason: recovered.reason }) : m.recovered_note({ reason: recovered.reason })} />
+							{/if}
+						{:else if phone && retried && firstOfTurn && message.created_at > retried.after}
+							{#if !pane}
+								{@render v4Note(m.phone_retried_note({ seconds: String(retried.seconds) }), Hourglass, 'start', true)}
+							{:else}
+								<TurnNote kind="box" icon={Hourglass} text={m.phone_retried_note({ seconds: String(retried.seconds) })} />
+							{/if}
+						{/if}
+						{#if entry.reasoning.length > 0}
+							{#if !pane}
+								<ThinkingTimeline
+									elapsed={v4ThinkingElapsed(message.id)}
+									steps={v4ThinkingSteps(entry.reasoning)}
+								/>
+							{:else}
+								<LiveThinking label={reasoningLabel(message.id)} count={wordCount(entry.reasoning.join('\n\n'))} text={entry.reasoning.join('\n\n')} />
+							{/if}
+						{/if}
+						{#if !entry.thinkingOnly}
+						{#if cutOff === message.id && turn.end && phone && !pane}
+							<p class="cv-v4-cut-text">{turn.reply.text}</p>
+							<RunStateCard
+								kind="pending"
+								title={m.phone_net_cut({ seconds: String(Math.round(turn.end.elapsedMs / 1000)) })}
+								primaryLabel={m.reply_continue()}
+								onPrimary={continueReply}
+								secondaryLabel={entry.failure?.retry ? m.reply_start_over() : undefined}
+								onSecondary={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined}
+							/>
+						{:else if cutOff === message.id && turn.end && phone}
+							<p class="text-phone leading-phone whitespace-pre-wrap wrap-anywhere text-text">{turn.reply.text}</p>
+							<PhoneCutNotice seconds={Math.round(turn.end.elapsedMs / 1000)} oncontinue={continueReply} onrestart={entry.failure?.retry ? () => entry.failure && retryRun(message, entry.failure.text) : undefined} />
+						{:else if cutOff === message.id && turn.end}
+							<ReplyText text={turn.reply.text} status="interrupted" reason={turn.end.reason} oncontinue={continueReply} onrestart={() => entry.failure?.retry && retryRun(message, entry.failure.text)} />
+						{:else if entry.failure && phone}
+							{@const view = phoneFailure(message, entry.failure)}
+							<RunStateCard
+								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
+								title={view.title}
+								body={entry.failure.text}
+								primaryLabel={view.primary?.label}
+								primaryHref={view.primary?.href}
+								secondaryLabel={view.secondary?.label}
+								secondaryHref={view.secondary?.href}
+								onPrimary={view.primary?.onclick}
+								onSecondary={view.secondary?.onclick}
+							/>
+						{:else if entry.failure}
+							{@const view = failureActions(message, entry.failure)}
+							<RunStateCard
+								kind={entry.failure.kind === 'quota' ? 'quota' : 'failed'}
+								title={view.title}
+								body={entry.failure.text}
+								primaryLabel={view.actions[0]?.label}
+								primaryHref={view.actions[0]?.href}
+								secondaryLabel={view.actions[1]?.label}
+								secondaryHref={view.actions[1]?.href}
+								onPrimary={view.actions[0]?.onclick}
+								onSecondary={view.actions[1]?.onclick}
+							/>
+						{:else}
+							{@const images = imagesOf([...entry.cards, message])}
+							{@const supportGenUi = isSupportReply(message, { fromSupport: data.fromSupport }) && (data.genUiEnabled || hasSupportGenUiMeta(message))}
+							{#if !entry.quiet}
+								{#if supportGenUi && (hasCodeBlocks(message.content) || !hasGenUiCodeView(message))}
+									<HighlightedReply text={message.content} {phone} fallbackAsCode={!hasCodeBlocks(message.content)} />
+								{:else if !pane}
+									<ChatProse {phone} html={message.content_html} />
 								{:else}
-									{@const images = imagesOf([...entry.cards, message])}
-									{@const supportGenUi = isSupportReply(message, { fromSupport: data.fromSupport }) && (data.genUiEnabled || hasSupportGenUiMeta(message))}
-									{#if !entry.quiet}
-										{#if supportGenUi && (hasCodeBlocks(message.content) || !hasGenUiCodeView(message))}
-											<HighlightedReply text={message.content} {phone} fallbackAsCode={!hasCodeBlocks(message.content)} />
-										{:else}
-											<Prose {phone} html={message.content_html} />
-										{/if}
-									{/if}
-									{#if images.length}
-										<ChatImages images={madeTiles(images)} meta={imagesLine(images)} {phone} making={entry.latest && working ? makingImage(images.length) : undefined} onopen={(index, trigger) => (made = { images, index, trigger, by: nameOf(message) })} />
-									{/if}
-									{#each entry.cards as card (card.id)}
-										<div data-message-id={card.id} class="contents">
-											<ReplyBlocks
-												blocks={replyBlocks(card, { language })}
-												{api}
-												messageId={card.id}
-												agentName={nameOf(card)}
-												{language}
-												timeZone={time.timeZone}
-												now={time.now}
-												{working}
-												latest={entry.latest}
-												onsend={(text) => send(text)}
-												{phone}
-												{flows}
-												onreload={() => void fetchMessage(card.id)}
-												chatId={chatId}
-												onanswer={() => field?.focus()}
-											/>
+									<Prose {phone} html={message.content_html} />
+								{/if}
+							{/if}
+							{#if images.length}
+								{#if !pane}
+									{@const tiles = madeTiles(images)}
+									{@const making = entry.latest && working ? makingImage(images.length) : undefined}
+									<figure class="cv-v4-images">
+										<div
+											class="cv-v4-img-grid"
+											data-phone={phone ? 'true' : undefined}
+											data-single={!phone && tiles.length === 1 && !making ? 'true' : undefined}
+										>
+											{#each tiles as tile, idx (tile.src)}
+												{#if phone}
+													<button
+														type="button"
+														data-image-tile
+														data-hero={idx === 0 ? 'true' : undefined}
+														aria-label={m.chat_image_open({ index: String(idx + 1) })}
+														class="cv-v4-img-tile cv-v4-img-btn"
+														onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
+													>
+														<img src={tile.src} alt={tile.alt} />
+													</button>
+												{:else}
+													<div data-image-tile class="cv-v4-img-tile">
+														<img src={tile.src} alt={tile.alt} />
+														<div class="cv-v4-img-actions">
+															<button
+																type="button"
+																class="cv-v4-img-act"
+																aria-label={m.chat_image_open({ index: String(idx + 1) })}
+																onclick={(event) => (made = { images, index: idx, trigger: event.currentTarget, by: speakerName })}
+															>
+																<Icon icon={Maximize2} size={14} />
+															</button>
+															<a
+																href={tile.downloadHref}
+																download
+																class="cv-v4-img-act"
+																aria-label={m.chat_image_download({ index: String(idx + 1) })}
+															>
+																<Icon icon={Download} size={14} />
+															</a>
+														</div>
+													</div>
+												{/if}
+											{/each}
+											{#if making}
+												<div data-image-tile class="cv-v4-img-making" role="status">
+													<span>{making.label}</span>
+													<span class="cv-v4-step-time">{making.elapsed}</span>
+												</div>
+											{/if}
 										</div>
-									{/each}
+										{#if imagesLine(images)}
+											<figcaption class="cv-v4-img-meta">{imagesLine(images)}</figcaption>
+										{/if}
+									</figure>
+								{:else}
+									<ChatImages images={madeTiles(images)} meta={imagesLine(images)} {phone} making={entry.latest && working ? makingImage(images.length) : undefined} onopen={(index, trigger) => (made = { images, index, trigger, by: speakerName })} />
+								{/if}
+							{/if}
+							{#each entry.cards as card (card.id)}
+								<div data-message-id={card.id} class="contents">
 									<ReplyBlocks
-										blocks={replyBlocks(message, { language })}
+										blocks={replyBlocks(card, { language })}
 										{api}
-										messageId={message.id}
-										agentName={nameOf(message)}
+										messageId={card.id}
+										agentName={nameOf(card)}
 										{language}
 										timeZone={time.timeZone}
 										now={time.now}
@@ -1612,54 +2366,206 @@
 										onsend={(text) => send(text)}
 										{phone}
 										{flows}
-										onreload={() => void fetchMessage(message.id)}
+										onreload={() => void fetchMessage(card.id)}
 										chatId={chatId}
 										onanswer={() => field?.focus()}
-										sentAt={message.created_at}
-										fresh={!loadedAtStart.has(message.id)}
-										opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
+										onOpenSourceFile={openSourceFile}
 									/>
-									{#if continued && message.created_at > continued.after}<TurnNote icon={Unplug} text={phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed })} />{/if}
-									{#if phone}
-										{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
-										<ActionBar
-											text={message.content}
-											{feedback}
-											onlike={() => void ratePhone(message, feedback === 'liked' ? null : 'liked')}
-											ondislike={() => (feedback === 'disliked' ? void ratePhone(message, null) : (sheet = { kind: 'dislike', message }))}
-											onshare={() => void share(message.id)}
-											onmore={() => (sheet = { kind: 'reply', message, latest: entry.latest, asked })}
-										/>
-									{:else}
-										<ReplyBar
-											text={message.content}
-											feedback={message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
-											onfeedback={(rating) => rate(message, rating)}
-											ondislike={(feedback) => dislike(message, feedback)}
-											onregenerate={entry.latest && !working ? (style) => regenerate(message.id, style) : undefined}
-											onshare={() => share(message.id)}
-										/>
-									{/if}
-									{#if entry.followUps.length > 0 && !working}<FollowUps items={entry.followUps} onpick={(item) => send(item)} />{/if}
+								</div>
+							{/each}
+							<ReplyBlocks
+								blocks={replyBlocks(message, { language })}
+								{api}
+								messageId={message.id}
+								agentName={speakerName}
+								{language}
+								timeZone={time.timeZone}
+								now={time.now}
+								{working}
+								latest={entry.latest}
+								onsend={(text) => send(text)}
+								{phone}
+								{flows}
+								onreload={() => void fetchMessage(message.id)}
+								chatId={chatId}
+								onanswer={() => field?.focus()}
+								sentAt={message.created_at}
+								fresh={!loadedAtStart.has(message.id)}
+								opening={opening?.messageId === message.id ? { seconds: opening.seconds, onstay: stayHere } : undefined}
+								onOpenSourceFile={openSourceFile}
+							/>
+							{#if continued && message.created_at > continued.after}
+								{#if !pane}
+									{@render v4Note(phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed }), Unplug, 'start')}
+								{:else}
+									<TurnNote icon={Unplug} text={phone ? m.phone_net_continued() : m.continued_note({ elapsed: continued.elapsed })} />
 								{/if}
+							{/if}
+							{#if phone && !pane}
+								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
+								<MobileChatActionBar
+									text={message.content}
+									{feedback}
+									onlike={() => void ratePhone(message, feedback === 'liked' ? null : 'liked')}
+									ondislike={() => (feedback === 'disliked' ? void ratePhone(message, null) : (sheet = { kind: 'dislike', message }))}
+									onshare={() => void share(message.id)}
+									onmore={() => (sheet = { kind: 'reply', message, latest: entry.latest, asked })}
+								/>
+							{:else if phone}
+								{@const feedback = message.id in feedbackShown ? feedbackShown[message.id] : message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
+								<ActionBar
+									text={message.content}
+									{feedback}
+									onlike={() => void ratePhone(message, feedback === 'liked' ? null : 'liked')}
+									ondislike={() => (feedback === 'disliked' ? void ratePhone(message, null) : (sheet = { kind: 'dislike', message }))}
+									onshare={() => void share(message.id)}
+									onmore={() => (sheet = { kind: 'reply', message, latest: entry.latest, asked })}
+								/>
+							{:else if !pane}
+								<ChatReplyBar
+									text={message.content}
+									feedback={message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
+									{otherModels}
+									onfeedback={(rating) => rate(message, rating)}
+									ondislike={(feedback) => dislike(message, feedback)}
+									onregenerate={entry.latest && !working ? (style) => regenerate(message.id, style) : undefined}
+									onregenerateWith={entry.latest && !working ? (key) => void regenerateWith(message.id, key) : undefined}
+									onshare={() => share(message.id)}
+								/>
+							{:else}
+								<ReplyBar
+									text={message.content}
+									feedback={message.my_feedback === 'up' ? 'liked' : message.my_feedback === 'down' ? 'disliked' : null}
+									onfeedback={(rating) => rate(message, rating)}
+									ondislike={(feedback) => dislike(message, feedback)}
+									onregenerate={entry.latest && !working ? (style) => regenerate(message.id, style) : undefined}
+									onshare={() => share(message.id)}
+								/>
+							{/if}
+							{#if entry.followUps.length > 0 && !working}
+								{#if !pane}
+									<div class="cv-v4-followups">
+										{#each entry.followUps as item (item)}
+											<button type="button" class="cv-v4-followup-btn" onclick={() => send(item)}>
+												<CornerDownRight size={13} />
+												<span>{item}</span>
+											</button>
+										{/each}
+									</div>
+								{:else}
+									<FollowUps items={entry.followUps} onpick={(item) => send(item)} />
+								{/if}
+							{/if}
+						{/if}
+						{/if}
+					{/snippet}
+					<div data-message-id={message.id} class="flex flex-col" use:longPress={() => phone && (sheet = { kind: 'reply', message, latest: entry.latest, asked })}>
+						{#if handoffFrom}
+							<div class="cv-v4-handoff">
+								<span>{handoffFrom} brought in {speakerName}</span>
+							</div>
+						{/if}
+						{#if !pane}
+							<article class="cv-v4-reply" data-dimmed={editing !== null && asked?.id === editing ? 'true' : undefined} aria-label={speakerName}>
+								<div class="cv-v4-rhead">
+									<Mascot agent={agentId} shape={speakerLook.shape} tone={speakerLook.tone} size={20} live />
+									<span class="cv-v4-speaker">{speakerName}</span>
+									<span class="cv-v4-role">{v4RoleFor(agentId)}</span>
+									{#if v4Version}
+										<span class="cv-v4-ver">
+											<button type="button" class="cv-v4-mini" aria-label="Previous version" onclick={v4Version.onprev}>‹</button>
+											<span>{v4Version.current} / {v4Version.total}</span>
+											<button type="button" class="cv-v4-mini" aria-label="Next version" disabled>›</button>
+										</span>
+									{/if}
+									<span class="cv-v4-rmeta">
+										{showReplyTokens && replyTokens[message.id]
+											? `${v4TimeLabel} · ${formatTokens(replyTokens[message.id].input + replyTokens[message.id].output)} tok`
+											: v4TimeLabel}
+									</span>
+								</div>
+								<div class="cv-v4-rbody">
+									{@render replyInner()}
+								</div>
+							</article>
+						{:else}
+							<AgentReply
+								{phone}
+								agent={agentId}
+								name={speakerName}
+								meta={replyMetaStr}
+								version={asked && takes > 1 && !asked.edited_at && firstOfTurn ? { current: takes, total: takes, onprev: () => step(asked, takes - 1), onnext: () => {} } : undefined}
+								dimmed={editing !== null && asked?.id === editing}
+							>
+								{@render replyInner()}
 							</AgentReply>
-						</div>
+						{/if}
+					</div>
 					{/if}
 				{/if}
 			{/each}
 
 			{#each pending as item (item.key)}
 				{@const parts = splitAttachments(item.text)}
-				{#if parts.files.length}<SentFiles {phone} files={parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) }))} />{/if}
-				{#if phone && item.status === 'queued'}
+				{#if parts.files.length}
+					{#if !pane}
+						{@render v4SentFiles(parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) })), 'end')}
+					{:else}
+						<SentFiles {phone} files={parts.files.map((file) => ({ name: file.name, meta: fileMeta(file) }))} />
+					{/if}
+				{/if}
+				{#if phone && !pane && item.status === 'queued'}
+					<div class="cv-v4-user">
+						<div class="cv-v4-bubble cv-v4-bubble-phone">
+							<p class="cv-v4-text">{parts.text}</p>
+						</div>
+						<p class="cv-v4-pending-meta">
+							<span class="cv-v4-pending-note"><Hourglass size={12} /><span>{m.phone_net_queued()}</span></span>
+							<button type="button" class="cv-v4-pending-act" onclick={() => cancelQueued(item)}>{m.action_cancel()}</button>
+						</p>
+					</div>
+				{:else if phone && !pane && item.status === 'failed'}
+					<div class="cv-v4-user" use:longPress={() => editPending(item)}>
+						<div class="cv-v4-bubble cv-v4-bubble-phone" data-failed="true">
+							<p class="cv-v4-text">{parts.text}</p>
+						</div>
+						<p class="cv-v4-pending-meta">
+							<span class="cv-v4-pending-note" data-tone="danger"><CircleAlert size={12} /><span>{m.phone_send_failed({ reason: item.reason ?? '' })}</span></span>
+							<button type="button" class="cv-v4-pending-act" onclick={() => retryPending(item)}>{m.action_retry()}</button>
+						</p>
+					</div>
+				{:else if phone && !pane}
+					<div class="cv-v4-user">
+						<div class="cv-v4-bubble cv-v4-bubble-phone">
+							<p class="cv-v4-text">{parts.text}</p>
+						</div>
+					</div>
+				{:else if phone && item.status === 'queued'}
 					<PhonePendingMessage text={parts.text} status="queued" note={m.phone_net_queued()} action={{ label: m.action_cancel(), onclick: () => cancelQueued(item) }} />
 				{:else if phone && item.status === 'failed'}
-					<!-- Not sent (TJhp2): the reason under the bubble with Retry; a long press puts it back to edit. -->
 					<div use:longPress={() => editPending(item)}>
 						<PhonePendingMessage text={parts.text} status="failed" note={m.phone_send_failed({ reason: item.reason ?? '' })} action={{ label: m.action_retry(), onclick: () => retryPending(item) }} />
 					</div>
 				{:else if phone}
 					<PhoneUserMessage text={parts.text} />
+				{:else if !pane}
+					<div class="cv-v4-user">
+						<div class="cv-v4-bubble" data-failed={item.status === 'failed' ? 'true' : undefined}>
+							<p class="cv-v4-text">{parts.text}</p>
+						</div>
+						{#if item.status === 'queued'}
+							<p class="cv-v4-pending-meta">
+								<span class="cv-v4-pending-note"><Hourglass size={12} /><span>{m.phone_net_queued()}</span></span>
+								<button type="button" class="cv-v4-pending-act" onclick={() => cancelQueued(item)}>{m.action_cancel()}</button>
+							</p>
+						{:else if item.status === 'failed'}
+							<p class="cv-v4-pending-meta">
+								<span class="cv-v4-pending-note" data-tone="danger"><CircleAlert size={12} /><span>{item.reason ?? m.phone_send_failed({ reason: '' })}</span></span>
+								<button type="button" class="cv-v4-pending-act" onclick={() => retryPending(item)}>{m.action_retry()}</button>
+								<button type="button" class="cv-v4-pending-act" onclick={() => editPending(item)}>{m.action_edit()}</button>
+							</p>
+						{/if}
+					</div>
 				{:else}
 					<MessageUser
 						text={parts.text}
@@ -1669,49 +2575,108 @@
 						onedit={item.status === 'failed' ? () => editPending(item) : undefined}
 					/>
 				{/if}
-				{#if item.reason && !phone}<TurnNote icon={Hourglass} align="end" tone="danger" text={item.reason} />{/if}
+				{#if item.reason && !phone && pane}<TurnNote icon={Hourglass} align="end" tone="danger" text={item.reason} />{/if}
 			{/each}
 
 			{#if connectedNote}
-				<!-- Back from Google's sign-in (Crew, memory & connections, step 6 mfedO): one line says it's
-				     connected; the crew's answer follows as the chat carries on. -->
-				<TurnNote kind="box" icon={Check} text={connectedNote} />
+				{#if !pane}
+					{@render v4Note(connectedNote, Check, 'start', true)}
+				{:else}
+					<TurnNote kind="box" icon={Check} text={connectedNote} />
+				{/if}
 			{/if}
 			{#if phone && flows.working.length > 0 && !working}
-				<TurnNote kind="box" icon={Info} text={m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' })} />
+				{#if !pane}
+					{@render v4Note(m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' }), Info, 'start', true)}
+				{:else}
+					<TurnNote kind="box" icon={Info} text={m.phone_crew_leave({ agent: flows.working.at(-1) ?? 'Nomi' })} />
+				{/if}
 			{/if}
 
 			{#each sideStreams as stream (stream.key)}
-				<AgentReply {phone} agent={crewIdOf(stream.agent)} name={stream.agent ?? 'Nomi'} meta={workingMeta(stream)}>
-					<LiveThinking live label={m.reasoning_thinking()} count={wordCount(stream.thinking)} text={stream.thinking} />
-				</AgentReply>
+				{@const sideId = mascotForName(stream.agent)}
+				{#if !pane}
+					<article class="cv-v4-reply" aria-label={stream.agent ?? 'Nomi'}>
+						<div class="cv-v4-rhead">
+							<Mascot agent={sideId} size={20} live mood="thinking" />
+							<span class="cv-v4-speaker">{stream.agent ?? 'Nomi'}</span>
+							<span class="cv-v4-role">{v4RoleFor(sideId)}</span>
+							<span class="cv-v4-rmeta">{workingMeta(stream)}</span>
+						</div>
+						<div class="cv-v4-rbody">
+							<ThinkingTimeline working elapsed={v4ThinkingElapsed(undefined, stream.thoughtFor)} steps={v4ThinkingSteps([stream.thinking])} />
+						</div>
+					</article>
+				{:else}
+					<AgentReply {phone} agent={sideId} name={stream.agent ?? 'Nomi'} meta={workingMeta(stream)}>
+						<LiveThinking live label={m.reasoning_thinking()} count={wordCount(stream.thinking)} text={stream.thinking} />
+					</AgentReply>
+				{/if}
 			{/each}
 			{#if (working || turn.end) && !cutOff && (turn.reply.text || turn.reply.thinking || working)}
-				<AgentReply {phone} agent={crewIdOf(turn.agent)} name={turn.agent ?? 'Nomi'} meta={working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}>
-					{#if retrying && phone}
-						<!-- Errors & recovery, scenario 2 step 1 (Obkjq): the wait counts down; another model is a tap away. -->
+				{@const liveId = mascotForName(turn.agent)}
+				{@const liveName = turn.agent ?? 'Nomi'}
+				{@const liveMeta = working && !turn.end ? workingMeta(mainStream) : [clock(new Date(turn.startedAt ?? Date.now()), time.timeZone), turn.end?.status === 'stopped' ? m.meta_stopped() : undefined].filter(Boolean).join(' · ')}
+				{#snippet liveInner()}
+					{#if retrying && phone && !pane}
+						<RunStateCard
+							kind="failed"
+							title={m.failure_rate_limited()}
+							body={retrying.seconds > 0 ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now()}
+							secondaryLabel={m.phone_action_another_model()}
+							onSecondary={() => (sheet = { kind: 'model' })}
+						/>
+					{:else if retrying && phone}
 						<PhoneErrorCard
 							title={m.failure_rate_limited()}
 							meta={modelLabel}
 							primary={{ label: retrying.seconds > 0 ? m.phone_retrying_in({ time: countdown(retrying.seconds) }) : m.phone_retrying_now(), disabled: true }}
 							secondary={{ label: m.phone_action_another_model(), onclick: () => (sheet = { kind: 'model' }) }}
 						/>
+					{:else if retrying && !pane}
+						{@render v4Note(m.retry_note({ attempt: retrying.attempt, max: retrying.max }), Hourglass, 'start', true)}
 					{:else if retrying}
 						<TurnNote kind="box" icon={Hourglass} text={m.retry_note({ attempt: retrying.attempt, max: retrying.max })} />
 					{/if}
 					{#if mainThinking}
-						<LiveThinking
-							live={!turn.reply.text && working}
-							label={turn.reply.text && (mainStream?.thoughtFor ?? turn.thoughtFor) ? m.reasoning_thought_for_time({ time: workingFor(Math.max(1000, mainStream?.thoughtFor ?? turn.thoughtFor ?? 0)) }) : m.reasoning_thinking()}
-							count={wordCount(mainThinking)}
-							text={mainThinking}
-						/>
+						{#if !pane}
+							<ThinkingTimeline
+								working={!turn.reply.text && working}
+								elapsed={v4ThinkingElapsed(undefined, mainStream?.thoughtFor ?? turn.thoughtFor)}
+								steps={v4ThinkingSteps([mainThinking])}
+							/>
+						{:else}
+							<LiveThinking
+								live={!turn.reply.text && working}
+								label={turn.reply.text && (mainStream?.thoughtFor ?? turn.thoughtFor) ? m.reasoning_thought_for_time({ time: workingFor(Math.max(1000, mainStream?.thoughtFor ?? turn.thoughtFor ?? 0)) }) : m.reasoning_thinking()}
+								count={wordCount(mainThinking)}
+								text={mainThinking}
+							/>
+						{/if}
 					{:else if !turn.reply.text && working}
-						<LiveStep step={phaseLabel} {elapsed} />
+						{#if !pane}
+							<div class="cv-v4-live-step" role="status" aria-live="polite">
+								<span class="cv-v4-pulse-dot" aria-hidden="true"></span>
+								<span>{phaseLabel}</span>
+								{#if elapsed}<span class="cv-v4-step-time">{elapsed}</span>{/if}
+							</div>
+						{:else}
+							<LiveStep step={phaseLabel} {elapsed} />
+						{/if}
 					{/if}
 					{#if turn.reply.text}
 						{#if !turn.end && data.genUiEnabled && isSupportReply({ agent_display_name: turn.agent }, { fromSupport: data.fromSupport })}
 							<HighlightedReply text={turn.reply.text} {phone} fallbackAsCode={!hasCodeBlocks(turn.reply.text)} />
+						{:else if !pane}
+							<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{turn.reply.text}</p>
+							{#if turn.end && turn.end.status === 'interrupted'}
+								<RunStateCard
+									kind="pending"
+									title={turn.end.reason || m.meta_stopped()}
+									primaryLabel={m.reply_continue()}
+									onPrimary={continueReply}
+								/>
+							{/if}
 						{:else}
 							<ReplyText
 								text={turn.reply.text}
@@ -1722,7 +2687,39 @@
 							/>
 						{/if}
 					{/if}
-				</AgentReply>
+				{/snippet}
+				{#if !pane}
+					<article class="cv-v4-reply" aria-label={liveName}>
+						<div class="cv-v4-rhead">
+							<Mascot agent={liveId} size={20} live mood={working && !turn.end ? 'thinking' : 'idle'} />
+							<span class="cv-v4-speaker">{liveName}</span>
+							<span class="cv-v4-role">{v4RoleFor(liveId)}</span>
+							{#if liveMeta}
+								<span class="cv-v4-rmeta">{liveMeta}</span>
+							{/if}
+						</div>
+						<div class="cv-v4-rbody">
+							{@render liveInner()}
+						</div>
+					</article>
+				{:else}
+					<AgentReply {phone} agent={liveId} name={liveName} meta={liveMeta}>
+						{@render liveInner()}
+					</AgentReply>
+				{/if}
+			{/if}
+
+			{#if !pane && madeFiles.length > 0}
+				<ChatMadeFiles
+					files={madeFiles}
+					{api}
+					onRemoved={(fileId, canRemake) => {
+						madeFiles = madeFiles.map((f) => (f.id === fileId ? { id: f.id, status: 'deleted', name: f.name, canRemake } : f));
+					}}
+					onRemade={() => {
+						turn = turnSent(turn, Date.now());
+					}}
+				/>
 			{/if}
 
 			{@render after?.()}
@@ -1730,10 +2727,64 @@
 	</div>
 
 	<div use:forwardScrollTo={() => scroller} class={['relative shrink-0 overscroll-none', !phone && 'px-4 pb-4', !phone && !pane && 'lg:px-12 lg:pb-6']}>
-		{#if !atLatest && entries.length > 0}
-			<div class="absolute -top-12 left-1/2 -translate-x-1/2"><JumpToLatest count={unseen} onclick={() => jumpToLatest(true)} /></div>
-		{/if}
-		{#if phone}
+		<div class="cv-jump" data-phone={phone && !pane ? 'true' : undefined} data-shown={!atLatest && entries.length > 0 ? 'true' : 'false'}>
+			{#if phone && !pane}
+				<button
+					type="button"
+					class="cv-v4-m-jump-btn"
+					aria-label={unseen === 0 ? m.jump_latest() : unseen === 1 ? m.jump_new_one() : m.jump_new({ count: String(unseen) })}
+					onclick={() => jumpToLatest(true)}
+				>
+					<ChevronDown size={18} />
+					{#if unseen > 0}
+						<span class="cv-v4-m-jump-badge">{unseen > 99 ? '99+' : unseen}</span>
+					{/if}
+				</button>
+			{:else if !pane}
+				<button
+					type="button"
+					class="cv-v4-jump-btn"
+					aria-label={unseen === 0 ? m.jump_latest() : unseen === 1 ? m.jump_new_one() : m.jump_new({ count: String(unseen) })}
+					onclick={() => jumpToLatest(true)}
+				>
+					<ArrowDown size={14} />
+					{#if unseen > 0}
+						<span class="cv-v4-jump-count">{unseen}</span>
+					{/if}
+				</button>
+			{:else}
+				<JumpToLatest count={unseen} onclick={() => jumpToLatest(true)} />
+			{/if}
+		</div>
+		{#if phone && !pane}
+			{#if quote}<div class="px-4 pb-2"><CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} /></div>{/if}
+			<MobileChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
+			<AuraChatComposer
+				phone
+				bind:value={draft}
+				bind:field
+				targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
+				placeholder={placeholder ?? m.mobile_message()}
+				busy={working}
+				pickerAbove
+				noticeText={flows.notice ?? undefined}
+				crew={v4Crew}
+				model={modelLabel}
+				{models}
+				thinking={thinkingChoice}
+				attached={uploads.uploaded.length > 0}
+				blocked={blockedText}
+				describedBy={warning ? `${fixId}-fix` : undefined}
+				files={chips.length || removedLine ? composerFiles : undefined}
+				notice={warning ? modelFix : undefined}
+				onattach={() => picker?.click()}
+				onsend={(text) => submit(text)}
+				onstop={stop}
+				onOpenToolsSheet={() => (sheet = { kind: 'tools' })}
+				onOpenModelSheet={models.length ? () => (sheet = { kind: 'model' }) : undefined}
+				onOpenCrewSheet={crew.length ? () => (sheet = { kind: 'crew' }) : undefined}
+			/>
+		{:else if phone}
 			{#if quote}<div class="px-4 pb-2"><CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} /></div>{/if}
 			<PhoneChatFlows {flows} {entries} chat={shownTitle ?? m.nav_new_chat()} {language} {working} onsend={(text) => void send(text)} onfocus={() => requestAnimationFrame(() => field?.focus())} />
 			<PhoneComposer
@@ -1757,40 +2808,119 @@
 		{:else}
 		<div class="mx-auto flex w-full max-w-180 flex-col gap-2">
 			{#if quote}<CodeQuote file={quote.file} range={quote.range} snippet={quote.snippet} onremove={() => onunquote?.()} />{/if}
-			<ChatComposer
-				bind:value={draft}
-				bind:field
-				placeholder={placeholder ?? (pane ? m.workspace_chat_placeholder() : m.chat_placeholder())}
-				busy={working}
-				pickerAbove
-				enterSends={page.data.chat?.enterSends ?? true}
-				{crew}
-				model={modelLabel}
-				{models}
-				thinking={thinkingChoice}
-				attached={uploads.uploaded.length > 0}
-				blocked={blockedText}
-				describedBy={warning ? `${fixId}-fix` : undefined}
-				files={chips.length || removedLine ? composerFiles : undefined}
-				notice={warning ? modelFix : undefined}
-				onattach={() => picker?.click()}
-				onsend={(text) => submit(text)}
-				onstop={stop}
-				onmodel={(key) => void useModel(key)}
-				onthinking={(level) => void useThinking(level)}
-			/>
+			{#if pane}
+				<ChatComposer
+					bind:value={draft}
+					bind:field
+					placeholder={placeholder ?? m.workspace_chat_placeholder()}
+					busy={working}
+					pickerAbove
+					enterSends={page.data.chat?.enterSends ?? true}
+					{crew}
+					model={modelLabel}
+					{models}
+					thinking={thinkingChoice}
+					attached={uploads.uploaded.length > 0}
+					blocked={blockedText}
+					describedBy={warning ? `${fixId}-fix` : undefined}
+					files={chips.length || removedLine ? composerFiles : undefined}
+					notice={warning ? modelFix : undefined}
+					onattach={() => picker?.click()}
+					onsend={(text) => submit(text)}
+					onstop={stop}
+					onmodel={(key) => void useModel(key)}
+					onthinking={(level) => void useThinking(level)}
+				/>
+			{:else}
+				<AuraChatComposer
+					bind:value={draft}
+					bind:field
+					targetAgentName={dmAgent?.custom ? dmAgent.name : undefined}
+					placeholder={placeholder}
+					busy={working}
+					pickerAbove
+					enterSends={page.data.chat?.enterSends ?? true}
+					crew={v4Crew}
+					model={modelLabel}
+					{models}
+					thinking={thinkingChoice}
+					attached={uploads.uploaded.length > 0}
+					blocked={blockedText}
+					describedBy={warning ? `${fixId}-fix` : undefined}
+					files={chips.length || removedLine ? composerFiles : undefined}
+					notice={warning ? modelFix : undefined}
+					onattach={() => picker?.click()}
+					onsend={(text) => submit(text)}
+					onstop={stop}
+					onmodel={(key) => void useModel(key)}
+					onthinking={(level) => void useThinking(level)}
+				/>
+			{/if}
 		</div>
 		{/if}
 	</div>
 </div>
-{#if viewer && !phone}{@render fileViewer(viewer)}{/if}
+{#if viewer && !phone}<div class="cv-drawer">{@render fileViewer(viewer)}</div>{/if}
 </div>
 
-{#if phone}
-	<!-- The phone's sheets: the chat's (from the nav bar's More), renaming it, a reply's More, the
-	     composer's model and crew. -->
+{#if phone && !pane}
+	{@const credits = data.models.groups.find((group) => group.source === 'nomi')?.models.find((option) => option.enabled)}
+	<MobileChatSheets
+		bind:sheet
+		shownTitle={shownTitle ?? m.nav_new_chat()}
+		{chatSubtitle}
+		{pinned}
+		hasProjects={data.projects.length > 0}
+		{working}
+		messageCount={messages.length}
+		{models}
+		{modelLabel}
+		thinking={thinkingChoice}
+		{otherModels}
+		creditsModel={credits ? { key: credits.key, label: credits.label } : null}
+		crew={v4Crew}
+		{groupTitle}
+		{groupMembers}
+		{addableCrew}
+		{feedbackShown}
+		bind:replyDelete
+		bind:deleteOpen
+		bind:fileSheet
+		fileSheetDetail={fileSheet ? chipDetail(fileSheet) : ''}
+		formatTime={(iso) => clock(iso, time.timeZone)}
+		speakerName={nameOf}
+		textOf={(message) => splitAttachments(message.content).text}
+		onAction={onMenu}
+		onRename={(next) => void rename(next)}
+		onRate={(message, next) => void ratePhone(message, next)}
+		onDislike={(target, feedback) => {
+			feedbackShown = { ...feedbackShown, [target.id]: 'disliked' };
+			void dislike(target, feedback).then((ok) =>
+				ok ? toasts.show({ kind: 'success', title: m.feedback_thanks() }) : (feedbackShown = { ...feedbackShown, [target.id]: null }),
+			);
+		}}
+		onCopy={(text) => void copyText(text)}
+		onShareReply={(id) => void share(id)}
+		onRegenerate={(id, style) => void regenerate(id, style)}
+		onRegenerateWith={(id, key) => void regenerateWith(id, key)}
+		onEditMessage={(id) => (editing = id)}
+		onSelectText={selectText}
+		onAskDeleteReply={(target) => void askDeleteReply(target)}
+		onConfirmDeleteReply={(target) => deleteReplyLater(target)}
+		onCancelDeleteReply={() => (replyDelete = null)}
+		onExportChat={exportChat}
+		onConfirmDeleteChat={() => void deleteChat()}
+		onPickModel={(key, onCredits, retry) => {
+			void useModel(key).then((ok) => ok && retry && retryRun(retry.message, retry.reason, onCredits));
+		}}
+		onThinking={(level) => void useThinking(level)}
+		onAttach={() => picker?.click()}
+		onMentionCrew={mentionInComposer}
+		onRetryFile={(failed) => uploads.retry(failed.key)}
+		onRemoveFile={(failed) => void removeChip(failed)}
+	/>
+{:else if phone}
 	{@const close = () => (sheet = null)}
-	<!-- A sheet closing clears the state only while it's still the one showing (Rename follows the chat's). -->
 	{@const closed = (kind: Sheet['kind']) => () => sheet?.kind === kind && (sheet = null)}
 	<BottomSheet open={sheet?.kind === 'chat'} title={shownTitle ?? m.nav_new_chat()} subtitle={chatSubtitle} onclose={closed('chat')}>
 		<SheetRow icon={Pencil} label={m.chat_rename()} onclick={() => ((newName = shownTitle ?? ''), (sheet = { kind: 'rename' }))} />
@@ -1817,7 +2947,6 @@
 	{#if sheet?.kind === 'reply'}
 		{@const reply = sheet}
 		{@const liked = (reply.message.id in feedbackShown ? feedbackShown[reply.message.id] : reply.message.my_feedback === 'up' ? 'liked' : reply.message.my_feedback === 'down' ? 'disliked' : null) === 'liked'}
-		<!-- A reply's sheet (Like & dislike, step 1): the quick tiles, then what else it can do. -->
 		<BottomSheet open title={m.reply_sheet_title()} subtitle={`${nameOf(reply.message)} · ${clock(reply.message.created_at, time.timeZone)}`} onclose={closed('reply')}>
 			<SheetTiles
 				tiles={[
@@ -1830,7 +2959,6 @@
 			{#if reply.latest && !working}
 				<SheetRow icon={RefreshCw} label={m.reply_regenerate()} onclick={() => (sheet = { kind: 'regen', message: reply.message })} />
 				{#if otherModels.length}
-					<!-- Try another model (Wl0VM): opens Regenerate's sheet, whose last group is the other models. -->
 					<SheetRow icon={Cpu} label={m.reply_try_model()} meta={otherModels[0].label} more onclick={() => (sheet = { kind: 'regen', message: reply.message })} />
 				{/if}
 				{#if reply.asked}
@@ -1839,14 +2967,12 @@
 				{/if}
 			{/if}
 			{#if !(reply.latest && working)}
-				<!-- Delete reply (SwByh XPHtc): under its own line, in danger; asked first. -->
 				<span class="h-px bg-border"></span>
 				<SheetRow
 					icon={Trash2}
 					label={m.reply_delete()}
 					danger
 					onclick={() => {
-						// Read before closing: the sheet (and its {@const}) is gone once it closes.
 						const target = reply.message;
 						close();
 						void askDeleteReply(target);
@@ -1864,7 +2990,6 @@
 			{#if otherModels.length}
 				<p class="px-5 pt-3 pb-1 font-mono text-label tracking-label text-text-3 uppercase">{m.regen_models()}</p>
 				{#each otherModels as option (option.key)}
-					<!-- The model, and what pays for it in mono (lVDqs: claude-sonnet · your key, deepseek-flash ✦ Nomi credits). -->
 					<SheetRow
 						icon={option.source === m.models_nomi_credits() ? Sparkles : Cpu}
 						label={option.label}
@@ -1880,7 +3005,6 @@
 		<PhoneDislikeSheet
 			open
 			onsend={(feedback) => {
-				// Read now: the sheet (and its {@const}) is gone by the time the answer comes.
 				const target = disliked;
 				feedbackShown = { ...feedbackShown, [target.id]: 'disliked' };
 				void dislike(target, feedback).then((ok) => (ok ? toasts.show({ kind: 'success', title: m.feedback_thanks() }) : (feedbackShown = { ...feedbackShown, [target.id]: null })));
@@ -1890,7 +3014,6 @@
 	{/if}
 	{#if sheet?.kind === 'mine'}
 		{@const mine = sheet}
-		<!-- Your message's sheet (Message controls, step 3). -->
 		<BottomSheet open title={m.mine_sheet_title()} subtitle={clock(mine.message.created_at, time.timeZone)} onclose={closed('mine')}>
 			{#snippet lifted()}<PhoneUserMessage text={splitAttachments(mine.message.content).text} lifted />{/snippet}
 			{#if mine.latest}<SheetRow icon={Pencil} label={m.mine_edit()} onclick={() => ((editing = mine.message.id), close())} />{/if}
@@ -1898,11 +3021,9 @@
 			<SheetRow icon={TextSelect} label={m.mine_select()} onclick={() => (selectText(mine.message.id), close())} />
 		</BottomSheet>
 	{/if}
-	<!-- Opened from a failure (Errors & recovery, scenario 1 step 2: MLk2U), picking a model retries on it. -->
 	{@const retry = sheet?.kind === 'model' ? sheet.retry : undefined}
 	{@const credits = data.models.groups.find((group) => group.source === 'nomi')?.models.find((option) => option.enabled)}
 	{@const pick = (key: string, onCredits: boolean) => {
-		// Read before closing: the sheet (and its retry) is gone once it closes.
 		const again = retry;
 		close();
 		void useModel(key).then((ok) => ok && again && retryRun(again.message, again.reason, onCredits));
@@ -1939,7 +3060,23 @@
 	</BottomSheet>
 {/if}
 
-{#if shareLink && phone}
+{#if shareLink && !pane}
+	<ChatShareDialog
+		bind:open={shareOpen}
+		canReply={Boolean(shareReply || shareLink.message_id)}
+		hasFiles={chatHasFiles}
+		{phone}
+		preview={{ agent: mascotForName(shareLink.preview_by), name: shareLink.preview_by ?? m.export_you(), time: clock(new Date(), time.timeZone), excerpt: shareLink.preview }}
+		chatMessages={shareLink.chat_messages}
+		url={shareUrl}
+		expiry={shareDays === null ? m.share_expiry_never() : shareDays === 1 ? m.share_expiry_day() : m.share_expiry_days({ days: String(shareDays) })}
+		settings={{ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone, files_open: Boolean(shareLink.files_open) }}
+		onchange={(settings) => void saveShare(settings, shareDays)}
+		onexpiry={() => shareLink && void saveShare({ scope: shareLink.scope, mask: shareLink.mask, anyone: shareLink.anyone, files_open: Boolean(shareLink.files_open) }, EXPIRY[(EXPIRY.indexOf(shareDays) + 1) % EXPIRY.length])}
+		oncopy={copyShare}
+		onclose={() => (shareOpen = false)}
+	/>
+{:else if shareLink && phone}
 	<PhoneShareSheet
 		bind:open={shareOpen}
 		excerpt={shareLink.preview}
@@ -1966,14 +3103,15 @@
 	/>
 {/if}
 
-{#if phone}
+{#if !pane}
+	<ChatMoveDialog bind:open={moveOpen} projects={data.projects} initialChosen={data.chat.inProjectId ?? undefined} onmove={move} />
+{:else if phone}
 	<PhoneMoveSheet bind:open={moveOpen} projects={data.projects} current={data.chat.inProjectId ?? undefined} onmove={move} />
 {:else}
 	<MoveDialog bind:open={moveOpen} projects={data.projects} initialChosen={data.chat.inProjectId ?? undefined} onmove={move} />
 {/if}
 
-{#if phone}
-<!-- Delete reply's question (Share & delete, step 4 EQUZo). -->
+{#if phone && pane}
 <ActionSheet
 	open={replyDelete !== null}
 	title={m.delete_reply_title()}
@@ -1992,7 +3130,24 @@
 		]}
 		cancel={m.action_cancel()}
 	/>
-{:else}
+{:else if !phone && !pane}
+<V4Dialog bind:open={deleteOpen} title={m.chat_delete_title()} size="sm">
+	<p class="cv-v4-del-body">{m.chat_delete_body({ count: messages.length })}</p>
+	{#snippet footer()}
+		<V4Button variant="ghost" onclick={exportChat}>
+			<Download size={14} />
+			<span>{m.chat_delete_export()}</span>
+		</V4Button>
+		<V4Button variant="secondary" onclick={() => (deleteOpen = false)}>
+			<span>{m.action_cancel()}</span>
+		</V4Button>
+		<V4Button variant="danger" onclick={deleteChat}>
+			<Trash2 size={14} />
+			<span>{m.chat_delete()}</span>
+		</V4Button>
+	{/snippet}
+</V4Dialog>
+{:else if !phone}
 <Dialog bind:open={deleteOpen} title={m.chat_delete_title()} description={m.chat_delete_body({ count: messages.length })}>
 	{#snippet actions()}
 		<Button label={m.chat_delete_export()} variant="ghost" iconStart={Download} onclick={exportChat} />
@@ -2002,13 +3157,11 @@
 </Dialog>
 {/if}
 
-<!-- Files: the picker, what's said to a screen reader as uploads finish or fail, a phone's sheets
-     (a failed file's Retry or Remove, the models that can see a picture), and the viewers. -->
 <input bind:this={picker} type="file" multiple hidden onchange={pickFiles} />
 <p class="sr-only" aria-live="polite">{liveText}</p>
 {#if alertText}<p role="alert" class="sr-only">{alertText}</p>{/if}
 
-{#if phone && fileSheet}
+{#if phone && pane && fileSheet}
 	{@const failed = fileSheet}
 	<BottomSheet open title={failed.name} onclose={() => (fileSheet = null)}>
 		{#snippet header(close)}<FileSheetHeader name={failed.name} reason={chipDetail(failed)} onclose={close} />{/snippet}
@@ -2034,40 +3187,1086 @@
 	</BottomSheet>
 {/if}
 
-{#if phone && visionOpen}
-	<VisionModelMenu phone groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
-{/if}
-
-{#if viewer && phone}{@render fileViewer(viewer)}{/if}
-
-{#if made}
-	{@const shown = made.images[made.index]}
-	<PhotoViewer
-		name={m.chat_image_name({ index: String(made.index + 1) })}
-		meta={m.chat_image_made_by({ name: made.by })}
-		src={shown.url}
-		where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
-		{phone}
-		downloadHref={`${shown.url}?download`}
-		onclose={() => void closeViewer()}
+{#if phone && !pane}
+	{@const openPdf = viewer
+		? {
+				id: viewer.file.id,
+				name: viewer.file.name,
+				meta: [kindLabel(viewer.file), pagesText(viewer.pages) ?? (viewer.file.size !== undefined ? formatBytes(viewer.file.size) : null), m.files_yours_phone()].filter(Boolean).join(' · '),
+				status: viewer.status,
+				step: viewer.pages ? m.files_opening({ page: String(viewer.page), pages: String(viewer.pages) }) : m.files_opening_page({ page: String(viewer.page) }),
+				elapsed: shortElapsed(viewerNow - viewer.started),
+				note: m.files_viewer_note_phone(),
+				errorBody: viewer.status === 'error' ? m.files_viewer_error_body({ page: String(viewer.page) }) : undefined,
+				page: viewer.page,
+				attempt: viewer.attempt,
+				downloadHref: `/attachments/${viewer.file.id}/content?download`,
+			}
+		: null}
+	{@const openPhoto = made
+		? {
+				name: m.chat_image_name({ index: String(made.index + 1) }),
+				meta: m.chat_image_made_by({ name: made.by }),
+				src: made.images[made.index].url,
+				where: m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) }),
+				downloadHref: `${made.images[made.index].url}?download`,
+			}
+		: photo
+			? {
+					name: photo.file.name,
+					meta: [fileMeta(photo.file), m.files_yours_phone()].filter(Boolean).join(' · '),
+					src: photo.src ?? `/attachments/${photo.file.id}/content`,
+					where: photo.count === 1 ? m.files_photo_where_phone_one() : m.files_photo_where_phone({ index: String(photo.index), count: String(photo.count) }),
+					downloadHref: photo.file.id ? `/attachments/${photo.file.id}/content?download` : (photo.src ?? ''),
+				}
+			: null}
+	<MobileFileSheets
+		{visionOpen}
+		visionGroups={vision.groups}
+		visionHidden={vision.hidden}
+		pdf={openPdf}
+		photo={openPhoto}
+		onPickVision={(key) => void pickVisionModel(key)}
+		onSendTextOnly={sendTextOnly}
+		onCloseVision={closeVision}
+		onPdfLoaded={viewerLoaded}
+		onPdfRetry={() => void loadViewer()}
+		onCloseViewer={() => void closeViewer()}
 	/>
+{:else}
+	{#if phone && visionOpen}
+		{#if !pane}
+			<ChatVisionMenu phone groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+		{:else}
+			<VisionModelMenu phone groups={vision.groups} hidden={vision.hidden} settingsHref="/settings/models" onpick={(key) => void pickVisionModel(key)} ontextonly={sendTextOnly} onclose={closeVision} />
+		{/if}
+	{/if}
+
+	{#if viewer && phone}{@render fileViewer(viewer)}{/if}
+
+	{#if made}
+		{@const shown = made.images[made.index]}
+		{#if !pane}
+			<ChatPhotoViewer
+				name={m.chat_image_name({ index: String(made.index + 1) })}
+				meta={m.chat_image_made_by({ name: made.by })}
+				src={shown.url}
+				where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
+				{phone}
+				downloadHref={`${shown.url}?download`}
+				onclose={() => void closeViewer()}
+			/>
+		{:else}
+			<PhotoViewer
+				name={m.chat_image_name({ index: String(made.index + 1) })}
+				meta={m.chat_image_made_by({ name: made.by })}
+				src={shown.url}
+				where={m.chat_image_where({ index: String(made.index + 1), count: String(made.images.length) })}
+				{phone}
+				downloadHref={`${shown.url}?download`}
+				onclose={() => void closeViewer()}
+			/>
+		{/if}
+	{/if}
+
+	{#if photo}
+		{@const shown = photo}
+		{#if !pane}
+			<ChatPhotoViewer
+				name={shown.file.name}
+				meta={[fileMeta(shown.file), phone ? m.files_yours_phone() : m.files_yours(), !phone && shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
+				src={shown.src ?? `/attachments/${shown.file.id}/content`}
+				where={phone
+					? shown.count === 1
+						? m.files_photo_where_phone_one()
+						: m.files_photo_where_phone({ index: String(shown.index), count: String(shown.count) })
+					: shown.count === 1
+						? m.files_photo_where_one()
+						: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
+				{phone}
+				downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
+				onclose={() => void closeViewer()}
+			/>
+		{:else}
+			<PhotoViewer
+				name={shown.file.name}
+				meta={[fileMeta(shown.file), phone ? m.files_yours_phone() : m.files_yours(), !phone && shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
+				src={shown.src ?? `/attachments/${shown.file.id}/content`}
+				where={phone
+					? shown.count === 1
+						? m.files_photo_where_phone_one()
+						: m.files_photo_where_phone({ index: String(shown.index), count: String(shown.count) })
+					: shown.count === 1
+						? m.files_photo_where_one()
+						: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
+				{phone}
+				downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
+				onclose={() => void closeViewer()}
+			/>
+		{/if}
+	{/if}
 {/if}
 
-{#if photo}
-	{@const shown = photo}
-	<PhotoViewer
-		name={shown.file.name}
-		meta={[fileMeta(shown.file), phone ? m.files_yours_phone() : m.files_yours(), !phone && shown.at ? m.files_sent_at({ time: shown.at }) : null].filter(Boolean).join(' · ')}
-		src={shown.src ?? `/attachments/${shown.file.id}/content`}
-		where={phone
-			? shown.count === 1
-				? m.files_photo_where_phone_one()
-				: m.files_photo_where_phone({ index: String(shown.index), count: String(shown.count) })
-			: shown.count === 1
-				? m.files_photo_where_one()
-				: m.files_photo_where({ index: String(shown.index), count: String(shown.count) })}
-		{phone}
-		downloadHref={shown.file.id ? `/attachments/${shown.file.id}/content?download` : (shown.src ?? '')}
-		onclose={() => void closeViewer()}
-	/>
-{/if}
+<style>
+	.cv-v4-pdf-frame {
+		min-height: 0;
+		width: 100%;
+		flex: 1;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface);
+	}
+
+	.cv-v4-stream-text {
+		margin: 0;
+		font-size: var(--nv-text-body);
+		line-height: 1.6;
+		color: var(--nv-text-2);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.cv-v4-stream-text[data-phone='true'] {
+		font-size: 16px;
+		line-height: 1.55;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-user {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-end;
+		gap: 5px;
+	}
+
+	.cv-v4-bubble {
+		max-width: 560px;
+		padding: 11px 14px;
+		border-radius: 16px 16px 4px 16px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+	}
+
+	.cv-v4-text {
+		margin: 0;
+		font-size: 14px;
+		line-height: 1.5;
+		color: var(--nv-text);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.cv-v4-handoff {
+		display: flex;
+		justify-content: center;
+		margin: 4px 0 10px;
+	}
+
+	.cv-v4-handoff span {
+		padding: 3px 10px;
+		border-radius: 999px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-size: 11.5px;
+		font-weight: 500;
+	}
+
+	.cv-v4-reply {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.cv-v4-reply[data-dimmed='true'] {
+		opacity: 0.45;
+	}
+
+	.cv-v4-rhead {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.cv-v4-speaker {
+		font-size: 13.5px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-role {
+		padding: 1px 7px;
+		border-radius: 6px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 11px;
+		font-weight: 500;
+	}
+
+	.cv-v4-rmeta {
+		margin-inline-start: auto;
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-del-body {
+		margin: 0;
+		font-size: 14px;
+		line-height: 1.55;
+		color: var(--nv-text-2);
+	}
+
+	.cv-v4-rbody {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		min-width: 0;
+	}
+
+	.cv-v4-user-meta {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-edit {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-3);
+		font-size: 11.5px;
+		cursor: pointer;
+		opacity: 0;
+		transition: opacity var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	.cv-v4-user:hover .cv-v4-edit,
+	.cv-v4-user:focus-within .cv-v4-edit {
+		opacity: 1;
+	}
+
+	.cv-v4-edit:hover {
+		color: var(--nv-text);
+	}
+
+	.cv-v4-ver {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.cv-v4-mini {
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		cursor: pointer;
+		padding: 0 3px;
+	}
+
+	.cv-v4-mini:disabled {
+		opacity: 0.35;
+		cursor: default;
+	}
+
+	.cv-v4-time {
+		color: var(--nv-text-3);
+	}
+
+	.cv-user-turn[data-fresh='true'] {
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out), transform var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		@starting-style {
+			.cv-user-turn[data-fresh='true'] {
+				opacity: 0;
+				transform: translateY(8px);
+			}
+		}
+	}
+
+	.cv-jump {
+		position: absolute;
+		top: -48px;
+		left: 50%;
+		z-index: 15;
+		transform: translateX(-50%) translateY(0) scale(1);
+		opacity: 1;
+		pointer-events: auto;
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out), transform var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	.cv-jump[data-shown='false'] {
+		opacity: 0;
+		transform: translateX(-50%) translateY(8px) scale(0.96);
+		pointer-events: none;
+		transition: opacity var(--nv-dur-fast) var(--nv-ease-out), transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.cv-drawer {
+		display: flex;
+		min-height: 0;
+		transition: opacity var(--nv-dur-menu) var(--nv-ease-drawer), transform var(--nv-dur-menu) var(--nv-ease-drawer);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		@starting-style {
+			.cv-drawer {
+				opacity: 0;
+				transform: translateX(24px);
+			}
+		}
+	}
+
+	.cv-v4-bubble-phone {
+		max-width: min(84%, 300px);
+	}
+
+	.cv-v4-bubble-phone .cv-v4-text {
+		font-size: 15px;
+		line-height: 1.45;
+	}
+
+	.cv-v4-bubble[data-failed='true'] {
+		border-color: var(--nv-danger);
+	}
+
+	.cv-v4-pending-meta {
+		margin: 0;
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 0 4px;
+	}
+
+	.cv-v4-pending-note {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-pending-note[data-tone='danger'] {
+		color: var(--nv-danger);
+	}
+
+	.cv-v4-pending-act {
+		border: 0;
+		background: transparent;
+		padding: 6px 4px;
+		min-height: 36px;
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--nv-text);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.cv-jump[data-phone='true'] {
+		left: auto;
+		right: 14px;
+		top: -52px;
+		transform: translateY(0) scale(1);
+	}
+
+	.cv-jump[data-phone='true'][data-shown='false'] {
+		transform: translateY(8px) scale(0.94);
+	}
+
+	.cv-v4-m-scroller {
+		padding: calc(74px + env(safe-area-inset-top, 0px)) 16px 0;
+	}
+
+	.cv-v4-m-scroller[data-has-banners='true'] {
+		padding-top: 12px;
+	}
+
+	.cv-v4-m-jump-btn {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 40px;
+		height: 40px;
+		border-radius: 999px;
+		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
+		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
+		backdrop-filter: blur(14px);
+		-webkit-backdrop-filter: blur(14px);
+		color: var(--nv-text);
+		box-shadow: var(--nv-shadow-md);
+		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+		transition: transform var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+	.cv-v4-m-jump-btn:active {
+		transform: scale(0.93);
+	}
+
+	.cv-v4-m-jump-badge {
+		position: absolute;
+		top: -6px;
+		right: -4px;
+		min-width: 18px;
+		height: 18px;
+		padding: 0 5px;
+		border-radius: 999px;
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		font-size: 10.5px;
+		font-weight: 700;
+		line-height: 18px;
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-m-proj-wrap {
+		display: flex;
+		justify-content: center;
+		padding: calc(68px + env(safe-area-inset-top, 0px)) 16px 0;
+	}
+
+	.cv-v4-m-proj-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		height: 30px;
+		max-width: 100%;
+		padding: 0 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid color-mix(in oklab, var(--nv-accent) 32%, var(--nv-border));
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-size: 12.5px;
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.cv-v4-m-proj-pill span {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.cv-v4-m-banners {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: calc(68px + env(safe-area-inset-top, 0px)) 14px 0;
+	}
+
+	.cv-v4-m-banners[data-below-proj='true'] {
+		padding-top: 8px;
+	}
+
+	.cv-v4-m-banner {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 9px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		font-size: 12.5px;
+		line-height: 1.4;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-m-banner[data-tone='warn'] {
+		border-color: color-mix(in oklab, var(--nv-warn) 36%, var(--nv-border));
+		background: var(--nv-warn-soft);
+	}
+
+	.cv-v4-m-banner[data-tone='accent'] {
+		border-color: color-mix(in oklab, var(--nv-accent) 36%, var(--nv-border));
+		background: var(--nv-accent-soft);
+	}
+
+	.cv-v4-m-banner-text {
+		min-width: 0;
+		flex: 1;
+	}
+
+	.cv-v4-m-banner-act {
+		border: 0;
+		background: transparent;
+		padding: 4px 6px;
+		font-size: 12.5px;
+		font-weight: 600;
+		color: var(--nv-text);
+		text-decoration: none;
+		cursor: pointer;
+		flex-shrink: 0;
+		touch-action: manipulation;
+	}
+
+	.cv-v4-m-working {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 6px 8px 6px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.cv-v4-m-work-stack {
+		display: inline-flex;
+		align-items: center;
+		flex-shrink: 0;
+	}
+
+	.cv-v4-m-work-item {
+		display: inline-flex;
+	}
+
+	.cv-v4-m-work-item + .cv-v4-m-work-item {
+		margin-left: -6px;
+	}
+
+	.cv-v4-m-work-label {
+		min-width: 0;
+		flex: 1;
+		font-size: 12.5px;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-cut-text {
+		margin: 0;
+		font-size: 15px;
+		line-height: 1.5;
+		color: var(--nv-text);
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.cv-v4-older-btn {
+		align-self: center;
+		border: 0;
+		background: transparent;
+		padding: 6px 10px;
+		border-radius: var(--nv-r-sm);
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		transition: color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cv-v4-older-btn:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
+	}
+
+	.cv-v4-older-loading {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		align-self: center;
+		padding: 5px 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-divider {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		width: 100%;
+		padding-block: 4px;
+	}
+
+	.cv-v4-divider-line {
+		flex: 1;
+		height: 1px;
+		background: var(--nv-border);
+	}
+
+	.cv-v4-divider-label {
+		font-family: var(--nv-font-mono);
+		font-size: 10.5px;
+		font-weight: 500;
+		letter-spacing: 0.05em;
+		text-transform: uppercase;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-divider[data-tone='accent'] .cv-v4-divider-line {
+		background: color-mix(in oklab, var(--nv-accent) 45%, transparent);
+	}
+
+	.cv-v4-divider[data-tone='accent'] .cv-v4-divider-label {
+		color: var(--nv-accent-text);
+	}
+
+	.cv-v4-deleted {
+		margin: 0;
+		display: flex;
+		width: 100%;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		padding: 10px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		font-size: 13px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-deleted-ic {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	.cv-v4-deleted-text {
+		min-width: 0;
+		flex: 1;
+		font-style: italic;
+	}
+
+	.cv-v4-deleted-undo {
+		border: 0;
+		background: transparent;
+		padding: 4px 8px;
+		border-radius: var(--nv-r-sm);
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.cv-v4-followups {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+
+	.cv-v4-followup-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 36px;
+		padding: 6px 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: 13px;
+		font-weight: 500;
+		text-align: left;
+		cursor: pointer;
+		touch-action: manipulation;
+		transition: border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cv-v4-followup-btn:hover {
+			border-color: var(--nv-border-strong);
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
+	}
+
+	.cv-v4-live-step {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		font-size: 13px;
+		color: var(--nv-text-2);
+	}
+
+	.cv-v4-pulse-dot {
+		width: 7px;
+		height: 7px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		animation: cv-pulse 1.4s ease-in-out infinite;
+	}
+
+	@keyframes cv-pulse {
+		0%,
+		100% {
+			opacity: 0.4;
+			transform: scale(0.9);
+		}
+		50% {
+			opacity: 1;
+			transform: scale(1.1);
+		}
+	}
+
+	.cv-v4-step-time {
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-jump-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		min-width: 36px;
+		height: 36px;
+		padding: 0 11px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		color: var(--nv-text);
+		box-shadow: var(--nv-shadow-sm);
+		cursor: pointer;
+		touch-action: manipulation;
+		transition: background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.cv-v4-jump-btn:active {
+		transform: scale(0.94);
+	}
+
+	.cv-v4-jump-count {
+		font-size: 11.5px;
+		font-weight: 600;
+		color: var(--nv-accent-text);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.cv-v4-sent {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		justify-content: flex-end;
+	}
+
+	.cv-v4-sent[data-align='start'] {
+		justify-content: flex-start;
+	}
+
+	.cv-v4-sent-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		max-width: min(100%, 260px);
+		padding: 6px 10px 6px 8px;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		text-align: left;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.cv-v4-sent-thumb {
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		object-fit: cover;
+		flex-shrink: 0;
+	}
+
+	.cv-v4-sent-ic {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 28px;
+		height: 28px;
+		border-radius: 8px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		flex-shrink: 0;
+	}
+
+	.cv-v4-sent-copy {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.cv-v4-sent-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13px;
+		font-weight: 500;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-sent-meta {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-note {
+		margin: 0;
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		font-size: 12px;
+		line-height: 1.4;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-note[data-align='end'] {
+		align-self: flex-end;
+	}
+
+	.cv-v4-note[data-boxed='true'] {
+		display: flex;
+		width: 100%;
+		padding: 10px 12px;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+	}
+
+	.cv-v4-note[data-tone='danger'] {
+		color: var(--nv-danger);
+	}
+
+	.cv-v4-note-ic {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	.cv-v4-files-col {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.cv-v4-files-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		overflow-x: auto;
+		padding: 4px 2px 2px;
+	}
+
+	.cv-v4-fix-wrap {
+		position: relative;
+	}
+
+	.cv-v4-fix {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 9px 12px;
+		border-radius: 14px;
+		border: 1px solid color-mix(in oklab, var(--nv-warn) 38%, var(--nv-border));
+		background: var(--nv-warn-soft);
+	}
+
+	.cv-v4-fix-text {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		font-size: 12.5px;
+		color: var(--nv-text);
+	}
+
+	.cv-v4-fix-acts {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.cv-v4-fix-primary,
+	.cv-v4-fix-ghost {
+		min-height: 32px;
+		padding: 0 10px;
+		border-radius: 999px;
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.cv-v4-fix-primary {
+		border: 0;
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.cv-v4-fix-ghost {
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+	}
+
+	.cv-v4-images {
+		margin: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+	}
+
+	.cv-v4-img-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.cv-v4-img-grid[data-phone='true'] {
+		gap: 6px;
+	}
+
+	.cv-v4-img-grid[data-single='true'] {
+		grid-template-columns: minmax(0, 356px);
+	}
+
+	.cv-v4-img-tile {
+		position: relative;
+		box-sizing: border-box;
+		height: 200px;
+		padding: 0;
+		border: 1px solid var(--nv-border);
+		border-radius: 14px;
+		overflow: hidden;
+		background: var(--nv-surface-2);
+	}
+
+	.cv-v4-img-btn {
+		display: block;
+		width: 100%;
+		cursor: pointer;
+	}
+
+	.cv-v4-img-tile[data-hero='true'] {
+		grid-column: 1 / -1;
+		height: 200px;
+	}
+
+	.cv-v4-img-grid[data-phone='true'] .cv-v4-img-tile:not([data-hero='true']) {
+		height: 140px;
+	}
+
+	.cv-v4-img-tile img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.cv-v4-img-actions {
+		position: absolute;
+		top: 10px;
+		right: 10px;
+		display: flex;
+		gap: 6px;
+		opacity: 0;
+		transition: opacity var(--nv-dur-fast) ease;
+	}
+
+	.cv-v4-img-tile:hover .cv-v4-img-actions,
+	.cv-v4-img-tile:focus-within .cv-v4-img-actions {
+		opacity: 1;
+	}
+
+	.cv-v4-img-act {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: 8px;
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-bg);
+		color: var(--nv-text);
+		cursor: pointer;
+		text-decoration: none;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) {
+		.cv-v4-img-act:hover {
+			background: var(--nv-surface-2);
+		}
+	}
+
+	.cv-v4-img-making {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		height: 200px;
+		border-radius: 14px;
+		border: 1px dashed var(--nv-border-strong);
+		background: var(--nv-surface);
+		font-size: 12.5px;
+		color: var(--nv-text-2);
+	}
+
+	.cv-v4-img-meta {
+		margin: 0;
+		font-family: var(--nv-font-mono);
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-estimate {
+		margin: 0;
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		font-family: var(--nv-font-mono);
+		font-size: 11.5px;
+		color: var(--nv-text-3);
+	}
+
+	.cv-v4-estimate[data-high='true'] {
+		color: var(--nv-warn);
+	}
+
+	.cv-v4-estimate-warn {
+		padding: 1px 6px;
+		border-radius: var(--nv-r-pill);
+		background: color-mix(in srgb, var(--nv-warn) 14%, transparent);
+		font-family: inherit;
+		font-weight: 500;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.cv-v4-pulse-dot {
+			animation: none;
+		}
+		.cv-jump,
+		.cv-jump[data-shown='false'] {
+			transform: translateX(-50%);
+		}
+		.cv-jump[data-phone='true'],
+		.cv-jump[data-phone='true'][data-shown='false'] {
+			transform: none;
+		}
+	}
+</style>

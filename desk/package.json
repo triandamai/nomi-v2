@@ -9,8 +9,6 @@
 	"scripts": {
 		"dev": "vite dev --port 5180 --strictPort",
 		"build": "vite build",
-		"build:cf": "DEPLOY_TARGET=cloudflare vite build",
-		"deploy:cf": "npm run build:cf && npx --yes wrangler@4.151.1 deploy",
 		"preview": "vite preview --port 4180 --strictPort",
 		"prepare": "node scripts/link-ds.mjs && (svelte-kit sync || echo \"\")",
 		"check": "svelte-kit sync && node scripts/check.mjs",

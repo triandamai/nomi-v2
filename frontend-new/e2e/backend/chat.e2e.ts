@@ -174,7 +174,7 @@ test('a chat is renamed and pinned from its menu, and deleted with a moment to u
 	await expect.poll(async () => (await api(account, `/api/sessions/${id}/messages`)).status).toBe(404);
 });
 
-test('the Chats page lists chats, pinned first, and finds one', async ({ page, context }) => {
+test('the Chats messenger opens the latest chat in split-pane, lists 1:1 crew in rail, and searches', async ({ page, context }) => {
 	const account = await createAccount();
 	const kopi = await chatWith(account, 'Menu kopi susu');
 	const arisan = await chatWith(account, 'Jadwal arisan');
@@ -185,70 +185,90 @@ test('the Chats page lists chats, pinned first, and finds one', async ({ page, c
 	await signInAs(context, account);
 	await open(page, '/chats');
 
-	await expect(page.getByRole('heading', { level: 1, name: 'Chats' })).toBeVisible();
-	await expect(page.getByText('Every chat with the crew, newest first.')).toBeVisible();
-	const list = thread(page);
-	await expect(list.getByRole('region', { name: 'Pinned' }).locator(`a[href="/chat/${kopi}"]`)).toBeVisible();
-	await expect(list.getByRole('region', { name: 'Today' }).getByText(`Nomi: ${REPLY}`)).toBeVisible();
-	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(2);
+	await expect(page).toHaveURL(new RegExp(`/chat/${kopi}$`));
+	const rail = page.getByRole('navigation', { name: 'Main' });
+	await expect(rail.locator(`a[href="/chat/${kopi}"]`)).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Koda/ })).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Dana/ })).toBeVisible();
+	await expect(thread(page).getByText(REPLY)).toBeVisible();
 
-	await list.getByRole('searchbox', { name: 'Search chats' }).fill('arisan');
-	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
-	await list.getByRole('searchbox', { name: 'Search chats' }).fill('tidak ada');
-	await expect(list.getByText('No chats match')).toBeVisible();
+	await rail.getByRole('searchbox', { name: 'Search chats' }).fill('arisan');
+	await expect(rail.locator(`a[href="/chat/${arisan}"]`)).toBeVisible();
+	await expect(rail.locator(`a[href="/chat/${kopi}"]`)).toHaveCount(0);
+	await rail.getByRole('searchbox', { name: 'Search chats' }).fill('tidak ada');
+	await expect(rail.getByText('No chats match')).toBeVisible();
 });
 
-test('the Chats page says who is working, filters, and its menu renames, moves and pins', async ({ page, context }) => {
+test('custom agent end-to-end: create, chat 1:1 DM, summon into group, edit instructions, and remove', async ({ page, context }) => {
 	const account = await createAccount();
-	const kopi = await chatWith(account, 'Menu kopi susu');
-	const deck = await chatWith(account, 'Pitch deck es kopi');
-	await named(account, kopi, 'Menu kopi susu');
-	await named(account, deck, 'Pitch deck es kopi');
-	await idle(account);
-	const org = (await json<{ orgs: { id: string }[] }>(api(account, '/api/orgs'))).orgs[0].id;
-	await api(account, '/api/preferences/project-org', { method: 'PUT', body: JSON.stringify({ org_id: org }) });
-	expect((await api(account, '/api/projects', { method: 'POST', body: JSON.stringify({ org_id: org }) })).ok).toBe(true);
-	const project = (await json<{ projects: { id: string; name: string }[] }>(api(account, '/api/projects'))).projects[0];
-	await seedWorking(deck, 'design');
 	await signInAs(context, account);
 	await open(page, '/chats');
 
-	const list = thread(page);
-	const working = list.getByRole('region', { name: 'Working now' });
-	await expect(working.getByRole('link', { name: 'Pitch deck es kopi' })).toBeVisible();
-	await expect(working.getByText('Sora is working')).toBeVisible();
-	await expect(page.getByText('2 chats · 1 working')).toBeVisible();
+	const rail = page.getByRole('navigation', { name: 'Main' });
+	await rail.getByRole('button', { name: 'New', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'New crew' }).click();
 
-	const filters = list.getByRole('radiogroup', { name: 'Show chats' });
-	await filters.getByRole('radio', { name: /^Working/ }).click();
-	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
-	await filters.getByRole('radio', { name: /^Pinned/ }).click();
-	await expect(list.getByText('No chats here')).toBeVisible();
-	await list.getByRole('button', { name: 'All', exact: true }).click();
-	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(2);
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('heading', { name: 'What’s the job?' })).toBeVisible();
+	await dialog.getByRole('textbox').fill('Help me outline manga story arcs and character beats');
+	await dialog.getByRole('button', { name: 'Next' }).click();
 
-	const row = list.getByRole('link', { name: 'Menu kopi susu' });
-	await row.focus();
-	await page.keyboard.press('F2');
-	const field = list.getByRole('textbox');
-	await field.fill('Menu kopi susu Bu Sri');
-	await field.press('Enter');
-	await expect(list.getByRole('link', { name: 'Menu kopi susu Bu Sri' })).toBeVisible();
+	await expect(dialog.getByRole('heading', { name: 'Give it a name and a look' })).toBeVisible();
+	await dialog.getByRole('textbox', { name: 'Name' }).fill('Master Oda');
+	await dialog.getByRole('radio', { name: 'Mint' }).click();
+	await dialog.getByRole('radio', { name: 'Starburst' }).click();
+	await dialog.getByRole('button', { name: 'Make it' }).click();
 
-	await list.getByRole('link', { name: 'Menu kopi susu Bu Sri' }).hover();
-	await list.getByRole('button', { name: 'More for Menu kopi susu Bu Sri' }).click();
-	await page.getByRole('menuitem', { name: 'Move to a project' }).click();
-	const dialog = page.getByRole('dialog', { name: 'Move chat to a project' });
-	await dialog.getByRole('radio', { name: project.name }).check();
-	await dialog.getByRole('button', { name: 'Move chat' }).click();
-	await expect(list.getByRole('link', { name: project.name, exact: true })).toHaveAttribute('href', `/projects/${project.id}`);
+	await expect(page).toHaveURL(/\/chat\/new\?agent=Master%20Oda$/);
+	await expect(page.getByRole('banner').getByText('Master Oda')).toBeVisible();
+	await expect(page.getByRole('heading', { name: /Hi, I’m Master Oda/ })).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Master Oda/ })).toBeVisible();
 
-	await list.getByRole('link', { name: 'Menu kopi susu Bu Sri' }).hover();
-	await list.getByRole('button', { name: 'More for Menu kopi susu Bu Sri' }).click();
-	await page.getByRole('menuitem', { name: 'Pin to top' }).click();
-	await expect(list.getByRole('region', { name: 'Pinned' }).getByRole('link', { name: 'Menu kopi susu Bu Sri' })).toBeVisible();
-	await filters.getByRole('radio', { name: /^In a project/ }).click();
-	await expect(list.locator('a[href^="/chat/"]')).toHaveCount(1);
+	// Send first message with Enter -> creates persistent 1:1 DM bound to Master Oda.
+	await composer(page).fill('Plan arc 1');
+	await composer(page).press('Enter');
+	await expect(page).toHaveURL(CHAT_URL);
+	const odaChatUrl = page.url();
+	await expect(page.getByRole('banner').getByText('Master Oda')).toBeVisible();
+	await expect(thread(page).getByText(REPLY)).toBeVisible();
+
+	// Switch to Dana, then click Master Oda -> resumes the same 1:1 DM session.
+	await rail.getByRole('link', { name: /Dana/ }).click();
+	await expect(page).toHaveURL(/\/chat\/new\?crew=dana$/);
+	await rail.getByRole('link', { name: /Master Oda/ }).click();
+	await expect(page).toHaveURL(odaChatUrl);
+	await expect(page.getByRole('banner').getByText('Master Oda')).toBeVisible();
+
+	// Summon @Dana from Master Oda's 1:1 DM -> opens a dedicated group chat.
+	await composer(page).fill('@Dana split the art budget for arc 1');
+	await composer(page).press('Enter');
+	await expect(page).toHaveURL(CHAT_URL);
+	await expect(page).not.toHaveURL(odaChatUrl);
+	await expect(page.getByRole('banner').getByText('Master Oda & Dana')).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Master Oda & Dana/ })).toBeVisible();
+
+	// Go back to Master Oda -> edit instructions -> then remove custom agent.
+	const odaPath = new URL(odaChatUrl).pathname;
+	await rail.locator(`a[href="${odaPath}"]`).click();
+	await expect(page).toHaveURL(odaChatUrl);
+	await page.getByRole('button', { name: 'Chat options' }).click();
+	await page.getByRole('menuitem', { name: 'Crew settings' }).click();
+
+	const settingsDialog = page.getByRole('dialog', { name: 'Master Oda' });
+	const instructions = settingsDialog.getByRole('textbox', { name: /Instructions/ });
+	await expect(instructions).toHaveValue('Help me outline manga story arcs and character beats');
+	await instructions.fill('Always include a 3-beat outline.');
+	await settingsDialog.getByRole('button', { name: 'Save changes' }).click();
+	await expect(page.getByText('Updated Master Oda')).toBeVisible();
+
+	// Re-open Agent settings and verify persisted instructions, then remove agent.
+	await page.getByRole('button', { name: 'Chat options' }).click();
+	await page.getByRole('menuitem', { name: 'Crew settings' }).click();
+	await expect(settingsDialog.getByRole('textbox', { name: /Instructions/ })).toHaveValue('Always include a 3-beat outline.');
+	await settingsDialog.getByRole('button', { name: 'Remove crew' }).click();
+	await settingsDialog.getByRole('button', { name: 'Confirm remove' }).click();
+	await expect(page.getByText('Master Oda removed from your crew')).toBeVisible();
+	await expect(rail.getByRole('link', { name: /^Master Oda$/ })).toHaveCount(0);
 });
 
 test('a chat that isn’t there, or is someone else’s, says so', async ({ page, context }) => {
@@ -265,7 +285,7 @@ test('a chat that isn’t there, or is someone else’s, says so', async ({ page
 	}
 });
 
-test('a reply that thought first folds its thinking, counted in words, and opens to it', async ({ page, context }) => {
+test('a reply that thought first folds its thinking in the timeline, and opens to it', async ({ page, context }) => {
 	const account = await createAccount();
 	const id = await chatWith(account, 'Halo Nomi');
 	await signInAs(context, account);
@@ -274,10 +294,96 @@ test('a reply that thought first folds its thinking, counted in words, and opens
 	await expect(thread(page).getByText(REPLY)).toHaveCount(1);
 	await send(page, 'Satu lagi, ya');
 	await expect(thread(page).getByText(REPLY)).toHaveCount(2);
-	const thought = thread(page).getByRole('button', { name: /^(Thought for \d+s|Thinking) 10 words$/ }).last();
+	const thought = thread(page).getByRole('button', { name: /Worked for \d+s/ }).last();
 	await expect(thought).toHaveAttribute('aria-expanded', 'false');
-	await expect(thought).toContainText('(10)');
 	await thought.click();
 	await expect(thought).toHaveAttribute('aria-expanded', 'true');
 	await expect(thread(page).getByText('Thinking through a fake response for local development and testing.').last()).toBeVisible();
+});
+
+test('multi-agent groups: 3 agents from /chat/new opens a group, adding a 4th expands it, and clicking between groups switches messages', async ({ page, context }) => {
+	const account = await createAccount();
+	await signInAs(context, account);
+	await open(page, '/chat/new');
+
+	// Start a 3-agent group directly from /chat/new.
+	await composer(page).fill('@Dana @Koda @Sora launch warung app');
+	await composer(page).press('Enter');
+	await expect(page).toHaveURL(CHAT_URL);
+	const group1Url = page.url();
+	await expect(page.getByRole('banner').getByText('Dana, Koda & Sora')).toBeVisible();
+	await expect(thread(page).getByText('@Dana @Koda @Sora launch warung app')).toBeVisible();
+	await expect(thread(page).getByText(REPLY)).toBeVisible();
+
+	const rail = page.getByRole('navigation', { name: 'Main' });
+	await expect(rail.getByRole('link', { name: /Dana, Koda & Sora/ })).toBeVisible();
+
+	// Add a 4th agent inside the existing group -> expands it without replacing it.
+	await composer(page).fill('@Kala schedule the launch reminder');
+	await composer(page).press('Enter');
+	await expect(page.getByRole('banner').getByText('Dana, Koda +2')).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Dana, Koda \+2/ })).toBeVisible();
+
+	// Start a second group from /chat/new -> both groups remain in Groups rail.
+	await open(page, '/chat/new');
+	await composer(page).fill('@Nomi @Dana review weekly spend');
+	await composer(page).press('Enter');
+	await expect(page).toHaveURL(CHAT_URL);
+	const group2Url = page.url();
+	await expect(page).not.toHaveURL(group1Url);
+	await expect(page.getByRole('banner').getByText('Nomi & Dana')).toBeVisible();
+	await expect(thread(page).getByText('@Nomi @Dana review weekly spend')).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Dana, Koda \+2/ })).toBeVisible();
+	await expect(rail.getByRole('link', { name: /Nomi & Dana/ })).toBeVisible();
+
+	// Click back to Group 1 -> ChatView cleanly switches messages!
+	await rail.getByRole('link', { name: /Dana, Koda \+2/ }).click();
+	await expect(page).toHaveURL(group1Url);
+	await expect(thread(page).getByText('@Dana @Koda @Sora launch warung app')).toBeVisible();
+	await expect(thread(page).getByText('@Nomi @Dana review weekly spend')).toHaveCount(0);
+
+	// Click back to Group 2 -> ChatView switches back cleanly!
+	await rail.getByRole('link', { name: /Nomi & Dana/ }).click();
+	await expect(page).toHaveURL(group2Url);
+	await expect(thread(page).getByText('@Nomi @Dana review weekly spend')).toBeVisible();
+	await expect(thread(page).getByText('@Dana @Koda @Sora launch warung app')).toHaveCount(0);
+
+	const group1Link = rail.getByRole('link', { name: /Dana, Koda \+2/ });
+	await group1Link.click({ button: 'right' });
+	const groupMenu = page.getByRole('menu', { name: 'Dana, Koda +2 options' });
+	await expect(groupMenu).toBeVisible();
+	await groupMenu.getByRole('menuitem', { name: 'Pin' }).click();
+	await expect(group1Link.getByLabel('Pinned')).toBeVisible();
+
+	await group1Link.click({ button: 'right' });
+	await page.getByRole('menu', { name: 'Dana, Koda +2 options' }).getByRole('menuitem', { name: 'Rename group' }).click();
+	const renameDialog = page.getByRole('dialog', { name: 'Rename group' });
+	await expect(renameDialog).toBeVisible();
+	await renameDialog.getByLabel('Group name').fill('Launch Squad');
+	await renameDialog.getByRole('button', { name: 'Save' }).click();
+	await expect(renameDialog).toHaveCount(0);
+
+	const renamedLink = rail.getByRole('link', { name: /Launch Squad/ });
+	await expect(renamedLink).toBeVisible();
+	await renamedLink.click();
+	await expect(page.getByRole('banner').getByText('Launch Squad')).toBeVisible();
+
+	await expect(rail.getByRole('tab', { name: 'Crew' })).toHaveAttribute('aria-selected', 'true');
+	await expect(rail.getByRole('tab', { name: 'App' })).toHaveAttribute('aria-selected', 'false');
+
+	await page.getByRole('banner').getByRole('button', { name: 'Launch Squad' }).click();
+	const membersMenu = page.getByRole('menu', { name: 'Crew in this group' });
+	await expect(membersMenu).toBeVisible();
+	await expect(membersMenu.getByText('In this group · 4')).toBeVisible();
+	await membersMenu.getByRole('menuitem', { name: 'Nomi' }).click();
+	await expect(composer(page)).toHaveValue(/@Nomi /);
+
+	await renamedLink.click({ button: 'right' });
+	await page.getByRole('menu', { name: 'Launch Squad options' }).getByRole('menuitem', { name: 'Delete group' }).click();
+	const deleteDialog = page.getByRole('dialog', { name: 'Delete group' });
+	await expect(deleteDialog).toBeVisible();
+	await deleteDialog.getByRole('button', { name: 'Delete group' }).click();
+	await expect(deleteDialog).toHaveCount(0);
+	await expect(rail.getByRole('link', { name: /Launch Squad/ })).toHaveCount(0);
+	await expect(rail.getByRole('link', { name: /Nomi & Dana/ })).toBeVisible();
 });

@@ -5,7 +5,7 @@
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_database.rs`, `project_database_edit.rs`, `project_secrets.rs`, `project_relay.rs`, `project_usage.rs`
 - **Preview:** `/redesign?view=build&tool=database`
-- **Pen:** `docs/ux/flows/BUILD-06-data-and-ops.pen`
+- **Flow:** `docs/ux/flows/BUILD-06-data-and-ops.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

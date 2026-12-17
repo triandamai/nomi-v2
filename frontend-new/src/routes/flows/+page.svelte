@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { browser, dev } from '$app/environment';
+	import { tick } from 'svelte';
 	import { page } from '$app/state';
 	import {
 		ArrowUpRight,
@@ -14,6 +15,7 @@
 	} from '@lucide/svelte';
 	import '$lib/ui/tokens.css';
 	import catalog from 'virtual:nomi-flows';
+	import { storyCaptureLoaders } from 'virtual:nomi-flow-captures';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
@@ -26,22 +28,19 @@
 	import CommandPalette, { type CommandItem } from '$lib/ui/shells/CommandPalette.svelte';
 	import {
 		addEdge,
-		addElementNode,
 		addFrame,
 		applyViewportPreview,
-		createStarterPenForStory,
+		createStarterFlowForStory,
 		deleteEdge,
-		deleteNodeOrFrame,
-		exportSceneToSVG,
-		importRawPenIntoStory,
+		deleteFrame,
+		importRawFlowIntoStory,
 		moveFrame,
-		parseNomiPen,
+		parseNomiFlow,
 		resizeFrame,
+		resolveFrameCapturePath,
 		routeToLivePath,
 		updateEdge,
-		updateFrameMeta,
-		updateNodeProps,
-		type InsertElementKind,
+		updateFrame,
 	} from '$lib/flows/document';
 	import {
 		VIEWPORT_PRESETS,
@@ -49,12 +48,13 @@
 		type FlowDomainMeta,
 		type FlowEdge,
 		type FlowEdgeSide,
-		type FlowFrameMeta,
+		type FlowFrame,
+		type FlowInspectElement,
 		type FlowPlatform,
+		type FlowStoryCapturesPayload,
 		type FlowStoryRecord,
 		type FlowTheme,
-		type NomiPenDocument,
-		type NomiPenNode,
+		type NomiFlowDocument,
 	} from '$lib/flows/types';
 	import DeploySwitcher from './DeploySwitcher.svelte';
 	import DevSidebar from './DevSidebar.svelte';
@@ -92,15 +92,18 @@
 	let sidebarMode = $state<'pages' | 'dev'>('pages');
 	let platform = $state<FlowPlatform>('web');
 	let theme = $state<FlowTheme>('dark');
-	let presetId = $state('pen-default');
+	let presetId = $state('flow-default');
 	let selectedDeployId = $state(catalog.deploys[0]?.id ?? '');
 	let activeStoryId = $state<string | null>(
-		catalog.stories.find((s) => s.penJson)?.id ?? null,
+		catalog.stories.find((s) => s.capturedFrameCount > 0)?.id ??
+			catalog.stories.find((s) => s.flowJson)?.id ??
+			null,
 	);
 	let editMode = $state(false);
 	let inspectorOpen = $state(false);
-	let selectedNodeId = $state<string | null>(null);
+	let selectedFrameId = $state<string | null>(null);
 	let selectedEdgeId = $state<string | null>(null);
+	let selectedInspect = $state<{ frameId: string; elementId: string } | null>(null);
 	let liveFrameIds = $state<string[]>([]);
 	let paletteOpen = $state(false);
 	let saving = $state(false);
@@ -115,14 +118,16 @@
 	let newStoryError = $state('');
 
 	let canvasRef = $state<FlowCanvas>();
-	let docsByStory = $state<Record<string, NomiPenDocument>>({});
+	let docsByStory = $state<Record<string, NomiFlowDocument>>({});
+	let capturesByStory = $state<Record<string, FlowStoryCapturesPayload>>({});
+	let loadingCapturesFor = $state<string | null>(null);
 	let dirtyByStory = $state<Record<string, boolean>>({});
-	let undoByStory = $state<Record<string, NomiPenDocument[]>>({});
-	let redoByStory = $state<Record<string, NomiPenDocument[]>>({});
+	let undoByStory = $state<Record<string, NomiFlowDocument[]>>({});
+	let redoByStory = $state<Record<string, NomiFlowDocument[]>>({});
 	let collapsedDomains = $state<Record<string, boolean>>({});
 
 	const canSaveAnywhere = $derived(canWriteDisk || hostConfig.canWrite || Boolean(userGitHubToken));
-	const saveLabel = $derived(canWriteDisk ? 'Save .pen' : canSaveAnywhere ? 'Save PR' : 'Connect & Save');
+	const saveLabel = $derived(canWriteDisk ? 'Save flow' : canSaveAnywhere ? 'Save PR' : 'Connect & Save');
 
 	function hostedHeaders(): Record<string, string> {
 		const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -131,7 +136,7 @@
 	}
 
 	async function syncHostedConfig(tokenOverride?: string) {
-		if (canWriteDisk || !browser) return;
+		if (!__DS_STATIC__ || !browser) return;
 		const headers: Record<string, string> = {};
 		const tok = tokenOverride ?? userGitHubToken;
 		if (tok) headers['X-GitHub-Token'] = tok;
@@ -196,30 +201,60 @@
 		}
 	});
 
+	$effect(() => {
+		if (!browser || !activeStoryId) return;
+		const storyId = activeStoryId;
+		if (capturesByStory[storyId]) return;
+		const loader = storyCaptureLoaders[storyId];
+		if (!loader) return;
+		let cancelled = false;
+		loadingCapturesFor = storyId;
+		void loader()
+			.then((mod) => {
+				if (!cancelled) {
+					capturesByStory = { ...capturesByStory, [storyId]: mod.default };
+				}
+			})
+			.finally(() => {
+				if (!cancelled && loadingCapturesFor === storyId) {
+					loadingCapturesFor = null;
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
+
 	const activeStory = $derived(activeStoryId ? stories.find((s) => s.id === activeStoryId) ?? null : null);
+	const activePayload = $derived<FlowStoryCapturesPayload>(
+		activeStoryId ? capturesByStory[activeStoryId] ?? { images: {}, inspect: {} } : { images: {}, inspect: {} },
+	);
+	const activeCaptures = $derived(activePayload.images);
+	const activeInspectByCapture = $derived(activePayload.inspect);
+	const capturesLoading = $derived(activeStoryId !== null && loadingCapturesFor === activeStoryId);
 
 	const presetOptions = $derived([
-		{ value: 'pen-default', label: 'Saved .pen layout' },
+		{ value: 'flow-default', label: 'Saved flow layout' },
 		...VIEWPORT_PRESETS.filter((p) => p.platform === platform).map((p) => ({ value: p.id, label: p.label })),
 	]);
 
 	const activePreset = $derived(
-		presetId === 'pen-default' ? null : VIEWPORT_PRESETS.find((p) => p.id === presetId) ?? null,
+		presetId === 'flow-default' ? null : VIEWPORT_PRESETS.find((p) => p.id === presetId) ?? null,
 	);
 
 	$effect(() => {
 		if (!presetOptions.some((o) => o.value === presetId)) {
-			presetId = 'pen-default';
+			presetId = 'flow-default';
 		}
 	});
 
-	const baseDoc = $derived.by<NomiPenDocument | null>(() => {
+	const baseDoc = $derived.by<NomiFlowDocument | null>(() => {
 		if (!activeStory) return null;
 		const edited = docsByStory[activeStory.id];
 		if (edited) return edited;
-		if (!activeStory.penJson) return null;
+		if (!activeStory.flowJson) return null;
 		try {
-			return JSON.parse(activeStory.penJson) as NomiPenDocument;
+			return JSON.parse(activeStory.flowJson) as NomiFlowDocument;
 		} catch {
 			return null;
 		}
@@ -231,17 +266,26 @@
 			return JSON.stringify(applyViewportPreview(baseDoc, activePreset.width, activePreset.height, activePreset.viewport));
 		}
 		if (baseDoc) return JSON.stringify(baseDoc);
-		return activeStory.penJson;
+		return activeStory.flowJson;
 	});
 
-	const activeScene = $derived(activeRawJson ? parseNomiPen(activeRawJson, theme) : null);
+	const activeScene = $derived(activeRawJson ? parseNomiFlow(activeRawJson) : null);
+	const selectedInspectFrame = $derived(
+		activeScene && selectedInspect ? activeScene.frames.find((f) => f.id === selectedInspect!.frameId) ?? null : null,
+	);
+	const selectedInspectElement = $derived.by<FlowInspectElement | null>(() => {
+		if (!selectedInspectFrame || !selectedInspect) return null;
+		const rel = resolveFrameCapturePath(selectedInspectFrame, theme);
+		if (!rel) return null;
+		return (activeInspectByCapture[rel] ?? []).find((el) => el.id === selectedInspect!.elementId) ?? null;
+	});
 	const isDirty = $derived(activeStory ? !!dirtyByStory[activeStory.id] : false);
 	const canUndo = $derived(activeStory ? (undoByStory[activeStory.id]?.length ?? 0) > 0 : false);
 	const canRedo = $derived(activeStory ? (redoByStory[activeStory.id]?.length ?? 0) > 0 : false);
 	const allLive = $derived(
 		!!activeScene &&
 			activeScene.frames.length > 0 &&
-			activeScene.frames.every((f) => !f.meta.liveRoute || liveFrameIds.includes(f.id)),
+			activeScene.frames.every((f) => !f.liveRoute || liveFrameIds.includes(f.id)),
 	);
 
 	const domainGroups = $derived.by(() => {
@@ -274,7 +318,7 @@
 			id: s.id,
 			group: s.domain,
 			label: `${s.id} · ${s.title}`,
-			meta: s.penJson ? `${s.status} · .pen` : s.status,
+			meta: s.capturedFrameCount > 0 ? `${s.status} · ${s.capturedFrameCount} shots` : s.status,
 		})),
 	]);
 
@@ -288,8 +332,9 @@
 
 	function selectStory(storyId: string | null) {
 		activeStoryId = storyId;
-		selectedNodeId = null;
+		selectedFrameId = null;
 		selectedEdgeId = null;
+		selectedInspect = null;
 		liveFrameIds = [];
 		mobileDrawerOpen = false;
 		if (browser) {
@@ -300,7 +345,7 @@
 		}
 	}
 
-	function currentWorkingDoc(): NomiPenDocument | null {
+	function currentWorkingDoc(): NomiFlowDocument | null {
 		if (!activeScene) return null;
 		return activeScene.doc;
 	}
@@ -314,11 +359,11 @@
 		redoByStory = { ...redoByStory, [activeStory.id]: [] };
 	}
 
-	function commitDoc(storyId: string, nextDoc: NomiPenDocument, recordHistory = true) {
+	function commitDoc(storyId: string, nextDoc: NomiFlowDocument, recordHistory = true) {
 		if (recordHistory) recordUndoPoint();
 		docsByStory = { ...docsByStory, [storyId]: nextDoc };
 		dirtyByStory = { ...dirtyByStory, [storyId]: true };
-		if (presetId !== 'pen-default') presetId = 'pen-default';
+		if (presetId !== 'flow-default') presetId = 'flow-default';
 	}
 
 	function handleMoveFrame(frameId: string, x: number, y: number) {
@@ -331,14 +376,9 @@
 		commitDoc(activeStory.id, resizeFrame(activeScene.doc, frameId, width, height), false);
 	}
 
-	function handleUpdateNode(nodeId: string, patch: Partial<NomiPenNode>) {
+	function handleUpdateFrame(frameId: string, patch: Partial<FlowFrame>) {
 		if (!activeStory || !activeScene) return;
-		commitDoc(activeStory.id, updateNodeProps(activeScene.doc, nodeId, patch));
-	}
-
-	function handleUpdateFrameMeta(frameId: string, patch: Partial<FlowFrameMeta>) {
-		if (!activeStory || !activeScene) return;
-		commitDoc(activeStory.id, updateFrameMeta(activeScene.doc, frameId, patch));
+		commitDoc(activeStory.id, updateFrame(activeScene.doc, frameId, patch));
 	}
 
 	function handleCreateEdge(
@@ -346,12 +386,10 @@
 		toFrameId: string,
 		fromSide: FlowEdgeSide,
 		toSide: FlowEdgeSide,
-		fromNodeId?: string,
 	) {
 		if (!activeStory || !activeScene) return;
 		const { doc, edgeId } = addEdge(activeScene.doc, {
 			fromFrameId,
-			fromNodeId,
 			toFrameId,
 			fromSide,
 			toSide,
@@ -359,7 +397,7 @@
 			kind: 'happy',
 		});
 		commitDoc(activeStory.id, doc);
-		selectedNodeId = null;
+		selectedFrameId = null;
 		selectedEdgeId = edgeId;
 		inspectorOpen = true;
 		pushToast('Connected flow arrow', 'Edit label in the inspector.');
@@ -376,52 +414,37 @@
 		if (selectedEdgeId === edgeId) selectedEdgeId = null;
 	}
 
-	function handleDeleteNode(nodeId: string) {
+	function handleDeleteFrame(frameId: string) {
 		if (!activeStory || !activeScene) return;
-		commitDoc(activeStory.id, deleteNodeOrFrame(activeScene.doc, nodeId));
-		if (selectedNodeId === nodeId) selectedNodeId = null;
+		commitDoc(activeStory.id, deleteFrame(activeScene.doc, frameId));
+		if (selectedFrameId === frameId) selectedFrameId = null;
 	}
 
 	function handleDeleteSelected() {
 		if (selectedEdgeId) handleDeleteEdge(selectedEdgeId);
-		else if (selectedNodeId) handleDeleteNode(selectedNodeId);
+		else if (selectedFrameId) handleDeleteFrame(selectedFrameId);
 	}
 
 	function handleAddFrame() {
 		if (!activeStory || !activeScene) return;
-		const rightmost = activeScene.frames.reduce((max, f) => Math.max(max, f.x + f.width), -100);
-		const targetW = activePreset?.width ?? 393;
-		const targetH = activePreset?.height ?? 740;
-		const targetVp = activePreset?.viewport ?? 'mobile';
+		const rightmost = activeScene.frames.reduce((max, f) => Math.max(max, f.x + f.width), -140);
+		const targetW = activePreset?.width ?? 1280;
+		const targetH = activePreset?.height ?? 800;
+		const targetVp = activePreset?.viewport ?? 'desktop';
 		const { doc, frameId } = addFrame(activeScene.doc, {
 			name: `${activeStory.id} / Screen ${activeScene.frames.length + 1}`,
-			x: rightmost + 110,
+			x: rightmost + 140,
 			y: 0,
 			width: targetW,
 			height: targetH,
 			state: 'populated',
 			viewport: targetVp,
 			platform,
-			theme,
 			liveRoute: routeToLivePath(activeStory.routes[0] ?? '/'),
 		});
 		commitDoc(activeStory.id, doc);
 		selectedEdgeId = null;
-		selectedNodeId = frameId;
-		inspectorOpen = true;
-	}
-
-	function handleAddElement(kind: InsertElementKind, frameId?: string) {
-		if (!activeStory || !activeScene) return;
-		const targetFrame =
-			frameId ??
-			(selectedNodeId ? activeScene.frameByNodeId.get(selectedNodeId) : undefined) ??
-			activeScene.frames[0]?.id;
-		if (!targetFrame) return;
-		const { doc, nodeId } = addElementNode(activeScene.doc, targetFrame, kind);
-		commitDoc(activeStory.id, doc);
-		selectedEdgeId = null;
-		selectedNodeId = nodeId;
+		selectedFrameId = frameId;
 		inspectorOpen = true;
 	}
 
@@ -463,40 +486,28 @@
 		URL.revokeObjectURL(url);
 	}
 
-	function downloadPenFile(story: FlowStoryRecord, doc: NomiPenDocument) {
-		downloadTextFile(`${story.id}-${story.slug}.pen`, `${JSON.stringify(doc, null, 2)}\n`, 'application/json');
-		pushToast('Downloaded .pen file', `${story.id}-${story.slug}.pen`);
+	function downloadFlowFile(story: FlowStoryRecord, doc: NomiFlowDocument) {
+		downloadTextFile(`${story.id}-${story.slug}.flow.json`, `${JSON.stringify(doc, null, 2)}\n`, 'application/json');
+		pushToast('Downloaded .flow.json', `${story.id}-${story.slug}.flow.json`);
 	}
 
-	function handleExportSvg() {
-		if (!activeStory || !activeScene) return;
-		const selectedFrameId = selectedNodeId ? activeScene.frameByNodeId.get(selectedNodeId) : undefined;
-		const svg = exportSceneToSVG(activeScene, selectedFrameId);
-		if (!svg) {
-			pushToast('Nothing to export', 'Add at least one screen frame first.', 'warn');
-			return;
-		}
-		downloadTextFile(`${activeStory.id}-${selectedFrameId ?? 'all'}.svg`, svg, 'image/svg+xml');
-		pushToast('Exported vector SVG', `${activeStory.id}.svg`);
-	}
-
-	function handleImportPen(rawJson: string) {
+	function handleImportFlow(rawJson: string) {
 		if (!activeStory) return;
-		const result = importRawPenIntoStory(rawJson, activeStory.id, activeStory.routes[0] ?? '/');
+		const result = importRawFlowIntoStory(rawJson, activeStory.id, activeStory.routes[0] ?? '/');
 		if (!result.doc) {
-			pushToast('Could not import .pen file', result.errors[0] ?? 'Invalid OpenPencil document.', 'danger');
+			pushToast('Could not import flow file', result.errors[0] ?? 'Invalid flow manifest.', 'danger');
 			return;
 		}
 		commitDoc(activeStory.id, result.doc);
 		editMode = true;
-		pushToast('Imported .pen file', 'Review changes and click Save .pen to sync to the repo.');
+		pushToast('Imported .flow.json', 'Review changes and click Save flow to sync to the repo.');
 	}
 
-	async function persistPen(story: FlowStoryRecord, doc: NomiPenDocument) {
-		const fileName = `${story.id}-${story.slug}.pen`;
+	async function persistFlow(story: FlowStoryRecord, doc: NomiFlowDocument) {
+		const fileName = `${story.id}-${story.slug}.flow.json`;
 		const formatted = `${JSON.stringify(doc, null, 2)}\n`;
 		if (!canWriteDisk && !canSaveAnywhere) {
-			pendingAction = () => void persistPen(story, doc);
+			pendingAction = () => void persistFlow(story, doc);
 			githubDialogOpen = true;
 			return;
 		}
@@ -517,16 +528,16 @@
 				message?: string;
 			};
 			if (res.status === 401 && !canWriteDisk) {
-				pendingAction = () => void persistPen(story, doc);
+				pendingAction = () => void persistFlow(story, doc);
 				githubDialogOpen = true;
 				return;
 			}
 			if (!res.ok || !data.ok) {
-				pushToast('Could not save .pen file', data.message ?? 'Check your connection and try again.', 'danger');
+				pushToast('Could not save flow file', data.message ?? 'Check your connection and try again.', 'danger');
 				return;
 			}
 			stories = stories.map((s) =>
-				s.id === story.id ? { ...s, penPath: `docs/ux/flows/${fileName}`, penJson: formatted } : s,
+				s.id === story.id ? { ...s, flowPath: `docs/ux/flows/${fileName}`, flowJson: formatted } : s,
 			);
 			dirtyByStory = { ...dirtyByStory, [story.id]: false };
 			if (data.prUrl) {
@@ -536,14 +547,14 @@
 				pushToast('Saved to repository', data.path ?? `docs/ux/flows/${fileName}`);
 			}
 		} catch {
-			pushToast('Could not reach save service', 'Use Download .pen or try again.', 'danger');
+			pushToast('Could not reach save service', 'Use Download .flow.json or try again.', 'danger');
 		} finally {
 			saving = false;
 		}
 	}
 
-	async function handleCreateStarterPen(story: FlowStoryRecord) {
-		const starter = createStarterPenForStory({
+	async function handleCreateStarterFlow(story: FlowStoryRecord) {
+		const starter = createStarterFlowForStory({
 			id: story.id,
 			slug: story.slug,
 			title: story.title,
@@ -556,7 +567,7 @@
 		docsByStory = { ...docsByStory, [story.id]: starter };
 		activeStoryId = story.id;
 		editMode = true;
-		await persistPen(story, starter);
+		await persistFlow(story, starter);
 	}
 
 	function slugify(value: string): string {
@@ -573,7 +584,7 @@
 		const title = newTitle.trim();
 		const route = newRoute.trim() || '/';
 		if (!title || !slug) {
-			newStoryError = 'Enter a story title to generate its ID and .pen file.';
+			newStoryError = 'Enter a story title to generate its ID and .flow.json manifest.';
 			return;
 		}
 		if (!canWriteDisk && !canSaveAnywhere) {
@@ -616,7 +627,7 @@
 				lastPr = { number: data.prNumber ?? null, url: data.prUrl, branch: data.branch ?? 'staging' };
 				pushToast(data.prNumber ? `Created ${data.story.id} (PR #${data.prNumber})` : `Created ${data.story.id}`, 'Synced to GitHub.');
 			} else {
-				pushToast('Created user story + .pen', `${data.story.id} synced to docs/ux/flows/.`);
+				pushToast('Created user story + flow', `${data.story.id} synced to docs/ux/flows/.`);
 			}
 		} catch {
 			newStoryError = 'Could not reach the flow service.';
@@ -644,29 +655,63 @@
 		queued?.();
 	}
 
-	async function handleCopyPenJson() {
-		if (!activeScene) return;
+	async function copyTextToClipboard(text: string): Promise<boolean> {
 		try {
-			await navigator.clipboard.writeText(`${JSON.stringify(activeScene.doc, null, 2)}\n`);
-			pushToast('Copied .pen JSON', 'Paste into docs/ux/flows/<ID>-<slug>.pen.');
+			if (navigator.clipboard?.writeText) {
+				await navigator.clipboard.writeText(text);
+				return true;
+			}
 		} catch {
-			pushToast('Clipboard unavailable', 'Use Download .pen instead.', 'warn');
+			void 0;
+		}
+		try {
+			const ta = document.createElement('textarea');
+			ta.value = text;
+			ta.style.position = 'fixed';
+			ta.style.opacity = '0';
+			ta.style.pointerEvents = 'none';
+			document.body.appendChild(ta);
+			ta.select();
+			const ok = document.execCommand('copy');
+			ta.remove();
+			return ok;
+		} catch {
+			return false;
+		}
+	}
+
+	async function handleCopySnippet(title: string, text: string) {
+		const ok = await copyTextToClipboard(text);
+		if (ok) {
+			pushToast(title, text.split('\n')[0]);
+		} else {
+			pushToast('Clipboard unavailable', 'Copy from the inspector instead.', 'warn');
+		}
+	}
+
+	async function handleCopyFlowJson() {
+		if (!activeScene) return;
+		const ok = await copyTextToClipboard(`${JSON.stringify(activeScene.doc, null, 2)}\n`);
+		if (ok) {
+			pushToast('Copied .flow.json', 'Paste into docs/ux/flows/<ID>-<slug>.flow.json.');
+		} else {
+			pushToast('Clipboard unavailable', 'Use Download .flow.json instead.', 'warn');
 		}
 	}
 
 	async function handleSelectDeploy(entry: FlowDeployEntry) {
 		selectedDeployId = entry.id;
-		if (!canWriteDisk && activeStory && activeStory.penPath) {
-			const fileName = `${activeStory.id}-${activeStory.slug}.pen`;
+		if (!canWriteDisk && activeStory && activeStory.flowPath) {
+			const fileName = `${activeStory.id}-${activeStory.slug}.flow.json`;
 			try {
 				const res = await fetch(
-					`/api/flows/pen?file=${encodeURIComponent(fileName)}&ref=${encodeURIComponent(entry.sha || entry.branch)}`,
+					`/api/flows/doc?file=${encodeURIComponent(fileName)}&ref=${encodeURIComponent(entry.sha || entry.branch)}`,
 					{ headers: hostedHeaders() },
 				);
 				if (res.ok) {
 					const data = (await res.json()) as { ok?: boolean; json?: string };
 					if (data.ok && data.json) {
-						docsByStory = { ...docsByStory, [activeStory.id]: JSON.parse(data.json) as NomiPenDocument };
+						docsByStory = { ...docsByStory, [activeStory.id]: JSON.parse(data.json) as NomiFlowDocument };
 						dirtyByStory = { ...dirtyByStory, [activeStory.id]: false };
 						pushToast('Loaded live snapshot', `${entry.branch} · ${entry.sha}`, 'info');
 						return;
@@ -698,7 +743,7 @@
 		if (allLive) {
 			liveFrameIds = [];
 		} else {
-			liveFrameIds = activeScene.frames.filter((f) => !!f.meta.liveRoute).map((f) => f.id);
+			liveFrameIds = activeScene.frames.filter((f) => !!f.liveRoute).map((f) => f.id);
 		}
 	}
 
@@ -752,10 +797,12 @@
 			</nav>
 
 			{#if !canWriteDisk && !hostConfig.serverGitHubConfigured}
-				<Button variant="ghost" size="sm" onclick={() => (githubDialogOpen = true)}>
-					<Icon icon={KeyRound} size={13} />
-					<span>{userGitHubToken ? 'GitHub connected' : 'Connect GitHub'}</span>
-				</Button>
+				<div class="fl-seg-hide-sm">
+					<Button variant="ghost" size="sm" onclick={() => (githubDialogOpen = true)}>
+						<Icon icon={KeyRound} size={13} />
+						<span>{userGitHubToken ? 'GitHub connected' : 'Connect GitHub'}</span>
+					</Button>
+				</div>
 			{/if}
 
 			<div class="fl-seg-hide-sm">
@@ -836,23 +883,27 @@
 					<DevSidebar
 						story={activeStory}
 						scene={activeScene}
-						{selectedNodeId}
-						{selectedEdgeId}
+						{theme}
+						inspectByCapture={activeInspectByCapture}
+						{selectedFrameId}
+						{selectedInspect}
 						{allLive}
-						onselectNode={(id) => {
+						onselectFrame={(id) => {
 							selectedEdgeId = null;
-							selectedNodeId = id;
-							inspectorOpen = true;
-							canvasRef?.focusNode(id);
+							selectedInspect = null;
+							selectedFrameId = id;
+							canvasRef?.focusFrame(id);
 						}}
-						onselectEdge={(id) => {
-							selectedNodeId = null;
-							selectedEdgeId = id;
+						onselectInspect={(frameId, el) => {
+							selectedEdgeId = null;
+							selectedFrameId = frameId;
+							selectedInspect = { frameId, elementId: el.id };
 							inspectorOpen = true;
+							mobileDrawerOpen = false;
+							void tick().then(() => canvasRef?.focusInspectElement(frameId, el));
 						}}
-						onexportSvg={handleExportSvg}
-						ondownloadPen={() => activeStory && activeScene && downloadPenFile(activeStory, activeScene.doc)}
-						onimportPen={handleImportPen}
+						ondownloadFlow={() => activeStory && activeScene && downloadFlowFile(activeStory, activeScene.doc)}
+						onimportFlow={handleImportFlow}
 						ontoggleAllLive={toggleAllLive}
 					/>
 				{:else}
@@ -895,8 +946,10 @@
 											>
 												<span class="fl-status-dot" data-status={story.status} aria-hidden="true"></span>
 												<span class="fl-story-label">{story.title}</span>
-												{#if story.penJson || docsByStory[story.id]}
-													<span class="fl-pen-tag" title="Synced .pen file">.pen</span>
+												{#if story.capturedFrameCount > 0}
+													<span class="fl-shot-tag" title="Live captured screenshots">{story.capturedFrameCount}</span>
+												{:else if story.flowJson || docsByStory[story.id]}
+													<span class="fl-spec-tag" title="Flow manifest">spec</span>
 												{/if}
 											</button>
 										{/each}
@@ -916,17 +969,17 @@
 					{domains}
 					canWriteDisk={true}
 					onopen={(id) => selectStory(id)}
-					oncreatePen={(story) => void handleCreateStarterPen(story)}
+					oncreateFlow={(story) => void handleCreateStarterFlow(story)}
 				/>
 			{:else if !activeScene}
 				<div class="fl-empty-stage" data-nv-dot-canvas>
 					<div class="fl-empty-card">
 						<StateBanner
 							kind="empty"
-							title={`${activeStory.id} has no .pen flow yet`}
-							detail="Every user story pairs its spec with a repo-synced .pen canvas and connected flow arrows."
-							actionLabel="Create starter .pen"
-							onAction={() => void handleCreateStarterPen(activeStory)}
+							title={`${activeStory.id} has no flow map yet`}
+							detail="Every user story pairs its spec with a repo-synced .flow.json canvas and real captured screenshots."
+							actionLabel="Create starter flow"
+							onAction={() => void handleCreateStarterFlow(activeStory)}
 						/>
 					</div>
 				</div>
@@ -935,10 +988,10 @@
 					<div class="fl-empty-card">
 						<StateBanner
 							kind="error"
-							title={`Could not open ${activeStory.id} .pen file`}
-							detail="The file could not be read as a valid OpenPencil flow document. Reset it to a starter flow or fix the JSON in your editor."
-							actionLabel="Create clean starter .pen"
-							onAction={() => void handleCreateStarterPen(activeStory)}
+							title={`Could not open ${activeStory.id} flow file`}
+							detail="The file could not be read as a valid .flow.json manifest. Reset it to a starter flow or fix the JSON."
+							actionLabel="Create clean starter flow"
+							onAction={() => void handleCreateStarterFlow(activeStory)}
 						/>
 					</div>
 				</div>
@@ -948,6 +1001,9 @@
 						bind:this={canvasRef}
 						scene={activeScene}
 						{theme}
+						captures={activeCaptures}
+						inspectByCapture={activeInspectByCapture}
+						{capturesLoading}
 						presetKey={presetId}
 						devMode={sidebarMode === 'dev'}
 						{editMode}
@@ -956,37 +1012,43 @@
 						{saveLabel}
 						appOrigin={hostConfig.appOrigin}
 						landingOrigin={hostConfig.landingOrigin}
-						{selectedNodeId}
+						{selectedFrameId}
 						{selectedEdgeId}
+						{selectedInspect}
 						{liveFrameIds}
 						{canUndo}
 						{canRedo}
 						{inspectorOpen}
-						onselectNode={(id) => {
-							selectedNodeId = id;
+						onselectFrame={(id) => {
+							selectedFrameId = id;
 							if (id && editMode) inspectorOpen = true;
 						}}
 						onselectEdge={(id) => {
 							selectedEdgeId = id;
 							if (id) inspectorOpen = true;
 						}}
+						onselectInspect={(sel) => {
+							selectedInspect = sel;
+							if (sel) inspectorOpen = true;
+						}}
 						onbeginGesture={recordUndoPoint}
 						onmoveFrame={handleMoveFrame}
 						onresizeFrame={handleResizeFrame}
-						onupdateText={(nodeId, content) => handleUpdateNode(nodeId, { content })}
 						oncreateEdge={handleCreateEdge}
 						onaddFrame={handleAddFrame}
-						onaddElement={(kind) => handleAddElement(kind)}
 						ondeleteSelected={handleDeleteSelected}
 						ontoggleEdit={() => {
 							editMode = !editMode;
-							if (editMode) inspectorOpen = true;
+							if (editMode) {
+								selectedInspect = null;
+								inspectorOpen = true;
+							}
 						}}
 						ontoggleInspector={() => (inspectorOpen = !inspectorOpen)}
 						ontoggleLiveFrame={toggleLiveFrame}
 						onundo={handleUndo}
 						onredo={handleRedo}
-						onsave={() => activeStory && activeScene && void persistPen(activeStory, activeScene.doc)}
+						onsave={() => activeStory && activeScene && void persistFlow(activeStory, activeScene.doc)}
 					/>
 
 					{#if inspectorOpen}
@@ -994,19 +1056,20 @@
 							story={activeStory}
 							scene={activeScene}
 							{editMode}
-							{selectedNodeId}
+							{selectedFrameId}
 							{selectedEdgeId}
+							{selectedInspectElement}
+							selectedInspectFrameName={selectedInspectFrame?.name ?? null}
 							{liveFrameIds}
 							onclose={() => (inspectorOpen = false)}
-							onupdateNode={handleUpdateNode}
-							onupdateFrameMeta={handleUpdateFrameMeta}
+							onupdateFrame={handleUpdateFrame}
 							onupdateEdge={handleUpdateEdge}
 							ondeleteEdge={handleDeleteEdge}
-							ondeleteNode={handleDeleteNode}
-							onaddText={(frameId) => handleAddElement('text', frameId)}
+							ondeleteFrame={handleDeleteFrame}
 							ontoggleLiveFrame={toggleLiveFrame}
-							ondownloadPen={() => activeStory && activeScene && downloadPenFile(activeStory, activeScene.doc)}
-							oncopyPen={() => void handleCopyPenJson()}
+							ondownloadFlow={() => activeStory && activeScene && downloadFlowFile(activeStory, activeScene.doc)}
+							oncopyFlow={() => void handleCopyFlowJson()}
+							oncopySnippet={(title, text) => void handleCopySnippet(title, text)}
 						/>
 					{/if}
 				</div>
@@ -1021,7 +1084,7 @@
 		onselect={(item) => selectStory(item.id === '__overview' ? null : item.id)}
 	/>
 
-	<Dialog bind:open={createDialogOpen} title="New user story + .pen flow" size="sm">
+	<Dialog bind:open={createDialogOpen} title="New user story + flow" size="sm">
 		<form id="create-story-form" class="fl-form" onsubmit={handleCreateStory}>
 			<Select label="Domain" bind:value={newDomain} options={domainOptions} />
 			<Input
@@ -1059,7 +1122,7 @@
 				<span>Cancel</span>
 			</Button>
 			<Button variant="primary" size="sm" type="submit" form="create-story-form" loading={creatingStory}>
-				<span>Create story & .pen</span>
+				<span>Create story & flow</span>
 			</Button>
 		{/snippet}
 	</Dialog>
@@ -1085,10 +1148,10 @@
 					size="sm"
 					onclick={() => {
 						githubDialogOpen = false;
-						downloadPenFile(activeStory, activeScene.doc);
+						downloadFlowFile(activeStory, activeScene.doc);
 					}}
 				>
-					<span>Download .pen instead</span>
+					<span>Download .flow.json instead</span>
 				</Button>
 			{/if}
 			<Button variant="primary" size="sm" type="submit" form="connect-github-form">
@@ -1353,7 +1416,19 @@
 		background: var(--nv-violet);
 	}
 
-	.fl-pen-tag {
+	.fl-shot-tag {
+		flex-shrink: 0;
+		padding: 1px 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent-soft);
+		font-family: var(--font-mono, monospace);
+		font-size: 9.5px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-accent-text);
+	}
+
+	.fl-spec-tag {
 		flex-shrink: 0;
 		padding: 1px 5px;
 		border-radius: var(--nv-r-xs);
@@ -1492,6 +1567,11 @@
 	}
 
 	@media (max-width: 640px) {
+		.fl-topbar {
+			gap: 6px;
+			padding: 0 8px;
+		}
+
 		.fl-brand-name,
 		.fl-seg-hide-sm {
 			display: none;

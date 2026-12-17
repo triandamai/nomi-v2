@@ -1,29 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
 	addEdge,
-	addElementNode,
 	addFrame,
-	addTextNode,
 	applyViewportPreview,
-	createStarterPenForStory,
+	countCapturedFrames,
+	createStarterFlowForStory,
 	deleteEdge,
-	deleteNodeOrFrame,
-	exportSceneToSVG,
-	importRawPenIntoStory,
+	deleteFrame,
+	importRawFlowIntoStory,
 	moveFrame,
-	parseNomiPen,
+	parseNomiFlow,
 	resizeFrame,
+	resolveFrameCapturePath,
 	routeToLivePath,
 	updateEdge,
-	updateFrameMeta,
-	updateNodeProps,
-	validateNomiPen,
+	updateFrame,
+	validateNomiFlow,
 } from './document';
 import { anchorPoint, buildRoundedPolylinePath, inferBestSides, routeFlowEdge } from './routing';
 
-describe('nomi flows .pen document model', () => {
-	it('creates a valid starter .pen with frames and connected flow arrows', () => {
-		const doc = createStarterPenForStory({
+describe('nomi flows screenshot-captured .flow.json document model', () => {
+	it('creates a valid starter .flow.json with frames and connected flow arrows', () => {
+		const doc = createStarterFlowForStory({
 			id: 'AUTH-02',
 			slug: 'register-and-verify',
 			title: 'Create an account and verify my email',
@@ -31,77 +29,81 @@ describe('nomi flows .pen document model', () => {
 			routes: ['/(auth)/register', '/(auth)/verify'],
 		});
 		const json = JSON.stringify(doc);
-		expect(validateNomiPen(json)).toEqual([]);
+		expect(validateNomiFlow(json)).toEqual([]);
 
-		const scene = parseNomiPen(json, 'dark');
+		const scene = parseNomiFlow(json);
 		expect(scene.parseError).toBeNull();
-		expect(scene.frames.length).toBe(5);
-		expect(scene.edges.length).toBe(5);
+		expect(scene.frames.length).toBe(4);
+		expect(scene.edges.length).toBe(3);
 		expect(scene.sections.length).toBe(2);
+		expect(scene.capturedCount).toBe(0);
 	});
 
-	it('rejects malformed JSON and dangling arrow references', () => {
-		expect(validateNomiPen('{bad').length).toBeGreaterThan(0);
+	it('rejects malformed JSON, invalid capture paths, and dangling arrow references', () => {
+		expect(validateNomiFlow('{bad').length).toBeGreaterThan(0);
 
-		const doc = createStarterPenForStory({
+		const doc = createStarterFlowForStory({
 			id: 'CHAT-01',
 			slug: 'send-and-watch',
 			title: 'Send a message',
 			domain: 'CHAT',
 			routes: ['/(app)/chat/[id]'],
 		});
-		doc.flow!.edges.push({
+		doc.edges.push({
 			id: 'broken',
 			fromFrameId: 'missing-frame',
-			toFrameId: doc.children[0].id,
+			toFrameId: doc.frames[0].id,
 			fromSide: 'right',
 			toSide: 'left',
 			label: 'Broken',
 			kind: 'error',
 		});
-		const issues = validateNomiPen(JSON.stringify(doc));
+		doc.frames[0].captures = { dark: '../escape.webp' };
+		const issues = validateNomiFlow(JSON.stringify(doc));
 		expect(issues.some((m) => m.includes('missing-frame'))).toBe(true);
+		expect(issues.some((m) => m.includes('docs/ux/flows/captures/'))).toBe(true);
 	});
 
-	it('mutates frames, nodes, and edges cleanly without mutating the source', () => {
-		const base = createStarterPenForStory({
+	it('mutates frames, captures, and edges cleanly without mutating the source', () => {
+		const base = createStarterFlowForStory({
 			id: 'HOME-01',
 			slug: 'home-composer',
 			title: 'Start from one calm composer',
 			domain: 'HOME',
 			routes: ['/(app)'],
 		});
-		const firstId = base.children[0].id;
+		const firstId = base.frames[0].id;
 		const moved = moveFrame(base, firstId, 240, 120);
-		expect(base.children[0].x).toBe(0);
-		expect(moved.children[0].x).toBe(240);
-		expect(moved.children[0].y).toBe(120);
+		expect(base.frames[0].x).toBe(0);
+		expect(moved.frames[0].x).toBe(240);
+		expect(moved.frames[0].y).toBe(120);
 
-		const renamed = updateNodeProps(moved, `${firstId}-heading`, { content: 'Updated heading' });
-		const parsed = parseNomiPen(JSON.stringify(renamed));
-		expect(parsed.graph.getNode(`${firstId}-heading`)?.text).toBe('Updated heading');
+		const updated = updateFrame(moved, firstId, {
+			state: 'loading',
+			liveRoute: '/',
+			captures: {
+				dark: 'docs/ux/flows/captures/HOME-01/desktop-dark.webp',
+				light: 'docs/ux/flows/captures/HOME-01/desktop-light.webp',
+			},
+		});
+		expect(updated.frames[0].state).toBe('loading');
+		expect(countCapturedFrames(updated.frames)).toBe(1);
+		expect(resolveFrameCapturePath(updated.frames[0], 'dark')).toBe('docs/ux/flows/captures/HOME-01/desktop-dark.webp');
+		expect(resolveFrameCapturePath(updated.frames[0], 'light')).toBe('docs/ux/flows/captures/HOME-01/desktop-light.webp');
 
-		const withMeta = updateFrameMeta(renamed, firstId, { state: 'loading', liveRoute: '/(app)' });
-		expect(withMeta.flow?.frames[firstId]?.state).toBe('loading');
-
-		const { doc: withFrame, frameId } = addFrame(withMeta, {
+		const { doc: withFrame, frameId } = addFrame(updated, {
 			name: 'Extra mobile state',
-			x: 1600,
+			x: 1960,
 			y: 0,
-			width: 393,
-			height: 740,
+			width: 390,
+			height: 844,
 			state: 'mobile',
 			viewport: 'mobile',
 			platform: 'web',
-			theme: 'dark',
 		});
-		expect(withFrame.children.some((c) => c.id === frameId)).toBe(true);
+		expect(withFrame.frames.some((f) => f.id === frameId)).toBe(true);
 
-		const { doc: withText, nodeId } = addTextNode(withFrame, frameId, 'Helper note');
-		expect(validateNomiPen(JSON.stringify(withText))).toEqual([]);
-		expect(nodeId).toBeTruthy();
-
-		const { doc: withEdge, edgeId } = addEdge(withText, {
+		const { doc: withEdge, edgeId } = addEdge(withFrame, {
 			fromFrameId: firstId,
 			toFrameId: frameId,
 			fromSide: 'right',
@@ -110,14 +112,14 @@ describe('nomi flows .pen document model', () => {
 			kind: 'branch',
 		});
 		const editedEdge = updateEdge(withEdge, edgeId, { label: 'Tap CTA', kind: 'happy' });
-		expect(editedEdge.flow?.edges.find((e) => e.id === edgeId)?.label).toBe('Tap CTA');
+		expect(editedEdge.edges.find((e) => e.id === edgeId)?.label).toBe('Tap CTA');
 
 		const withoutEdge = deleteEdge(editedEdge, edgeId);
-		expect(withoutEdge.flow?.edges.some((e) => e.id === edgeId)).toBe(false);
+		expect(withoutEdge.edges.some((e) => e.id === edgeId)).toBe(false);
 
-		const pruned = deleteNodeOrFrame(withEdge, frameId);
-		expect(pruned.children.some((c) => c.id === frameId)).toBe(false);
-		expect(pruned.flow?.edges.some((e) => e.toFrameId === frameId)).toBe(false);
+		const pruned = deleteFrame(withEdge, frameId);
+		expect(pruned.frames.some((f) => f.id === frameId)).toBe(false);
+		expect(pruned.edges.some((e) => e.toFrameId === frameId)).toBe(false);
 	});
 
 	it('maps SvelteKit grouped routes to live paths cleanly', () => {
@@ -126,51 +128,56 @@ describe('nomi flows .pen document model', () => {
 		expect(routeToLivePath('/(app)/projects')).toBe('/projects');
 	});
 
-	it('resizes frames, inserts UI elements, reflows viewports, exports SVG, and imports external .pen files', () => {
-		const base = createStarterPenForStory({
+	it('resizes frames, reflows viewports, and imports external .flow.json files', () => {
+		const base = createStarterFlowForStory({
 			id: 'AUTH-02',
 			slug: 'register-and-verify',
 			title: 'Create an account and verify my email',
 			domain: 'AUTH',
 			routes: ['/(auth)/register'],
 		});
-		const fId = base.children[0].id;
+		const fId = base.frames[0].id;
 		const resized = resizeFrame(base, fId, 1280, 800);
-		expect(resized.children[0].width).toBe(1280);
-		expect(resized.children[0].height).toBe(800);
+		expect(resized.frames[0].width).toBe(1280);
+		expect(resized.frames[0].height).toBe(800);
 
-		const withBtn = addElementNode(resized, fId, 'button');
-		const withInput = addElementNode(withBtn.doc, fId, 'input');
-		const withCard = addElementNode(withInput.doc, fId, 'card');
-		const withBadge = addElementNode(withCard.doc, fId, 'badge');
-		expect(validateNomiPen(JSON.stringify(withBadge.doc))).toEqual([]);
-
-		const desktopPreview = applyViewportPreview(withBadge.doc, 1280, 800, 'desktop');
-		expect(desktopPreview.children[0].width).toBe(1280);
-		expect(desktopPreview.children[0].cornerRadius).toBe(14);
-		expect(desktopPreview.children[1].x).toBe(1280 + 140);
-
-		const scene = parseNomiPen(JSON.stringify(desktopPreview), 'dark');
-		const svg = exportSceneToSVG(scene, fId);
-		expect(svg).toContain('<svg');
+		const desktopPreview = applyViewportPreview(resized, 1280, 800, 'desktop');
+		expect(desktopPreview.frames[0].width).toBe(1280);
+		expect(desktopPreview.frames[1].x).toBe(1280 + 140);
 
 		const externalRaw = JSON.stringify({
-			version: '2.6',
-			children: [{ id: 'ext-1', type: 'frame', name: 'Imported screen', x: 0, y: 0, width: 393, height: 852, children: [] }],
+			version: 1,
+			storyId: 'EXT-01',
+			route: '/ext',
+			sections: [],
+			frames: [
+				{
+					id: 'ext-1',
+					name: 'Imported screen',
+					x: 0,
+					y: 0,
+					width: 390,
+					height: 844,
+					state: 'mobile',
+					viewport: 'mobile',
+					platform: 'web',
+				},
+			],
+			edges: [],
 		});
-		const imported = importRawPenIntoStory(externalRaw, 'AUTH-02', '/(auth)/register');
+		const imported = importRawFlowIntoStory(externalRaw, 'AUTH-02', '/(auth)/register');
 		expect(imported.errors).toEqual([]);
-		expect(imported.doc?.flow?.storyId).toBe('AUTH-02');
-		expect(imported.doc?.flow?.frames['ext-1']).toBeDefined();
+		expect(imported.doc?.storyId).toBe('AUTH-02');
+		expect(imported.doc?.sections.length).toBe(1);
 	});
 });
 
 describe('orthogonal flow arrow router', () => {
 	it('routes right-to-left and bottom-to-top edges with rounded corners', () => {
-		const a = { x: 0, y: 0, width: 393, height: 740 };
-		const b = { x: 503, y: 0, width: 393, height: 740 };
+		const a = { x: 0, y: 0, width: 390, height: 844 };
+		const b = { x: 500, y: 0, width: 390, height: 844 };
 		expect(inferBestSides(a, b)).toEqual({ fromSide: 'right', toSide: 'left' });
-		expect(anchorPoint(a, 'right')).toEqual({ x: 393, y: 370 });
+		expect(anchorPoint(a, 'right')).toEqual({ x: 390, y: 422 });
 
 		const routed = routeFlowEdge(
 			{
@@ -186,7 +193,7 @@ describe('orthogonal flow arrow router', () => {
 			b,
 		);
 		expect(routed.path.startsWith('M ')).toBe(true);
-		expect(routed.end).toEqual({ x: 503, y: 370 });
+		expect(routed.end).toEqual({ x: 500, y: 422 });
 		expect(routed.arrowAngle).toBeCloseTo(0, 1);
 
 		const curved = buildRoundedPolylinePath([

@@ -12,7 +12,7 @@ test('a first project from a starter, found, exported and deleted', async ({ pag
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/', { waitUntil: 'networkidle' });
-	await page.getByRole('button', { name: 'Apps & Build' }).click();
+	await page.getByRole('tab', { name: 'App' }).click();
 	await expect(page).toHaveURL(/\/projects$/);
 	await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
 

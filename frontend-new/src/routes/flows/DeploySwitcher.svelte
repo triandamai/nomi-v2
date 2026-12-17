@@ -194,6 +194,12 @@
 		white-space: nowrap;
 	}
 
+	@media (max-width: 480px) {
+		.ds-pill-label {
+			max-width: 92px;
+		}
+	}
+
 	.ds-pill-dot {
 		width: 6px;
 		height: 6px;

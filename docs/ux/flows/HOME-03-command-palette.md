@@ -1,12 +1,12 @@
 # HOME-03 — Jump anywhere with ⌘K
 
-- **Status:** `designed`
+- **Status:** `building`
 - **Domain:** HOME
 - **Routes:** `/(app)`
 - **Backend:** `search.rs`
 - **Preview:** `/redesign`
-- **Pen:** `docs/ux/flows/HOME-03-command-palette.pen`
-- **PR:** none yet
+- **Flow:** `docs/ux/flows/HOME-03-command-palette.flow.json`
+- **PR:** `#564`
 - **E2E:** `frontend-new/e2e/backend/search.e2e.ts`
 
 ## User story

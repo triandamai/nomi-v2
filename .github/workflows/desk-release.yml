@@ -1,8 +1,5 @@
 name: Desk Release
 
-# Deploys Nomi Desk to Cloudflare Workers from desk-v*.*.* tags:
-#   desk-vX.Y.Z-stagingN         -> nomi-desk-staging (--env staging)
-#   desk-vX.Y.Z[.patchN|hotfixN] -> nomi-desk (--env production)
 on:
   push:
     tags:
@@ -52,58 +49,120 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/release-notes.sh "${{ github.ref_name }}" "desk-${{ needs.meta.outputs.environment }}"
 
-  deploy-desk:
-    name: Deploy Desk to Cloudflare (${{ needs.meta.outputs.environment }})
+  build-and-push-desk-staging:
+    name: Build and push desk staging image
     needs: [meta, desk]
+    if: needs.meta.outputs.environment == 'staging'
     runs-on: ubuntu-latest
-    concurrency:
-      group: deploy-desk-${{ needs.meta.outputs.environment }}
-      cancel-in-progress: false
-    defaults:
-      run:
-        working-directory: desk
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
 
-      - name: Install Node
-        uses: actions/setup-node@v6
+      - name: Log in to Shipyard registry
+        uses: docker/login-action@v4
         with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: desk/package-lock.json
+          registry: ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}
+          username: ci
+          password: ${{ secrets.STAGING_SHIPYARD_REGISTRY_KEY }}
 
-      - name: npm ci
-        run: npm ci
+      - uses: docker/setup-buildx-action@v4
 
-      - name: Build for Cloudflare Workers
+      - name: Build and push desk image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: desk/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}/${{ secrets.STAGING_SHIPYARD_IMAGE_PREFIX }}/desk:${{ github.ref_name }}
+            ${{ secrets.STAGING_SHIPYARD_REGISTRY_HOST }}/${{ secrets.STAGING_SHIPYARD_IMAGE_PREFIX }}/desk:staging
+          cache-from: type=gha,scope=desk-staging
+          cache-to: type=gha,mode=max,scope=desk-staging
+
+  deploy-desk-staging:
+    name: Deploy Desk (staging)
+    runs-on: ubuntu-latest
+    needs: [meta, build-and-push-desk-staging]
+    if: needs.meta.outputs.environment == 'staging'
+    concurrency:
+      group: deploy-desk-staging
+      cancel-in-progress: false
+    steps:
+      - name: Trigger deployment via webhook
         env:
-          DEPLOY_TARGET: cloudflare
-        run: npm run build:cf
-
-      - name: Deploy Worker (${{ needs.meta.outputs.environment }})
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          CF_ENV: ${{ needs.meta.outputs.environment }}
-          HYPERDRIVE_ID: ${{ needs.meta.outputs.environment == 'production' && vars.CF_DESK_HYPERDRIVE_ID || vars.STAGING_CF_DESK_HYPERDRIVE_ID }}
+          WEBHOOK_URL: ${{ secrets.STAGING_SHIPYARD_DESK_DEPLOY_HOOK || vars.STAGING_SHIPYARD_DESK_DEPLOY_HOOK }}
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required repository secrets."
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::STAGING_SHIPYARD_DESK_DEPLOY_HOOK is empty. Add it under Settings > Secrets and variables > Actions as a repository secret (or variable)."
             exit 1
           fi
-          if [ -n "$HYPERDRIVE_ID" ]; then
-            node -e '
-              const fs = require("node:fs");
-              const raw = fs.readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, "");
-              const cfg = JSON.parse(raw);
-              const envName = process.env.CF_ENV;
-              cfg.env = cfg.env || {};
-              cfg.env[envName] = cfg.env[envName] || {};
-              cfg.env[envName].hyperdrive = [{ binding: "HYPERDRIVE", id: process.env.HYPERDRIVE_ID }];
-              fs.writeFileSync("wrangler.ci.json", JSON.stringify(cfg, null, 2));
-            '
-            npx --yes wrangler@4.151.1 deploy -c wrangler.ci.json --env "$CF_ENV"
-            rm -f wrangler.ci.json
-          else
-            npx --yes wrangler@4.151.1 deploy --env "$CF_ENV"
+          url="$WEBHOOK_URL$([ "${WEBHOOK_URL#*\?}" != "$WEBHOOK_URL" ] && echo '&' || echo '?')tag=${{ github.ref_name }}"
+          status=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 60 \
+            -X POST "$url" \
+            -H "Content-Type: application/json" \
+            -d '{"ref":"${{ github.ref_name }}","sha":"${{ github.sha }}","tag":"${{ github.ref_name }}"}') || true
+          echo "desk webhook answered HTTP $status"
+          case "$status" in
+            2??) ;;
+            *) echo "::error::desk deploy webhook failed (HTTP $status)"; exit 1 ;;
+          esac
+
+  build-and-push-desk:
+    name: Build and push desk image
+    needs: [meta, desk]
+    if: needs.meta.outputs.environment == 'production'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Log in to Shipyard registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.SHIPYARD_REGISTRY_HOST }}
+          username: ci
+          password: ${{ secrets.SHIPYARD_REGISTRY_KEY }}
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push desk image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: desk/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:${{ github.ref_name }}
+            ${{ secrets.SHIPYARD_REGISTRY_HOST }}/${{ secrets.SHIPYARD_IMAGE_PREFIX }}/desk:latest
+          cache-from: type=gha,scope=desk
+          cache-to: type=gha,mode=max,scope=desk
+
+  deploy-desk:
+    name: Deploy Desk
+    runs-on: ubuntu-latest
+    needs: [meta, build-and-push-desk]
+    if: needs.meta.outputs.environment == 'production'
+    concurrency:
+      group: deploy-desk
+      cancel-in-progress: false
+    steps:
+      - name: Trigger deployment via webhook
+        env:
+          WEBHOOK_URL: ${{ secrets.SHIPYARD_DESK_DEPLOY_HOOK || vars.SHIPYARD_DESK_DEPLOY_HOOK }}
+        run: |
+          if [ -z "$WEBHOOK_URL" ]; then
+            echo "::error::SHIPYARD_DESK_DEPLOY_HOOK is empty. Add it under Settings > Secrets and variables > Actions as a repository secret (or variable)."
+            exit 1
           fi
+          url="$WEBHOOK_URL$([ "${WEBHOOK_URL#*\?}" != "$WEBHOOK_URL" ] && echo '&' || echo '?')tag=${{ github.ref_name }}"
+          status=$(curl -s -o /dev/null -w "%{http_code}" --retry 3 --retry-all-errors --max-time 60 \
+            -X POST "$url" \
+            -H "Content-Type: application/json" \
+            -d '{"ref":"${{ github.ref_name }}","sha":"${{ github.sha }}","tag":"${{ github.ref_name }}"}') || true
+          echo "desk webhook answered HTTP $status"
+          case "$status" in
+            2??) ;;
+            *) echo "::error::desk deploy webhook failed (HTTP $status)"; exit 1 ;;
+          esac

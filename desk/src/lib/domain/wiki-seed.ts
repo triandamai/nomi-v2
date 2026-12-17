@@ -236,31 +236,32 @@ Users own the apps and content they build while granting Nomi the license needed
 		position: 1,
 		body: `# Code-First Design Engineering Workflow
 
-Nomi retired the legacy \`Nomi.pen\` 3-gate blocker so designers and design engineers can ship directly in code. **Code is now the single source of truth** — static mockups are for exploration only.
+Nomi retired hand-drawn \`.pen\` flow mockups so designers and design engineers ship directly in code. **Code is the single source of truth**, and **Nomi Flows (\`/flows\`)** auto-captures real Dark & Light WebP screenshots from the live \`$lib/ui/\` routes into lightweight \`.flow.json\` flow canvases.
 
 ## Source of truth order
 
 1. \`frontend-new/src/lib/ui/\` — OKLCH \`tokens.css\`, 14 primitives, 21 product blocks, and 4 responsive shells
 2. \`frontend-new/src/lib/ui/INDEX.md\` — Two-way CI-enforced component index (including when not to use each block)
-3. \`http://localhost:5175/ds\` & \`/redesign\` — Interactive Design System Portal (\`Desktop | Tablet | Mobile\` + \`Copy code\`) and live app preview
-4. \`AGENTS.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the bundled skills
+3. \`http://localhost:5175/flows\`, \`/ds\` & \`/redesign\` — Screenshot-captured Flow Book (\`.flow.json\` + Dark/Light WebP captures), interactive Design System Portal, and live app preview
+4. \`AGENTS.md\`, \`.agents/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the bundled skills
 
 ## Zero-to-PR in five steps
 
 1. **Bootstrap once:** Run \`./scripts/bootstrap-designer.sh\` on a fresh clone. It wires \`.githooks\` (zero AI attribution), verifies every bundled skill, and installs \`frontend-new\` deps.
-2. **Story first, then reuse:** Read the page's user story in \`docs/ux/INDEX.md\` (one file per story in \`docs/ux/flows/\`). Check \`src/lib/ui/INDEX.md\` and \`/ds\`, then port a \`$lib/ds\` twin before creating anything new. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second story needs it.
+2. **Story first, then reuse:** Read the page's user story in \`docs/ux/INDEX.md\` (one \`.md\` + \`.flow.json\` pair per story in \`docs/ux/flows/\`). Check \`src/lib/ui/INDEX.md\` and \`/ds\`, then port a \`$lib/ds\` twin before creating anything new. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second story needs it.
 3. **Build with strict layers:** \`tokens.css\` → \`primitives/\` → \`blocks/\` → \`shells/\` → \`routes/\`. Keep \`$lib/ui/\` presentational (no \`$app/*\`, \`$lib/server/*\`, or \`fetch()\`) with closed TypeScript union props.
-4. **Lint & Visual QA:** Run \`npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/\` and \`npx svelte-check --tsconfig ./tsconfig.json\`, then check Desktop (\`1280×800\`), Tablet (\`820×1180\`), and Mobile (\`390×844\` + \`320px\` reflow) in Dark & Light modes.
+4. **Capture flows, Lint & Visual QA:** Run \`cd frontend-new && npm run build && npm run flows:snap\` to capture fresh Dark & Light WebP screenshots into \`docs/ux/flows/captures/\`, run \`npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/\` and \`npx svelte-check --tsconfig ./tsconfig.json\`, then check Desktop (\`1280×800\`), Tablet (\`820×1180\`), and Mobile (\`390×844\` + \`320px\` reflow) in Dark & Light modes.
 5. **Single staging PR:** Branch off \`origin/$(.github/scripts/pr-base.sh)\`, attach screenshots, add \`Closes KAN-XX\`, keep zero AI attribution, and watch CI green.
 
-## User stories (docs/ux)
+## User stories & Screenshot-Captured Flows (docs/ux)
 
-Every user-facing page has a user story: \`docs/ux/INDEX.md\` lists them, one file each in \`docs/ux/flows/<ID>-<slug>.md\` with routes, happy path, the five states, viewports and the \`$lib/ui\` blocks it uses.
+Every user-facing page has a user story: \`docs/ux/INDEX.md\` lists them, pairing \`docs/ux/flows/<ID>-<slug>.md\` with a lightweight \`<ID>-<slug>.flow.json\` manifest (connected screen arrows + Dark/Light WebP screenshot paths under \`docs/ux/flows/captures/\`). Zero \`.pen\` files live under \`docs/ux/flows/\`.
 
-- **Add one:** \`node scripts/new-user-story.mjs CHAT voice-notes "Record and send a voice note" --route "/(app)/chat/[id]"\` picks the next free id and adds the index row. Ids are never reused.
-- **Status follows production:** \`proposed\` → \`designed\` (works in \`/redesign\`) → \`building\` (all five states designed, PR open) → \`shipped\` (the live route uses \`$lib/ui\`, not \`$lib/ds\`, with a Playwright e2e).
-- **Same PR:** a new page needs a story, a changed flow updates its story, a promoted component names the stories that use it.
-- **CI:** \`uxFlowLint.test.ts\` fails the PR when a page has no story, a route or block path doesn't exist, or a status claims more than the code shows.
+- **Add one:** \`node scripts/new-user-story.mjs CHAT voice-notes "Record and send a voice note" --route "/(app)/chat/[id]"\` picks the next free id, creates both \`.md\` and starter \`.flow.json\`, and adds the index row. Ids are never reused.
+- **Refresh screenshots:** \`cd frontend-new && npm run build && npm run flows:snap\` (or \`-- --story <ID>\`) launches Playwright against the built app and captures real Dark & Light WebP screenshots for \`/flows\`.
+- **Status follows production:** \`proposed\` → \`designed\` (works in \`/flows\` + \`/ds\`) → \`building\` (all five states designed, PR open) → \`shipped\` (the live route uses \`$lib/ui\`, not \`$lib/ds\`, with a Playwright e2e).
+- **Same PR:** a new page needs a story + \`.flow.json\`, a changed flow updates its story + screenshots via \`npm run flows:snap\`, and a promoted component names the stories that use it.
+- **CI:** \`uxFlowLint.test.ts\` fails the PR if any \`.pen\` file exists in \`docs/ux/flows/\`, if a \`.flow.json\` or referenced WebP capture is missing/invalid, when a page has no story, a route or block path doesn't exist, or a status claims more than the code shows.
 
 ## Five states required on every surface
 
@@ -322,7 +323,7 @@ Promoting means, in the same PR: name the stories that use it, add its \`INDEX.m
 Run before every UI push: \`cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json\`
 
 - **\`uiSystemLint.test.ts\`:** \`INDEX.md\` lists every primitive, block and shell both ways; one-way layers; presentational only; closed unions; no raw hex, \`transition: all\` or comments; code-input and paste rules.
-- **\`uxFlowLint.test.ts\`:** every user-facing page has a user story; stories name real routes and \`src/lib/ui\` files; each status carries its detail; a shipped story's route no longer imports \`$lib/ds\`.
+- **\`uxFlowLint.test.ts\`:** forbids \`.pen\` files under \`docs/ux/flows/\`; validates every \`.flow.json\` manifest and referenced WebP capture on disk; every user-facing page has a user story; stories name real routes and \`src/lib/ui\` files; each status carries its detail; a shipped story's route no longer imports \`$lib/ds\`.
 - **\`design-guard.sh\`:** after each agent edit, names the page's user stories (or prints the command to add one) and warns about boundaries, raw hex and motion.`,
 	},
 	{
@@ -360,7 +361,7 @@ Nomi runs as a modular monorepo with five core workspaces: backend services and 
 ### 4. \`desk/\` (\`portal.nomi.build\`)
 
 - SvelteKit 2 + Svelte 5 + Postgres workspace reusing \`../frontend-new/src/lib/ds\`. Hosts GTM ops, Launch Plan, Branches, Releases, Ask Nomi, Source Brain (\`/brain\`), and this Wiki (\`/wiki\`).
-- Deploys to Cloudflare Workers (\`npm run build:cf\`, \`desk/wrangler.jsonc\` with Smart Placement and optional Hyperdrive or direct \`DATABASE_URL\`) as well as Docker/Shipyard (\`npm run build\`). SQL migrations bundle at build time via \`import.meta.glob\`, and \`hooks.server.ts\` scopes each request's Postgres connection via \`AsyncLocalStorage\` (\`runWithRequestDb\`).
+- Deploys to Shipyard via Docker (\`desk/Dockerfile\`, \`npm run build\`) triggered from \`desk-v*\` tags in \`.github/workflows/desk-release.yml\`, connecting directly to the VPS Postgres database.
 
 ### 5. \`native/\` & \`rust/crates/nomi-sdk\`
 
@@ -455,8 +456,9 @@ Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires z
 ## How to use the bundled skills
 
 - **Explore & prototype:** \`/explain-interface\` (study a URL or screenshot), \`/variant\` (compare 3 UI directions), \`/build-design\` (convert a Figma frame or mockup into Nomi \`$lib/ui/\` tokens & components).
-- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-ui-flows\` (repo-synced per-user-story \`.pen\` flows and arrows in \`/flows\`), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
-- **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA).
+- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-ui-flows\` (repo-synced screenshot-captured \`.flow.json\` flows, arrows, and Dev Mode element inspector in \`/flows\`), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
+- **Motion, mobile craft & interaction polish:** \`/animate\`, \`/animation-performance\`, \`/animation-vocabulary\`, \`/apple-design\`, \`/ask-emil\`, \`/choreograph\`, \`/emil-design-eng\`, \`/gestures\`, \`/mobile-native\`, \`/find-animation-opportunities\`, \`/fix-layout-shift\`, \`/improve-animations\`, \`/interrupt-ui\`, \`/learn-taste\`, \`/remove-animations\`, \`/review-animations\`.
+- **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA), \`/final-visual-gate\` (zero-tolerance final QA gate across Desktop, Tablet, Mobile, and 320px reflow).
 - **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/better-interface\` (full ranked audit), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
 
 Before changing a page, read its user story in \`docs/ux/INDEX.md\`; a new page needs one (\`node scripts/new-user-story.mjs\`). \`uxFlowLint.test.ts\` fails the PR otherwise.

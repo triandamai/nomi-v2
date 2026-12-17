@@ -5,6 +5,7 @@
 - **Routes:** `/(app)/settings/memory`
 - **Backend:** `memory.rs`, `personality.rs`, `profile_insights.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/SET-03-memory-and-personality.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

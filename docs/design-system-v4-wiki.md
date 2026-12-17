@@ -5,6 +5,7 @@ Canonical reference for Nomi's evolved agent-first Design System (`frontend-new/
 ## Live Portals (Local Dev)
 
 - **Design System Portal (Visual UI Blocks):** `http://localhost:5175/ds`
+- **Screenshot-Captured Flow Book (`/flows`):** `http://localhost:5175/flows` — every user story pairs its markdown spec with a `.flow.json` manifest and real Dark & Light WebP screenshots captured from live `$lib/ui/` routes via `npm run flows:snap` (zero `.pen` files under `docs/ux/flows/`).
 - **Full Redesigned App (Desktop · Tablet · Mobile):** `http://localhost:5175/redesign`
   - Direct views: `?view=home`, `?view=crew`, `?view=chat`, `?view=build`, `?view=apps`, `?view=inbox`, `?view=settings`, `?view=auth`, `?view=onboarding`, plus `&theme=light|dark` and `&pane=chat|preview`.
 
@@ -61,4 +62,5 @@ Canonical reference for Nomi's evolved agent-first Design System (`frontend-new/
 
 - Run `cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/`
 - Run `cd frontend-new && npx svelte-check --tsconfig ./tsconfig.json`
+- Run `cd frontend-new && npm run build && npm run flows:snap` after UI route changes to keep `/flows` screenshots synced (`uxFlowLint.test.ts` forbids `.pen` files under `docs/ux/flows/` and checks every capture image exists on disk).
 - Every PR must pass `.github/workflows/no-ai-attribution.yml`, zero comments in code, `320px` WCAG 1.4.10 reflow, `:focus-visible` `>= 3:1` rings, `44px` mobile hit targets, and `>= 16px` mobile inputs.

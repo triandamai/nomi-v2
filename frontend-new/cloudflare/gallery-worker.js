@@ -1,4 +1,4 @@
-const SAFE_PEN_NAME = /^[A-Z]{2,10}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.pen$/;
+const SAFE_FLOW_NAME = /^[A-Z]{2,10}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.flow\.json$/;
 const SAFE_DOMAIN = /^[A-Z]{2,10}$/;
 const SAFE_SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SAFE_REF = /^[A-Za-z0-9._/-]{1,120}$/;
@@ -57,163 +57,77 @@ export function pickNewestStagingBranch(branchNames) {
 	return staging[0]?.name ?? 'main';
 }
 
-function buildStarterPenJson(id, title, route) {
+function buildStarterFlowJson(id, title, route) {
 	const slugBase = id.toLowerCase();
 	const liveRoute = route.replace(/\/\([^)]+\)/g, '') || '/';
-	const f1 = `${slugBase}-step-1`;
-	const f2 = `${slugBase}-step-2`;
-	const fErr = `${slugBase}-error`;
-	const makeFrame = (frameId, name, x, y, eyebrow, heading, body, cta, isError = false) => ({
-		id: frameId,
-		type: 'frame',
-		name,
-		x,
-		y,
-		width: 393,
-		height: 740,
-		fill: '$nv-bg',
-		stroke: { fill: '$nv-border-strong', thickness: 1 },
-		cornerRadius: 36,
-		layout: 'vertical',
-		gap: 16,
-		padding: [48, 20, 24, 20],
-		children: [
-			{
-				id: `${frameId}-bar`,
-				type: 'frame',
-				name: 'Top bar',
-				width: 'fill_container',
-				height: 36,
-				fill: '$nv-rail',
-				stroke: { fill: '$nv-border', thickness: 1 },
-				cornerRadius: 10,
-				layout: 'horizontal',
-				padding: [8, 12, 8, 12],
-				children: [
-					{
-						id: `${frameId}-eyebrow`,
-						type: 'text',
-						name: 'Route label',
-						content: `${id} · ${eyebrow}`,
-						fontSize: 11,
-						fontWeight: '600',
-						fontFamily: 'Geist Mono',
-						fill: '$nv-text-3',
-					},
-				],
-			},
-			{
-				id: `${frameId}-heading`,
-				type: 'text',
-				name: 'Screen heading',
-				content: heading,
-				fontSize: 20,
-				fontWeight: '600',
-				fontFamily: 'Geist',
-				fill: '$nv-text',
-			},
-			{
-				id: `${frameId}-card`,
-				type: 'frame',
-				name: 'Main surface card',
-				width: 'fill_container',
-				height: 360,
-				fill: isError ? '$nv-danger-soft' : '$nv-surface',
-				stroke: { fill: isError ? '$nv-danger' : '$nv-border-strong', thickness: 1 },
-				cornerRadius: 14,
-				layout: 'vertical',
-				gap: 12,
-				padding: [18, 18, 18, 18],
-				children: [
-					{
-						id: `${frameId}-body`,
-						type: 'text',
-						name: 'State description',
-						content: body,
-						fontSize: 13,
-						fontWeight: '400',
-						fontFamily: 'Geist',
-						fill: '$nv-text-2',
-					},
-				],
-			},
-			{
-				id: `${frameId}-cta`,
-				type: 'frame',
-				name: 'Primary CTA',
-				width: 'fill_container',
-				height: 44,
-				fill: '$nv-accent',
-				cornerRadius: 8,
-				layout: 'horizontal',
-				padding: [12, 16, 12, 16],
-				children: [
-					{
-						id: `${frameId}-cta-label`,
-						type: 'text',
-						name: 'Primary CTA label',
-						content: cta,
-						fontSize: 14,
-						fontWeight: '600',
-						fontFamily: 'Geist',
-						fill: '$nv-accent-ink',
-					},
-				],
-			},
-		],
-	});
+	const fDesktop = `${slugBase}-desktop`;
+	const fMobile = `${slugBase}-mobile`;
+	const fError = `${slugBase}-error`;
 
 	return JSON.stringify(
 		{
-			version: '2.6',
-			variables: {
-				'nv-bg': { type: 'color', value: '#0E0E11' },
-				'nv-rail': { type: 'color', value: '#141418' },
-				'nv-surface': { type: 'color', value: '#1A1A1F' },
-				'nv-surface-2': { type: 'color', value: '#232329' },
-				'nv-border': { type: 'color', value: '#2B2B33' },
-				'nv-border-strong': { type: 'color', value: '#3B3B45' },
-				'nv-text': { type: 'color', value: '#F2F2F5' },
-				'nv-text-2': { type: 'color', value: '#A8A8B3' },
-				'nv-text-3': { type: 'color', value: '#73737E' },
-				'nv-accent': { type: 'color', value: '#34D399' },
-				'nv-accent-ink': { type: 'color', value: '#06281C' },
-				'nv-accent-soft': { type: 'color', value: '#133126' },
-				'nv-danger': { type: 'color', value: '#F87171' },
-				'nv-danger-soft': { type: 'color', value: '#35191A' },
-				'nv-warn': { type: 'color', value: '#FBBF24' },
-				'nv-info': { type: 'color', value: '#60A5FA' },
-			},
-			children: [
-				makeFrame(f1, `${id} / 1 · Entry`, 0, 0, 'Entry', title, `Open ${liveRoute} with real Indonesian builder context.`, 'Continue'),
-				makeFrame(f2, `${id} / 2 · Complete`, 503, 0, 'Populated', 'Completed state', 'Action confirmed and ready for the next step.', 'Done'),
-				makeFrame(fErr, `${id} / Error`, 503, 860, 'Error', 'Recoverable error', 'Koneksi terputus. Periksa internet kamu, lalu coba lagi.', 'Try again', true),
+			version: 1,
+			storyId: id,
+			route,
+			sections: [
+				{ id: `${slugBase}-main`, title: `${id} — ${title}`, frameIds: [fDesktop, fMobile, fError] },
 			],
-			flow: {
-				storyId: id,
-				route,
-				sections: [{ id: `${slugBase}-main`, title, frameIds: [f1, f2, fErr] }],
-				frames: {
-					[f1]: { state: 'populated', viewport: 'mobile', theme: 'dark', platform: 'web', liveRoute },
-					[f2]: { state: 'populated', viewport: 'mobile', theme: 'dark', platform: 'web', liveRoute },
-					[fErr]: { state: 'error', viewport: 'mobile', theme: 'dark', platform: 'web', liveRoute },
+			frames: [
+				{
+					id: fDesktop,
+					name: `${id} / Desktop · Populated`,
+					x: 0,
+					y: 0,
+					width: 1280,
+					height: 800,
+					state: 'populated',
+					viewport: 'desktop',
+					platform: 'web',
+					liveRoute,
+					caption: `Open ${liveRoute} and complete the primary builder action.`,
 				},
-				edges: [
-					{ id: `${slugBase}-e1`, fromFrameId: f1, fromNodeId: `${f1}-cta`, toFrameId: f2, fromSide: 'right', toSide: 'left', label: 'Continue', kind: 'happy' },
-					{ id: `${slugBase}-e2`, fromFrameId: f2, toFrameId: fErr, fromSide: 'bottom', toSide: 'top', label: 'Request fails', kind: 'error' },
-				],
-			},
+				{
+					id: fMobile,
+					name: `${id} / Mobile · 390px`,
+					x: 1420,
+					y: 0,
+					width: 390,
+					height: 844,
+					state: 'mobile',
+					viewport: 'mobile',
+					platform: 'web',
+					liveRoute,
+					caption: `Mobile reflow for ${liveRoute} at 390px.`,
+				},
+				{
+					id: fError,
+					name: `${id} / Error state`,
+					x: 1420,
+					y: 940,
+					width: 390,
+					height: 844,
+					state: 'error',
+					viewport: 'mobile',
+					platform: 'web',
+					liveRoute,
+					caption: 'Plain-language error state with retry and preserved input.',
+				},
+			],
+			edges: [
+				{ id: `${slugBase}-e1`, fromFrameId: fDesktop, toFrameId: fMobile, fromSide: 'right', toSide: 'left', label: 'Mobile viewport', kind: 'branch' },
+				{ id: `${slugBase}-e2`, fromFrameId: fDesktop, toFrameId: fError, fromSide: 'bottom', toSide: 'top', label: 'Request fails', kind: 'error' },
+			],
 		},
 		null,
 		2,
 	);
 }
 
-function linkPenInMarkdown(markdown, penRel) {
-	if (/^- \*\*Pen:\*\*/m.test(markdown)) {
-		return markdown.replace(/^- \*\*Pen:\*\*.+$/m, `- **Pen:** \`${penRel}\``);
+function linkFlowInMarkdown(markdown, flowRel) {
+	if (/^- \*\*Flow:\*\*/m.test(markdown)) {
+		return markdown.replace(/^- \*\*Flow:\*\*.+$/m, `- **Flow:** \`${flowRel}\``);
 	}
-	return markdown.replace(/^- \*\*Preview:\*\*.*$/m, (line) => `${line}\n- **Pen:** \`${penRel}\``);
+	return markdown.replace(/^- \*\*Preview:\*\*.*$/m, (line) => `${line}\n- **Flow:** \`${flowRel}\``);
 }
 
 function addStoryRowToIndex(indexMarkdown, domain, id, mdFile, title, route) {
@@ -363,11 +277,11 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 				return json({ ok: true, baseBranch, deploys });
 			}
 
-			if (url.pathname === '/api/flows/pen' && request.method === 'GET') {
+			if (url.pathname === '/api/flows/doc' && request.method === 'GET') {
 				const file = url.searchParams.get('file')?.trim() || '';
 				const ref = url.searchParams.get('ref')?.trim() || '';
-				if (!SAFE_PEN_NAME.test(file)) {
-					return json({ ok: false, message: 'Invalid .pen filename.' }, 400);
+				if (!SAFE_FLOW_NAME.test(file)) {
+					return json({ ok: false, message: 'Invalid .flow.json filename.' }, 400);
 				}
 				if (ref && !SAFE_REF.test(ref)) {
 					return json({ ok: false, message: 'Invalid git reference.' }, 400);
@@ -390,7 +304,7 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 				}
 				const { token } = resolveToken(request, env);
 				if (!token) {
-					return json({ ok: false, message: 'Connect GitHub to save .pen edits directly to the repository.' }, 401);
+					return json({ ok: false, message: 'Connect GitHub to save flow edits directly to the repository.' }, 401);
 				}
 				let payload;
 				try {
@@ -399,23 +313,23 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 					return json({ ok: false, message: 'Invalid request body.' }, 400);
 				}
 				const file = String(payload?.file || '').trim();
-				if (!SAFE_PEN_NAME.test(file)) {
-					return json({ ok: false, message: 'Invalid .pen filename.' }, 400);
+				if (!SAFE_FLOW_NAME.test(file)) {
+					return json({ ok: false, message: 'Invalid .flow.json filename.' }, 400);
 				}
 				let parsed;
 				try {
 					parsed = JSON.parse(String(payload?.json || ''));
 				} catch {
-					return json({ ok: false, message: 'Invalid .pen JSON.' }, 400);
+					return json({ ok: false, message: 'Invalid .flow.json payload.' }, 400);
 				}
-				if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.children)) {
-					return json({ ok: false, message: 'Invalid .pen document structure.' }, 400);
+				if (!parsed || typeof parsed !== 'object' || parsed.version !== 1 || !Array.isArray(parsed.frames)) {
+					return json({ ok: false, message: 'Invalid .flow.json document structure.' }, 400);
 				}
 
 				const storyId = file.split('-').slice(0, 2).join('-');
 				const formatted = `${JSON.stringify(parsed, null, 2)}\n`;
-				const penRel = `docs/ux/flows/${file}`;
-				const mdRel = `docs/ux/flows/${file.replace(/\.pen$/, '.md')}`;
+				const flowRel = `docs/ux/flows/${file}`;
+				const mdRel = `docs/ux/flows/${file.replace(/\.flow\.json$/, '.md')}`;
 
 				try {
 					const baseBranch = await resolveBaseBranch(repo, token, String(payload?.baseBranch || ''));
@@ -423,15 +337,15 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 					const branch = `flows/${storyId.toLowerCase()}-${stamp}`;
 					await createBranchFrom(repo, baseBranch, branch, token);
 
-					const existingPen = await getContentFile(repo, penRel, branch, token);
-					const commitMsg = String(payload?.message || '').trim() || `feat(flows): update ${storyId} .pen flow`;
-					const penCommit = await putContentFile(repo, penRel, branch, formatted, commitMsg, token, existingPen?.sha);
+					const existingFlow = await getContentFile(repo, flowRel, branch, token);
+					const commitMsg = String(payload?.message || '').trim() || `feat(flows): update ${storyId} flow map`;
+					const flowCommit = await putContentFile(repo, flowRel, branch, formatted, commitMsg, token, existingFlow?.sha);
 
 					const existingMd = await getContentFile(repo, mdRel, branch, token);
 					if (existingMd) {
-						const linked = linkPenInMarkdown(existingMd.text, penRel);
+						const linked = linkFlowInMarkdown(existingMd.text, flowRel);
 						if (linked !== existingMd.text) {
-							await putContentFile(repo, mdRel, branch, linked, `docs(ux): link ${storyId} .pen file`, token, existingMd.sha);
+							await putContentFile(repo, mdRel, branch, linked, `docs(ux): link ${storyId} flow file`, token, existingMd.sha);
 						}
 					}
 
@@ -441,17 +355,17 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 							title: commitMsg,
 							head: branch,
 							base: baseBranch,
-							body: `Updated \`${penRel}\` from Nomi Flows (${flowsEnv}).`,
+							body: `Updated \`${flowRel}\` from Nomi Flows (${flowsEnv}).`,
 						},
 						token,
 					);
 
 					return json({
 						ok: true,
-						path: penRel,
+						path: flowRel,
 						branch,
 						baseBranch,
-						commitUrl: penCommit?.commit?.html_url ?? null,
+						commitUrl: flowCommit?.commit?.html_url ?? null,
 						prUrl: pr?.html_url ?? null,
 						prNumber: pr?.number ?? null,
 					});
@@ -494,8 +408,8 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 					const nextNum = String((usedNums.length ? Math.max(...usedNums) : 0) + 1).padStart(2, '0');
 					const id = `${domain}-${nextNum}`;
 					const mdFile = `${id}-${slug}.md`;
-					const penFile = `${id}-${slug}.pen`;
-					const penRel = `docs/ux/flows/${penFile}`;
+					const flowFile = `${id}-${slug}.flow.json`;
+					const flowRel = `docs/ux/flows/${flowFile}`;
 
 					const templateFile = await getContentFile(repo, 'docs/ux/flows/_TEMPLATE.md', baseBranch, token);
 					const indexFile = await getContentFile(repo, 'docs/ux/INDEX.md', baseBranch, token);
@@ -506,14 +420,14 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 						.replace(/^- \*\*Status:\*\* .+$/m, '- **Status:** `proposed`')
 						.replace(/^- \*\*Domain:\*\* .+$/m, `- **Domain:** ${domain}`)
 						.replace(/^- \*\*Routes:\*\* .+$/m, `- **Routes:** \`${route}\``)
-						.replace(/^- \*\*Pen:\*\* .+$/m, `- **Pen:** \`${penRel}\``);
-					const penJson = `${buildStarterPenJson(id, title, route)}\n`;
+						.replace(/^- \*\*Flow:\*\* .+$/m, `- **Flow:** \`${flowRel}\``);
+					const flowJson = `${buildStarterFlowJson(id, title, route)}\n`;
 					const nextIndex = addStoryRowToIndex(indexFile.text, domain, id, mdFile, title, route);
 
 					const branch = `flows/${id.toLowerCase()}-${slug}`;
 					await createBranchFrom(repo, baseBranch, branch, token);
 					await putContentFile(repo, `docs/ux/flows/${mdFile}`, branch, storyMd, `feat(ux): add ${id} user story`, token);
-					await putContentFile(repo, penRel, branch, penJson, `feat(flows): add ${id} starter .pen flow`, token);
+					await putContentFile(repo, flowRel, branch, flowJson, `feat(flows): add ${id} starter flow manifest`, token);
 					await putContentFile(repo, 'docs/ux/INDEX.md', branch, nextIndex, `docs(ux): index ${id}`, token, indexFile.sha);
 
 					const pr = await openPullRequest(
@@ -522,7 +436,7 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 							title: `feat(flows): add ${id} — ${title}`,
 							head: branch,
 							base: baseBranch,
-							body: `Created \`docs/ux/flows/${mdFile}\` and \`${penRel}\` from Nomi Flows (${flowsEnv}).`,
+							body: `Created \`docs/ux/flows/${mdFile}\` and \`${flowRel}\` from Nomi Flows (${flowsEnv}).`,
 						},
 						token,
 					);
@@ -540,8 +454,9 @@ export function createGalleryHandler({ fetcher = globalThis.fetch } = {}) {
 							routeFiles: [],
 							previewUrl: null,
 							pr: pr?.number ? `#${pr.number}` : null,
-							penPath: penRel,
-							penJson,
+							flowPath: flowRel,
+							flowJson,
+							capturedFrameCount: 0,
 							userStory: '',
 							acceptance: [],
 							happyPath: [],

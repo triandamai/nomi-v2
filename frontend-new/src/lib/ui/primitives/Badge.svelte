@@ -26,7 +26,7 @@
 		height: 22px;
 		padding-inline: 8px;
 		border-radius: var(--nv-r-pill);
-		font-size: 11px;
+		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;

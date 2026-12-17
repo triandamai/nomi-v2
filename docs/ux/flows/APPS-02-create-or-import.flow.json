@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "APPS-02",
+  "route": "/(app)/projects",
+  "previewUrl": "/redesign?view=apps",
+  "sections": [
+    {
+      "id": "apps-02-primary",
+      "title": "APPS-02 — Create a new app or import a repo",
+      "frameIds": [
+        "apps-02-desktop",
+        "apps-02-mobile"
+      ]
+    },
+    {
+      "id": "apps-02-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "apps-02-empty",
+        "apps-02-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "apps-02-desktop",
+      "name": "APPS-02 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects",
+      "caption": "Press \"Create new app\"."
+    },
+    {
+      "id": "apps-02-mobile",
+      "name": "APPS-02 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects",
+      "caption": "Pick Web app, Presentation or Video."
+    },
+    {
+      "id": "apps-02-empty",
+      "name": "APPS-02 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects",
+      "caption": "Three choices with one-line descriptions."
+    },
+    {
+      "id": "apps-02-error",
+      "name": "APPS-02 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects",
+      "caption": "Not designed yet: plan limit reached, import failed."
+    }
+  ],
+  "edges": [
+    {
+      "id": "apps-02-e1",
+      "fromFrameId": "apps-02-desktop",
+      "toFrameId": "apps-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "apps-02-e2",
+      "fromFrameId": "apps-02-empty",
+      "toFrameId": "apps-02-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "apps-02-e3",
+      "fromFrameId": "apps-02-desktop",
+      "toFrameId": "apps-02-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

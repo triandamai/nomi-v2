@@ -1,5 +1,3 @@
-import type { PenDocument, PenNode } from '@open-pencil/pen';
-
 export type FlowEdgeSide = 'top' | 'right' | 'bottom' | 'left';
 export type FlowEdgeKind = 'happy' | 'branch' | 'error';
 export type FlowFrameState = 'populated' | 'empty' | 'loading' | 'error' | 'mobile';
@@ -11,9 +9,7 @@ export type StoryStatus = 'proposed' | 'designed' | 'building' | 'shipped' | 'de
 export interface FlowEdge {
 	id: string;
 	fromFrameId: string;
-	fromNodeId?: string;
 	toFrameId: string;
-	toNodeId?: string;
 	fromSide: FlowEdgeSide;
 	toSide: FlowEdgeSide;
 	label: string;
@@ -27,49 +23,71 @@ export interface FlowSection {
 	frameIds: string[];
 }
 
-export interface FlowFrameMeta {
+export interface FlowFrameCaptures {
+	dark?: string;
+	light?: string;
+}
+
+export interface FlowInspectStyles {
+	bg?: string;
+	bgToken?: string;
+	color?: string;
+	colorToken?: string;
+	border?: string;
+	borderToken?: string;
+	font?: string;
+	size?: string;
+	weight?: string;
+	lineHeight?: string;
+	radius?: string;
+	padding?: string;
+	gap?: string;
+}
+
+export interface FlowInspectElement {
+	id: string;
+	tag: string;
+	role?: string;
+	component?: string;
+	componentPath?: string;
+	props?: Record<string, string>;
+	label: string;
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+	styles: FlowInspectStyles;
+}
+
+export interface FlowStoryCapturesPayload {
+	images: Record<string, string>;
+	inspect: Record<string, FlowInspectElement[]>;
+}
+
+export interface FlowFrame {
+	id: string;
+	name: string;
+	x: number;
+	y: number;
+	width: number;
+	height: number;
 	state: FlowFrameState;
 	viewport: FlowViewport;
-	theme: FlowTheme;
 	platform: FlowPlatform;
 	liveRoute?: string;
 	caption?: string;
+	captures?: FlowFrameCaptures;
 }
 
-export interface FlowMetadata {
+export interface NomiFlowDocument {
+	version: 1;
 	storyId: string;
 	route: string;
 	previewUrl?: string;
+	capturedAt?: string;
 	sections: FlowSection[];
-	frames: Record<string, FlowFrameMeta>;
+	frames: FlowFrame[];
 	edges: FlowEdge[];
-}
-
-export interface NomiPenNode extends Omit<PenNode, 'fill' | 'stroke' | 'children' | 'width' | 'height' | 'cornerRadius' | 'padding'> {
-	id: string;
-	name?: string;
-	x?: number;
-	y?: number;
-	width?: number | string;
-	height?: number | string;
-	fill?: unknown;
-	stroke?: unknown;
-	cornerRadius?: number | [number, number, number, number];
-	content?: string;
-	fontSize?: number;
-	fontWeight?: string | number;
-	fontFamily?: string;
-	opacity?: number;
-	layout?: string;
-	gap?: number;
-	padding?: number | number[];
-	children?: NomiPenNode[];
-}
-
-export interface NomiPenDocument extends Omit<PenDocument, 'children'> {
-	version: string;
-	children: NomiPenNode[];
-	flow?: FlowMetadata;
 }
 
 export interface FlowStoryStateRow {
@@ -88,8 +106,9 @@ export interface FlowStoryRecord {
 	routeFiles: string[];
 	previewUrl: string | null;
 	pr: string | null;
-	penPath: string | null;
-	penJson: string | null;
+	flowPath: string | null;
+	flowJson: string | null;
+	capturedFrameCount: number;
 	userStory: string;
 	acceptance: string[];
 	happyPath: string[];
@@ -140,7 +159,7 @@ export interface ViewportPreset {
 export const VIEWPORT_PRESETS: ViewportPreset[] = [
 	{ id: 'desktop-1280', label: 'Desktop · 1280×800', viewport: 'desktop', platform: 'web', width: 1280, height: 800 },
 	{ id: 'tablet-820', label: 'Tablet · 820×1180', viewport: 'tablet', platform: 'web', width: 820, height: 1180 },
-	{ id: 'iphone-16', label: 'iPhone 16 · 393×852', viewport: 'mobile', platform: 'web', width: 393, height: 852 },
+	{ id: 'iphone-16', label: 'iPhone 16 · 390×844', viewport: 'mobile', platform: 'web', width: 390, height: 844 },
 	{ id: 'narrow-320', label: 'Narrow · 320×568', viewport: 'mobile', platform: 'web', width: 320, height: 568 },
 	{ id: 'android-390', label: 'Android · 390×844', viewport: 'mobile', platform: 'native', width: 390, height: 844 },
 	{ id: 'ios-393', label: 'iOS · 393×852', viewport: 'mobile', platform: 'native', width: 393, height: 852 },

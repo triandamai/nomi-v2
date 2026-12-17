@@ -5,7 +5,7 @@
 - **Routes:** `/(auth)/forgot-password`, `/(auth)/reset-password`
 - **Backend:** `auth.rs`
 - **Preview:** `/redesign?view=auth`
-- **Pen:** `docs/ux/flows/AUTH-04-reset-password.pen`
+- **Flow:** `docs/ux/flows/AUTH-04-reset-password.flow.json`
 - **PR:** none yet
 - **E2E:** `frontend-new/e2e/backend/auth.e2e.ts`
 

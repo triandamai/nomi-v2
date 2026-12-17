@@ -24,7 +24,7 @@ export const WIKI_SPACES: WikiSpaceMeta[] = [
 		id: 'design',
 		label: 'Design & UX',
 		track: 'non-technical',
-		description: 'The Nomi.pen UX-gated /ship pipeline and visual design language.',
+		description: 'Code-first Design System v4, screenshot-captured /flows, and visual design language.',
 	},
 	{
 		id: 'engineering',

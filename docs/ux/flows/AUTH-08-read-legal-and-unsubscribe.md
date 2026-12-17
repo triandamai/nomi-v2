@@ -5,6 +5,7 @@
 - **Routes:** `/legal`, `/legal/[doc]`, `/legal/[doc]/v/[version]`, `/unsubscribe/[token]`
 - **Backend:** `legal.rs`, `notifications.rs`
 - **Preview:** none yet
+- **Flow:** `docs/ux/flows/AUTH-08-read-legal-and-unsubscribe.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
 

@@ -92,6 +92,30 @@ describe('recents', () => {
 	it('counts chats, not projects’ own chats', () => {
 		expect(chatsCount(sessions)).toBe(4);
 	});
+
+	it('forwards pinned, working, and agents metadata when present', () => {
+		const rich = [
+			session({
+				id: 'g1',
+				title: 'Launch Squad',
+				pinned: true,
+				agent_active: true,
+				agents: ['money', 'coding', 'design'],
+				updated_at: '2026-10-21T08:14:00Z',
+			}),
+		];
+		expect(recents(rich, now)).toEqual([
+			{
+				href: '/chat/g1',
+				kind: 'chat',
+				title: 'Launch Squad',
+				when: 'now',
+				pinned: true,
+				working: true,
+				agents: ['money', 'coding', 'design'],
+			},
+		]);
+	});
 });
 
 describe('sidebarThreads', () => {
@@ -165,6 +189,32 @@ describe('crewRows', () => {
 	it('maps every crew member the design has a mascot for', () => {
 		const types = ['chitchat', 'money', 'reminders', 'files', 'planning', 'coding', 'workspace', 'health', 'personality', 'supervisor', 'inspector', 'design'];
 		expect(crewRows(types.map((agent_type) => crew({ agent_type }))).map((row) => row.agent)).toEqual(['nomi', 'dana', 'kala', 'maya', 'rena', 'koda', 'tara', 'raga', 'personality', 'supervisor', 'iris', 'sora']);
+	});
+
+	it('preserves a custom agent look, shape, tone, agentType, and ownership from backend', () => {
+		expect(
+			crewRows([
+				crew({
+					agent_type: 'custom-uuid-1',
+					name: 'Master Oda',
+					role: 'Manga story planner',
+					is_dynamic: true,
+					is_own: true,
+					shape: 'burst16',
+					tone: 'glow',
+				}),
+			]),
+		).toEqual([
+			{
+				look: 'nomi',
+				shape: 'burst16',
+				tone: 'glow',
+				agentType: 'custom-uuid-1',
+				isOwn: true,
+				name: 'Master Oda',
+				role: 'Manga story planner',
+			},
+		]);
 	});
 });
 

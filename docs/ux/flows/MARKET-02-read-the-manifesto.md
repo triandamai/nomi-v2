@@ -5,7 +5,7 @@
 - **Routes:** `/(public)/manifesto`
 - **Backend:** `routes/waitlist.rs` (page events)
 - **Preview:** `/manifesto`
-- **Pen:** `docs/ux/flows/MARKET-02-read-the-manifesto.pen`
+- **Flow:** `docs/ux/flows/MARKET-02-read-the-manifesto.flow.json`
 - **PR:** #523
 - **E2E:** `frontend-new/e2e/waitlist.e2e.ts`
 

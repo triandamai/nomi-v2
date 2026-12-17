@@ -52,14 +52,14 @@ describe('Cloudflare gallery worker API for Nomi Flows', () => {
 			new Request('https://flows.nomi.test/api/flows/save', {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ file: '../secrets.pen', json: '{"children":[]}' }),
+				body: JSON.stringify({ file: '../secrets.flow.json', json: '{"version":1,"frames":[]}' }),
 			}),
 			env,
 		);
 		expect(badFile.status).toBe(400);
 	});
 
-	it('commits a .pen update to a new branch and opens a PR targeting newest staging', async () => {
+	it('commits a .flow.json update to a new branch and opens a PR targeting newest staging', async () => {
 		const calls = [];
 		const fetcher = vi.fn(async (input, init) => {
 			const url = String(input);
@@ -74,14 +74,14 @@ describe('Cloudflare gallery worker API for Nomi Flows', () => {
 			if (url.endsWith('/git/refs') && method === 'POST') {
 				return new Response(JSON.stringify({ ref: 'refs/heads/flows/auth-02' }), { status: 201 });
 			}
-			if (url.includes('/contents/docs/ux/flows/AUTH-02-register-and-verify.pen') && method === 'GET') {
-				return new Response(JSON.stringify({ sha: 'oldsha', content: btoa('{"children":[]}') }), { status: 200 });
+			if (url.includes('/contents/docs/ux/flows/AUTH-02-register-and-verify.flow.json') && method === 'GET') {
+				return new Response(JSON.stringify({ sha: 'oldsha', content: btoa('{"version":1,"frames":[]}') }), { status: 200 });
 			}
-			if (url.includes('/contents/docs/ux/flows/AUTH-02-register-and-verify.pen') && method === 'PUT') {
+			if (url.includes('/contents/docs/ux/flows/AUTH-02-register-and-verify.flow.json') && method === 'PUT') {
 				return new Response(JSON.stringify({ commit: { html_url: 'https://github.com/triandamai/nomi-v2/commit/111' } }), { status: 200 });
 			}
 			if (url.includes('/contents/docs/ux/flows/AUTH-02-register-and-verify.md') && method === 'GET') {
-				return new Response(JSON.stringify({ sha: 'mdsha', content: btoa('- **Pen:** `docs/ux/flows/AUTH-02-register-and-verify.pen`\n') }), { status: 200 });
+				return new Response(JSON.stringify({ sha: 'mdsha', content: btoa('- **Flow:** `docs/ux/flows/AUTH-02-register-and-verify.flow.json`\n') }), { status: 200 });
 			}
 			if (url.endsWith('/pulls') && method === 'POST') {
 				return new Response(JSON.stringify({ number: 560, html_url: 'https://github.com/triandamai/nomi-v2/pull/560' }), { status: 201 });
@@ -95,8 +95,8 @@ describe('Cloudflare gallery worker API for Nomi Flows', () => {
 				method: 'POST',
 				headers: { 'content-type': 'application/json' },
 				body: JSON.stringify({
-					file: 'AUTH-02-register-and-verify.pen',
-					json: JSON.stringify({ version: '2.6', children: [{ id: 'f1', type: 'frame' }] }),
+					file: 'AUTH-02-register-and-verify.flow.json',
+					json: JSON.stringify({ version: 1, storyId: 'AUTH-02', route: '/(auth)/register', sections: [], frames: [{ id: 'f1' }], edges: [] }),
 				}),
 			}),
 			env,
@@ -107,17 +107,17 @@ describe('Cloudflare gallery worker API for Nomi Flows', () => {
 		expect(body.baseBranch).toBe('staging/0.1.43');
 		expect(body.prNumber).toBe(560);
 		expect(body.prUrl).toBe('https://github.com/triandamai/nomi-v2/pull/560');
-		expect(calls.some((c) => c.method === 'PUT' && c.url.includes('AUTH-02-register-and-verify.pen'))).toBe(true);
+		expect(calls.some((c) => c.method === 'PUT' && c.url.includes('AUTH-02-register-and-verify.flow.json'))).toBe(true);
 	});
 
-	it('fetches a live .pen file from a specific branch ref', async () => {
+	it('fetches a live .flow.json file from a specific branch ref', async () => {
 		const fetcher = vi.fn(async (input) => {
-			expect(String(input)).toContain('AUTH-02-register-and-verify.pen?ref=staging%2F0.1.43');
-			return new Response('{"version":"2.6","children":[]}', { status: 200 });
+			expect(String(input)).toContain('AUTH-02-register-and-verify.flow.json?ref=staging%2F0.1.43');
+			return new Response('{"version":1,"frames":[]}', { status: 200 });
 		});
 		const handler = createGalleryHandler({ fetcher });
 		const res = await handler.fetch(
-			new Request('https://flows.nomi.test/api/flows/pen?file=AUTH-02-register-and-verify.pen&ref=staging/0.1.43'),
+			new Request('https://flows.nomi.test/api/flows/doc?file=AUTH-02-register-and-verify.flow.json&ref=staging/0.1.43'),
 			env,
 		);
 		expect(res.status).toBe(200);

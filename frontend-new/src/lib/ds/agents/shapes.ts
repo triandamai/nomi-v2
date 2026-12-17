@@ -119,13 +119,38 @@ const LIVE_EYES = (() => {
 	};
 })();
 
+export const AGENT_SHAPES: AgentShapeName[] = [
+	'cookie9',
+	'clover4',
+	'flower5',
+	'sunny8',
+	'clover3',
+	'puffy7',
+	'burst16',
+	'wave10',
+	'soft-square',
+	'cookie6',
+	'sunny12',
+];
+
+export const AGENT_TONES: AgentTone[] = ['glow', 'tide', 'sky', 'dusk', 'bloom', 'ember', 'citrus', 'slate'];
+
+export function isAgentShape(value: string | null | undefined): value is AgentShapeName {
+	return Boolean(value && value in SPECS);
+}
+
+export function isAgentTone(value: string | null | undefined): value is AgentTone {
+	return Boolean(value && value in TONE_STOPS);
+}
+
 /** A crew member's open-bot-avatar definition (contract v1). */
-export function liveDefinition(agent: CrewId, name: string): AvatarDefinition {
+export function liveDefinition(agent: CrewId, name: string, shapeOverride?: AgentShapeName): AvatarDefinition {
+	const shape = shapeOverride ?? CREW_LOOKS[agent].shape;
 	return {
 		version: 1,
-		id: agent,
+		id: shapeOverride ? `${agent}-${shapeOverride}` : agent,
 		name,
-		body: { path: livePath(CREW_LOOKS[agent].shape) },
+		body: { path: livePath(shape) },
 		eyes: { ...LIVE_EYES },
 	};
 }

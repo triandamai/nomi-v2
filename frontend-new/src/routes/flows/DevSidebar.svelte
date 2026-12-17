@@ -1,92 +1,172 @@
 <script lang="ts">
 	import {
-		ArrowRight,
+		Box,
 		CheckCircle2,
-		ChevronDown,
-		ChevronRight,
 		Code2,
 		Download,
 		Eye,
 		FileCode2,
 		Layers,
+		Search,
 		Upload,
 	} from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import { validateNomiPen, type ParsedFlowScene } from '$lib/flows/document';
-	import type { FlowStoryRecord, NomiPenNode } from '$lib/flows/types';
+	import { resolveFrameCapturePath, validateNomiFlow, type ParsedFlowScene } from '$lib/flows/document';
+	import type { FlowInspectElement, FlowStoryRecord, FlowTheme } from '$lib/flows/types';
 
 	type Props = {
 		story: FlowStoryRecord | null;
 		scene: ParsedFlowScene | null;
-		selectedNodeId: string | null;
-		selectedEdgeId: string | null;
+		theme: FlowTheme;
+		inspectByCapture: Record<string, FlowInspectElement[]>;
+		selectedFrameId: string | null;
+		selectedInspect: { frameId: string; elementId: string } | null;
 		allLive: boolean;
-		onselectNode: (nodeId: string) => void;
-		onselectEdge: (edgeId: string) => void;
-		onexportSvg: () => void;
-		ondownloadPen: () => void;
-		onimportPen: (rawJson: string) => void;
+		onselectFrame: (frameId: string) => void;
+		onselectInspect: (frameId: string, element: FlowInspectElement) => void;
+		ondownloadFlow: () => void;
+		onimportFlow: (rawJson: string) => void;
 		ontoggleAllLive: () => void;
 	};
 
 	let {
 		story,
 		scene,
-		selectedNodeId,
-		selectedEdgeId,
+		theme,
+		inspectByCapture,
+		selectedFrameId,
+		selectedInspect,
 		allLive,
-		onselectNode,
-		onselectEdge,
-		onexportSvg,
-		ondownloadPen,
-		onimportPen,
+		onselectFrame,
+		onselectInspect,
+		ondownloadFlow,
+		onimportFlow,
 		ontoggleAllLive,
 	}: Props = $props();
 
-	let collapsedFrames = $state<Record<string, boolean>>({});
 	let fileInputEl = $state<HTMLInputElement>();
+	let filterQuery = $state('');
 
-	const validationErrors = $derived(scene ? validateNomiPen(JSON.stringify(scene.doc)) : []);
+	const validationErrors = $derived(scene ? validateNomiFlow(JSON.stringify(scene.doc)) : []);
 
-	function flattenChildren(nodes: NomiPenNode[], depth = 1): { node: NomiPenNode; depth: number }[] {
-		const out: { node: NomiPenNode; depth: number }[] = [];
-		for (const n of nodes) {
-			out.push({ node: n, depth });
-			if (Array.isArray(n.children) && n.children.length > 0) {
-				out.push(...flattenChildren(n.children, depth + 1));
-			}
+	const activeFrame = $derived.by(() => {
+		if (!scene || scene.frames.length === 0) return null;
+		const preferredId = selectedInspect?.frameId ?? selectedFrameId;
+		if (preferredId) {
+			const hit = scene.frames.find((f) => f.id === preferredId);
+			if (hit) return hit;
 		}
-		return out;
-	}
+		return scene.frames.find((f) => Boolean(f.captures?.dark || f.captures?.light)) ?? scene.frames[0];
+	});
+
+	const frameElements = $derived.by<FlowInspectElement[]>(() => {
+		if (!activeFrame) return [];
+		const rel = resolveFrameCapturePath(activeFrame, theme);
+		if (!rel) return [];
+		return inspectByCapture[rel] ?? [];
+	});
+
+	const filteredElements = $derived.by(() => {
+		const q = filterQuery.trim().toLowerCase();
+		if (!q) return frameElements;
+		return frameElements.filter((el) =>
+			el.label.toLowerCase().includes(q) ||
+			(el.component ?? '').toLowerCase().includes(q) ||
+			el.tag.toLowerCase().includes(q),
+		);
+	});
 
 	async function handleFilePick(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
 		const file = input.files?.[0];
 		if (!file) return;
 		const text = await file.text();
-		onimportPen(text);
+		onimportFlow(text);
 		input.value = '';
 	}
 </script>
 
 <div class="dsb-wrap" data-nv-scroll>
 	{#if !story || !scene}
-		<p class="dsb-empty">Open any user story with a <code>.pen</code> file to inspect its layers, flow arrows, route files, and SVG exports.</p>
+		<p class="dsb-empty">Open any captured user story to inspect UI elements, measure spacing redlines, and copy Nomi v4 tokens.</p>
 	{:else}
 		<section class="dsb-sec">
 			<div class="dsb-head">
-				<span class="dsb-kicker">SYNC & VALIDATION</span>
+				<span class="dsb-kicker">SCREENS ({scene.frames.length})</span>
+				<Icon icon={Layers} size={12} />
+			</div>
+
+			<div class="dsb-screen-pills">
+				{#each scene.frames as frame (frame.id)}
+					{@const rel = resolveFrameCapturePath(frame, theme)}
+					{@const count = rel ? (inspectByCapture[rel]?.length ?? 0) : 0}
+					<button
+						type="button"
+						class="dsb-screen-btn"
+						data-active={activeFrame?.id === frame.id}
+						onclick={() => onselectFrame(frame.id)}
+					>
+						<span class="dsb-node-name">{frame.name}</span>
+						<span class="dsb-node-type" data-shot={count > 0}>{count > 0 ? `${count}` : 'spec'}</span>
+					</button>
+				{/each}
+			</div>
+		</section>
+
+		<section class="dsb-sec">
+			<div class="dsb-head">
+				<span class="dsb-kicker">ELEMENTS ({filteredElements.length})</span>
+				<Icon icon={Box} size={12} />
+			</div>
+
+			{#if frameElements.length > 0}
+				<div class="dsb-filter">
+					<Icon icon={Search} size={12} />
+					<input
+						type="search"
+						bind:value={filterQuery}
+						placeholder="Filter Button, Input, text…"
+						aria-label="Filter inspected elements"
+						class="dsb-filter-input"
+					/>
+				</div>
+
+				<div class="dsb-el-list">
+					{#each filteredElements as el (el.id)}
+						{@const isActive = selectedInspect?.frameId === activeFrame?.id && selectedInspect?.elementId === el.id}
+						<button
+							type="button"
+							class="dsb-el-row"
+							data-active={isActive}
+							onclick={() => activeFrame && onselectInspect(activeFrame.id, el)}
+						>
+							<span class="dsb-el-kind" data-ds={Boolean(el.component)}>{el.component ?? el.tag}</span>
+							<span class="dsb-el-label">{el.label}</span>
+							<span class="dsb-el-dim">{el.w}×{el.h}</span>
+						</button>
+					{:else}
+						<p class="dsb-none">No elements match "{filterQuery}".</p>
+					{/each}
+				</div>
+			{:else}
+				<p class="dsb-none">No DOM element map captured for this frame yet. Run <code>npm run flows:snap</code> after building this screen.</p>
+			{/if}
+		</section>
+
+		<section class="dsb-sec">
+			<div class="dsb-head">
+				<span class="dsb-kicker">SOURCE & SYNC</span>
 				<Badge tone={validationErrors.length === 0 ? 'accent' : 'danger'} dot>
-					{validationErrors.length === 0 ? 'Valid .pen' : `${validationErrors.length} issues`}
+					{validationErrors.length === 0 ? 'Valid' : `${validationErrors.length} issues`}
 				</Badge>
 			</div>
 
 			<div class="dsb-meta-card">
 				<div class="dsb-meta-row">
 					<Icon icon={FileCode2} size={13} />
-					<code>{story.penPath ?? `docs/ux/flows/${story.id}-${story.slug}.pen`}</code>
+					<code>{story.flowPath ?? `docs/ux/flows/${story.id}-${story.slug}.flow.json`}</code>
 				</div>
 				{#each story.routeFiles as rf (rf)}
 					<div class="dsb-meta-row">
@@ -99,94 +179,25 @@
 			<div class="dsb-actions">
 				<Button variant="secondary" size="sm" width="full" onclick={ontoggleAllLive}>
 					<Icon icon={Eye} size={13} />
-					<span>{allLive ? 'Show .pen vectors' : 'Compare live routes'}</span>
+					<span>{allLive ? 'Show screenshots' : 'Compare live routes'}</span>
 				</Button>
 				<div class="dsb-action-row">
 					<Button variant="secondary" size="sm" width="full" onclick={() => fileInputEl?.click()}>
 						<Icon icon={Upload} size={13} />
-						<span>Import .pen</span>
+						<span>Import</span>
 					</Button>
-					<Button variant="secondary" size="sm" width="full" onclick={onexportSvg}>
+					<Button variant="secondary" size="sm" width="full" onclick={ondownloadFlow}>
 						<Icon icon={Download} size={13} />
-						<span>SVG</span>
+						<span>Export</span>
 					</Button>
 				</div>
-				<Button variant="ghost" size="sm" width="full" onclick={ondownloadPen}>
-					<Icon icon={Download} size={13} />
-					<span>Download .pen</span>
-				</Button>
 				<input
 					bind:this={fileInputEl}
 					type="file"
-					accept=".pen,.json,application/json"
+					accept=".json,application/json"
 					class="dsb-hidden-input"
 					onchange={handleFilePick}
 				/>
-			</div>
-		</section>
-
-		<section class="dsb-sec">
-			<div class="dsb-head">
-				<span class="dsb-kicker">LAYERS ({scene.frames.length})</span>
-				<Icon icon={Layers} size={12} />
-			</div>
-
-			<div class="dsb-layers">
-				{#each scene.doc.children as frame (frame.id)}
-					{@const collapsed = !!collapsedFrames[frame.id]}
-					{@const kids = flattenChildren(frame.children ?? [])}
-					<div class="dsb-layer-group">
-						<div class="dsb-layer-row" data-active={selectedNodeId === frame.id}>
-							<button
-								type="button"
-								class="dsb-twisty"
-								aria-label={collapsed ? 'Expand frame' : 'Collapse frame'}
-								onclick={() => (collapsedFrames = { ...collapsedFrames, [frame.id]: !collapsed })}
-							>
-								<Icon icon={collapsed ? ChevronRight : ChevronDown} size={12} />
-							</button>
-							<button type="button" class="dsb-node-btn" onclick={() => onselectNode(frame.id)}>
-								<span class="dsb-node-name">{frame.name || frame.id}</span>
-								<span class="dsb-node-type">FRAME</span>
-							</button>
-						</div>
-
-						{#if !collapsed}
-							{#each kids as item (item.node.id)}
-								<div class="dsb-layer-row" data-active={selectedNodeId === item.node.id} style={`padding-left: ${12 + item.depth * 10}px;`}>
-									<button type="button" class="dsb-node-btn" onclick={() => onselectNode(item.node.id)}>
-										<span class="dsb-node-name">{item.node.name || item.node.content || item.node.id}</span>
-										<span class="dsb-node-type">{item.node.type.toUpperCase()}</span>
-									</button>
-								</div>
-							{/each}
-						{/if}
-					</div>
-				{/each}
-			</div>
-		</section>
-
-		<section class="dsb-sec">
-			<div class="dsb-head">
-				<span class="dsb-kicker">FLOW ARROWS ({scene.edges.length})</span>
-				<Icon icon={ArrowRight} size={12} />
-			</div>
-
-			<div class="dsb-edges">
-				{#each scene.edges as edge (edge.id)}
-					<button
-						type="button"
-						class="dsb-edge-row"
-						data-active={selectedEdgeId === edge.id}
-						onclick={() => onselectEdge(edge.id)}
-					>
-						<span class="dsb-edge-dot" data-kind={edge.kind} aria-hidden="true"></span>
-						<span class="dsb-edge-lbl">{edge.label || 'Transition'}</span>
-						<span class="dsb-edge-kind">{edge.kind}</span>
-					</button>
-				{:else}
-					<p class="dsb-none">No flow arrows yet.</p>
-				{/each}
 			</div>
 		</section>
 
@@ -219,13 +230,13 @@
 	.dsb-empty,
 	.dsb-none {
 		margin: 0;
-		padding: 8px 4px;
+		padding: 6px 4px;
 		font-size: 12px;
 		line-height: 1.5;
 		color: var(--nv-text-3);
 	}
 
-	.dsb-empty code {
+	.dsb-none code {
 		font-family: var(--font-mono, monospace);
 		color: var(--nv-text-2);
 	}
@@ -249,6 +260,111 @@
 		font-size: 10px;
 		font-weight: 600;
 		letter-spacing: 0.08em;
+		color: var(--nv-text-3);
+	}
+
+	.dsb-screen-pills,
+	.dsb-el-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.dsb-el-list {
+		max-height: 280px;
+		overflow-y: auto;
+	}
+
+	.dsb-screen-btn,
+	.dsb-el-row {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		width: 100%;
+		min-height: 28px;
+		padding: 4px 7px;
+		border: 0;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text-2);
+		font-size: 11.5px;
+		text-align: left;
+		cursor: pointer;
+	}
+
+	.dsb-screen-btn[data-active='true'],
+	.dsb-el-row[data-active='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
+	@media (hover: hover) {
+		.dsb-screen-btn:hover,
+		.dsb-el-row:hover {
+			background: var(--nv-surface-hover);
+		}
+	}
+
+	.dsb-node-name,
+	.dsb-el-label {
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.dsb-node-type,
+	.dsb-el-dim {
+		flex-shrink: 0;
+		font-family: var(--font-mono, monospace);
+		font-size: 9.5px;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.dsb-node-type[data-shot='true'] {
+		color: var(--nv-accent-text);
+	}
+
+	.dsb-el-kind {
+		flex-shrink: 0;
+		padding: 1px 5px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-surface-2);
+		font-family: var(--font-mono, monospace);
+		font-size: 9.5px;
+		color: var(--nv-text-2);
+	}
+
+	.dsb-el-kind[data-ds='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.dsb-filter {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 8px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-bg);
+		color: var(--nv-text-3);
+	}
+
+	.dsb-filter-input {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 12px;
+	}
+
+	.dsb-filter-input::placeholder {
 		color: var(--nv-text-3);
 	}
 
@@ -293,140 +409,6 @@
 
 	.dsb-hidden-input {
 		display: none;
-	}
-
-	.dsb-layers,
-	.dsb-edges {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.dsb-layer-group {
-		display: flex;
-		flex-direction: column;
-		gap: 1px;
-	}
-
-	.dsb-layer-row {
-		display: flex;
-		align-items: center;
-		gap: 2px;
-		min-height: 26px;
-		padding-inline: 4px;
-		border-radius: var(--nv-r-xs);
-		color: var(--nv-text-2);
-	}
-
-	.dsb-layer-row[data-active='true'] {
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-	}
-
-	@media (hover: hover) {
-		.dsb-layer-row:hover {
-			background: var(--nv-surface-hover);
-		}
-	}
-
-	.dsb-twisty {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		width: 18px;
-		height: 18px;
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: var(--nv-text-3);
-		cursor: pointer;
-	}
-
-	.dsb-node-btn {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
-		flex: 1;
-		min-width: 0;
-		padding: 3px 4px;
-		border: 0;
-		background: transparent;
-		color: inherit;
-		font-size: 11.5px;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.dsb-node-name {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.dsb-node-type {
-		flex-shrink: 0;
-		font-family: var(--font-mono, monospace);
-		font-size: 9px;
-		color: var(--nv-text-3);
-	}
-
-	.dsb-edge-row {
-		display: flex;
-		align-items: center;
-		gap: 7px;
-		width: 100%;
-		min-height: 28px;
-		padding: 4px 8px;
-		border: 0;
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		color: var(--nv-text-2);
-		font-size: 11.5px;
-		text-align: left;
-		cursor: pointer;
-	}
-
-	.dsb-edge-row[data-active='true'] {
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-	}
-
-	@media (hover: hover) {
-		.dsb-edge-row:hover {
-			background: var(--nv-surface-hover);
-		}
-	}
-
-	.dsb-edge-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent);
-		flex-shrink: 0;
-	}
-
-	.dsb-edge-dot[data-kind='error'] {
-		background: var(--nv-danger);
-	}
-
-	.dsb-edge-dot[data-kind='branch'] {
-		background: var(--nv-info);
-	}
-
-	.dsb-edge-lbl {
-		min-width: 0;
-		flex: 1;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.dsb-edge-kind {
-		font-family: var(--font-mono, monospace);
-		font-size: 9.5px;
-		color: var(--nv-text-3);
 	}
 
 	.dsb-comps {

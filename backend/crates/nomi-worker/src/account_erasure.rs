@@ -93,6 +93,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("user_onboarding", "user_id", PERSONAL),
     erase("user_preferences", "user_id", PERSONAL),
     erase("user_home_visits", "user_id", PERSONAL),
+    erase("product_events", "user_id", "in-app UI analytics events tied to the account"),
     erase("user_llm_selections", "user_id", PERSONAL),
     erase("user_model_visibility", "user_id", PERSONAL),
     erase("llm_provider_connections", "user_id", "their own model keys (one an admin's model runs on stays until an admin moves it)"),
@@ -383,6 +384,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_profiles", "DELETE FROM user_profiles WHERE user_id = $1"),
     step("user_onboarding", "DELETE FROM user_onboarding WHERE user_id = $1"),
     step("user_home_visits", "DELETE FROM user_home_visits WHERE user_id = $1"),
+    step("product_events", "DELETE FROM product_events WHERE user_id = $1"),
     step("notifications", "DELETE FROM notifications WHERE user_id = $1"),
     step("notification_settings", "DELETE FROM notification_settings WHERE user_id = $1"),
     // "Download my data" zips: their folder goes after the commit, their rows now.

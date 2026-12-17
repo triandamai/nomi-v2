@@ -1,0 +1,827 @@
+<script lang="ts" module>
+	export type ComposerModelGroup = {
+		group: string;
+		models: { key: string; label: string; source: string; chosen: boolean }[];
+	};
+
+	export type ComposerThinking = {
+		label: string;
+		value: string;
+		levels: { value: string; label: string }[];
+	};
+
+	export type ComposerCrewOption =
+		| {
+				kind: 'crew';
+				agent: import('$lib/ds/agents/crew').CrewId;
+				shape?: import('$lib/ds/agents/shapes').AgentShapeName;
+				tone?: import('$lib/ds/agents/shapes').AgentTone;
+				name: string;
+				role: string;
+		  }
+		| { kind: 'file'; name: string; where: string };
+</script>
+
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+	import { ArrowUp, AtSign, FilePenLine, Mic, Plus, Square } from '@lucide/svelte';
+	import { goto } from '$app/navigation';
+	import { m } from '$lib/paraglide/messages';
+	import type { CrewId } from '$lib/ds/agents/crew';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import { VoiceDictation } from '$lib/chat/voice.svelte';
+	import ModelPicker, { type ModelOption as PickerModelOption, type ThinkingLevel as PickerThinkingLevel } from '$lib/ui/blocks/ModelPicker.svelte';
+
+	type Props = {
+		value?: string;
+		placeholder?: string;
+		busy?: boolean;
+		phone?: boolean;
+		noticeText?: string;
+		targetCrew?: CrewId;
+		targetAgentName?: string;
+		crew?: ComposerCrewOption[];
+		model?: string;
+		models?: ComposerModelGroup[];
+		thinking?: ComposerThinking;
+		enterSends?: boolean;
+		pickerAbove?: boolean;
+		field?: HTMLTextAreaElement;
+		onsend: (text: string) => void;
+		onstop?: () => void;
+		onattach?: () => void;
+		onrecord?: () => void;
+		onmodel?: (key: string) => void;
+		onthinking?: (level: string) => void;
+		onOpenToolsSheet?: () => void;
+		onOpenModelSheet?: () => void;
+		onOpenCrewSheet?: () => void;
+		onSummonCrew?: (option: { agent: CrewId; name: string }) => void;
+		files?: Snippet;
+		notice?: Snippet;
+		attached?: boolean;
+		blocked?: string | true;
+		describedBy?: string;
+	};
+
+	let {
+		value = $bindable(''),
+		placeholder,
+		busy = false,
+		phone = false,
+		noticeText,
+		targetCrew = $bindable<CrewId>('nomi'),
+		targetAgentName,
+		crew = [],
+		model,
+		models = [],
+		thinking,
+		enterSends = true,
+		pickerAbove = true,
+		field = $bindable(),
+		onsend,
+		onstop,
+		onattach,
+		onrecord,
+		onmodel,
+		onthinking,
+		onOpenToolsSheet,
+		onOpenModelSheet: _onOpenModelSheet,
+		onOpenCrewSheet: _onOpenCrewSheet,
+		onSummonCrew,
+		files,
+		notice,
+		attached = false,
+		blocked,
+		describedBy,
+	}: Props = $props();
+
+	const id = $props.id();
+	const canSend = $derived((value.trim().length > 0 || attached) && !blocked);
+	const hintId = $derived(typeof blocked === 'string' ? `${id}-blocked` : describedBy);
+
+	const HIDDEN_SUMMON = new Set<CrewId>(['personality', 'supervisor']);
+	const crewOnly = $derived(
+		crew.filter(
+			(option): option is Extract<ComposerCrewOption, { kind: 'crew' }> =>
+				option.kind === 'crew' && !HIDDEN_SUMMON.has(option.agent),
+		),
+	);
+
+	const activeCrewName = $derived(targetAgentName?.trim() || crewOnly.find((c) => c.agent === targetCrew)?.name || 'Nomi');
+	const effectivePlaceholder = $derived(placeholder ?? `Message ${activeCrewName}…`);
+	const hasModelPicker = $derived(Boolean(model && models.length > 0 && onmodel));
+
+	const pickerModels = $derived<PickerModelOption[]>(
+		models.flatMap((group) => {
+			const isByok = group.group === m.models_your_keys();
+			return group.models.map((opt) => ({
+				id: opt.key,
+				label: opt.label,
+				provider: opt.source || group.group,
+				badge: '',
+				note: '',
+				group: isByok ? ('byok' as const) : ('nomi' as const),
+			}));
+		}),
+	);
+
+	const selectedPickerModel = $derived(
+		models.flatMap((g) => g.models).find((o) => o.chosen)?.key ?? pickerModels[0]?.id ?? '',
+	);
+
+	const selectedPickerThinking = $derived.by<PickerThinkingLevel>(() => {
+		const raw = thinking?.value?.toLowerCase();
+		if (raw === 'low') return 'Low';
+		if (raw === 'high' || raw === 'max') return 'High';
+		return 'Medium';
+	});
+
+	let summonOpen = $state(false);
+	let summonAnchor = $state<HTMLDivElement>();
+	const voice = new VoiceDictation();
+	const listening = $derived(voice.listening);
+	let mention = $state<{ start: number; query: string } | null>(null);
+	let active = $state(0);
+	let multiline = $state(false);
+	let focused = $state(false);
+
+	$effect(() => {
+		if (!summonOpen) return;
+		const onDown = (event: PointerEvent) => {
+			if (summonAnchor && !summonAnchor.contains(event.target as Node)) {
+				summonOpen = false;
+			}
+		};
+		document.addEventListener('pointerdown', onDown, true);
+		return () => {
+			document.removeEventListener('pointerdown', onDown, true);
+		};
+	});
+
+	const mentionOptions = $derived(
+		mention
+			? crewOnly.filter((option) => option.name.toLowerCase().startsWith(mention!.query.toLowerCase()))
+			: [],
+	);
+	const picking = $derived(mentionOptions.length > 0);
+	const phoneIdle = $derived(phone && !focused && !value.trim() && !attached && !files && !notice && !noticeText && !picking);
+
+	function closeMenus() {
+		summonOpen = false;
+	}
+
+	function findMention() {
+		if (!field) return;
+		const before = value.slice(0, field.selectionStart ?? value.length);
+		const match = /(^|\s)@(\w*)$/.exec(before);
+		mention = match ? { start: before.length - match[2].length - 1, query: match[2] } : null;
+		active = 0;
+	}
+
+	function pickMention(option: Extract<ComposerCrewOption, { kind: 'crew' }>) {
+		if (!mention || !field) return;
+		const caret = field.selectionStart ?? value.length;
+		const inserted = `@${option.name} `;
+		value = value.slice(0, mention.start) + inserted + value.slice(caret);
+		const at = mention.start + inserted.length;
+		mention = null;
+		onSummonCrew?.({ agent: option.agent, name: option.name });
+		requestAnimationFrame(() => field?.setSelectionRange(at, at));
+	}
+
+	function summonAgent(option: Extract<ComposerCrewOption, { kind: 'crew' }>) {
+		summonOpen = false;
+		const tag = `@${option.name} `;
+		if (!value.toLowerCase().includes(`@${option.name.toLowerCase()}`)) {
+			value = value.trim().length > 0 ? `${tag}${value}` : tag;
+		}
+		onSummonCrew?.({ agent: option.agent, name: option.name });
+		requestAnimationFrame(() => {
+			if (!field) return;
+			field.focus();
+			field.setSelectionRange(value.length, value.length);
+		});
+	}
+
+	function toggleVoice() {
+		if (onrecord) {
+			onrecord();
+			return;
+		}
+		voice.toggle((transcript) => {
+			value = value.trim() ? `${value.trimEnd()} ${transcript}` : transcript;
+			requestAnimationFrame(() => field?.focus());
+		});
+	}
+
+	const SETTLE_MS = 500;
+	let sentAt = -Infinity;
+
+	function send() {
+		if (!canSend) return;
+		const raw = value.trim();
+		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
+		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;
+		onsend(text);
+		value = '';
+		mention = null;
+		closeMenus();
+		sentAt = performance.now();
+	}
+
+	function stopClicked(event: MouseEvent) {
+		if (event.detail > 1 || performance.now() - sentAt < SETTLE_MS) return;
+		onstop?.();
+	}
+
+	function onkeydown(event: KeyboardEvent) {
+		if (picking) {
+			if (event.key === 'ArrowDown') {
+				event.preventDefault();
+				active = (active + 1) % mentionOptions.length;
+				return;
+			}
+			if (event.key === 'ArrowUp') {
+				event.preventDefault();
+				active = (active - 1 + mentionOptions.length) % mentionOptions.length;
+				return;
+			}
+			if (event.key === 'Home') {
+				event.preventDefault();
+				active = 0;
+				return;
+			}
+			if (event.key === 'End') {
+				event.preventDefault();
+				active = mentionOptions.length - 1;
+				return;
+			}
+			if (event.key === 'Enter' || event.key === 'Tab') {
+				event.preventDefault();
+				pickMention(mentionOptions[active]);
+				return;
+			}
+			if (event.key === 'Escape') {
+				event.preventDefault();
+				event.stopPropagation();
+				mention = null;
+				return;
+			}
+		}
+		if (event.key === 'Escape' && summonOpen) {
+			event.preventDefault();
+			closeMenus();
+			return;
+		}
+		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+		if (!enterSends && !event.metaKey && !event.ctrlKey) return;
+		event.preventDefault();
+		send();
+	}
+
+	function grow(element: HTMLTextAreaElement) {
+		$effect(() => {
+			if (!value) {
+				element.style.height = '36px';
+				multiline = false;
+				return;
+			}
+			element.style.height = 'auto';
+			const next = Math.min(element.scrollHeight, 180);
+			element.style.height = `${next}px`;
+			multiline = next > 38 || value.includes('\n');
+		});
+	}
+</script>
+
+<div class="ac-wrap" data-composer data-phone={phone ? 'true' : undefined} data-idle={phoneIdle ? 'true' : undefined}>
+	{#if files || notice || noticeText}
+		<div class="ac-above">
+			{@render files?.()}
+			{#if noticeText}
+				<p class="ac-notice-line">
+					<Icon icon={FilePenLine} size={12} />
+					<span>{noticeText}</span>
+				</p>
+			{/if}
+			{@render notice?.()}
+		</div>
+	{/if}
+
+	<div class="ac-pill-shell" data-nv-composer data-active={busy} data-multiline={multiline ? 'true' : undefined}>
+		<div class="ac-pill" data-nv-composer-inner>
+			{#if phone && onOpenToolsSheet}
+				<button
+					type="button"
+					class="ac-icon-btn"
+					aria-label="Add file, model, or crew"
+					title="Add file, model, or crew"
+					onclick={onOpenToolsSheet}
+				>
+					<Icon icon={Plus} size={18} />
+				</button>
+			{:else if onattach}
+				<button
+					type="button"
+					class="ac-icon-btn"
+					aria-label={m.composer_attach()}
+					title={m.composer_attach()}
+					onclick={onattach}
+				>
+					<Icon icon={Plus} size={18} />
+				</button>
+			{/if}
+
+			<textarea
+				bind:this={field}
+				bind:value
+				placeholder={effectivePlaceholder}
+				aria-label={m.composer_field()}
+				aria-autocomplete="list"
+				aria-controls={picking ? `${id}-mentions` : undefined}
+				aria-activedescendant={picking ? `${id}-mentions-option-${active}` : undefined}
+				rows="1"
+				enterkeyhint="send"
+				{onkeydown}
+				oninput={findMention}
+				onclick={findMention}
+				onfocus={() => (focused = true)}
+				onblur={() => {
+					focused = false;
+					setTimeout(() => (mention = null), 120);
+				}}
+				use:grow
+				class="ac-input outline-none"
+			></textarea>
+
+			<div class="ac-actions">
+				{#if !phone && hasModelPicker}
+					<div class="ac-picker-wrap">
+						<ModelPicker
+							models={pickerModels}
+							selectedModel={selectedPickerModel}
+							selectedThinking={selectedPickerThinking}
+							align="end"
+							onSelectModel={(key) => onmodel?.(key)}
+							onSelectThinking={(lvl) => onthinking?.(lvl.toLowerCase())}
+							onManageKeys={() => void goto('/settings/models')}
+						/>
+					</div>
+				{/if}
+
+				{#if !phone && crewOnly.length > 1}
+					<div bind:this={summonAnchor} class="ac-pop-anchor">
+						<button
+							type="button"
+							class="ac-icon-btn"
+							aria-label="Bring another crew member into this chat"
+							title="Add crew (@)"
+							aria-haspopup="menu"
+							aria-expanded={summonOpen}
+							onclick={() => {
+								summonOpen = !summonOpen;
+							}}
+						>
+							<Icon icon={AtSign} size={16} />
+						</button>
+						{#if summonOpen}
+							<div class="ac-pop-menu ac-summon-menu" role="menu" aria-label="Add crew to chat">
+								<span class="ac-pop-head">Bring into this chat</span>
+								{#each crewOnly as opt (opt.name)}
+									<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
+										<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+										<span class="ac-mention-name">{opt.name}</span>
+										<span class="ac-mention-role">{opt.role}</span>
+									</button>
+								{/each}
+							</div>
+						{/if}
+					</div>
+				{/if}
+
+				<button
+					type="button"
+					class="ac-icon-btn ac-mic-btn"
+					data-listening={listening ? 'true' : undefined}
+					aria-label={listening ? 'Stop voice input' : m.composer_record()}
+					aria-pressed={listening}
+					title={listening ? 'Listening… click to stop' : m.composer_record()}
+					onclick={toggleVoice}
+				>
+					<Icon icon={Mic} size={16} />
+				</button>
+
+				{#if busy && onstop}
+					<button
+						type="button"
+						class="ac-send-btn ac-stop-btn"
+						aria-label={m.reply_stop()}
+						title={m.reply_stop()}
+						onclick={stopClicked}
+					>
+						<Icon icon={Square} size={13} />
+					</button>
+				{:else}
+					<button
+						type="button"
+						class="ac-send-btn"
+						data-ready={canSend ? 'true' : undefined}
+						aria-label={m.composer_send()}
+						aria-describedby={hintId}
+						aria-disabled={!canSend ? 'true' : undefined}
+						disabled={!canSend}
+						onclick={send}
+					>
+						<Icon icon={ArrowUp} size={16} />
+					</button>
+				{/if}
+			</div>
+		</div>
+	</div>
+
+	{#if typeof blocked === 'string'}
+		<p id="{id}-blocked" class="ac-blocked">{blocked}</p>
+	{/if}
+
+	{#if picking}
+		<div
+			id="{id}-mentions"
+			role="listbox"
+			aria-label={m.composer_crew_title()}
+			class="ac-mention-pop"
+			data-above={pickerAbove ? 'true' : undefined}
+		>
+			{#each mentionOptions as opt, idx (opt.agent)}
+				<button
+					id="{id}-mentions-option-{idx}"
+					type="button"
+					role="option"
+					aria-selected={idx === active}
+					class="ac-mention-row"
+					data-active={idx === active}
+					onmousedown={(e) => {
+						e.preventDefault();
+						pickMention(opt);
+					}}
+				>
+					<Mascot agent={opt.agent} shape={opt.shape} tone={opt.tone} size={20} live />
+					<span class="ac-mention-name">{opt.name}</span>
+					<span class="ac-mention-role">{opt.role}</span>
+				</button>
+			{/each}
+		</div>
+	{/if}
+</div>
+
+<style>
+	.ac-wrap {
+		position: relative;
+		z-index: 30;
+		width: 100%;
+		container-type: inline-size;
+	}
+
+	.ac-above {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		margin-bottom: 8px;
+	}
+
+	.ac-pill-shell {
+		border-radius: 28px;
+		transition: box-shadow var(--nv-dur-base) var(--nv-ease-out), border-radius var(--nv-dur-fast) ease;
+	}
+
+	.ac-pill-shell[data-multiline='true'] {
+		border-radius: 22px;
+	}
+
+	.ac-pill {
+		display: flex;
+		align-items: flex-end;
+		gap: 6px;
+		min-height: 50px;
+		padding: 7px 8px 7px 10px;
+		border-radius: 26.5px;
+		background: var(--nv-surface);
+	}
+
+	.ac-pill-shell[data-multiline='true'] .ac-pill {
+		border-radius: 20.5px;
+	}
+
+	.ac-input {
+		flex: 1;
+		min-width: 0;
+		min-height: 36px;
+		max-height: 180px;
+		padding: 7px 6px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 14.5px;
+		line-height: 1.45;
+		resize: none;
+		font-family: inherit;
+	}
+
+	.ac-input::placeholder {
+		color: var(--nv-text-3);
+	}
+
+	.ac-input:placeholder-shown {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.ac-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
+		padding-bottom: 1px;
+	}
+
+	.ac-icon-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 999px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		cursor: pointer;
+		flex-shrink: 0;
+		touch-action: manipulation;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-icon-btn:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
+	}
+
+	.ac-icon-btn:active {
+		transform: scale(0.94);
+	}
+
+	.ac-mic-btn[data-listening='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		animation: ac-mic-pulse 1.4s ease-in-out infinite;
+	}
+
+	@keyframes ac-mic-pulse {
+		0%,
+		100% {
+			box-shadow: 0 0 0 0 color-mix(in oklab, var(--nv-accent) 40%, transparent);
+		}
+		50% {
+			box-shadow: 0 0 0 6px transparent;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ac-mic-btn[data-listening='true'] {
+			animation: none;
+		}
+	}
+
+	.ac-picker-wrap {
+		min-width: 0;
+		flex-shrink: 1;
+	}
+
+	.ac-send-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: 999px;
+		border: 0;
+		background: color-mix(in oklab, var(--nv-accent) 42%, var(--nv-surface-2));
+		color: var(--nv-accent-ink);
+		cursor: default;
+		flex-shrink: 0;
+		touch-action: manipulation;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.ac-send-btn[data-ready='true'] {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		cursor: pointer;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-send-btn[data-ready='true']:hover {
+			opacity: 0.92;
+		}
+	}
+
+	.ac-send-btn[data-ready='true']:active {
+		transform: scale(0.94);
+	}
+
+	.ac-stop-btn {
+		background: var(--nv-text);
+		color: var(--nv-bg);
+		cursor: pointer;
+	}
+
+	.ac-pop-anchor {
+		position: relative;
+	}
+
+	.ac-pop-menu {
+		position: absolute;
+		right: 0;
+		bottom: calc(100% + 10px);
+		z-index: 60;
+		max-height: 320px;
+		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 6px;
+		border-radius: 16px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
+		animation: ac-pop var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ac-summon-menu {
+		width: 256px;
+	}
+
+	@keyframes ac-pop {
+		from {
+			opacity: 0;
+			transform: translateY(4px) scale(0.98);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0) scale(1);
+		}
+	}
+
+	.ac-pop-head {
+		padding: 6px 10px 4px;
+		font-size: 11px;
+		font-weight: 600;
+		color: var(--nv-text-3);
+	}
+
+	.ac-blocked {
+		margin: 6px 0 0 14px;
+		font-size: 12px;
+		color: var(--nv-text-3);
+	}
+
+	.ac-mention-pop {
+		position: absolute;
+		left: 12px;
+		right: 12px;
+		top: calc(100% + 8px);
+		z-index: 60;
+		max-width: 300px;
+		max-height: 240px;
+		overflow-y: auto;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		padding: 6px;
+		border-radius: 16px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
+	}
+
+	.ac-mention-pop[data-above='true'] {
+		top: auto;
+		bottom: calc(100% + 8px);
+	}
+
+	.ac-mention-row {
+		display: flex;
+		align-items: center;
+		gap: 9px;
+		width: 100%;
+		padding: 7px 10px;
+		border-radius: 10px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		text-align: left;
+		cursor: pointer;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.ac-mention-row:hover,
+	.ac-mention-row[data-active='true'] {
+		background: var(--nv-surface-2);
+	}
+
+	.ac-mention-name {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+		flex-shrink: 0;
+	}
+
+	.ac-mention-role {
+		font-size: 12px;
+		color: var(--nv-text-3);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ac-wrap[data-phone='true'] {
+		padding: 12px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+		background: linear-gradient(
+			to top,
+			var(--nv-bg) 68%,
+			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
+		);
+		transition: padding-inline var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	.ac-wrap[data-phone='true'][data-idle='true'] {
+		padding-inline: 18px;
+	}
+
+	.ac-wrap[data-phone='true'] .ac-pill {
+		min-height: 50px;
+		padding: 7px 8px 7px 10px;
+		background: color-mix(in oklab, var(--nv-surface) 92%, transparent);
+		backdrop-filter: blur(16px);
+		-webkit-backdrop-filter: blur(16px);
+	}
+
+	.ac-wrap[data-phone='true'] .ac-input {
+		font-size: 16px;
+	}
+
+	.ac-wrap[data-phone='true'] .ac-icon-btn,
+	.ac-wrap[data-phone='true'] .ac-send-btn {
+		width: 36px;
+		height: 36px;
+	}
+
+	.ac-notice-line {
+		margin: 0;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 0 4px;
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		color: var(--nv-text-3);
+	}
+
+	.ac-notice-line span {
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	@container (max-width: 440px) {
+		.ac-pill {
+			padding: 6px 6px 6px 8px;
+			gap: 4px;
+		}
+
+		.ac-input {
+			font-size: 16px;
+		}
+
+		.ac-picker-wrap :global(.mp-trigger-name),
+		.ac-picker-wrap :global(.mp-trigger-think) {
+			display: none;
+		}
+
+		.ac-picker-wrap :global(.mp-trigger) {
+			padding-inline: 8px;
+			gap: 3px;
+		}
+	}
+
+	@media (max-width: 359px) {
+		.ac-wrap[data-phone='true'][data-idle='true'] {
+			padding-inline: 10px;
+		}
+	}
+</style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, ChevronDown, ChevronRight, FileCode2, FileText, Globe, Lightbulb, Terminal } from '@lucide/svelte';
+	import { Check, ChevronRight, FileCode2, FileText, Globe, Lightbulb, Terminal } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 
 	export type ThinkingStep = {
@@ -52,7 +52,9 @@
 	>
 		<span class="tl-trigger-text" data-working={working}>{summaryLabel}</span>
 		<span class="tl-trigger-meta">· {steps.length} {steps.length === 1 ? 'step' : 'steps'}</span>
-		<Icon icon={open ? ChevronDown : ChevronRight} size={13} />
+		<span class="tl-chev" data-open={open ? 'true' : undefined} aria-hidden="true">
+			<Icon icon={ChevronRight} size={13} />
+		</span>
 	</button>
 
 	{#if open}
@@ -127,25 +129,53 @@
 	}
 
 	.tl-trigger {
+		position: relative;
 		display: inline-flex;
 		width: fit-content;
+		min-height: 28px;
 		align-items: center;
 		gap: 5px;
 		padding: 2px 6px 2px 0;
 		border: 0;
-		border-radius: 6px;
+		border-radius: var(--nv-r-xs);
 		background: transparent;
 		color: var(--nv-text-2);
 		font-size: 12.5px;
 		font-weight: 500;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;
-		transition: color 120ms ease;
+		transition: color var(--nv-dur-fast) ease;
 	}
 
-	@media (hover: hover) {
+	.tl-trigger::after {
+		position: absolute;
+		inset: -8px -4px;
+		content: '';
+	}
+
+	@media (hover: hover) and (pointer: fine) {
 		.tl-trigger:hover {
 			color: var(--nv-text);
+		}
+	}
+
+	.tl-chev {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		transition: transform var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	.tl-chev[data-open='true'] {
+		transform: rotate(90deg);
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.tl-chev {
+			transition: none;
 		}
 	}
 
