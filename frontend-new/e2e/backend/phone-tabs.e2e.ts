@@ -30,8 +30,9 @@ test('Home on a phone: the greeting by first name, the slide-out drawer, a file 
 	await page.keyboard.press('Escape');
 	await expect(drawer).toHaveCount(0);
 
-	const chooser = page.waitForEvent('filechooser');
 	await page.getByRole('button', { name: 'Attach file' }).click();
+	const chooser = page.waitForEvent('filechooser');
+	await page.getByRole('dialog').getByRole('button', { name: 'Attach' }).click();
 	await (await chooser).setFiles({ name: 'bca-oct-2026.pdf', mimeType: 'application/pdf', buffer: PDF });
 	await expect(page.getByRole('group', { name: 'bca-oct-2026.pdf' })).toContainText('PDF');
 
