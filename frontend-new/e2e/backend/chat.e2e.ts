@@ -163,6 +163,7 @@ test('a chat is renamed and pinned from its menu, and deleted with a moment to u
 	await expect(recent).toHaveCount(0);
 	await page.getByRole('button', { name: 'Undo' }).click();
 	await expect(page).toHaveURL(new RegExp(`/chat/${id}$`));
+	await expect(page.getByRole('button', { name: 'Chat options' })).toBeVisible();
 	await expect(thread(page).getByText(REPLY)).toBeVisible();
 
 	// Deleted for good: leaving the app sends it at once.

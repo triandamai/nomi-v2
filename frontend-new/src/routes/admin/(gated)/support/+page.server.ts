@@ -1,25 +1,17 @@
 import { m } from '$lib/paraglide/messages';
-import type { Article, AskedQuestion, Draft, SupportKey } from '$lib/admin/api';
+import type { Article, Draft, SupportKey } from '$lib/admin/api';
 import { articleFromForm } from '$lib/admin/support';
 import { act, field, getJson, mustLoad, refuse } from '$lib/server/admin';
-import { loadGenUiSources } from '$lib/server/genUiSources';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Support (support: view): what the help desk answers from. The drafts Koda wrote from questions it
- * couldn't answer (write: publish with edits, or dismiss), the questions asked, the help articles
- * (`?q=` searches them), and the keys products ask with (manage: make one, shown once, or revoke).
- */
 export const load: PageServerLoad = async (event) => {
 	const query = (event.url.searchParams.get('q') ?? '').trim();
-	const [drafts, questions, keys, articles, genUi] = await Promise.all([
+	const [drafts, keys, articles] = await Promise.all([
 		getJson<Draft[]>(event, '/api/admin/support/drafts?status=open'),
-		getJson<AskedQuestion[]>(event, '/api/admin/support/questions'),
 		getJson<SupportKey[]>(event, '/api/admin/support/keys'),
 		getJson<Article[]>(event, `/api/admin/support/articles${query ? `?q=${encodeURIComponent(query)}` : ''}`),
-		loadGenUiSources(event),
 	]);
-	return { query, drafts: mustLoad(drafts), questions, keys, articles, genUiEnabled: Boolean(genUi?.selected_id) };
+	return { query, drafts: mustLoad(drafts), keys, articles };
 };
 
 export const actions: Actions = {

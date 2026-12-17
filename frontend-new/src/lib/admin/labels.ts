@@ -33,7 +33,6 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	waitlist: m.admin_page_waitlist,
 	waitlistPeople: m.admin_page_waitlist_people,
 	waitlistEmail: m.admin_page_waitlist_email,
-	beta: m.admin_page_beta,
 };
 
 export const GROUP_LABELS: Record<NavGroupKey, () => string> = {

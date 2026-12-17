@@ -5383,5 +5383,17 @@
 	"waitlist_captcha_dialog_title": "Verifikasi sebentar",
 	"waitlist_captcha_dialog_subtitle": "Pastikan kamu bukan robot untuk lanjut gabung daftar tunggu.",
 	"waitlist_captcha_dialog_cancel": "Batal",
-	"waitlist_captcha_dialog_retry": "Coba lagi"
+	"waitlist_captcha_dialog_retry": "Coba lagi",
+	"admin_waitlist_mode_section": "Mode daftar tunggu",
+	"admin_waitlist_mode_desc": "Saat aktif, pengunjung diarahkan ke daftar tunggu sampai rilis produksi dan hanya staf yang bisa masuk. Nonaktifkan saat siap rilis produksi.",
+	"admin_waitlist_mode_active": "Aktif",
+	"admin_waitlist_mode_inactive": "Nonaktif",
+	"admin_waitlist_mode_enable": "Aktifkan daftar tunggu",
+	"admin_waitlist_mode_disable": "Nonaktifkan daftar tunggu",
+	"admin_waitlist_mode_enable_title": "Aktifkan mode daftar tunggu?",
+	"admin_waitlist_mode_enable_body": "Pengunjung akan diarahkan ke daftar tunggu sampai rilis produksi. {count} pengguna non-staf dipindahkan ke urutan terdepan daftar tunggu dan tetap bisa masuk untuk mengunduh proyek dan data mereka. Staf tetap punya akses penuh.",
+	"admin_waitlist_mode_disable_title": "Nonaktifkan mode daftar tunggu?",
+	"admin_waitlist_mode_disable_body": "Akses produksi dibuka untuk semua orang. Pengguna baru dan lama bisa langsung masuk dan memakai Nomi tanpa daftar tunggu.",
+	"admin_waitlist_mode_enabled_done": "Daftar tunggu diaktifkan. {count} pengguna masuk ke daftar tunggu.",
+	"admin_waitlist_mode_disabled_done": "Daftar tunggu dinonaktifkan. Akses produksi sekarang terbuka."
 }

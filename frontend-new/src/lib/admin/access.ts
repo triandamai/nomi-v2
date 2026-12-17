@@ -75,8 +75,7 @@ export type PageKey =
 	| 'publicStorage'
 	| 'waitlist'
 	| 'waitlistPeople'
-	| 'waitlistEmail'
-	| 'beta';
+	| 'waitlistEmail';
 
 export type AdminPage = { key: PageKey; href: string; area: Area };
 export type NavGroupKey = 'dashboard' | 'people' | 'billing' | 'crew' | 'projects' | 'operations';
@@ -100,7 +99,6 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'waitlist', href: '/admin/waitlist', area: 'waitlist' },
 			{ key: 'waitlistPeople', href: '/admin/waitlist/people', area: 'waitlist' },
 			{ key: 'waitlistEmail', href: '/admin/waitlist/email', area: 'waitlist' },
-			{ key: 'beta', href: '/admin/waitlist/beta', area: 'waitlist' },
 		],
 	},
 	{

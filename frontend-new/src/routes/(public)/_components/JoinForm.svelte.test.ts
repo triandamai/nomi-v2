@@ -108,6 +108,7 @@ describe('JoinForm Turnstile dialog', () => {
 
 		const dialog = document.querySelector('[role="dialog"]')!;
 		expect(dialog.querySelector('[data-testid="fake-turnstile"]')).not.toBeNull();
+		expect(dialog.closest('.nv-dlg-backdrop')?.parentElement).toBe(host);
 
 		captured?.callback?.('verified-turnstile-token');
 
