@@ -11,25 +11,20 @@ function event(options: { url?: string; form?: Record<string, string>; reply?: (
 }
 
 describe('support', () => {
-	it('loads the open drafts, the questions asked, the keys, the articles searched for, and Gen UI state', async () => {
+	it('loads the open drafts, the keys, and the articles searched for', async () => {
 		const { api, event: loading } = event({
 			url: 'http://localhost/admin/support?q=ongkir',
-			reply: (call) => (call.url.endsWith('/api/gen-ui-sources') ? json({ sources: [], selected_id: 's1' }) : json([])),
 		});
 		expect(await load(loading)).toMatchObject({
 			query: 'ongkir',
 			drafts: { ok: true },
-			questions: { ok: true },
 			keys: { ok: true },
 			articles: { ok: true },
-			genUiEnabled: true,
 		});
 		expect(api.calls.map((call) => call.url).sort()).toEqual([
 			'http://api.test/api/admin/support/articles?q=ongkir',
 			'http://api.test/api/admin/support/drafts?status=open',
 			'http://api.test/api/admin/support/keys',
-			'http://api.test/api/admin/support/questions',
-			'http://api.test/api/gen-ui-sources',
 		]);
 	});
 
