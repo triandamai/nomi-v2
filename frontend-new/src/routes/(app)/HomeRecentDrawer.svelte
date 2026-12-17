@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { browser } from '$app/environment';
 	import { ArrowUpRight, ChevronRight, ChevronUp, Pin, X } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { SidebarThread } from '$lib/adapters/shell';
@@ -406,7 +407,7 @@
 		data-expanded={expanded ? 'true' : 'false'}
 		role={expanded ? 'dialog' : 'region'}
 		aria-modal={expanded ? 'true' : undefined}
-		aria-label="Recent chats"
+		aria-label={m.home_recent_aria()}
 	>
 		<div bind:this={dragHeadEl} class="rd-drag-head">
 			<button
@@ -426,7 +427,7 @@
 					aria-expanded={expanded}
 					onclick={toggleExpanded}
 				>
-					<span class="rd-title">Recent</span>
+					<span class="rd-title">{m.home_recent_title()}</span>
 					<span class="rd-count">{threads.length}</span>
 					<span bind:this={chevronEl} class="rd-chevron" aria-hidden="true">
 						<Icon icon={ChevronUp} size={14} />
@@ -444,7 +445,7 @@
 							<Icon icon={X} size={16} />
 						</button>
 					{:else}
-						<a href="/chats" class="rd-all-link">All crew</a>
+						<a href="/chats" class="rd-all-link">{m.home_recent_all_crew()}</a>
 					{/if}
 				</div>
 			</div>
@@ -529,7 +530,7 @@
 
 				<div class="rd-sheet-foot">
 					<a href="/chats" class="rd-foot-link" onclick={() => setExpanded(false)}>
-						<span>All crew</span>
+						<span>{m.home_recent_all_crew()}</span>
 						<Icon icon={ArrowUpRight} size={14} />
 					</a>
 				</div>
