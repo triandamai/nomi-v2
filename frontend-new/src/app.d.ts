@@ -14,6 +14,9 @@ declare global {
 			/** The one sign-in renewal this request makes, shared by all its calls. */
 			refreshing?: Promise<string | null>;
 		}
+		interface PageState {
+			search?: boolean;
+		}
 	}
 }
 

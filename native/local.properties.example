@@ -4,3 +4,10 @@
 # Staging: https://api-staging.nomi.build
 # Production: https://api.nomi.build
 nomi.apiUrl=https://api-staging.nomi.build
+
+# Native Google Sign-In (optional; omit to hide the Google button in local builds)
+# Android Credential Manager serverClientId (Web OAuth client ID):
+# nomi.googleWebClientId=
+# Desktop localhost loopback OAuth client ID (and optional secret):
+# nomi.googleDesktopClientId=
+# nomi.googleDesktopClientSecret=

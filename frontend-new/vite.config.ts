@@ -1,12 +1,15 @@
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-node';
+import adapterCloudflare from '@sveltejs/adapter-cloudflare';
 import adapterStatic from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { paraglideVitePlugin } from '@inlang/paraglide-js';
 import { playwright } from '@vitest/browser-playwright';
 import { defineConfig } from 'vitest/config';
+import { clientChunking } from './vite-plugins/client-chunking.ts';
 import { devWsProxy } from './vite-plugins/dev-ws-proxy.ts';
 import { docsOnlyRoutes } from './vite-plugins/docs-only-routes.ts';
+import { nomiFlows } from './vite-plugins/nomi-flows.ts';
 import { dsApi } from './src/lib/docs/api/plugin.ts';
 import { appVersion } from './app-version.js';
 import { releaseNotes } from './release-notes.js';
@@ -15,6 +18,7 @@ const version = appVersion();
 // `npm run build:gallery` (DS_STATIC=1): the design-system gallery alone, prerendered into static
 // files in build-gallery/ that work from any path on any host, to share with the team.
 const galleryStatic = process.env.DS_STATIC === '1';
+const cloudflareTarget = process.env.DEPLOY_TARGET === 'cloudflare' && !galleryStatic;
 
 export default defineConfig({
 	// Shown in the app (see $lib/version) and sent to the backend with every call.
@@ -27,12 +31,23 @@ export default defineConfig({
 	// that asked for it, not at the site's root.
 	experimental: galleryStatic ? { renderBuiltUrl: (_file: string, { hostType }: { hostType: string }) => (hostType === 'js' ? { relative: true } : undefined) } : undefined,
 	build: {
-		sourcemap: process.env.E2E_COVERAGE === '1',
+		sourcemap: process.env.E2E_COVERAGE === '1' && !galleryStatic,
+		chunkSizeWarningLimit: galleryStatic ? 6000 : 2500,
 		rolldownOptions: {
-			checks: { pluginTimings: false },
+			checks: { pluginTimings: false, eval: false, importIsUndefined: false },
 		},
 	},
 	plugins: [
+		{
+			name: 'strip-bare-devalue-import',
+			generateBundle(_options, bundle) {
+				for (const item of Object.values(bundle)) {
+					if (item.type === 'chunk' && item.code.includes('devalue')) {
+						item.code = item.code.replace(/^[ \t]*import\s+["']devalue["'];?\r?\n?/gm, '');
+					}
+				}
+			},
+		},
 		{
 			name: 'open-pencil-worker-fix',
 			enforce: 'pre',
@@ -47,7 +62,7 @@ export default defineConfig({
 				}
 			}
 		},
-		...(galleryStatic ? [docsOnlyRoutes()] : []),
+		...(galleryStatic ? [docsOnlyRoutes()] : [clientChunking()]),
 		tailwindcss(),
 		// English and Indonesian. The person's saved language lives in the cookie; before sign-in,
 		// the browser's language decides.
@@ -60,12 +75,17 @@ export default defineConfig({
 		devWsProxy({ clientVersion: version }),
 		// virtual:ds-api: every component's props and relations, read from source for the docs.
 		dsApi(),
+		nomiFlows(),
 		sveltekit({
 			compilerOptions: {
 				// Runes everywhere except in libraries. Can be removed in Svelte 6.
 				runes: ({ filename }) => (filename.split(/[/\\]/).includes('node_modules') ? undefined : true),
 			},
-			adapter: galleryStatic ? adapterStatic({ pages: 'build-gallery', assets: 'build-gallery', strict: false }) : adapter(),
+			adapter: galleryStatic
+				? adapterStatic({ pages: 'build-gallery', assets: 'build-gallery', strict: false })
+				: cloudflareTarget
+					? adapterCloudflare()
+					: adapter(),
 			// The static gallery builds into its own folder, so it never clobbers the app's build.
 			outDir: galleryStatic ? '.svelte-kit-gallery' : '.svelte-kit',
 			// Share hosts can reserve names starting with `_`, so the static gallery keeps its assets in app/.
@@ -100,7 +120,7 @@ export default defineConfig({
 				test: {
 					name: 'unit',
 					environment: 'node',
-					include: ['src/**/*.test.ts', 'ws-proxy/**/*.test.js'],
+					include: ['src/**/*.test.ts', 'ws-proxy/**/*.test.js', 'cloudflare/**/*.test.js'],
 					exclude: ['src/**/*.svelte.test.ts'],
 				},
 			},

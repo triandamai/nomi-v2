@@ -131,7 +131,8 @@ pub async fn handle(gateway: &Gateway, slug: &str, env: Env, request: Request) -
     let Some(bucket) = config.bucket(&bucket_name).cloned() else {
         return refuse(StatusCode::NOT_FOUND, "RELAY_NO_BUCKET", &format!("No bucket called {bucket_name}: add it to nomi/backend.json's storage."));
     };
-    let files = Files { store, project, env, bucket };
+    let path_prefix = if gateway.relay.path_routing() { relay_core::names::project_path_prefix(slug) } else { String::new() };
+    let files = Files { store, project, env, bucket, path_prefix };
 
     match (method, kind.as_str(), caller) {
         (Method::PUT, "object", Some(who)) => files.upload(who, &path, request).await,
@@ -167,6 +168,7 @@ struct Files {
     project: Uuid,
     env: Env,
     bucket: BucketConfig,
+    path_prefix: String,
 }
 
 impl Files {
@@ -312,6 +314,6 @@ impl Files {
         let token = file_token(secret, self.project, self.env, &self.bucket.name, &path, now(), seconds);
         let encoded: Vec<String> = path.split('/').map(|s| utf8_percent_encode(s, SEGMENT).to_string()).collect();
         let bucket = utf8_percent_encode(&self.bucket.name, SEGMENT);
-        Json(json!({ "signed_url": format!("/storage/sign/{bucket}/{}?token={token}", encoded.join("/")) })).into_response()
+        Json(json!({ "signed_url": format!("{}/storage/sign/{bucket}/{}?token={token}", self.path_prefix, encoded.join("/")) })).into_response()
     }
 }

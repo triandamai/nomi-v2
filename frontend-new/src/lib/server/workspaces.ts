@@ -44,3 +44,71 @@ export const revoke = (event: ApiEvent, id: string, code: string) => send<void>(
 export const setRole = (event: ApiEvent, id: string, userId: string, role: OrgRole) => send<void>(event, `${org(id)}/members/${encodeURIComponent(userId)}`, 'PATCH', { role });
 /** Removes someone, or leaves when it's the person themselves. */
 export const removeMember = (event: ApiEvent, id: string, userId: string) => send<void>(event, `${org(id)}/members/${encodeURIComponent(userId)}`, 'DELETE');
+
+export type KbSourceType = 'markdown' | 'llms_txt' | 'url' | 'kb_articles';
+export type GenUiSourceType = 'markdown' | 'llms_txt' | 'url';
+
+export type OrgSupportKey = {
+	id: string;
+	org_id: string;
+	name: string;
+	prefix: string;
+	product_name: string;
+	parent_session_id: string | null;
+	gen_ui_enabled: boolean;
+	gen_ui_source_type: GenUiSourceType;
+	gen_ui_catalog: string;
+	gen_ui_url: string;
+	kb_source_type: KbSourceType;
+	kb_markdown: string;
+	kb_url: string;
+	webhook_url: string;
+	webhook_secret: string;
+	created_by: string | null;
+	created_at: string;
+	last_used_at: string | null;
+	revoked_at: string | null;
+};
+
+export type OrgSupportKeysResponse = {
+	enabled: boolean;
+	can_manage: boolean;
+	keys: OrgSupportKey[];
+};
+
+export type CreateOrgSupportKeyInput = {
+	name: string;
+	product_name: string;
+	gen_ui_enabled: boolean;
+	gen_ui_source_type: GenUiSourceType;
+	gen_ui_catalog: string;
+	gen_ui_url: string;
+	kb_source_type: KbSourceType;
+	kb_markdown: string;
+	kb_url: string;
+	webhook_url: string;
+};
+
+export type CreatedOrgSupportKey = OrgSupportKey & {
+	secret: string;
+};
+
+export type UpdateOrgSupportKeyInput = Partial<CreateOrgSupportKeyInput> & {
+	rotate_webhook_secret?: boolean;
+};
+
+export async function loadSupportKeys(event: ApiEvent, id: string): Promise<OrgSupportKeysResponse | null> {
+	const res = await call(event, `${org(id)}/support/keys`);
+	if (!res.ok) return null;
+	return (await res.json()) as OrgSupportKeysResponse;
+}
+
+export const createSupportKey = (event: ApiEvent, id: string, input: CreateOrgSupportKeyInput) =>
+	send<CreatedOrgSupportKey>(event, `${org(id)}/support/keys`, 'POST', input);
+
+export const updateSupportKey = (event: ApiEvent, id: string, keyId: string, input: UpdateOrgSupportKeyInput) =>
+	send<OrgSupportKey>(event, `${org(id)}/support/keys/${encodeURIComponent(keyId)}`, 'PATCH', input);
+
+export const revokeSupportKey = (event: ApiEvent, id: string, keyId: string) =>
+	send<void>(event, `${org(id)}/support/keys/${encodeURIComponent(keyId)}`, 'DELETE');
+

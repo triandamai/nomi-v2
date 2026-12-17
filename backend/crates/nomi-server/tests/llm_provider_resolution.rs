@@ -525,4 +525,24 @@ mod chat_model {
         let (config, _) = resolve_llm_model_in_session(&pool, user_id, session, &SETTINGS_KEY).await;
         assert_eq!(config.model_id, "claude-haiku-4-5");
     }
+
+    #[sqlx::test(migrations = "../../migrations")]
+    async fn sora_routes_away_from_avoid_models_to_best_ranked_design_model(pool: PgPool) {
+        use nomi_server::bootstrap::{purpose_for_agent, resolve_llm_model_config_for, ModelPurpose};
+
+        assert_eq!(purpose_for_agent(nomi_agent_core::crew::DESIGN_AGENT_TYPE), ModelPurpose::Design);
+
+        let user_id = insert_user(&pool).await;
+        // Default chat model is an Avoid-tier model for .pen design generation.
+        admin_model(&pool, user_id, "Default", "zai-org/GLM-5.4").await;
+        admin_model(&pool, user_id, "DeepSeek Fast", "deepseek/deepseek-v4.1-flash-fast").await;
+        admin_model(&pool, user_id, "Qwen4 Max", "Qwen/Qwen4-Max").await;
+        admin_model(&pool, user_id, "Sonnet", "claude-sonnet-5-5").await;
+
+        // Regular chat keeps the default; Sora automatically routes to Qwen/Qwen4-Max (priority 100).
+        let chat_cfg = resolve_llm_model_config_for(&pool, user_id, &SETTINGS_KEY, ModelPurpose::Chat).await;
+        assert_eq!(chat_cfg.model_id, "zai-org/GLM-5.4");
+        let design_cfg = resolve_llm_model_config_for(&pool, user_id, &SETTINGS_KEY, ModelPurpose::Design).await;
+        assert_eq!(design_cfg.model_id, "Qwen/Qwen4-Max");
+    }
 }

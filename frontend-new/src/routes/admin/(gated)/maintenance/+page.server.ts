@@ -2,6 +2,7 @@ import { m } from '$lib/paraglide/messages';
 import type { Maintenance } from '$lib/admin/api';
 import { utcInstant } from '$lib/admin/format';
 import { act, field, getJson, mustLoad, refuse } from '$lib/server/admin';
+import { invalidatePublicCache } from '$lib/server/publicCache';
 import type { Actions, PageServerLoad } from './$types';
 
 /**
@@ -21,6 +22,8 @@ export const actions: Actions = {
 		if ([...message].length > MAX_MESSAGE) return refuse('save', m.admin_maintenance_message_long({ max: String(MAX_MESSAGE) }));
 		const until = date ? utcInstant(date, time) : null;
 		if ((date && !until) || (!date && time)) return refuse('save', m.admin_maintenance_until_invalid());
-		return act<Maintenance>(event, 'save', '/api/admin/maintenance', 'PUT', { enabled: form.get('enabled') === 'on', message, until });
+		const result = await act<Maintenance>(event, 'save', '/api/admin/maintenance', 'PUT', { enabled: form.get('enabled') === 'on', message, until });
+		invalidatePublicCache('maintenance');
+		return result;
 	},
 };

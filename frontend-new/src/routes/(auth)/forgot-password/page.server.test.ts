@@ -34,6 +34,6 @@ describe('forgot password', () => {
 	});
 
 	it('starts with the address the person brought', async () => {
-		expect(await load(fakeEvent({ url: 'http://localhost/forgot-password?email=ana%40example.com' }) as never)).toEqual({ email: 'ana@example.com' });
+		expect(await load(fakeEvent({ url: 'http://localhost/forgot-password?email=ana%40example.com' }) as never)).toEqual({ email: 'ana@example.com', seo: { title: 'Reset your password · Nomi', robots: 'noindex' } });
 	});
 });

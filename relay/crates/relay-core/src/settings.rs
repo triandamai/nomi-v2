@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::config::Standalone;
+use crate::config::{Shared, Standalone};
 use crate::Env;
 
 /// The role PostgREST logs in as next to a standalone Relay.
@@ -114,6 +114,22 @@ impl Settings {
             postgrest_role: AUTHENTICATOR.to_string(),
             postgrest_jwt_secret: crate::keys::role_password(encryption_key, JWT_SECRET_LABEL),
             functions: standalone.functions.clone().or(saved.functions.clone()),
+            ..saved
+        }
+    }
+
+    /// A shared-stack Relay's settings (e.g. Nomi's shared dev Relay on Shipyard): same
+    /// environment-driven database, PostgREST and functions runtime as standalone, serving many
+    /// free-tier projects in isolated schemas.
+    pub fn shared(saved: Settings, database_url: &str, encryption_key: &[u8; 32], shared: &Shared) -> Settings {
+        Settings {
+            shared_dev_url: database_url.to_string(),
+            shared_production_url: database_url.to_string(),
+            postgrest_dev_url: shared.postgrest_url.clone(),
+            postgrest_production_url: shared.postgrest_url.clone(),
+            postgrest_role: AUTHENTICATOR.to_string(),
+            postgrest_jwt_secret: crate::keys::role_password(encryption_key, JWT_SECRET_LABEL),
+            functions: shared.functions.clone().or(saved.functions.clone()),
             ..saved
         }
     }

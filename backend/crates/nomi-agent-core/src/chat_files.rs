@@ -316,7 +316,7 @@ pub async fn note_message(
     }
 
     let request = LlmRequest {
-        system: Some(crate::prompts::CHAT_FILE_NOTE_SYSTEM_PROMPT.to_string()),
+        system: Some(nomi_soul::body(nomi_soul::ids::CHAT_FILE_NOTE)),
         messages: vec![LlmMessage {
             role: LlmRole::User,
             content: vec![ContentBlock::Text { text: input }],

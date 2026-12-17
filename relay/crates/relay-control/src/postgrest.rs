@@ -66,6 +66,13 @@ async fn make_authenticator(pool: &PgPool, password: &str) -> Result<(), RelayEr
     Ok(())
 }
 
+/// Prevents shared-database project roles from creating objects in `public` (each project lives in
+/// its own `app_<id>` schema instead). Safe to run on every start.
+pub async fn harden_shared_database(pool: &PgPool) -> Result<(), RelayError> {
+    sqlx::query("REVOKE CREATE ON SCHEMA public FROM PUBLIC").execute(pool).await?;
+    Ok(())
+}
+
 async fn require_role(pool: &PgPool, authenticator: &str) -> Result<(), RelayError> {
     let exists: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)").bind(authenticator).fetch_one(pool).await?;
     if exists {

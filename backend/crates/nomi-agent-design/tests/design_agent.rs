@@ -138,9 +138,9 @@ async fn chat(pool: &PgPool) -> (Uuid, Uuid) {
 }
 
 /// Every skill a step asks Sora to have read (`nomi_agent_design::reading`).
-const EVERY_REQUIRED_SKILL: [&str; 15] = [
-    "taste-core", "taste-color", "taste-type", "styles-index", "pen-format", "components-kit", "slop-audit",
-    "visual-assets", "decks-html-ppt", "decks-runtime-notes", "video-composition", "video-motion-craft",
+const EVERY_REQUIRED_SKILL: [&str; 11] = [
+    "sora-craft", "sora-critique", "styles-index", "pen-format",
+    "visual-assets", "decks-html-ppt", "video-composition", "video-motion-craft",
     "components-handoff", "starter-systems", "image-art-direction",
 ];
 
@@ -171,9 +171,7 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
 
     let early = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
     assert!(
-        early.contains("taste-core")
-            && early.contains("taste-color")
-            && early.contains("taste-type")
+        early.contains("sora-craft")
             && early.contains("styles-index")
             && early.contains("read_design_skill"),
         "{early}"
@@ -188,14 +186,14 @@ async fn sora_reads_a_steps_skills_before_she_does_it(pool: PgPool) {
         .unwrap();
     let (elsewhere, _) = chat(&pool).await;
     assert_ne!(elsewhere, session_id);
-    read_skills(&pool, session_id, &["Taste-Core", "Taste-Color"]).await;
+    read_skills(&pool, session_id, &["Sora-Craft"]).await;
     let half = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap_err();
     assert!(
-        half.contains("taste-type") && half.contains("styles-index") && !half.contains("taste-core"),
+        half.contains("styles-index") && !half.contains("sora-craft"),
         "only what's still unread, any case: {half}"
     );
 
-    read_skills(&pool, session_id, &["taste-type", "styles-index"]).await;
+    read_skills(&pool, session_id, &["styles-index"]).await;
     sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "propose_directions", directions()).await.unwrap();
 }
 
@@ -675,6 +673,18 @@ async fn no_image_is_made_without_a_key_or_once_the_allowance_is_used_up(pool: P
     nomi_usage::record_image(&mut conn, user_id, None, "google", "gemini-nano-banana-2.1", quota, 1.0).await.unwrap();
     let spent = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
     assert!(spent.contains("used up"), "{spent}");
+    assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn the_no_login_demo_makes_no_pictures(pool: PgPool) {
+    let server = gemini().await;
+    let (session_id, user_id) = chat(&pool).await;
+    sqlx::query("UPDATE users SET is_playground = true WHERE id = $1").bind(user_id).execute(&pool).await.unwrap();
+    let mut conn = pool.acquire().await.unwrap();
+    let sora = DesignAgent::new().with_images(nomi_agent_design::tools::ImagesConfig { base_url: server.uri(), key: Some("test-key".into()) });
+    let refused = sora.execute_tool(&mut conn, session_id, Uuid::new_v4(), user_id, "generate_image", json!({"prompt": "kopi"})).await.unwrap_err();
+    assert!(refused.contains("demo"), "{refused}");
     assert!(server.received_requests().await.unwrap().is_empty(), "nothing was sent to Google");
 }
 

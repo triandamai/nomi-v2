@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "AUTH-01",
+  "route": "/welcome",
+  "sections": [
+    {
+      "id": "auth-01-primary",
+      "title": "AUTH-01 — Understand Nomi before signing up",
+      "frameIds": [
+        "auth-01-desktop",
+        "auth-01-mobile"
+      ]
+    },
+    {
+      "id": "auth-01-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "auth-01-empty",
+        "auth-01-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-01-desktop",
+      "name": "AUTH-01 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/welcome",
+      "caption": "Open /welcome with real Indonesian builder context."
+    },
+    {
+      "id": "auth-01-mobile",
+      "name": "AUTH-01 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/welcome",
+      "caption": "Complete the primary action and review feedback."
+    },
+    {
+      "id": "auth-01-empty",
+      "name": "AUTH-01 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/welcome",
+      "caption": "Not designed yet."
+    },
+    {
+      "id": "auth-01-error",
+      "name": "AUTH-01 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/welcome",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-01-e1",
+      "fromFrameId": "auth-01-desktop",
+      "toFrameId": "auth-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "auth-01-e2",
+      "fromFrameId": "auth-01-empty",
+      "toFrameId": "auth-01-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-01-e3",
+      "fromFrameId": "auth-01-desktop",
+      "toFrameId": "auth-01-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

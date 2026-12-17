@@ -3,25 +3,27 @@ import org.gradle.api.Project
 import org.gradle.api.provider.Provider
 import java.util.Properties
 
-fun Project.nomiApiUrl(): Provider<String> {
+fun Project.nomiConfigProperty(gradleProp: String, envVar: String): Provider<String> {
     val localProp = providers
         .fileContents(layout.settingsDirectory.file("local.properties"))
         .asText
         .map { text ->
             Properties().apply { load(text.reader()) }
-                .getProperty("nomi.apiUrl")
+                .getProperty(gradleProp)
                 ?.trim()
                 .orEmpty()
         }
         .filter { it.isNotEmpty() }
 
-    return providers.gradleProperty("nomi.apiUrl")
+    return providers.gradleProperty(gradleProp)
         .map { it.trim() }
         .filter { it.isNotEmpty() }
-        .orElse(providers.environmentVariable("NOMI_API_URL").map { it.trim() }.filter { it.isNotEmpty() })
+        .orElse(providers.environmentVariable(envVar).map { it.trim() }.filter { it.isNotEmpty() })
         .orElse(localProp)
         .orElse("")
 }
+
+fun Project.nomiApiUrl(): Provider<String> = nomiConfigProperty("nomi.apiUrl", "NOMI_API_URL")
 
 fun Project.requireHttpsApiUrl(): String = requireHttpsApiUrl(nomiApiUrl().get())
 

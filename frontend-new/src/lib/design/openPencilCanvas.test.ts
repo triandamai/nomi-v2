@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	buildStudioPenDocument,
 	buildStudioSceneModel,
 	exportStudioSceneToSVG,
 	getStudioTargetBounds,
@@ -8,6 +9,7 @@ import {
 	paintOpenPencilSceneCanvas,
 	resolveDesignImageUrl
 } from './openPencilCanvas';
+import { lucideIconPath } from './lucideIcons';
 import type { StudioDirection, StudioPreview } from './designStudio';
 
 const directions: StudioDirection[] = [
@@ -1230,5 +1232,68 @@ describe('a .pen version the canvas could not read', () => {
 		expect(shadowBlurs).toContain(24);
 		expect(shadowBlurs).toContain(2);
 		expect(paintedTexts.some((t) => t.endsWith('…'))).toBe(true);
+	});
+
+	it('Stage 1 direction cards wrap text with fixed-width, clip cards, and use contrast ink on dark swatches and CTAs', () => {
+		const indonesianDir: StudioDirection = {
+			id: 'quiet-ledger',
+			name: 'Quiet Ledger',
+			summary: 'Layar hampir seluruhnya netral: kartu saldo navy sebagai satu-satunya bidang gelap dengan aksen cobalt.',
+			rationale: 'Paling dekat dengan rasa aplikasi perbankan modern yang tenang tanpa kotak berwarna bersaing.',
+			trade_offs: ['Terasa paling tenang, tapi bisa dianggap kurang ramai untuk pengguna yang terbiasa banyak banner.'],
+			palette: [
+				{ name: 'Cobalt', hex: '#1D4ED8' },
+				{ name: 'Navy', hex: '#0B1225' },
+				{ name: 'Latar', hex: '#F7F8FA' },
+				{ name: 'Permukaan', hex: '#FFFFFF' },
+				{ name: 'Garis', hex: '#E5E7EB' },
+				{ name: 'Teks', hex: '#0B1225' }
+			],
+			typography: { heading: 'Inter', body: 'Inter' },
+			layout: 'Satu kolom, margin 16, jarak antar-section 24.',
+			recommended: true
+		};
+
+		const { doc } = buildStudioPenDocument({
+			directions: [indonesianDir],
+			preview: null,
+			activeDirection: indonesianDir
+		});
+
+		const tile = doc.children[0] as any;
+		expect(tile.clip).toBe(true);
+		const header = tile.children.find((c: any) => c.id.endsWith('-header'));
+		const summary = header.children.find((c: any) => c.id.endsWith('-summary'));
+		expect(summary.textGrowth).toBe('fixed-width');
+		expect(summary.width).toBeLessThan(tile.width);
+
+		const paletteRow = tile.children.find((c: any) => c.id.endsWith('-palette'));
+		const navySwatch = paletteRow.children[1];
+		expect(navySwatch.children[0].fill).toBe('#FFFFFF');
+
+		const cta = tile.children.find((c: any) => c.id === 'pick-direction-quiet-ledger');
+		expect(cta.fill).toBe('#1D4ED8');
+		expect(cta.children[0].fill).toBe('#FFFFFF');
+	});
+
+	it('resolves common fintech, Indonesian utility, and mobile navigation Lucide icons and aliases', () => {
+		for (const name of [
+			'qr-code',
+			'scan-line',
+			'smartphone',
+			'wifi',
+			'gamepad-2',
+			'shield-check',
+			'heart-pulse',
+			'layout-grid',
+			'percent',
+			'house',
+			'history',
+			'plus-circle',
+			'arrow-down-left',
+			'more-horizontal'
+		]) {
+			expect(lucideIconPath(name), `expected icon path for ${name}`).toBeTruthy();
+		}
 	});
 });

@@ -15,6 +15,8 @@ const sandbox = await import('./sandbox/[action]/+server');
 const presence = await import('./presence/+server');
 const dump = await import('./database/dump/+server');
 const rows = await import('./database/rows/+server');
+const relay = await import('./database/relay/+server');
+const query = await import('./database/query/+server');
 const queue = await import('./queue/+server');
 const queueAsk = await import('./queue/[job]/+server');
 const requests = await import('./requests/+server');
@@ -77,14 +79,18 @@ describe('a project’s workspace', () => {
 		const grant = sealPreview('p1', 'token-1');
 		const { api, event } = at(() => new Response('<h1>Warung</h1>', { headers: { 'content-type': 'text/html' } }), { id: 'p1', path: `~${grant}/` });
 		const response = await preview.GET({ ...event, locals: {} } as never);
-		expect([response.status, response.headers.get('content-type'), await response.text()]).toEqual([200, 'text/html', '<h1>Warung</h1>']);
+		const html = await response.text();
+		expect([response.status, response.headers.get('content-type')]).toEqual([200, 'text/html']);
+		expect(html).toContain('<h1>Warung</h1>');
+		expect(html).toContain('nomi:preview-state');
+		expect(html).toContain('nomi:preview-sync');
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/projects/p1/preview', headers: { authorization: 'Bearer token-1' } });
-		// The project's files are code Koda wrote: they run in a sandbox of their own origin, never as this app.
 		expect(response.headers.get('content-security-policy')).toBe('sandbox allow-scripts');
 		expect(response.headers.get('x-content-type-options')).toBe('nosniff');
 		expect(response.headers.get('referrer-policy')).toBe('no-referrer');
 		const asset = at(() => new Response('body{}', { headers: { 'content-type': 'text/css' } }), { id: 'p1', path: `~${grant}/css/app.css` });
-		await preview.GET(asset.event as never);
+		const assetRes = await preview.GET(asset.event as never);
+		expect(await assetRes.text()).toBe('body{}');
 		expect(asset.api.calls[0].url).toBe('http://api.test/api/projects/p1/preview/css/app.css');
 		for (const path of ['', 'index.html', `~${grant}`, `~${grant}/../../users`, `~${grant}/./a.css`, `~${sealPreview('p2', 'token-1')}/`, '~made-up/']) {
 			const refused = at(() => new Response('<h1>Warung</h1>'), { id: 'p1', path });
@@ -329,5 +335,48 @@ describe('a project’s workspace', () => {
 		}
 		const reason = await send({ source: 'production', schema: 'public', table: 'orders', key: { id: 7 }, changes: { total: 'abc' } }, () => new Response('invalid input', { status: 422 })).done;
 		expect([reason.status, await reason.json()]).toEqual([422, { error: 'invalid input' }]);
+	});
+
+	it('reads the Relay overview and retries failed Relay setup for the chosen environment', async () => {
+		const overview = { backend: 'relay', url: 'https://relay.test/p/p1', anon_key: 'anon', tables: [], buckets: [], realtime: [], functions: null, auth: { methods: ['email'], missing_secrets: [] } };
+		const read = at(() => json(overview), { id: 'p1' });
+		const got = await relay.GET({ ...read.event, url: new URL('http://localhost/projects/p1/database/relay?source=production') } as never);
+		expect([got.status, await got.json()]).toEqual([200, overview]);
+		expect(read.api.calls[0].url).toBe('http://api.test/api/projects/p1/relay?source=production');
+
+		const retried = at(() => new Response(null, { status: 202 }), { id: 'p1' });
+		const res = await relay.POST({ ...retried.event, url: new URL('http://localhost/projects/p1/database/relay?source=development') } as never);
+		expect([res.status, await res.json()]).toEqual([202, { ok: true }]);
+		expect(retried.api.calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/projects/p1/relay/retry?source=development' });
+
+		const failed = at(() => new Response('relay unreachable', { status: 503 }), { id: 'p1' });
+		const err = await relay.GET({ ...failed.event, url: new URL('http://localhost/projects/p1/database/relay?source=other') } as never);
+		expect([err.status, await err.json()]).toEqual([503, { error: 'relay unreachable', status: 503 }]);
+		expect(failed.api.calls[0].url).toBe('http://api.test/api/projects/p1/relay?source=development');
+	});
+
+	it('runs SQL queries and rejects empty input', async () => {
+		const send = (body: unknown, answer: Parameters<typeof fakeBackend>[0] = () => json({ columns: ['id'], rows: [[1]], truncated: false, rows_affected: null, took_ms: 4 })) => {
+			const { api, event } = at(answer, { id: 'p1' });
+			const request = new Request('http://localhost/projects/p1/database/query', { method: 'POST', body: JSON.stringify(body) });
+			return { api, done: query.POST({ ...event, request } as never) };
+		};
+
+		const empty = send({ sql: '   ', source: 'development' });
+		expect((await empty.done).status).toBe(400);
+		expect(empty.api.calls).toEqual([]);
+
+		const ok = send({ sql: 'SELECT id FROM orders LIMIT 1', source: 'production' });
+		const answered = await ok.done;
+		expect([answered.status, await answered.json()]).toEqual([200, { columns: ['id'], rows: [[1]], truncated: false, rows_affected: null, took_ms: 4 }]);
+		expect(ok.api.calls[0]).toMatchObject({
+			method: 'POST',
+			url: 'http://api.test/api/projects/p1/database/query',
+			body: { sql: 'SELECT id FROM orders LIMIT 1', source: 'production' },
+		});
+
+		const bad = send({ sql: 'SELECT * FROM nope', source: 'development' }, () => new Response('relation "nope" does not exist', { status: 400 }));
+		const err = await bad.done;
+		expect([err.status, await err.json()]).toEqual([400, { error: 'relation "nope" does not exist' }]);
 	});
 });

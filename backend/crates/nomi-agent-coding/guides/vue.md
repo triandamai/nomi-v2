@@ -46,7 +46,9 @@ export default defineConfig({ server: { allowedHosts: ['.on.boat.dev'] }, plugin
 ```
 `tsconfig.node.json` is the same as in the React guide.
 
-`index.html` has `<div id="app"></div>` and `<script type="module" src="/src/main.ts"></script>`.
+`index.html` must include default SEO & OpenGraph meta tags (`<title>`, `<meta name="description">`, `og:type`, `og:title`, `og:description`, `og:image` when provided in the brief, and `twitter:card="summary_large_image"`), plus `<div id="app"></div>` and `<script type="module" src="/src/main.ts"></script>`.
+`src/lib/analytics.ts`: expose `trackEvent(name, path?)` calling `window.__nomiAnalytics?.track(name, path)` (Nomi automatically tracks live page views, referrers, form sends, page load timing, uptime, and runtime JS errors on publish).
+
 `src/main.ts`:
 ```ts
 import { createApp } from 'vue'

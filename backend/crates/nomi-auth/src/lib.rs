@@ -1,3 +1,4 @@
+pub mod beta;
 pub mod authorize;
 pub mod catalog;
 pub mod claims;
@@ -7,6 +8,7 @@ pub mod extractor;
 pub mod google;
 pub mod grants;
 pub mod login;
+pub mod onboarding;
 pub mod password;
 pub mod password_reset;
 pub mod permissions;

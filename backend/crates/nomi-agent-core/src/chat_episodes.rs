@@ -156,7 +156,7 @@ pub async fn fold(pool: &PgPool, provider: &dyn LlmProvider, session_id: Uuid, o
         let part = &older[range];
         let (Some(first), Some(last)) = (part.first(), part.last()) else { continue };
         let request = LlmRequest {
-            system: Some(crate::prompts::CHAT_EPISODE_SYSTEM_PROMPT.to_string()),
+            system: Some(nomi_soul::body(nomi_soul::ids::CHAT_EPISODE)),
             messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: episode_input(part) }] }],
             tools: vec![],
             max_tokens: EPISODE_MAX_TOKENS,

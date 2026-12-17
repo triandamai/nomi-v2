@@ -105,26 +105,58 @@ pub async fn set(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sends `value` to Shipyard as the project's secret `name` and records the name, so it's bound
-/// into the app on every publish. Used by the Secrets sheet and for Relay's keys.
+/// Sends `value` to Cloudflare Workers for Platforms (for Cloudflare-deployed apps) and/or
+/// Shipyard, and records the secret's `name` so it's bound on every publish. Used by the Secrets
+/// sheet and for Relay's keys.
 pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, project_id: Uuid, name: &str, value: &str, user_id: Uuid) -> Result<(), ApiError> {
-    let client = client(state)?;
     let target = target(state, project_id).await?;
-    let app = crate::shipyard::ensure_app(state.pool(), &client, &target).await.map_err(ensure_error)?;
-    let existed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_secrets WHERE project_id = $1 AND name = $2)")
-        .bind(project_id)
-        .bind(name)
-        .fetch_one(state.pool())
-        .await
-        .map_err(internal("failed to look up the secret"))?;
-    client.set_secret(&target.org_key(), &app, name, Some(value), None).await.map_err(shipyard_error)?;
-    // A changed value reaches the running app on its next start; a new secret only on the next
-    // publish, which binds it. Best-effort: the value is saved either way.
-    if existed && published(state.pool(), project_id).await {
-        if let Err(e) = client.restart_env(&target.org_key(), &app, LIVE_ENV).await {
-            tracing::warn!(error = %e, %project_id, "couldn't restart the app after a secret changed");
+    let mut stored_remotely = false;
+    let settings_key = state.settings_key();
+
+    if let Some(cf_slug) = target.cf_script_name.as_deref() {
+        if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(state.pool(), settings_key.as_ref()).await {
+            let cf_client = nomi_cloudflare::CloudflareClient::new(state.http_client(), &cf_cfg);
+            cf_client
+                .put_secret(cf_slug, name, value)
+                .await
+                .map_err(crate::cloudflare_deploy::cloudflare_error)?;
+            if name == "NOMI_URL" {
+                let _ = cf_client.put_secret(cf_slug, "PUBLIC_NOMI_URL", value).await;
+            } else if name == "NOMI_ANON_KEY" {
+                let _ = cf_client.put_secret(cf_slug, "PUBLIC_NOMI_KEY", value).await;
+            }
+            stored_remotely = true;
         }
     }
+
+    let on_cf_mode = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+        || crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await
+            == nomi_settings::config::HostingProvider::Cloudflare;
+
+    if let Ok(client) = client(state) {
+        if !on_cf_mode || target.shipyard_app.is_some() {
+            let app = crate::shipyard::ensure_app(state.pool(), &client, &target).await.map_err(ensure_error)?;
+            let existed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_secrets WHERE project_id = $1 AND name = $2)")
+                .bind(project_id)
+                .bind(name)
+                .fetch_one(state.pool())
+                .await
+                .map_err(internal("failed to look up the secret"))?;
+            client.set_secret(&target.org_key(), &app, name, Some(value), None).await.map_err(shipyard_error)?;
+            if existed && !on_cf_mode && published(state.pool(), project_id).await {
+                if let Err(e) = client.restart_env(&target.org_key(), &app, LIVE_ENV).await {
+                    tracing::warn!(error = %e, %project_id, "couldn't restart the app after a secret changed");
+                }
+            }
+            stored_remotely = true;
+        }
+    }
+
+    if !stored_remotely && !on_cf_mode {
+        // Trigger the standard 503 error when neither Shipyard nor Cloudflare is configured.
+        let _ = client(state)?;
+    }
+
     sqlx::query(
         "INSERT INTO project_secrets (project_id, name, updated_by) VALUES ($1, $2, $3) \
          ON CONFLICT (project_id, name) DO UPDATE SET updated_by = $3, updated_at = now()",
@@ -149,10 +181,33 @@ async fn forward_to_relay(state: &AppState, project_id: Uuid, name: &str, value:
     if backend.as_deref() != Some("relay") {
         return Ok(());
     }
-    let config = crate::relay_connection::load(&state.pool, Some(&state.settings_key))
-        .await
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "this project is on Relay, and Relay isn't set up on this Nomi".to_string()))?;
-    nomi_relay_client::Relay::new(&state.http_client, &config).put_secret(project_id, name, value).await.map(|_| ()).map_err(crate::relay_ops::relay_error)
+    let dev = crate::project_relays::for_request(&state.pool, Some(&state.settings_key), project_id, crate::relay_backend::DEV).await?;
+    let prod = match crate::project_relays::stack(&state.pool, project_id, crate::relay_backend::PRODUCTION).await {
+        Ok(Some(stack)) if stack.state == crate::project_relays::READY => {
+            crate::project_relays::for_request(&state.pool, Some(&state.settings_key), project_id, crate::relay_backend::PRODUCTION).await?
+        }
+        _ => None,
+    };
+    let mut targets = Vec::new();
+    if let Some(cfg) = dev {
+        targets.push(cfg);
+    }
+    if let Some(cfg) = prod {
+        if targets.iter().all(|existing| existing.control_url != cfg.control_url) {
+            targets.push(cfg);
+        }
+    }
+    if targets.is_empty() {
+        return Err((StatusCode::SERVICE_UNAVAILABLE, "this project is on Relay, and Relay isn't set up on this Nomi".to_string()));
+    }
+    for config in targets {
+        nomi_relay_client::Relay::new(&state.http_client, &config)
+            .put_secret(project_id, name, value)
+            .await
+            .map(|_| ())
+            .map_err(crate::relay_ops::relay_error)?;
+    }
+    Ok(())
 }
 
 /// The environment a changed secret restarts.
@@ -177,10 +232,20 @@ pub async fn remove(
 ) -> Result<StatusCode, ApiError> {
     require_admin(&state.pool, project_id, claims.sub).await?;
     let target = target(&state, project_id).await?;
+    if let Some(cf_slug) = target.cf_script_name.as_deref() {
+        if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await {
+            nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg)
+                .delete_secret(cf_slug, &name)
+                .await
+                .map_err(crate::cloudflare_deploy::cloudflare_error)?;
+        }
+    }
     if let Some(app) = target.shipyard_app.as_deref() {
-        match client(&state)?.delete_secret(&target.org_key(), app, &name, None).await {
-            Ok(_) | Err(ShipyardError::NotFound(_)) => {}
-            Err(e) => return Err(shipyard_error(e)),
+        if let Ok(shipyard) = client(&state) {
+            match shipyard.delete_secret(&target.org_key(), app, &name, None).await {
+                Ok(_) | Err(ShipyardError::NotFound(_)) => {}
+                Err(e) => return Err(shipyard_error(e)),
+            }
         }
     }
     let removed = sqlx::query("DELETE FROM project_secrets WHERE project_id = $1 AND name = $2")

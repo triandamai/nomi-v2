@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "BUILD-02",
+  "route": "/(app)/chat/[id]/design",
+  "sections": [
+    {
+      "id": "build-02-primary",
+      "title": "BUILD-02 — Compare and pick a design with Sora",
+      "frameIds": [
+        "build-02-desktop",
+        "build-02-mobile"
+      ]
+    },
+    {
+      "id": "build-02-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "build-02-empty",
+        "build-02-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "build-02-desktop",
+      "name": "BUILD-02 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "Sora runs `generate_visual_directions` and opens the Design Studio with 3 side-by-side artboards (`Design 1`, `Design 2`, `Design 3`)."
+    },
+    {
+      "id": "build-02-mobile",
+      "name": "BUILD-02 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "User zooms/inspects on canvas and clicks the radio card for their preferred direction (e.g. `Design 2`)."
+    },
+    {
+      "id": "build-02-empty",
+      "name": "BUILD-02 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "Centered calm prompt explaining Sora's previews will appear here once she starts designing."
+    },
+    {
+      "id": "build-02-error",
+      "name": "BUILD-02 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "Inline `role=\"alert\"` banner inside the Direction Picker bar if `select-and-build` fails, or retryable canvas error card if `.pen` fails to load."
+    }
+  ],
+  "edges": [
+    {
+      "id": "build-02-e1",
+      "fromFrameId": "build-02-desktop",
+      "toFrameId": "build-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-02-e2",
+      "fromFrameId": "build-02-empty",
+      "toFrameId": "build-02-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "build-02-e3",
+      "fromFrameId": "build-02-desktop",
+      "toFrameId": "build-02-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

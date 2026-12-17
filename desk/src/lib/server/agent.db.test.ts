@@ -102,7 +102,7 @@ describe.skipIf(!DB_URL)('agent board tracking (tokens, MCP, PR sync)', () => {
 		expect((await rpc('initialize', { protocolVersion: '1999-01-01' })).result).toMatchObject({ protocolVersion: '2025-06-18' });
 		expect(await handleMcpMessage({ jsonrpc: '2.0', method: 'notifications/initialized' }, caller)).toBeNull();
 		const tools = ((await rpc('tools/list')).result as { tools: { name: string }[] }).tools.map((t) => t.name);
-		expect(tools).toEqual(['nomi_find_tasks', 'nomi_start_task', 'nomi_update_task', 'nomi_link_pr', 'nomi_complete_task', 'nomi_read_context', 'nomi_post_chat']);
+		expect(tools).toEqual(['nomi_find_tasks', 'nomi_start_task', 'nomi_update_task', 'nomi_assign_task', 'nomi_link_pr', 'nomi_complete_task', 'nomi_read_context', 'nomi_post_chat']);
 		expect((await rpc('nope/never')).error?.code).toBe(-32601);
 		expect((await rpc('ping')).result).toEqual({});
 	});
@@ -211,5 +211,32 @@ describe.skipIf(!DB_URL)('agent board tracking (tokens, MCP, PR sync)', () => {
 		expect(found.structuredContent.tasks.map((t: { key: string }) => t.key).sort()).toEqual(['AGT-4', 'AGT-5', 'AGT-8']);
 		const posted = await tool('nomi_post_chat', { channel: '#ship-log', body: 'AGT-7 dark mode is on staging.' });
 		expect(posted.structuredContent).toMatchObject({ posted: true, channel: 'ship-log' });
+	});
+
+	it('hands a card to a teammate by name or email, back to To Do, and never guesses who', async () => {
+		const handed = await tool('nomi_assign_task', { issueKey: 'agt-8', assignee: 'brama', status: 'todo' });
+		expect(handed.structuredContent).toMatchObject({ key: 'AGT-8', assignee: 'Brama', status: 'todo', agent: null });
+		const [event] = await listAgentEvents((await card('AGT-8')).id);
+		expect(event).toMatchObject({ event: 'updated', summary: 'Assigned to Brama, moved to todo' });
+
+		await sql()`UPDATE members SET email = 'alfi@nomi.build' WHERE name = 'Alfi'`;
+		const before = (await card('AGT-6')).status;
+		const byEmail = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'Alfi@Nomi.build' });
+		expect(byEmail.structuredContent).toMatchObject({ assignee: 'Alfi', status: before });
+		const byPrefix = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'Her' });
+		expect(byPrefix.structuredContent).toMatchObject({ assignee: 'Herry' });
+		const mine = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'me' });
+		expect(mine.structuredContent).toMatchObject({ assignee: 'Mario' });
+
+		const twins = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'a' });
+		expect(twins.isError).toBe(true);
+		expect(twins.content[0].text).toContain('Alfi');
+		expect(twins.content[0].text).toContain('Azdi');
+		const nobody = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'Zaki' });
+		expect(nobody.isError).toBe(true);
+		expect(nobody.content[0].text).toContain('Brama');
+		const badStatus = await tool('nomi_assign_task', { issueKey: 'AGT-6', assignee: 'Brama', status: 'later' });
+		expect(badStatus.isError).toBe(true);
+		expect((await card('AGT-6')).assignee_name).toBe('Mario');
 	});
 });

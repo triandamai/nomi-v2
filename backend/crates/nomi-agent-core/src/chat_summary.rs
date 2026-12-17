@@ -165,7 +165,7 @@ pub async fn summarize_chat(pool: &PgPool, provider: &dyn LlmProvider, session_i
         crate::chat_episodes::episodes(&mut conn, session_id).await?
     };
     let request = LlmRequest {
-        system: Some(crate::prompts::SUMMARIZE_CHAT_SYSTEM_PROMPT.to_string()),
+        system: Some(nomi_soul::body(nomi_soul::ids::SUMMARIZE_CHAT)),
         messages: vec![LlmMessage { role: LlmRole::User, content: vec![ContentBlock::Text { text: summary_input(&older, &parts) }] }],
         tools: vec![],
         max_tokens: SUMMARY_MAX_TOKENS,

@@ -6,11 +6,26 @@ vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }))
 
 const { load, actions } = await import('./+page.server');
 
-const detail = { id: 'u1', email: 'ana@kopikita.id', is_platform_admin: false, display_name: 'Ana', username: 'ana', permissions: [], memberships: [] };
+const detail = {
+	id: 'u1',
+	email: 'ana@kopikita.id',
+	created_at: '2026-06-01T08:00:00Z',
+	is_platform_admin: false,
+	display_name: 'Ana',
+	username: 'ana',
+	plan_name: 'Starter',
+	custom_quota: false,
+	monthly_tokens: 1_000_000,
+	tokens_used: 120_000,
+	tokens_all_time: 500_000,
+	project_count: 2,
+	permissions: [],
+	memberships: [],
+};
 
-function event(options: { access: Access; form?: Record<string, string>; answer?: (call: BackendCall) => Response }) {
+function event(options: { access: Access; search?: string; form?: Record<string, string>; answer?: (call: BackendCall) => Response }) {
 	const api = fakeBackend(options.answer ?? ((call) => (call.url.endsWith('/api/admin/users/u1') ? json(detail) : json([]))));
-	const base = fakeEvent({ url: 'http://localhost/admin/users/u1', params: { id: 'u1' }, form: options.form, fetch: api.fetch, locals: { accessToken: 't' } });
+	const base = fakeEvent({ url: `http://localhost/admin/users/u1${options.search ?? ''}`, params: { id: 'u1' }, form: options.form, fetch: api.fetch, locals: { accessToken: 't' } });
 	return { api, event: { ...base, parent: async () => ({ access: options.access }) } as never };
 }
 
@@ -98,5 +113,49 @@ describe('a person in the console', () => {
 	it('hands back the backend’s reason when it refuses a change', async () => {
 		const { event: refused } = event({ access: { user: 'manage' }, form: { access: '{}' }, answer: () => json({ error: 'cannot grant admin:plans:manage beyond your own' }, 403) });
 		expect(await actions.access(refused)).toMatchObject({ status: 403, data: { ok: false, problem: { message: 'cannot grant admin:plans:manage beyond your own' } } });
+	});
+
+	it('loads user projects when on the projects tab', async () => {
+		const { api, event: req } = event({
+			access: { user: 'view' },
+			search: '?tab=projects',
+			answer: (call) => (call.url.endsWith('/projects') ? json({ projects: [{ id: 'p1', name: 'Kasir' }] }) : json(detail)),
+		});
+		const result = await load(req);
+		expect(urls(api).sort()).toEqual(['GET /api/admin/users/u1', 'GET /api/admin/users/u1/projects']);
+		expect(result).toMatchObject({ tab: 'projects', projects: { ok: true, data: [{ id: 'p1', name: 'Kasir' }] }, storage: null });
+	});
+
+	it('loads user storage and projects when on the storage tab', async () => {
+		const { api, event: req } = event({
+			access: { user: 'view' },
+			search: '?tab=storage&category=project&project=p1',
+			answer: (call) => {
+				if (call.url.includes('/storage')) return json({ backend: 's3', bucket: 'nomi', total_files: 1, total_bytes: 42, counts: { project: 1, asset: 0, design_artifact: 0 }, items: [] });
+				if (call.url.endsWith('/projects')) return json({ projects: [] });
+				return json(detail);
+			},
+		});
+		const result = await load(req);
+		expect(urls(api).sort()).toEqual([
+			'GET /api/admin/users/u1',
+			'GET /api/admin/users/u1/projects',
+			'GET /api/admin/users/u1/storage?category=project&project_id=p1',
+		]);
+		expect(result).toMatchObject({ tab: 'storage', storageCategory: 'project', storageProjectId: 'p1', storage: { ok: true, data: { backend: 's3' } } });
+	});
+
+	it('renames and deletes a user project', async () => {
+		const renaming = event({ access: { projects: 'write' }, form: { project_id: 'p1', name: 'Warung Kita', description: 'POS app' }, answer: () => new Response(null, { status: 204 }) });
+		expect(await actions.renameProject(renaming.event)).toMatchObject({ action: 'renameProject', ok: true });
+		expect(renaming.api.calls[0]).toMatchObject({ method: 'PATCH', url: 'http://api.test/api/admin/projects/p1', body: { name: 'Warung Kita', description: 'POS app' } });
+
+		const badName = event({ access: { projects: 'write' }, form: { project_id: 'p1', name: '', description: '' } });
+		expect(await actions.renameProject(badName.event)).toMatchObject({ status: 400 });
+		expect(badName.api.calls).toEqual([]);
+
+		const deleting = event({ access: { projects: 'manage' }, form: { project_id: 'p1' }, answer: () => new Response(null, { status: 204 }) });
+		expect(await actions.deleteProject(deleting.event)).toMatchObject({ action: 'deleteProject', ok: true });
+		expect(deleting.api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/admin/projects/p1' });
 	});
 });

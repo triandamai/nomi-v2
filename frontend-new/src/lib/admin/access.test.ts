@@ -21,8 +21,8 @@ describe('adminAccess', () => {
 	});
 
 	it('gives a platform admin every area at manage, as the backend writes it', () => {
-		const all = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal'].map((area) => `nomi:admin:${area}:[view,write,manage]`);
-		expect(Object.values(adminAccess(all))).toEqual(Array(13).fill('manage'));
+		const all = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist'].map((area) => `nomi:admin:${area}:[view,write,manage]`);
+		expect(Object.values(adminAccess(all))).toEqual(Array(14).fill('manage'));
 	});
 });
 
@@ -45,11 +45,15 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/')).toBe('dashboard');
 		expect(areaForPath('/admin/agents')).toBe('dashboard');
 		expect(areaForPath('/admin/usage')).toBe('dashboard');
+		expect(areaForPath('/admin/analytics')).toBe('dashboard');
 		expect(areaForPath('/admin/users/7c1d')).toBe('user');
 		expect(areaForPath('/admin/plans/new')).toBe('plans');
 		expect(areaForPath('/admin/models/providers')).toBe('models');
 		expect(areaForPath('/admin/dynamic-agents/new')).toBe('agents');
+		expect(areaForPath('/admin/souls/agents/money')).toBe('agents');
+		expect(areaForPath('/admin/scaffolds/sveltekit')).toBe('projects');
 		expect(areaForPath('/admin/configuration')).toBe('configuration');
+		expect(areaForPath('/admin/storage/public')).toBe('configuration');
 		expect(areaForPath('/admin/integrations/apps/1/web')).toBe('integrations');
 		expect(areaForPath('/admin/usagelike')).toBeNull();
 		expect(areaForPath('/admin/nowhere')).toBeNull();
@@ -71,7 +75,7 @@ describe('pages and areas', () => {
 			navGroups({ dashboard: 'view', user: 'view', plans: 'view', notifications: 'view', models: 'view', tools: 'view', agents: 'view', support: 'view', maintenance: 'view', integrations: 'view', configuration: 'view', projects: 'view' }).flatMap(
 				(group) => group.pages.map((page) => page.area),
 			),
-		).toEqual(['dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration']);
+		).toEqual(['dashboard', 'dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'agents', 'projects', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration', 'configuration']);
 	});
 });
 

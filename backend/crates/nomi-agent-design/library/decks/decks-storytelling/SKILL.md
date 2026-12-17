@@ -21,4 +21,4 @@ source: "Nomi Design Library"
 - Never write a "Thank You" closing slide with zero call to action; close with the decision, price, or contact step.
 
 ## Out of scope
-HTML structure lives in `decks-html-ppt`; runtime files live in `decks-runtime-notes`.
+HTML structure and runtime files live in `decks-html-ppt`.

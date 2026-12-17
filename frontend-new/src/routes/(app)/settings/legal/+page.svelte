@@ -2,6 +2,7 @@
 	import { ArrowRight, ArrowUpRight, Bell, CircleCheck, Download, FileArchive, Inbox, Mail, Plug, RotateCw } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { invalidate } from '$app/navigation';
+	import { refreshInBackground } from '$lib/navigation/refresh';
 	import { m } from '$lib/paraglide/messages';
 	import { resolveTimeZone } from '$lib/adapters/time';
 	import { phoneView } from '$lib/phone.svelte';
@@ -33,7 +34,7 @@
 
 	$effect(() => {
 		if (data.exportJob.kind !== 'preparing') return;
-		const timer = setInterval(() => invalidate('app:legal'), 15_000);
+		const timer = setInterval(() => void refreshInBackground('app:legal'), 15_000);
 		return () => clearInterval(timer);
 	});
 	const megabytes = (bytes: number) => `${(bytes / 1_000_000).toLocaleString(data.lang === 'en' ? 'en-GB' : 'id-ID', { maximumFractionDigits: 1 })} MB`;

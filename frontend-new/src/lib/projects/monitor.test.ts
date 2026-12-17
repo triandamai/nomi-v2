@@ -70,3 +70,38 @@ describe('the resources', () => {
 		expect(resourceRows([])).toEqual({ memory: null, cpu: null, bandwidth: null });
 	});
 });
+
+describe('live analytics and browser observability', () => {
+	it('formats pageviews, unique visitors, top pages, and client errors', async () => {
+		const { analyticsSummary, topPageRows, clientErrorRows } = await import('./monitor');
+		const metrics = {
+			range: '24h' as const,
+			step: '1h',
+			buckets: [],
+			totals: { visitors: 42, requests: 120, errors_5xx: 0, errors_4xx: 0, p50_ms: 40, p95_ms: 190 },
+			previous_totals: { visitors: null, requests: null, errors_5xx: null, errors_4xx: null, p50_ms: null, p95_ms: null },
+			pageviews: 1500,
+			unique_visitors: 320,
+			client_error_count: 3,
+			p95_load_ms: 480,
+			top_pages: [
+				{ path: '/about', views: 120 },
+				{ path: '/', views: 1200 },
+			],
+			client_errors: [{ message: 'TypeError: boom', path: '/checkout', count: 3, last_seen: '2026-12-16T06:00:00Z' }],
+		};
+		expect(analyticsSummary(metrics)).toEqual({
+			pageviews: '1,500',
+			uniqueVisitors: '320',
+			clientErrorCount: '3',
+			p95Load: '480 ms',
+		});
+		expect(topPageRows(metrics.top_pages)).toEqual([
+			{ path: '/', value: '1,200' },
+			{ path: '/about', value: '120' },
+		]);
+		expect(clientErrorRows(metrics.client_errors)).toEqual([
+			{ message: 'TypeError: boom', path: '/checkout', count: '3', lastSeen: '2026-12-16T06:00:00Z' },
+		]);
+	});
+});

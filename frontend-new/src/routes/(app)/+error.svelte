@@ -31,6 +31,7 @@
 		'/(app)/settings/crew': m.settings_crew,
 		'/(app)/settings/models': m.settings_models,
 		'/(app)/settings/memory': m.settings_memory,
+		'/(app)/settings/gen-ui': m.settings_gen_ui,
 		'/(app)/settings/workspaces': m.settings_workspaces,
 		'/(app)/settings/workspaces/[id]': m.settings_workspaces,
 		'/(app)/settings/connections': m.settings_connections,

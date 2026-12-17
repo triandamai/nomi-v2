@@ -79,7 +79,7 @@ describe('loadShell', () => {
 		expect(shell.person).toEqual({ name: 'Mario Prasetyo', firstName: 'Mario', avatar: null, username: 'mario' });
 		expect(shell.theme).toBe('dark');
 		expect(shell.timeZone).toBe('Asia/Jakarta');
-		expect(shell.usage).toEqual({ card: { plan: 'Free plan', used: 0.0218, caption: '21.8K / 1M tokens this month' }, account: 'Free · 21.8K / 1M tokens', canUpgrade: true, tokens: { used: '21.8K', total: '1M' } });
+		expect(shell.usage).toEqual({ card: { plan: 'Free plan', used: 0.0218, caption: '21.8K / 1M tokens this month' }, meter: { share: '2% of tokens used', resets: 'Resets 1 Nov' }, account: 'Free · 21.8K / 1M tokens', canUpgrade: true, tokens: { used: '21.8K', total: '1M' } });
 		expect(shell.unread).toBe(3);
 		expect(shell.chats).toBe(1);
 		expect(shell.recents.map((recent) => recent.href)).toEqual(['/chat/s1', '/projects/p1']);
@@ -97,8 +97,10 @@ describe('loadShell', () => {
 	});
 
 	it('carries the chat preferences: whether Enter sends, and who new chats start with', async () => {
-		const prefs = { theme: 'dark', timezone: 'Asia/Jakarta', language: 'en', has_stored_timezone: true, enter_sends: false, default_agent: 'money' };
-		expect((await loadShell(event({ ...healthy, 'GET /api/preferences': { body: prefs } }).event, now)).chat).toEqual({ enterSends: false, startsWith: 'dana' });
+		const prefs = { theme: 'dark', timezone: 'Asia/Jakarta', language: 'en', has_stored_timezone: true, enter_sends: false, default_agent: 'money', show_reply_tokens: true };
+		const loaded = await loadShell(event({ ...healthy, 'GET /api/preferences': { body: prefs } }).event, now);
+		expect(loaded.chat).toEqual({ enterSends: false, startsWith: 'dana' });
+		expect(loaded.showReplyTokens).toBe(true);
 		// A custom member (or one this app doesn't know) starts with Nomi.
 		const custom = { ...prefs, default_agent: 'dyn_tax_helper' };
 		expect((await loadShell(event({ ...healthy, 'GET /api/preferences': { body: custom } }).event, now)).chat.startsWith).toBeNull();

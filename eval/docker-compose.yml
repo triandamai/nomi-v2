@@ -1,0 +1,73 @@
+# Isolated ephemeral Nomi stack for release gating and agent benchmarking.
+# Runs identically in GitHub Actions and locally:
+#   docker compose -f eval/docker-compose.yml --profile mock up -d --wait
+#   docker compose -f eval/docker-compose.yml down -v
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: nomi
+      POSTGRES_PASSWORD: nomi
+      POSTGRES_DB: nomi_eval
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nomi -d nomi_eval"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  emqx:
+    image: emqx/emqx:5.8.9
+    healthcheck:
+      test: ["CMD-SHELL", "emqx ctl status"]
+      interval: 3s
+      timeout: 5s
+      retries: 30
+
+  mock-llm:
+    profiles: ["mock"]
+    image: node:22-alpine
+    working_dir: /eval
+    volumes:
+      - ./:/eval:ro
+    command: ["node", "/eval/mock-llm.mjs"]
+    environment:
+      MOCK_LLM_PORT: "4010"
+    ports:
+      - "${EVAL_MOCK_LLM_PORT:-4010}:4010"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:4010/health || exit 1"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  nomi-backend:
+    image: ${NOMI_BACKEND_IMAGE:-nomi-backend:eval}
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      emqx:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://nomi:nomi@postgres:5432/nomi_eval
+      JWT_SECRET: eval-ephemeral-jwt-secret-0123456789abcdef0123456789abcdef
+      SETTINGS_ENCRYPTION_KEY: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+      MQTT_BROKER_HOST: emqx
+      MQTT_BROKER_PORT: "1883"
+      RUN_WORKER_INLINE: "true"
+      AUTH_EMAIL_CODES: "off"
+      TURN_CONCURRENCY: "4"
+      TURN_TIME_LIMIT_SECS: "${EVAL_TURN_TIME_LIMIT_SECS:-300}"
+      RUST_LOG: "${EVAL_RUST_LOG:-info,nomi_server=info,nomi_turn=info}"
+    ports:
+      - "${EVAL_API_PORT:-18080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 3s
+      timeout: 5s
+      retries: 40

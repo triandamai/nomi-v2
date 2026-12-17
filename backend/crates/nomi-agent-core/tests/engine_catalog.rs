@@ -102,6 +102,7 @@ fn web_search_off_offered_to_nobody() {
         supports_todos: false,
         supports_plans: false,
         can_delegate: false,
+        base_agent_type: None,
     };
     let custom = DynamicAgent::from_row(row, catalog());
     let registry = registry(vec![Box::new(PLAIN)]);

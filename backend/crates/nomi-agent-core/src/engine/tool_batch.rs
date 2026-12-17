@@ -201,7 +201,7 @@ pub(super) async fn resolve_tool_batch_in_reply(
                 Some(Level::Never) | Some(Level::Allow) => continue,
                 // Always the card, unless this very call was decided in this chat just now.
                 Some(Level::Ask) => permissions::session_decision(conn, user_id, session_id, name, input).await.unwrap_or(permissions::PermissionDecision::Ask),
-                None if !agent.tool_needs_approval(name) => continue,
+                None if !agent.tool_call_needs_approval(name, input) => continue,
                 None => permissions::check_tool_permission_in_session(conn, user_id, session_id, name, input).await,
             };
             if !matches!(decision, permissions::PermissionDecision::Ask) {

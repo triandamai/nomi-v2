@@ -17,6 +17,7 @@ pub enum RecordKind {
     A,
     Cname,
     Txt,
+    Mx,
 }
 
 impl RecordKind {
@@ -25,6 +26,7 @@ impl RecordKind {
             Self::A => "A",
             Self::Cname => "CNAME",
             Self::Txt => "TXT",
+            Self::Mx => "MX",
         }
     }
 
@@ -33,15 +35,35 @@ impl RecordKind {
             Self::A => RecordType::A,
             Self::Cname => RecordType::CNAME,
             Self::Txt => RecordType::TXT,
+            Self::Mx => RecordType::MX,
         }
     }
 }
 
-/// Answers DNS questions: the values of `name`'s records of `kind` (names without the trailing
-/// dot), empty when there are none or the look failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MxCheck {
+    Valid,
+    Missing,
+    Unavailable,
+}
+
+fn is_non_null_mx_value(value: &str) -> bool {
+    let trimmed = value.trim().trim_end_matches('.').trim();
+    !trimmed.is_empty() && trimmed != "0"
+}
+
 #[async_trait::async_trait]
 pub trait DnsLookup: Send + Sync {
     async fn lookup(&self, name: &str, kind: RecordKind) -> Vec<String>;
+
+    async fn has_mx(&self, domain: &str) -> MxCheck {
+        let records = self.lookup(domain, RecordKind::Mx).await;
+        if records.iter().any(|v| is_non_null_mx_value(v)) {
+            MxCheck::Valid
+        } else {
+            MxCheck::Missing
+        }
+    }
 }
 
 /// The system's resolver.
@@ -68,6 +90,35 @@ impl DnsLookup for SystemDns {
                 Vec::new()
             }
             Err(_) => Vec::new(),
+        }
+    }
+
+    async fn has_mx(&self, domain: &str) -> MxCheck {
+        let Some(resolver) = &self.resolver else {
+            return MxCheck::Unavailable;
+        };
+        match tokio::time::timeout(LOOKUP_TIMEOUT, resolver.mx_lookup(domain)).await {
+            Ok(Ok(found)) => {
+                if found
+                    .answers()
+                    .iter()
+                    .filter(|r| r.record_type() == RecordType::MX)
+                    .any(|r| is_non_null_mx_value(&r.data.to_string()))
+                {
+                    MxCheck::Valid
+                } else {
+                    MxCheck::Missing
+                }
+            }
+            Ok(Err(e)) if e.is_nx_domain() || e.is_no_records_found() => MxCheck::Missing,
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, domain, "mx lookup failed");
+                MxCheck::Unavailable
+            }
+            Err(_) => {
+                tracing::warn!(domain, "mx lookup timed out");
+                MxCheck::Unavailable
+            }
         }
     }
 }
@@ -117,4 +168,19 @@ pub fn resolver() -> Arc<dyn DnsLookup> {
             Arc::new(SystemDns { resolver })
         })
         .clone()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn mx_check_rejects_missing_and_null_mx_records() {
+        let dns = StaticDns::default();
+        dns.set("example.com", RecordKind::Mx, &["10 mail.example.com"]);
+        dns.set("nullmx.example", RecordKind::Mx, &["0 ."]);
+        assert_eq!(dns.has_mx("example.com").await, MxCheck::Valid);
+        assert_eq!(dns.has_mx("nullmx.example").await, MxCheck::Missing);
+        assert_eq!(dns.has_mx("missing.invalid").await, MxCheck::Missing);
+    }
 }

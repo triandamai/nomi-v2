@@ -41,6 +41,7 @@ fn sample_row() -> DynamicAgentRow {
         supports_todos: true,
         supports_plans: false,
         can_delegate: false,
+        base_agent_type: None,
     }
 }
 

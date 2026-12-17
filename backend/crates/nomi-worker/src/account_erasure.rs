@@ -90,8 +90,10 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("channel_identities", "user_id", "chat channel ids (anonymised instead while a workspace's kept chat still shows their messages)"),
     // Profile, settings and preferences.
     erase("user_profiles", "user_id", PERSONAL),
+    erase("user_onboarding", "user_id", PERSONAL),
     erase("user_preferences", "user_id", PERSONAL),
     erase("user_home_visits", "user_id", PERSONAL),
+    erase("product_events", "user_id", "in-app UI analytics events tied to the account"),
     erase("user_llm_selections", "user_id", PERSONAL),
     erase("user_model_visibility", "user_id", PERSONAL),
     erase("llm_provider_connections", "user_id", "their own model keys (one an admin's model runs on stays until an admin moves it)"),
@@ -104,6 +106,9 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("email_unsubscribe_tokens", "user_id", "one-click unsubscribe token for their emails"),
     erase("quota_alerts", "user_id", "usage warnings sent to them"),
     erase("plan_waitlist", "user_id", "interest in a plan; not a purchase"),
+    erase("waitlist_entries", "user_id", "a place on the waiting list, under the person's email"),
+    erase("waitlist_entries", "joined_user_id", "a place on the waiting list, under the person's email"),
+    erase("playground_visitors", "user_id", "where a no-login demo visit came from, hashed"),
     // Memory, personality and the crew they shaped.
     erase("memory_items", "user_id", "memories"),
     erase("memory_profiles", "user_id", "memory profile"),
@@ -117,6 +122,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("user_agent_souls", "user_id", PERSONAL),
     erase("user_agent_soul_versions", "user_id", PERSONAL),
     erase("user_agent_skills", "user_id", PERSONAL),
+    erase("gen_ui_sources", "user_id", PERSONAL),
     erase("dynamic_agents", "owner_user_id", "crew members they made"),
     keep("dynamic_agents", "created_by", "a crew member an admin made for everyone (theirs go by owner_user_id)"),
     erase("agent_records", "user_id", "what the crew keeps for them (health, records)"),
@@ -145,6 +151,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     erase("design_approvals", "user_id", PERSONAL),
     erase("design_handoffs", "user_id", PERSONAL),
     erase("design_reviews", "user_id", PERSONAL),
+    erase("design_memory_lessons", "user_id", PERSONAL),
     keep("sessions", "model_set_by", WHO_DID_IT),
     keep("session_personality", "set_by", WHO_DID_IT),
     // Connected apps.
@@ -191,6 +198,7 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("legal_acceptances", "user_id", "evidence of consent under UU PDP (no foreign key)"),
     // Usage: the counts stay for Nomi's cost totals; nothing ties them to the person's content.
     anonymise("llm_usage", "user_id", "tokens and cost per call stay for Nomi's model-cost and per-plan totals; the link to the chat is dropped (session_id)"),
+    anonymise("llm_usage", "actor_user_id", "tokens and cost per call stay for Nomi's model-cost totals; actor attribution is cleared on account erasure"),
     anonymise("embedding_usage", "user_id", "token counts stay for the totals, without the account"),
     // Nomi's admin settings.
     keep("provider_settings", "updated_by", ADMIN),
@@ -202,8 +210,14 @@ pub const CLASSIFICATION: &[Classified] = &[
     keep("maintenance", "updated_by", ADMIN),
     keep("llm_provider_connections", "updated_by", ADMIN),
     keep("relay_connection", "updated_by", ADMIN),
+    keep("shared_dev_relay", "updated_by", ADMIN),
     keep("app_config", "updated_by", ADMIN),
+    keep("app_scaffolds", "updated_by", ADMIN),
+    keep("system_soul_versions", "updated_by", ADMIN),
     keep("coupons", "created_by", ADMIN),
+    keep("platform_access", "changed_by", ADMIN),
+    keep("waitlist_settings", "updated_by", ADMIN),
+    keep("waitlist_campaigns", "created_by", ADMIN),
 ];
 
 /// Builds the sets the steps work from, `$1` being the account. Workspaces closed with it (or,
@@ -335,6 +349,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("design_approvals", "DELETE FROM design_approvals t WHERE t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id)"),
     step("design_handoffs", "DELETE FROM design_handoffs t WHERE t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id)"),
     step("design_reviews", "DELETE FROM design_reviews t WHERE t.user_id = $1 AND NOT EXISTS (SELECT 1 FROM kept_sessions k WHERE k.id = t.session_id)"),
+    step("design_memory_lessons", "DELETE FROM design_memory_lessons WHERE user_id = $1"),
     step("chat_shares", "DELETE FROM chat_shares WHERE created_by = $1"),
     step("message_feedback", "DELETE FROM message_feedback WHERE user_id = $1"),
     step("attachment_uploads", "DELETE FROM attachment_uploads WHERE user_id = $1"),
@@ -354,6 +369,7 @@ pub const ERASE_STEPS: &[Step] = &[
     step("user_agent_soul_versions", "DELETE FROM user_agent_soul_versions WHERE user_id = $1"),
     step("user_agent_souls", "DELETE FROM user_agent_souls WHERE user_id = $1"),
     step("user_agent_skills", "DELETE FROM user_agent_skills WHERE user_id = $1"),
+    step("gen_ui_sources", "DELETE FROM gen_ui_sources WHERE user_id = $1"),
     step("dynamic_agents", "DELETE FROM dynamic_agents WHERE owner_user_id = $1"),
     step("agent_records", "DELETE FROM agent_records WHERE user_id = $1"),
     step("user_llm_selections", "DELETE FROM user_llm_selections WHERE user_id = $1"),
@@ -367,7 +383,9 @@ pub const ERASE_STEPS: &[Step] = &[
     step("mcp_servers", "DELETE FROM mcp_servers WHERE user_id = $1"),
     step("user_preferences", "DELETE FROM user_preferences WHERE user_id = $1"),
     step("user_profiles", "DELETE FROM user_profiles WHERE user_id = $1"),
+    step("user_onboarding", "DELETE FROM user_onboarding WHERE user_id = $1"),
     step("user_home_visits", "DELETE FROM user_home_visits WHERE user_id = $1"),
+    step("product_events", "DELETE FROM product_events WHERE user_id = $1"),
     step("notifications", "DELETE FROM notifications WHERE user_id = $1"),
     step("notification_settings", "DELETE FROM notification_settings WHERE user_id = $1"),
     // "Download my data" zips: their folder goes after the commit, their rows now.
@@ -375,6 +393,8 @@ pub const ERASE_STEPS: &[Step] = &[
     step("data_exports", "DELETE FROM data_exports WHERE user_id = $1"),
     step("quota_alerts", "DELETE FROM quota_alerts WHERE user_id = $1"),
     step("plan_waitlist", "DELETE FROM plan_waitlist WHERE user_id = $1"),
+    step("waitlist_entries", "DELETE FROM waitlist_entries WHERE user_id = $1 OR joined_user_id = $1"),
+    step("playground_visitors", "DELETE FROM playground_visitors WHERE user_id = $1"),
     step("workspace_connections", "DELETE FROM workspace_connections WHERE user_id = $1"),
     step("workspace_oauth_states", "DELETE FROM workspace_oauth_states WHERE user_id = $1"),
     step("workspace_activity", "DELETE FROM workspace_activity WHERE user_id = $1"),
@@ -418,6 +438,7 @@ pub const ERASE_STEPS: &[Step] = &[
         "UPDATE organizations SET name = 'Closed workspace', created_by = NULL, closed_with_account = NULL WHERE id IN (SELECT id FROM erase_orgs)",
     ),
     step("embedding_usage", "UPDATE embedding_usage SET user_id = NULL WHERE user_id = $1"),
+    step("llm_usage", "UPDATE llm_usage SET actor_user_id = NULL WHERE actor_user_id = $1"),
     // llm_usage keeps its rows; the erased chats' foreign key already set their session_id to null.
     // Files left in their folders once nothing kept points at them.
     step("erasure_cleanups", "INSERT INTO erasure_cleanups (kind, target) SELECT 'blob_prefix', 'avatars/' || $1::text || '/'"),
@@ -494,8 +515,9 @@ async fn pass(pool: &PgPool, stores: &Stores, now: DateTime<Utc>) -> Result<Summ
         .bind(ACCOUNTS_PER_PASS)
         .fetch_all(pool)
         .await?;
+    let demos = close_finished_demos(pool, now).await?;
     let mut summary = Summary::default();
-    for user_id in due {
+    for (user_id, cutoff) in demos.into_iter().chain(due.into_iter().map(|user_id| (user_id, cutoff))) {
         match erase_account(pool, user_id, cutoff).await {
             Ok(true) => {
                 tracing::info!(%user_id, "account erasure: closed account erased");
@@ -512,6 +534,26 @@ async fn pass(pool: &PgPool, stores: &Stores, now: DateTime<Utc>) -> Result<Summ
     summary.cleaned = cleaned;
     summary.cleanup_failed = cleanup_failed;
     Ok(summary)
+}
+
+async fn close_finished_demos(pool: &PgPool, now: DateTime<Utc>) -> Result<Vec<(Uuid, DateTime<Utc>)>, sqlx::Error> {
+    let keep_days = nomi_usage::playground::Settings::saved(pool).await?.keep_days;
+    sqlx::query_as(
+        "WITH finished AS ( \
+             UPDATE users SET deleted_at = COALESCE(deleted_at, $1) WHERE id IN ( \
+                 SELECT id FROM users WHERE is_playground AND erased_at IS NULL AND created_at <= $1 - make_interval(days => $2::int) \
+                 ORDER BY created_at LIMIT $3) \
+             RETURNING id, deleted_at), \
+         closed AS ( \
+             UPDATE organizations o SET deleted_at = COALESCE(o.deleted_at, f.deleted_at), closed_with_account = f.id \
+             FROM finished f WHERE o.created_by = f.id AND o.is_personal) \
+         SELECT id, deleted_at FROM finished",
+    )
+    .bind(now)
+    .bind(keep_days)
+    .bind(ACCOUNTS_PER_PASS)
+    .fetch_all(pool)
+    .await
 }
 
 /// Erases one account closed at or before `cutoff`, in one transaction. `false` when it no longer

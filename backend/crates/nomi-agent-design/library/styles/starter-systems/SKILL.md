@@ -65,4 +65,4 @@ Use these pre-verified variable maps in `canvas.pen` so every surface, text, bor
 - Swap only `color-primary` (and `color-primary-foreground` for >= 4.5:1 contrast) when customizing a pack for a user's brand color.
 
 ## Out of scope
-Component anatomy lives in `components-kit`; Koda handoff mapping lives in `components-handoff`.
+Koda component and motion handoff mapping lives in `components-handoff`.

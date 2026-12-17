@@ -9,7 +9,6 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::AppState;
-use crate::bootstrap::build_llm_provider_for_user;
 use nomi_auth::extractor::AuthClaims;
 use nomi_turn::bootstrap::bootstrap_identity_and_session;
 use nomi_turn::bootstrap::ensure_web_channel_identity;
@@ -72,6 +71,17 @@ pub struct SessionListItem {
     pub in_project_id: Option<Uuid>,
     /// The crew who have answered in this chat, in the order they first did.
     pub agents: Vec<String>,
+    /// Parent session ID when this session is a sub-chat (e.g. a visitor thread under a support key).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_session_id: Option<Uuid>,
+    /// Parent session title when this session is a sub-chat (for breadcrumb/back navigation).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_title: Option<String>,
+    /// External reference identifier (e.g. visitor session_id) for support sub-sessions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub external_ref_id: Option<String>,
+    /// Number of child sub-sessions grouped under this parent session.
+    pub sub_session_count: i64,
 }
 
 #[derive(Serialize)]
@@ -79,35 +89,95 @@ pub struct ListSessionsResponse {
     pub sessions: Vec<SessionListItem>,
 }
 
-/// The person's chats, latest first. A chat nobody has written in yet isn't listed: a new chat
-/// only counts once its first message is sent (a project's chat is listed from the start).
+#[derive(Serialize)]
+pub struct ParentSessionInfo {
+    pub id: Uuid,
+    pub title: Option<String>,
+    pub chat_type: String,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+pub struct ListSubSessionsResponse {
+    pub parent: ParentSessionInfo,
+    pub sessions: Vec<SessionListItem>,
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionListRow {
+    id: Uuid,
+    channel: String,
+    chat_type: String,
+    chat_id: String,
+    title: Option<String>,
+    last_content: Option<String>,
+    last_created_at: Option<DateTime<Utc>>,
+    agent_active: bool,
+    updated_at: DateTime<Utc>,
+    project_id: Option<Uuid>,
+    pinned_at: Option<DateTime<Utc>>,
+    in_project_id: Option<Uuid>,
+    from_agent_side: Option<bool>,
+    last_agent_name: Option<String>,
+    agent_names: Vec<String>,
+    parent_session_id: Option<Uuid>,
+    parent_title: Option<String>,
+    external_ref_id: Option<String>,
+    sub_session_count: i64,
+}
+
+/// The person's top-level chats, latest first. Sub-sessions (`parent_session_id IS NOT NULL`,
+/// such as individual visitor support threads) are grouped under their parent session so the
+/// chat list stays uncluttered.
 pub async fn list_sessions(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
 ) -> Result<Json<ListSessionsResponse>, (StatusCode, &'static str)> {
-    #[allow(clippy::type_complexity)]
-    let rows: Vec<(Uuid, String, String, String, Option<String>, Option<String>, Option<DateTime<Utc>>, bool, DateTime<Utc>, Option<Uuid>, Option<DateTime<Utc>>, Option<Uuid>, bool, Option<String>, Vec<String>)> = sqlx::query_as(
+    let rows: Vec<SessionListRow> = sqlx::query_as(
         "SELECT \
             s.id, s.channel, s.chat_type, s.chat_id, s.title, \
-            lm.content, lm.created_at, \
-            EXISTS (SELECT 1 FROM agent_sessions ag WHERE ag.session_id = s.id AND ag.status = 'active'), \
-            COALESCE(lm.created_at, s.created_at), \
-            p.id, s.pinned_at, s.in_project_id, (lm.sender_channel_identity_id IS NULL), lm.agent_display_name, \
+            COALESCE(lm.content, sub.last_content) AS last_content, \
+            COALESCE(lm.created_at, sub.last_created_at) AS last_created_at, \
+            EXISTS (SELECT 1 FROM agent_sessions ag WHERE ag.session_id = s.id AND ag.status = 'active') AS agent_active, \
+            COALESCE(lm.created_at, sub.last_created_at, s.created_at) AS updated_at, \
+            p.id AS project_id, s.pinned_at, s.in_project_id, \
+            COALESCE(lm.sender_channel_identity_id IS NULL, sub.from_agent_side) AS from_agent_side, \
+            COALESCE(lm.agent_display_name, sub.last_agent_name) AS last_agent_name, \
             COALESCE((SELECT array_agg(a.name ORDER BY a.first_at) FROM ( \
                 SELECT m.agent_display_name AS name, MIN(m.created_at) AS first_at FROM messages m \
                 WHERE m.session_id = s.id AND m.sender_channel_identity_id IS NULL AND m.agent_display_name IS NOT NULL AND m.content NOT LIKE '🧠%' \
-                GROUP BY m.agent_display_name) a), '{}') \
+                GROUP BY m.agent_display_name) a), '{}') AS agent_names, \
+            s.parent_session_id, \
+            NULL::text AS parent_title, \
+            s.external_ref_id, \
+            COALESCE(sub.cnt, 0) AS sub_session_count \
          FROM sessions s \
          LEFT JOIN LATERAL ( \
              SELECT content, created_at, sender_channel_identity_id, agent_display_name FROM messages m WHERE m.session_id = s.id AND m.content NOT LIKE '🧠%' \
              ORDER BY m.created_at DESC LIMIT 1 \
          ) lm ON true \
          LEFT JOIN LATERAL ( \
+             SELECT \
+                 COUNT(*)::bigint AS cnt, \
+                 MAX(cm.created_at) AS last_created_at, \
+                 (ARRAY_AGG(cm.content ORDER BY cm.created_at DESC) FILTER (WHERE cm.content IS NOT NULL))[1] AS last_content, \
+                 (ARRAY_AGG(cm.agent_display_name ORDER BY cm.created_at DESC) FILTER (WHERE cm.content IS NOT NULL))[1] AS last_agent_name, \
+                 (ARRAY_AGG(cm.sender_channel_identity_id IS NULL ORDER BY cm.created_at DESC) FILTER (WHERE cm.content IS NOT NULL))[1] AS from_agent_side \
+             FROM sessions c \
+             LEFT JOIN LATERAL ( \
+                 SELECT content, created_at, sender_channel_identity_id, agent_display_name \
+                 FROM messages m WHERE m.session_id = c.id AND m.content NOT LIKE '🧠%' \
+                 ORDER BY m.created_at DESC LIMIT 1 \
+             ) cm ON true \
+             WHERE c.parent_session_id = s.id \
+         ) sub ON true \
+         LEFT JOIN LATERAL ( \
              SELECT chat_project(s.id) AS id \
          ) p ON true \
          WHERE s.org_id = $1 AND s.user_id = $2 \
-           AND (lm.created_at IS NOT NULL OR p.id IS NOT NULL) \
-         ORDER BY COALESCE(lm.created_at, s.created_at) DESC",
+           AND s.parent_session_id IS NULL \
+           AND (lm.created_at IS NOT NULL OR p.id IS NOT NULL OR COALESCE(sub.cnt, 0) > 0) \
+         ORDER BY COALESCE(lm.created_at, sub.last_created_at, s.created_at) DESC",
     )
     .bind(claims.active_org_id)
     .bind(claims.sub)
@@ -115,19 +185,28 @@ pub async fn list_sessions(
     .await
     .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sessions"))?;
 
+    let sessions = build_session_list_items(&state.pool, claims.sub, rows).await?;
+    Ok(Json(ListSessionsResponse { sessions }))
+}
+
+async fn build_session_list_items(
+    pool: &sqlx::PgPool,
+    user_id: Uuid,
+    rows: Vec<SessionListRow>,
+) -> Result<Vec<SessionListItem>, (StatusCode, &'static str)> {
     // A custom agent goes by its own name in a chat and by its id as an agent type.
     let dynamic: std::collections::HashMap<String, String> = sqlx::query_as::<_, (String, String)>(
         "SELECT name, id::text FROM dynamic_agents WHERE owner_user_id IS NULL OR owner_user_id = $1 ORDER BY owner_user_id NULLS FIRST, created_at",
     )
-    .bind(claims.sub)
-    .fetch_all(&state.pool)
-        .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sessions"))?
-        .into_iter()
-        .collect();
+    .bind(user_id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sessions"))?
+    .into_iter()
+    .collect();
     let agent_type_of = |name: &str| resolve_agent_type(&dynamic, name);
 
-    let ids: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
     let working: std::collections::HashMap<Uuid, (Option<String>, Option<DateTime<Utc>>)> = sqlx::query_as::<_, (Uuid, Option<String>, Option<DateTime<Utc>>)>(
         "SELECT s.id, COALESCE(w.agent_type, CASE WHEN tj.claimed_at IS NOT NULL THEN 'chitchat' END), tj.claimed_at \
          FROM unnest($1::uuid[]) AS s(id) \
@@ -142,50 +221,153 @@ pub async fn list_sessions(
          WHERE w.agent_type IS NOT NULL OR tj.claimed_at IS NOT NULL",
     )
     .bind(&ids)
-    .fetch_all(&state.pool)
+    .fetch_all(pool)
     .await
     .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sessions"))?
     .into_iter()
     .map(|(id, agent, since)| (id, (agent, since)))
     .collect();
 
-    let sessions = rows
+    Ok(rows
         .into_iter()
-        .map(|(id, channel, chat_type, chat_id, title, last_content, last_created_at, agent_active, updated_at, project_id, pinned_at, in_project_id, from_agent_side, last_agent_name, agent_names)| {
-            let last_message = match (last_content, last_created_at) {
+        .map(|row| {
+            let last_message = match (row.last_content, row.last_created_at) {
                 (Some(content), Some(created_at)) => {
-                    let agent_type = if from_agent_side { last_agent_name.as_deref().map(agent_type_of) } else { None };
+                    let agent_type = if row.from_agent_side.unwrap_or(false) {
+                        row.last_agent_name.as_deref().map(agent_type_of)
+                    } else {
+                        None
+                    };
                     Some(LastMessagePreview { content, created_at, agent_type })
                 }
                 _ => None,
             };
-            let agents = agent_names.iter().map(|n| agent_type_of(n)).fold(Vec::new(), |mut all, t| {
+            let agents = row.agent_names.iter().map(|n| agent_type_of(n)).fold(Vec::new(), |mut all, t| {
                 if !all.contains(&t) {
                     all.push(t);
                 }
                 all
             });
             SessionListItem {
-                id,
-                channel,
-                chat_type,
-                chat_id,
-                title,
+                id: row.id,
+                channel: row.channel,
+                chat_type: row.chat_type,
+                chat_id: row.chat_id,
+                title: row.title,
                 last_message,
-                agent_active,
-                working_agent: working.get(&id).and_then(|(agent, _)| agent.clone()),
-                working_since: working.get(&id).and_then(|(_, since)| *since),
-                updated_at,
-                project_id,
-                pinned: pinned_at.is_some(),
-                pinned_at,
-                in_project_id,
+                agent_active: row.agent_active,
+                working_agent: working.get(&row.id).and_then(|(agent, _)| agent.clone()),
+                working_since: working.get(&row.id).and_then(|(_, since)| *since),
+                updated_at: row.updated_at,
+                project_id: row.project_id,
+                pinned: row.pinned_at.is_some(),
+                pinned_at: row.pinned_at,
+                in_project_id: row.in_project_id,
                 agents,
+                parent_session_id: row.parent_session_id,
+                parent_title: row.parent_title,
+                external_ref_id: row.external_ref_id,
+                sub_session_count: row.sub_session_count,
             }
         })
-        .collect();
+        .collect())
+}
 
-    Ok(Json(ListSessionsResponse { sessions }))
+/// `GET /api/sessions/:id` — returns metadata for a single session (including sub-sessions
+/// excluded from the top-level `/api/sessions` list).
+pub async fn get_session(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(session_id): Path<Uuid>,
+) -> Result<Json<SessionListItem>, (StatusCode, &'static str)> {
+    authorize_session_access(&state.pool, claims.sub, session_id).await?;
+    let row: Option<SessionListRow> = sqlx::query_as(
+        "SELECT \
+            s.id, s.channel, s.chat_type, s.chat_id, s.title, \
+            lm.content AS last_content, lm.created_at AS last_created_at, \
+            EXISTS (SELECT 1 FROM agent_sessions ag WHERE ag.session_id = s.id AND ag.status = 'active') AS agent_active, \
+            COALESCE(lm.created_at, s.created_at) AS updated_at, \
+            chat_project(s.id) AS project_id, s.pinned_at, s.in_project_id, \
+            (lm.sender_channel_identity_id IS NULL) AS from_agent_side, \
+            lm.agent_display_name AS last_agent_name, \
+            COALESCE((SELECT array_agg(a.name ORDER BY a.first_at) FROM ( \
+                SELECT m.agent_display_name AS name, MIN(m.created_at) AS first_at FROM messages m \
+                WHERE m.session_id = s.id AND m.sender_channel_identity_id IS NULL AND m.agent_display_name IS NOT NULL AND m.content NOT LIKE '🧠%' \
+                GROUP BY m.agent_display_name) a), '{}') AS agent_names, \
+            s.parent_session_id, \
+            ps.title AS parent_title, \
+            s.external_ref_id, \
+            (SELECT COUNT(*)::bigint FROM sessions c WHERE c.parent_session_id = s.id) AS sub_session_count \
+         FROM sessions s \
+         LEFT JOIN sessions ps ON ps.id = s.parent_session_id \
+         LEFT JOIN LATERAL ( \
+             SELECT content, created_at, sender_channel_identity_id, agent_display_name FROM messages m WHERE m.session_id = s.id AND m.content NOT LIKE '🧠%' \
+             ORDER BY m.created_at DESC LIMIT 1 \
+         ) lm ON true \
+         WHERE s.id = $1",
+    )
+    .bind(session_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load session"))?;
+    let row = row.ok_or((StatusCode::NOT_FOUND, "session not found"))?;
+    let mut items = build_session_list_items(&state.pool, claims.sub, vec![row]).await?;
+    Ok(Json(items.remove(0)))
+}
+
+/// `GET /api/sessions/:id/sub-sessions` — lists all child sub-sessions under a parent session
+/// (such as visitor conversations under a support key's parent session), newest first.
+pub async fn list_sub_sessions(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(parent_id): Path<Uuid>,
+) -> Result<Json<ListSubSessionsResponse>, (StatusCode, &'static str)> {
+    authorize_session_access(&state.pool, claims.sub, parent_id).await?;
+    let parent: Option<(Uuid, Option<String>, String, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id, title, chat_type, created_at FROM sessions WHERE id = $1",
+    )
+    .bind(parent_id)
+    .fetch_optional(&state.pool)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to load parent session"))?;
+    let (pid, ptitle, ptype, pcreated) = parent.ok_or((StatusCode::NOT_FOUND, "session not found"))?;
+
+    let rows: Vec<SessionListRow> = sqlx::query_as(
+        "SELECT \
+            s.id, s.channel, s.chat_type, s.chat_id, s.title, \
+            lm.content AS last_content, lm.created_at AS last_created_at, \
+            EXISTS (SELECT 1 FROM agent_sessions ag WHERE ag.session_id = s.id AND ag.status = 'active') AS agent_active, \
+            COALESCE(lm.created_at, s.created_at) AS updated_at, \
+            NULL::uuid AS project_id, s.pinned_at, s.in_project_id, \
+            (lm.sender_channel_identity_id IS NULL) AS from_agent_side, \
+            lm.agent_display_name AS last_agent_name, \
+            COALESCE((SELECT array_agg(a.name ORDER BY a.first_at) FROM ( \
+                SELECT m.agent_display_name AS name, MIN(m.created_at) AS first_at FROM messages m \
+                WHERE m.session_id = s.id AND m.sender_channel_identity_id IS NULL AND m.agent_display_name IS NOT NULL AND m.content NOT LIKE '🧠%' \
+                GROUP BY m.agent_display_name) a), '{}') AS agent_names, \
+            s.parent_session_id, \
+            $2::text AS parent_title, \
+            s.external_ref_id, \
+            0::bigint AS sub_session_count \
+         FROM sessions s \
+         LEFT JOIN LATERAL ( \
+             SELECT content, created_at, sender_channel_identity_id, agent_display_name FROM messages m WHERE m.session_id = s.id AND m.content NOT LIKE '🧠%' \
+             ORDER BY m.created_at DESC LIMIT 1 \
+         ) lm ON true \
+         WHERE s.parent_session_id = $1 \
+         ORDER BY COALESCE(lm.created_at, s.created_at) DESC",
+    )
+    .bind(parent_id)
+    .bind(&ptitle)
+    .fetch_all(&state.pool)
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "failed to list sub-sessions"))?;
+
+    let sessions = build_session_list_items(&state.pool, claims.sub, rows).await?;
+    Ok(Json(ListSubSessionsResponse {
+        parent: ParentSessionInfo { id: pid, title: ptitle, chat_type: ptype, created_at: pcreated },
+        sessions,
+    }))
 }
 
 /// A chat is private to the person who started it: sharing an organization with them doesn't let
@@ -1297,7 +1479,7 @@ async fn generate_session_title(
     http_client: reqwest::Client,
     first_message: String,
 ) {
-    let provider = build_llm_provider_for_user(&pool, user_id, &settings_key, http_client).await;
+    let provider = crate::bootstrap::build_llm_provider_in_session(&pool, user_id, session_id, &settings_key, http_client, crate::bootstrap::ModelPurpose::Chat).await;
     let locale = match pool.acquire().await {
         Ok(mut conn) => nomi_agent_core::user_locale(&mut conn, user_id).await,
         Err(_) => nomi_agent_core::Locale::En,
@@ -1305,7 +1487,7 @@ async fn generate_session_title(
     let request = nomi_llm::LlmRequest {
         system: Some(format!(
             "{}\n\nWrite the title in {}, unless the message is in another language.",
-            nomi_agent_core::prompts::SESSION_TITLE_SYSTEM_PROMPT,
+            nomi_soul::body(nomi_soul::ids::SESSION_TITLE),
             locale.english_name()
         )),
         messages: vec![nomi_llm::LlmMessage {

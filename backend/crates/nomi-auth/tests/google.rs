@@ -5,16 +5,19 @@ use wiremock::matchers::{body_string_contains, header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use nomi_auth::google::{self as google_sign_in, Finished, GoogleSignInConfig, Purpose, SignInError};
+use nomi_auth::onboarding::Attribution;
 
 /// Every Google endpoint on the mock server.
 fn config_at(base: &str) -> GoogleSignInConfig {
     GoogleSignInConfig {
         client_id: "client-id".into(),
         client_secret: "client-secret".into(),
+        allowed_client_ids: vec!["client-id".into()],
         redirect_uri: "http://app.test/auth/google/callback".into(),
         auth_url: format!("{base}/o/oauth2/v2/auth"),
         token_url: format!("{base}/token"),
         userinfo_url: format!("{base}/v1/userinfo"),
+        jwks_url: format!("{base}/oauth2/v3/certs"),
     }
 }
 
@@ -48,7 +51,7 @@ async fn sign_in(pool: &PgPool, server: &MockServer, purpose: Purpose, code: &st
 }
 
 async fn password_user(pool: &PgPool, email: &str) -> Uuid {
-    nomi_auth::registration::register_user(pool, email, "correct-password", nomi_auth::registration::OrgMode::Create { name: "Acme".into() })
+    nomi_auth::registration::register_user(pool, email, "correct-password", nomi_auth::registration::OrgMode::Create { name: "Acme".into() }, &nomi_auth::onboarding::Attribution::default())
         .await
         .unwrap()
 }
@@ -59,7 +62,7 @@ async fn a_first_google_sign_in_creates_the_account_and_the_next_one_signs_in(po
     google_person(&server, "c1", "sub-ana", "Ana@Gmail.example", true).await;
     google_person(&server, "c2", "sub-ana", "ana@gmail.example", true).await;
 
-    let first = sign_in(&pool, &server, Purpose::SignIn { invite_code: None }, "c1").await.unwrap();
+    let first = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution: Attribution::default() }, "c1").await.unwrap();
     let Finished::SignedIn { user_id, email, is_new: true } = first else { panic!("expected a new account, got {first:?}") };
     assert_eq!(email, "ana@gmail.example");
 
@@ -74,7 +77,7 @@ async fn a_first_google_sign_in_creates_the_account_and_the_next_one_signs_in(po
     assert_eq!((org.as_str(), name.as_deref(), password_login), ("Ana's space", Some("Ana Putri"), false));
     assert!(nomi_auth::login::issue_access_token(&pool, user_id, "secret").await.is_ok());
 
-    let again = sign_in(&pool, &server, Purpose::SignIn { invite_code: None }, "c2").await.unwrap();
+    let again = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution: Attribution::default() }, "c2").await.unwrap();
     assert_eq!(again, Finished::SignedIn { user_id, email: "ana@gmail.example".into(), is_new: false });
 }
 
@@ -84,7 +87,7 @@ async fn google_with_the_same_verified_email_signs_in_to_the_existing_password_a
     let existing = password_user(&pool, "ana@gmail.example").await;
     google_person(&server, "c1", "sub-ana", "ana@gmail.example", true).await;
 
-    let result = sign_in(&pool, &server, Purpose::SignIn { invite_code: None }, "c1").await.unwrap();
+    let result = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution: Attribution::default() }, "c1").await.unwrap();
 
     assert_eq!(result, Finished::SignedIn { user_id: existing, email: "ana@gmail.example".into(), is_new: false });
     let methods = google_sign_in::methods(&pool, existing).await.unwrap();
@@ -98,7 +101,7 @@ async fn an_unverified_google_email_never_takes_over_or_creates_an_account(pool:
     password_user(&pool, "ana@gmail.example").await;
     google_person(&server, "c1", "sub-mallory", "ana@gmail.example", false).await;
 
-    let result = sign_in(&pool, &server, Purpose::SignIn { invite_code: None }, "c1").await;
+    let result = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution: Attribution::default() }, "c1").await;
 
     assert_eq!(result, Err(SignInError::EmailNotVerified));
     let identities: i64 = sqlx::query_scalar("SELECT count(*) FROM google_identities").fetch_one(&pool).await.unwrap();
@@ -125,7 +128,7 @@ async fn google_can_only_be_unlinked_when_a_password_still_signs_in(pool: PgPool
     let server = MockServer::start().await;
     google_person(&server, "c1", "sub-new", "new@gmail.example", true).await;
     google_person(&server, "c2", "sub-ana", "ana.putri@gmail.example", true).await;
-    let Finished::SignedIn { user_id: google_only, .. } = sign_in(&pool, &server, Purpose::SignIn { invite_code: None }, "c1").await.unwrap() else {
+    let Finished::SignedIn { user_id: google_only, .. } = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution: Attribution::default() }, "c1").await.unwrap() else {
         panic!()
     };
     let ana = password_user(&pool, "ana@example.com").await;
@@ -142,4 +145,20 @@ async fn an_unknown_or_reused_state_is_refused(pool: PgPool) {
     let config = config_at(&server.uri());
     let result = google_sign_in::finish(&pool, &reqwest::Client::new(), &config, "code", "made-up").await;
     assert_eq!(result, Err(SignInError::Expired));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_google_sign_up_keeps_where_it_came_from_and_opens_onboarding(pool: PgPool) {
+    let server = MockServer::start().await;
+    google_person(&server, "c1", "sub-ana", "ana@gmail.example", true).await;
+    let attribution = Attribution { utm_source: Some("youtube".into()), utm_campaign: Some("launch-2027-02".into()), ..Attribution::default() };
+    let first = sign_in(&pool, &server, Purpose::SignIn { invite_code: None, attribution }, "c1").await.unwrap();
+    let Finished::SignedIn { user_id, is_new: true, .. } = first else { panic!("expected a new account, got {first:?}") };
+    let row: (Option<String>, Option<String>, Option<chrono::DateTime<chrono::Utc>>) =
+        sqlx::query_as("SELECT signup_utm_source, signup_utm_campaign, completed_at FROM user_onboarding WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(row, (Some("youtube".into()), Some("launch-2027-02".into()), None));
 }

@@ -45,6 +45,10 @@ pub struct CrewMember {
     pub is_default: bool,
     /// Its tools by name: a built-in member's own, or the ones a dynamic member was given.
     pub tools: Vec<String>,
+    /// True for built-in crew agents a user can remix into their own custom agent.
+    pub remixable: bool,
+    /// When set, this custom agent remixes a built-in agent and inherits its live System Soul.
+    pub base_agent_type: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -146,6 +150,7 @@ pub async fn list_crew(
         .iter()
         .map(|agent| {
             let agent_type = agent.agent_type().into_owned();
+            let remixable = nomi_soul::catalog::is_remixable_agent(&agent_type);
             CrewMember {
                 role: built_in_role(&agent_type, locale).unwrap_or_else(|| first_sentence(&agent.intent_description())),
                 name: agent.display_name().into_owned(),
@@ -160,6 +165,8 @@ pub async fn list_crew(
                 is_own: false,
                 is_default: agent.is_default(),
                 tools: agent.tools().into_iter().map(|t| t.name).collect(),
+                remixable,
+                base_agent_type: None,
             }
         })
         .collect();
@@ -172,8 +179,8 @@ pub async fn list_crew(
         agents.insert(0, nomi);
     }
 
-    let dynamic: Vec<(Uuid, String, String, String, String, String, bool, Vec<String>)> = sqlx::query_as(
-        "SELECT id, name, intent_description, shape, tone, motion, owner_user_id IS NOT NULL, granted_tools FROM dynamic_agents \
+    let dynamic: Vec<(Uuid, String, String, String, String, String, bool, Vec<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, name, intent_description, shape, tone, motion, owner_user_id IS NOT NULL, granted_tools, base_agent_type FROM dynamic_agents \
          WHERE is_active = true AND (owner_user_id IS NULL OR owner_user_id = $1) ORDER BY created_at",
     )
     .bind(claims.sub)
@@ -183,7 +190,7 @@ pub async fn list_crew(
         tracing::error!(error = %e, "failed to list dynamic agents for the crew");
         (StatusCode::INTERNAL_SERVER_ERROR, "failed to list agents")
     })?;
-    agents.extend(dynamic.into_iter().map(|(id, name, description, shape, tone, motion, is_own, tools)| CrewMember {
+    agents.extend(dynamic.into_iter().map(|(id, name, description, shape, tone, motion, is_own, tools, base_agent_type)| CrewMember {
         agent_type: id.to_string(),
         name,
         role: first_sentence(&description),
@@ -197,6 +204,8 @@ pub async fn list_crew(
         is_own,
         is_default: false,
         tools,
+        remixable: false,
+        base_agent_type,
     }));
 
     let default_type = registry.default_agent().agent_type().into_owned();

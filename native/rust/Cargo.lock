@@ -921,6 +921,7 @@ dependencies = [
  "fastrand",
  "futures-util",
  "reqwest",
+ "ring",
  "rusqlite",
  "rustls",
  "serde",

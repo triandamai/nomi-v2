@@ -7,6 +7,7 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	overview: m.admin_page_overview,
 	live: m.admin_page_live,
 	usage: m.admin_page_usage,
+	analytics: m.admin_page_analytics,
 	users: m.admin_page_users,
 	plans: m.admin_page_plans,
 	terms: m.admin_page_terms,
@@ -19,13 +20,20 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	embedding: m.admin_page_embedding,
 	tools: m.admin_page_tools,
 	crew: m.admin_page_crew,
+	souls: m.admin_page_souls,
 	dynamicAgents: m.admin_page_dynamic_agents,
 	projects: m.admin_page_projects,
+	scaffolds: m.admin_page_scaffolds,
 	sandboxes: m.admin_page_sandboxes,
 	support: m.admin_page_support,
 	maintenance: m.admin_page_maintenance,
 	integrations: m.admin_page_integrations,
 	configuration: m.admin_page_configuration,
+	publicStorage: m.admin_page_public_storage,
+	waitlist: m.admin_page_waitlist,
+	waitlistPeople: m.admin_page_waitlist_people,
+	waitlistEmail: m.admin_page_waitlist_email,
+	beta: m.admin_page_beta,
 };
 
 export const GROUP_LABELS: Record<NavGroupKey, () => string> = {
@@ -51,6 +59,7 @@ const AREA_LABELS: Record<Area, [() => string, () => string]> = {
 	configuration: [m.admin_area_configuration, m.admin_area_configuration_desc],
 	projects: [m.admin_area_projects, m.admin_area_projects_desc],
 	legal: [m.admin_area_legal, m.admin_area_legal_desc],
+	waitlist: [m.admin_area_waitlist, m.admin_area_waitlist_desc],
 };
 
 /** Every area, as the access editor lists them. */

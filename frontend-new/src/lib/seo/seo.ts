@@ -42,6 +42,7 @@ export function shareMeta({ origin, pathname, title, description, siteName, imag
 		{ property: 'og:description', content: description },
 		{ property: 'og:url', content: absoluteUrl(origin, pathname) },
 		{ property: 'og:locale', content: OG_LOCALE[locale] ?? OG_LOCALE.en },
+		{ property: 'og:locale:alternate', content: locale === 'id' ? OG_LOCALE.en : OG_LOCALE.id },
 		{ property: 'og:image', content: image },
 		{ property: 'og:image:type', content: SHARE_IMAGE.type },
 		{ property: 'og:image:width', content: String(SHARE_IMAGE.width) },
@@ -53,4 +54,69 @@ export function shareMeta({ origin, pathname, title, description, siteName, imag
 		{ name: 'twitter:image', content: image },
 		{ name: 'twitter:image:alt', content: imageAlt },
 	];
+}
+
+export type PageSeo = {
+	title: string;
+	description?: string;
+	robots: 'index' | 'noindex';
+	structured?: Record<string, unknown>;
+};
+
+export type PageMetaInput = Omit<ShareInput, 'title' | 'description'> & {
+	seo: PageSeo;
+	fallback?: { title: string; description: string };
+};
+
+export type PageMeta = { title: string; canonical: string | null; tags: MetaTag[]; structured: string | null };
+
+export function pageMeta({ seo, fallback, ...share }: PageMetaInput): PageMeta {
+	const description = seo.description ?? fallback?.description ?? '';
+	return {
+		title: seo.title,
+		canonical: seo.robots === 'index' ? absoluteUrl(share.origin, share.pathname) : null,
+		tags: [{ name: 'robots', content: seo.robots === 'index' ? 'index, follow' : 'noindex, follow' }, ...shareMeta({ ...share, title: seo.title, description })],
+		structured: seo.structured ? jsonLd(seo.structured) : null,
+	};
+}
+
+export const jsonLd = (data: Record<string, unknown>) => JSON.stringify(data).replace(/</g, '\\u003c');
+
+export function softwareApplication({ origin, description, locale }: { origin: string; description: string; locale: string }): Record<string, unknown> {
+	return {
+		'@context': 'https://schema.org',
+		'@type': 'SoftwareApplication',
+		name: 'Nomi',
+		applicationCategory: 'BusinessApplication',
+		operatingSystem: 'Web',
+		url: absoluteUrl(origin, '/'),
+		description,
+		inLanguage: locale,
+		offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+	};
+}
+
+export function organizationAndApp({ origin, description, locale }: { origin: string; description: string; locale: string }): Record<string, unknown> {
+	const home = absoluteUrl(origin, '/');
+	return {
+		'@context': 'https://schema.org',
+		'@graph': [
+			{
+				'@type': 'Organization',
+				name: 'Nomi',
+				url: home,
+				logo: absoluteUrl(origin, '/icon-512.png'),
+			},
+			{
+				'@type': 'SoftwareApplication',
+				name: 'Nomi',
+				applicationCategory: 'BusinessApplication',
+				operatingSystem: 'Web',
+				url: home,
+				description,
+				inLanguage: locale,
+				offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+			},
+		],
+	};
 }

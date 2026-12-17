@@ -22,6 +22,7 @@ pub const ENV_POSTGREST_URL: &str = "RELAY_POSTGREST_URL";
 pub const ENV_PGRST_PASSWORD: &str = "RELAY_PGRST_PASSWORD";
 pub const ENV_FUNCTIONS_URL: &str = "RELAY_FUNCTIONS_URL";
 pub const ENV_FUNCTIONS_SECRET: &str = "RELAY_FUNCTIONS_SECRET";
+pub const ENV_ROUTING: &str = "RELAY_ROUTING";
 const KEY_BYTES: usize = 32;
 
 #[derive(Clone)]
@@ -34,6 +35,9 @@ pub struct Config {
     pub bind: String,
     /// Set when Relay serves one project on its own (`RELAY_PROJECT`).
     pub standalone: Option<Standalone>,
+    /// Set when Relay serves many projects on one shared stack (e.g. Nomi's shared dev Relay on
+    /// Shipyard): `RELAY_POSTGREST_URL` / `RELAY_PGRST_PASSWORD` without `RELAY_PROJECT`.
+    pub shared: Option<Shared>,
 }
 
 /// One project in one environment, in Relay's own database.
@@ -50,10 +54,31 @@ pub struct Standalone {
     pub functions: Option<FunctionsRuntime>,
 }
 
+/// Many projects sharing one Postgres (isolated by schema and roles), one PostgREST and one
+/// functions runtime, configured from its environment.
+#[derive(Clone)]
+pub struct Shared {
+    /// `RELAY_ENV`; dev when unset.
+    pub env: Env,
+    /// The PostgREST next to it (`RELAY_POSTGREST_URL`).
+    pub postgrest_url: String,
+    /// The password PostgREST logs in with as the authenticator (`RELAY_PGRST_PASSWORD`).
+    pub pgrst_password: String,
+    /// The functions runtime next to it, when both its address and secret are set.
+    pub functions: Option<FunctionsRuntime>,
+    /// True when projects are addressed under `/p/<slug>` on one host (`RELAY_ROUTING=path`, the
+    /// default for shared stacks); false for wildcard subdomain routing (`RELAY_ROUTING=host`).
+    pub path_routing: bool,
+}
+
 /// Shows where Relay listens without printing its keys or database password.
 impl std::fmt::Debug for Config {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Config").field("bind", &self.bind).field("standalone", &self.standalone.as_ref().map(|s| s.project)).finish_non_exhaustive()
+        f.debug_struct("Config")
+            .field("bind", &self.bind)
+            .field("standalone", &self.standalone.as_ref().map(|s| s.project))
+            .field("shared", &self.shared.as_ref().map(|s| (s.env, s.path_routing)))
+            .finish_non_exhaustive()
     }
 }
 
@@ -70,21 +95,42 @@ impl Config {
             .ok()
             .and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| format!("{ENV_ENCRYPTION_KEY} must be {KEY_BYTES} bytes of hex"))?;
-        let standalone = match optional(ENV_PROJECT) {
-            None => None,
-            Some(project) => Some(Standalone {
-                project: Uuid::parse_str(&project).map_err(|_| format!("{ENV_PROJECT} must be a project id (a UUID)"))?,
-                env: match optional(ENV_ENV) {
-                    None => Env::Production,
-                    Some(env) => Env::parse(&env).ok_or_else(|| format!("{ENV_ENV} must be dev or production"))?,
-                },
-                postgrest_url: need(ENV_POSTGREST_URL)?.trim_end_matches('/').to_string(),
-                pgrst_password: need(ENV_PGRST_PASSWORD)?,
-                functions: match (optional(ENV_FUNCTIONS_URL), optional(ENV_FUNCTIONS_SECRET)) {
-                    (Some(url), Some(secret)) => Some(FunctionsRuntime { url: url.trim_end_matches('/').to_string(), secret }),
-                    _ => None,
-                },
-            }),
+        let functions = match (optional(ENV_FUNCTIONS_URL), optional(ENV_FUNCTIONS_SECRET)) {
+            (Some(url), Some(secret)) => Some(FunctionsRuntime { url: url.trim_end_matches('/').to_string(), secret }),
+            _ => None,
+        };
+        let (standalone, shared) = match optional(ENV_PROJECT) {
+            Some(project) => (
+                Some(Standalone {
+                    project: Uuid::parse_str(&project).map_err(|_| format!("{ENV_PROJECT} must be a project id (a UUID)"))?,
+                    env: match optional(ENV_ENV) {
+                        None => Env::Production,
+                        Some(env) => Env::parse(&env).ok_or_else(|| format!("{ENV_ENV} must be dev or production"))?,
+                    },
+                    postgrest_url: need(ENV_POSTGREST_URL)?.trim_end_matches('/').to_string(),
+                    pgrst_password: need(ENV_PGRST_PASSWORD)?,
+                    functions,
+                }),
+                None,
+            ),
+            None if optional(ENV_POSTGREST_URL).is_some() || optional(ENV_PGRST_PASSWORD).is_some() => (
+                None,
+                Some(Shared {
+                    env: match optional(ENV_ENV) {
+                        None => Env::Dev,
+                        Some(env) => Env::parse(&env).ok_or_else(|| format!("{ENV_ENV} must be dev or production"))?,
+                    },
+                    postgrest_url: need(ENV_POSTGREST_URL)?.trim_end_matches('/').to_string(),
+                    pgrst_password: need(ENV_PGRST_PASSWORD)?,
+                    functions,
+                    path_routing: match optional(ENV_ROUTING).as_deref() {
+                        None | Some("path") => true,
+                        Some("host") => false,
+                        Some(_) => return Err(format!("{ENV_ROUTING} must be path or host")),
+                    },
+                }),
+            ),
+            None => (None, None),
         };
         Ok(Self {
             database_url: need(ENV_DATABASE_URL)?,
@@ -92,6 +138,7 @@ impl Config {
             encryption_key,
             bind: optional(ENV_BIND).unwrap_or_else(|| DEFAULT_BIND.to_string()),
             standalone,
+            shared,
         })
     }
 }
@@ -181,5 +228,30 @@ mod tests {
         let mut bad_env = full.to_vec();
         bad_env.extend([(ENV_PROJECT, PROJECT), (ENV_ENV, "staging")]);
         assert!(standalone(&bad_env).unwrap_err().contains(ENV_ENV));
+    }
+
+    #[test]
+    fn postgrest_without_relay_project_enables_shared_mode() {
+        let base = [(ENV_POSTGREST_URL, "http://postgrest:3000/"), (ENV_PGRST_PASSWORD, "pw")];
+        let cfg = standalone(&base).unwrap();
+        assert!(cfg.standalone.is_none());
+        let shared = cfg.shared.unwrap();
+        assert_eq!(shared.env, Env::Dev);
+        assert_eq!(shared.postgrest_url, "http://postgrest:3000");
+        assert_eq!(shared.pgrst_password, "pw");
+        assert!(shared.path_routing);
+        assert!(shared.functions.is_none());
+
+        let mut host_mode = base.to_vec();
+        host_mode.extend([(ENV_ROUTING, "host"), (ENV_FUNCTIONS_URL, "http://functions:8000"), (ENV_FUNCTIONS_SECRET, "sec")]);
+        let shared = standalone(&host_mode).unwrap().shared.unwrap();
+        assert!(!shared.path_routing);
+        assert_eq!(shared.functions, Some(FunctionsRuntime { url: "http://functions:8000".into(), secret: "sec".into() }));
+
+        let mut bad_routing = base.to_vec();
+        bad_routing.push((ENV_ROUTING, "query"));
+        assert!(standalone(&bad_routing).unwrap_err().contains(ENV_ROUTING));
+        assert!(standalone(&[(ENV_POSTGREST_URL, "http://p")]).unwrap_err().contains(ENV_PGRST_PASSWORD));
+        assert!(standalone(&[(ENV_PGRST_PASSWORD, "pw")]).unwrap_err().contains(ENV_POSTGREST_URL));
     }
 }

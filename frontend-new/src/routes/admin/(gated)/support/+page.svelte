@@ -19,6 +19,8 @@
 	import SectionLabel from '$lib/ds/status/SectionLabel.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import Outcome from '$lib/admin/ui/Outcome.svelte';
+	import HighlightedReply from '$lib/chat/HighlightedReply.svelte';
+	import { hasCodeBlocks } from '$lib/chat/codeHighlight';
 
 	// Support (support: view): the drafts Koda wrote from questions the articles couldn't answer
 	// (write: publish with edits, or dismiss), the help articles, searched in the address (write
@@ -122,12 +124,20 @@
 		{:else}
 			<ol class="flex flex-col rounded-md outline -outline-offset-1 outline-border">
 				{#each data.questions.data as question (question.id)}
-					<li class="flex flex-col gap-1 border-b border-border px-4 py-3 last:border-b-0">
+					{@const useCodeBubble = Boolean(question.gen_ui_enabled || data.genUiEnabled) && hasCodeBlocks(question.answer)}
+					<li class="flex flex-col gap-1.5 border-b border-border px-4 py-3 last:border-b-0">
 						<span class="flex flex-wrap items-baseline gap-x-2">
 							<span class="text-ui font-medium text-text">{question.question}</span>
 							{#if !question.answered}<Tag kind="neutral" label={m.admin_question_unanswered()} />{/if}
+							{#if question.gen_ui_enabled}<Tag kind="neutral" label={m.settings_gen_ui()} />{/if}
 						</span>
-						{#if question.answer}<span class="text-caption leading-normal text-text-2">{question.answer}</span>{/if}
+						{#if question.answer}
+							{#if useCodeBubble}
+								<HighlightedReply text={question.answer} compact />
+							{:else}
+								<span class="text-caption leading-normal text-text-2">{question.answer}</span>
+							{/if}
+						{/if}
 						<span class="font-mono text-label text-text-3">
 							{dateTime(question.created_at, language)}{#if question.customer || question.key_name}
 								· {m.admin_question_from({ customer: question.customer ?? '—', key: question.key_name ?? '—' })}{/if}

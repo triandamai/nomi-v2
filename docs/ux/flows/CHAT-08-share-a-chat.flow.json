@@ -1,0 +1,117 @@
+{
+  "version": 1,
+  "storyId": "CHAT-08",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-08-main",
+      "title": "CHAT-08 — Share a Chat & Public Snapshot",
+      "frameIds": [
+        "chat-08-dialog",
+        "chat-08-public",
+        "chat-08-report",
+        "chat-08-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-08-dialog",
+      "name": "1 · Share dialog (Mask & files)",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Configure expiry, hide amounts/names, and include files.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-08/share-dialog-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-08/share-dialog-light.webp"
+      }
+    },
+    {
+      "id": "chat-08-public",
+      "name": "2 · Public shared page",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/shared/qa-share-token",
+      "caption": "Owner view counter banner, readable messages, and shared file chips.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-08/shared-public-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-08/shared-public-light.webp"
+      }
+    },
+    {
+      "id": "chat-08-report",
+      "name": "3 · Report shared page",
+      "x": 2840,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "error",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/shared/qa-share-token",
+      "caption": "Inline abuse/privacy report dialog on /shared/[token].",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-08/shared-report-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-08/shared-report-light.webp"
+      }
+    },
+    {
+      "id": "chat-08-mobile",
+      "name": "Mobile · Public shared page",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/shared/qa-share-token",
+      "caption": "390px mobile shared chat view.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-08/shared-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-08/shared-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-08-e1",
+      "fromFrameId": "chat-08-dialog",
+      "toFrameId": "chat-08-public",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Open shared link",
+      "kind": "happy"
+    },
+    {
+      "id": "chat-08-e2",
+      "fromFrameId": "chat-08-public",
+      "toFrameId": "chat-08-report",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Report page",
+      "kind": "error"
+    },
+    {
+      "id": "chat-08-e3",
+      "fromFrameId": "chat-08-public",
+      "toFrameId": "chat-08-mobile",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

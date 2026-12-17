@@ -31,6 +31,7 @@
 	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
 	import SheetOption from '$lib/ds/overlays/SheetOption.svelte';
 	import ActionSheet from '$lib/ds/overlays/ActionSheet.svelte';
+	import WorkspaceSupportSection from './WorkspaceSupportSection.svelte';
 
 	// Settings › Workspace (App / Settings / Workspace wZm9B): one workspace. Its name (renamed by
 	// owners and admins), its numbers, inviting people (as members or admins), the members with
@@ -208,6 +209,9 @@
 							: []),
 					]}
 				/>
+				{#if data.support?.enabled}
+					<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
+				{/if}
 				<PhoneSettingsGroup
 					rows={[
 						{
@@ -374,6 +378,10 @@
 					{/each}
 				</ul>
 			</section>
+
+			{#if data.support?.enabled}
+				<WorkspaceSupportSection {path} canManage={data.support.can_manage} keys={data.support.keys} />
+			{/if}
 
 			<section aria-labelledby="leave-title" class="flex flex-col gap-3">
 				<h2 id="leave-title" class="text-body font-medium text-text">{m.workspace_leave_title()}</h2>

@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "CHAT-02",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-02-main",
+      "title": "CHAT-02 — Plan Review & Confirmation",
+      "frameIds": [
+        "chat-02-desktop",
+        "chat-02-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-02-desktop",
+      "name": "1 · Chat thread with crew plan",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Crew shares structured steps inline before making changes.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
+      }
+    },
+    {
+      "id": "chat-02-mobile",
+      "name": "2 · Mobile plan thread",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "390px mobile chat review.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-02-e1",
+      "fromFrameId": "chat-02-desktop",
+      "toFrameId": "chat-02-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

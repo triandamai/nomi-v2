@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "storyId": "CHAT-01",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-01-main",
+      "title": "CHAT-01 — 1:1 Crew Chat & Live Thread",
+      "frameIds": [
+        "chat-01-empty",
+        "chat-01-populated",
+        "chat-01-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-01-empty",
+      "name": "1 · Empty 1:1 DM (Construct style)",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/new?agent=money",
+      "caption": "Clean centered mascot intro with persistent memory before first message.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-empty-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-empty-light.webp"
+      }
+    },
+    {
+      "id": "chat-01-populated",
+      "name": "2 · Active conversation",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Clean borderless top bar, user bubble + Dana reply, and PromptComposer.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
+      }
+    },
+    {
+      "id": "chat-01-mobile",
+      "name": "3 · Mobile 390px chat",
+      "x": 2840,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Native-feeling 390px mobile thread with floating pill header and composer.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-01-e1",
+      "fromFrameId": "chat-01-empty",
+      "toFrameId": "chat-01-populated",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Send message",
+      "kind": "happy"
+    },
+    {
+      "id": "chat-01-e2",
+      "fromFrameId": "chat-01-populated",
+      "toFrameId": "chat-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

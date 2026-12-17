@@ -99,7 +99,24 @@ export async function listSessions(event: ApiEvent): Promise<SessionSummary[]> {
 
 /** A chat's name, pin and project: there's no single-chat endpoint, so from the list. */
 export async function findSession(event: ApiEvent, sessionId: string): Promise<SessionSummary | null> {
+	const single = await call(event, `/api/sessions/${encodeURIComponent(sessionId)}`);
+	if (single.ok) {
+		const data = (await single.json().catch(() => null)) as (SessionSummary & { sessions?: SessionSummary[] }) | null;
+		if (data && typeof data.id === 'string') return data;
+		if (data && Array.isArray(data.sessions)) return data.sessions.find((session) => session.id === sessionId) ?? null;
+	}
 	return (await listSessions(event)).find((session) => session.id === sessionId) ?? null;
+}
+
+export type SubSessionsResponse = {
+	parent: { id: string; title: string | null; chat_type: string; created_at: string };
+	sessions: SessionSummary[];
+};
+
+export async function listSubSessions(event: ApiEvent, parentId: string): Promise<SubSessionsResponse | null> {
+	const response = await call(event, `/api/sessions/${encodeURIComponent(parentId)}/sub-sessions`);
+	if (!response.ok) return null;
+	return (await response.json().catch(() => null)) as SubSessionsResponse | null;
 }
 
 export async function sendMessage(event: ApiEvent, sessionId: string, text: string): Promise<Outcome<{ message: MessageItem; reply: MessageItem | null; stopped: boolean }>> {
@@ -259,7 +276,7 @@ export async function chatsPage(event: ApiEvent): Promise<{ sessions: SessionSum
 
 /** A link to the whole chat (a seam until the share dialog lands): masked, open to anyone, 7 days. */
 /** How a link shares: the whole chat or one reply, masked or not, for anyone or signed-in people, for 1, 7 or 30 days or for good. */
-export type ShareSettings = { scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_in_days: 1 | 7 | 30 | null };
+export type ShareSettings = { scope: 'chat' | 'reply'; message_id: string | null; mask: boolean; anyone: boolean; expires_in_days: 1 | 7 | 30 | null; files_open?: boolean };
 
 /** What a share link is and what it opens with (`POST`/`PUT …/shares`). */
 export type ShareLink = {
@@ -270,6 +287,7 @@ export type ShareLink = {
 	mask: boolean;
 	anyone: boolean;
 	expires_at: string | null;
+	files_open?: boolean;
 	preview: string;
 	preview_by: string | null;
 	chat_messages: number;
@@ -280,12 +298,14 @@ export function shareSettings(input: Record<string, unknown>): ShareSettings | n
 	if (input.scope !== 'chat' && input.scope !== 'reply') return null;
 	const days = input.expires_in_days ?? null;
 	if (days !== null && days !== 1 && days !== 7 && days !== 30) return null;
+	const mask = input.mask !== false;
 	return {
 		scope: input.scope,
 		message_id: typeof input.message_id === 'string' ? input.message_id : null,
-		mask: input.mask !== false,
+		mask,
 		anyone: input.anyone !== false,
 		expires_in_days: days as ShareSettings['expires_in_days'],
+		files_open: mask ? false : input.files_open === true,
 	};
 }
 

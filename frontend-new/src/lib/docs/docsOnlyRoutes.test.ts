@@ -11,6 +11,9 @@ describe('the static docs leave out the app’s own routes', () => {
 		expect(outsideDocs(at('admin', '+layout.server.ts'), routes)).toBe(true);
 		expect(outsideDocs(at('hooks', 'sites', '[projectId]', '+server.ts'), routes)).toBe(true);
 		expect(outsideDocs(at('design-system', 'components', '[slug]', '+page.svelte'), routes)).toBe(false);
+		expect(outsideDocs(at('flows', '+page.svelte'), routes)).toBe(false);
+		expect(outsideDocs(at('ds', '+page.svelte'), routes)).toBe(false);
+		expect(outsideDocs(at('redesign', '+page.svelte'), routes)).toBe(true);
 		expect(outsideDocs(at('+layout.svelte'), routes)).toBe(false);
 		expect(outsideDocs(join('/app', 'src', 'lib', 'ds', 'actions', 'Button.svelte'), routes)).toBe(false);
 	});

@@ -28,6 +28,8 @@ roborazzi = "1.76.0"
 turbine = "1.2.1"
 junit4 = "4.13.2"
 markdown-renderer = "0.39.2"            # com.mikepenz; 0.40+ ships Java 21 bytecode, the toolchain here is 17
+androidx-credentials = "1.5.0"
+googleid = "1.1.1"
 
 [libraries]
 compose-runtime = { module = "org.jetbrains.compose.runtime:runtime", version.ref = "compose-multiplatform" }
@@ -64,6 +66,9 @@ junit4 = { module = "junit:junit", version.ref = "junit4" }
 markdown-renderer = { module = "com.mikepenz:multiplatform-markdown-renderer", version.ref = "markdown-renderer" }
 markdown-renderer-m3 = { module = "com.mikepenz:multiplatform-markdown-renderer-m3", version.ref = "markdown-renderer" }
 turbine = { module = "app.cash.turbine:turbine", version.ref = "turbine" }
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "androidx-credentials" }
+androidx-credentials-play-services = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "androidx-credentials" }
+googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 
 # Gradle plugins, as dependencies of the build-logic convention plugins
 gradle-plugin-kotlin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }

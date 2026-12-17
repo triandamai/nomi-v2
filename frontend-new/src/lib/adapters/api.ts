@@ -44,6 +44,12 @@ export type CrewMember = {
 	name: string;
 	role: string;
 	is_dynamic: boolean;
+	shape?: string | null;
+	tone?: string | null;
+	motion?: string | null;
+	enabled?: boolean;
+	is_own?: boolean;
+	tools?: string[];
 	/** What it's doing for this person right now, across all chats. */
 	state: 'working' | 'waiting' | 'done' | 'idle';
 	status: string;
@@ -60,6 +66,8 @@ export type AgentStatus = {
 /** One chat in `GET /api/sessions` (`{ sessions }`), latest first. */
 export type SessionSummary = {
 	id: string;
+	channel?: string;
+	chat_type?: string;
 	title: string | null;
 	last_message: { content: string; created_at: string; agent_type?: string | null } | null;
 	updated_at: string;
@@ -74,6 +82,10 @@ export type SessionSummary = {
 	working_agent?: string | null;
 	working_since?: string | null;
 	agents?: string[];
+	parent_session_id?: string | null;
+	parent_title?: string | null;
+	external_ref_id?: string | null;
+	sub_session_count?: number;
 };
 
 export type OrgRole = 'owner' | 'admin' | 'member';
@@ -446,6 +458,24 @@ export type OrgMember = { user_id: string; name: string; email: string | null; a
 export type OrgInvite = { code: string; email: string | null; role: OrgRole; created_at: string; expires_at: string };
 export type OrgDetail = { id: string; name: string; my_role: OrgRole; me: string; members: OrgMember[]; invites: OrgInvite[] };
 
+export type ProjectSeo = {
+	title: string | null;
+	description: string | null;
+	og_title: string | null;
+	og_description: string | null;
+	og_image_url: string | null;
+	twitter_card: 'summary_large_image' | 'summary' | string;
+};
+
+export type ProjectSeoInput = {
+	title?: string;
+	description?: string;
+	og_title?: string;
+	og_description?: string;
+	og_image_url?: string;
+	twitter_card?: 'summary_large_image' | 'summary';
+};
+
 /** `GET /api/projects/:id`: one project, its files and its chat. */
 export type ProjectDetail = {
 	id: string;
@@ -467,6 +497,7 @@ export type ProjectDetail = {
 	org_name: string;
 	open_issues: number;
 	backend: string;
+	seo?: ProjectSeo;
 };
 
 /** One publish of a project (`GET /api/projects/:id/deploy`), newest first. */
@@ -546,6 +577,18 @@ export type ProjectMetrics = {
 	form_sends?: number | null;
 	/** The share of 5-minute looks that got an answer, and since the first look; null until looked at. */
 	uptime?: { share: number; since: string } | null;
+	/** Total page views reported by the live analytics beacon. */
+	pageviews?: number | null;
+	/** Unique browser sessions reported by the live analytics beacon. */
+	unique_visitors?: number | null;
+	/** Top visited paths on the live app. */
+	top_pages?: { path: string; views: number }[] | null;
+	/** Total uncaught client JS errors / unhandled rejections in range. */
+	client_error_count?: number | null;
+	/** Grouped client-side runtime errors for observability. */
+	client_errors?: { message: string; path: string | null; count: number; last_seen: string }[] | null;
+	/** 95th percentile browser page-load duration in ms. */
+	p95_load_ms?: number | null;
 };
 /** One container of the running app (`/deploy/usage`): its stats now, null when not measured. */
 export type ContainerUsage = {
@@ -559,6 +602,34 @@ export type DatabaseTable = { schema: string; name: string; rows_estimate: numbe
 /** What reading the database answered (`/database/query`). */
 export type QueryResult = { columns: string[]; rows: unknown[][]; truncated: boolean; rows_affected: number | null; took_ms: number };
 
+export type RelayRule = 'anyone' | 'signed_in' | 'owner' | 'service';
+export type RelayColumn = { name: string; type: string; nullable: boolean };
+export type RelayPolicy = { name: string; command: string; using: string | null; check: string | null };
+export type RelayTable = { name: string; rls_enabled: boolean; columns: RelayColumn[]; policies: RelayPolicy[] };
+export type RelayBucket = { name: string; public: boolean; read: RelayRule; write: RelayRule; max_size_mb: number; types: string[] };
+export type RelayFunctionSetting = { auth: 'required' | 'public'; timeout: number; schedule?: string | null };
+export type RelayFunctions = { version: number; functions: Record<string, RelayFunctionSetting> };
+export type RelayAuth = {
+	methods: string[];
+	oidc?: { id: string; issuer: string; client_id: string }[];
+	redirect_urls?: string[];
+	session_ttl_days?: number;
+	smtp?: { host: string; port: number; from: string } | null;
+	missing_secrets: string[];
+};
+export type RelaySetup = { state: 'creating' | 'waking' | 'sleeping' | 'failed'; step: string | null; error: string | null };
+export type RelayReady = {
+	backend: 'relay';
+	url: string;
+	anon_key: string;
+	tables: RelayTable[];
+	buckets: RelayBucket[];
+	realtime: string[];
+	functions: RelayFunctions | null;
+	auth: RelayAuth;
+};
+export type RelayOverview = { backend: 'drizzle' } | { backend: 'relay'; setup: RelaySetup } | RelayReady;
+
 /** Someone in the project's workspace and their place on the project (`GET /api/projects/:id/members`). */
 export type ProjectPerson = { user_id: string; name: string; email: string | null; avatar_url: string | null; org_role: OrgRole; project_role: 'admin' | 'member' | 'viewer' | null; is_owner: boolean; added_at: string | null };
 /** `org`: everyone in the workspace opens it; `members`: only the people added. */
@@ -570,6 +641,8 @@ export type ProjectSecrets = { secrets: { name: string; updated_at: string; upda
 export type ExportSummary = { name: string; files: number; bytes: number; database: 'postgres' | 'sqlite' | 'none' | string; env: string[] };
 /** `GET /api/projects/:id/showcase`: whether the live app is on show in the community. */
 export type ProjectShowcase = { showcase: boolean; blurb: string | null; url: string | null; can_edit: boolean };
+/** One public app in `GET /api/showcase`. */
+export type ShowcaseApp = { id: string; name: string; blurb: string | null; url: string; stack: string; team: string | null; showcased_at: string };
 
 // ── Issues (`GET /api/projects/:id/board`, the old app's IssueBoard) ─────────────────────────────
 export type IssueKind = 'task' | 'enhancement' | 'bug';

@@ -475,6 +475,9 @@ pub struct NewMember {
     pub soul: Option<String>,
     #[serde(default)]
     pub tools: Option<Vec<String>>,
+    /// Optional built-in `agent_type` to remix (inherits live System Soul + base tools).
+    #[serde(default)]
+    pub base_agent_type: Option<String>,
     #[serde(default)]
     pub shape: Option<String>,
     #[serde(default)]
@@ -490,6 +493,7 @@ pub struct NewMemberResponse {
     pub role: String,
     pub soul_version: i32,
     pub tools: Vec<String>,
+    pub base_agent_type: Option<String>,
 }
 
 fn bad(message: impl Into<String>) -> ApiError {
@@ -503,6 +507,18 @@ pub async fn create_member(
     AuthClaims(claims): AuthClaims,
     Json(req): Json<NewMember>,
 ) -> Result<(StatusCode, Json<NewMemberResponse>), ApiError> {
+    let base_agent_type = req
+        .base_agent_type
+        .map(|b| b.trim().to_lowercase())
+        .filter(|b| !b.is_empty());
+    if let Some(ref base) = base_agent_type {
+        if !nomi_soul::catalog::is_remixable_agent(base) {
+            return Err(bad(format!("agent '{base}' cannot be remixed")));
+        }
+    }
+    let registry = crate::build_agent_registry(&state.pool, state.project_storage.clone(), state.tool_catalog.clone());
+    let base_agent = base_agent_type.as_deref().and_then(|b| registry.find(b));
+
     let template = match req.template.as_deref() {
         Some(key) => Some(personal_crew::template(key).ok_or_else(|| bad("unknown template"))?),
         None => None,
@@ -514,13 +530,27 @@ pub async fn create_member(
             .or(from_template.map(str::to_string))
     };
     let name = pick(req.name, template.map(|t| t.name)).ok_or_else(|| bad("name is required"))?;
-    let role = pick(req.role, template.map(|t| t.role)).ok_or_else(|| bad("role is required"))?;
+    let base_role = base_agent.as_ref().map(|a| a.intent_description().into_owned());
+    let role = pick(req.role, template.map(|t| t.role).or(base_role.as_deref()))
+        .ok_or_else(|| bad("role is required"))?;
     let soul = pick(req.soul, template.map(|t| t.soul)).unwrap_or_default();
-    let tools: Vec<String> = req.tools.unwrap_or_else(|| {
-        template
-            .map(|t| t.tools.iter().map(|s| s.to_string()).collect())
-            .unwrap_or_default()
-    });
+    let tools: Vec<String> = match req.tools {
+        Some(tools) => tools,
+        None => {
+            if let Some(ref base) = base_agent {
+                let known = state.tool_catalog.known_tool_names();
+                base.tools()
+                    .into_iter()
+                    .map(|t| t.name)
+                    .filter(|n| known.contains(&n.as_str()))
+                    .collect()
+            } else {
+                template
+                    .map(|t| t.tools.iter().map(|s| s.to_string()).collect())
+                    .unwrap_or_default()
+            }
+        }
+    };
     let shape = pick(req.shape, template.map(|t| t.shape))
         .unwrap_or_else(|| personal_crew::DEFAULT_SHAPE.to_string());
     let tone = pick(req.tone, template.map(|t| t.tone))
@@ -533,7 +563,6 @@ pub async fn create_member(
     {
         return Err(bad("unknown look"));
     }
-    let registry = crate::build_agent_registry(&state.pool, state.project_storage.clone(), state.tool_catalog.clone());
     let crew_names: Vec<String> = registry
         .agents()
         .iter()
@@ -550,6 +579,7 @@ pub async fn create_member(
         soul,
         tools,
         template_key: template.map(|t| t.key),
+        base_agent_type,
         shape,
         tone,
         motion,
@@ -576,6 +606,7 @@ pub async fn create_member(
             role: created.role,
             soul_version: created.soul_version,
             tools: created.tools,
+            base_agent_type: created.base_agent_type,
         }),
     ))
 }

@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "BUILD-07",
+  "route": "/(app)/projects/[id]",
+  "previewUrl": "/redesign?view=build&tool=deployments",
+  "sections": [
+    {
+      "id": "build-07-primary",
+      "title": "BUILD-07 — Publish, roll back, or take my code with me",
+      "frameIds": [
+        "build-07-desktop",
+        "build-07-mobile"
+      ]
+    },
+    {
+      "id": "build-07-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "build-07-empty",
+        "build-07-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "build-07-desktop",
+      "name": "BUILD-07 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Press Publish; review the unpublished changes."
+    },
+    {
+      "id": "build-07-mobile",
+      "name": "BUILD-07 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Confirm; the app is live on its address."
+    },
+    {
+      "id": "build-07-empty",
+      "name": "BUILD-07 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet: never published."
+    },
+    {
+      "id": "build-07-error",
+      "name": "BUILD-07 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet: publish failed, domain not verified."
+    }
+  ],
+  "edges": [
+    {
+      "id": "build-07-e1",
+      "fromFrameId": "build-07-desktop",
+      "toFrameId": "build-07-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-07-e2",
+      "fromFrameId": "build-07-empty",
+      "toFrameId": "build-07-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "build-07-e3",
+      "fromFrameId": "build-07-desktop",
+      "toFrameId": "build-07-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

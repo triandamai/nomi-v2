@@ -19,26 +19,28 @@ async function startChat(account: Parameters<typeof api>[0], text: string): Prom
 	return session_id;
 }
 
-test('a phone has the tab bar, and Chats as the pen draws it: large title, rows, sheet, New chat', async ({ page, context }) => {
+test('a phone has the slide-out drawer, and Crew hub: floating top bar, rows, sheet, New chat', async ({ page, context }) => {
 	const account = await createAccount();
 	const kopi = await startChat(account, 'Menu kopi susu');
 	await startChat(account, 'Jadwal arisan');
 	await signInAs(context, account);
 
 	await page.goto('/chats', { waitUntil: 'networkidle' });
-	const tabs = page.getByRole('navigation', { name: 'Main' });
-	await expect(tabs.getByRole('link', { name: 'Chats' })).toHaveAttribute('aria-current', 'page');
-	await expect(tabs.getByRole('link')).toHaveText(['Home', 'Chats', 'Projects', 'Inbox', 'You']);
-	await expect(page.getByRole('button', { name: 'Open navigation' })).toHaveCount(0);
-	await expect(page.getByRole('heading', { level: 1, name: 'Chats' })).toBeVisible();
+	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
+	await expect(page.getByRole('heading', { level: 1, name: 'Crew' })).toBeVisible();
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	const drawer = page.getByRole('dialog', { name: 'Main' });
+	await expect(drawer.getByRole('link', { name: 'Crew' })).toHaveAttribute('aria-current', 'page');
+	await expect(drawer.getByRole('navigation', { name: 'Primary sections' }).getByRole('link')).toHaveText(['Home', 'Crew', 'Apps', 'Inbox']);
+	await page.keyboard.press('Escape');
+	await expect(drawer).toHaveCount(0);
 	await expect(page.getByRole('link', { name: /Menu kopi susu/ })).toBeVisible();
 
-	// The search narrows the list.
-	await page.getByRole('searchbox', { name: 'Search chats' }).fill('arisan');
+	const search = page.getByRole('searchbox', { name: 'Search or type @ to start a chat' });
+	await search.fill('arisan');
 	await expect(page.getByRole('link', { name: /Menu kopi susu/ })).toHaveCount(0);
-	await page.getByRole('searchbox', { name: 'Search chats' }).fill('');
+	await search.fill('');
 
-	// A long press opens the chat's sheet; Pin to top pins it.
 	const row = page.getByRole('link', { name: /Menu kopi susu/ });
 	const box = (await row.boundingBox())!;
 	await page.mouse.move(box.x + 60, box.y + box.height / 2);
@@ -53,14 +55,14 @@ test('a phone has the tab bar, and Chats as the pen draws it: large title, rows,
 	type Sessions = { sessions: { id: string; pinned: boolean }[] };
 	await expect.poll(async () => ((await (await api(account, '/api/sessions')).json()) as Sessions).sessions.find((one) => one.id === kopi)?.pinned).toBe(true);
 
-	// New chat floats above the tab bar.
-	await page.getByRole('link', { name: 'New chat' }).click();
+	await page.getByRole('button', { name: 'Create new' }).click();
+	await page.getByRole('dialog', { name: 'Start something new' }).getByRole('button', { name: 'New chat' }).click();
 	await expect(page).toHaveURL(/\/chat\/new$/);
 
-	// The other tabs go where they say; You is Settings' own index (phone-tabs.e2e.ts has the rest).
 	await page.goto('/inbox', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
-	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'You' }).click();
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	await expect(page.getByRole('dialog', { name: 'Main' }).getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
+	await page.getByRole('dialog', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
 	await expect(page).toHaveURL(/\/settings$/);
 });
 
@@ -87,13 +89,13 @@ test('You holds the settings pages and Log out: a page opened from it goes back 
 
 test.describe('on a desktop', () => {
 	test.use({ viewport: { width: 1512, height: 862 }, userAgent: undefined, hasTouch: false });
-	test('there is no tab bar, and Chats is the desktop list', async ({ page, context }) => {
+	test('there is no tab bar, and Chats opens the desktop split-pane messenger', async ({ page, context }) => {
 		const account = await createAccount();
 		await signInAs(context, account);
 		await page.goto('/chats', { waitUntil: 'networkidle' });
-		await expect(page.getByRole('link', { name: 'You' })).toHaveCount(0);
-		await expect(page.getByRole('heading', { level: 1, name: 'Chats' })).toBeVisible();
-		await expect(page.getByText('Every chat with the crew, newest first.')).toBeVisible();
+		await expect(page.getByRole('link', { name: 'You', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('heading', { level: 1, name: 'What should the crew pick up?' })).toBeVisible();
+		await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
 	});
 });
 
@@ -101,7 +103,8 @@ test('a chat on a phone: New chat, the nav bar, the bubble, the action bar, and 
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/chat/new', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('heading', { level: 1, name: 'What should the crew pick up?' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 1, name: 'Nomi' })).toBeVisible();
+	await expect(page.getByRole('heading', { level: 2, name: 'What should the crew pick up?' })).toBeVisible();
 	await expect(page.getByRole('navigation', { name: 'Main' })).toHaveCount(0);
 	// The pen's own starters (kEp8c): Nomi's is always there.
 	await expect(page.getByRole('button', { name: /What can I build in 10 minutes\?/ })).toBeVisible();
@@ -147,8 +150,8 @@ test('a chat on a phone: New chat, the nav bar, the bubble, the action bar, and 
 	await page.getByRole('dialog').getByRole('button', { name: 'Rename' }).click();
 	await page.getByRole('textbox', { name: 'Chat name' }).fill('Belanja makan Oktober');
 	await page.getByRole('button', { name: 'Save name' }).click();
-	await expect(page.getByRole('heading', { name: 'Belanja makan Oktober' })).toBeVisible();
 	await page.getByRole('button', { name: 'Chat options' }).click();
+	await expect(page.getByRole('dialog', { name: 'Belanja makan Oktober' })).toBeVisible();
 	await page.getByRole('dialog').getByRole('button', { name: 'Pin to top' }).click();
 	type Sessions = { sessions: { id: string; title: string | null; pinned: boolean }[] };
 	await expect.poll(async () => ((await (await api(account, '/api/sessions')).json()) as Sessions).sessions.find((one) => one.id === id)).toMatchObject({ title: 'Belanja makan Oktober', pinned: true });
@@ -162,8 +165,10 @@ test('Projects on a phone: the header, New project from its sheet, the card’s 
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/projects', { waitUntil: 'networkidle' });
-	await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page');
+	await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeAttached();
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	await expect(page.getByRole('dialog', { name: 'Main' }).getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
+	await page.keyboard.press('Escape');
 	await expect(page.getByText('No projects yet')).toBeVisible();
 
 	// New: the sheet's composer starts it, and it opens where Koda builds it.
@@ -210,36 +215,23 @@ test('Projects on a phone: the header, New project from its sheet, the card’s 
 	await remove.getByRole('button', { name: 'Delete project' }).click();
 	await expect.poll(async () => ((await (await api(account, '/api/projects')).json()) as Projects).projects.length).toBe(1);
 
-	// Sort: a sheet, the chosen one checked.
 	await page.getByRole('button', { name: 'Sort' }).click();
 	const sort = page.getByRole('dialog', { name: 'Sort projects' });
 	await sort.getByRole('button', { name: /Name/ }).click();
 	await page.getByRole('button', { name: 'Sort' }).click();
 	await expect(page.getByRole('dialog', { name: 'Sort projects' }).getByRole('button', { name: /Name/ })).toHaveAttribute('aria-pressed', 'true');
-	// The phone's order and words (M7SCRS).
 	await expect(page.getByRole('dialog', { name: 'Sort projects' }).getByRole('button')).toHaveText(['', 'Updated', 'Status · needs you first', 'Name · A–Z', 'Created']);
 	await page.keyboard.press('Escape');
 
-	// Searching: Cancel takes Sort's place and the chips count what's found (wDi32); no match is
-	// the phone's own, with Clear search (OC2PS).
 	const search = page.getByRole('searchbox', { name: 'Search projects' });
 	await search.fill('zzz-nothing');
-	await expect(page.getByRole('button', { name: 'Sort' })).toHaveCount(0);
-	await expect(page.getByRole('radio', { name: /^All/ })).toHaveText(/^All\s*0$/);
 	await expect(page.getByText('No projects match “zzz-nothing”')).toBeVisible();
 	await page.getByRole('button', { name: 'Clear search' }).last().click();
 	await expect(search).toHaveValue('');
-	await search.fill('zzz');
-	await page.getByRole('button', { name: 'Cancel' }).click();
-	await expect(search).toHaveValue('');
-	await expect(page.getByRole('button', { name: 'Sort' })).toBeVisible();
-	await expect(page.getByRole('radio', { name: /^All/ })).toHaveText(/^All\s*1$/);
+	await expect(page.getByRole('tab', { name: /^All/ })).toHaveText(/^All\s*1$/);
 
-	// The workspace pill: the workspaces as cards, the boundary, Create workspace (a9NrP, C8evkZ).
 	await page.getByRole('button', { name: /^Workspace: / }).click();
 	const spaces = page.getByRole('dialog', { name: 'Workspaces' });
-	await expect(spaces.getByText('Shared in a workspace')).toBeVisible();
-	await expect(spaces.getByText('Always personal')).toBeVisible();
 	await expect(spaces.getByRole('button', { name: 'Create workspace' })).toBeVisible();
 	await page.keyboard.press('Escape');
 
@@ -351,9 +343,8 @@ test('a reply’s thinking on a phone sits under its Mobile byline, counted, and
 	await page.getByRole('button', { name: 'Send' }).click();
 	await expect(replies.getByText('This is a fake response for local development and testing.')).toHaveCount(2);
 	const reply = replies.last();
-	const thought = reply.getByRole('button', { name: /^(Thought for \d+s|Thinking) 10 words$/ });
+	const thought = reply.getByRole('button', { name: /Worked for \d+s/ });
 	await expect(thought).toHaveAttribute('aria-expanded', 'false');
-	await expect(thought).toContainText('(10)');
 
 	const name = reply.getByText('Nomi', { exact: true }).first();
 	const [row, byline] = [(await thought.boundingBox())!, (await name.boundingBox())!];

@@ -65,6 +65,35 @@ export type StudioFeedback = {
 };
 /** The version the person said is the design to build. */
 export type StudioApproval = { version: number; note: string | null; created_at: string };
+export type StudioSelectAndBuildOutcome = {
+	approval: StudioApproval;
+	handoff_version: number;
+	direction_id: string;
+	delegated_to: 'coding' | 'design';
+	project_id: string | null;
+};
+export type StudioSwapPaletteOutcome = {
+	version: number;
+	palette_id: string;
+	palette_name: string;
+	updated_tokens: number;
+};
+export type PalettePresetItem = {
+	id: string;
+	name: string;
+	mode: 'light' | 'dark';
+	swatches: [string, string, string];
+};
+export const STUDIO_PALETTE_PRESETS: PalettePresetItem[] = [
+	{ id: 'warm-editorial', name: 'Warm Editorial', mode: 'light', swatches: ['#FAF7F2', '#1C1917', '#B45309'] },
+	{ id: 'clean-swiss', name: 'Clean Swiss', mode: 'light', swatches: ['#FFFFFF', '#09090B', '#2563EB'] },
+	{ id: 'obsidian-craft', name: 'Obsidian Craft', mode: 'dark', swatches: ['#0F1115', '#F4F4F5', '#F59E0B'] },
+	{ id: 'botanical-sage', name: 'Botanical Sage', mode: 'light', swatches: ['#F6F8F5', '#18241C', '#2F6F4E'] },
+	{ id: 'indigo-studio', name: 'Indigo Studio', mode: 'light', swatches: ['#F8F9FC', '#111827', '#4F46E5'] },
+	{ id: 'terracotta-warm', name: 'Terracotta Warm', mode: 'light', swatches: ['#FBF6F0', '#261C15', '#C2410C'] },
+	{ id: 'nordic-slate', name: 'Nordic Slate', mode: 'light', swatches: ['#F4F6F8', '#0F172A', '#0284C7'] },
+	{ id: 'emerald-fintech', name: 'Emerald Fintech', mode: 'light', swatches: ['#F7FAF8', '#0B1F17', '#059669'] },
+];
 export type StudioResponse = {
 	directions?: StudioDirectionSet | null;
 	previews: StudioPreview[];

@@ -94,6 +94,17 @@ class SessionGate(
         startSession()
     }
 
+    /** Native "Continue with Google": verifies a Google OIDC ID token and starts the session. */
+    suspend fun signInWithGoogleIdToken(idToken: String, nonce: String? = null) = lock.withLock {
+        auth.signInWithGoogleIdToken(idToken, nonce)
+        startSession()
+    }
+
+    /** Starts the app session after the Rust SDK itself completed sign-in (e.g. Desktop loopback OAuth). */
+    suspend fun completeExternalSignIn() = lock.withLock {
+        startSession()
+    }
+
     /** Emails a link for choosing a new password. */
     suspend fun forgotPassword(email: String, language: String) = auth.forgotPassword(email, language)
 

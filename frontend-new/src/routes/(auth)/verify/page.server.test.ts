@@ -18,7 +18,7 @@ function on(answer: Parameters<typeof fakeBackend>[0], options: { form?: Record<
 describe('the code page', () => {
 	it('shows where the code went, how long it works, and when another can be sent', async () => {
 		const { api, event } = on(() => json(challenge));
-		expect(await load(event as never)).toEqual({ expired: false, email: 'k••••••@gmail.com', minutes: 9, resendIn: 42, sendsLeft: 4, isNew: false, mailApp: 'gmail' });
+		expect(await load(event as never)).toEqual({ expired: false, email: 'k••••••@gmail.com', minutes: 9, resendIn: 42, sendsLeft: 4, isNew: false, mailApp: 'gmail', seo: { title: 'Check your email · Nomi', robots: 'noindex' } });
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/auth/challenge/c1', method: 'GET' });
 	});
 

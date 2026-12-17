@@ -2,6 +2,7 @@ import { fail, redirect } from '@sveltejs/kit';
 import { displayEmail, mailApp } from '$lib/auth/format';
 import type { CodeProblem } from '$lib/auth/problems';
 import { withRedirect } from '$lib/auth/redirects';
+import { m } from '$lib/paraglide/messages';
 import { readApiError } from '$lib/server/apiError';
 import { callAuth, rememberMethod } from '$lib/server/authFlow';
 import { clearPendingSignIn, completeSignIn, getPendingSignIn, type Verification, type Verified } from '$lib/server/signIn';
@@ -14,7 +15,7 @@ export const load: PageServerLoad = async ({ cookies, fetch, locals }) => {
 	const pending = getPendingSignIn(cookies);
 	if (!pending) redirect(303, locals.accessToken ? '/' : '/sign-in');
 	const response = await callAuth(fetch, `/api/auth/challenge/${encodeURIComponent(pending.challengeId)}`);
-	const base = { isNew: pending.isNew };
+	const base = { isNew: pending.isNew, seo: { title: m.verify_page_title(), robots: 'noindex' as const } };
 	if (response?.ok) {
 		const challenge = (await response.json()) as Verification;
 		const email = displayEmail(challenge.email);

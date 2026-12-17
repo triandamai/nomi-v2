@@ -11,11 +11,7 @@ use sqlx::PgPool;
 use support::App;
 use uuid::Uuid;
 
-static DNS: LazyLock<Arc<StaticDns>> = LazyLock::new(|| {
-    let dns = Arc::new(StaticDns::default());
-    nomi_server::dns::install(dns.clone());
-    dns
-});
+static DNS: LazyLock<Arc<StaticDns>> = LazyLock::new(|| support::dns().clone());
 
 async fn publish_live(pool: &PgPool, project_id: Uuid, url: &str) {
     sqlx::query("UPDATE projects SET shipyard_app = $2 WHERE id = $1")

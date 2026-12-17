@@ -5,21 +5,13 @@
 	import { crewIdOf, stepOwner } from '$lib/adapters/chat';
 	import { addedSteps } from '$lib/adapters/phoneChat';
 	import type { CrewId } from '$lib/ds/agents/crew';
-	import PlanApproval from '$lib/ds/chat/PlanApproval.svelte';
-	import PlanCard from '$lib/ds/chat/PlanCard.svelte';
-	import PhoneDraftPlan from '$lib/ds/thread/PhoneDraftPlan.svelte';
-	import TurnNote from '$lib/ds/thread/TurnNote.svelte';
-	import { CircleAlert } from '@lucide/svelte';
+	import PlanRunCard from '$lib/ui/blocks/PlanRunCard.svelte';
+	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Input from '$lib/ui/primitives/Input.svelte';
 	import { callJson } from './client';
 	import type { PhoneFlows } from './phoneFlows.svelte';
 
-	// A plan a crew member made in this chat (Flow / Chat — Plan → approve → act, HU6nc): its steps
-	// from the newest version's checklist, each done or waiting, read from the chat's agent-plans.
-	// While the crew is at work, Stop sends "stop", as the backend expects.
-	// On a phone (Flow / Mobile Chat — Clarify → plan, steps 6 and 9; Plan → approve → act, step 1)
-	// a plan nothing runs yet is the draft card: DRAFT, or V{n} with the steps the revision added
-	// marked "+", each step owned by the crew member who made the plan (the backend doesn't assign
-	// steps). The flows hear how it stands, so the run bar shows while it's proposed.
 	type Props = {
 		api: string;
 		agentSessionId: string;
@@ -43,6 +35,8 @@
 	let ran = $state(false);
 	let starting = $state(false);
 	let runFailed = $state(false);
+	let editing = $state(false);
+	let changeText = $state('');
 
 	$effect(() => {
 		const url = `${api}/agent-plans/${agentSessionId}`;
@@ -54,29 +48,51 @@
 		});
 	});
 
-	const steps = $derived(
-		checklist(plan?.content).map((step) => ({ label: step.text, state: step.done ? ('done' as const) : ('waiting' as const), owner: { agent: phone ? crewIdOf(name) : agent, name } })),
+	const rawSteps = $derived(
+		checklist(plan?.content).map((step) => {
+			const owner = stepOwner(step.text, name);
+			return {
+				label: owner.label,
+				state: step.done ? ('done' as const) : ('waiting' as const),
+				owner: { agent: phone ? crewIdOf(owner.name) : (owner.agent ?? agent), name: owner.name },
+			};
+		}),
 	);
-	const waiting = $derived(plan !== null && (plan.state === 'proposed' || plan.state === 'updated'));
-	const draft = $derived(phone && waiting);
-	const asking = $derived(!phone && waiting && !ran && !working && !(messageId && flows?.ran[messageId]));
-	const runOptions = $derived([
-		{ title: m.phone_run_option_run(), recommended: true },
-		{ title: m.phone_run_option_research(), detail: m.phone_run_option_research_detail() },
-	]);
+	const added = $derived(addedSteps(previous ? checklist(previous.content).map((step) => step.text) : null, rawSteps.map((step) => step.label)));
+	const steps = $derived(rawSteps.map((step, index) => ({ ...step, added: Boolean(added[index]) })));
 
-	async function run(choice: { choice: number } | { keepPlanning: string }) {
-		if ('keepPlanning' in choice) return void (choice.keepPlanning && onsend(choice.keepPlanning));
+	const waiting = $derived(plan !== null && (plan.state === 'proposed' || plan.state === 'updated'));
+	const alreadyRan = $derived(ran || Boolean(messageId && flows?.ran[messageId]));
+	const cardState = $derived<'proposed' | 'active' | 'done' | 'stopped'>(
+		plan?.state === 'done' || plan?.state === 'completed'
+			? 'done'
+			: plan?.state === 'stopped' || plan?.state === 'cancelled'
+				? 'stopped'
+				: waiting && !alreadyRan && !working
+					? 'proposed'
+					: 'active',
+	);
+
+	async function runMode(mode: 'run' | 'research') {
 		if (starting) return;
 		starting = true;
 		runFailed = false;
-		const result = await callJson(`${api}/agent-plans/${agentSessionId}/run`, { method: 'POST', body: { mode: choice.choice === 1 ? 'research' : 'run' } });
+		const result = await callJson(`${api}/agent-plans/${agentSessionId}/run`, { method: 'POST', body: { mode } });
 		starting = false;
 		if (!result.ok) return void (runFailed = true);
 		ran = true;
+		editing = false;
 		if (flows && messageId) flows.ran = { ...flows.ran, [messageId]: true };
 	}
-	const added = $derived(addedSteps(previous ? checklist(previous.content).map((step) => step.text) : null, steps.map((step) => step.label)));
+
+	function submitChanges(event: SubmitEvent) {
+		event.preventDefault();
+		const text = changeText.trim();
+		if (!text) return;
+		editing = false;
+		changeText = '';
+		onsend(text);
+	}
 
 	$effect(() => {
 		if (!phone || !flows || !messageId || !plan) return;
@@ -86,21 +102,60 @@
 </script>
 
 {#if failed}
-	<TurnNote icon={CircleAlert} tone="danger" text={m.plan_load_failed()} />
-{:else if draft && steps.length > 0}
-	<PhoneDraftPlan
-		title={plan?.title ?? title}
-		version={plan?.version}
-		intro={m.phone_plan_intro()}
-		steps={steps.map((step, index) => {
-			const owner = stepOwner(step.label, name);
-			return { label: owner.label, owner: { agent: owner.agent, name: owner.name }, added: added[index] };
-		})}
-	/>
+	<RunStateCard kind="failed" title={m.plan_load_failed()} />
 {:else if steps.length > 0}
-	<PlanCard subject={plan?.title ?? title} {steps} onstop={working && plan?.state === 'active' ? onstop : undefined} />
-	{#if asking}
-		<PlanApproval options={runOptions} who={name} onrun={(choice) => void run(choice)} />
-		{#if runFailed}<TurnNote icon={CircleAlert} tone="danger" text={m.plan_run_failed()} />{/if}
-	{/if}
+	<div class="pb-wrap">
+		<PlanRunCard
+			title={plan?.title ?? title}
+			version={plan?.version ?? 1}
+			state={cardState}
+			{steps}
+			presentation={phone ? 'sheet' : 'inline'}
+			busy={starting}
+			onRun={(mode) => void runMode(mode)}
+			onKeepPlanning={() => (editing = !editing)}
+			onStop={working && cardState === 'active' ? onstop : undefined}
+		/>
+		{#if editing && cardState === 'proposed'}
+			<form class="pb-edit" onsubmit={submitChanges}>
+				<Input
+					bind:value={changeText}
+					label="Plan changes"
+					placeholder="Tell the crew what to change in this plan…"
+				/>
+				<div class="pb-edit-actions">
+					<Button variant="secondary" size="sm" onclick={() => (editing = false)}>Cancel</Button>
+					<Button type="submit" variant="primary" size="sm" disabled={!changeText.trim()}>Send changes</Button>
+				</div>
+			</form>
+		{/if}
+		{#if runFailed}
+			<RunStateCard kind="failed" title={m.plan_run_failed()} />
+		{/if}
+	</div>
 {/if}
+
+<style>
+	.pb-wrap {
+		display: flex;
+		width: 100%;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.pb-edit {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 14px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.pb-edit-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+</style>

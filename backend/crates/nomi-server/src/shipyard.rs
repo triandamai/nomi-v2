@@ -63,6 +63,8 @@ pub struct ProjectTarget {
     pub org_id: Uuid,
     pub org_name: String,
     pub shipyard_app: Option<String>,
+    pub deploy_provider: String,
+    pub cf_script_name: Option<String>,
     pub user_id: Uuid,
 }
 
@@ -75,7 +77,8 @@ impl ProjectTarget {
 
 pub async fn load_target(pool: &PgPool, project_id: Uuid) -> Result<Option<ProjectTarget>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT p.id, p.name, p.stack, p.files_version, p.version, p.org_id, o.name AS org_name, p.shipyard_app, p.user_id \
+        "SELECT p.id, p.name, p.stack, p.files_version, p.version, p.org_id, o.name AS org_name, \
+                p.shipyard_app, p.deploy_provider, p.cf_script_name, p.user_id \
          FROM projects p JOIN organizations o ON o.id = p.org_id WHERE p.id = $1",
     )
     .bind(project_id)
@@ -583,6 +586,49 @@ pub async fn apply_event(pool: &PgPool, client: Option<&Shipyard<'_>>, project_i
         crate::project_events::changed(project_id, &event.kind);
     }
     Ok(())
+}
+
+/// Posts a publish completion or failure into the project's chat, broadcasts live `project_events`,
+/// and notifies project admins — shared by Shipyard webhooks and Cloudflare deployments.
+pub async fn announce_publish_outcome(
+    pool: &PgPool,
+    project_id: Uuid,
+    environment: &str,
+    url: Option<&str>,
+    error: Option<&str>,
+    failure: Option<&PublishFailure>,
+) {
+    let event_kind = if error.is_none() && failure.is_none() {
+        "publish.succeeded"
+    } else {
+        "publish.failed"
+    };
+    crate::project_events::changed(project_id, event_kind);
+    let locale = project_locale(pool, project_id).await;
+    if event_kind == "publish.failed" {
+        if failure.is_some() {
+            crate::project_events::changed(project_id, "publish.failure");
+        }
+        let why = error
+            .or_else(|| failure.map(|f| f.message.as_str()))
+            .unwrap_or("publish failed");
+        let text = failure_chat_text(locale, environment, why, failure);
+        let line = publish_event(environment, false, failure.map(|f| f.step.as_str()), None);
+        post_to_project_chat(pool, project_id, &text, vec![locale.t("deploy.suggest_fix")], Some(line)).await;
+        notify_admins(pool, project_id, "publish_failed", why).await;
+    } else if let Some(url) = url {
+        let short = url.trim_start_matches("https://").trim_start_matches("http://");
+        let line = publish_event(environment, true, Some(short), Some(url));
+        post_to_project_chat(
+            pool,
+            project_id,
+            &locale.tf("deploy.chat_published", &[("env", environment), ("url", url)]),
+            Vec::new(),
+            Some(line),
+        )
+        .await;
+        notify_admins(pool, project_id, "published", url).await;
+    }
 }
 
 /// Whether the admins already heard about this kind of event in the last half hour.

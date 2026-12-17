@@ -23,10 +23,11 @@ impl TurnError {
         matches!(self, TurnError::LlmCallFailed(nomi_llm::LlmError::QuotaExceeded))
     }
 
-    /// Whether running the same thing again can help: not when the allowance ran out (the card
-    /// says where to go next) or when the approval it resumed was already handled.
+    /// Whether running the same thing again can help: not when the allowance or the demo's
+    /// tokens ran out (the card says where to go next) or when the approval it resumed was
+    /// already handled.
     pub fn is_retryable(&self) -> bool {
-        !self.is_quota_exceeded() && !matches!(self, TurnError::ApprovalNoLongerPending)
+        !self.is_quota_exceeded() && !matches!(self, TurnError::ApprovalNoLongerPending | TurnError::LlmCallFailed(nomi_llm::LlmError::PlaygroundUsedUp))
     }
 
     /// What to post with the explanation: a card when the allowance ran out, otherwise an error
@@ -108,6 +109,12 @@ mod tests {
         assert_eq!(blocks, serde_json::json!([{"kind": "run_failed", "failure_kind": "tool_loop", "retry": {"target": "turn", "turn_job_id": turn_job_id}}]));
         let blocks = TurnError::ApprovalNoLongerPending.notice_blocks(Some(RetryTarget::LastMessage));
         assert_eq!(blocks, serde_json::json!([{"kind": "run_failed", "failure_kind": "approval_handled"}]));
+    }
+
+    #[test]
+    fn a_spent_demo_offers_no_retry() {
+        let blocks = TurnError::LlmCallFailed(nomi_llm::LlmError::PlaygroundUsedUp).notice_blocks(Some(RetryTarget::LastMessage));
+        assert_eq!(blocks, serde_json::json!([{"kind": "run_failed", "failure_kind": "playground_used_up"}]));
     }
 
     #[test]

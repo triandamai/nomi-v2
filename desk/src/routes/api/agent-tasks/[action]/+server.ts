@@ -1,7 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { body } from '$lib/server/api';
-import { AgentTaskError, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from '$lib/server/agent-tasks';
-import type { User } from '$lib/domain/types';
+import { AgentTaskError, assignTask, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from '$lib/server/agent-tasks';
+import { ISSUE_STATUSES, type User } from '$lib/domain/types';
 import type { RequestHandler } from './$types';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
@@ -23,6 +23,10 @@ export const POST: RequestHandler = async ({ params, request, locals, url }) => 
 				const status = (['in_progress', 'review', 'blocked', 'done'] as const).find((x) => x === b.status);
 				return json(await updateTask(caller, { issueKey: str(b.issueKey) ?? '', status, note: str(b.note), comment: str(b.comment) }));
 			}
+			case 'assign': {
+				const status = ISSUE_STATUSES.find((x) => x === b.status);
+				return json(await assignTask(caller, { issueKey: str(b.issueKey) ?? '', assignee: str(b.assignee) ?? '', status, note: str(b.note) }));
+			}
 			case 'link-pr': {
 				const prState = (['draft', 'open', 'merged'] as const).find((x) => x === b.prState);
 				return json(await linkPr(caller, { issueKey: str(b.issueKey) ?? '', prUrl: str(b.prUrl) ?? '', branch: str(b.branch), prState, prTitle: str(b.prTitle) }));
@@ -30,7 +34,7 @@ export const POST: RequestHandler = async ({ params, request, locals, url }) => 
 			case 'complete':
 				return json(await completeTask(caller, { issueKey: str(b.issueKey) ?? '', summary: str(b.summary) }));
 			default:
-				error(404, { message: 'Use start, update, link-pr, complete or find.' });
+				error(404, { message: 'Use start, update, assign, link-pr, complete or find.' });
 		}
 	} catch (e) {
 		if (e instanceof AgentTaskError) error(e.status, { message: e.message });

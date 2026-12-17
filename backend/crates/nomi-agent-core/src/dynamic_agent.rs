@@ -24,17 +24,20 @@ pub struct DynamicAgentRow {
     pub supports_todos: bool,
     pub supports_plans: bool,
     pub can_delegate: bool,
+    /// When set, this custom agent remixes a built-in agent: at runtime it inherits the live
+    /// System Soul from `nomi-soul` and layers its own Individual Soul (`system_prompt`) on top.
+    pub base_agent_type: Option<String>,
 }
 
-type DynamicAgentSqlRow = (Uuid, String, String, String, String, Vec<String>, bool, bool, bool);
+type DynamicAgentSqlRow = (Uuid, String, String, String, String, Vec<String>, bool, bool, bool, Option<String>);
 
 fn row_from_sql(row: DynamicAgentSqlRow) -> DynamicAgentRow {
-    let (id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate) = row;
-    DynamicAgentRow { id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate }
+    let (id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate, base_agent_type) = row;
+    DynamicAgentRow { id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate, base_agent_type }
 }
 
 const DYNAMIC_AGENT_COLUMNS: &str =
-    "id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate";
+    "id, name, system_prompt, intent_label, intent_description, granted_tools, supports_todos, supports_plans, can_delegate, base_agent_type";
 
 /// Every active admin-made dynamic agent (everyone's) — fetched fresh on every call, no cache.
 /// Routing for a person uses `fetch_crew_dynamic_agents`, which adds their own members.
@@ -95,6 +98,7 @@ pub struct DynamicAgent {
     supports_todos_flag: bool,
     supports_plans_flag: bool,
     can_delegate_flag: bool,
+    base_agent_type: Option<String>,
     catalog: Arc<ToolCatalog>,
 }
 
@@ -110,6 +114,7 @@ impl DynamicAgent {
             supports_todos_flag: row.supports_todos,
             supports_plans_flag: row.supports_plans,
             can_delegate_flag: row.can_delegate,
+            base_agent_type: row.base_agent_type,
             catalog,
         }
     }
@@ -126,6 +131,13 @@ impl SubAgent for DynamicAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
+        if let Some(base) = self.base_agent_type.as_deref() {
+            return Cow::Owned(nomi_soul::compose_layered_soul(
+                base,
+                &self.name,
+                &self.system_prompt,
+            ));
+        }
         Cow::Owned(self.system_prompt.clone())
     }
 

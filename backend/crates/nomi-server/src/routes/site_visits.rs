@@ -45,13 +45,24 @@ const HOUR_SECS: f64 = 3600.0;
 const DAY_SECS: f64 = 24.0 * HOUR_SECS;
 const WEEK_SECS: f64 = 7.0 * DAY_SECS;
 
-/// The script put before `</head>`: reports the arrival (with where it came from) and each
-/// form sent. A beacon whose body has no type carries no content type, so it needs no CORS
-/// preflight and isn't taken for a cross-site form post by the web app that forwards it.
+/// The longest path kept from a beacon report.
+const MAX_PATH_LEN: usize = 256;
+/// The longest visitor session id kept.
+const MAX_VISITOR_LEN: usize = 64;
+/// The longest client error message or event name kept.
+const MAX_MESSAGE_LEN: usize = 240;
+/// Maximum load duration accepted (10 minutes in ms).
+const MAX_DURATION_MS: i32 = 600_000;
+
+/// The script put before `</head>`: reports arrivals (with referrer), initial and SPA pageviews,
+/// form submissions, page load timing, uncaught client errors / unhandled rejections, and exposes
+/// `window.__nomiAnalytics.track(name, path)` for custom events from Koda-scaffolded apps.
+/// A beacon whose body has no type carries no content type, so it needs no CORS preflight and
+/// isn't taken for a cross-site form post by the web app that forwards it.
 pub fn snippet(report_url: &str) -> String {
     let url = serde_json::to_string(report_url).unwrap_or_else(|_| "\"\"".to_string());
     format!(
-        "<script {BEACON_MARKER}>(function(){{var u={url};function s(k){{try{{navigator.sendBeacon(u,new Blob([JSON.stringify({{k:k,r:document.referrer,h:location.hostname}})]))}}catch(e){{}}}}s('v');document.addEventListener('submit',function(){{s('f')}},true)}})();</script>"
+        "<script {BEACON_MARKER}>(function(){{var u={url},ec=0,lp='';function vid(){{try{{var k='__nomi_vid',v=sessionStorage.getItem(k);if(!v){{v=Math.random().toString(36).slice(2)+Date.now().toString(36);sessionStorage.setItem(k,v)}}return v}}catch(e){{return ''}}}}var v=vid();function s(k,x){{try{{var b=Object.assign({{k:k,r:document.referrer,h:location.hostname,p:location.pathname,v:v}},x||{{}});navigator.sendBeacon(u,new Blob([JSON.stringify(b)]))}}catch(e){{}}}}function pv(){{var p=location.pathname||'/';if(p===lp)return;lp=p;s('p',{{p:p}})}}s('v');pv();var ps=history.pushState;if(ps){{history.pushState=function(){{var r=ps.apply(this,arguments);pv();return r}}}}window.addEventListener('popstate',pv);document.addEventListener('submit',function(){{s('f')}},true);window.addEventListener('load',function(){{setTimeout(function(){{try{{var n=performance.getEntriesByType&&performance.getEntriesByType('navigation')[0];if(n){{var d=Math.round((n.loadEventEnd||n.domContentLoadedEventEnd||0)-n.startTime);if(d>0)s('l',{{d:d}})}}}}catch(e){{}}}},0)}});window.addEventListener('error',function(e){{if(ec>=10)return;ec++;s('e',{{m:String(e.message||'Script error').slice(0,240)}})}});window.addEventListener('unhandledrejection',function(e){{if(ec>=10)return;ec++;var r=e.reason;s('e',{{m:String((r&&r.message)||r||'Unhandled rejection').slice(0,240)}})}});window.__nomiAnalytics={{track:function(n,p){{if(n)s('c',{{m:String(n).slice(0,120),p:p||location.pathname}})}}}}}})();</script>"
     )
 }
 
@@ -90,17 +101,43 @@ pub fn with_beacon(files: &mut [(String, Vec<u8>)], report_url: &str) -> usize {
 
 #[derive(Deserialize)]
 struct Report {
-    /// `v` an arrival, `f` a form sent.
+    /// `v` arrival, `p` pageview, `f` form sent, `l` page load perf, `e` client error, `c` custom event.
     k: String,
     #[serde(default)]
     r: String,
     #[serde(default)]
     h: String,
+    #[serde(default)]
+    p: String,
+    #[serde(default)]
+    v: String,
+    #[serde(default)]
+    d: Option<i32>,
+    #[serde(default)]
+    m: String,
 }
 
 fn host_of(url: &str) -> Option<String> {
     let host = reqwest::Url::parse(url).ok()?.host_str()?.to_lowercase();
     (!host.is_empty() && host.len() <= MAX_HOST_LEN).then_some(host)
+}
+
+fn clean_path(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let path = trimmed.split(['?', '#']).next().unwrap_or(trimmed);
+    let clipped: String = path.chars().take(MAX_PATH_LEN).collect();
+    (!clipped.is_empty()).then_some(clipped)
+}
+
+fn clean_bounded(raw: &str, max: usize) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.chars().take(max).collect())
 }
 
 /// `POST /api/hooks/sites/:project_id`: a published site's report, unauthenticated (it's the
@@ -117,7 +154,9 @@ pub async fn report(
         return StatusCode::NO_CONTENT;
     };
     let referrer = host_of(&report.r);
-    let kind = match report.k.as_str() {
+    let path = clean_path(&report.p);
+    let visitor_id = clean_bounded(&report.v, MAX_VISITOR_LEN);
+    let (kind, duration_ms, error_message) = match report.k.as_str() {
         "v" => {
             // A move between the site's own pages isn't an arrival.
             if referrer
@@ -126,18 +165,41 @@ pub async fn report(
             {
                 return StatusCode::NO_CONTENT;
             }
-            "visit"
+            ("visit", None, None)
         }
-        "f" => "form",
+        "p" => ("pageview", None, None),
+        "f" => ("form", None, None),
+        "l" => {
+            let Some(ms) = report.d.filter(|d| *d > 0 && *d <= MAX_DURATION_MS) else {
+                return StatusCode::NO_CONTENT;
+            };
+            ("perf", Some(ms), None)
+        }
+        "e" => {
+            let Some(msg) = clean_bounded(&report.m, MAX_MESSAGE_LEN) else {
+                return StatusCode::NO_CONTENT;
+            };
+            ("error", None, Some(msg))
+        }
+        "c" => {
+            let Some(name) = clean_bounded(&report.m, 120) else {
+                return StatusCode::NO_CONTENT;
+            };
+            ("event", None, Some(name))
+        }
         _ => return StatusCode::NO_CONTENT,
     };
     let result = sqlx::query(
-        "INSERT INTO site_hits (project_id, kind, referrer_host) \
-         SELECT id, $2, $3 FROM projects WHERE id = $1 AND shipyard_app IS NOT NULL",
+        "INSERT INTO site_hits (project_id, kind, referrer_host, path, duration_ms, visitor_id, error_message) \
+         SELECT id, $2, $3, $4, $5, $6, $7 FROM projects WHERE id = $1 AND (shipyard_app IS NOT NULL OR cf_script_name IS NOT NULL)",
     )
     .bind(project_id)
     .bind(kind)
     .bind(if kind == "visit" { referrer } else { None })
+    .bind(path)
+    .bind(duration_ms)
+    .bind(visitor_id)
+    .bind(error_message)
     .execute(&state.pool)
     .await;
     if let Err(e) = result {
@@ -221,7 +283,22 @@ fn range_secs(range: MetricsRange) -> f64 {
     }
 }
 
-/// `sources`, `form_sends` and `uptime` over `range`, as Nomi measured them.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct TopPage {
+    pub path: String,
+    pub views: i64,
+}
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct ClientErrorSummary {
+    pub message: String,
+    pub path: Option<String>,
+    pub count: i64,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
+}
+
+/// `sources`, `form_sends`, `uptime`, `pageviews`, `unique_visitors`, `top_pages`,
+/// `client_error_count`, `client_errors`, and `p95_load_ms` over `range`, as Nomi measured them.
 pub async fn extras(
     pool: &PgPool,
     project_id: Uuid,
@@ -233,7 +310,16 @@ pub async fn extras(
             .bind(project_id)
             .fetch_one(pool)
             .await?;
-    let (sources, form_sends) = if reported {
+    let (
+        sources,
+        form_sends,
+        pageviews,
+        unique_visitors,
+        top_pages,
+        client_error_count,
+        client_errors,
+        p95_load_ms,
+    ) = if reported {
         let counts: Vec<(Option<String>, i64)> = sqlx::query_as(
             "SELECT referrer_host, count(*) FROM site_hits WHERE project_id = $1 AND kind = 'visit' \
              AND at > now() - make_interval(secs => $2) GROUP BY referrer_host",
@@ -242,14 +328,112 @@ pub async fn extras(
         .bind(secs)
         .fetch_all(pool)
         .await?;
-        let forms: i64 = sqlx::query_scalar("SELECT count(*) FROM site_hits WHERE project_id = $1 AND kind = 'form' AND at > now() - make_interval(secs => $2)")
+        let forms: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM site_hits WHERE project_id = $1 AND kind = 'form' \
+             AND at > now() - make_interval(secs => $2)",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_one(pool)
+        .await?;
+        let pv_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM site_hits WHERE project_id = $1 AND kind = 'pageview' \
+             AND at > now() - make_interval(secs => $2)",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_one(pool)
+        .await?;
+        let visit_count: i64 = counts.iter().map(|(_, n)| *n).sum();
+        let distinct_visitors: i64 = sqlx::query_scalar(
+            "SELECT count(DISTINCT visitor_id) FROM site_hits \
+             WHERE project_id = $1 AND kind IN ('visit', 'pageview') AND visitor_id IS NOT NULL \
+               AND at > now() - make_interval(secs => $2)",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_one(pool)
+        .await?;
+        let effective_pageviews = if pv_count > 0 { pv_count } else { visit_count };
+        let effective_visitors = if distinct_visitors > 0 {
+            distinct_visitors
+        } else {
+            visit_count
+        };
+        let pages_rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT COALESCE(NULLIF(path, ''), '/') AS p, count(*) AS c FROM site_hits \
+             WHERE project_id = $1 AND kind = 'pageview' AND at > now() - make_interval(secs => $2) \
+             GROUP BY p ORDER BY c DESC, p ASC LIMIT 10",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_all(pool)
+        .await?;
+        let pages: Vec<TopPage> = pages_rows
+            .into_iter()
+            .map(|(path, views)| TopPage { path, views })
+            .collect();
+        let error_total: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM site_hits WHERE project_id = $1 AND kind = 'error' \
+             AND at > now() - make_interval(secs => $2)",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_one(pool)
+        .await?;
+        let error_rows: Vec<(String, Option<String>, i64, chrono::DateTime<chrono::Utc>)> =
+            sqlx::query_as(
+                "SELECT error_message, path, count(*), max(at) FROM site_hits \
+                 WHERE project_id = $1 AND kind = 'error' AND error_message IS NOT NULL \
+                   AND at > now() - make_interval(secs => $2) \
+                 GROUP BY error_message, path ORDER BY count(*) DESC, max(at) DESC LIMIT 10",
+            )
             .bind(project_id)
             .bind(secs)
-            .fetch_one(pool)
+            .fetch_all(pool)
             .await?;
-        (json!(group_sources(&counts)), json!(forms))
+        let errors: Vec<ClientErrorSummary> = error_rows
+            .into_iter()
+            .map(|(message, path, count, last_seen)| ClientErrorSummary {
+                message,
+                path,
+                count,
+                last_seen,
+            })
+            .collect();
+        let p95_load: Option<f64> = sqlx::query_scalar(
+            "SELECT percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms) FROM site_hits \
+             WHERE project_id = $1 AND kind = 'perf' AND duration_ms IS NOT NULL \
+               AND at > now() - make_interval(secs => $2)",
+        )
+        .bind(project_id)
+        .bind(secs)
+        .fetch_one(pool)
+        .await?;
+        let p95_val = p95_load
+            .map(|v| json!(v.round() as i64))
+            .unwrap_or(Value::Null);
+        (
+            json!(group_sources(&counts)),
+            json!(forms),
+            json!(effective_pageviews),
+            json!(effective_visitors),
+            json!(pages),
+            json!(error_total),
+            json!(errors),
+            p95_val,
+        )
     } else {
-        (Value::Null, Value::Null)
+        (
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+            Value::Null,
+        )
     };
     let (up, total, since): (i64, i64, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
         "SELECT count(*) FILTER (WHERE up AND checked_at > now() - make_interval(secs => $2)), \
@@ -265,17 +449,41 @@ pub async fn extras(
     } else {
         Value::Null
     };
-    Ok(json!({ "sources": sources, "form_sends": form_sends, "uptime": uptime }))
+    Ok(json!({
+        "sources": sources,
+        "form_sends": form_sends,
+        "uptime": uptime,
+        "pageviews": pageviews,
+        "unique_visitors": unique_visitors,
+        "top_pages": top_pages,
+        "client_error_count": client_error_count,
+        "client_errors": client_errors,
+        "p95_load_ms": p95_load_ms,
+    }))
 }
 
-/// Fills in what Shipyard's own answer doesn't carry.
+/// Fills in what Shipyard's or Cloudflare's own answer doesn't carry.
 pub fn merge(metrics: &mut Value, extras: Value) {
     let (Value::Object(target), Value::Object(extras)) = (metrics, extras) else {
         return;
     };
+    let fallback_visitors = extras.get("unique_visitors").cloned().filter(|v| !v.is_null());
+    let fallback_p95 = extras.get("p95_load_ms").cloned().filter(|v| !v.is_null());
     for (key, value) in extras {
         if target.get(&key).is_none_or(Value::is_null) {
             target.insert(key, value);
+        }
+    }
+    if let Some(Value::Object(totals)) = target.get_mut("totals") {
+        if totals.get("visitors").is_none_or(Value::is_null) {
+            if let Some(v) = fallback_visitors {
+                totals.insert("visitors".to_string(), v);
+            }
+        }
+        if totals.get("p95_ms").is_none_or(Value::is_null) {
+            if let Some(p) = fallback_p95 {
+                totals.insert("p95_ms".to_string(), p);
+            }
         }
     }
 }
@@ -287,7 +495,7 @@ pub async fn probe_due(pool: &PgPool, http: &reqwest::Client) -> usize {
         "SELECT p.id, lp.url FROM projects p \
          JOIN LATERAL (SELECT url FROM project_publishes WHERE project_id = p.id AND environment = 'production' \
                        AND status = 'succeeded' AND url IS NOT NULL ORDER BY created_at DESC LIMIT 1) lp ON true \
-         WHERE p.shipyard_app IS NOT NULL \
+         WHERE (p.shipyard_app IS NOT NULL OR p.cf_script_name IS NOT NULL) \
            AND NOT EXISTS (SELECT 1 FROM site_uptime_checks c WHERE c.project_id = p.id AND c.checked_at > now() - make_interval(secs => $1)) \
          LIMIT $2",
     )
@@ -387,6 +595,8 @@ mod tests {
         let page = String::from_utf8(files[0].1.clone()).unwrap();
         assert!(
             page.contains("\"https://nomi.test/hooks/sites/1\"")
+                && page.contains("window.__nomiAnalytics")
+                && page.contains("unhandledrejection")
                 && page.ends_with("</HEAD><body></body></html>"),
             "{page}"
         );
@@ -399,14 +609,26 @@ mod tests {
 
     #[test]
     fn shipyards_own_numbers_win() {
-        let mut metrics = json!({ "totals": {}, "uptime": { "share": 1.0 } });
+        let mut metrics = json!({ "totals": { "visitors": null, "p95_ms": null }, "uptime": { "share": 1.0 } });
         merge(
             &mut metrics,
-            json!({ "sources": [], "uptime": null, "form_sends": 2 }),
+            json!({
+                "sources": [],
+                "uptime": null,
+                "form_sends": 2,
+                "unique_visitors": 14,
+                "p95_load_ms": 310
+            }),
         );
-        assert_eq!(
-            metrics,
-            json!({ "totals": {}, "uptime": { "share": 1.0 }, "sources": [], "form_sends": 2 })
-        );
+        assert_eq!(metrics["uptime"], json!({ "share": 1.0 }));
+        assert_eq!(metrics["form_sends"], json!(2));
+        assert_eq!(metrics["totals"]["visitors"], json!(14));
+        assert_eq!(metrics["totals"]["p95_ms"], json!(310));
+    }
+
+    #[test]
+    fn clean_path_strips_query_and_fragment() {
+        assert_eq!(clean_path("/pricing?ref=x#top"), Some("/pricing".to_string()));
+        assert_eq!(clean_path("   "), None);
     }
 }

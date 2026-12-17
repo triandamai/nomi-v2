@@ -33,7 +33,10 @@
 	});
 </script>
 
-<svelte:head><title>{m.maintenance_title()} · {m.app_name()}</title></svelte:head>
+<svelte:head>
+	<title>{m.maintenance_title()} · {m.app_name()}</title>
+	<meta name="robots" content="noindex, nofollow" />
+</svelte:head>
 
 <FocusShell>
 	<main class="flex flex-col items-start gap-3 pt-24">

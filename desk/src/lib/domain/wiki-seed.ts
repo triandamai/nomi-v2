@@ -230,60 +230,101 @@ Users own the apps and content they build while granting Nomi the license needed
 		slug: 'ux-gated-pipeline',
 		space: 'design',
 		audience: 'everyone',
-		title: 'The UX-Gated Pipeline (/ship)',
-		summary: 'How Nomi prevents half-baked UI from shipping using Nomi.pen, three specialist agents, and three quality gates.',
+		title: 'Code-First Design Engineering Workflow',
+		summary: 'Zero-to-PR playbook for designers and design engineers shipping directly in code with Nomi DS v4, deterministic lint, and the bundled design skills.',
 		brainTab: 'design',
 		position: 1,
-		body: `# The UX-Gated Pipeline (\`/ship\`)
+		body: `# Code-First Design Engineering Workflow
 
-No user-facing change in Nomi ships without passing through **three specialist agents** and **three verification gates**.
+Nomi retired hand-drawn \`.pen\` flow mockups so designers and design engineers ship directly in code. **Code is the single source of truth**, and **Nomi Flows (\`/flows\`)** auto-captures real Dark & Light WebP screenshots from the live \`$lib/ui/\` routes into lightweight \`.flow.json\` flow canvases.
 
 ## Source of truth order
 
-1. \`Nomi.pen\` (accessed only via the Pencil MCP server — never inspect \`.pen\` files as raw text)
-2. \`docs/ux/flow-registry.md\` — Tracks all 29 flows, desktop/mobile × dark/light frame IDs, and status
-3. \`docs/ux/work/<slug>/40-ux-contract.md\` — Verified UX contract for active work
-4. \`CLAUDE.md\` and \`.claude/skills/nomi-ux-rules/SKILL.md\`
+1. \`frontend-new/src/lib/ui/\` — OKLCH \`tokens.css\`, 14 primitives, 21 product blocks, and 4 responsive shells
+2. \`frontend-new/src/lib/ui/INDEX.md\` — Two-way CI-enforced component index (including when not to use each block)
+3. \`http://localhost:5175/flows\`, \`/ds\` & \`/redesign\` — Screenshot-captured Flow Book (\`.flow.json\` + Dark/Light WebP captures), interactive Design System Portal, and live app preview
+4. \`AGENTS.md\`, \`.agents/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the bundled skills
 
-> [!TIP]
-> If product code and \`Nomi.pen\` ever disagree, **\`Nomi.pen\` wins**, unless an explicit UX verdict in \`docs/ux/work/\` overrides it.
+## Zero-to-PR in five steps
 
-## The three gates
+1. **Bootstrap once:** Run \`./scripts/bootstrap-designer.sh\` on a fresh clone. It wires \`.githooks\` (zero AI attribution), verifies every bundled skill, and installs \`frontend-new\` deps.
+2. **Story first, then reuse:** Read the page's user story in \`docs/ux/INDEX.md\` (one \`.md\` + \`.flow.json\` pair per story in \`docs/ux/flows/\`). Check \`src/lib/ui/INDEX.md\` and \`/ds\`, then port a \`$lib/ds\` twin before creating anything new. Keep single-screen UI beside its route; promote into \`$lib/ui/\` only when a second story needs it.
+3. **Build with strict layers:** \`tokens.css\` → \`primitives/\` → \`blocks/\` → \`shells/\` → \`routes/\`. Keep \`$lib/ui/\` presentational (no \`$app/*\`, \`$lib/server/*\`, or \`fetch()\`) with closed TypeScript union props.
+4. **Capture flows, Lint & Visual QA:** Run \`cd frontend-new && npm run build && npm run flows:snap\` to capture fresh Dark & Light WebP screenshots into \`docs/ux/flows/captures/\`, run \`npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/\` and \`npx svelte-check --tsconfig ./tsconfig.json\`, then check Desktop (\`1280×800\`), Tablet (\`820×1180\`), and Mobile (\`390×844\` + \`320px\` reflow) in Dark & Light modes.
+5. **Single staging PR:** Branch off \`origin/$(.github/scripts/pr-base.sh)\`, attach screenshots, add \`Closes KAN-XX\`, keep zero AI attribution, and watch CI green.
 
-1. **Gate 1 (\`ux-lead\`):** Reviews the product brief against \`Nomi.pen\` across **Product, Business, and Tech** lenses. Produces \`10-ux-review.md\` and a \`UXP-<nnn>\` proposal if frames have gaps.
-2. **Design (\`pen-designer\`):** Designs accepted proposals inside \`Nomi.pen\` across all four variants (desktop/mobile × dark/light) using existing token variables.
-3. **Gate 2 (\`ux-lead\`):** Verifies the updated pen frames and marks \`40-ux-contract.md\` as \`status: verified\`. Only then does \`.claude/hooks/require-ux-contract.sh\` allow UI code edits.
-4. **Build (\`ui-engineer\`):** Builds strictly what the verified contract specifies — never inventing copy, states, or flow steps.
-5. **Gate 3 (\`ux-lead\`):** Inspects the live build in a real browser against the pen frames before merging.
+## User stories & Screenshot-Captured Flows (docs/ux)
+
+Every user-facing page has a user story: \`docs/ux/INDEX.md\` lists them, pairing \`docs/ux/flows/<ID>-<slug>.md\` with a lightweight \`<ID>-<slug>.flow.json\` manifest (connected screen arrows + Dark/Light WebP screenshot paths under \`docs/ux/flows/captures/\`). Zero \`.pen\` files live under \`docs/ux/flows/\`.
+
+- **Add one:** \`node scripts/new-user-story.mjs CHAT voice-notes "Record and send a voice note" --route "/(app)/chat/[id]"\` picks the next free id, creates both \`.md\` and starter \`.flow.json\`, and adds the index row. Ids are never reused.
+- **Refresh screenshots:** \`cd frontend-new && npm run build && npm run flows:snap\` (or \`-- --story <ID>\`) launches Playwright against the built app and captures real Dark & Light WebP screenshots for \`/flows\`.
+- **Status follows production:** \`proposed\` → \`designed\` (works in \`/flows\` + \`/ds\`) → \`building\` (all five states designed, PR open) → \`shipped\` (the live route uses \`$lib/ui\`, not \`$lib/ds\`, with a Playwright e2e).
+- **Same PR:** a new page needs a story + \`.flow.json\`, a changed flow updates its story + screenshots via \`npm run flows:snap\`, and a promoted component names the stories that use it.
+- **CI:** \`uxFlowLint.test.ts\` fails the PR if any \`.pen\` file exists in \`docs/ux/flows/\`, if a \`.flow.json\` or referenced WebP capture is missing/invalid, when a page has no story, a route or block path doesn't exist, or a status claims more than the code shows.
 
 ## Five states required on every surface
 
-Every screen and component ships all five states together: **empty**, **loading**, **error**, **populated**, and **mobile (\`390px\`)**, checked in both **dark** and **light** themes.`,
+Every screen ships all five states together: **empty**, **loading**, **error**, **populated** (real Indonesian builder data), and **mobile (\`390px\` + \`320px\` reflow)** in both **dark** and **light** themes.`,
 	},
 	{
 		slug: 'design-language',
 		space: 'design',
 		audience: 'everyone',
-		title: 'Design Language: An Instrument, Not a Toy',
-		summary: 'Visual hierarchy, color discipline, Geist typography, borders over shadows, and honest UI states.',
+		title: 'Nomi Design System v4: Tokens, Aura & UI Blocks',
+		summary: 'OKLCH tokens, Nomi emerald actions, bare Mascots, responsive shells, the not-X-use-Y rules, where a component goes, and the lint that enforces it.',
 		brainTab: 'design',
 		position: 2,
-		body: `# Design Language: An Instrument, Not a Toy
+		body: `# Nomi Design System v4: Tokens, Aura & UI Blocks
 
-Nomi's visual system (\`frontend-new/src/lib/ds/tokens/tokens.css\`, shared directly by Desk and Source Brain) is built to feel calm, dense, and precise — a dependable tool for people's work, code, and money.
+Nomi Design System v4 (\`frontend-new/src/lib/ui/\`, browsable live at \`/ds\`) pairs a fast, minimal agentic workspace aesthetic with strict WCAG 2.2 AA craft across Desktop, Tablet, and Mobile.
 
-## Five visual rules
+## Core visual rules
 
-- **Neutral surfaces carry hierarchy:** Never pure \`#000\` or \`#FFF\`. Light mode uses warm paper surfaces (\`#F6F6F4\`, \`#FCFCFB\`); dark mode uses deep charcoal (\`#0A0A0B\`, \`#111113\`).
-- **One accent under 10%:** Mint (\`#1E9A58\` light / \`#7BE3A4\` dark) highlights only the primary action, live status dot, or active choice. Inside panels, secondary primary actions use **inverse** fills so Mint stays rare.
-- **Crew colors belong strictly to crew surfaces:** Each of the 12 crew members owns one hue (\`--crew-<name>\`), used only on their badges, cards, and activity — never for generic buttons or page backgrounds.
-- **Borders over shadows:** Structure comes from crisp \`1px\` borders (\`--nm-border\`). Elevation shadows exist only on truly floating layers (dialogs, menus, toasts).
-- **Geist + Geist Mono:** **Geist** for UI and human prose; **Geist Mono** for machine output (paths, IDs, URLs, tokens, costs, timestamps, versions, keyboard shortcuts).
+- **Obsidian / Alabaster OKLCH tokens (\`--nv-*\`):** Never raw hex in component styles and never pure \`#000\` or \`#FFF\`. All colors, surfaces, borders, and Aura layers come from \`src/lib/ui/tokens.css\`.
+- **Nomi Emerald primary CTAs:** Use \`--nv-accent\` (\`Button variant="primary"\`) for primary actions (\`+\`, \`Ask Nomi ↑\`, \`Publish\`) — never generic black primary buttons.
+- **Bare Mascots & real 16:9 thumbnails:** Render animated \`Mascot\`s bare (\`16 | 20 | 32 | 96\`) without avatar boxes. Community cards use crisp 16:9 imagery with \`1px\` translucent inset outlines (\`--nv-img-outline\`) and zero gradient overlays.
+- **macOS inset stage & 3-tier responsive shells:** Desktop (\`>= 1024px\`) uses a \`54px\` Spine + \`256px\` Context Rail + rounded \`14px\` inset stage; Tablet (\`768–1023px\`) collapses the rail into a drawer; Mobile (\`320–767px\`) goes full-bleed with sticky \`52px\` topbars, safe-area \`MobileTabBar\`, bottom sheets, and a \`Chat | Preview\` build switcher.
+- **Geist + Geist Mono:** **Geist** for UI and prose; **Geist Mono** with \`tabular-nums\` for paths, IDs, costs, timestamps, versions, and keyboard shortcuts.
 
-## Honest interaction rules
+## Honest & accessible interaction rules
 
-- **No fake progress bars:** Show real tool names, real targets, and elapsed time (\`"Deploying · 00:14"\`).
-- **Accessibility by default:** Semantic landmarks, \`radiogroup\`/\`tablist\`/\`dialog\` roles, visible focus rings, \`44px\` coarse touch targets on phones, and \`motion-reduce\` support.`,
+- **Borderless text-shimmer thinking:** Replace orb spinners and fake progress bars with \`ThinkingTimeline\` showing real tool calls, targets, and elapsed time (guarded by \`prefers-reduced-motion\`).
+- **Mobile-critical WCAG 2.2 AA:** \`2px\` \`:focus-visible\` ring (\`>= 3:1\`), \`40–48px\` mobile touch targets, \`>= 16px\` mobile inputs, \`OtpInput\` (\`type="text" inputmode="numeric"\`, paste-friendly), validate on submit (no disabled submit buttons), and persistent \`role="status"\` toast regions.
+
+## Not X, use Y
+
+| Not this | Use this |
+|---|---|
+| Raw hex or arbitrary values (\`#10b981\`, \`w-[200px]\`) | \`--nv-*\` OKLCH tokens from \`src/lib/ui/tokens.css\` |
+| A mascot inside an avatar circle or box | A bare \`Mascot\` (\`16 / 20 / 32 / 96\`) |
+| A black primary button | Nomi emerald: \`Button variant="primary"\` |
+| A gradient over community thumbnails | A real 16:9 image with a 1px translucent inset outline |
+| An orb spinner or a fake progress bar | \`ThinkingTimeline\` with the real tool and target |
+| Open \`string\` or boolean look props | Closed unions such as \`variant?: 'primary' or 'ghost'\` |
+| \`class\` to restyle a primitive | A prop or variant in the primitive; \`class\` only places it |
+| \`type="number"\` for codes, or blocked paste | \`OtpInput\` (\`type="text" inputmode="numeric"\`) |
+| A disabled submit waiting for valid input | Validate on submit with \`aria-invalid\` and \`aria-describedby\` |
+| A live region that only mounts with its message | Mount \`Toast\` once so the live region exists first |
+| \`transition: all\`, \`h-screen\`, code comments | Named transition properties, \`100dvh\`, self-explaining names |
+
+## Where a component goes
+
+1. **Rule 0, port before you create:** look for a twin in \`$lib/ds\` first (chat alone has about 80 parts: \`Citation\`, \`Sources\`, \`Diff\`, \`CodeBlock\`, \`DataTable\`, \`Reminder\`, \`ApprovalCard\`, \`Handoff\`…) and port it with v4 tokens and props.
+2. **Route-local by default:** a component used by one screen lives beside its route.
+3. **\`primitives/\`:** no Nomi knowledge, needed by two or more stories (\`AvatarStack\`, \`Tooltip\`).
+4. **\`blocks/\`:** a Nomi composite, presentational only (no \`$app/*\`, \`$lib/server/*\` or \`fetch()\`), needed by two or more stories (\`ChatTurn\`, \`ProjectCard\`).
+5. **\`shells/\`:** app-wide frames, rare (\`AppShell\`, \`MobileTabBar\`).
+
+Promoting means, in the same PR: name the stories that use it, add its \`INDEX.md\` line with "use X instead when…", and add a \`/ds\` specimen with every state. Components the old \`frontend/\` app copies keep their props until that app is retired (\`npm run test:twins\`).
+
+## Lint & guards
+
+Run before every UI push: \`cd frontend-new && npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/ && npx svelte-check --tsconfig ./tsconfig.json\`
+
+- **\`uiSystemLint.test.ts\`:** \`INDEX.md\` lists every primitive, block and shell both ways; one-way layers; presentational only; closed unions; no raw hex, \`transition: all\` or comments; code-input and paste rules.
+- **\`uxFlowLint.test.ts\`:** forbids \`.pen\` files under \`docs/ux/flows/\`; validates every \`.flow.json\` manifest and referenced WebP capture on disk; every user-facing page has a user story; stories name real routes and \`src/lib/ui\` files; each status carries its detail; a shipped story's route no longer imports \`$lib/ds\`.
+- **\`design-guard.sh\`:** after each agent edit, names the page's user stories (or prints the command to add one) and warns about boundaries, raw hex and motion.`,
 	},
 	{
 		slug: 'system-architecture',
@@ -295,7 +336,7 @@ Nomi's visual system (\`frontend-new/src/lib/ds/tokens/tokens.css\`, shared dire
 		position: 1,
 		body: `# System Architecture Deep Dive
 
-Nomi runs as a modular monorepo with five core workspaces deploying onto **Shipyard** (plus GitHub Releases for native binaries and npm for the Relay SDK/CLI).
+Nomi runs as a modular monorepo with five core workspaces: backend services and Relay deploy onto **Shipyard**, web frontends (\`frontend-new/\`, \`desk/\`, and the design-system \`gallery\`) deploy exclusively onto **Cloudflare Workers + Static Assets** via \`staging.yml\`, \`release.yml\`, and \`desk-release.yml\`, native binaries ship via GitHub Releases, and the Relay SDK/CLI ships to npm. Legacy \`frontend/\` is retired from CI and deployment.
 
 ## Workspace breakdown
 
@@ -306,10 +347,11 @@ Nomi runs as a modular monorepo with five core workspaces deploying onto **Shipy
 - **Modular crew & tools:** 12 built-in agent crates + \`nomi-agent-core\` (\`engine.rs\`) + \`nomi-tool\` + 12 \`nomi-tools-*\` crates + \`nomi-skills\` (\`SKILL.md\` parser).
 - **Rendering & Sandboxes:** \`nomi-render\` exports Sora decks (PDF, pure-Rust OOXML PPTX) and HTML videos (MP4) via on-demand headless Chromium + \`ffmpeg\`. \`nomi-sandbox\` supports \`BoatProvider\` (\`boat.dev\`) and \`NirvanaProvider\` (\`api.nirvanalabs.io/v1\`).
 
-### 2. \`frontend-new/\` & \`frontend/\` (SvelteKit 2 · Svelte 5 · Tailwind v4)
+### 2. \`frontend-new/\` & \`frontend/\` (SvelteKit 2 · Svelte 5 · Tailwind v4 · Cloudflare Workers)
 
 - \`frontend/\` is the legacy Material 3 Expressive app (\`:5173\`); \`frontend-new/\` is the ground-up \`Nomi.pen\` 1:1 rebuild (\`:5175\`). Both run against the same backend API until cutover.
-- Node \`server.js\` wraps \`adapter-node\` with a WebSocket relay (\`/api/realtime/ws\`), streaming upload proxy, and site beacon proxy.
+- Dual-target build: \`DEPLOY_TARGET=cloudflare\` (\`npm run build:cf\`) builds with \`@sveltejs/adapter-cloudflare\` + Smart Placement and wraps the generated Worker with \`frontend-new/cloudflare/proxy.js\` (edge \`WebSocketPair\` relay, streaming uploads, site reports, one-click unsubscribe, and quiet 404 filtering for Vite scanner probes). Default \`npm run build\` keeps Node \`server.js\` + \`adapter-node\`.
+- Public status/config reads (\`getMaintenance\`, \`getPlatformStatus\`, \`offerGoogle\`) use an in-isolate TTL + SWR cache (\`src/lib/server/publicCache.ts\`) with 1.5s caps, \`apiFetch\` caps SSR GETs at 4s, and Home streams projects & models so remote API latency never stalls initial UI paint. See \`docs/cloudflare-deployment.md\`.
 
 ### 3. \`relay/\` (Nomi Relay BaaS)
 
@@ -319,6 +361,7 @@ Nomi runs as a modular monorepo with five core workspaces deploying onto **Shipy
 ### 4. \`desk/\` (\`portal.nomi.build\`)
 
 - SvelteKit 2 + Svelte 5 + Postgres workspace reusing \`../frontend-new/src/lib/ds\`. Hosts GTM ops, Launch Plan, Branches, Releases, Ask Nomi, Source Brain (\`/brain\`), and this Wiki (\`/wiki\`).
+- Deploys to Shipyard via Docker (\`desk/Dockerfile\`, \`npm run build\`) triggered from \`desk-v*\` tags in \`.github/workflows/desk-release.yml\`, connecting directly to the VPS Postgres database.
 
 ### 5. \`native/\` & \`rust/crates/nomi-sdk\`
 
@@ -356,10 +399,10 @@ set -a && source backend/.env && set +a
 ./scripts/dev.sh
 \`\`\`
 
-Run \`frontend-new\` or \`desk\` in a second terminal when working on those surfaces:
+Run \`frontend-new\` or \`desk\` in a second terminal when working on those surfaces (or run \`./scripts/bootstrap-designer.sh\` first on a fresh laptop):
 
 \`\`\`bash
-cd frontend-new && npm ci && npm run dev   # http://localhost:5175 (+ /design-system)
+cd frontend-new && npm ci && npm run dev   # http://localhost:5175 (/ds & /redesign)
 cd desk && npm ci && npm run dev           # http://localhost:5180 (portal.nomi.build)
 \`\`\`
 
@@ -381,29 +424,53 @@ gh pr create --base "$(.github/scripts/pr-base.sh)"
 | Workspace | Command / Gate |
 |---|---|
 | \`backend/\` | \`cargo llvm-cov --workspace\` against Postgres 16 + EMQX with crate coverage floors |
-| \`frontend-new/\` | \`npm run check && npm run test:unit && npm run test:components && npm run build && npm run test:e2e\` |
-| \`desk/\` | \`npm run check && DESK_TEST_DATABASE_URL=... npm test && npm run build\` + Docker build |
+| \`frontend-new/\` | \`npm run check && npm run test:unit && npm run test:components && npm run build && npm run build:cf && npm run build:gallery && npm run test:e2e\` |
+| \`desk/\` | \`npm run check && DESK_TEST_DATABASE_URL=... npm test && npm run build:cf\` |
 | \`relay/\` | \`cargo test --workspace\` + \`deno task test\` + JS workspace tests |
-| Repo-wide | \`scripts/check-no-ai-attribution.sh\` + \`no-comments\` check (\`.claude/agents/comment-sicko.md\`) |`,
+| Repo-wide | \`scripts/check-no-ai-attribution.sh\` + \`no-comments\` check (\`.claude/agents/comment-sicko.md\`) |
+
+## Design system & user-story lint
+
+Any change to \`frontend-new/\` UI or \`docs/ux/\`:
+
+\`\`\`bash
+cd frontend-new
+npx vitest run --project unit src/lib/ui/lint/ src/lib/ds/lint/
+npx svelte-check --tsconfig ./tsconfig.json
+\`\`\`
+
+A new page needs a user story: \`node scripts/new-user-story.mjs <DOMAIN> <slug> "<title>" --route <route>\`.`,
 	},
 	{
 		slug: 'working-with-ai-agents',
 		space: 'engineering',
 		audience: 'technical',
-		title: 'Working with AI Agents on Nomi',
-		summary: 'How to boot coding and product agents cleanly with Source Brain, Wiki exports, PRDs, and zero-hallucination rules.',
+		title: 'Zero-Setup AI Agents & Bundled Skill Playbook',
+		summary: 'Zero-setup repo boot with the bundled skills, how to invoke each skill, Source Brain APIs, and zero-attribution git rules.',
 		brainTab: 'agents',
 		position: 3,
-		body: `# Working with AI Agents on Nomi
+		body: `# Zero-Setup AI Agents & Bundled Skill Playbook
 
-Whether you are launching an Antigravity session, Claude Code, Cursor, Codex, or a background subagent, give it verified context instead of letting it guess.
+Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires zero manual plugin setup. Root rules (\`AGENTS.md\` + \`CLAUDE.md\`), session hooks (\`.claude/hooks/session-start.sh\` + \`design-guard.sh\`), and every **design & workflow skill** (\`.claude/skills/\` symlinked into \`.agents/skills/\`) loads automatically. Read \`/nomi-interface-craft\` before building a screen, form, transition or flow.
+
+## How to use the bundled skills
+
+- **Explore & prototype:** \`/explain-interface\` (study a URL or screenshot), \`/variant\` (compare 3 UI directions), \`/build-design\` (convert a Figma frame or mockup into Nomi \`$lib/ui/\` tokens & components).
+- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-ui-flows\` (repo-synced screenshot-captured \`.flow.json\` flows, arrows, and Dev Mode element inspector in \`/flows\`), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
+- **Motion, mobile craft & interaction polish:** \`/animate\`, \`/animation-performance\`, \`/animation-vocabulary\`, \`/apple-design\`, \`/ask-emil\`, \`/choreograph\`, \`/emil-design-eng\`, \`/gestures\`, \`/mobile-native\`, \`/find-animation-opportunities\`, \`/fix-layout-shift\`, \`/improve-animations\`, \`/interrupt-ui\`, \`/learn-taste\`, \`/remove-animations\`, \`/review-animations\`.
+- **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA), \`/final-visual-gate\` (zero-tolerance final QA gate across Desktop, Tablet, Mobile, and 320px reflow).
+- **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/better-interface\` (full ranked audit), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
+
+Before changing a page, read its user story in \`docs/ux/INDEX.md\`; a new page needs one (\`node scripts/new-user-story.mjs\`). \`uxFlowLint.test.ts\` fails the PR otherwise.
+
+Full copy-paste prompt recipes live in \`docs/design-engineering-guide.md\`.
 
 ## Machine-readable endpoints on \`portal.nomi.build\`
 
 Both **Source Brain** and **Wiki** expose read-only endpoints guarded by Desk session auth or an \`Authorization: Bearer <DESK_BRAIN_TOKEN>\` header:
 
 - \`GET /api/brain/llms.txt\` — Compact agent index and mandatory repo rules
-- \`GET /api/brain/llms-full.txt\` — Full verified product, crew, architecture, UX gate, live Team & Plan, and live Wiki chapters
+- \`GET /api/brain/llms-full.txt\` — Full verified product, crew, architecture, design workflow, live Team & Plan, and live Wiki chapters
 - \`GET /api/brain/context.json\` — Structured JSON context for subagent pipelines
 - \`GET /api/wiki/export.md\` — Complete live Team Wiki exported as Markdown
 
@@ -413,10 +480,10 @@ curl -H "Authorization: Bearer $DESK_BRAIN_TOKEN" https://portal.nomi.build/api/
 
 ## Five rules for high-signal agent runs
 
-1. **Separate discovery from execution** — Ask the agent to read \`origin/main\` (not stale local branches) and list unknowns before writing code.
-2. **Never accept placeholders** — Ban unfinished markers, dummy filler text, or invented metrics. If a decision is missing, require the agent to confirm with the owner.
-3. **Translate rough prompts into a spec** — Turn goals into a short PRD or contract with *Goal*, *Scope*, *Verified Constraints*, and *Definition of Done* before fanning out parallel subagents.
-4. **One single PR into active staging & green CI** — Always target \`$(.github/scripts/pr-base.sh)\` (never another feature branch), prefer one single PR over stacked chains, open the PR immediately when asked to push, and fix any failing CI checks until green.
-5. **Keep git clean** — Zero \`Co-Authored-By\`, \`Generated with\`, or AI session trailers in commits or PR descriptions.`,
+1. **Read verified sources first** — Read \`AGENTS.md\`, \`frontend-new/src/lib/ui/INDEX.md\`, and \`origin/main\` (not stale local branches) before editing.
+2. **Never accept placeholders** — Ban dummy filler text or invented metrics; confirm open product decisions directly.
+3. **Translate rough prompts into a spec** — Name *Goal*, *Scope*, *Verified Constraints*, and *Definition of Done* before fanning out parallel subagents.
+4. **One single PR into active staging & green CI** — Target \`origin/$(.github/scripts/pr-base.sh)\`, open/update the PR immediately when pushing, and fix every failing check until green.
+5. **Zero AI attribution, ever** — Never include \`Co-Authored-By\`, \`Generated with\`, \`Assisted-by\`, robot emojis, or session links in commits, PRs, tags, or release notes (\`.githooks/commit-msg\` + \`no-ai-attribution.yml\`).`,
 	},
 ];

@@ -82,3 +82,28 @@ async fn a_server_on_a_private_address_is_never_called(pool: PgPool) {
     assert_eq!(mcp.call(ada, "Local", "search_references", json!({})).await.unwrap_err(), "its address is private or couldn't be found");
     assert!(local.received_requests().await.unwrap_or_default().is_empty(), "nothing was sent to it");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn builtin_design_mcp_servers_merge_without_duplicating_user_overrides(pool: PgPool) {
+    let _env = ENV.lock().await;
+    std::env::set_var(ALLOW_PRIVATE, "1");
+    let builtin = references_server().await;
+    let ada = person(&pool).await;
+    let mcp = ServerMcpOps::with_defaults(pool.clone(), &[("internet-aesthetics", &builtin.uri())]);
+
+    let listing = mcp.tools(ada).await;
+    assert_eq!(
+        listing.tools.iter().map(|t| (t.server.as_str(), t.tool.as_str())).collect::<Vec<_>>(),
+        [("internet-aesthetics", "search_references")]
+    );
+    assert_eq!(
+        mcp.call(ada, "internet-aesthetics", "search_references", json!({"query": "frutiger aero"})).await.as_deref(),
+        Ok("Three references")
+    );
+
+    // If the user explicitly connects the same server name, don't duplicate it.
+    connect(&pool, ada, "internet-aesthetics", &builtin.uri()).await;
+    let deduped = mcp.tools(ada).await;
+    assert_eq!(deduped.tools.len(), 1);
+    std::env::remove_var(ALLOW_PRIVATE);
+}

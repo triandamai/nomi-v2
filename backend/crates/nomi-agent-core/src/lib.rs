@@ -8,6 +8,7 @@ pub mod build_flow;
 pub mod build_intent;
 pub mod chat_project;
 pub mod chat_title;
+pub mod code_interactor;
 pub use nomi_tool::content_block;
 pub mod context;
 pub mod crew;
@@ -23,9 +24,11 @@ pub mod design_directions;
 pub mod design_draft;
 pub mod design_feedback;
 pub mod design_handoff;
+pub mod design_memory;
 pub mod design_review;
 pub mod dynamic_agent;
 pub mod engine;
+pub mod gen_ui_sources;
 pub mod input_check;
 pub mod error;
 pub use nomi_tool::locale;
@@ -64,6 +67,7 @@ pub mod working_memory;
 pub use background::{
     CANCEL_BACKGROUND_TASK_TOOL_NAME, LIST_BACKGROUND_TASKS_TOOL_NAME, RUN_BACKGROUND_TASK_TOOL_NAME,
 };
+pub use code_interactor::{AgentCodeInteractor, CodeCapabilities, CodeContext, CodeEnvironmentKind, SharedCodeInteractor};
 pub use content_block::{ApprovalStatus, ContentBlock, FileWriteEntry, TableColumn, TableVariant, TodoItem, TodoStatus, ToolMedia, ToolOutcome};
 pub use dynamic_agent::{DynamicAgent, DynamicAgentRow};
 pub use engine::{
@@ -73,6 +77,7 @@ pub use engine::{
 };
 pub use error::TurnError;
 pub use locale::{user_locale, Locale};
+pub use nomi_soul;
 pub use notification::{LogOnlyDelivery, NotificationDelivery};
 pub use registry::AgentRegistry;
 pub use subagent::SubAgent;

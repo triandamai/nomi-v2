@@ -125,7 +125,17 @@ async fn mcp_servers_are_kept_by_address_and_never_as_commands(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
     // Sora, who calls these servers, is on unless an admin switched her off.
-    assert_eq!(body, json!({ "servers": [], "callable": true }));
+    assert_eq!(body["servers"], json!([]));
+    assert_eq!(body["callable"], json!(true));
+    let recommended = body["recommended"].as_array().expect("recommended design MCP presets");
+    assert!(
+        recommended.iter().any(|r| r["name"] == "internet-aesthetics" && r["built_in"] == true),
+        "expected built-in internet-aesthetics preset, got: {recommended:?}"
+    );
+    assert!(
+        recommended.iter().any(|r| r["name"] == "getdesign" && r["auth"] == "oauth"),
+        "expected getdesign OAuth preset, got: {recommended:?}"
+    );
 
     let (status, added) = request(
         router.clone(),

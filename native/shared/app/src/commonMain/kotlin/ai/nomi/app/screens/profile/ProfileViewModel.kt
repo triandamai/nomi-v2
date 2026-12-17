@@ -2,7 +2,7 @@ package ai.nomi.app.screens.profile
 
 import ai.nomi.core.AppError
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.SaveProfileOutcome
 import ai.nomi.network.ProfileDto
@@ -60,7 +60,7 @@ class ProfileViewModel(
         mutableFailure.value = null
         mutableSaving.value = true
         viewModelScope.launch {
-            val outcome = AppErrorHandler.run(
+            val outcome = Executor.run(
                 context = "profile: save",
                 onError = { error, _ ->
                     mutableSaving.value = false

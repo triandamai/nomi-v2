@@ -104,7 +104,7 @@ describe('ProjectComposer (MDdO8, PV1lT)', () => {
 		expect(box(page.getByRole('radiogroup', { name: 'Kind of project' }).element()).height).toBe(30);
 		expect(style(form).outlineColor).toBe(tokenColor('nm-border-strong'));
 		const provisions = page.getByRole('list', { name: 'What the project gets' }).element();
-		expect([...provisions.children].map((chip) => chip.textContent?.trim())).toEqual(['git repo', '*.trian.space', 'database · optional']);
+		expect([...provisions.children].map((chip) => chip.textContent?.trim())).toEqual(['git repo', '*.trian.space', 'database · optional', 'SEO']);
 		expect(box(provisions.children[0]).height).toBe(24);
 		await expect.element(page.getByRole('textbox', { name: 'Describe an app to build' })).toHaveAttribute('placeholder', 'Describe an app to build, e.g. a booking page for my barbershop…');
 	});

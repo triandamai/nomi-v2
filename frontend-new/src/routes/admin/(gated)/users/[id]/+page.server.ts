@@ -1,32 +1,63 @@
 import { error } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { AREAS, LEVELS, accessPayload, can, type Area, type Level } from '$lib/admin/access';
-import type { AdminOrg, AdminPlan, Subscription, UserDetail } from '$lib/admin/api';
+import type { AdminOrg, AdminPlan, AdminUserProject, Subscription, UserDetail, UserStorage } from '$lib/admin/api';
 import { endOfDayUtc } from '$lib/admin/format';
-import { act, field, getJson, mustLoad, refuse } from '$lib/server/admin';
+import { act, field, getJson, mustLoad, refuse, type Loaded } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * One person (user: view): their profile, admin role, workspace grants and memberships, and, for
- * someone who may see plans, their plan and allowance. What the viewer can't see isn't asked for;
- * what they can't change is shown without its form (the page decides from their access).
- */
+export type UserTab = 'overview' | 'projects' | 'storage';
+
+function parseTab(value: string | null): UserTab {
+	if (value === 'projects' || value === 'storage') return value;
+	return 'overview';
+}
+
 export const load: PageServerLoad = async (event) => {
 	const { access } = await event.parent();
 	const id = event.params.id;
-	const [person, orgs, subscription, plans] = await Promise.all([
+	const tab = parseTab(event.url.searchParams.get('tab'));
+	const storageCategory = event.url.searchParams.get('category') ?? 'all';
+	const storageProjectId = event.url.searchParams.get('project') ?? '';
+
+	const storageParams = new URLSearchParams();
+	if (storageCategory && storageCategory !== 'all') storageParams.set('category', storageCategory);
+	if (storageProjectId) storageParams.set('project_id', storageProjectId);
+	const storagePath = storageParams.size > 0 ? `/api/admin/users/${id}/storage?${storageParams}` : `/api/admin/users/${id}/storage`;
+
+	const [person, orgs, subscription, plans, userProjects, userStorage] = await Promise.all([
 		getJson<UserDetail>(event, `/api/admin/users/${id}`),
-		can(access, 'user', 'write') ? getJson<AdminOrg[]>(event, '/api/admin/orgs') : null,
-		can(access, 'plans', 'view') ? getJson<Subscription>(event, `/api/admin/users/${id}/subscription`) : null,
-		can(access, 'plans', 'write') ? getJson<AdminPlan[]>(event, '/api/admin/plans') : null,
+		tab === 'overview' && can(access, 'user', 'write') ? getJson<AdminOrg[]>(event, '/api/admin/orgs') : null,
+		tab === 'overview' && can(access, 'plans', 'view') ? getJson<Subscription>(event, `/api/admin/users/${id}/subscription`) : null,
+		tab === 'overview' && can(access, 'plans', 'write') ? getJson<AdminPlan[]>(event, '/api/admin/plans') : null,
+		tab === 'projects' || tab === 'storage' ? getJson<{ projects: AdminUserProject[] }>(event, `/api/admin/users/${id}/projects`) : null,
+		tab === 'storage' ? getJson<UserStorage>(event, storagePath) : null,
 	]);
+
 	if (!person.ok && person.problem.status === 404) error(404, { message: m.admin_user_missing() });
-	return { title: person.ok ? person.data.email : m.admin_page_users(), person: mustLoad(person), orgs, subscription, plans };
+
+	const projects: Loaded<AdminUserProject[]> | null = userProjects
+		? userProjects.ok
+			? { ok: true, data: userProjects.data.projects }
+			: userProjects
+		: null;
+
+	return {
+		title: person.ok ? person.data.email : m.admin_page_users(),
+		tab,
+		storageCategory,
+		storageProjectId,
+		person: mustLoad(person),
+		orgs,
+		subscription,
+		plans,
+		projects,
+		storage: userStorage,
+	};
 };
 
 const ROLES = ['owner', 'admin', 'member'];
 
-/** An admin role from the access editor's JSON: each known area at a known level, or null. */
 function readRole(text: string): Partial<Record<Area, Level | null>> | null {
 	let parsed: unknown;
 	try {
@@ -93,5 +124,24 @@ export const actions: Actions = {
 		const permissionId = field(await event.request.formData(), 'permission_id');
 		if (!permissionId) return refuse('revoke', m.admin_user_grant_required());
 		return act(event, 'revoke', `/api/admin/users/${event.params.id}/permissions/${encodeURIComponent(permissionId)}`, 'DELETE');
+	},
+
+	renameProject: async (event) => {
+		const form = await event.request.formData();
+		const projectId = field(form, 'project_id');
+		const name = field(form, 'name');
+		const description = field(form, 'description');
+		if (!projectId) return refuse('renameProject', m.admin_user_project_required());
+		if (!name || name.length > 120) return refuse('renameProject', m.admin_user_project_name_invalid());
+		return act(event, 'renameProject', `/api/admin/projects/${encodeURIComponent(projectId)}`, 'PATCH', {
+			name,
+			description,
+		});
+	},
+
+	deleteProject: async (event) => {
+		const projectId = field(await event.request.formData(), 'project_id');
+		if (!projectId) return refuse('deleteProject', m.admin_user_project_required());
+		return act(event, 'deleteProject', `/api/admin/projects/${encodeURIComponent(projectId)}`, 'DELETE');
 	},
 };

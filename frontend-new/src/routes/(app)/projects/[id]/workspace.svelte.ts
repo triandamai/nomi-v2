@@ -3,13 +3,13 @@ import { m } from '$lib/paraglide/messages';
 import { pageAction } from '$lib/pageAction';
 import { clock as appClock } from '$lib/clock';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
-import type { BoardColumn, DeployOverview, ExportSummary, IssueBoard, MetricsRange, ProjectUsage } from '$lib/adapters/api';
+import type { BoardColumn, DeployOverview, ExportSummary, IssueBoard, MetricsRange, ProjectUsage, QueryResult } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
 import { toasts } from '$lib/ds/overlays/toasts.svelte';
 import type { PaneView } from '$lib/ds/projects/PaneTabs.svelte';
 import type { SubdomainCheck } from '$lib/ds/projects/SubdomainField.svelte';
-import type { DatabaseView, Monitoring, TransferTarget } from '$lib/server/workspace';
-import { monitorStats, resourceRows, siteStats, sourceRows, trafficBars } from '$lib/projects/monitor';
+import type { DatabaseView, Monitoring, RelayView, TransferTarget } from '$lib/server/workspace';
+import { analyticsSummary, clientErrorRows, monitorStats, resourceRows, siteStats, sourceRows, topPageRows, trafficBars } from '$lib/projects/monitor';
 import { usageView } from '$lib/projects/usage';
 import { getLocale } from '$lib/paraglide/runtime';
 import type { CodeLine } from '$lib/ds/chat/code';
@@ -30,7 +30,8 @@ import type { PageData as RoutePageData } from './$types';
 type PageData = Exclude<RoutePageData, { kind: 'presentation' } | { kind: 'video' }>;
 
 /** The desktop's tool sheets (the phone opens the same ones as bottom sheets). */
-export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
+export type ToolSheet = 'deployments' | 'issues' | 'domain' | 'seo' | 'monitor' | 'usage' | 'database' | 'settings' | 'people' | 'environment';
+export type DatabaseSection = 'tables' | 'query' | 'files' | 'functions' | 'auth';
 /** How often an open Issues sheet reads the board again. */
 const BOARD_POLL_MS = 15_000;
 /** A `?open=` link, read once when the workspace opens (each layout opens it its own way). */
@@ -62,6 +63,9 @@ export class Workspace {
 		$effect(() => {
 			this.showcased = this.#data().showcase?.showcase ?? false;
 		});
+		$effect(() => {
+			this.syncSeoFromProject();
+		});
 		// The sandbox runs while the workspace is open.
 		$effect(() => {
 			if (!this.sandboxOn) return;
@@ -75,7 +79,7 @@ export class Workspace {
 		});
 		onMount(() => {
 			const tick = setInterval(() => {
-				this.now = new Date();
+				if (!document.hidden) this.now = new Date();
 			}, 3000);
 			return () => clearInterval(tick);
 		});
@@ -128,16 +132,34 @@ export class Workspace {
 			this.live?.moveTo({ view: this.view, path: this.view === 'code' ? this.codePath : null });
 		});
 		$effect(() => {
-			// Both are read here, so a move to another file alone follows too.
+			void this.view;
+			void this.device;
+			void this.codePath;
+			untrack(() => this.publishFocus(true));
+		});
+		$effect(() => {
+			const target = this.following;
+			if (!target) return;
+			untrack(() => this.live?.requestFollowSync(target));
+		});
+		$effect(() => {
+			const link = this.live;
+			if (!link) return;
+			return link.onFollowSyncRequest(() => this.publishFocus(true));
+		});
+		$effect(() => {
 			const where = this.followedView;
-			const path = this.followedPath;
+			const focus = this.followedFocus;
+			const path = focus?.view === 'code' && focus.path ? focus.path : this.followedPath;
 			if (!where || (where === 'terminal' && !this.sandboxOn)) return;
 			untrack(() => {
 				if (this.view !== where) this.view = where;
 				if (where === 'code' && path && path !== this.codePath) this.openFile(path);
+				if (where === 'preview' && focus?.view === 'preview' && focus.device && this.device !== focus.device) {
+					this.device = focus.device;
+				}
 			});
 		});
-		// Moving on your own stops following; so does them leaving.
 		$effect(() => {
 			if (this.following && (!this.followed || this.view !== untrack(() => this.followedView))) this.following = null;
 		});
@@ -153,7 +175,6 @@ export class Workspace {
 		$effect(() => {
 			const link = this.live;
 			if (!link) return;
-			// A request asked or answered, a publish moving on: both read again.
 			return link.onDeployChange(() => {
 				void this.loadRequests();
 				void this.refresh();
@@ -404,6 +425,94 @@ export class Workspace {
 	readonly resources = $derived(this.monitoring?.usage ? resourceRows(this.monitoring.usage) : null);
 	readonly siteNumbers = $derived(this.monitoring?.metrics ? siteStats(this.monitoring.metrics, this.now) : null);
 	readonly sources = $derived(sourceRows(this.monitoring?.metrics?.sources));
+	readonly analytics = $derived(this.monitoring?.metrics ? analyticsSummary(this.monitoring.metrics) : null);
+	readonly topPages = $derived(topPageRows(this.monitoring?.metrics?.top_pages));
+	readonly clientErrors = $derived(clientErrorRows(this.monitoring?.metrics?.client_errors));
+
+	// ── SEO & share preview ───────────────────────────────────────────────────────────────────
+	seoTitle = $state('');
+	seoDescription = $state('');
+	seoOgTitle = $state('');
+	seoOgDescription = $state('');
+	seoOgImageUrl = $state('');
+	seoTwitterCard = $state<'summary_large_image' | 'summary'>('summary_large_image');
+	seoSaving = $state(false);
+	seoUploading = $state(false);
+	#seoSyncedFor = '';
+	syncSeoFromProject() {
+		const seo = this.project.seo;
+		const key = `${this.project.id}:${seo?.title ?? ''}:${seo?.description ?? ''}:${seo?.og_title ?? ''}:${seo?.og_description ?? ''}:${seo?.og_image_url ?? ''}:${seo?.twitter_card ?? ''}`;
+		if (key === this.#seoSyncedFor) return;
+		this.#seoSyncedFor = key;
+		this.seoTitle = seo?.title ?? '';
+		this.seoDescription = seo?.description ?? '';
+		this.seoOgTitle = seo?.og_title ?? '';
+		this.seoOgDescription = seo?.og_description ?? '';
+		this.seoOgImageUrl = seo?.og_image_url ?? '';
+		this.seoTwitterCard = seo?.twitter_card === 'summary' ? 'summary' : 'summary_large_image';
+	}
+	readonly canEditSeo = $derived((this.deploy?.role ?? null) !== 'viewer');
+	readonly sharePreview = $derived({
+		title: this.seoOgTitle.trim() || this.seoTitle.trim() || this.project.name,
+		...(this.seoOgDescription.trim() || this.seoDescription.trim() || this.project.description
+			? { description: this.seoOgDescription.trim() || this.seoDescription.trim() || this.project.description || undefined }
+			: {}),
+		...(this.seoOgImageUrl.trim() ? { image: this.seoOgImageUrl.trim() } : {}),
+	});
+	saveSeo = async (seo: import('$lib/adapters/api').ProjectSeoInput) => {
+		if (this.seoSaving) return;
+		this.seoSaving = true;
+		const result = await pageAction(`/projects/${this.project.id}`, 'seo', {
+			title: seo.title ?? '',
+			description: seo.description ?? '',
+			og_title: seo.og_title ?? '',
+			og_description: seo.og_description ?? '',
+			og_image_url: seo.og_image_url ?? '',
+			twitter_card: seo.twitter_card ?? 'summary_large_image',
+		});
+		this.seoSaving = false;
+		if (!result.ok) {
+			if (result.message) toasts.show({ kind: 'error', title: m.seo_save_failed(), detail: result.message });
+			return;
+		}
+		toasts.show({ kind: 'success', title: m.seo_saved() });
+		await invalidate('app:workspace-project');
+	};
+	uploadSeoBanner = async (file: File) => {
+		if (this.seoUploading) return;
+		this.seoUploading = true;
+		const send = () =>
+			fetch(`/projects/${this.project.id}/seo/banner`, {
+				method: 'POST',
+				headers: { 'content-type': file.type || 'application/octet-stream' },
+				body: file,
+			}).catch(() => null);
+		let response = await send();
+		if (response?.status === 401) {
+			await invalidate('app:workspace-project');
+			response = await send();
+		}
+		this.seoUploading = false;
+		if (!response?.ok) {
+			const detail = response ? (await response.text().catch(() => '')).trim().slice(0, 200) : '';
+			toasts.show({ kind: 'error', title: m.seo_banner_failed(), ...(detail ? { detail } : {}) });
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as { og_image_url?: string } | null;
+		if (body?.og_image_url) this.seoOgImageUrl = body.og_image_url;
+		toasts.show({ kind: 'success', title: m.seo_banner_saved() });
+		await invalidate('app:workspace-project');
+	};
+	removeSeoBanner = async () => {
+		const response = await fetch(`/projects/${this.project.id}/seo/banner`, { method: 'DELETE' }).catch(() => null);
+		if (!response?.ok) {
+			toasts.show({ kind: 'error', title: m.seo_banner_failed() });
+			return;
+		}
+		this.seoOgImageUrl = '';
+		toasts.show({ kind: 'success', title: m.seo_banner_removed() });
+		await invalidate('app:workspace-project');
+	};
 
 	// ── Tokens & cost ─────────────────────────────────────────────────────────────────────────
 	usageMonth = $state<string | null>(null);
@@ -427,16 +536,87 @@ export class Workspace {
 
 	// ── Database ──────────────────────────────────────────────────────────────────────────────
 	dbSource = $state<'development' | 'production'>('development');
+	dbSection = $state<DatabaseSection>('tables');
 	dbTable = $state<string | null>(null);
 	database = $state<DatabaseView | null>(null);
 	dbLoading = $state(false);
+	relay = $state<RelayView | null>(null);
+	relayLoading = $state(false);
+	relayRetrying = $state(false);
+	querySql = $state('');
+	queryRunning = $state(false);
+	queryResult = $state<QueryResult | null>(null);
+	queryError = $state<string | null>(null);
 	async loadDatabase(source: 'development' | 'production', table: string | null) {
 		this.dbLoading = true;
+		this.relayLoading = true;
 		const query = new URLSearchParams({ source, ...(table && { table }) });
-		const response = await fetch(`/projects/${this.project.id}/database?${query}`).catch(() => null);
+		const [dbResp, relayResp] = await Promise.all([
+			fetch(`/projects/${this.project.id}/database?${query}`).catch(() => null),
+			fetch(`/projects/${this.project.id}/database/relay?source=${source}`).catch(() => null),
+		]);
 		this.dbLoading = false;
-		this.database = response ? ((await response.json().catch(() => ({ error: '', status: 503 }))) as DatabaseView) : { error: '', status: 503 };
+		this.relayLoading = false;
+		this.database = dbResp ? ((await dbResp.json().catch(() => ({ error: '', status: 503 }))) as DatabaseView) : { error: '', status: 503 };
+		this.relay = relayResp ? ((await relayResp.json().catch(() => ({ error: '', status: 503 }))) as RelayView) : { error: '', status: 503 };
 	}
+	refreshDatabase = async () => {
+		await this.loadDatabase(this.dbSource, this.dbTable);
+	};
+	setDatabaseSource = (source: 'development' | 'production') => {
+		if (this.dbSource === source) return;
+		this.dbSource = source;
+		this.dbTable = null;
+		this.editingRows = false;
+		this.queryResult = null;
+		this.queryError = null;
+	};
+	selectDatabaseTable = (schemaTable: string) => {
+		this.dbTable = schemaTable;
+		this.editingRows = false;
+	};
+	retryRelay = async () => {
+		this.relayRetrying = true;
+		const response = await fetch(`/projects/${this.project.id}/database/relay?source=${this.dbSource}`, { method: 'POST' }).catch(() => null);
+		this.relayRetrying = false;
+		if (!response?.ok) {
+			const body = response ? ((await response.json().catch(() => null)) as { error?: string } | null) : null;
+			toasts.show({ kind: 'error', title: m.database_failed_title(), detail: body?.error || undefined });
+			return;
+		}
+		await this.loadDatabase(this.dbSource, this.dbTable);
+	};
+	runQuery = async (overrideSql?: string) => {
+		const sql = (overrideSql ?? this.querySql).trim();
+		if (!sql || this.queryRunning) return;
+		if (overrideSql !== undefined) this.querySql = overrideSql;
+		this.queryRunning = true;
+		this.queryError = null;
+		const response = await fetch(`/projects/${this.project.id}/database/query`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ sql, source: this.dbSource }),
+		}).catch(() => null);
+		this.queryRunning = false;
+		if (!response) {
+			this.queryError = m.database_failed_body();
+			this.queryResult = null;
+			return;
+		}
+		const body = (await response.json().catch(() => null)) as (QueryResult & { error?: string }) | null;
+		if (!response.ok || !body || 'error' in body) {
+			this.queryError = body?.error || m.database_failed_body();
+			this.queryResult = null;
+			return;
+		}
+		this.queryResult = body;
+		if (body.rows_affected !== null) void this.loadDatabase(this.dbSource, this.dbTable);
+	};
+	openTableInQuery = (tableName: string) => {
+		const quoted = `"${tableName.replace(/"/g, '""')}"`;
+		this.dbSection = 'query';
+		void this.runQuery(`SELECT * FROM ${quoted} LIMIT 100`);
+	};
 	/** Databases live where apps are published: without it there's nothing to read. */
 	readonly canRead = $derived(this.deploy?.available !== false);
 	editingRows = $state(false);
@@ -461,7 +641,7 @@ export class Workspace {
 		shown.rows[row] = shown.columns.map((name, at) => (name in kept ? kept[name] : raw[at]));
 		toasts.show({ kind: 'success', title: m.database_saved() });
 		return true;
-	}
+	};
 
 	// ── Settings: transfer, take down, delete, rename ─────────────────────────────────────────
 	dialog = $state<'transfer' | 'takedown' | 'delete' | 'rename' | null>(null);
@@ -810,15 +990,131 @@ export class Workspace {
 	readonly peers = $derived((this.live?.people ?? []).map((person, index) => ({ ...person, initials: this.faces[index + 1], peer: peerFor(person.name) })));
 	following = $state<string | null>(null);
 	readonly followed = $derived(this.peers.find((person) => person.user_id === this.following) ?? null);
-	/** Following: go where they go (the terminal only where this workspace has one). */
-	readonly followedView = $derived(this.followed ? ((this.followed.view ?? 'preview') as PaneView) : null);
-	readonly followedPath = $derived(this.followed?.path ?? null);
+	readonly followedFocus = $derived(this.following && this.live ? (this.live.focuses[this.following] ?? null) : null);
+	readonly followedView = $derived(this.followed ? ((this.followed.view ?? this.followedFocus?.view ?? 'preview') as PaneView) : null);
+	readonly followedPath = $derived(this.followed?.path ?? (this.followedFocus?.view === 'code' ? (this.followedFocus.path ?? null) : null));
+	readonly followedDesignFocus = $derived(
+		this.followed && this.view === 'design' && this.followedFocus?.view === 'design'
+			? {
+					panX: this.followedFocus.pan_x,
+					panY: this.followedFocus.pan_y,
+					zoom: this.followedFocus.zoom,
+					wx: this.followedFocus.wx,
+					wy: this.followedFocus.wy,
+				}
+			: null,
+	);
+	readonly followedCodeLine = $derived(
+		this.followed && this.view === 'code' && this.followedFocus?.view === 'code' && (!this.followedFocus.path || this.followedFocus.path === this.codePath)
+			? (this.followedFocus.line ?? null)
+			: null,
+	);
+	readonly followedPreviewFocus = $derived(
+		this.followed && this.view === 'preview' && this.followedFocus?.view === 'preview' ? this.followedFocus : null,
+	);
+	codeLine = $state(1);
+	designFocus = $state<{ panX: number; panY: number; zoom: number; wx?: number; wy?: number } | null>(null);
+	previewFocus = $state<{ scrollX: number; scrollY: number; path: string; rx?: number; ry?: number }>({ scrollX: 0, scrollY: 0, path: '/' });
+	publishFocus = (immediate = false) => {
+		if (!this.live) return;
+		if (this.view === 'design') {
+			this.live.sendFocus(
+				{
+					view: 'design',
+					pan_x: this.designFocus?.panX,
+					pan_y: this.designFocus?.panY,
+					zoom: this.designFocus?.zoom,
+					wx: this.designFocus?.wx,
+					wy: this.designFocus?.wy,
+				},
+				immediate,
+			);
+			return;
+		}
+		if (this.view === 'code') {
+			this.live.sendFocus({ view: 'code', path: this.codePath ?? undefined, line: this.codeLine }, immediate);
+			return;
+		}
+		if (this.view === 'preview') {
+			if (this.device === 'desktop') {
+				this.live.sendFocus(
+					{
+						view: 'preview',
+						device: 'desktop',
+						scroll_x: this.previewFocus.scrollX,
+						scroll_y: this.previewFocus.scrollY,
+						preview_path: this.previewFocus.path,
+						rx: this.previewFocus.rx,
+						ry: this.previewFocus.ry,
+					},
+					immediate,
+				);
+			} else {
+				this.live.sendFocus(
+					{
+						view: 'preview',
+						device: 'phone',
+						scroll_x: this.previewFocus.scrollX,
+						scroll_y: this.previewFocus.scrollY,
+						preview_path: this.previewFocus.path,
+					},
+					immediate,
+				);
+			}
+		}
+	};
+	reportDesignFocus = (focus: { panX: number; panY: number; zoom: number; wx?: number; wy?: number }) => {
+		this.designFocus = focus;
+		if (this.view === 'design') this.publishFocus(false);
+	};
+	reportCodeLine = (line: number) => {
+		if (!Number.isFinite(line) || line < 1) return;
+		this.codeLine = Math.round(line);
+		if (this.view === 'code') this.publishFocus(false);
+	};
+	reportPreviewMessage = (raw: unknown) => {
+		if (!raw || typeof raw !== 'object') return;
+		const msg = raw as { type?: unknown; scrollX?: unknown; scrollY?: unknown; path?: unknown; rx?: unknown; ry?: unknown; force?: unknown };
+		if (msg.type !== 'nomi:preview-state') return;
+		const scrollX = typeof msg.scrollX === 'number' && Number.isFinite(msg.scrollX) ? Math.max(0, msg.scrollX) : this.previewFocus.scrollX;
+		const scrollY = typeof msg.scrollY === 'number' && Number.isFinite(msg.scrollY) ? Math.max(0, msg.scrollY) : this.previewFocus.scrollY;
+		const path = typeof msg.path === 'string' && msg.path ? msg.path.slice(0, 300) : this.previewFocus.path;
+		const rx = typeof msg.rx === 'number' && Number.isFinite(msg.rx) ? Math.min(1, Math.max(0, msg.rx)) : this.previewFocus.rx;
+		const ry = typeof msg.ry === 'number' && Number.isFinite(msg.ry) ? Math.min(1, Math.max(0, msg.ry)) : this.previewFocus.ry;
+		this.previewFocus = { scrollX, scrollY, path, rx, ry };
+		if (this.view === 'preview') {
+			this.publishFocus(Boolean(msg.force));
+			if (this.device === 'desktop' && typeof rx === 'number' && typeof ry === 'number') {
+				this.live?.point('preview', rx, ry);
+			}
+		}
+	};
 	pointerClock = $state(Date.now());
-	readonly pointers = $derived(this.live ? pointersIn(this.live.pointers, this.view, this.pointerClock).map((pointer) => ({ ...pointer, peer: peerFor(pointer.name) })) : []);
+	readonly pointers = $derived.by(() => {
+		if (!this.live) return [];
+		if (this.view === 'preview' && this.device === 'phone') return [];
+		const base = pointersIn(this.live.pointers, this.view, this.pointerClock).map((pointer) => ({ ...pointer, peer: peerFor(pointer.name) }));
+		if (this.followed && this.view === 'design' && this.followedDesignFocus && typeof this.followedDesignFocus.wx === 'number' && typeof this.followedDesignFocus.wy === 'number') {
+			const others = base.filter((pointer) => pointer.user_id !== this.followed?.user_id);
+			return [...others, { user_id: this.followed.user_id, name: this.followed.name, x: 0.5, y: 0.5, view: 'design', at: Date.now(), peer: this.followed.peer }];
+		}
+		if (this.followed && this.view === 'preview' && this.device === 'desktop' && this.followedPreviewFocus && typeof this.followedPreviewFocus.rx === 'number' && typeof this.followedPreviewFocus.ry === 'number') {
+			const others = base.filter((pointer) => pointer.user_id !== this.followed?.user_id);
+			return [...others, { user_id: this.followed.user_id, name: this.followed.name, x: this.followedPreviewFocus.rx, y: this.followedPreviewFocus.ry, view: 'preview', at: Date.now(), peer: this.followed.peer }];
+		}
+		return base;
+	});
 	trackPointer = (event: PointerEvent) => {
+		if (this.view === 'preview' && this.device === 'phone') return;
 		const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
-		this.live?.point(this.view, (event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height);
-	}
+		const x = (event.clientX - box.left) / Math.max(1, box.width);
+		const y = (event.clientY - box.top) / Math.max(1, box.height);
+		this.live?.point(this.view, x, y);
+		if (this.view === 'preview' && this.device === 'desktop') {
+			this.previewFocus = { ...this.previewFocus, rx: Math.min(1, Math.max(0, x)), ry: Math.min(1, Math.max(0, y)) };
+			this.publishFocus(false);
+		}
+	};
 
 	// ── Asks in line ──────────────────────────────────────────────────────────────────────────
 	asks = $state<QueuedAsk[]>([]);

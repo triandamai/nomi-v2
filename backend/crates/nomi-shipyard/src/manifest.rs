@@ -254,6 +254,75 @@ pub fn relay_backend_for_app(app: &str, project_id: &str, env: &str, has_functio
     manifest
 }
 
+/// The platform organization and app key on Shipyard for the single shared development Relay.
+pub const SHARED_DEV_ORG: &str = "nomi-platform";
+pub const SHARED_DEV_ORG_NAME: &str = "Nomi Platform";
+pub const SHARED_DEV_APP: &str = "nomi-dev-relay";
+pub const SHARED_DEV_APP_NAME: &str = "Nomi Dev Relay";
+
+/// Manifest for the single shared development Relay stack on Shipyard: one Postgres, one
+/// PostgREST, one Relay (without `RELAY_PROJECT`, using path routing `/p/<slug>`) and one
+/// functions runtime shared across all projects in dev mode.
+pub fn shared_dev_relay(version: &str) -> Value {
+    let secret = |name: &str| json!({ "secret": secret_name(name, "dev") });
+    let services = vec![
+        json!({
+            "name": "relay",
+            "kind": "web",
+            "path": "relay",
+            "port": RELAY_PORT,
+            "replicas": 1,
+            "env": {
+                "RELAY_DATABASE_URL": { "database": "url" },
+                "RELAY_ENCRYPTION_KEY": secret(SECRET_ENCRYPTION_KEY),
+                "RELAY_CONTROL_KEY": secret(SECRET_CONTROL_KEY),
+                "RELAY_ENV": "dev",
+                "RELAY_ROUTING": "path",
+                "RELAY_POSTGREST_URL": format!("http://postgrest:{POSTGREST_PORT}"),
+                "RELAY_PGRST_PASSWORD": secret(SECRET_PGRST_PASSWORD),
+                "RELAY_FUNCTIONS_URL": format!("http://functions:{FUNCTIONS_PORT}"),
+                "RELAY_FUNCTIONS_SECRET": secret(SECRET_FUNCTIONS_SECRET),
+            },
+        }),
+        json!({
+            "name": "postgrest",
+            "kind": "worker",
+            "path": "postgrest",
+            "replicas": 1,
+            "env": {
+                "PGRST_DB_URI": "postgresql://",
+                "PGHOST": { "database": "host" },
+                "PGPORT": { "database": "port" },
+                "PGDATABASE": { "database": "name" },
+                "PGUSER": AUTHENTICATOR,
+                "PGPASSWORD": secret(SECRET_PGRST_PASSWORD),
+            },
+        }),
+        json!({
+            "name": "functions",
+            "kind": "worker",
+            "path": "functions",
+            "replicas": 1,
+            "env": {
+                "RELAY_FUNCTIONS_SECRET": secret(SECRET_FUNCTIONS_SECRET),
+            },
+        }),
+    ];
+    json!({
+        "services": services,
+        "database": { "engine": "postgres" },
+        "labels": { "nomi.app/role": "shared-dev-relay", "nomi.app/relay-version": version },
+    })
+}
+
+/// [`shared_dev_relay`] with its public domain set to `app` (under `base_domain` when set).
+pub fn shared_dev_relay_for_app(app: &str, version: &str, base_domain: Option<&str>) -> Value {
+    let mut manifest = shared_dev_relay(version);
+    manifest["domain"] = json!({ "service": "relay" });
+    set_domain(&mut manifest, app, base_domain);
+    manifest
+}
+
 /// The source of a backend: one Dockerfile per service, each only naming its image, so building
 /// them just pulls the image.
 pub fn backend_source(images: &Images, has_functions: bool) -> Result<Vec<u8>, String> {
@@ -460,5 +529,25 @@ mod tests {
         assert_eq!(env["NOMI_ANON_KEY"], json!({ "secret": "NOMI_ANON_KEY" }));
         assert_eq!(env["PUBLIC_NOMI_KEY"], json!({ "secret": "NOMI_ANON_KEY" }));
         assert_eq!(env["NOMI_SERVICE_KEY"], json!({ "secret": "NOMI_SERVICE_KEY" }));
+    }
+
+    #[test]
+    fn shared_dev_relay_manifest_omits_relay_project_and_enables_path_routing() {
+        let manifest = shared_dev_relay_for_app(SHARED_DEV_APP, "0.1.5", Some("nomi.app"));
+        let services = manifest["services"].as_array().unwrap();
+        let names: Vec<&str> = services.iter().map(|s| s["name"].as_str().unwrap()).collect();
+        assert_eq!(names, vec!["relay", "postgrest", "functions"]);
+        assert_eq!(manifest["database"]["engine"], "postgres");
+        assert_eq!(manifest["domain"], json!({ "service": "relay", "hostname": "nomi-dev-relay.nomi.app" }));
+        let relay_env = &services[0]["env"];
+        assert!(relay_env.get("RELAY_PROJECT").is_none());
+        assert_eq!(relay_env["RELAY_ENV"], "dev");
+        assert_eq!(relay_env["RELAY_ROUTING"], "path");
+        assert_eq!(relay_env["RELAY_POSTGREST_URL"], "http://postgrest:3000");
+        assert_eq!(relay_env["RELAY_FUNCTIONS_URL"], "http://functions:8000");
+        assert_eq!(relay_env["RELAY_CONTROL_KEY"], json!({ "secret": "DEV_RELAY_CONTROL_KEY" }));
+        assert_eq!(services[1]["env"]["PGPASSWORD"], relay_env["RELAY_PGRST_PASSWORD"]);
+        assert_eq!(services[2]["env"]["RELAY_FUNCTIONS_SECRET"], relay_env["RELAY_FUNCTIONS_SECRET"]);
+        assert_eq!(manifest["labels"]["nomi.app/role"], "shared-dev-relay");
     }
 }

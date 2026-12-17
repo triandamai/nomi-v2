@@ -153,7 +153,7 @@
 	let telling = $state(false);
 	async function tell(text: string) {
 		telling = true;
-		const started = await startChat(text, null);
+		const started = await startChat(text);
 		telling = false;
 		if (started.kind === 'opened') return void goto(started.href);
 		if (started.kind === 'failed') toasts.show({ kind: 'error', title: m.memory_tell_failed(), detail: started.message });

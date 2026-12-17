@@ -170,11 +170,11 @@ impl Stage {
 
 /// What Rena, Sora and Koda read about the order of a build and where this chat is in it.
 pub fn context(stage: Stage) -> String {
-    format!("{}\n\n{} {}", prompts::BUILD_FLOW_GUIDE, prompts::FLOW_NOW, stage.line())
+    format!("{}\n\n{} {}", nomi_soul::body(nomi_soul::ids::BUILD_FLOW_GUIDE), prompts::FLOW_NOW, stage.line())
 }
 
 pub fn media_context(facts: &Facts) -> String {
-    format!("{}\n\n{} {}", prompts::MEDIA_FLOW_GUIDE, prompts::FLOW_NOW, facts.media_line())
+    format!("{}\n\n{} {}", nomi_soul::body(nomi_soul::ids::MEDIA_FLOW_GUIDE), prompts::FLOW_NOW, facts.media_line())
 }
 
 /// What the chat has saved so far.

@@ -1,15 +1,21 @@
 import { fail } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
-import type { Configuration, TestResult } from '$lib/admin/api';
+import type { Configuration, SharedDevRelayStatus, ShipyardBuilderStatus, TestResult } from '$lib/admin/api';
 import { getJson, mustLoad, refuse, send } from '$lib/server/admin';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * Configuration (configuration: view; manage changes it): every setting Nomi reads, section by
- * section, each saved here or from the environment. A section saves on its own; storage and Xendit
- * can be tested.
- */
-export const load: PageServerLoad = async (event) => ({ configuration: mustLoad(await getJson<Configuration>(event, '/api/admin/configuration')) });
+export const load: PageServerLoad = async (event) => {
+	const [configuration, sharedDevRelay, shipyardBuilder] = await Promise.all([
+		getJson<Configuration>(event, '/api/admin/configuration'),
+		getJson<SharedDevRelayStatus>(event, '/api/admin/configuration/relay/dev'),
+		getJson<ShipyardBuilderStatus>(event, '/api/admin/configuration/build_runner/shipyard'),
+	]);
+	return {
+		configuration: mustLoad(configuration),
+		sharedDevRelay: sharedDevRelay.ok ? sharedDevRelay.data : null,
+		shipyardBuilder: shipyardBuilder.ok ? shipyardBuilder.data : null,
+	};
+};
 
 /** A section's name, as the backend names them (lower case, underscores). */
 const SECTION = /^[a-z][a-z_]{0,31}$/;
@@ -34,15 +40,28 @@ export const actions: Actions = {
 		return { action: 'save', ok: true as const, data: { section: read.section } };
 	},
 
-	/** Storage tests what's typed (with the saved secret when it's left empty); Xendit and DOKU test what's saved. */
 	test: async (event) => {
 		const read = sectionValues(await event.request.formData());
-		if (read?.section !== 'storage' && read?.section !== 'xendit' && read?.section !== 'doku') return refuse('test', m.admin_config_section_invalid(), { section: read?.section ?? '' });
+		if (read?.section !== 'storage' && read?.section !== 'hosting' && read?.section !== 'xendit' && read?.section !== 'doku') {
+			return refuse('test', m.admin_config_section_invalid(), { section: read?.section ?? '' });
+		}
 		const tested =
-			read.section === 'storage'
-				? await send<TestResult>(event, '/api/admin/configuration/storage/test', 'POST', { values: read.values })
+			read.section === 'storage' || read.section === 'hosting'
+				? await send<TestResult>(event, `/api/admin/configuration/${read.section}/test`, 'POST', { values: read.values })
 				: await send<TestResult>(event, `/api/admin/payment/${read.section}/test`, 'POST');
 		if (!tested.ok) return failed('test', read.section, tested.problem);
 		return { action: 'test', ok: true as const, data: { section: read.section, ...tested.data } };
+	},
+
+	provisionRelayDev: async (event) => {
+		const provisioned = await send<SharedDevRelayStatus>(event, '/api/admin/configuration/relay/dev/provision', 'POST');
+		if (!provisioned.ok) return failed('provisionRelayDev', 'relay', provisioned.problem);
+		return { action: 'provisionRelayDev', ok: true as const, data: { section: 'relay', status: provisioned.data } };
+	},
+
+	provisionShipyardBuilder: async (event) => {
+		const provisioned = await send<ShipyardBuilderStatus>(event, '/api/admin/configuration/build_runner/shipyard/provision', 'POST');
+		if (!provisioned.ok) return failed('provisionShipyardBuilder', 'build_runner', provisioned.problem);
+		return { action: 'provisionShipyardBuilder', ok: true as const, data: { section: 'build_runner', status: provisioned.data } };
 	},
 };

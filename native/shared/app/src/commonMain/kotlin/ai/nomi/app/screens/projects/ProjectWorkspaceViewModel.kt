@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.projects
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ProjectDeployInfo
 import ai.nomi.data.ProjectInfo
 import ai.nomi.data.ProjectIssueList
@@ -111,7 +111,7 @@ class ProjectWorkspaceViewModel(
             projectEvents(id)
                 .catch { e ->
                     if (e is CancellationException) throw e
-                    AppErrorHandler.handle(e, context = "project workspace: realtime") { _, raw ->
+                    Executor.handle(e, context = "project workspace: realtime") { _, raw ->
                         log("project workspace: realtime failed: $raw")
                     }
                 }
@@ -237,7 +237,7 @@ class ProjectWorkspaceViewModel(
         reportToCenter: Boolean = false,
         onRetry: (() -> Unit)? = null,
         block: suspend () -> T,
-    ): T? = AppErrorHandler.run(
+    ): T? = Executor.run(
         context = "project workspace: $what",
         onError = { error, raw ->
             log("project workspace: $what failed: $raw")

@@ -35,6 +35,16 @@ async fn main() {
     let project_storage = nomi_storage::build_project_store(s3.clone());
     // Turns open attached files from the same place the server stores them.
     nomi_storage::blob::init_attachment_store(s3.clone());
+    // System souls: sync from S3 / seed local .md files so worker turns use live Admin edits.
+    let soul_report = nomi_soul::init(s3.clone()).await;
+    tracing::info!(
+        pulled_from_s3 = soul_report.pulled_from_s3,
+        loaded_from_disk = soul_report.loaded_from_disk,
+        seeded_defaults = soul_report.seeded_defaults,
+        errors = soul_report.errors,
+        "worker system souls ready"
+    );
+    nomi_soul::spawn_sync_loop(std::time::Duration::from_secs(30));
     // Quota notices from turns are emailed through the same SMTP settings as the server's.
     nomi_server::notifications::init_mailer(nomi_mail::configured());
     nomi_server::project_events::init(&mqtt_broker_host, mqtt_broker_port);

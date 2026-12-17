@@ -1,9 +1,13 @@
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
 	AGENT_BRIEFS,
 	BRAIN_BASELINE,
 	BRAIN_SECTIONS,
 	CREW_ROSTER,
+	DESIGN_SKILLS,
 	NOMI_DOMAINS,
 	ONBOARDING_STEPS,
 	WORKSPACES,
@@ -52,6 +56,25 @@ describe('Nomi Source Brain domain catalog', () => {
 		expect(CREW_ROSTER.map((c) => c.name)).toContain('Sora');
 		expect(CREW_ROSTER.map((c) => c.name)).toContain('Koda');
 		expect(CREW_ROSTER.map((c) => c.name)).toContain('Iris');
+	});
+
+	it('gives the design engineer brief only repo paths that exist and the rules the repo enforces today', () => {
+		const brief = AGENT_BRIEFS.find((b) => b.id === 'design-engineer');
+		expect(brief).toBeDefined();
+		const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
+		const paths = brief!.prompt.match(/(?:[\w.-]+\/)+[\w.-]+\.(?:md|ts|mjs|json|sh)\b/g) ?? [];
+		expect(paths.length).toBeGreaterThanOrEqual(8);
+		for (const path of paths) expect(existsSync(resolve(repoRoot, path)), path).toBe(true);
+		for (const rule of ['/redesign', 'nomi_start_task', 'nomi_link_pr', 'BACKEND_TODO.md', 'test:twins', 'catalog.ts', 'npm run i18n', 'Closes KAN-', 'nomi-interface-craft', 'unverified']) {
+			expect(brief!.prompt).toContain(rule);
+		}
+	});
+
+	it('states the real number of bundled design skills wherever the design engineer brief counts them', () => {
+		const brief = AGENT_BRIEFS.find((b) => b.id === 'design-engineer')!;
+		const counts = [...`${brief.whenToUse}\n${brief.prompt}`.matchAll(/(\d+) design skills/g)].map((m) => Number(m[1]));
+		expect(counts.length).toBeGreaterThan(0);
+		for (const count of counts) expect(count).toBe(DESIGN_SKILLS.length);
 	});
 
 	it('contains zero placeholders anywhere in rendered knowledge or JSON context', () => {

@@ -9,7 +9,7 @@ export const LEVELS = ['view', 'write', 'manage'] as const;
 export type Level = (typeof LEVELS)[number];
 
 /** Every admin area, in the backend's console order (ADMIN_RESOURCES). */
-export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal'] as const;
+export const AREAS = ['dashboard', 'user', 'plans', 'notifications', 'models', 'tools', 'agents', 'support', 'maintenance', 'integrations', 'configuration', 'projects', 'legal', 'waitlist'] as const;
 export type Area = (typeof AREAS)[number];
 
 export type Access = Partial<Record<Area, Level>>;
@@ -50,6 +50,7 @@ export type PageKey =
 	| 'overview'
 	| 'live'
 	| 'usage'
+	| 'analytics'
 	| 'users'
 	| 'plans'
 	| 'terms'
@@ -62,13 +63,20 @@ export type PageKey =
 	| 'embedding'
 	| 'tools'
 	| 'crew'
+	| 'souls'
 	| 'dynamicAgents'
 	| 'projects'
+	| 'scaffolds'
 	| 'sandboxes'
 	| 'support'
 	| 'maintenance'
 	| 'integrations'
-	| 'configuration';
+	| 'configuration'
+	| 'publicStorage'
+	| 'waitlist'
+	| 'waitlistPeople'
+	| 'waitlistEmail'
+	| 'beta';
 
 export type AdminPage = { key: PageKey; href: string; area: Area };
 export type NavGroupKey = 'dashboard' | 'people' | 'billing' | 'crew' | 'projects' | 'operations';
@@ -80,6 +88,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'overview', href: '/admin', area: 'dashboard' },
 			{ key: 'live', href: '/admin/agents', area: 'dashboard' },
 			{ key: 'usage', href: '/admin/usage', area: 'dashboard' },
+			{ key: 'analytics', href: '/admin/analytics', area: 'dashboard' },
 		],
 	},
 	{
@@ -88,6 +97,10 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'users', href: '/admin/users', area: 'user' },
 			{ key: 'notifications', href: '/admin/notifications', area: 'notifications' },
 			{ key: 'legal', href: '/admin/legal', area: 'legal' },
+			{ key: 'waitlist', href: '/admin/waitlist', area: 'waitlist' },
+			{ key: 'waitlistPeople', href: '/admin/waitlist/people', area: 'waitlist' },
+			{ key: 'waitlistEmail', href: '/admin/waitlist/email', area: 'waitlist' },
+			{ key: 'beta', href: '/admin/waitlist/beta', area: 'waitlist' },
 		],
 	},
 	{
@@ -107,6 +120,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'embedding', href: '/admin/models/embedding', area: 'models' },
 			{ key: 'tools', href: '/admin/tools', area: 'tools' },
 			{ key: 'crew', href: '/admin/crew', area: 'agents' },
+			{ key: 'souls', href: '/admin/souls', area: 'agents' },
 			{ key: 'dynamicAgents', href: '/admin/dynamic-agents', area: 'agents' },
 		],
 	},
@@ -114,6 +128,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 		key: 'projects',
 		pages: [
 			{ key: 'projects', href: '/admin/projects', area: 'projects' },
+			{ key: 'scaffolds', href: '/admin/scaffolds', area: 'projects' },
 			{ key: 'sandboxes', href: '/admin/sandboxes', area: 'projects' },
 		],
 	},
@@ -124,6 +139,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'maintenance', href: '/admin/maintenance', area: 'maintenance' },
 			{ key: 'integrations', href: '/admin/integrations', area: 'integrations' },
 			{ key: 'configuration', href: '/admin/configuration', area: 'configuration' },
+			{ key: 'publicStorage', href: '/admin/storage/public', area: 'configuration' },
 		],
 	},
 ];

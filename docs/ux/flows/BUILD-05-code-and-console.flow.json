@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "BUILD-05",
+  "route": "/(app)/projects/[id]",
+  "previewUrl": "/redesign?view=build&tool=code",
+  "sections": [
+    {
+      "id": "build-05-primary",
+      "title": "BUILD-05 — Read the code and the live logs",
+      "frameIds": [
+        "build-05-desktop",
+        "build-05-mobile"
+      ]
+    },
+    {
+      "id": "build-05-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "build-05-empty",
+        "build-05-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "build-05-desktop",
+      "name": "BUILD-05 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Open the Code tab."
+    },
+    {
+      "id": "build-05-mobile",
+      "name": "BUILD-05 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Pick a file in the tree."
+    },
+    {
+      "id": "build-05-empty",
+      "name": "BUILD-05 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet: app with no files yet."
+    },
+    {
+      "id": "build-05-error",
+      "name": "BUILD-05 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet: file failed to load. The console always says \"0 errors\" in the preview."
+    }
+  ],
+  "edges": [
+    {
+      "id": "build-05-e1",
+      "fromFrameId": "build-05-desktop",
+      "toFrameId": "build-05-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-05-e2",
+      "fromFrameId": "build-05-empty",
+      "toFrameId": "build-05-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "build-05-e3",
+      "fromFrameId": "build-05-desktop",
+      "toFrameId": "build-05-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

@@ -9,15 +9,29 @@ import type { Actions, PageServerLoad } from './$types';
 /** Settings › Workspace (App / Settings / Workspace wZm9B): one workspace, its people and invites. */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:workspace');
-	const data = await workspaces.loadWorkspace(event, event.params.id);
+	const [data, support] = await Promise.all([
+		workspaces.loadWorkspace(event, event.params.id),
+		workspaces.loadSupportKeys(event, event.params.id),
+	]);
 	if (!data.detail) error(data.status === 503 ? 503 : 404, { message: data.status === 503 ? m.workspaces_load_failed() : m.workspace_not_found() });
 	const people = data.detail.members.length;
-	return { title: data.detail.name, meta: people === 1 ? m.workspace_only_you() : m.workspace_members({ count: people }), ...data };
+	return { title: data.detail.name, meta: people === 1 ? m.workspace_only_you() : m.workspace_members({ count: people }), ...data, support };
 };
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();
+const rawField = (form: FormData, name: string) => String(form.get(name) ?? '');
 const ROLES: OrgRole[] = ['owner', 'admin', 'member'];
+const KB_SOURCES: workspaces.KbSourceType[] = ['markdown', 'llms_txt', 'url', 'kb_articles'];
+const GEN_UI_SOURCES: workspaces.GenUiSourceType[] = ['markdown', 'llms_txt', 'url'];
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });
+
+function parseKbSource(raw: string): workspaces.KbSourceType {
+	return KB_SOURCES.includes(raw as workspaces.KbSourceType) ? (raw as workspaces.KbSourceType) : 'markdown';
+}
+
+function parseGenUiSource(raw: string): workspaces.GenUiSourceType {
+	return GEN_UI_SOURCES.includes(raw as workspaces.GenUiSourceType) ? (raw as workspaces.GenUiSourceType) : 'markdown';
+}
 
 export const actions: Actions = {
 	rename: async (event) => {
@@ -67,5 +81,48 @@ export const actions: Actions = {
 		const sent = await workspaces.removeMember(event, event.params.id, data.detail.me);
 		if (!sent.ok) return refused(sent);
 		redirect(303, `/settings/workspaces?left=${encodeURIComponent(data.detail.name)}`);
+	},
+	supportCreate: async (event) => {
+		const form = await event.request.formData();
+		const name = field(form, 'name');
+		if (!name) return fail(400, { message: 'Key name is required' });
+		const sent = await workspaces.createSupportKey(event, event.params.id, {
+			name,
+			product_name: field(form, 'product_name'),
+			gen_ui_enabled: field(form, 'gen_ui_enabled') === 'true',
+			gen_ui_source_type: parseGenUiSource(field(form, 'gen_ui_source_type')),
+			gen_ui_catalog: rawField(form, 'gen_ui_catalog').trim(),
+			gen_ui_url: field(form, 'gen_ui_url'),
+			kb_source_type: parseKbSource(field(form, 'kb_source_type')),
+			kb_markdown: rawField(form, 'kb_markdown'),
+			kb_url: field(form, 'kb_url'),
+			webhook_url: field(form, 'webhook_url'),
+		});
+		return sent.ok ? { created: sent.data } : refused(sent);
+	},
+	supportUpdate: async (event) => {
+		const form = await event.request.formData();
+		const keyId = field(form, 'key_id');
+		if (!keyId) return fail(400, { message: m.action_failed() });
+		const sent = await workspaces.updateSupportKey(event, event.params.id, keyId, {
+			name: field(form, 'name') || undefined,
+			product_name: field(form, 'product_name'),
+			gen_ui_enabled: field(form, 'gen_ui_enabled') === 'true',
+			gen_ui_source_type: parseGenUiSource(field(form, 'gen_ui_source_type')),
+			gen_ui_catalog: rawField(form, 'gen_ui_catalog').trim(),
+			gen_ui_url: field(form, 'gen_ui_url'),
+			kb_source_type: parseKbSource(field(form, 'kb_source_type')),
+			kb_markdown: rawField(form, 'kb_markdown'),
+			kb_url: field(form, 'kb_url'),
+			webhook_url: field(form, 'webhook_url'),
+			rotate_webhook_secret: field(form, 'rotate_webhook_secret') === 'true',
+		});
+		return sent.ok ? { updated: sent.data } : refused(sent);
+	},
+	supportRevoke: async (event) => {
+		const keyId = field(await event.request.formData(), 'key_id');
+		if (!keyId) return fail(400, { message: m.action_failed() });
+		const sent = await workspaces.revokeSupportKey(event, event.params.id, keyId);
+		return sent.ok ? { revoked: keyId } : refused(sent);
 	},
 };

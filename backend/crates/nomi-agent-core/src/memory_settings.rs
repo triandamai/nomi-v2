@@ -284,7 +284,7 @@ pub async fn refresh_profile(
         input.push_str(&format!("- ({kind}) {content}\n"));
     }
     let request = LlmRequest {
-        system: Some(crate::prompts::MEMORY_PROFILE_SYSTEM_PROMPT.to_string()),
+        system: Some(nomi_soul::body(nomi_soul::ids::MEMORY_PROFILE)),
         messages: vec![LlmMessage {
             role: LlmRole::User,
             content: vec![ContentBlock::Text { text: input }],
@@ -311,15 +311,28 @@ pub async fn refresh_profile(
     else {
         return Ok(false);
     };
-    sqlx::query(
-        "INSERT INTO memory_profiles (user_id, text, updated_at) VALUES ($1, $2, now()) \
-         ON CONFLICT (user_id) DO UPDATE SET text = $2, updated_at = now()",
-    )
-    .bind(user_id)
-    .bind(&text)
-    .execute(pool)
-    .await?;
-    Ok(true)
+    let rows_affected = match current.updated_at {
+        None => sqlx::query(
+            "INSERT INTO memory_profiles (user_id, text, updated_at) VALUES ($1, $2, now()) \
+             ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(user_id)
+        .bind(&text)
+        .execute(pool)
+        .await?
+        .rows_affected(),
+        Some(expected_updated_at) => sqlx::query(
+            "UPDATE memory_profiles SET text = $2, updated_at = now() \
+             WHERE user_id = $1 AND updated_at = $3",
+        )
+        .bind(user_id)
+        .bind(&text)
+        .bind(expected_updated_at)
+        .execute(pool)
+        .await?
+        .rows_affected(),
+    };
+    Ok(rows_affected > 0)
 }
 
 #[cfg(test)]

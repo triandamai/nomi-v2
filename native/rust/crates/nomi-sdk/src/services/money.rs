@@ -193,3 +193,88 @@ impl Services {
         self.call(Method::PUT, &[MONEY, BUDGETS], Some(&body)).await
     }
 }
+
+const CENTS_PER_UNIT_INT: i64 = 100;
+const MONTHS_IN_YEAR: i32 = 12;
+
+/// Parses a decimal currency string (e.g. `"19.99"`) into exact cents without floating-point drift.
+#[uniffi::export]
+pub fn parse_amount_cents(amount_text: String) -> Option<i64> {
+    let trimmed = amount_text.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (negative, unsigned) = if let Some(rest) = trimmed.strip_prefix('-') {
+        (true, rest)
+    } else if let Some(rest) = trimmed.strip_prefix('+') {
+        (false, rest)
+    } else {
+        (false, trimmed)
+    };
+    let mut parts = unsigned.split('.');
+    let whole_str = parts.next().unwrap_or("");
+    let frac_str = parts.next().unwrap_or("");
+    if parts.next().is_some() {
+        return None;
+    }
+    let whole: i64 = if whole_str.is_empty() {
+        0
+    } else {
+        whole_str.parse().ok()?
+    };
+    if frac_str.chars().any(|c| !c.is_ascii_digit()) {
+        return None;
+    }
+    let mut padded = frac_str.to_string();
+    while padded.len() < 2 {
+        padded.push('0');
+    }
+    let frac_cents: i64 = padded[..2].parse().ok()?;
+    let cents = whole
+        .checked_mul(CENTS_PER_UNIT_INT)?
+        .checked_add(frac_cents)?;
+    Some(if negative { -cents } else { cents })
+}
+
+/// Shifts a `YYYY-MM` month string by `delta` months.
+#[uniffi::export]
+pub fn shift_year_month(month: String, delta: i32) -> Option<String> {
+    let trimmed = month.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (year_str, month_str) = trimmed.split_once('-')?;
+    let year: i32 = year_str.parse().ok()?;
+    let month_num: i32 = month_str.parse().ok()?;
+    let total_months = year * MONTHS_IN_YEAR + (month_num - 1) + delta;
+    let next_year = total_months.div_euclid(MONTHS_IN_YEAR);
+    let next_month = total_months.rem_euclid(MONTHS_IN_YEAR) + 1;
+    Some(format!("{next_year}-{next_month:02}"))
+}
+
+#[cfg(test)]
+mod money_math_tests {
+    use super::*;
+
+    #[test]
+    fn parses_currency_amounts_without_float_drift() {
+        assert_eq!(parse_amount_cents("19.99".into()), Some(1999));
+        assert_eq!(parse_amount_cents("-5.5".into()), Some(-550));
+        assert_eq!(parse_amount_cents(".75".into()), Some(75));
+        assert_eq!(parse_amount_cents("".into()), None);
+        assert_eq!(parse_amount_cents("1.2.3".into()), None);
+    }
+
+    #[test]
+    fn shifts_year_month_across_year_boundaries() {
+        assert_eq!(
+            shift_year_month("2026-01".into(), -1).as_deref(),
+            Some("2025-12")
+        );
+        assert_eq!(
+            shift_year_month("2026-12".into(), 1).as_deref(),
+            Some("2027-01")
+        );
+        assert_eq!(shift_year_month("".into(), 1), None);
+    }
+}

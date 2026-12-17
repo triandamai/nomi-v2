@@ -24,6 +24,31 @@ describe('parseChatEvent', () => {
 		expect(parseChatEvent('{"kind":"AgentPhaseChanged","agent_session_id":"s1","phase":"thinking","detail":null,"model":7}')).toBeNull();
 	});
 
+	it('reads Maya make_file lifecycle events', () => {
+		expect(parseChatEvent('{"kind":"file_generating","file_id":"f1","name":"may.csv","step":"writing rows","started_at":"2026-11-18T10:00:00Z"}')).toEqual({
+			kind: 'file_generating',
+			file_id: 'f1',
+			name: 'may.csv',
+			step: 'writing rows',
+			started_at: '2026-11-18T10:00:00Z',
+		});
+		expect(parseChatEvent('{"kind":"file_ready","file_id":"f1","name":"may.csv","mime":"text/csv","size":420,"rows":12,"summary":"May expenses"}')).toEqual({
+			kind: 'file_ready',
+			file_id: 'f1',
+			name: 'may.csv',
+			mime: 'text/csv',
+			size: 420,
+			rows: 12,
+			summary: 'May expenses',
+		});
+		expect(parseChatEvent('{"kind":"file_failed","file_id":"f1","code":"write_failed"}')).toEqual({
+			kind: 'file_failed',
+			file_id: 'f1',
+			code: 'write_failed',
+		});
+		expect(parseChatEvent('{"kind":"file_failed","file_id":"f1","code":"unknown"}')).toBeNull();
+	});
+
 	it('drops anything it can’t read or doesn’t know', () => {
 		expect(parseChatEvent('not json')).toBeNull();
 		expect(parseChatEvent('{"kind":"SomethingNew"}')).toBeNull();

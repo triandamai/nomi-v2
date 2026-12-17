@@ -18,6 +18,7 @@ nomi-tools-reminders = { path = "../nomi-tools-reminders" }
 nomi-llm = { path = "../nomi-llm" }
 nomi-embedding = { path = "../nomi-embedding" }
 nomi-realtime = { path = "../nomi-realtime" }
+nomi-soul = { path = "../nomi-soul" }
 nomi-storage = { path = "../nomi-storage" }
 nomi-attachments = { path = "../nomi-attachments" }
 nomi-usage = { path = "../nomi-usage" }

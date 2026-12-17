@@ -1,10 +1,12 @@
 package ai.nomi.app
 
+import ai.nomi.data.NativeGoogleSignInResult
 import androidx.compose.runtime.Composable
 
 /**
- * Opens the web's Google hand-off page so its answer comes back as a `nomi://auth/google` link (delivered to
- * [ai.nomi.data.GoogleSignInReturns]); null where the platform can't receive that link.
+ * Returns a suspend launcher for native Google Sign-In on this platform (Android Credential
+ * Manager, iOS GoogleSignIn-iOS, or Desktop localhost loopback OAuth via Rust SDK), or `null`
+ * when Google Sign-In isn't configured for this build.
  */
 @Composable
-expect fun rememberGoogleSignIn(): ((String) -> Unit)?
+expect fun rememberGoogleSignIn(): (suspend () -> NativeGoogleSignInResult)?

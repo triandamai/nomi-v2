@@ -4,7 +4,7 @@ import ai.nomi.core.AppError
 import ai.nomi.data.AddressChange
 import ai.nomi.data.AddressCheck
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.DataQueryResult
 import ai.nomi.data.ProjectAddress
 import ai.nomi.data.ProjectData
@@ -172,7 +172,7 @@ class ProjectToolsViewModel(
         if (state.sql.isBlank() || state.running) return
         viewModelScope.launch {
             mutableData.update { it.copy(running = true, queryError = null) }
-            val result = AppErrorHandler.run(
+            val result = Executor.run(
                 context = "project tools: query",
                 onError = { error, raw ->
                     log("project tools: query failed: $raw")
@@ -249,7 +249,7 @@ class ProjectToolsViewModel(
         reportToCenter: Boolean = false,
         onRetry: (() -> Unit)? = null,
         block: suspend () -> T,
-    ): T? = AppErrorHandler.run(
+    ): T? = Executor.run(
         context = "project tools: $what",
         onError = { error, raw ->
             log("project tools: $what failed: $raw")

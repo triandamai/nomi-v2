@@ -155,34 +155,15 @@ async fn back_to_pending(pool: &PgPool, id: Uuid) {
 }
 
 /// What to ask the model for each kind of file.
-pub fn instructions(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Image => {
-            "Describe this image for an assistant that can't see it and will act on it later. Say what it is \
-             (a receipt, a screenshot, a photo of a document, a chart, a photo) and what it shows. Copy every \
-             piece of text in it word for word: on a receipt the shop, date, each item with its price, taxes \
-             and the total; on a screenshot the messages, buttons or error text; on a document its text. \
-             Plain text, no preamble."
-        }
-        Kind::Voice => {
-            "This is a voice note someone recorded for their assistant. Transcribe it word for word, in the \
-             language it's spoken in. Output only the transcript."
-        }
-        Kind::Audio => {
-            "Transcribe this recording word for word, in the language it's spoken in. If more than one \
-             person speaks, start each turn with a label (Speaker 1:, Speaker 2:). Output only the transcript."
-        }
-        Kind::Video => {
-            "Describe this video for an assistant that can't watch it. First a one-paragraph summary. Then \
-             what happens, scene by scene, each with a rough timestamp (0:00). Copy any text shown on screen. \
-             Then, under \"Transcript:\", everything that's said, word for word. Plain text, no preamble."
-        }
-        _ => {
-            "Copy out all the text in this document, page by page, each page starting with \"## Page N\". \
-             Keep tables as rows with cells separated by \" | \". Describe charts and pictures in a sentence. \
-             Output only the document's content."
-        }
-    }
+pub fn instructions(kind: Kind) -> String {
+    let id = match kind {
+        Kind::Image => nomi_soul::ids::ATTACHMENT_IMAGE,
+        Kind::Voice => nomi_soul::ids::ATTACHMENT_VOICE,
+        Kind::Audio => nomi_soul::ids::ATTACHMENT_AUDIO,
+        Kind::Video => nomi_soul::ids::ATTACHMENT_VIDEO,
+        _ => nomi_soul::ids::ATTACHMENT_DOCUMENT,
+    };
+    nomi_soul::body(id)
 }
 
 /// `Ok(None)` when no model here can open this kind of file.

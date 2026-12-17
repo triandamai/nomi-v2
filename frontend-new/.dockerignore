@@ -16,3 +16,4 @@ e2e
 build-gallery
 coverage
 .e2e-coverage
+.wrangler

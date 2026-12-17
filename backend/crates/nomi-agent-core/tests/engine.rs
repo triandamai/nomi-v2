@@ -2800,3 +2800,50 @@ async fn the_same_call_again_and_again_stops_at_the_step_limit(pool: PgPool) {
     let (_, result) = run_with_echo(&pool, same).await;
     assert!(matches!(result, Err(TurnError::ToolLoopExceeded)), "the same call again and again isn't progress");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn selected_gen_ui_source_is_injected_into_agent_system_prompt(pool: PgPool) {
+    let session_id = seed_session(&pool).await;
+    let (user_id, agent_session_id) = seed_agent_session(&pool, session_id).await;
+
+    nomi_agent_core::gen_ui_sources::create(
+        &pool,
+        user_id,
+        "Acme UI",
+        nomi_agent_core::gen_ui_sources::GenUiSourceKind::Markdown,
+        None,
+        "# Acme Components\n- SuperButton",
+        None,
+        true,
+    )
+    .await
+    .unwrap();
+
+    let mut conn = pool.acquire().await.unwrap();
+    let provider = FakeLlmProvider::sequence(vec![text_response("Ready.", StopReason::EndTurn)]);
+    let embedding_provider = FakeEmbeddingProvider::success(vec![0.0; 1536]);
+    let registry = AgentRegistry::new(vec![Box::new(TestAgent)]);
+
+    let outcome = run_agent_turn(
+        &mut conn,
+        None,
+        None,
+        &provider,
+        &embedding_provider,
+        &registry,
+        &TestAgent,
+        session_id,
+        agent_session_id,
+        user_id,
+        vec![],
+        100,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(outcome, LoopOutcome::Reply { .. }));
+    let requests = provider.received_requests.lock().unwrap();
+    assert_eq!(requests.len(), 1);
+    let system = requests[0].system.as_deref().unwrap_or_default();
+    assert!(system.contains("Acme UI"));
+    assert!(system.contains("SuperButton"));
+}

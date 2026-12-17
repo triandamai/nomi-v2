@@ -1,6 +1,6 @@
 import { Marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-import { getSingletonHighlighter, type BundledLanguage, type Highlighter } from 'shiki';
+import { SHIKI_THEMES, SHIKI_TOKENIZE_TIME_LIMIT, loadShikiLanguage, resolveLanguage, type SupportedLanguage } from './shiki';
 
 // A chat message's markdown as sanitised HTML, rendered on the server (a page load, or one
 // message fetched when it lands), so no highlighter, grammar or theme ships to the browser.
@@ -8,39 +8,6 @@ import { getSingletonHighlighter, type BundledLanguage, type Highlighter } from 
 // tab; a page of its own (a legal document) opens only other sites in one and gives its headings
 // ids, for its table of contents (`MarkdownOptions`). Code is highlighted in both themes at once (shiki's --shiki-light / --shiki-dark custom
 // properties), which the Prose component picks between by the page's theme.
-
-const SHIKI_THEMES = { light: 'github-light', dark: 'github-dark' } as const;
-
-// The languages a chat realistically shows, not the full bundle.
-const SHIKI_LANGS: BundledLanguage[] = [
-	'javascript',
-	'typescript',
-	'jsx',
-	'tsx',
-	'json',
-	'python',
-	'rust',
-	'go',
-	'java',
-	'kotlin',
-	'bash',
-	'shell',
-	'sql',
-	'html',
-	'css',
-	'yaml',
-	'toml',
-	'markdown',
-	'diff',
-	'dockerfile',
-];
-
-let highlighterPromise: Promise<Highlighter> | undefined;
-
-function getHighlighter(): Promise<Highlighter> {
-	highlighterPromise ??= getSingletonHighlighter({ themes: [SHIKI_THEMES.light, SHIKI_THEMES.dark], langs: SHIKI_LANGS });
-	return highlighterPromise;
-}
 
 function escapeHtml(text: string): string {
 	return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -109,17 +76,31 @@ function withHeadingIds(html: string): string {
 /** Never throws: a markdown or highlighter failure degrades to the escaped text. */
 export async function renderMarkdown(source: string, options: MarkdownOptions = {}): Promise<string> {
 	try {
-		const highlighter = await getHighlighter();
-		const loaded = new Set(highlighter.getLoadedLanguages());
+		const fencedLangs = new Set<SupportedLanguage>();
+		for (const match of source.matchAll(/```([^\s`]+)/g)) {
+			const resolved = resolveLanguage(match[1]);
+			if (resolved) fencedLangs.add(resolved);
+		}
+		const loaded = new Map<SupportedLanguage, Awaited<ReturnType<typeof loadShikiLanguage>>>();
+		if (fencedLangs.size > 0) {
+			await Promise.all(
+				[...fencedLangs].map(async (lang) => {
+					const ready = await loadShikiLanguage(lang).catch(() => null);
+					if (ready) loaded.set(lang, ready);
+				}),
+			);
+		}
 		const marked = new Marked({ gfm: true, breaks: true });
 		marked.use({
 			renderer: {
 				code({ text, lang }) {
 					const language = lang?.trim().split(/\s+/)[0];
-					if (language && loaded.has(language)) {
+					const resolved = resolveLanguage(language);
+					const ready = resolved ? loaded.get(resolved) : null;
+					if (language && ready) {
 						try {
 							// No default colour: each token carries both, and the page's theme picks one.
-							return withLangAttribute(highlighter.codeToHtml(text, { lang: language, themes: SHIKI_THEMES, defaultColor: false }), language);
+							return withLangAttribute(ready.highlighter.codeToHtml(text, { lang: ready.lang, themes: SHIKI_THEMES, defaultColor: false, tokenizeTimeLimit: SHIKI_TOKENIZE_TIME_LIMIT }), language);
 						} catch {
 							// A grammar edge case falls through to the plain block below.
 						}

@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "SET-03",
+  "route": "/(app)/settings/memory",
+  "sections": [
+    {
+      "id": "set-03-primary",
+      "title": "SET-03 — See and edit what Nomi remembers",
+      "frameIds": [
+        "set-03-desktop",
+        "set-03-mobile"
+      ]
+    },
+    {
+      "id": "set-03-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-03-empty",
+        "set-03-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-03-desktop",
+      "name": "SET-03 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/memory",
+      "caption": "Open /settings/memory with real Indonesian builder context."
+    },
+    {
+      "id": "set-03-mobile",
+      "name": "SET-03 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/memory",
+      "caption": "Complete the primary action and review feedback."
+    },
+    {
+      "id": "set-03-empty",
+      "name": "SET-03 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/memory",
+      "caption": "Not designed yet."
+    },
+    {
+      "id": "set-03-error",
+      "name": "SET-03 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/memory",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-03-e1",
+      "fromFrameId": "set-03-desktop",
+      "toFrameId": "set-03-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-03-e2",
+      "fromFrameId": "set-03-empty",
+      "toFrameId": "set-03-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-03-e3",
+      "fromFrameId": "set-03-desktop",
+      "toFrameId": "set-03-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

@@ -2,16 +2,32 @@
 //! signed-in person, and the people and projects tests start from.
 #![allow(dead_code)]
 
+use std::sync::{Arc, LazyLock};
+
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
 use nomi_server::app::{build_router, AppState};
+use nomi_server::dns::{RecordKind, StaticDns};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 pub const SECRET: &str = "test-secret-do-not-use-in-prod";
+
+static TEST_DNS: LazyLock<Arc<StaticDns>> = LazyLock::new(|| {
+    let dns = Arc::new(StaticDns::default());
+    for domain in ["kopisenja.id", "contoh.id", "pt-maju.co.id", "gmail.com", "nomi.build"] {
+        dns.set(domain, RecordKind::Mx, &["10 mail.test"]);
+    }
+    nomi_server::dns::install(dns.clone());
+    dns
+});
+
+pub fn dns() -> &'static Arc<StaticDns> {
+    &TEST_DNS
+}
 
 pub fn state(pool: PgPool) -> AppState {
     AppState {

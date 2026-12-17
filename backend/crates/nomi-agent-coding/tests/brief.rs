@@ -263,3 +263,17 @@ async fn an_approved_design_is_in_the_brief_where_design_is_rolled_out(pool: PgP
     let off = agent().domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &messages).await.expect("a brief");
     assert_eq!(off, before, "with Design off the brief is what it always was");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn brief_uses_interactor_environment_and_runtime_note(pool: PgPool) {
+    use nomi_agent_core::code_interactor::{CodeEnvironmentKind, InMemoryCodeInteractor};
+    use std::sync::Arc;
+
+    let seeded = seed(&pool).await;
+    let interactor = Arc::new(InMemoryCodeInteractor::new(CodeEnvironmentKind::BoatSandbox));
+    let coding = CodingAgent::new(nomi_test_support::test_project_storage()).with_code_interactor(interactor);
+    let messages = vec![said(&format!("Project {}: build it", seeded.project_id))];
+    let mut conn = pool.acquire().await.unwrap();
+    let brief = coding.domain_context(&mut conn, None, seeded.session_id, seeded.user_id, &messages).await.expect("a brief");
+    assert!(brief.contains("sandbox on Nomi's servers"), "remote sandbox interactor includes the sandbox guide");
+}

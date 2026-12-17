@@ -2,7 +2,7 @@ import { isRedirect, json } from '@sveltejs/kit';
 import { apiFetch, type ApiEvent } from './api';
 import * as chat from './chat';
 import { forgetMemory } from './memory';
-import { addStudioFeedback, approveStudioVersion, loadStudio, publishStudioVersion } from './designStudio';
+import { addStudioFeedback, approveStudioVersion, loadStudio, publishStudioVersion, selectAndBuildStudioDirection, swapStudioPalette } from './designStudio';
 
 // The chat page's own JSON endpoints (/chat/[id]/api/…, and POST /chat to start one): the page
 // calls them with fetch, they call the backend as the person through `chat`. A sign-in that can't
@@ -74,6 +74,28 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				const outcome = await approveStudioVersion(event, sessionId, body.version, text(body.note) ? body.note : null);
 				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
 			}
+			if (method === 'POST' && path.length === 2 && path[1] === 'select-and-build') {
+				const body = await read(request);
+				if (typeof body.version !== 'number') return bad();
+				const outcome = await selectAndBuildStudioDirection(event, sessionId, {
+					version: body.version,
+					direction_id: text(body.direction_id) ? body.direction_id : null,
+					screen_id: text(body.screen_id) ? body.screen_id : null,
+					note: text(body.note) ? body.note : null,
+				});
+				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
+			}
+			if (method === 'POST' && path.length === 2 && path[1] === 'swap-palette') {
+				const body = await read(request);
+				if (typeof body.version !== 'number') return bad();
+				const outcome = await swapStudioPalette(event, sessionId, {
+					version: body.version,
+					palette_id: text(body.palette_id) ? body.palette_id : null,
+					screen_id: text(body.screen_id) ? body.screen_id : null,
+					palette: body.palette && typeof body.palette === 'object' ? (body.palette as Record<string, unknown>) : null,
+				});
+				return outcome.ok ? json(outcome.data, { status: 201 }) : json({ error: outcome.message, message: outcome.message }, { status: outcome.status });
+			}
 			if (method === 'POST' && path.length === 2 && path[1] === 'publish') {
 				const body = await read(request);
 				if (typeof body.version !== 'number') return bad();
@@ -95,6 +117,44 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				if (!text(body.text) || !body.text.trim()) return bad();
 				const sent = await chat.sendMessage(event, sessionId, body.text);
 				return sent.ok ? json({ ok: true }, { status: 202 }) : json({ error: sent.message, message: sent.message }, { status: sent.status });
+			}
+			return json({ error: 'not_found' }, { status: 404 });
+		}
+		// Files the crew made in this chat (`make_file`): download, row/text preview, delete, and remake.
+		if (path[0] === 'files' && path[1]) {
+			const fileId = encodeURIComponent(path[1]);
+			const base = `/api/sessions/${encodeURIComponent(sessionId)}/files/${fileId}`;
+			if (method === 'GET' && path.length === 3 && path[2] === 'content') {
+				const range = request.headers.get('range');
+				const response = await apiFetch(event, `${base}/content`, range ? { headers: { range } } : undefined);
+				if (!response.ok) return json({ error: 'file_unavailable' }, { status: response.status });
+				const headers = new Headers();
+				for (const name of ['content-type', 'content-disposition', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'x-content-type-options']) {
+					const value = response.headers.get(name);
+					if (value) headers.set(name, value);
+				}
+				if (new URL(request.url).searchParams.has('download')) {
+					const disposition = headers.get('content-disposition');
+					if (disposition) headers.set('content-disposition', disposition.replace(/^inline/, 'attachment'));
+				}
+				return new Response(response.body, { status: response.status, headers });
+			}
+			if (method === 'GET' && path.length === 3 && path[2] === 'preview') {
+				const rows = new URL(request.url).searchParams.get('rows');
+				const suffix = rows && /^\d+$/.test(rows) ? `?rows=${rows}` : '';
+				const response = await apiFetch(event, `${base}/preview${suffix}`);
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data) : json({ error: 'preview_failed' }, { status: response.ok ? 502 : response.status });
+			}
+			if (method === 'DELETE' && path.length === 2) {
+				const response = await apiFetch(event, base, { method: 'DELETE' });
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data) : json({ error: 'delete_failed' }, { status: response.ok ? 502 : response.status });
+			}
+			if (method === 'POST' && path.length === 3 && path[2] === 'remake') {
+				const response = await apiFetch(event, `${base}/remake`, { method: 'POST' });
+				const data = await response.json().catch(() => null);
+				return response.ok && data ? json(data, { status: 202 }) : json({ error: 'remake_failed' }, { status: response.ok ? 502 : response.status });
 			}
 			return json({ error: 'not_found' }, { status: 404 });
 		}

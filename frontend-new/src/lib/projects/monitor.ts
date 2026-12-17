@@ -75,3 +75,33 @@ export function resourceRows(usage: ContainerUsage[]) {
 		bandwidth: `${megabytes(sum((stats) => stats.net_rx_bytes + stats.net_tx_bytes))} MB`,
 	};
 }
+
+export function analyticsSummary(metrics: ProjectMetrics) {
+	const pageviews = metrics.pageviews ?? null;
+	const uniqueVisitors = metrics.unique_visitors ?? metrics.totals.visitors ?? null;
+	const clientErrorCount = metrics.client_error_count ?? null;
+	const p95Load = metrics.p95_load_ms ?? null;
+	return {
+		pageviews: pageviews === null ? null : whole(pageviews),
+		uniqueVisitors: uniqueVisitors === null ? null : whole(uniqueVisitors),
+		clientErrorCount: clientErrorCount === null ? null : whole(clientErrorCount),
+		p95Load: p95Load === null ? null : `${whole(p95Load)} ms`,
+	};
+}
+
+export function topPageRows(pages: { path: string; views: number }[] | null | undefined): { path: string; value: string }[] | null {
+	if (!pages) return null;
+	return [...pages].sort((a, b) => b.views - a.views || a.path.localeCompare(b.path)).map((page) => ({ path: page.path, value: whole(page.views) }));
+}
+
+export function clientErrorRows(
+	errors: { message: string; path: string | null; count: number; last_seen: string }[] | null | undefined,
+): { message: string; path: string | null; count: string; lastSeen: string }[] | null {
+	if (!errors) return null;
+	return errors.map((entry) => ({
+		message: entry.message,
+		path: entry.path,
+		count: whole(entry.count),
+		lastSeen: entry.last_seen,
+	}));
+}

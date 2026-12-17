@@ -14,14 +14,27 @@ import { crewIdOf } from './chat';
 type Scalar = string | number | boolean;
 type Format = 'text' | 'number' | 'money' | 'percent' | 'date' | 'date_time';
 
+export type BlockTone = 'neutral' | 'positive' | 'negative' | 'warning';
+export type BlockFormat = 'text' | 'number' | 'money' | 'percent' | 'date' | 'date_time';
+export type DiffLineItem = { kind: 'context' | 'add' | 'del'; old?: number; new?: number; text: string };
+export type DiffHunkItem = { header: string; lines: DiffLineItem[] };
+export type DiffFileItem = { path: string; status: 'modified' | 'added' | 'deleted'; hunks: DiffHunkItem[] };
+export type SourceSpanItem = { page: number; rects: [number, number, number, number][]; label: string; totalIdr?: number };
+
 export type ReplyBlock =
 	| { kind: 'clarify'; key: string; agent: CrewId; title: string; questions: ClarifyQuestion[]; asked: string[] }
-	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string }
+	| { kind: 'approval'; key: string; id: string; agent: CrewId; title: string; tool: string; fields: { key: string; value: string }[]; status: 'pending' | 'approved' | 'rejected' | 'cancelled'; decidedAt?: string; resultUrl?: string; remembered?: boolean }
 	| { kind: 'plan'; key: string; planId: string; agentSessionId: string; title: string }
-	/** A crew member's to-do list for the work in hand (the backend keeps one per turn, updated in place). */
 	| { kind: 'todo'; key: string; agent: CrewId; items: { text: string; state: 'done' | 'running' | 'waiting' }[] }
+	| { kind: 'list'; key: string; title: string; style: 'bullet' | 'numbered' | 'check'; items: { title: string; detail?: string; meta?: string; done?: boolean; href?: string }[] }
 	| { kind: 'table'; key: string; title: string; columns: string[]; rows: Cell[][]; source?: string }
-	| { kind: 'decision'; key: string; question: string; options: { title: string; detail?: string; suggested?: boolean }[] }
+	| { kind: 'comparison'; key: string; title: string; options: string[]; rows: { label: string; values: string[] }[]; recommended?: number; verdict?: string }
+	| { kind: 'stepper'; key: string; title: string; steps: { title: string; detail?: string; status: 'done' | 'current' | 'upcoming' | 'failed' | 'skipped' }[] }
+	| { kind: 'timeline'; key: string; title: string; events: { at: string; title: string; detail?: string }[] }
+	| { kind: 'card'; key: string; eyebrow?: string; title: string; subtitle?: string; highlight?: { label: string; value: string }; fields: { label: string; value: string }[]; body?: string; link?: { label: string; href: string }; actions: { label: string; message: string }[]; tone: BlockTone }
+	| { kind: 'chart'; key: string; title: string; chart: 'bar' | 'line' | 'donut'; labels: string[]; series: { name: string; values: number[] }[]; format: BlockFormat }
+	| { kind: 'answer'; key: string; label?: string; value: string; detail?: string; tone: BlockTone }
+	| { kind: 'decision'; key: string; question: string; options: { title: string; detail?: string; pros?: string[]; cons?: string[]; suggested?: boolean }[] }
 	| { kind: 'form'; key: string; agent: CrewId; title: string; intro?: string; fields: FormField[]; submitLabel?: string }
 	| { kind: 'selection'; key: string; agent: CrewId; question: string; items: { name: string; detail?: string; amount?: string }[]; selected: boolean[]; confirmLabel?: string; per?: string }
 	| {
@@ -36,17 +49,21 @@ export type ReplyBlock =
 			note?: string;
 			checkoutHref: string;
 	  }
-	| { kind: 'sources'; key: string; sources: { title: string; detail?: string; kind: 'file' | 'web'; href?: string }[] }
+	| { kind: 'sources'; key: string; sources: { title: string; detail?: string; kind: 'file' | 'web'; href?: string; fileId?: string; pages?: number[]; spans?: SourceSpanItem[] }[] }
 	| { kind: 'link'; key: string; href: string; host: string; title: string; description?: string; image?: string }
+	| { kind: 'task'; key: string; id?: string; title: string; status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled'; detail?: string; progress?: number; agent?: CrewId; eta?: string }
+	| { kind: 'shell'; key: string; command: string; output?: string; exitCode?: number; cwd?: string }
 	| { kind: 'code'; key: string; code: string; language?: string; file?: string }
+	| { kind: 'diff'; key: string; files: DiffFileItem[] }
 	| { kind: 'boundary'; key: string; title: string; reason: string; alternatives: { agent: CrewId; title: string; detail?: string; href?: string; message?: string }[] }
 	| { kind: 'replies'; key: string; replies: string[] }
-	| { kind: 'reminder'; key: string; id: string; title: string; dueAt: string; recurrence: string | null }
-	| { kind: 'connect'; key: string; agent: CrewId; service: string; reason: string; /** Who signs the person in, and the services asked for, raw (`calendar`, `gmail`). */ provider: 'google' | 'github' | 'other'; services: string[] }
+	| { kind: 'reminder'; key: string; id: string; title: string; notes?: string; dueAt: string; recurrence: string | null }
+	| { kind: 'connect'; key: string; agent: CrewId; service: string; reason: string; provider: 'google' | 'github' | 'other'; services: string[] }
 	| { kind: 'stopped'; key: string; tasks: { agent: CrewId; title: string; detail?: string; state: 'done' | 'stopped' | 'waiting' }[] }
+	| { kind: 'summary'; key: string; replaced: number }
 	| { kind: 'voice'; key: string; url: string; text: string }
 	| { kind: 'memory_used'; key: string; facts: string[] }
-	| { kind: 'memory_saved'; key: string; facts: string[]; /** Each fact's memory, for Undo to forget it. */ ids: string[] }
+	| { kind: 'memory_saved'; key: string; facts: string[]; ids: string[] }
 	| { kind: 'project'; key: string; projectId: string; sessionId: string; name: string; type: 'web' | 'presentation' | 'video' }
 	| { kind: 'image'; key: string; url: string; aspect: string; size: string; model: string; usd: number }
 	| { kind: 'unsupported'; key: string; view: string };
@@ -104,8 +121,41 @@ export function formText(title: string, fields: FormField[], values: Record<stri
 
 const titleCase = (name: string) => name.replace(/_/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase());
 
+const toneOf = (value: unknown): BlockTone =>
+	value === 'positive' || value === 'negative' || value === 'warning' ? value : 'neutral';
+
+const formatOf = (value: unknown): BlockFormat =>
+	value === 'number' || value === 'money' || value === 'percent' || value === 'date' || value === 'date_time' ? value : 'text';
+
+function synthDiffHunks(before: string | undefined, after: string | undefined): DiffHunkItem[] {
+	const oldLines = before ? before.replace(/\n$/, '').split('\n') : [];
+	const newLines = after ? after.replace(/\n$/, '').split('\n') : [];
+	const lines: DiffLineItem[] = [
+		...oldLines.map((text, idx) => ({ kind: 'del' as const, old: idx + 1, text })),
+		...newLines.map((text, idx) => ({ kind: 'add' as const, new: idx + 1, text })),
+	];
+	if (!lines.length) return [];
+	return [{ header: `@@ -${oldLines.length ? 1 : 0},${oldLines.length} +${newLines.length ? 1 : 0},${newLines.length} @@`, lines }];
+}
+
 function view(block: Block, key: string, agent: CrewId, language: string): ReplyBlock | null {
 	switch (block.view) {
+		case 'list': {
+			const style = block.style === 'numbered' || block.style === 'check' ? block.style : 'bullet';
+			return {
+				kind: 'list',
+				key,
+				title: str(block.title) ?? '',
+				style,
+				items: list<{ title: string; detail?: string; meta?: Scalar; format?: Format; done?: boolean; url?: string }>(block.items).map((item) => ({
+					title: String(item.title ?? ''),
+					...(str(item.detail) && { detail: str(item.detail) }),
+					...(item.meta !== undefined && item.meta !== null && { meta: shown(item.meta, language, formatOf(item.format)) }),
+					...(typeof item.done === 'boolean' && { done: item.done }),
+					...(str(item.url) && { href: str(item.url) }),
+				})),
+			};
+		}
 		case 'table':
 			return {
 				kind: 'table',
@@ -116,18 +166,100 @@ function view(block: Block, key: string, agent: CrewId, language: string): Reply
 			};
 		case 'comparison':
 			return {
-				kind: 'table',
+				kind: 'comparison',
 				key,
-				title: str(block.title) ?? str(block.verdict) ?? '',
-				columns: ['', ...list<string>(block.options)],
-				rows: list<{ label: string; values: Scalar[] }>(block.rows).map((row) => [row.label, ...row.values.map((value) => shown(value, language))]),
+				title: str(block.title) ?? '',
+				options: list<string>(block.options).map((opt) => String(opt)),
+				rows: list<{ label: string; values: Scalar[] }>(block.rows).map((row) => ({
+					label: String(row.label ?? ''),
+					values: list<Scalar>(row.values).map((value) => shown(value, language)),
+				})),
+				...(typeof block.recommended === 'number' && { recommended: block.recommended }),
+				...(str(block.verdict) && { verdict: str(block.verdict) }),
+			};
+		case 'stepper':
+			return {
+				kind: 'stepper',
+				key,
+				title: str(block.title) ?? '',
+				steps: list<{ title: string; detail?: string; status?: string }>(block.steps).map((step) => ({
+					title: String(step.title ?? ''),
+					...(str(step.detail) && { detail: str(step.detail) }),
+					status:
+						step.status === 'done' || step.status === 'current' || step.status === 'failed' || step.status === 'skipped'
+							? step.status
+							: 'upcoming',
+				})),
+			};
+		case 'timeline':
+			return {
+				kind: 'timeline',
+				key,
+				title: str(block.title) ?? '',
+				events: list<{ at: string; title: string; detail?: string }>(block.events).map((ev) => ({
+					at: typeof ev.at === 'string' && !Number.isNaN(Date.parse(ev.at)) && ev.at.includes('-') ? shown(ev.at, language, ev.at.includes('T') ? 'date_time' : 'date') : String(ev.at ?? ''),
+					title: String(ev.title ?? ''),
+					...(str(ev.detail) && { detail: str(ev.detail) }),
+				})),
+			};
+		case 'card': {
+			const hl = block.highlight as { label?: string; value?: Scalar; format?: Format } | undefined;
+			const lnk = block.link as { label?: string; url?: string } | undefined;
+			return {
+				kind: 'card',
+				key,
+				...(str(block.eyebrow) && { eyebrow: str(block.eyebrow) }),
+				title: String(block.title ?? ''),
+				...(str(block.subtitle) && { subtitle: str(block.subtitle) }),
+				...(hl && hl.value !== undefined && { highlight: { label: String(hl.label ?? ''), value: shown(hl.value, language, formatOf(hl.format)) } }),
+				fields: list<{ label: string; value: Scalar; format?: Format }>(block.fields).map((field) => ({
+					label: String(field.label ?? ''),
+					value: shown(field.value, language, formatOf(field.format)),
+				})),
+				...(str(block.body) && { body: str(block.body) }),
+				...(lnk && str(lnk.url) && { link: { label: str(lnk.label) ?? host(String(lnk.url)), href: String(lnk.url) } }),
+				actions: list<{ label: string; message: string }>(block.actions)
+					.filter((a) => str(a.label) && str(a.message))
+					.map((a) => ({ label: String(a.label), message: String(a.message) })),
+				tone: toneOf(block.tone),
+			};
+		}
+		case 'chart': {
+			const chart = block.chart === 'line' || block.chart === 'donut' ? block.chart : 'bar';
+			return {
+				kind: 'chart',
+				key,
+				title: str(block.title) ?? '',
+				chart,
+				labels: list<string>(block.labels).map((label) => String(label)),
+				series: list<{ name: string; values: number[] }>(block.series).map((s) => ({
+					name: String(s.name ?? ''),
+					values: list<number>(s.values).map((n) => (typeof n === 'number' && Number.isFinite(n) ? n : 0)),
+				})),
+				format: formatOf(block.format),
+			};
+		}
+		case 'answer':
+			return {
+				kind: 'answer',
+				key,
+				...(str(block.label) && { label: str(block.label) }),
+				value: shown(block.value, language, formatOf(block.format)),
+				...(str(block.detail) && { detail: str(block.detail) }),
+				tone: toneOf(block.tone),
 			};
 		case 'decision':
 			return {
 				kind: 'decision',
 				key,
 				question: String(block.question ?? ''),
-				options: list<{ label: string; detail?: string; recommended?: boolean }>(block.options).map((option) => ({ title: option.label, detail: option.detail, suggested: option.recommended })),
+				options: list<{ label: string; detail?: string; pros?: string[]; cons?: string[]; recommended?: boolean }>(block.options).map((option) => ({
+					title: option.label,
+					...(str(option.detail) && { detail: option.detail }),
+					...(Array.isArray(option.pros) && option.pros.length ? { pros: option.pros.map(String) } : {}),
+					...(Array.isArray(option.cons) && option.cons.length ? { cons: option.cons.map(String) } : {}),
+					...(option.recommended ? { suggested: true } : {}),
+				})),
 			};
 		case 'form':
 			return {
@@ -188,19 +320,84 @@ function view(block: Block, key: string, agent: CrewId, language: string): Reply
 			return {
 				kind: 'sources',
 				key,
-				sources: list<{ title: string; url?: string; detail?: string; kind?: 'web' | 'file' }>(block.items).map((item) => ({
+				sources: list<{
+					title: string;
+					url?: string;
+					detail?: string;
+					kind?: 'web' | 'file';
+					file_id?: string;
+					pages?: number[];
+					spans?: { page: number; rects?: [number, number, number, number][]; label: string; total_idr?: number }[];
+				}>(block.items).map((item) => ({
 					title: item.title,
 					detail: item.detail ?? (item.url ? host(item.url) : undefined),
 					kind: item.kind ?? (item.url ? 'web' : 'file'),
 					href: item.url,
+					...(str(item.file_id) && { fileId: str(item.file_id) }),
+					...(Array.isArray(item.pages) && item.pages.length ? { pages: item.pages.filter((p) => typeof p === 'number') } : {}),
+					...(Array.isArray(item.spans) && item.spans.length
+						? {
+								spans: item.spans.map((span) => ({
+									page: Number(span.page ?? 1),
+									rects: Array.isArray(span.rects) ? span.rects : [],
+									label: String(span.label ?? ''),
+									...(typeof span.total_idr === 'number' && { totalIdr: span.total_idr }),
+								})),
+							}
+						: {}),
 				})),
 			};
 		case 'link': {
 			const url = String(block.url ?? '');
 			return { kind: 'link', key, href: url, host: str(block.site) ?? host(url), title: str(block.title) ?? host(url), description: str(block.description), image: str(block.image) };
 		}
+		case 'task': {
+			const status =
+				block.status === 'running' || block.status === 'done' || block.status === 'failed' || block.status === 'cancelled'
+					? block.status
+					: 'queued';
+			return {
+				kind: 'task',
+				key,
+				...(str(block.id) && { id: str(block.id) }),
+				title: String(block.title ?? ''),
+				status,
+				...(str(block.detail) && { detail: str(block.detail) }),
+				...(typeof block.progress === 'number' && Number.isFinite(block.progress) && { progress: Math.max(0, Math.min(1, block.progress)) }),
+				...(str(block.agent) && { agent: crewIdOf(String(block.agent)) }),
+				...(str(block.eta) && { eta: str(block.eta) }),
+			};
+		}
+		case 'shell':
+			return {
+				kind: 'shell',
+				key,
+				command: String(block.command ?? ''),
+				...(typeof block.output === 'string' && { output: block.output }),
+				...(typeof block.exit_code === 'number' && { exitCode: block.exit_code }),
+				...(str(block.cwd) && { cwd: str(block.cwd) }),
+			};
 		case 'code':
 			return { kind: 'code', key, code: String(block.code ?? ''), language: str(block.language), file: str(block.file) };
+		case 'diff': {
+			const rawHunks = list<{ header: string; lines: { kind: 'context' | 'add' | 'del'; old?: number; new?: number; text: string }[] }>(block.hunks);
+			const hunks = rawHunks.length
+				? rawHunks.map((h) => ({
+						header: String(h.header ?? ''),
+						lines: list<{ kind: 'context' | 'add' | 'del'; old?: number; new?: number; text: string }>(h.lines).map((l) => ({
+							kind: l.kind === 'add' || l.kind === 'del' ? l.kind : ('context' as const),
+							...(typeof l.old === 'number' && { old: l.old }),
+							...(typeof l.new === 'number' && { new: l.new }),
+							text: String(l.text ?? ''),
+						})),
+					}))
+				: synthDiffHunks(typeof block.before === 'string' ? block.before : undefined, typeof block.after === 'string' ? block.after : undefined);
+			return {
+				kind: 'diff',
+				key,
+				files: [{ path: String(block.path ?? ''), status: 'modified', hunks }],
+			};
+		}
 		case 'boundary':
 			return {
 				kind: 'boundary',
@@ -262,7 +459,49 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 					fields: Object.entries((block.input as Record<string, unknown>) ?? {}).map(([field, value]) => ({ key: field, value: typeof value === 'string' ? value : JSON.stringify(value) })),
 					status: block.status === 'approved' ? 'approved' : block.status === 'denied' ? 'rejected' : block.status === 'cancelled' ? 'cancelled' : 'pending',
 					...(str(block.decided_at) && { decidedAt: str(block.decided_at) }),
+					...(str(block.result_url) && { resultUrl: str(block.result_url) }),
+					...(block.remembered === true && { remembered: true }),
 				});
+				break;
+			case 'file_write': {
+				const prev = typeof block.previous_content === 'string' ? block.previous_content : undefined;
+				const next = typeof block.content === 'string' ? block.content : '';
+				items.push({
+					kind: 'diff',
+					key,
+					files: [{ path: String(block.path ?? ''), status: prev !== undefined ? 'modified' : 'added', hunks: synthDiffHunks(prev, next) }],
+				});
+				break;
+			}
+			case 'file_writes': {
+				const entries = list<{ path?: string; content?: string; previous_content?: string | null }>(block.files);
+				if (entries.length) {
+					items.push({
+						kind: 'diff',
+						key,
+						files: entries.map((entry) => {
+							const prev = typeof entry.previous_content === 'string' ? entry.previous_content : undefined;
+							return {
+								path: String(entry.path ?? ''),
+								status: prev !== undefined ? ('modified' as const) : ('added' as const),
+								hunks: synthDiffHunks(prev, typeof entry.content === 'string' ? entry.content : ''),
+							};
+						}),
+					});
+				}
+				break;
+			}
+			case 'file_delete': {
+				const prev = typeof block.previous_content === 'string' ? block.previous_content : undefined;
+				items.push({
+					kind: 'diff',
+					key,
+					files: [{ path: String(block.path ?? ''), status: 'deleted', hunks: synthDiffHunks(prev, undefined) }],
+				});
+				break;
+			}
+			case 'summary':
+				items.push({ kind: 'summary', key, replaced: Number(block.replaced ?? 0) });
 				break;
 			case 'plan':
 				items.push({ kind: 'plan', key, planId: String(block.plan_id), agentSessionId: String(block.agent_session_id), title: String(block.title ?? '') });
@@ -290,7 +529,7 @@ export function replyBlocks(message: RenderedMessage, { language }: { language: 
 				break;
 			}
 			case 'reminder':
-				items.push({ kind: 'reminder', key, id: String(block.reminder_id), title: String(block.title ?? ''), dueAt: String(block.due_at ?? ''), recurrence: (block.recurrence as string | null) ?? null });
+				items.push({ kind: 'reminder', key, id: String(block.reminder_id), title: String(block.title ?? ''), ...(str(block.notes) && { notes: str(block.notes) }), dueAt: String(block.due_at ?? ''), recurrence: (block.recurrence as string | null) ?? null });
 				break;
 			case 'workspace_connect':
 				items.push({ kind: 'connect', key, agent: crewIdOf(block.agent_type === 'workspace' ? 'Tara' : message.agent_display_name), service: list<string>(block.services).map(titleCase).join(', ') || 'Google', reason: String(block.reason ?? ''), provider: 'google', services: list<string>(block.services) });

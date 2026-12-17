@@ -33,8 +33,30 @@ export const actions: Actions = {
 		const org = String(form.get('org') ?? '') || null;
 		const asked = String(form.get('kind') ?? 'web');
 		const kind = asked === 'presentation' || asked === 'video' ? asked : 'web';
-		const started = await startProject(event, org, description, kind);
+		const cardRaw = String(form.get('seo_twitter_card') ?? '').trim();
+		const seo = {
+			title: String(form.get('seo_title') ?? '').trim() || undefined,
+			description: String(form.get('seo_description') ?? '').trim() || undefined,
+			og_title: String(form.get('seo_og_title') ?? '').trim() || undefined,
+			og_description: String(form.get('seo_og_description') ?? '').trim() || undefined,
+			og_image_url: String(form.get('seo_og_image_url') ?? '').trim() || undefined,
+			...(cardRaw === 'summary' || cardRaw === 'summary_large_image' ? { twitter_card: cardRaw as 'summary' | 'summary_large_image' } : {}),
+		};
+		const includeAdmin = String(form.get('include_admin') ?? '') === 'true';
+		const started = await startProject(event, org, description, kind, seo, includeAdmin);
 		if (!started.ok) return fail(started.status, { needsWorkspace: started.needsWorkspace ?? false, message: started.needsWorkspace ? m.projects_needs_workspace() : started.message || m.projects_start_failed() });
+		const banner = form.get('seo_banner');
+		if (banner instanceof File && banner.size > 0) {
+			const accessToken = event.cookies.get('access_token');
+			if (accessToken) {
+				const { apiUrl } = await import('$lib/server/api');
+				await event.fetch(apiUrl(`/api/projects/${encodeURIComponent(started.projectId)}/seo/banner`), {
+					method: 'POST',
+					headers: { authorization: `Bearer ${accessToken}`, 'content-type': banner.type || 'application/octet-stream' },
+					body: await banner.arrayBuffer(),
+				}).catch(() => null);
+			}
+		}
 		redirect(303, `/projects/${started.projectId}`);
 	},
 	delete: async (event) => {

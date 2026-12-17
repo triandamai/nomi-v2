@@ -26,10 +26,15 @@ pub async fn prompt_for(conn: &mut sqlx::PgConnection, session_id: Uuid) -> Opti
 }
 
 pub fn prompt(number: i32, title: &str, assignee: &str, others: &[(i32, String, String)]) -> String {
-    let mut text = crate::prompts::ISSUE_CHAT_PROMPT
-        .replace("{number}", &number.to_string())
-        .replace("{title}", title)
-        .replace("{assignee}", assignee);
+    let number_str = number.to_string();
+    let mut text = nomi_soul::render(
+        nomi_soul::ids::ISSUE_CHAT,
+        &[
+            ("number", &number_str),
+            ("title", title),
+            ("assignee", assignee),
+        ],
+    );
     if !others.is_empty() {
         text.push_str("\n\n");
         text.push_str(crate::prompts::ISSUE_CHAT_OTHERS);

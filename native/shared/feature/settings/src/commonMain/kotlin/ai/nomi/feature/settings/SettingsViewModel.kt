@@ -1,6 +1,6 @@
 package ai.nomi.feature.settings
 
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.AppearanceRepository
 import ai.nomi.data.CompanionPreferences
 import ai.nomi.data.SessionGate
@@ -38,7 +38,7 @@ class SettingsViewModel(
             viewModelScope.launch { appearance.refresh() }
         } else {
             viewModelScope.launch {
-                AppErrorHandler.run(
+                Executor.run(
                     context = "settings: load profile",
                     onError = { _, raw -> log("settings: load profile failed: $raw") },
                 ) {

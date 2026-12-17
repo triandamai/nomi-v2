@@ -17,7 +17,6 @@ use uuid::Uuid;
 use nomi_agent_core::agent_permissions::{self, Scope};
 use nomi_agent_core::content_block::{ContentBlock, TableColumn, TableVariant};
 use nomi_agent_core::project_ops::{DataSource, NoProjectOps, QueryRows, SharedProjectOps, DEFAULT_PUBLISH_ENVIRONMENT};
-use nomi_agent_core::prompts::INSPECTOR_SYSTEM_PROMPT;
 use nomi_agent_core::{SubAgent, ToolOutcome};
 use nomi_llm::ToolDefinition;
 
@@ -262,7 +261,7 @@ impl SubAgent for InspectorAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(INSPECTOR_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::INSPECTOR))
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {

@@ -37,6 +37,8 @@ mod coverage_project_database;
 mod coverage_projects;
 #[path = "suite/coverage_small_routes.rs"]
 mod coverage_small_routes;
+#[path = "suite/code_interactor.rs"]
+mod code_interactor;
 #[path = "suite/coverage_tool_catalog.rs"]
 mod coverage_tool_catalog;
 #[path = "suite/crew_settings_routes.rs"]
@@ -83,6 +85,8 @@ mod message_rerun_routes;
 mod message_steps;
 #[path = "suite/multi_device.rs"]
 mod multi_device;
+#[path = "suite/onboarding_routes.rs"]
+mod onboarding_routes;
 #[path = "suite/organizations.rs"]
 mod organizations;
 #[path = "suite/orgs_routes.rs"]
@@ -91,6 +95,8 @@ mod orgs_routes;
 mod overview_routes;
 #[path = "suite/personality_routes.rs"]
 mod personality_routes;
+#[path = "suite/playground_routes.rs"]
+mod playground_routes;
 #[path = "suite/plan_run_routes.rs"]
 mod plan_run_routes;
 #[path = "suite/project_activity_routes.rs"]
@@ -143,6 +149,8 @@ mod sessions_routes;
 mod settings_routes;
 #[path = "suite/shares_routes.rs"]
 mod shares_routes;
+#[path = "suite/shared_dev_relay.rs"]
+mod shared_dev_relay;
 #[path = "suite/shipyard_quota.rs"]
 mod shipyard_quota;
 #[path = "suite/showcase_routes.rs"]
@@ -169,3 +177,5 @@ mod user_events;
 mod user_llm_selection_routes;
 #[path = "suite/workspaces_routes.rs"]
 mod workspaces_routes;
+#[path = "suite/waitlist_routes.rs"]
+mod waitlist_routes;

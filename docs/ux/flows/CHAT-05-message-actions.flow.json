@@ -1,0 +1,90 @@
+{
+  "version": 1,
+  "storyId": "CHAT-05",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-05-main",
+      "title": "CHAT-05 — Message Edit, Regenerate & Model Switch",
+      "frameIds": [
+        "chat-05-edit",
+        "chat-05-regen",
+        "chat-05-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-05-edit",
+      "name": "1 · Inline user message editor",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "ChatMessageEditor lets users revise a prompt inline and re-send.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-05/chat-edit-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-05/chat-edit-light.webp"
+      }
+    },
+    {
+      "id": "chat-05-regen",
+      "name": "2 · Regenerate & model picker",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "ChatReplyBar Regenerate menu with Retry and Try with another model.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-05/chat-regen-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-05/chat-regen-light.webp"
+      }
+    },
+    {
+      "id": "chat-05-mobile",
+      "name": "3 · Mobile actions",
+      "x": 2840,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "390px mobile message actions.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-05-e1",
+      "fromFrameId": "chat-05-edit",
+      "toFrameId": "chat-05-regen",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Resend & review reply",
+      "kind": "happy"
+    },
+    {
+      "id": "chat-05-e2",
+      "fromFrameId": "chat-05-regen",
+      "toFrameId": "chat-05-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

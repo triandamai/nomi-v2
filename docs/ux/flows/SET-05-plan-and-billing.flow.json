@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "SET-05",
+  "route": "/(app)/settings/plan",
+  "previewUrl": "/redesign?view=settings",
+  "sections": [
+    {
+      "id": "set-05-primary",
+      "title": "SET-05 — Understand my plan, credits and payments",
+      "frameIds": [
+        "set-05-desktop",
+        "set-05-mobile"
+      ]
+    },
+    {
+      "id": "set-05-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "set-05-empty",
+        "set-05-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "set-05-desktop",
+      "name": "SET-05 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/plan",
+      "caption": "Open Plan & Usage."
+    },
+    {
+      "id": "set-05-mobile",
+      "name": "SET-05 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/plan",
+      "caption": "See \"Starter plan · Rp 249.000/mo\" at 62%."
+    },
+    {
+      "id": "set-05-empty",
+      "name": "SET-05 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/settings/plan",
+      "caption": "Not designed yet: free plan with no usage."
+    },
+    {
+      "id": "set-05-error",
+      "name": "SET-05 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/settings/plan",
+      "caption": "Not designed yet: payment failed."
+    }
+  ],
+  "edges": [
+    {
+      "id": "set-05-e1",
+      "fromFrameId": "set-05-desktop",
+      "toFrameId": "set-05-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "set-05-e2",
+      "fromFrameId": "set-05-empty",
+      "toFrameId": "set-05-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "set-05-e3",
+      "fromFrameId": "set-05-desktop",
+      "toFrameId": "set-05-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

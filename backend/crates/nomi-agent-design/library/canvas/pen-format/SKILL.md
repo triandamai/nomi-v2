@@ -21,7 +21,7 @@ Read this before your first `save_preview` for `kind: design` or `kind: asset`. 
   "children": []
 }
 ```
-- Entry file is `canvas.pen`, written as **compact single-line minified JSON** (no indentation or pretty-print newlines). Keep `save_preview` v1 lean (`themes`, `variables`, tiny compact design-system strip, and **only the 1 primary screen**), then append every additional screen (mobile, secondary views, extra carousel slides) one at a time via `patch_preview` (`op: "insert", parent_id: "root"`).
+- Entry file is `canvas.pen`, written as **compact JSON with zero indentation** (no leading spaces; one short node per line so braces stay balanced and never corrupt a single giant line). Keep `save_preview` v1 lean (~8–16 KB: `themes`, `variables`, tiny compact design-system strip, and **only the 1 primary screen**), then append every additional screen (mobile, secondary views, extra carousel slides) one at a time via `patch_preview` (`op: "insert", parent_id: "root"`).
 - Place top-level frames with non-overlapping `x`/`y` (`120px` gap between frames). Widths: `390` mobile, `768` tablet, `1280` or `1440` desktop. Height: fixed px or `"fit_content"`.
 
 ## Supported Nodes
@@ -44,7 +44,7 @@ Standard Lucide names also work on `icon_font`; unknown icon names still need a 
 - `gap`: number or `$token`.
 - `padding`: `16`, `[16, 24]` (v, h), or `[16, 24, 20, 24]` (t, r, b, l).
 - `justifyContent`: `"start"`, `"center"`, `"end"`, `"space-between"`.
-- `alignItems`: `"start"`, `"center"`, `"end"`, `"stretch"`, `"baseline"`.
+- `alignItems`: `"start"`, `"center"`, `"end"`, `"stretch"`, `"baseline"`. On **every button, pill, badge, or single-line horizontal row with fixed `height`**, ALWAYS set `"alignItems": "center"` (and `"justifyContent": "center"` on centered pills/buttons) so text never sticks to the top edge.
 - `width` / `height`: px number, `"fill_container"`, `"fit_content"`, `"fill_container(320)"`, `"fit_content(48)"`, or `$token`.
 
 ## Paint, Borders & Shadows
@@ -66,9 +66,14 @@ Standard Lucide names also work on `icon_font`; unknown icon names still need a 
 
 ## Themes & Reusable Components
 - Set `"theme": { "theme": "light" }` or `"theme": { "theme": "dark" }` on every top-level frame and bind all surfaces/text/borders to `$color-*` tokens.
-- Keep one compact design system strip on the left with `"reusable": true` frames (`Button / Primary / Default`), instantiated via `"type": "ref"` + `"descendants"`.
+- Keep one compact design system strip on the left with `"reusable": true` frames (`button-primary`, `menu-card`, `tx-row`, `kpi-tile`). Whenever a screen has **>= 3 repeated cards or rows**, define the template once (`"reusable": true`) and instantiate each item via compact `"type": "ref"` + `"descendants"` overrides — cuts `.pen` tokens and latency by ~40–50%:
+  ```json
+  {"type":"ref","id":"card-2","ref":"menu-card","width":"fill_container","descendants":{"card-title":{"content":"Matcha Latte"},"card-price":{"content":"Rp 32.000"}}}
+  ```
 
 ## Limits (Hard Validation)
 - Max `1500` elements total, `200 KB`/file, `600 KB` total, `20` files.
 - Every `id` must be lowercase (`a-z`, `0-9`, `-`), unique per top-level frame, and stable across edits.
+- For right-aligned prices, Rupiah amounts, and short badges inside horizontal rows, set `"textGrowth": "auto"` with `"width": "fit_content"` (never a narrow fixed width) so numbers like `+ Rp 150.000` never wrap across two lines.
+- Both `save_preview` and `patch_preview` automatically attach the rendered overview PNG + layout/taste diagnostics inline — inspect them immediately and reserve `screenshot_preview` for zoomed single-screen or element close-ups.
 - For concrete gold-standard screen structures, read one matching reference below: `app-pos-light`, `app-saas-dark`, `app-mobile-consumer`, or `web-editorial-landing`.

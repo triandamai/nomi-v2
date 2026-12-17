@@ -131,15 +131,6 @@ DESK_TEST_DATABASE_URL=postgres://desk:desk@localhost:5433/desk_test npm test   
 
 ## Deploy (Shipyard)
 
-`.github/workflows/desk.yml` runs the checks and builds the Docker image on PRs and pushes that touch
-the desk or the design system. Publishing a `desk-v*` tag in Desk runs
-`.github/workflows/desk-release.yml`, which pushes the image to the Shipyard registry and triggers
-the staging or production deploy hook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` or
-`SHIPYARD_DESK_DEPLOY_HOOK`). One-time setup on Shipyard:
-
-1. Create an app from the `desk` image and attach a Postgres database (`DATABASE_URL`).
-2. Set `ORIGIN` (the public address) and `DESK_DEFAULT_PASSWORD` or `DESK_SETUP_TOKEN`, and optionally `DESK_MEETING_URL` (the private meeting recording) and, for Nomi, `NOMI_API_URL` + `NOMI_SUPPORT_KEY`.
-3. Add the repository secret `SHIPYARD_DESK_DEPLOY_HOOK` (and `STAGING_SHIPYARD_DESK_DEPLOY_HOOK` for staging). The registry secrets are the ones the
-   release already uses.
+`.github/workflows/desk.yml` runs `npm run check`, unit + Postgres database tests, `npm run build`, and Docker image build verification (`desk/Dockerfile`) on PRs and pushes that touch `desk/` or the shared design system. Publishing a `desk-v*` tag in Desk runs `.github/workflows/desk-release.yml`, which builds and pushes the `desk` Docker image to the Shipyard registry (`desk:staging` for `-staging*` tags, `desk:latest` for production tags) and triggers the Shipyard deploy webhook (`STAGING_SHIPYARD_DESK_DEPLOY_HOOK` / `SHIPYARD_DESK_DEPLOY_HOOK`).
 
 Health check: `GET /health`.

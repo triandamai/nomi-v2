@@ -159,7 +159,7 @@ pub async fn run(pool: PgPool, mqtt: MqttPublisher, s3: Option<nomi_storage::S3C
     }
     tracing::info!("delegation worker: listening for new agent delegations");
 
-    let registry = nomi_server::build_agent_registry(&pool, project_storage.clone(), nomi_server::build_tool_catalog(project_storage));
+    let registry = nomi_server::build_agent_registry_with_runtime(&pool, project_storage.clone(), nomi_server::build_tool_catalog(project_storage), settings_key, http_client.clone());
     let ctx = Arc::new(Delegations { pool: pool.clone(), mqtt, s3, settings_key, http_client, registry });
     let slots = DelegationSlots::default();
     let finished = Arc::new(Notify::new());

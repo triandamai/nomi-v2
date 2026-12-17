@@ -99,11 +99,17 @@ async fn provision(pool: &PgPool, project: Uuid, tier: Tier) -> Result<(), Relay
 /// Makes `project`'s backend in both environments, or does nothing if it exists. Answers its
 /// address and keys per environment (the same ones every time).
 pub async fn ensure_backend(relay: &Relay, project: Uuid, name: &str, tier: Tier, databases: Option<Databases>) -> Result<BackendKeys, RelayError> {
-    // A standalone Relay holds its one project, dedicated, in its own database.
-    let (tier, databases) = match relay.standalone() {
-        Some(mode) if mode.config.project != project => return Err(RelayError::rejected("CONFLICT", "this Relay serves one project")),
-        Some(mode) => (Tier::Dedicated, Some(Databases { dev: mode.database_url.clone(), production: mode.database_url.clone() })),
-        None => (tier, databases),
+    // A standalone Relay holds its one project, dedicated, in its own database; a shared-stack
+    // Relay holds many projects, each isolated in its own schema (`Tier::Free`) in its database.
+    let (tier, databases) = if let Some(mode) = relay.standalone() {
+        if mode.config.project != project {
+            return Err(RelayError::rejected("CONFLICT", "this Relay serves one project"));
+        }
+        (Tier::Dedicated, Some(Databases { dev: mode.database_url.clone(), production: mode.database_url.clone() }))
+    } else if relay.shared_mode().is_some() {
+        (Tier::Free, None)
+    } else {
+        (tier, databases)
     };
     if tier == Tier::Dedicated && databases.is_none() {
         return Err(RelayError::rejected("BAD_REQUEST", "a dedicated backend needs its dev and production databases"));
@@ -115,7 +121,11 @@ pub async fn ensure_backend(relay: &Relay, project: Uuid, name: &str, tier: Tier
     }
     state::record(relay, project, name, tier, databases.as_ref().map(|d| (d.dev.as_str(), d.production.as_str()))).await?;
 
-    for env in Env::ALL {
+    let envs: &[Env] = match relay.shared_mode() {
+        Some(mode) => std::slice::from_ref(&mode.config.env),
+        None => &Env::ALL,
+    };
+    for &env in envs {
         let row = state::environment(relay, project, env).await?.ok_or_else(|| RelayError::Internal("environment wasn't recorded".into()))?;
         let pool = match &row.database_url {
             Some(url) => relay.dedicated(url).await?,

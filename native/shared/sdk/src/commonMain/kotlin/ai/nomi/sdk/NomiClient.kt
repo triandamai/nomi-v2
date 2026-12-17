@@ -51,6 +51,12 @@ interface NomiClient {
     /** Finishes "Continue with Google" with the code and state Google sent back. */
     suspend fun finishGoogleSignIn(code: String, state: String): SignedInUser
 
+    /** Signs in with a native Google-issued OIDC ID token and optional raw nonce. */
+    suspend fun signInWithGoogleIdToken(idToken: String, nonce: String? = null): SignedInUser
+
+    /** Starts a localhost loopback OAuth PKCE flow for Desktop Google Sign-In. */
+    suspend fun startDesktopGoogleSignIn(clientId: String, clientSecret: String? = null): DesktopGoogleAuthFlow
+
     /** False when there is no session or the backend refused it (the session has then ended). */
     suspend fun refreshSession(): Boolean
 
@@ -164,6 +170,12 @@ interface NomiClient {
 
     /** Drops a pending or failed outbox entry and the message it showed; false when [key] names neither. */
     suspend fun discardOutbox(key: String): Boolean
+
+    /** Retries the failed outbox entry for [localMessageId]. */
+    suspend fun retryOutboxForMessage(localMessageId: String): Boolean
+
+    /** Discards the pending or failed outbox entry for [localMessageId]. */
+    suspend fun discardOutboxForMessage(localMessageId: String): Boolean
 
     /** Refetches the chat list and the inbox and sends what the outbox holds (e.g. back in the foreground). */
     suspend fun syncNow()

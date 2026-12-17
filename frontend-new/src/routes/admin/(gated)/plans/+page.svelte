@@ -28,10 +28,26 @@
 		{ key: 'slug', label: m.admin_col_slug(), phone: false },
 		{ key: 'tokens', label: m.admin_col_allowance(), align: 'end', sort: (row) => row.monthly_tokens },
 		{ key: 'price', label: m.admin_col_price(), phone: false },
+		{ key: 'limits', label: m.admin_col_limits(), phone: false },
 		{ key: 'people', label: m.admin_col_subscribers(), align: 'end', sort: (row) => row.subscribers },
 		{ key: 'status', label: m.admin_col_status(), phone: false },
 		{ key: 'on', label: m.admin_col_on(), align: 'end' },
 	];
+
+	function formatStorage(mb: number | null | undefined): string | null {
+		if (mb === null || mb === undefined) return null;
+		return mb >= 1024 && mb % 1024 === 0 ? `${mb / 1024} GB` : `${mb} MB`;
+	}
+
+	function limitSummary(row: AdminPlan): string {
+		const parts: string[] = [];
+		if (row.max_projects !== null && row.max_projects !== undefined) parts.push(`${row.max_projects} proj`);
+		const storage = formatStorage(row.max_storage_mb);
+		if (storage) parts.push(storage);
+		if (row.sandbox_size) parts.push(row.sandbox_size);
+		if (row.custom_domain === false) parts.push('no domain');
+		return parts.length ? parts.join(' · ') : '—';
+	}
 </script>
 
 <PageHeader title={m.admin_page_plans()} intro={m.admin_plans_intro()}>
@@ -65,6 +81,8 @@
 					<span class="font-mono" title={full(row.monthly_tokens, language)}>{compact(row.monthly_tokens, language)}</span>
 				{:else if column.key === 'price'}
 					{row.promo_price_label ?? row.price_label}
+				{:else if column.key === 'limits'}
+					<span class="font-mono text-caption text-text-2">{limitSummary(row)}</span>
 				{:else if column.key === 'people'}
 					<span class="font-mono">{full(row.subscribers, language)}</span>
 				{:else if column.key === 'status'}

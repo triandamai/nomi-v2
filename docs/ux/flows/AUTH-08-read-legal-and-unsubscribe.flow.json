@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "AUTH-08",
+  "route": "/legal",
+  "sections": [
+    {
+      "id": "auth-08-primary",
+      "title": "AUTH-08 — Read a legal document or unsubscribe without signing in",
+      "frameIds": [
+        "auth-08-desktop",
+        "auth-08-mobile"
+      ]
+    },
+    {
+      "id": "auth-08-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "auth-08-empty",
+        "auth-08-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "auth-08-desktop",
+      "name": "AUTH-08 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/legal",
+      "caption": "Open /legal with real Indonesian builder context."
+    },
+    {
+      "id": "auth-08-mobile",
+      "name": "AUTH-08 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/legal",
+      "caption": "Complete the primary action and review feedback."
+    },
+    {
+      "id": "auth-08-empty",
+      "name": "AUTH-08 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/legal",
+      "caption": "Not designed yet."
+    },
+    {
+      "id": "auth-08-error",
+      "name": "AUTH-08 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/legal",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "auth-08-e1",
+      "fromFrameId": "auth-08-desktop",
+      "toFrameId": "auth-08-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "auth-08-e2",
+      "fromFrameId": "auth-08-empty",
+      "toFrameId": "auth-08-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "auth-08-e3",
+      "fromFrameId": "auth-08-desktop",
+      "toFrameId": "auth-08-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

@@ -2,7 +2,10 @@
 //! log (`agent_events`) goes after 180 days unless configured otherwise.
 
 use chrono::{Duration, Utc};
-use nomi_worker::retention_worker::{retention_days, run_once, DEFAULT_RETENTION_DAYS};
+use nomi_worker::retention_worker::{
+    prune_product_events, retention_days, run_once, DEFAULT_RETENTION_DAYS,
+    PRODUCT_EVENTS_RETENTION_DAYS,
+};
 use sqlx::PgPool;
 
 async fn event(pool: &PgPool, days_ago: i64) {
@@ -46,4 +49,28 @@ fn the_limit_is_180_days_unless_set_to_a_sensible_number() {
     for unusable in ["", "0", "-5", "ninety", "6"] {
         assert_eq!(retention_days(Some(unusable)), 180, "{unusable:?} isn't used");
     }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn product_events_older_than_90_days_are_pruned(pool: PgPool) {
+    let user_id: uuid::Uuid = sqlx::query_scalar("INSERT INTO users DEFAULT VALUES RETURNING id")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    for days in [1, 45, 89, 95, 180] {
+        sqlx::query(
+            "INSERT INTO product_events (user_id, surface, event_name, viewport, created_at) \
+             VALUES ($1, 'home', 'home.view', 'desktop', now() - make_interval(days => $2))",
+        )
+        .bind(user_id)
+        .bind(days)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    let removed = prune_product_events(&pool, Utc::now(), PRODUCT_EVENTS_RETENTION_DAYS, 2).await.unwrap();
+    assert_eq!(removed, 2);
+    let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM product_events").fetch_one(&pool).await.unwrap();
+    assert_eq!(left, 3);
+    assert_eq!(prune_product_events(&pool, Utc::now(), PRODUCT_EVENTS_RETENTION_DAYS, 2).await.unwrap(), 0);
 }

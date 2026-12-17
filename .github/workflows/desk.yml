@@ -10,6 +10,8 @@ on:
       - 'desk/**'
       - 'frontend-new/src/lib/ds/**'
       - 'frontend-new/src/app.css'
+      - '.claude/skills/**'
+      - 'docs/ux/INDEX.md'
       - '.github/workflows/desk.yml'
   push:
     branches: [main, 'staging/**', 'release/**']
@@ -17,6 +19,8 @@ on:
       - 'desk/**'
       - 'frontend-new/src/lib/ds/**'
       - 'frontend-new/src/app.css'
+      - '.claude/skills/**'
+      - 'docs/ux/INDEX.md'
       - '.github/workflows/desk.yml'
   workflow_call:
   workflow_dispatch:

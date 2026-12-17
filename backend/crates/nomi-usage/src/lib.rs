@@ -10,6 +10,7 @@ pub mod billing;
 pub mod embedding;
 pub mod entitlements;
 pub mod plans;
+pub mod playground;
 pub mod project;
 
 pub use embedding::MeteredEmbeddingProvider;
@@ -47,13 +48,14 @@ pub struct MeteredProvider {
     inner: Arc<dyn LlmProvider>,
     pool: PgPool,
     user_id: Uuid,
+    actor_user_id: Option<Uuid>,
     tag: Arc<ModelTag>,
     session_id: Option<Uuid>,
 }
 
 impl MeteredProvider {
     pub fn new(inner: Arc<dyn LlmProvider>, pool: PgPool, user_id: Uuid, tag: ModelTag) -> Self {
-        Self { inner, pool, user_id, tag: Arc::new(tag), session_id: None }
+        Self { inner, pool, user_id, actor_user_id: None, tag: Arc::new(tag), session_id: None }
     }
 
     /// Records its calls as made in chat `session_id`, so they count toward the chat's project.
@@ -61,11 +63,28 @@ impl MeteredProvider {
         self.session_id = session_id;
         self
     }
+
+    /// Records who initiated the call when billed to another account (e.g. a collaborator spending
+    /// the project's org owner credit).
+    pub fn for_actor(mut self, actor_user_id: Uuid) -> Self {
+        self.actor_user_id = (actor_user_id != self.user_id).then_some(actor_user_id);
+        self
+    }
 }
 
 #[async_trait]
 impl LlmProvider for MeteredProvider {
     async fn complete_stream(&self, request: LlmRequest) -> Result<LlmEventStream, LlmError> {
+        match beta_blocks(&self.pool, self.user_id).await {
+            Ok(true) => return Err(LlmError::BetaClosed),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check whether the beta is closed to them"),
+        }
+        match playground::used_up(&self.pool, self.user_id).await {
+            Ok(true) => return Err(LlmError::PlaygroundUsedUp),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(error = %e, user_id = %self.user_id, "failed to check the demo's tokens"),
+        }
         if !self.tag.own_key {
             match allowance_used_up(&self.pool, self.user_id).await {
                 Ok(true) => return Err(LlmError::QuotaExceeded),
@@ -81,7 +100,8 @@ impl LlmProvider for MeteredProvider {
                 return Err(e);
             }
         };
-        let (pool, user_id, tag, session_id) = (self.pool.clone(), self.user_id, self.tag.clone(), self.session_id);
+        let (pool, user_id, actor_user_id, tag, session_id) =
+            (self.pool.clone(), self.user_id, self.actor_user_id, self.tag.clone(), self.session_id);
         Ok(Box::pin(async_stream::stream! {
             let mut cached_input_tokens = 0;
             while let Some(event) = events.next().await {
@@ -96,8 +116,11 @@ impl LlmProvider for MeteredProvider {
                     // Recorded before the caller sees the end of the stream, so a finished turn's
                     // usage is always there to read. A failed write never fails the reply.
                     let tokens = Tokens { input: *input_tokens, output: *output_tokens, cached_input: cached_input_tokens };
-                    if let Err(e) = record(&pool, user_id, session_id, &tag, tokens).await {
+                    if let Err(e) = record_for_actor(&pool, user_id, actor_user_id, session_id, &tag, tokens).await {
                         tracing::warn!(error = %e, %user_id, "failed to record llm usage");
+                    }
+                    if let Err(e) = playground::count(&pool, user_id, tokens).await {
+                        tracing::warn!(error = %e, %user_id, "failed to count the demo's tokens");
                     }
                 }
                 yield event;
@@ -153,26 +176,48 @@ pub struct Tokens {
     pub cached_input: u32,
 }
 
+impl Tokens {
+    pub fn counted(&self) -> i64 {
+        let cached = self.cached_input.min(self.input);
+        (f64::from(self.input - cached) + f64::from(self.output) + f64::from(cached) * CACHED_INPUT_WEIGHT).round() as i64
+    }
+}
+
 /// Records one call. Spend comes from the admin model's current prices: cached input at its
 /// cached-input price (the full input price when none is set). `session_id` is the chat it was
 /// made in, when there was one.
 pub async fn record(pool: &PgPool, user_id: Uuid, session_id: Option<Uuid>, tag: &ModelTag, tokens: Tokens) -> Result<(), sqlx::Error> {
+    record_for_actor(pool, user_id, None, session_id, tag, tokens).await
+}
+
+/// Records one call billed to `user_id`, optionally recording `actor_user_id` when a collaborator
+/// initiated the call on a shared project.
+pub async fn record_for_actor(
+    pool: &PgPool,
+    user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    tag: &ModelTag,
+    tokens: Tokens,
+) -> Result<(), sqlx::Error> {
     if tokens.input == 0 && tokens.output == 0 {
         return Ok(());
     }
     let cached = tokens.cached_input.min(tokens.input);
+    let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, \
-                CASE WHEN $3 = 'nomi' THEN \
-                    (($7 - $9)::numeric * COALESCE(m.input_usd_per_mtok, 0) \
-                     + $9::numeric * COALESCE(m.cached_input_usd_per_mtok, m.input_usd_per_mtok, 0) \
-                     + $8::numeric * COALESCE(m.output_usd_per_mtok, 0)) / 1000000 \
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, \
+                CASE WHEN $4 = 'nomi' THEN \
+                    (($8 - $10)::numeric * COALESCE(m.input_usd_per_mtok, 0) \
+                     + $10::numeric * COALESCE(m.cached_input_usd_per_mtok, m.input_usd_per_mtok, 0) \
+                     + $9::numeric * COALESCE(m.output_usd_per_mtok, 0)) / 1000000 \
                 ELSE 0 END, \
-                (SELECT id FROM sessions WHERE id = $10) \
-         FROM (SELECT 1) one LEFT JOIN admin_llm_models m ON m.id = $2",
+                (SELECT id FROM sessions WHERE id = $11) \
+         FROM (SELECT 1) one LEFT JOIN admin_llm_models m ON m.id = $3",
     )
     .bind(user_id)
+    .bind(actor)
     .bind(tag.admin_model_id)
     .bind(if tag.own_key { "own_key" } else { "nomi" })
     .bind(&tag.label)
@@ -330,6 +375,10 @@ async fn tokens_this_month_in(conn: &mut sqlx::PgConnection, user_id: Uuid) -> R
     Ok((month, tokens_used))
 }
 
+pub async fn beta_blocks(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT nomi_beta_blocks($1)").bind(user_id).fetch_one(pool).await
+}
+
 /// Whether `user_id` has used up this month's allowance on Nomi's own models.
 pub async fn allowance_used_up(pool: &PgPool, user_id: Uuid) -> Result<bool, sqlx::Error> {
     allowance_used_up_in(&mut *pool.acquire().await?, user_id).await
@@ -340,6 +389,43 @@ pub async fn allowance_used_up_in(conn: &mut sqlx::PgConnection, user_id: Uuid) 
     let (_, used) = tokens_this_month_in(conn, user_id).await?;
     let quota = plans::subscription_in(conn, user_id).await?.monthly_tokens;
     Ok(used >= quota)
+}
+
+/// Resolves which account's monthly credit/plan covers work done in `session_id`:
+/// if `session_id` belongs to a project (primary chat, filed chat, or issue chat), returns the
+/// project's organization owner (earliest active `'owner'` in `memberships`, falling back to
+/// `projects.user_id`). Otherwise returns `actor_user_id`.
+pub async fn billing_user_for_session(pool: &PgPool, session_id: Uuid, actor_user_id: Uuid) -> Uuid {
+    match pool.acquire().await {
+        Ok(mut conn) => billing_user_for_session_in(&mut conn, session_id, actor_user_id).await,
+        Err(_) => actor_user_id,
+    }
+}
+
+/// [`billing_user_for_session`] on a connection the caller already holds.
+pub async fn billing_user_for_session_in(conn: &mut sqlx::PgConnection, session_id: Uuid, actor_user_id: Uuid) -> Uuid {
+    sqlx::query_scalar(
+        "SELECT COALESCE(
+            (SELECT m.user_id FROM memberships m
+             WHERE m.org_id = p.org_id AND m.role = 'owner' AND m.status = 'active'
+             ORDER BY m.created_at ASC LIMIT 1),
+            p.user_id
+         )
+         FROM projects p
+         WHERE p.id = (
+            SELECT COALESCE(
+                (SELECT id FROM projects WHERE session_id = $1 ORDER BY created_at DESC LIMIT 1),
+                (SELECT in_project_id FROM sessions WHERE id = $1),
+                (SELECT project_id FROM project_issues WHERE session_id = $1 LIMIT 1)
+            )
+         )",
+    )
+    .bind(session_id)
+    .fetch_optional(conn)
+    .await
+    .ok()
+    .flatten()
+    .unwrap_or(actor_user_id)
 }
 
 /// Records one image a model made for `user_id` on Nomi's key: its output tokens count toward the
@@ -353,11 +439,28 @@ pub async fn record_image(
     output_tokens: i64,
     usd: f64,
 ) -> Result<(), sqlx::Error> {
+    record_image_for_actor(conn, user_id, None, session_id, provider, model_id, output_tokens, usd).await
+}
+
+/// Records one image billed to `user_id`, preserving `actor_user_id` when a collaborator triggered it.
+#[allow(clippy::too_many_arguments)]
+pub async fn record_image_for_actor(
+    conn: &mut sqlx::PgConnection,
+    user_id: Uuid,
+    actor_user_id: Option<Uuid>,
+    session_id: Option<Uuid>,
+    provider: &str,
+    model_id: &str,
+    output_tokens: i64,
+    usd: f64,
+) -> Result<(), sqlx::Error> {
+    let actor = actor_user_id.filter(|&a| a != user_id);
     sqlx::query(
-        "INSERT INTO llm_usage (user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
-         VALUES ($1, NULL, 'nomi', $2, $3, $2, 0, $4, 0, $5, (SELECT id FROM sessions WHERE id = $6))",
+        "INSERT INTO llm_usage (user_id, actor_user_id, admin_model_id, source, model_label, provider, model_id, input_tokens, output_tokens, cached_input_tokens, cost_usd, session_id) \
+         VALUES ($1, $2, NULL, 'nomi', $3, $4, $3, 0, $5, 0, $6, (SELECT id FROM sessions WHERE id = $7))",
     )
     .bind(user_id)
+    .bind(actor)
     .bind(model_id)
     .bind(provider)
     .bind(output_tokens.clamp(0, i32::MAX as i64) as i32)

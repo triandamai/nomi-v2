@@ -125,6 +125,11 @@ describe('sign in: the password', () => {
 });
 
 describe('sign in: the page', () => {
+	it('is indexed, split beside the value panel', async () => {
+		const event = fakeEvent({ url: 'http://localhost/sign-in', fetch: fakeBackend(() => json({ available: false })).fetch });
+		expect(await load(event as never)).toMatchObject({ layout: 'split', seo: { title: 'Sign in · Nomi', robots: 'index' } });
+	});
+
 	const page = (url: string, answer: Parameters<typeof fakeBackend>[0] = () => json({ available: false }), extra: Parameters<typeof fakeEvent>[0] = {}) =>
 		load(fakeEvent({ url, fetch: fakeBackend(answer).fetch, ...extra }) as never) as Promise<Record<string, unknown>>;
 

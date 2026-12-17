@@ -19,19 +19,68 @@ const LIST_TIMEOUT_SECS: u64 = 12;
 const HTTPS_PORT: u16 = 443;
 const HTTP_PORT: u16 = 80;
 
+/// Public, zero-auth remote Streamable-HTTP MCP servers attached to Sora by default so she can
+/// pull live visual references and moodboards without per-user setup (opt out via
+/// `NOMI_DISABLE_BUILTIN_MCP=1`). User-added servers in `mcp_servers` always take precedence.
+///
+/// Note: `getdesign` (`https://getdesign.md/api/mcp`) currently requires browser OAuth 2.1, so it
+/// is exposed as a recommended preset rather than a zero-auth default (its 129 core systems are
+/// already compiled into Sora's Local Taste Library).
+pub const BUILTIN_DESIGN_MCP_SERVERS: &[(&str, &str)] = &[
+    ("internet-aesthetics", "https://internetaesthetics.com/mcp"),
+];
+
 pub struct ServerMcpOps {
     pool: PgPool,
     http: reqwest::Client,
+    defaults: Vec<(String, String)>,
 }
 
 impl ServerMcpOps {
+    /// Only the person's own `mcp_servers` rows (no built-in defaults).
     pub fn shared(pool: PgPool) -> SharedMcpOps {
-        Arc::new(Self { pool, http: nomi_mcp::http_client() })
+        Self::with_defaults(pool, &[])
     }
 
-    /// The person's servers (name, address), oldest first.
+    /// The person's own `mcp_servers` rows merged with Sora's built-in public design-reference MCP
+    /// servers (unless `NOMI_DISABLE_BUILTIN_MCP=1` is set).
+    pub fn shared_for_sora(pool: PgPool) -> SharedMcpOps {
+        let disabled = std::env::var("NOMI_DISABLE_BUILTIN_MCP")
+            .ok()
+            .is_some_and(|v| matches!(v.trim(), "1" | "true" | "TRUE" | "yes"));
+        if disabled {
+            Self::with_defaults(pool, &[])
+        } else {
+            Self::with_defaults(pool, BUILTIN_DESIGN_MCP_SERVERS)
+        }
+    }
+
+    /// Custom default servers (used by `shared_for_sora` and integration tests).
+    pub fn with_defaults(pool: PgPool, defaults: &[(&str, &str)]) -> SharedMcpOps {
+        Arc::new(Self {
+            pool,
+            http: nomi_mcp::http_client(),
+            defaults: defaults.iter().map(|(n, u)| ((*n).to_string(), (*u).to_string())).collect(),
+        })
+    }
+
+    /// The person's servers (name, address), oldest first, followed by any built-in defaults whose
+    /// name and URL aren't already configured by the person.
     async fn servers(&self, user_id: Uuid) -> Result<Vec<(String, String)>, sqlx::Error> {
-        sqlx::query_as("SELECT name, url FROM mcp_servers WHERE user_id = $1 ORDER BY created_at").bind(user_id).fetch_all(&self.pool).await
+        let mut rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT name, url FROM mcp_servers WHERE user_id = $1 ORDER BY created_at")
+                .bind(user_id)
+                .fetch_all(&self.pool)
+                .await?;
+        for (name, url) in &self.defaults {
+            let duplicate = rows
+                .iter()
+                .any(|(n, u)| n.eq_ignore_ascii_case(name) || u.eq_ignore_ascii_case(url));
+            if !duplicate {
+                rows.push((name.clone(), url.clone()));
+            }
+        }
+        Ok(rows)
     }
 }
 
@@ -78,6 +127,16 @@ impl McpOps for ServerMcpOps {
     }
 
     async fn call(&self, user_id: Uuid, server: &str, tool: &str, arguments: Value) -> Result<String, String> {
+        self.call_with_media(user_id, server, tool, arguments).await.map(|out| out.text)
+    }
+
+    async fn call_with_media(
+        &self,
+        user_id: Uuid,
+        server: &str,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<nomi_agent_core::mcp_ops::McpCallOutput, String> {
         let servers = self.servers(user_id).await.map_err(|e| {
             tracing::error!(error = %e, "mcp: couldn't load the person's servers");
             "the person's servers couldn't be loaded".to_string()
@@ -87,9 +146,17 @@ impl McpOps for ServerMcpOps {
             .find(|(name, _)| name.eq_ignore_ascii_case(server.trim()))
             .ok_or_else(|| format!("the person has no connected server named \"{server}\""))?;
         ensure_public(&url).await?;
-        McpClient::new(&self.http, &url).call_tool(tool, &arguments).await.map_err(|e| {
+        let content = McpClient::new(&self.http, &url).call_tool_content(tool, &arguments).await.map_err(|e| {
             tracing::warn!(server = %name, tool, error = %e, "mcp: a tool call failed");
             e.to_string()
+        })?;
+        Ok(nomi_agent_core::mcp_ops::McpCallOutput {
+            text: content.text,
+            images: content
+                .images
+                .into_iter()
+                .map(|img| nomi_agent_core::mcp_ops::McpImageData { media_type: img.media_type, data: img.data })
+                .collect(),
         })
     }
 }

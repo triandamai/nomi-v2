@@ -29,7 +29,7 @@ pub async fn token_for(pool: &PgPool, user_id: Uuid) -> Result<String, sqlx::Err
 /// Turns news and offers off for the person `token` belongs to. False when it belongs to no one.
 pub async fn unsubscribe(pool: &PgPool, token: &str) -> Result<bool, sqlx::Error> {
     let user: Option<Uuid> = sqlx::query_scalar("SELECT user_id FROM email_unsubscribe_tokens WHERE token = $1").bind(token).fetch_optional(pool).await?;
-    let Some(user_id) = user else { return Ok(false) };
+    let Some(user_id) = user else { return crate::waitlist::unsubscribe(pool, token).await };
     sqlx::query("INSERT INTO user_preferences (user_id, email_promos) VALUES ($1, false) ON CONFLICT (user_id) DO UPDATE SET email_promos = false")
         .bind(user_id)
         .execute(pool)

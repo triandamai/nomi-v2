@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "MARKET-01",
+  "route": "/(public)/waitlist",
+  "previewUrl": "/waitlist",
+  "sections": [
+    {
+      "id": "market-01-primary",
+      "title": "MARKET-01 — Join the waitlist before launch",
+      "frameIds": [
+        "market-01-desktop",
+        "market-01-mobile"
+      ]
+    },
+    {
+      "id": "market-01-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "market-01-empty",
+        "market-01-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "market-01-desktop",
+      "name": "MARKET-01 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/waitlist",
+      "caption": "Hero + Home stage, Crew lineup, Launch Video stage after How it works, and Build workspace preview moved right above the closing waitlist CTA email."
+    },
+    {
+      "id": "market-01-mobile",
+      "name": "MARKET-01 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/waitlist",
+      "caption": "Single-column waitlist on 390px/320px with full-width form, 16:9 launch video stage (44px touch controls), and moved build preview above the closing email CTA."
+    },
+    {
+      "id": "market-01-empty",
+      "name": "MARKET-01 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/waitlist",
+      "caption": "Form idle with helper note; when staging video stage is enabled without a URL yet, LaunchVideoStage shows a calm coming-soon title card with no dead play button."
+    },
+    {
+      "id": "market-01-error",
+      "name": "MARKET-01 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/waitlist",
+      "caption": "Inline form alert (rate limit, offline, invalid email) and video load/offline recovery card with plain human copy, Retry button, and zero raw error codes."
+    }
+  ],
+  "edges": [
+    {
+      "id": "market-01-e1",
+      "fromFrameId": "market-01-desktop",
+      "toFrameId": "market-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "market-01-e2",
+      "fromFrameId": "market-01-empty",
+      "toFrameId": "market-01-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "market-01-e3",
+      "fromFrameId": "market-01-desktop",
+      "toFrameId": "market-01-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

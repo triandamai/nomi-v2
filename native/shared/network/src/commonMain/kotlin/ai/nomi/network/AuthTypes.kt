@@ -44,9 +44,3 @@ sealed interface EmailCodeError {
 }
 
 class EmailCodeException(val error: EmailCodeError) : RuntimeException(error.toString())
-
-internal const val LOGIN_PATH = "/api/auth/login"
-internal const val REFRESH_PATH = "/api/auth/refresh"
-internal const val LOGOUT_PATH = "/api/auth/logout"
-internal const val VERIFY_PATH = "/api/auth/verify"
-internal const val RESEND_PATH = "/api/auth/resend"

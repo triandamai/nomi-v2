@@ -23,7 +23,7 @@ async function post(path: string, body: unknown, accessToken?: string): Promise<
  * A confirmed account made through the API as a person would make it: register, then the code
  * from the confirmation email. For tests that start signed in.
  */
-export async function createAccount(options: { email?: string; password?: string; workspace?: string; language?: 'en' | 'id' } = {}): Promise<Account> {
+export async function createAccount(options: { email?: string; password?: string; workspace?: string; language?: 'en' | 'id'; onboarded?: boolean } = {}): Promise<Account> {
 	const email = options.email ?? newEmail();
 	const password = options.password ?? 'correct-horse-9';
 	const workspace = options.workspace ?? 'E2E space';
@@ -34,7 +34,12 @@ export async function createAccount(options: { email?: string; password?: string
 	const code = await codeFor(email, /confirm/i, { after: started - 1000 });
 	const verified = await post('/api/auth/verify', { challenge_id: verification.challenge_id, code });
 	if (!verified.ok) throw new Error(`verify ${email}: ${verified.status} ${await verified.text()}`);
-	return { email, password, workspace, tokens: (await verified.json()) as Account['tokens'] };
+	const account: Account = { email, password, workspace, tokens: (await verified.json()) as Account['tokens'] };
+	if (options.onboarded !== false) {
+		const done = await api(account, '/api/onboarding/complete', { method: 'POST', body: JSON.stringify({ skipped: true }) });
+		if (!done.ok) throw new Error(`onboarding ${email}: ${done.status} ${await done.text()}`);
+	}
+	return account;
 }
 
 /**

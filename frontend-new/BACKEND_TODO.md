@@ -5,6 +5,9 @@ the API doesn't offer, it's written down here instead of being built or faked in
 entry is checked against the backend's real routes first, and names the flow and step that need
 it.
 
+Work in `frontend-new/` never edits `backend/` to get one of these: the backend code owner
+(`.github/CODEOWNERS`) makes the change and deletes the entry. See `AGENTS.md`.
+
 Nothing here has been implemented: these are requests for the backend.
 
 ## Entry format
@@ -200,7 +203,7 @@ Found while building Settings › Profile (2026-11-12).
   - `GET|PUT /api/preferences` adds `formats` (a region like "en-GB"; null follows the language), `default_agent` (an `agent_type`; null is Nomi), `enter_sends` (default on) and `show_reply_tokens` (default off). An empty string clears the first two.
   - `DELETE /api/account` with `{ password }` or `{ challenge_id, code }` (from `POST /api/account/delete/code`) → `204`. The account is kept as a row (chats, projects and usage others share point at it), with `users.deleted_at` set and its sign-in, refresh tokens, devices (each hears `DeviceSignedOut`), memberships, profile, memories, reminders, connections and own keys removed; the address is free again. A workspace only they're in closes with it; one they're the only owner of with other people in it answers `409 { error: "sole_owner", orgs: [{ id, name }] }` until it's handed over or closed.
   - `frontend/`: Account has Change email (with the code step), Formats and the chat rows (the composer follows Enter sends), and Delete account with a confirmation and the password or an emailed code.
-  - **Still open:** the old frontend shows no tokens under replies, so `show_reply_tokens` is kept but nothing reads it there; a closed account's live apps aren't taken down.
+  - **Still open:** `GET /api/sessions/:id/messages` does not yet return persisted per-message `input_tokens`/`output_tokens`, so `show_reply_tokens` currently displays tokens only on replies watched live via `StreamEvent::Done` until persisted token counts are added to `MessageItem`; a closed account's live apps aren't taken down.
   - v2: General's Chat group has "New chats start with" (Home's To) and "Enter sends" (every composer). Formats and tokens under replies wait for v2 to follow them.
   - v2: General's Email row changes the address with the code; Delete account closes it with the password or an emailed code, naming workspaces to hand over.
   - **Still open (backend):** the turn's routing doesn't read `default_agent`, so a chat started elsewhere (a phone app, the API) still starts with Nomi.
@@ -531,3 +534,33 @@ Found while building the legal pages (2026-12-01).
 - **Until then:** the Files row reads a dash.
 
 Found while wiring Presentation Studio's Export (2026-12-06).
+
+### Where a new account came from
+- **Needed by:** AUTH-02 and AUTH-03 (`/register`, `/sign-in`): the account a visitor creates from a landing-page link, a launch email or a referrer.
+- **Why:** without it nobody can tell which campaign or source brought a sign-up, and the onboarding funnel can't be split by source.
+- **What exists today:** UTM fields and the referrer are kept only on `waitlist_*`; `POST /api/auth/start`, `POST /api/auth/register` and `POST /api/auth/google/start` take no attribution, and nothing survives the code or the Google round trip.
+- **Proposed contract:** those three routes take an optional `attribution { utm_source?, utm_medium?, utm_campaign?, utm_term?, utm_content?, referrer_host? }`, carried on `sign_in_challenges` and `google_sign_in_states` and written onto the new account's onboarding row when it is created (plan B, migration `0182_onboarding.sql`).
+- **Until then:** the auth pages send no attribution and store nothing on the device; the fields are added once the backend takes them.
+
+Found while moving the auth screens to v4 (2026-12-14).
+
+### Plan published-app cap, monthly sandbox-hour cap, and top-up add-on packs
+- **Needed by:** Admin → Plans (`/admin/plans/[id]`) and Onboarding Paywall (`AUTH-06`, `/first-run?step=finish`) for the Free / Starter / Pro / Max pricing matrix (`Published App Aktif: 1 / 2 / 5 / 15`, `Sandbox / Bln: 5 / 15 / 30 / 60 jam`, and `Top-up Add-on: Rp 50.000 / pack`).
+- **Why:** Admins can already configure `price_idr`, `monthly_tokens`, `max_projects`, `max_storage_mb`, `custom_domain`, `sandbox_size`, `all_models`/`model_ids`, and annual billing terms (`billing_terms`, 12 months −20%), but the backend does not yet store or enforce active published-app limits, monthly sandbox-hour quotas, or purchasable top-up packs.
+- **What exists today:** `plans` (`0143_plan_entitlements.sql`, `0144_billing.sql`) stores `max_projects`, `max_orgs`, `max_org_members`, `max_custom_crew`, `max_storage_mb`, `custom_domain`, `sandbox_size`, `monthly_tokens`, `all_models`, `price_idr`, `promo_price_idr`; `billing_terms` handles multi-month discounts (`POST /api/billing/checkout`).
+- **Proposed contract:**
+  - Add `max_published_apps INT CHECK (max_published_apps IS NULL OR max_published_apps >= 0)` and `monthly_sandbox_hours INT CHECK (monthly_sandbox_hours IS NULL OR monthly_sandbox_hours >= 0)` to `plans`, exposed on `GET /api/plans`, `GET /api/admin/plans`, `POST /api/admin/plans`, and `PUT /api/admin/plans/:id`, and enforced in publish / sandbox start.
+  - Add a top-up catalog + checkout (`GET /api/billing/addons`, `POST /api/billing/addons/:id/checkout`) that credits LLM allowance and sandbox hours once paid via webhook.
+- **Until then:** Admin → Plans exposes all existing backend entitlement fields (`max_projects`, `max_storage_mb`, `sandbox_size`, `custom_domain`, `max_orgs`, `max_org_members`, `max_custom_crew`, `all_models`/`model_ids`, `monthly_tokens`, `price_idr`, `promo_*`), and admins list published-app / sandbox-hour notes in the plan's `features` bullets rendered on `/first-run` and `/settings/plan`.
+
+Found while wiring Admin → Plans and the onboarding paywall (2026-12-16).
+
+### Per-agent persistent 1-on-1 DMs and Hermes-style per-agent RAG memory
+- **Needed by:** *Chat Messenger v4* (`CHAT-01`, `CHAT-03`, `CHAT-05`): clicking a crew member (`Nomi`, `Koda`, `Dana`, `Sora`, `Kala`, or any custom agent) always resumes that agent's single persistent 1-on-1 thread instead of creating a new empty session, and each agent maintains persistent long-term RAG memory across turns.
+- **Why:** Users expect 1-on-1 agent conversations to work like persistent teammates (Grok Bot / Construct / Hermes Agent): returning to Dana continues their ongoing finance thread with persistent memory of their accounts, suppliers, and rules, without creating duplicate chats or losing agent-specific context across devices.
+- **What exists today:** `GET /api/sessions` returns flat chat sessions (`project_id`, `in_project_id`, `last_message`), `POST /api/sessions` always creates a new session, and `memory_items` (`routes/memory.rs`) already stores pgvector embeddings with `learned_by` plus a single user-wide `memory_profiles` row.
+- **Proposed contract:**
+  - `GET /api/agents/:type/dm` → `200 { session_id, created: bool, memory_count: number }` (unique `(user_id, dm_agent_type)` column on `sessions`, lazily created or returned).
+  - Per-agent scoped Hermes-style RAG memory: `agent_memory_profiles(user_id, agent_type, text, tokens, updated_at)` plus pgvector recall that merges agent-scoped memories (`learned_by = :agent_type`) with high-weight shared user facts, updated asynchronously after each DM turn.
+  - `GET /api/agents/:type/memory` → `200 { profile: { text, updated_at } | null, memories: MemoryItemResponse[] }` and `DELETE /api/agents/:type/memory/:memory_id` → `204`.
+- **Until then:** `frontend-new/` binds and resumes each agent's 1-on-1 DM session client-side against existing `sessions` (`src/lib/chat/dmThreads.ts`) so clicking an agent reopens its existing thread in the same browser without duplicating chats; per-agent memory inspector UI waits for `GET /api/agents/:type/memory`.

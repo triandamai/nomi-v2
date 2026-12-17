@@ -144,6 +144,37 @@ export async function readDatabase(event: ApiEvent, id: string, source: 'develop
 	return { tables, table, rows: (await response.json()) as QueryResult };
 }
 
+export type RelayView = import('$lib/adapters/api').RelayOverview | { error: string; status: number };
+
+export async function readRelay(event: ApiEvent, id: string, source: 'development' | 'production'): Promise<RelayView> {
+	const response = await call(event, `/api/projects/${encodeURIComponent(id)}/relay?source=${source}`);
+	if (!response.ok) return { error: (await response.text()).trim().slice(0, 300), status: response.status };
+	return (await response.json()) as import('$lib/adapters/api').RelayOverview;
+}
+
+export async function runDatabaseQuery(
+	event: ApiEvent,
+	id: string,
+	source: 'development' | 'production',
+	sql: string,
+): Promise<{ ok: true; result: QueryResult } | { ok: false; status: number; message: string }> {
+	let response: Response;
+	try {
+		response = await apiFetch(event, `/api/projects/${encodeURIComponent(id)}/database/query`, {
+			method: 'POST',
+			body: JSON.stringify({ sql, source }),
+		});
+	} catch (error) {
+		if (isRedirect(error)) throw error;
+		return { ok: false, status: 503, message: '' };
+	}
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 300) };
+	return { ok: true, result: (await response.json()) as QueryResult };
+}
+
+export const retryRelaySetup = (event: ApiEvent, id: string, source: 'development' | 'production') =>
+	send(event, `/api/projects/${encodeURIComponent(id)}/relay/retry?source=${source}`, 'POST');
+
 /** A workspace a project can move to (`/transfer/orgs?q=`); never the one it's in, nor a personal one. */
 export type TransferTarget = { id: string; name: string; is_personal: boolean; owner_name: string | null; my_role: string | null };
 
@@ -423,4 +454,15 @@ export const importProjectGithub = (event: ApiEvent, id: string, repo: string, r
 /** Imports a file, zip archive, or GitHub repository from a link. */
 export const importProjectUrl = (event: ApiEvent, id: string, url: string, path?: string) =>
 	sendImport(event, `${at(id)}/import/url`, { method: 'POST', body: JSON.stringify({ url, ...(path ? { path } : {}) }) });
+
+/** Saves a project's SEO & OpenGraph metadata. */
+export async function saveProjectSeo(
+	event: ApiEvent,
+	id: string,
+	seo: import('$lib/adapters/api').ProjectSeoInput,
+): Promise<{ ok: true; seo: import('$lib/adapters/api').ProjectSeo } | { ok: false; status: number; message: string }> {
+	const response = await apiFetch(event, `${at(id)}/seo`, { method: 'PUT', body: JSON.stringify(seo) });
+	if (!response.ok) return { ok: false, status: response.status, message: (await response.text()).trim().slice(0, 200) };
+	return { ok: true, seo: (await response.json()) as import('$lib/adapters/api').ProjectSeo };
+}
 

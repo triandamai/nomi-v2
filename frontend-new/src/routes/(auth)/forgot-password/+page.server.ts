@@ -1,11 +1,12 @@
 import { fail } from '@sveltejs/kit';
 import { mailApp } from '$lib/auth/format';
+import { m } from '$lib/paraglide/messages';
 import type { Alert, Fields } from '$lib/auth/problems';
 import { getLocale } from '$lib/paraglide/runtime';
 import { callAuth, emailProblem } from '$lib/server/authFlow';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = ({ url }) => ({ email: url.searchParams.get('email') ?? '' });
+export const load: PageServerLoad = ({ url }) => ({ email: url.searchParams.get('email') ?? '', seo: { title: m.forgot_page_title(), robots: 'noindex' as const } });
 
 const failure = (status: number, email: string, fields: Fields, alert: Alert | null = null) => fail(status, { email, fields, alert });
 

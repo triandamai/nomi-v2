@@ -1,0 +1,20 @@
+{
+  "name": "nomi-eval",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-contained isolated release evaluation and live agent benchmarking framework for Nomi",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test eval.test.mjs",
+    "smoke:mock": "node cli.mjs --suite release-smoke --mode mock",
+    "smoke:live": "node cli.mjs --suite release-smoke --mode live",
+    "bench:sora": "node cli.mjs --suite sora-fast --mode live --replicates 3 --judge",
+    "bench:sora:full": "node cli.mjs --suite sora-full --mode live --replicates 3 --judge",
+    "stack:up": "docker compose -f docker-compose.yml up -d --wait",
+    "stack:up:mock": "docker compose -f docker-compose.yml --profile mock up -d --wait",
+    "stack:down": "docker compose -f docker-compose.yml --profile mock down -v"
+  }
+}

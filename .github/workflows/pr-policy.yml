@@ -36,3 +36,39 @@ jobs:
             exit 1
           fi
           echo "PR correctly targets $expected."
+
+  backend-boundary:
+    name: Frontend work leaves the backend alone
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify frontend work doesn't change the backend
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+        run: |
+          if [[ "$HEAD_REF" == staging/* || "$HEAD_REF" == release/* ]]; then
+            echo "Release/staging promotion PR ($HEAD_REF) allowed."
+            exit 0
+          fi
+          if [[ ",$LABELS," == *",backend-from-frontend,"* ]]; then
+            echo "Explicit 'backend-from-frontend' label present."
+            exit 0
+          fi
+          changed="$(git diff --name-only "$BASE...$HEAD")"
+          if ! grep -q '^frontend-new/' <<< "$changed"; then
+            echo "This PR doesn't work in frontend-new/."
+            exit 0
+          fi
+          backend="$(grep '^backend/' <<< "$changed" || true)"
+          if [[ -n "$backend" ]]; then
+            echo "::error::This PR works in frontend-new/ and changes backend/. Record what the API needs in frontend-new/BACKEND_TODO.md instead; the backend code owner makes the change and adds the 'backend-from-frontend' label."
+            printf '%s\n' "$backend"
+            exit 1
+          fi
+          echo "The backend boundary holds."

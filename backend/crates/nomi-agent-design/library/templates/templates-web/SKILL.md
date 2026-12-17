@@ -17,4 +17,4 @@ source: "Nomi Design Library"
 - Read `pen-format` reference `web-editorial-landing` for a concrete `.pen` exemplar.
 
 ## Out of scope
-Operational apps live in `templates-apps`.
+Operational apps and POS screens live in `sora-craft` (Operate mode) and `pen-format` gold exemplars.

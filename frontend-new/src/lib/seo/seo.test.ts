@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACE_EYES, shapePath } from '$lib/ds/agents/shapes';
-import { SHARE_IMAGE, THEME_COLOR, absoluteUrl, shareMeta } from './seo';
+import { SHARE_IMAGE, THEME_COLOR, absoluteUrl, jsonLd, pageMeta, shareMeta, softwareApplication } from './seo';
 
 const file = (path: string) => new URL(`../../../${path}`, import.meta.url);
 const text = (path: string) => readFileSync(file(path), 'utf8');
@@ -93,5 +93,43 @@ describe('icons', () => {
 		}
 		const head = text('src/app.html');
 		for (const href of ['/favicon.svg', '/favicon-48.png', '/apple-touch-icon.png', '/site.webmanifest']) expect(head).toContain(`href="${href}"`);
+	});
+});
+
+describe('page meta', () => {
+	const base = { origin: 'https://app.nomi.build', pathname: '/register', siteName: 'Nomi', imageAlt: 'Nomi', locale: 'id' };
+
+	it('gives an indexed page its own title and description, a canonical address and robots that allow it', () => {
+		const meta = pageMeta({ ...base, seo: { title: 'Daftar Nomi', description: 'Buat aplikasi lewat chat.', robots: 'index' } });
+		expect(meta.title).toBe('Daftar Nomi');
+		expect(meta.canonical).toBe('https://app.nomi.build/register');
+		expect(meta.tags).toContainEqual({ name: 'robots', content: 'index, follow' });
+		expect(meta.tags).toContainEqual({ name: 'description', content: 'Buat aplikasi lewat chat.' });
+		expect(meta.tags).toContainEqual({ property: 'og:title', content: 'Daftar Nomi' });
+	});
+
+	it('keeps a flow page out of search, without a canonical, while its links are still followed', () => {
+		const meta = pageMeta({ ...base, pathname: '/verify', seo: { title: 'Cek email kamu', robots: 'noindex' }, fallback: { title: 'Nomi', description: 'Satu chat.' } });
+		expect(meta.canonical).toBeNull();
+		expect(meta.tags).toContainEqual({ name: 'robots', content: 'noindex, follow' });
+		expect(meta.tags).toContainEqual({ name: 'description', content: 'Satu chat.' });
+	});
+
+	it('writes structured data that cannot close its own script tag', () => {
+		const json = jsonLd({ name: '</script><b>' });
+		expect(json).not.toContain('</script>');
+		expect(JSON.parse(json)).toEqual({ name: '</script><b>' });
+	});
+
+	it('describes Nomi as a free business app priced in rupiah', () => {
+		expect(softwareApplication({ origin: 'https://app.nomi.build', description: 'Buat aplikasi lewat chat.', locale: 'id' })).toMatchObject({
+			'@context': 'https://schema.org',
+			'@type': 'SoftwareApplication',
+			name: 'Nomi',
+			applicationCategory: 'BusinessApplication',
+			url: 'https://app.nomi.build/',
+			inLanguage: 'id',
+			offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+		});
 	});
 });

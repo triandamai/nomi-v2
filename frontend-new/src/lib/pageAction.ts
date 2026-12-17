@@ -8,7 +8,7 @@ import { m } from '$lib/paraglide/messages';
 
 export type PageActionResult = { ok: true; data: Record<string, unknown> } | { ok: false; message: string; field?: string };
 
-export async function pageAction(path: string, name: string, fields: Record<string, string> = {}, options: { keepalive?: boolean } = {}): Promise<PageActionResult> {
+export async function pageAction(path: string, name: string, fields: Record<string, string | Blob> = {}, options: { keepalive?: boolean } = {}): Promise<PageActionResult> {
 	const body = new FormData();
 	for (const [key, value] of Object.entries(fields)) body.set(key, value);
 	const response = await fetch(`${path}?/${name}`, { method: 'POST', body, headers: { 'x-sveltekit-action': 'true' }, keepalive: options.keepalive }).catch(() => null);

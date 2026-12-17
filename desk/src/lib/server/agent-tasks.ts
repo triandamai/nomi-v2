@@ -236,6 +236,38 @@ export async function updateTask(
 	return summarize(fresh, caller.origin);
 }
 
+async function teammate(caller: AgentCaller, who: string): Promise<{ id: number; name: string }> {
+	const q = who.trim().toLowerCase();
+	if (!q) throw new AgentTaskError(400, 'assignee is required: a teammate’s name or email, or "me".');
+	const members: { id: number; name: string; email: string | null }[] = await sql()`SELECT id, name, email FROM members WHERE active ORDER BY name`;
+	if (q === 'me') {
+		const self = members.find((m) => m.id === caller.user.memberId);
+		if (!self) throw new AgentTaskError(403, 'This account has no team member profile to assign to.');
+		return self;
+	}
+	const exact = members.filter((m) => m.name.toLowerCase() === q || m.email?.toLowerCase() === q);
+	const hits = exact.length ? exact : members.filter((m) => m.name.toLowerCase().startsWith(q));
+	if (hits.length === 1) return hits[0];
+	if (hits.length > 1) throw new AgentTaskError(409, `"${who.trim()}" could be ${hits.map((m) => m.name).join(' or ')}. Use the full name or email.`);
+	throw new AgentTaskError(404, `No active teammate "${who.trim()}". Teammates: ${members.map((m) => m.name).join(', ')}.`);
+}
+
+export async function assignTask(caller: AgentCaller, input: { issueKey: string; assignee: string; status?: IssueStatus; note?: string }): Promise<TaskSummary> {
+	const r = await cardByKey(caller, input.issueKey);
+	const member = await teammate(caller, input.assignee);
+	const memberId = caller.user.memberId;
+	const status = input.status && input.status !== r.status ? input.status : undefined;
+	await updateIssue(r.id, { assigneeId: member.id, ...(status ? { status } : {}) }, memberId);
+	const handedOff = member.id !== memberId;
+	const idle = input.status === 'todo' || input.status === 'idea';
+	const state = handedOff || idle ? '' : input.status ? (AGENT_STATE_FOR[input.status] ?? '') : (r.agent_state as Issue['agentState']);
+	const summary = input.note?.trim() || `Assigned to ${member.name}${status ? `, moved to ${status.replace('_', ' ')}` : ''}`;
+	await stampAgent(r.id, caller.agentName, state, summary);
+	await recordAgentEvent({ issueId: r.id, memberId, agentName: caller.agentName, event: 'updated', summary });
+	const [fresh] = await visibleRows(caller.user, sql()`i.id = ${r.id}`, 1);
+	return summarize(fresh, caller.origin);
+}
+
 export async function linkPr(
 	caller: AgentCaller,
 	input: { issueKey: string; prUrl: string; prNumber?: number; branch?: string; prState?: 'draft' | 'open' | 'merged'; prTitle?: string },

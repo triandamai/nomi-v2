@@ -58,23 +58,75 @@ describe('reply blocks', () => {
 		expect(block).toMatchObject({ kind: 'table', title: 'October', source: 'BCA statement', columns: ['Category', 'Spent'], rows: [['Food', '1.250.000']] });
 	});
 
-	it('maps each view the design system draws, and says which it doesn’t', () => {
+	it('maps all 21 backend view schemas, and marks an unknown view unsupported', () => {
 		const views = [
-			{ view: 'decision', question: 'Which bank?', options: [{ label: 'BCA', detail: 'no fee', recommended: true }, { label: 'Mandiri' }] },
+			{ view: 'list', title: 'Groceries', style: 'check', items: [{ title: 'Coffee beans', detail: 'Arabica 1kg', meta: 180000, format: 'money', done: true }] },
+			{ view: 'table', title: 'Sales', columns: [{ key: 'item', label: 'Item' }, { key: 'qty', label: 'Qty', format: 'number' }], rows: [{ item: 'Latte', qty: 42 }] },
+			{ view: 'comparison', title: 'POS Options', options: ['Nomi POS', 'Legacy'], rows: [{ label: 'QRIS', values: [true, false] }], recommended: 0, verdict: 'Nomi POS saves 3 hours/week.' },
+			{ view: 'stepper', title: 'Launch', steps: [{ title: 'Build', status: 'done' }, { title: 'Publish', detail: 'Deploying', status: 'current' }] },
+			{ view: 'timeline', title: 'Delivery', events: [{ at: 'Day 1', title: 'Roast', detail: 'Morning batch' }] },
+			{ view: 'card', eyebrow: 'Expense', title: 'Milk restock', subtitle: 'Supplier A', highlight: { label: 'Total', value: 450000, format: 'money' }, fields: [{ label: 'Paid via', value: 'QRIS' }], actions: [{ label: 'Undo', message: 'Delete that expense' }], tone: 'positive' },
+			{ view: 'chart', title: 'Weekly revenue', chart: 'bar', labels: ['Mon', 'Tue'], series: [{ name: 'QRIS', values: [120, 180] }], format: 'money' },
+			{ view: 'answer', label: 'Spent this month', value: 2450000, format: 'money', detail: '12% under budget', tone: 'positive' },
+			{ view: 'decision', question: 'Which bank?', options: [{ label: 'BCA', detail: 'no fee', pros: ['Fast'], cons: ['Branch queue'], recommended: true }, { label: 'Mandiri' }] },
 			{ view: 'form', title: 'Your address', fields: [{ key: 'street', label: 'Street' }], submit_label: 'Save' },
 			{ view: 'selection', question: 'Which to cancel?', items: [{ name: 'Netflix', amount: 186000, selected: true }] },
 			{ view: 'cart', title: 'Groceries', store: 'Sayurbox', items: [{ name: 'Telur', quantity: 2, price: 29000 }], delivery: 10000, checkout_url: 'https://sayurbox.com/c/1' },
-			{ view: 'sources', items: [{ title: 'Pajak', url: 'https://pajak.go.id/x', kind: 'web' }] },
+			{ view: 'sources', items: [{ title: 'Pajak', url: 'https://pajak.go.id/x', kind: 'web' }, { title: 'BCA.pdf', kind: 'file', file_id: 'f-1', pages: [2, 3], spans: [{ page: 2, rects: [[0.1, 0.2, 0.5, 0.05]], label: 'QRIS total', total_idr: 1200000 }] }] },
 			{ view: 'link', url: 'https://kopikita.id/menu', title: 'Menu' },
+			{ view: 'task', id: 't1', title: 'Sync inventory', status: 'running', progress: 0.65, agent: 'Koda', eta: '2 min' },
+			{ view: 'shell', command: 'npm run build', output: 'Built in 1.2s', exit_code: 0, cwd: 'app' },
 			{ view: 'code', code: 'npm run build', language: 'sh' },
+			{ view: 'diff', path: 'src/app.ts', hunks: [{ header: '@@ -1,1 +1,1 @@', lines: [{ kind: 'del', old: 1, text: 'old' }, { kind: 'add', new: 1, text: 'new' }] }] },
 			{ view: 'boundary', title: 'I can’t move money', reason: 'Payments stay with you.', alternatives: [{ title: 'Draft the transfer', agent: 'Dana' }] },
 			{ view: 'quick_replies', replies: ['Yes', 'No'] },
 			{ view: 'suggestions', items: ['Do the same for September'] },
-			{ view: 'chart', labels: ['a'], series: [] },
+			{ view: 'future_widget' },
 		];
-		expect(kinds(reply(views.map((view) => ({ kind: 'view', ...view }))))).toEqual(['decision', 'form', 'selection', 'cart', 'sources', 'link', 'code', 'boundary', 'replies', 'replies', 'unsupported']);
-		const cart = replyBlocks(reply([{ kind: 'view', ...views[3] }]), { language: 'id' })[0];
-		expect(cart).toMatchObject({ kind: 'cart', subtotal: '58.000', delivery: '10.000', total: '68.000', checkoutHref: 'https://sayurbox.com/c/1' });
+		expect(kinds(reply(views.map((view) => ({ kind: 'view', ...view }))))).toEqual([
+			'list',
+			'table',
+			'comparison',
+			'stepper',
+			'timeline',
+			'card',
+			'chart',
+			'answer',
+			'decision',
+			'form',
+			'selection',
+			'cart',
+			'sources',
+			'link',
+			'task',
+			'shell',
+			'code',
+			'diff',
+			'boundary',
+			'replies',
+			'replies',
+			'unsupported',
+		]);
+		const mapped = replyBlocks(reply(views.map((view) => ({ kind: 'view', ...view }))), { language: 'id' });
+		expect(mapped[2]).toMatchObject({ kind: 'comparison', recommended: 0, verdict: 'Nomi POS saves 3 hours/week.' });
+		expect(mapped[8]).toMatchObject({ kind: 'decision', options: [{ title: 'BCA', pros: ['Fast'], cons: ['Branch queue'], suggested: true }, { title: 'Mandiri' }] });
+		expect(mapped[11]).toMatchObject({ kind: 'cart', subtotal: '58.000', delivery: '10.000', total: '68.000', checkoutHref: 'https://sayurbox.com/c/1' });
+		expect(mapped[12]).toMatchObject({ kind: 'sources', sources: [{ kind: 'web' }, { kind: 'file', fileId: 'f-1', pages: [2, 3], spans: [{ page: 2, label: 'QRIS total', totalIdr: 1200000 }] }] });
+	});
+
+	it('maps file_write, file_writes, file_delete, and summary content blocks', () => {
+		const message = reply([
+			{ kind: 'file_write', project_id: 'p1', path: 'src/index.ts', content: 'export const x = 2;\n', previous_content: 'export const x = 1;\n' },
+			{ kind: 'file_writes', project_id: 'p1', files: [{ path: 'a.ts', content: 'const a = 1;' }, { path: 'b.ts', content: 'const b = 2;' }] },
+			{ kind: 'file_delete', project_id: 'p1', path: 'old.ts', previous_content: 'legacy();\n' },
+			{ kind: 'summary', replaced: 14 },
+		]);
+		const mapped = replyBlocks(message, { language: 'en' });
+		expect(mapped.map((b) => b.kind)).toEqual(['diff', 'diff', 'diff', 'summary']);
+		expect(mapped[0]).toMatchObject({ kind: 'diff', files: [{ path: 'src/index.ts', status: 'modified' }] });
+		expect(mapped[1]).toMatchObject({ kind: 'diff', files: [{ path: 'a.ts', status: 'added' }, { path: 'b.ts', status: 'added' }] });
+		expect(mapped[2]).toMatchObject({ kind: 'diff', files: [{ path: 'old.ts', status: 'deleted' }] });
+		expect(mapped[3]).toMatchObject({ kind: 'summary', replaced: 14 });
 	});
 
 	it('shows reminders, connect prompts, a stop, voice, and what the reply leaned on', () => {

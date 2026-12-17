@@ -34,6 +34,57 @@ describe('a shared link', () => {
 		expect(JSON.stringify(result)).not.toContain('5b0c');
 	});
 
+	it('exposes open file links and owner controls only when files_open or own is set', async () => {
+		const { result } = await run(
+			json({
+				title: 'Monthly sheet',
+				scope: 'chat',
+				masked: false,
+				expires_at: null,
+				shared_by: 'Mario',
+				files_open: true,
+				own: true,
+				share_id: '11111111-1111-1111-1111-111111111111',
+				session_id: '22222222-2222-2222-2222-222222222222',
+				views: 4,
+				files: [
+					{
+						message_index: 1,
+						name: 'budget.csv',
+						kind: 'spreadsheet',
+						size: 2048,
+						pages: null,
+						made_by_crew: true,
+						url: '/api/shared/tok/files/33333333-3333-3333-3333-333333333333',
+					},
+				],
+				messages: [
+					{ sender: 'user', agent_display_name: null, content: 'Make a CSV', created_at: '2026-11-11T05:00:00Z' },
+					{ sender: 'assistant', agent_display_name: 'Maya', content: 'Here is your CSV.', created_at: '2026-11-11T05:00:02Z' },
+				],
+			}),
+			'access-token',
+		);
+		expect(result).toMatchObject({
+			state: 'open',
+			token: 'tok',
+			chat: {
+				filesOpen: true,
+				owner: {
+					shareId: '11111111-1111-1111-1111-111111111111',
+					sessionId: '22222222-2222-2222-2222-222222222222',
+					views: 4,
+				},
+			},
+		});
+		const chat = (result as { chat: { messages: { files: { name: string; href?: string; madeByCrew?: boolean }[] }[] } }).chat;
+		expect(chat.messages[1].files[0]).toMatchObject({
+			name: 'budget.csv',
+			madeByCrew: true,
+			href: '/shared/tok/files/33333333-3333-3333-3333-333333333333',
+		});
+	});
+
 	it('says a link that isn’t there (expired, turned off or never made) isn’t available', async () => {
 		expect((await run(new Response('link not found', { status: 404 }))).result).toEqual({ state: 'gone' });
 	});

@@ -104,6 +104,51 @@ fn invalid(reason: String) -> NomiError {
     NomiError::InvalidConfig { reason }
 }
 
+const API_HOST_PREFIX: &str = "api-";
+const SCHEME_SEPARATOR: &str = "://";
+
+/// Normalizes a backend URL, upgrading plain `http://` to `https://` when it matches the hosted
+/// API host.
+#[uniffi::export]
+pub fn normalize_api_url(url: String, hosted_api_url: String) -> String {
+    let trimmed = url.trim();
+    let hosted_host = hosted_api_url
+        .split_once(SCHEME_SEPARATOR)
+        .map(|(_, rest)| rest.trim_end_matches('/'))
+        .unwrap_or("");
+    if !hosted_host.is_empty() {
+        let insecure_prefix = format!("http://{hosted_host}");
+        if let Some(rest) = trimmed.strip_prefix(&insecure_prefix) {
+            return format!("https://{hosted_host}{rest}");
+        }
+    }
+    trimmed.to_string()
+}
+
+/// Derives the companion web app URL from the backend API URL by stripping a leading `api-` host
+/// prefix.
+#[uniffi::export]
+pub fn web_url_for_api(api_url: String) -> String {
+    let trimmed = api_url.trim_end_matches('/');
+    let Some((scheme, rest)) = trimmed.split_once(SCHEME_SEPARATOR) else {
+        return trimmed.to_string();
+    };
+    if scheme.is_empty() || !rest.starts_with(API_HOST_PREFIX) {
+        return trimmed.to_string();
+    }
+    format!(
+        "{scheme}{SCHEME_SEPARATOR}{}",
+        &rest[API_HOST_PREFIX.len()..]
+    )
+}
+
+/// Builds a public share URL for a shared reply token.
+#[uniffi::export]
+pub fn share_link_url(api_url: String, token: String) -> String {
+    let web = web_url_for_api(api_url);
+    format!("{}/shared/{}", web.trim_end_matches('/'), token.trim())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -183,5 +228,30 @@ mod tests {
         assert!(LogLevel::Info.allows(LogLevel::Error));
         assert!(LogLevel::Info.allows(LogLevel::Info));
         assert!(!LogLevel::Info.allows(LogLevel::Debug));
+    }
+
+    #[test]
+    fn normalizes_hosted_api_url_and_derives_web_and_share_links() {
+        let hosted = "https://api-nomi.trian.space";
+        assert_eq!(
+            normalize_api_url("http://api-nomi.trian.space/".into(), hosted.into()),
+            "https://api-nomi.trian.space/"
+        );
+        assert_eq!(
+            normalize_api_url("http://localhost:8080".into(), hosted.into()),
+            "http://localhost:8080"
+        );
+        assert_eq!(
+            web_url_for_api("https://api-nomi.trian.space/".into()),
+            "https://nomi.trian.space"
+        );
+        assert_eq!(
+            web_url_for_api("http://localhost:8080/".into()),
+            "http://localhost:8080"
+        );
+        assert_eq!(
+            share_link_url("https://api-nomi.trian.space".into(), "abc123".into()),
+            "https://nomi.trian.space/shared/abc123"
+        );
     }
 }

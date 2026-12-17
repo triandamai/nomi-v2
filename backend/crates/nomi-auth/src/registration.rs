@@ -14,6 +14,8 @@ pub enum RegistrationError {
     EmailTaken,
     #[error("invite code not found, expired, or already used")]
     InvalidInvite,
+    #[error("the public beta is closed to new accounts")]
+    BetaClosed,
     #[error(transparent)]
     Db(#[from] sqlx::Error),
     #[error(transparent)]
@@ -25,10 +27,14 @@ pub async fn register_user(
     email: &str,
     password: &str,
     org_mode: OrgMode,
+    attribution: &crate::onboarding::Attribution,
 ) -> Result<Uuid, RegistrationError> {
     // An address held by an account closed past its grace is free again.
     let mut conn = pool.acquire().await?;
     crate::closed_account::release_expired(&mut conn, email, None).await?;
+    if !crate::beta::signup_open(&mut conn, email).await? {
+        return Err(RegistrationError::BetaClosed);
+    }
     drop(conn);
     let existing: Option<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM web_credentials WHERE email = $1")
@@ -57,6 +63,8 @@ pub async fn register_user(
     if !place_in_org(&mut tx, user_id, org_mode).await? {
         return Err(RegistrationError::InvalidInvite);
     }
+    crate::beta::note_signup(&mut tx, user_id, email).await?;
+    crate::onboarding::open(&mut tx, user_id, attribution).await?;
 
     tx.commit().await?;
     Ok(user_id)
@@ -66,7 +74,15 @@ pub async fn register_user(
 /// is of a random secret nobody knows, so password sign-in stays off until they set one), the
 /// email already confirmed by the code, and the invite's workspace, or a personal one of their own
 /// when there's no invite or it no longer works.
-pub async fn create_from_code(conn: &mut PgConnection, email: &str, invite_code: Option<&str>) -> Result<Uuid, RegistrationError> {
+pub async fn create_from_code(
+    conn: &mut PgConnection,
+    email: &str,
+    invite_code: Option<&str>,
+    attribution: &crate::onboarding::Attribution,
+) -> Result<Uuid, RegistrationError> {
+    if !crate::beta::signup_open(conn, email).await? {
+        return Err(RegistrationError::BetaClosed);
+    }
     let unusable_password = {
         use rand::RngCore;
         let mut bytes = [0u8; UNUSABLE_SECRET_BYTES];
@@ -100,6 +116,8 @@ pub async fn create_from_code(conn: &mut PgConnection, email: &str, invite_code:
             .execute(&mut *conn)
             .await?;
     }
+    crate::beta::note_signup(conn, user_id, email).await?;
+    crate::onboarding::open(conn, user_id, attribution).await?;
     Ok(user_id)
 }
 

@@ -3,6 +3,11 @@ import { isEmail } from '$lib/auth/format';
 import { MIN_PASSWORD_LENGTH, type Alert, type AlertKind, type FieldProblem, type GoogleError } from '$lib/auth/problems';
 import { apiUrl } from './api';
 import { readApiError } from './apiError';
+import { cachedPublic, withTimeout } from './publicCache';
+
+const GOOGLE_AVAILABLE_TTL_MS = 300_000;
+const GOOGLE_AVAILABLE_FALLBACK_TTL_MS = 30_000;
+const GOOGLE_AVAILABLE_TIMEOUT_MS = 800;
 
 // What the sign-in pages share on the server: the public auth calls, Google's availability and
 // errors, the way this browser signed in last, and the checks every form makes first.
@@ -17,12 +22,13 @@ export async function callAuth(fetchFn: typeof fetch, path: string, body?: unkno
 	return fetchFn(apiUrl(path), init).catch(() => null);
 }
 
-/** Whether the server offers "Continue with Google". */
-export async function googleAvailable(fetchFn: typeof fetch): Promise<boolean> {
-	const response = await callAuth(fetchFn, '/api/auth/google/available');
-	if (!response?.ok) return false;
-	const body = (await response.json().catch(() => ({}))) as { available?: unknown };
-	return body.available === true;
+export async function offerGoogle(fetchFn: typeof fetch): Promise<boolean> {
+	return cachedPublic<boolean>({ key: 'google-available', ttlMs: GOOGLE_AVAILABLE_TTL_MS, fallbackTtlMs: GOOGLE_AVAILABLE_FALLBACK_TTL_MS, fallback: true }, async () => {
+		const response = await fetchFn(apiUrl('/api/auth/google/available'), withTimeout(undefined, GOOGLE_AVAILABLE_TIMEOUT_MS)).catch(() => null);
+		if (!response?.ok) return { ok: false };
+		const body = (await response.json().catch(() => ({}))) as { available?: unknown };
+		return { ok: true, value: body.available !== false };
+	});
 }
 
 /** Why Google came back without a sign-in, from the callback's answer. */
@@ -40,7 +46,13 @@ export async function googleErrorFor(response: Response): Promise<GoogleError> {
 export async function alertFor(response: Response, fallback: AlertKind): Promise<Alert> {
 	const error = await readApiError(response);
 	const kind: AlertKind =
-		error.code === 'too_many_codes' || response.status === 429 ? 'too_many_codes' : error.code === 'email_failed' || response.status === 502 ? 'email_failed' : fallback;
+		error.code === 'too_many_codes'
+			? 'too_many_codes'
+			: response.status === 429
+				? 'rate_limited'
+				: error.code === 'email_failed' || response.status === 502
+					? 'email_failed'
+					: fallback;
 	return { kind, status: response.status, ...(error.code && { code: error.code }) };
 }
 

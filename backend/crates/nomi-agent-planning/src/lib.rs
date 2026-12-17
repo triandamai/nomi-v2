@@ -8,7 +8,6 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
-use nomi_agent_core::prompts::PLANNING_SYSTEM_PROMPT;
 use nomi_agent_core::SubAgent;
 use nomi_llm::{ContentBlock, LlmMessage, LlmRole, ToolDefinition};
 
@@ -138,7 +137,7 @@ impl SubAgent for PlanningAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(PLANNING_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::PLANNING))
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
@@ -336,8 +335,8 @@ async fn choose_backend(
     backend: &str,
     relay: &dyn RelayOps,
 ) -> Result<Option<String>, String> {
-    let (current, has_files): (String, bool) =
-        sqlx::query_as("SELECT backend, EXISTS (SELECT 1 FROM project_files WHERE project_id = $1) FROM projects WHERE id = $1")
+    let (current, has_built_code): (String, bool) =
+        sqlx::query_as("SELECT backend, (version > 0 OR (template IS NULL AND EXISTS (SELECT 1 FROM project_files WHERE project_id = $1))) FROM projects WHERE id = $1")
             .bind(project_id)
             .fetch_one(&mut **conn)
             .await
@@ -345,7 +344,7 @@ async fn choose_backend(
     if backend == current {
         return Ok(None);
     }
-    if has_files {
+    if has_built_code {
         return Ok(Some(format!(
             "It keeps its {current} backend: it already has files, and moving an app to {backend} is a separate task."
         )));

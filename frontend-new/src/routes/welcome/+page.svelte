@@ -109,10 +109,6 @@
 	};
 </script>
 
-<svelte:head>
-	<title>{m.landing_title()}</title>
-</svelte:head>
-
 <div class="page" data-landing data-theme="light">
 	<LandingNav
 		home={m.landing_home()}

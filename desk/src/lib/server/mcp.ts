@@ -1,6 +1,6 @@
 import { renderLlmsFull } from '$lib/domain/brain';
 import { ISSUE_STATUSES } from '$lib/domain/types';
-import { activeBoard, AgentTaskError, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from './agent-tasks';
+import { activeBoard, AgentTaskError, assignTask, completeTask, findTasks, linkPr, startTask, updateTask, type AgentCaller } from './agent-tasks';
 import { ChatError, createMessage } from './chat-repo';
 import { sql } from './db';
 import { loadWorkspace } from './repo';
@@ -13,7 +13,8 @@ const INSTRUCTIONS = `Nomi Portal is the team's board. Track every non-trivial t
 1. Before writing code, call nomi_start_task with a short title (and the branch if one exists). Portal picks up the matching existing card itself; it creates one only when nothing matches. If it answers needsChoice, call again with the right issueKey, or createNew: true.
 2. Use the branch it returns and put "Closes <KEY>" in the PR body.
 3. Right after opening the PR, call nomi_link_pr. The card moves to Review; the GitHub webhook moves it to Done on merge.
-4. For work with no PR, call nomi_complete_task when it is done.`;
+4. For work with no PR, call nomi_complete_task when it is done.
+5. To hand a card to a teammate, call nomi_assign_task with their name or email (status todo when nobody has started it).`;
 
 type Json = Record<string, unknown>;
 type RpcRequest = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Json };
@@ -74,6 +75,23 @@ export const TOOLS = [
 				...agentNameProp,
 			},
 			required: ['issueKey'],
+		},
+	},
+	{
+		name: 'nomi_assign_task',
+		title: 'Assign a task',
+		description:
+			'Assign a card to a teammate by name or email ("me" for yourself), optionally moving it, e.g. back to todo when handing it off. A name that fits more than one teammate is refused with the matches; nothing changes.',
+		inputSchema: {
+			type: 'object',
+			properties: {
+				issueKey: str,
+				assignee: { ...str, description: 'Teammate name, email, or the start of a name, e.g. "Brama", "neil@nomi.build", "me".' },
+				status: STATUS_ENUM,
+				note: { ...str, description: 'One line for the card. Defaults to "Assigned to <name>".' },
+				...agentNameProp,
+			},
+			required: ['issueKey', 'assignee'],
 		},
 	},
 	{
@@ -170,6 +188,11 @@ async function callTool(name: string, args: Json, base: AgentCaller): Promise<un
 			const status = (['in_progress', 'review', 'blocked', 'done'] as const).find((x) => x === args.status);
 			if (args.status !== undefined && !status) throw new AgentTaskError(400, 'status must be in_progress, review, blocked or done.');
 			return updateTask(caller, { issueKey: need(args, 'issueKey'), status, note: s(args.note), comment: s(args.comment) });
+		}
+		case 'nomi_assign_task': {
+			const status = ISSUE_STATUSES.find((x) => x === args.status);
+			if (args.status !== undefined && !status) throw new AgentTaskError(400, `status must be one of ${ISSUE_STATUSES.join(', ')}.`);
+			return assignTask(caller, { issueKey: need(args, 'issueKey'), assignee: need(args, 'assignee'), status, note: s(args.note) });
 		}
 		case 'nomi_link_pr': {
 			const prState = (['draft', 'open', 'merged'] as const).find((x) => x === args.prState);

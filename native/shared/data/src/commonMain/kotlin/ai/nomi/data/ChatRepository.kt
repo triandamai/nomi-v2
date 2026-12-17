@@ -159,7 +159,7 @@ class ChatRepository(
 
     /** A link anyone can open to one reply, on the web app. */
     suspend fun shareLink(sessionId: String, messageId: String): String = translated {
-        "$webUrl/$SHARED_PATH/${engine.get().shareReply(sessionId, messageId).token}"
+        ai.nomi.sdk.shareLinkUrl(webUrl, engine.get().shareReply(sessionId, messageId).token)
     }
 
     /**
@@ -167,19 +167,13 @@ class ChatRepository(
      * one of the person's messages still in the outbox.
      */
     suspend fun retrySend(messageId: String): Boolean = translated {
-        outboxKey(messageId)?.let { engine.get().retryOutbox(it) } ?: false
+        engine.get().retryOutboxForMessage(messageId)
     }
 
     /** Drops a message that wasn't sent, and its row. False when [messageId] isn't one still in the outbox. */
     suspend fun discardSend(messageId: String): Boolean = translated {
-        outboxKey(messageId)?.let { engine.get().discardOutbox(it) } ?: false
+        engine.get().discardOutboxForMessage(messageId)
     }
-
-    /** The outbox entry that sends the local message [messageId]. */
-    private suspend fun outboxKey(messageId: String): String? =
-        engine.account().outboxEntries().firstOrNull { entry ->
-            (entry.operation as? OutboxOperation.SendMessage)?.localMessageId == messageId
-        }?.key
 
     fun clearError(sessionId: String) = updateFlags(sessionId) { it.copy(lastError = null) }
 

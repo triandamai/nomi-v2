@@ -306,6 +306,7 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         }
     };
     let mut current: Option<(Signature, SandboxWorker)> = None;
+    let mut warned_incomplete = false;
     let mut last_sweep = Instant::now();
     // The first check waits a full interval, so a restart doesn't repeat it.
     let mut last_drift_check = Instant::now();
@@ -318,9 +319,23 @@ pub async fn run(pool: PgPool, http_client: reqwest::Client, project_storage: Pr
         let credentials = if enabled.is_some() { None } else { sandbox_credentials().await };
         let Some((mode, cfg)) = pass_mode(enabled, credentials) else {
             current = None;
+            let section = nomi_settings::config::current(&nomi_settings::config::SANDBOX).await;
+            if let nomi_settings::config::SandboxSetup::Missing { fields } = nomi_settings::config::sandbox_setup(&section) {
+                if !warned_incomplete {
+                    tracing::warn!(
+                        provider = %nomi_settings::config::sandbox_provider(&section),
+                        missing = ?fields,
+                        "sandbox worker: switched on but the provider is not set up; new projects stay in the browser runtime"
+                    );
+                    warned_incomplete = true;
+                }
+            } else {
+                warned_incomplete = false;
+            }
             tokio::time::sleep(OFF_POLL_INTERVAL).await;
             continue;
         };
+        warned_incomplete = false;
         let sig = signature(&cfg);
         if current.as_ref().map(|(s, _)| s) != Some(&sig) {
             tracing::info!(provider = cfg.backend.name(), mode = ?mode, "sandbox worker: configured");

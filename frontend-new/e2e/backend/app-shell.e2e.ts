@@ -3,7 +3,7 @@ import { api, createAccount, signInAs, type Account } from './support/accounts';
 import { BACKEND_URL } from './support/env';
 
 // The signed-in app shell against the real backend (App / Home Vr4nn, the account menu LkJLt and
-// the workspace switcher t24cE): who's signed in, their counts, crew, theme, workspaces, and
+// the workspace switcher t24cE): who's signed in, their counts, theme, workspaces, and
 // signing out, here or from another device.
 
 const json = async <T>(response: Promise<Response>): Promise<T> => (await response).json() as Promise<T>;
@@ -34,7 +34,7 @@ test('someone signed out signs in first, and comes back to where they were going
 	}
 });
 
-test('the sidebar shows the person, their workspace, their counts and recents, and the crew', async ({ page, context }) => {
+test('the sidebar shows the person, their workspace, their counts and recents', async ({ page, context }) => {
 	const account = await createAccount({ workspace: 'Kopi Kita' });
 	await api(account, '/api/profile', { method: 'PUT', body: JSON.stringify({ display_name: 'Dinda Rahma' }) });
 	const { session_id } = await json<{ session_id: string }>(api(account, '/api/sessions', { method: 'POST' }));
@@ -44,36 +44,22 @@ test('the sidebar shows the person, their workspace, their counts and recents, a
 
 	await signInAs(context, account);
 	await open(page);
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, Dinda?');
 
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^(Morning|Afternoon|Evening), Dinda\.$/);
+	await open(page, '/inbox');
 	await expect(main(page).getByRole('button', { name: 'Dinda Rahma' })).toBeVisible();
 	await expect(main(page).getByRole('button', { name: 'Projects from Kopi Kita' })).toBeVisible();
 	await expect(main(page).getByRole('link', { name: /^Chats/ })).toHaveText(/Chats\s*1/);
 	await expect(main(page).getByRole('link', { name: /^Projects/ })).toHaveText(/Projects\s*1/);
-	await expect(main(page).getByRole('link', { name: /Home/ })).toHaveAttribute('aria-current', 'page');
+	await expect(main(page).getByRole('link', { name: /^Inbox/ })).toHaveAttribute('aria-current', 'page');
 	await expect(main(page).locator(`a[href="/chat/${session_id}"]`)).toHaveText(/now$/);
 	await expect(main(page).getByRole('meter', { name: /plan$/ })).toBeVisible();
-	await expect(page.getByText(/^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} \w{3,4} \d{4} · \d{2}:\d{2}$/)).toBeVisible();
-
-	const { agents } = await json<{ agents: { name: string }[] }>(api(account, '/api/agents'));
-	const crew = page.getByRole('complementary', { name: 'Your crew' });
-	// The chat this test sent may still have Nomi at work: "10 idle", or "1 working · 9 idle".
-	const head = crew.getByText(/^(\d+ working · )?\d+ idle$/);
-	await expect(head).toBeVisible();
-	const [, working = '0', idle] = (await head.textContent())!.match(/^(?:(\d+) working · )?(\d+) idle$/)!;
-	expect(Number(working) + Number(idle)).toBe(agents.length);
-	await expect(crew.getByRole('listitem')).toHaveCount(agents.length);
-	for (const name of ['Nomi', 'Dana', 'Kala', 'Maya', 'Rena', 'Koda', 'Tara', 'Raga', 'Personality', 'Supervisor', 'Iris', 'Sora']) {
-		await expect(crew.getByText(name, { exact: true })).toHaveCount(1);
-	}
-	// The twelve the design has a mascot for wear it.
-	await expect(crew.locator('li svg')).toHaveCount(12);
 });
 
 test('the theme picked in the account menu applies at once and stays after a reload', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await open(page);
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
 	await page.getByRole('menuitemradio', { name: 'Light' }).click();
@@ -93,7 +79,7 @@ test('the theme picked in the account menu applies at once and stays after a rel
 test('a new workspace can be made, then picked for projects, and that stays', async ({ page, context }) => {
 	const account = await createAccount({ workspace: 'E2E space' });
 	await signInAs(context, account);
-	await open(page);
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: 'Projects from E2E space' }).click();
 	await page.getByRole('menuitem', { name: 'Create workspace' }).click();
@@ -125,7 +111,7 @@ test('a new workspace can be made, then picked for projects, and that stays', as
 test('logging out ends the sign-in: it lands on sign in, and the app asks for it again', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
-	await open(page);
+	await open(page, '/inbox');
 
 	await main(page).getByRole('button', { name: account.email.split('@')[0] }).click();
 	await page.getByRole('menuitem', { name: 'Log out' }).click();

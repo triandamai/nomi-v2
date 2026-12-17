@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "storyId": "INBOX-01",
+  "route": "/(app)/inbox",
+  "previewUrl": "/redesign?view=inbox",
+  "sections": [
+    {
+      "id": "inbox-01-primary",
+      "title": "INBOX-01 — Handle everything that needs me in one inbox",
+      "frameIds": [
+        "inbox-01-desktop",
+        "inbox-01-mobile"
+      ]
+    },
+    {
+      "id": "inbox-01-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "inbox-01-empty",
+        "inbox-01-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "inbox-01-desktop",
+      "name": "INBOX-01 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/inbox",
+      "caption": "Open Inbox."
+    },
+    {
+      "id": "inbox-01-mobile",
+      "name": "INBOX-01 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/inbox",
+      "caption": "Filter to Needs you."
+    },
+    {
+      "id": "inbox-01-empty",
+      "name": "INBOX-01 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/inbox",
+      "caption": "Not designed yet: all caught up."
+    },
+    {
+      "id": "inbox-01-error",
+      "name": "INBOX-01 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/inbox",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "inbox-01-e1",
+      "fromFrameId": "inbox-01-desktop",
+      "toFrameId": "inbox-01-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "inbox-01-e2",
+      "fromFrameId": "inbox-01-empty",
+      "toFrameId": "inbox-01-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "inbox-01-e3",
+      "fromFrameId": "inbox-01-desktop",
+      "toFrameId": "inbox-01-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}

@@ -2,7 +2,7 @@ package ai.nomi.feature.chat
 
 import ai.nomi.core.STATE_STOP_TIMEOUT_MS
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.ApprovalOutcome
 import ai.nomi.data.ChatRepository
 import ai.nomi.data.ChatState
@@ -144,7 +144,7 @@ class ChatViewModel(
                     }
                 }
                 .onFailure { e ->
-                    AppErrorHandler.handle(e, context = "chat $sessionId: set model") { error, raw ->
+                    Executor.handle(e, context = "chat $sessionId: set model") { error, raw ->
                         log("chat $sessionId: set model failed: $raw")
                         mutableComposer.update { it.copy(error = MODEL_CHANGE_FAILED) }
                         errorCenter?.report(error) { selectModel(key) }
@@ -182,7 +182,7 @@ class ChatViewModel(
     fun onVisible() {
         foreground.enter(sessionId)
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "chat: mark read",
                 onError = { _, raw -> log("chat: mark read failed: $raw") },
             ) {
@@ -203,7 +203,7 @@ class ChatViewModel(
         if (current?.sending == true || current?.sent == true || current?.expired == true) return
         setApproval(messageId, ApprovalState(sending = true))
         viewModelScope.launch {
-            val outcome = AppErrorHandler.run(
+            val outcome = Executor.run(
                 context = "chat: approval",
                 onError = { error, raw ->
                     log("chat: approval failed: $raw")
@@ -274,7 +274,7 @@ class ChatViewModel(
     /** Runs [action]; a failure shows [failure] over the composer. Returns whether it worked. */
     private suspend fun attemptOr(failure: String, action: suspend () -> Unit): Boolean {
         mutableComposer.value = mutableComposer.value.copy(error = null)
-        return AppErrorHandler.run(
+        return Executor.run(
             context = "chat: reply action",
             onError = { error, raw ->
                 log("chat: reply action failed: $raw")
@@ -295,7 +295,7 @@ class ChatViewModel(
     private fun outboxAction(messageId: String, failure: String, action: suspend (String) -> Boolean) {
         mutableComposer.value = mutableComposer.value.copy(error = null)
         viewModelScope.launch {
-            AppErrorHandler.run(
+            Executor.run(
                 context = "chat: outbox action",
                 onError = { error, raw ->
                     log("chat: outbox action failed: $raw")
@@ -325,7 +325,7 @@ class ChatViewModel(
         if (answer.isEmpty()) return
         mutableComposer.value = mutableComposer.value.copy(sending = true, error = null)
         viewModelScope.launch {
-            val ok = AppErrorHandler.run(
+            val ok = Executor.run(
                 context = "chat: send answer",
                 onError = { error, raw ->
                     log("chat: sending an answer failed: $raw")
@@ -350,7 +350,7 @@ class ChatViewModel(
         mutableComposer.value = current.copy(sending = true, error = null)
         viewModelScope.launch {
             try {
-                AppErrorHandler.run(
+                Executor.run(
                     context = "chat: send",
                     onError = { error, raw ->
                         log("chat: send failed: $raw")

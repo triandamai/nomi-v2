@@ -1,10 +1,11 @@
 <script lang="ts">
+	import { Check } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
 	import { full, localParts, slugify } from '$lib/admin/format';
-	import { CARD_TONES } from '$lib/admin/plans';
+	import { CARD_TONES, SANDBOX_SIZES } from '$lib/admin/plans';
 	import PageHeader from '$lib/ds/admin/PageHeader.svelte';
 	import FormSection from '$lib/ds/admin/FormSection.svelte';
 	import Select from '$lib/ds/admin/Select.svelte';
@@ -14,13 +15,11 @@
 	import Toggle from '$lib/ds/inputs/Toggle.svelte';
 	import Checkbox from '$lib/ds/inputs/Checkbox.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Tag from '$lib/ds/status/Tag.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import Outcome from '$lib/admin/ui/Outcome.svelte';
 
-	// Plans → a plan (plans: write; view shows it without saving): what people see when they choose
-	// it, what it gives a month, whether it's offered, which models it unlocks, a promotion for a
-	// while, and deleting a plan nobody has been on. A new plan's slug follows its name until the
-	// slug is typed in.
 	let { data, form } = $props();
 
 	const language = getLocale();
@@ -31,13 +30,40 @@
 	let name = $state(initial()?.name ?? '');
 	let slug = $state(initial()?.slug ?? '');
 	let slugTyped = $state(Boolean(initial()));
+	let priceLabel = $state(initial()?.price_label ?? '');
+	let promoLabel = $state(initial()?.promo_label ?? '');
+	let promoPriceLabel = $state(initial()?.promo_price_label ?? '');
+	let featuresText = $state(initial()?.features.join('\n') ?? '');
 	let active = $state(initial()?.is_active ?? true);
+	let maxProjects = $state(initial()?.max_projects !== null && initial()?.max_projects !== undefined ? String(initial()?.max_projects) : '');
+	let maxStorageMb = $state(initial()?.max_storage_mb !== null && initial()?.max_storage_mb !== undefined ? String(initial()?.max_storage_mb) : '');
+	let maxOrgs = $state(initial()?.max_orgs !== null && initial()?.max_orgs !== undefined ? String(initial()?.max_orgs) : '');
+	let maxOrgMembers = $state(initial()?.max_org_members !== null && initial()?.max_org_members !== undefined ? String(initial()?.max_org_members) : '');
+	let maxCustomCrew = $state(initial()?.max_custom_crew !== null && initial()?.max_custom_crew !== undefined ? String(initial()?.max_custom_crew) : '');
+	let customDomain = $state(initial()?.custom_domain ?? true);
+	let sandboxSize = $state(initial()?.sandbox_size ?? '');
 	let allModels = $state(initial()?.all_models ?? true);
 	let modelIds = $state<string[]>([...(initial()?.model_ids ?? [])]);
 	let deleting = $state(false);
 	let deleteForm: HTMLFormElement | undefined = $state();
 
 	const tones = CARD_TONES.map((tone) => ({ value: tone, label: tone }));
+	const sandboxOptions = [
+		{ value: '', label: m.admin_plan_sandbox_default() },
+		...SANDBOX_SIZES.map((size) => ({ value: size, label: size })),
+	];
+	const previewFeatures = $derived(
+		featuresText
+			.split('\n')
+			.map((line) => line.trim())
+			.filter(Boolean)
+			.slice(0, 3),
+	);
+	const formatStorage = (mb: string) => {
+		const n = Number(mb.replace(/[\s,._]/g, ''));
+		if (!mb.trim() || !Number.isFinite(n) || n < 0) return m.admin_plan_unlimited();
+		return n >= 1024 && n % 1024 === 0 ? `${n / 1024} GB` : `${n} MB`;
+	};
 </script>
 
 {#snippet save()}<Button label={existing ? m.admin_save() : m.admin_plan_create()} variant="inverse" type="submit" />{/snippet}
@@ -68,7 +94,7 @@
 				/>
 				<TextField label={m.admin_plan_slug()} name="slug" bind:value={slug} helper={m.admin_plan_slug_helper()} mono required disabled={!canWrite} autocomplete="off" oninput={() => (slugTyped = true)} />
 				<TextField label={m.admin_plan_tokens()} name="monthly_tokens" value={existing ? String(existing.monthly_tokens) : ''} helper={m.admin_plan_tokens_helper()} mono required disabled={!canWrite} autocomplete="off" />
-				<TextField label={m.admin_plan_price()} name="price_label" value={existing?.price_label ?? ''} helper={m.admin_plan_price_helper()} disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_price()} name="price_label" bind:value={priceLabel} helper={m.admin_plan_price_helper()} disabled={!canWrite} autocomplete="off" />
 				<TextField
 					label={m.admin_plan_price_idr()}
 					name="price_idr"
@@ -80,13 +106,29 @@
 					autocomplete="off"
 				/>
 				<div class="sm:col-span-2"><TextArea label={m.admin_plan_description()} name="description" value={existing?.description ?? ''} disabled={!canWrite} /></div>
-				<div class="sm:col-span-2"><TextArea label={m.admin_plan_features()} name="features" value={existing?.features.join('\n') ?? ''} helper={m.admin_plan_features_helper()} disabled={!canWrite} /></div>
+				<div class="sm:col-span-2"><TextArea label={m.admin_plan_features()} name="features" bind:value={featuresText} helper={m.admin_plan_features_helper()} disabled={!canWrite} /></div>
 				<Select label={m.admin_plan_tone()} name="card_tone" value={existing?.card_tone ?? 'glow'} options={tones} mono disabled={!canWrite} />
 				<TextField label={m.admin_plan_order()} name="sort_order" value={String(existing?.sort_order ?? 0)} helper={m.admin_plan_order_helper()} mono disabled={!canWrite} autocomplete="off" />
 				<div class="flex flex-col gap-1 sm:col-span-2">
 					<Toggle label={m.admin_plan_active()} bind:checked={active} disabled={!canWrite || Boolean(existing?.is_default)} />
 					<p class="text-caption text-text-3">{existing?.is_default ? m.admin_plan_default_always_on() : m.admin_plan_active_helper()}</p>
 					<input type="hidden" name="is_active" value={existing?.is_default || active ? 'on' : ''} />
+				</div>
+			</div>
+		</FormSection>
+
+		<FormSection title={m.admin_plan_limits_section()} description={m.admin_plan_limits_desc()}>
+			<div class="grid gap-4 sm:grid-cols-2">
+				<TextField label={m.admin_plan_max_projects()} name="max_projects" bind:value={maxProjects} placeholder="15" helper={m.admin_plan_max_projects_helper()} mono disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_max_storage_mb()} name="max_storage_mb" bind:value={maxStorageMb} placeholder="2048" helper={m.admin_plan_max_storage_mb_helper()} mono disabled={!canWrite} autocomplete="off" />
+				<Select label={m.admin_plan_sandbox_size()} name="sandbox_size" bind:value={sandboxSize} options={sandboxOptions} helper={m.admin_plan_sandbox_size_helper()} mono disabled={!canWrite} />
+				<TextField label={m.admin_plan_max_orgs()} name="max_orgs" bind:value={maxOrgs} placeholder={m.admin_plan_unlimited()} mono disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_max_org_members()} name="max_org_members" bind:value={maxOrgMembers} placeholder={m.admin_plan_unlimited()} mono disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_max_custom_crew()} name="max_custom_crew" bind:value={maxCustomCrew} placeholder={m.admin_plan_unlimited()} mono disabled={!canWrite} autocomplete="off" />
+				<div class="flex flex-col gap-1 sm:col-span-2">
+					<Toggle label={m.admin_plan_custom_domain()} bind:checked={customDomain} disabled={!canWrite} />
+					<p class="text-caption text-text-3">{m.admin_plan_custom_domain_helper()}</p>
+					<input type="hidden" name="custom_domain" value={customDomain ? 'on' : ''} />
 				</div>
 			</div>
 		</FormSection>
@@ -124,8 +166,8 @@
 
 		<FormSection title={m.admin_plan_promo_section()} description={m.admin_plan_promo_desc()} footer={canWrite ? save : undefined}>
 			<div class="grid gap-4 sm:grid-cols-2">
-				<TextField label={m.admin_plan_promo_label()} name="promo_label" value={existing?.promo_label ?? ''} disabled={!canWrite} autocomplete="off" />
-				<TextField label={m.admin_plan_promo_price()} name="promo_price_label" value={existing?.promo_price_label ?? ''} disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_promo_label()} name="promo_label" bind:value={promoLabel} disabled={!canWrite} autocomplete="off" />
+				<TextField label={m.admin_plan_promo_price()} name="promo_price_label" bind:value={promoPriceLabel} disabled={!canWrite} autocomplete="off" />
 				<TextField
 					label={m.admin_plan_promo_price_idr()}
 					name="promo_price_idr"
@@ -139,6 +181,40 @@
 				<TextField label={m.admin_plan_promo_ends()} name="promo_ends_at" value={localParts(existing?.promo_ends_at, 'UTC').date} placeholder="2026-12-31" mono disabled={!canWrite} autocomplete="off" />
 			</div>
 			<Outcome {form} action="save" done={m.admin_plan_saved()} failed={m.admin_plan_save_failed()} />
+		</FormSection>
+
+		<FormSection title={m.admin_plan_preview_section()} description={m.admin_plan_preview_desc()}>
+			<div class="rounded-lg border border-border bg-surface p-4">
+				<div class="flex flex-wrap items-baseline justify-between gap-2">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="text-ui font-semibold text-text">{name || m.admin_plan_new()}</span>
+						{#if existing?.is_default}
+							<Tag kind="neutral" label={m.plan_current()} />
+						{:else if promoLabel.trim()}
+							<Tag kind="go" label={promoLabel.trim()} />
+						{/if}
+					</div>
+					<div class="flex items-baseline gap-2 font-mono">
+						<span class="text-heading font-semibold text-text">{promoPriceLabel.trim() || priceLabel.trim() || '—'}</span>
+						{#if promoPriceLabel.trim() && priceLabel.trim()}
+							<s class="text-caption text-text-3">{priceLabel.trim()}</s>
+						{/if}
+					</div>
+				</div>
+				{#if previewFeatures.length > 0}
+					<ul class="mt-3 flex flex-col gap-1.5 text-caption text-text-2">
+						{#each previewFeatures as feature (feature)}
+							<li class="flex items-center gap-2"><span class="inline-flex shrink-0 text-text-3"><Icon icon={Check} size={14} /></span><span>{feature}</span></li>
+						{/each}
+					</ul>
+				{/if}
+				<div class="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-3">
+					<Tag kind="neutral" label="{m.admin_plan_max_projects()}: {maxProjects.trim() || m.admin_plan_unlimited()}" />
+					<Tag kind="neutral" label="{m.admin_plan_max_storage_mb()}: {formatStorage(maxStorageMb)}" />
+					<Tag kind="neutral" label="{m.admin_plan_sandbox_size()}: {sandboxSize || m.admin_plan_sandbox_default()}" />
+					<Tag kind={customDomain ? 'go' : 'neutral'} label="{m.admin_plan_custom_domain()}: {customDomain ? '✓' : '✗'}" />
+				</div>
+			</div>
 		</FormSection>
 	</form>
 

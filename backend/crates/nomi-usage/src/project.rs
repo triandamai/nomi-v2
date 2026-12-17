@@ -95,13 +95,14 @@ pub async fn project_month(pool: &PgPool, project_id: Uuid, viewer_id: Uuid, mon
         Vec::new()
     } else {
         sqlx::query_as(&format!(
-        "SELECT u.user_id, COALESCE(NULLIF(p.display_name, ''), w.email, g.email) AS name, \
+        "SELECT COALESCE(u.actor_user_id, u.user_id) AS user_id, \
+                COALESCE(NULLIF(p.display_name, ''), w.email, g.email) AS name, \
                 ROUND(SUM({counted}))::bigint AS tokens, count(*) AS calls, SUM(u.cost_usd)::float8 AS spend_usd \
          FROM ({PROJECT_MONTH}) u \
-         LEFT JOIN user_profiles p ON p.user_id = u.user_id \
-         LEFT JOIN web_credentials w ON w.user_id = u.user_id \
-         LEFT JOIN google_identities g ON g.user_id = u.user_id \
-         GROUP BY u.user_id, p.display_name, w.email, g.email ORDER BY tokens DESC"
+         LEFT JOIN user_profiles p ON p.user_id = COALESCE(u.actor_user_id, u.user_id) \
+         LEFT JOIN web_credentials w ON w.user_id = COALESCE(u.actor_user_id, u.user_id) \
+         LEFT JOIN google_identities g ON g.user_id = COALESCE(u.actor_user_id, u.user_id) \
+         GROUP BY COALESCE(u.actor_user_id, u.user_id), p.display_name, w.email, g.email ORDER BY tokens DESC"
     ))
     .bind(project_id)
     .bind(&tz)

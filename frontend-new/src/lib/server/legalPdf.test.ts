@@ -14,7 +14,7 @@ const doc = {
 	history: [],
 };
 
-/** Every text a PDF draws, from its (deflated) page streams: hex strings decoded. */
+/** Every text a PDF draws, from its (deflated) page streams: hex and literal strings decoded. */
 function drawnText(pdf: Uint8Array): string {
 	const raw = Buffer.from(pdf).toString('latin1');
 	const streams = [...raw.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)].map((match) => {
@@ -25,10 +25,12 @@ function drawnText(pdf: Uint8Array): string {
 		}
 	});
 	const hex = (part: string) => [...part.matchAll(/<([0-9a-fA-F]*)>/g)].map((match) => Buffer.from(match[1], 'hex').toString('latin1')).join('');
-	// Each line is a TJ array of hex runs between kerning numbers.
+	const literal = (part: string) => part.replace(/\\([()\\])/g, '$1');
 	return streams
 		.join('\n')
 		.replace(/\[([^\]]*)\]\s*TJ/g, (_, parts: string) => ` ${hex(parts)} `)
+		.replace(/<([0-9a-fA-F]+)>\s*Tj/g, (_, h: string) => ` ${Buffer.from(h, 'hex').toString('latin1')} `)
+		.replace(/\(((?:\\.|[^\\)])*)\)\s*Tj/g, (_, s: string) => ` ${literal(s)} `)
 		.replace(/\s+/g, ' ');
 }
 

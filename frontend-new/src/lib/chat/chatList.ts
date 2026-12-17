@@ -52,11 +52,15 @@ export function chatList(sessions: SessionSummary[], options: ChatListOptions): 
 		const projectId = session.project_id ?? session.in_project_id;
 		const project = options.projects.find((one) => one.id === projectId);
 		const who = nameOf(worker) ?? m.chats_the_crew();
+		const subCount = session.sub_session_count ?? 0;
+		const subPrefix = subCount > 0 ? `${subCount} ${subCount === 1 ? 'sub-chat' : 'sub-chats'}` : '';
+		const baseLine = name && text ? m.chats_line_from({ agent: name, line: text }) : text;
+		const line = subPrefix ? (baseLine ? `${subPrefix} · ${baseLine}` : subPrefix) : baseLine;
 		return {
 			id: session.id,
 			href: chatHref(session),
 			title: session.title?.trim() || m.recents_untitled(),
-			line: name && text ? m.chats_line_from({ agent: name, line: text }) : text,
+			line,
 			time: working ? m.chats_now() : dayKey(at, options.timeZone) === today ? clock(at, options.timeZone) : dayLabel(at, options.language, options.now, options.timeZone),
 			pinned: isPinned(session),
 			...(agent && { agent }),

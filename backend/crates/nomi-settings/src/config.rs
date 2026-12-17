@@ -91,6 +91,9 @@ pub const GOOGLE: SectionDef = SectionDef {
         field("client_secret", "GOOGLE_CLIENT_SECRET", Kind::Secret),
         field("redirect_uri", "GOOGLE_REDIRECT_URI", Kind::Text),
         field("signin_redirect_uri", "GOOGLE_SIGNIN_REDIRECT_URI", Kind::Text),
+        field("ios_client_id", "GOOGLE_IOS_CLIENT_ID", Kind::Text),
+        field("android_client_id", "GOOGLE_ANDROID_CLIENT_ID", Kind::Text),
+        field("desktop_client_id", "GOOGLE_DESKTOP_CLIENT_ID", Kind::Text),
     ],
 };
 
@@ -144,6 +147,8 @@ pub const RELAY: SectionDef = SectionDef {
         field("sdk_version", "RELAY_SDK_VERSION", Kind::Text),
         field("cli_package", "RELAY_CLI_PACKAGE", Kind::Text),
         field("cli_version", "RELAY_CLI_VERSION", Kind::Text),
+        field("shared_dev_url", "RELAY_SHARED_DEV_URL", Kind::Text),
+        field("shared_dev_control_key", "RELAY_SHARED_DEV_CONTROL_KEY", Kind::Secret),
     ],
 };
 
@@ -213,7 +218,7 @@ pub const SANDBOX: SectionDef = SectionDef {
     name: "sandbox",
     fields: &[
         saved_only("enabled", Kind::Choice(&["off", "on"])),
-        saved_only("provider", Kind::Choice(&["boat", "nirvana"])),
+        saved_only("provider", Kind::Choice(SANDBOX_PROVIDERS)),
         saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
         field("api_base", "BOAT_API_BASE", Kind::Text),
         field("api_key", "BOAT_API_KEY", Kind::Secret),
@@ -240,6 +245,60 @@ pub const SANDBOX: SectionDef = SectionDef {
     ],
 };
 
+pub const PLAYGROUND: SectionDef = SectionDef {
+    name: "playground",
+    fields: &[
+        saved_only("enabled", Kind::Choice(&["off", "on"])),
+        saved_only("model", Kind::Text),
+        saved_only("token_budget", Kind::Number),
+        saved_only("sessions_per_address", Kind::Number),
+        saved_only("keep_days", Kind::Number),
+    ],
+};
+
+pub const SUPPORT_FEATURE: SectionDef = SectionDef {
+    name: "support_feature",
+    fields: &[
+        saved_only("mode", Kind::Choice(&["off", "whitelist", "on"])),
+        saved_only("whitelist", Kind::Text),
+    ],
+};
+
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare"];
+
+/// Where published user-built Nomi apps run (`shipyard` or `cloudflare` Workers for Platforms).
+/// App addresses use `DOMAINS.apps_base_domain` (`<slug>.<apps_base_domain>`), while Relay +
+/// Postgres stay on Shipyard.
+pub const HOSTING: SectionDef = SectionDef {
+    name: "hosting",
+    fields: &[
+        field("provider", "APP_HOSTING_PROVIDER", Kind::Choice(HOSTING_PROVIDERS)),
+        field("cf_account_id", "CF_APPS_ACCOUNT_ID", Kind::Text),
+        field("cf_api_token", "CF_APPS_API_TOKEN", Kind::Secret),
+        field("cf_dispatch_namespace", "CF_APPS_DISPATCH_NAMESPACE", Kind::Text),
+        field("cf_kv_namespace_id", "CF_APPS_KV_NAMESPACE_ID", Kind::Text),
+        field("cf_zone_id", "CF_APPS_ZONE_ID", Kind::Text),
+        field("cf_api_base", "CF_APPS_API_BASE", Kind::Text),
+    ],
+};
+
+pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "nirvana", "shipyard"];
+
+/// Which sandbox build runner executes `npm install && DEPLOY_TARGET=cloudflare npm run build`
+/// when publishing user apps to Cloudflare, and which fallback runners are enabled.
+pub const BUILD_RUNNER: SectionDef = SectionDef {
+    name: "build_runner",
+    fields: &[
+        field("primary", "APP_BUILD_RUNNER_PRIMARY", Kind::Choice(BUILD_RUNNER_KINDS)),
+        saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
+        saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
+        saved_only("shipyard_enabled", Kind::Choice(&["off", "on"])),
+        field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
+        field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
+        field("shipyard_builder_key", "SHIPYARD_BUILD_RUNNER_KEY", Kind::Secret),
+    ],
+};
+
 /// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
 /// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
 /// has its own page, not a form in Admin → Configuration.
@@ -248,7 +307,25 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 13] = [&ATTACHMENTS, &STORAGE, &GOOGLE, &GITHUB, &SMTP, &AGENT_LOOP, &RELAY, &DOMAINS, &PAYMENT, &XENDIT, &DOKU, &BILLING, &SANDBOX];
+pub const SECTIONS: [&SectionDef; 17] = [
+    &ATTACHMENTS,
+    &STORAGE,
+    &GOOGLE,
+    &GITHUB,
+    &SMTP,
+    &AGENT_LOOP,
+    &RELAY,
+    &DOMAINS,
+    &PAYMENT,
+    &XENDIT,
+    &DOKU,
+    &BILLING,
+    &SANDBOX,
+    &PLAYGROUND,
+    &SUPPORT_FEATURE,
+    &HOSTING,
+    &BUILD_RUNNER,
+];
 
 pub fn section_named(name: &str) -> Option<&'static SectionDef> {
     SECTIONS.into_iter().find(|s| s.name == name)
@@ -610,15 +687,185 @@ pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid)
     Ok(())
 }
 
-/// Where a new project for `user_id` runs (`"sandbox"` when the sandbox switch is on, a key is
-/// configured, and the rollout includes them; `"browser"` otherwise).
+const SANDBOX_PROVIDERS: &[&str] = &["boat", "nirvana"];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SandboxProvider {
+    Boat,
+    Nirvana,
+}
+
+const DEFAULT_SANDBOX_PROVIDER: SandboxProvider = SandboxProvider::Boat;
+
+impl SandboxProvider {
+    fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "boat" => Some(Self::Boat),
+            "nirvana" => Some(Self::Nirvana),
+            _ => None,
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Self::Boat => "boat",
+            Self::Nirvana => "nirvana",
+        }
+    }
+
+    fn switch(self) -> &'static str {
+        match self {
+            Self::Boat => "boat_enabled",
+            Self::Nirvana => "nirvana_enabled",
+        }
+    }
+
+    fn fields(self) -> &'static [&'static str] {
+        match self {
+            Self::Boat => &["api_key"],
+            Self::Nirvana => &["nirvana_api_key", "nirvana_vm_id"],
+        }
+    }
+}
+
+impl std::fmt::Display for SandboxProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+pub fn sandbox_provider(section: &Section) -> SandboxProvider {
+    section.get("provider").as_deref().and_then(SandboxProvider::from_name).unwrap_or(DEFAULT_SANDBOX_PROVIDER)
+}
+
+pub fn sandbox_fields_missing(section: &Section) -> Vec<&'static str> {
+    sandbox_provider(section).fields().iter().copied().filter(|field| section.get(field).is_none_or(|value| value.trim().is_empty())).collect()
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SandboxSetup {
+    Ready,
+    Off,
+    Missing { fields: Vec<&'static str> },
+}
+
+pub fn sandbox_setup(section: &Section) -> SandboxSetup {
+    let provider = sandbox_provider(section);
+    if section.get("enabled").as_deref() != Some("on") || section.get(provider.switch()).as_deref() == Some("off") {
+        return SandboxSetup::Off;
+    }
+    match sandbox_fields_missing(section) {
+        fields if fields.is_empty() => SandboxSetup::Ready,
+        fields => SandboxSetup::Missing { fields },
+    }
+}
+
 pub async fn new_project_runtime(user_id: Uuid) -> &'static str {
-    let section = current(&SANDBOX).await;
-    if section.get("enabled").as_deref() == Some("on") && section.get("api_key").is_some() && Rollout::from_section(&section).includes(user_id) {
+    runtime_for_section(&current(&SANDBOX).await, user_id)
+}
+
+fn runtime_for_section(section: &Section, user_id: Uuid) -> &'static str {
+    if sandbox_setup(section) == SandboxSetup::Ready && Rollout::from_section(section).includes(user_id) {
         RUNTIME_SANDBOX
     } else {
         RUNTIME_BROWSER
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HostingProvider {
+    #[default]
+    Shipyard,
+    Cloudflare,
+}
+
+impl HostingProvider {
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "shipyard" => Some(Self::Shipyard),
+            "cloudflare" => Some(Self::Cloudflare),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Shipyard => "shipyard",
+            Self::Cloudflare => "cloudflare",
+        }
+    }
+}
+
+pub fn hosting_provider(section: &Section) -> HostingProvider {
+    section
+        .get("provider")
+        .as_deref()
+        .and_then(HostingProvider::from_name)
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuildRunnerKind {
+    Boat,
+    Nirvana,
+    Shipyard,
+}
+
+impl BuildRunnerKind {
+    pub const ALL: [Self; 3] = [Self::Boat, Self::Nirvana, Self::Shipyard];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "boat" => Some(Self::Boat),
+            "nirvana" => Some(Self::Nirvana),
+            "shipyard" => Some(Self::Shipyard),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Boat => "boat",
+            Self::Nirvana => "nirvana",
+            Self::Shipyard => "shipyard",
+        }
+    }
+
+    pub fn switch(self) -> &'static str {
+        match self {
+            Self::Boat => "boat_enabled",
+            Self::Nirvana => "nirvana_enabled",
+            Self::Shipyard => "shipyard_enabled",
+        }
+    }
+}
+
+impl std::fmt::Display for BuildRunnerKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.name())
+    }
+}
+
+/// Ordered chain of enabled build runners: `primary` first (default `Boat`), followed by the
+/// remaining runners in `[Boat, Nirvana, Shipyard]` fallback order, skipping any runner explicitly
+/// switched `"off"`.
+pub fn build_runner_order(section: &Section) -> Vec<BuildRunnerKind> {
+    let primary = section
+        .get("primary")
+        .as_deref()
+        .and_then(BuildRunnerKind::from_name)
+        .unwrap_or(BuildRunnerKind::Boat);
+
+    let mut candidates = vec![primary];
+    for kind in BuildRunnerKind::ALL {
+        if !candidates.contains(&kind) {
+            candidates.push(kind);
+        }
+    }
+    candidates
+        .into_iter()
+        .filter(|kind| section.get(kind.switch()).as_deref() != Some("off"))
+        .collect()
 }
 
 #[cfg(test)]
@@ -692,5 +939,95 @@ mod tests {
         }
         .with_env(|_| None);
         assert_eq!(Rollout::from_section(&off), Rollout::Off);
+    }
+
+    fn sandbox_section(pairs: &[(&'static str, &'static str)]) -> Section {
+        Section::from_pairs(pairs.iter().copied())
+    }
+
+    #[test]
+    fn every_sandbox_provider_names_its_own_switch_and_fields() {
+        for name in SANDBOX_PROVIDERS {
+            let provider = SandboxProvider::from_name(name).expect("a listed provider has a variant");
+            assert_eq!(provider.name(), *name);
+            assert!(SANDBOX.fields.iter().any(|field| field.name == provider.switch()), "{provider} has no switch in SANDBOX");
+            assert!(!provider.fields().is_empty(), "{provider} lists no fields");
+            for required in provider.fields() {
+                assert!(SANDBOX.fields.iter().any(|field| field.name == *required), "{provider} needs {required}, which is not a field of SANDBOX");
+            }
+        }
+    }
+
+    #[test]
+    fn new_project_runtime_uses_the_active_providers_fields() {
+        let user = Uuid::new_v4();
+        let nirvana = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(runtime_for_section(&nirvana, user), RUNTIME_SANDBOX, "boat's key is not what Nirvana runs on");
+
+        let no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
+        assert_eq!(runtime_for_section(&no_vm, user), RUNTIME_BROWSER);
+        let blank_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", " ")]);
+        assert_eq!(runtime_for_section(&blank_vm, user), RUNTIME_BROWSER);
+        let no_key = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("api_key", "boat-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(runtime_for_section(&no_key, user), RUNTIME_BROWSER);
+
+        let boat = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key")]);
+        assert_eq!(runtime_for_section(&boat, user), RUNTIME_SANDBOX);
+        let boat_default = sandbox_section(&[("enabled", "on"), ("api_key", "boat-key")]);
+        assert_eq!(runtime_for_section(&boat_default, user), RUNTIME_SANDBOX, "boat is the provider when none is chosen");
+        let boat_no_key = sandbox_section(&[("enabled", "on"), ("provider", "boat")]);
+        assert_eq!(runtime_for_section(&boat_no_key, user), RUNTIME_BROWSER);
+    }
+
+    #[test]
+    fn a_provider_switched_off_is_off_not_missing_its_fields() {
+        let boat_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("boat_enabled", "off")]);
+        assert_eq!(sandbox_setup(&boat_off), SandboxSetup::Off);
+
+        let kill_switch = sandbox_section(&[("enabled", "off"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key"), ("nirvana_vm_id", "vm-1")]);
+        assert_eq!(sandbox_setup(&kill_switch), SandboxSetup::Off);
+
+        let nirvana_no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
+        assert_eq!(sandbox_setup(&nirvana_no_vm), SandboxSetup::Missing { fields: vec!["nirvana_vm_id"] });
+    }
+
+    #[test]
+    fn the_rollout_keeps_a_ready_sandbox_from_a_new_project() {
+        let user = Uuid::new_v4();
+        let rollout_off = sandbox_section(&[("enabled", "on"), ("provider", "boat"), ("api_key", "boat-key"), ("rollout", "off")]);
+        assert_eq!(runtime_for_section(&rollout_off, user), RUNTIME_BROWSER);
+    }
+
+    #[test]
+    fn hosting_and_build_runner_sections_order_primary_and_fallbacks() {
+        let default_hosting = Section::default();
+        assert_eq!(hosting_provider(&default_hosting), HostingProvider::Shipyard);
+        let cf_hosting = Section::from_pairs([("provider", "cloudflare")]);
+        assert_eq!(hosting_provider(&cf_hosting), HostingProvider::Cloudflare);
+        assert_eq!(hosting_provider(&cf_hosting).name(), "cloudflare");
+        assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
+        assert_eq!(HostingProvider::from_name("unknown"), None);
+
+        let default_runners = Section::default();
+        assert_eq!(
+            build_runner_order(&default_runners),
+            vec![BuildRunnerKind::Boat, BuildRunnerKind::Nirvana, BuildRunnerKind::Shipyard]
+        );
+
+        let shipyard_primary = Section::from_pairs([
+            ("primary", "shipyard"),
+            ("boat_enabled", "off"),
+        ]);
+        assert_eq!(
+            build_runner_order(&shipyard_primary),
+            vec![BuildRunnerKind::Shipyard, BuildRunnerKind::Nirvana]
+        );
+        assert_eq!(BuildRunnerKind::Shipyard.to_string(), "shipyard");
+        assert_eq!(BuildRunnerKind::from_name("unknown"), None);
+
+        for name in BUILD_RUNNER_KINDS {
+            let kind = BuildRunnerKind::from_name(name).unwrap();
+            assert!(BUILD_RUNNER.fields.iter().any(|f| f.name == kind.switch()));
+        }
     }
 }

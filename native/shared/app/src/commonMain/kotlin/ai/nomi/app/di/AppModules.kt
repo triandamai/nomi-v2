@@ -149,7 +149,7 @@ val coreModule: Module = module {
 
 /** One ViewModel per screen; the chat's takes its session id as a parameter. */
 val featureModule: Module = module {
-    viewModel { SignInViewModel(get(), webUrl = get<ApiConfig>().webUrl) }
+    viewModel { SignInViewModel(get()) }
     viewModel { HomeViewModel(get(), get(), get(), getOrNull(), attachments = get(), log = ::appLog, errorCenter = get()) }
     viewModel { NewChatViewModel(get<SessionRepository>(), get<ChatRepository>(), modelsRepo = get(), log = ::appLog, errorCenter = get()) }
     viewModel { ChatsViewModel(get(), log = ::appLog, errorCenter = get()) }

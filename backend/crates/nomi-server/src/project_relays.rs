@@ -13,6 +13,9 @@ pub const READY: &str = "ready";
 pub const SLEEPING: &str = "sleeping";
 pub const WAKING: &str = "waking";
 pub const FAILED: &str = "failed";
+/// Marker stored in `project_relays.version` for a dev row backed by the shared multi-tenant
+/// development Relay (no per-project Shipyard container exists to sleep or wake).
+pub const SHARED_DEV_VERSION: &str = "shared-dev";
 const DEV: &str = "dev";
 /// Using a backend records it at most this often, so a busy turn doesn't write on every call.
 const TOUCH_AT_MOST_EVERY: &str = "1 minute";
@@ -64,8 +67,9 @@ pub async fn stack(pool: &PgPool, project_id: Uuid, env: &str) -> Result<Option<
     Ok(row(pool, project_id, env).await?.map(|(url, _, version, state, step, error)| Stack { url, version, state, step, error }))
 }
 
-/// Where to call the project's `env` Relay: its own when it has one and it's ready, `fallback`
-/// (the shared Relay) when it has none, and the reason in words when its own isn't ready.
+/// Where to call the project's `env` Relay: its own when it has one and it's ready, the
+/// provisioned shared dev Relay for `dev` when present, `fallback` (the legacy shared Relay)
+/// otherwise, and the reason in words when the chosen Relay isn't ready.
 pub async fn config_for(
     pool: &PgPool,
     settings_key: Option<&[u8; 32]>,
@@ -74,16 +78,19 @@ pub async fn config_for(
     env: &str,
 ) -> Result<Option<RelayConfig>, String> {
     let Some((url, sealed, version, state, step, error)) = row(pool, project_id, env).await? else {
+        if env == DEV {
+            if let Some(shared_dev) = crate::shared_dev_relay::config(pool, settings_key).await? {
+                return Ok(Some(shared_dev));
+            }
+        }
         return Ok(fallback);
     };
     let stack = Stack { url, version, state, step, error };
     if stack.state != READY {
         return Err(unavailable(&stack));
     }
-    // A development backend that's being used isn't left to fall asleep.
-    if env == DEV {
-        touch(pool, project_id, env).await;
-    }
+    // A backend that's being used isn't left to fall asleep (covers dev and Free-tier production).
+    touch(pool, project_id, env).await;
     let key = settings_key.ok_or_else(|| "this Nomi can't read its projects' Relay keys: SETTINGS_ENCRYPTION_KEY isn't set".to_string())?;
     let control_key = decrypt(key, &sealed).map_err(|_| "the project's Relay key can't be decrypted with this settings key".to_string())?;
     RelayConfig::from_values(stack.url.as_deref(), Some(&control_key)).map(Some).ok_or_else(|| "this project's backend has no address yet".to_string())
@@ -186,15 +193,84 @@ pub async fn touch(pool: &PgPool, project_id: Uuid, env: &str) {
     }
 }
 
-/// Development backends that are ready and haven't been used for `idle_secs`.
+/// Records a ready `project_relays` row pointing directly at an existing shared Relay instance
+/// (e.g. `shared_dev_url`), sealing its control key and marking `version = "shared-dev"` so the
+/// Shipyard container idle-sleeper never attempts to stop a shared instance.
+pub async fn upsert_shared_ready(
+    pool: &PgPool,
+    settings_key: &[u8; 32],
+    project_id: Uuid,
+    env: &str,
+    url: &str,
+    control_key: &str,
+) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO project_relays (project_id, env, url, control_key, version, state, step, error, last_used_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, NULL, NULL, now(), now()) \
+         ON CONFLICT (project_id, env) DO UPDATE SET \
+           url = EXCLUDED.url, \
+           control_key = EXCLUDED.control_key, \
+           version = EXCLUDED.version, \
+           state = EXCLUDED.state, \
+           step = NULL, \
+           error = NULL, \
+           last_used_at = now(), \
+           updated_at = now()",
+    )
+    .bind(project_id)
+    .bind(env)
+    .bind(url.trim_end_matches('/'))
+    .bind(encrypt(settings_key, control_key))
+    .bind(SHARED_DEV_VERSION)
+    .bind(READY)
+    .execute(pool)
+    .await
+    .map_err(|e| format!("couldn't record the project's shared backend: {e}"))?;
+    crate::project_events::changed(project_id, BACKEND_CHANGED);
+    Ok(())
+}
+
+/// Development backends that are ready, have their own Shipyard stack (not backed by the shared
+/// dev Relay), and haven't been used for `idle_secs`.
 pub async fn idle_dev(pool: &PgPool, idle_secs: i64) -> Result<Vec<Uuid>, String> {
     sqlx::query_scalar(
-        "SELECT project_id FROM project_relays WHERE env = 'dev' AND state = 'ready' AND last_used_at < now() - make_interval(secs => $1) ORDER BY last_used_at",
+        "SELECT project_id FROM project_relays \
+         WHERE env = 'dev' AND state = 'ready' AND version <> $2 \
+           AND last_used_at < now() - make_interval(secs => $1) \
+         ORDER BY last_used_at",
     )
     .bind(idle_secs as f64)
+    .bind(SHARED_DEV_VERSION)
     .fetch_all(pool)
     .await
     .map_err(|e| format!("couldn't look for idle backends: {e}"))
+}
+
+/// Dedicated production backends that are ready and haven't been used for `idle_secs` (and have no
+/// recorded visitor traffic in `site_visits` within `idle_secs`). Returned with the project's owner
+/// `user_id` so the caller can keep Paid-tier Relays Always-On 24/7 while sleeping Free-tier ones.
+pub async fn idle_production(pool: &PgPool, idle_secs: i64) -> Result<Vec<(Uuid, Uuid)>, String> {
+    sqlx::query_as(
+        "SELECT pr.project_id, p.user_id \
+         FROM project_relays pr \
+         JOIN projects p ON p.id = pr.project_id \
+         WHERE pr.env = 'production' \
+           AND pr.state = 'ready' \
+           AND pr.version <> $2 \
+           AND p.shipyard_app IS NOT NULL \
+           AND pr.last_used_at < now() - make_interval(secs => $1) \
+           AND NOT EXISTS ( \
+               SELECT 1 FROM site_hits sh \
+               WHERE sh.project_id = pr.project_id \
+                 AND sh.at >= now() - make_interval(secs => $1) \
+           ) \
+         ORDER BY pr.last_used_at",
+    )
+    .bind(idle_secs as f64)
+    .bind(SHARED_DEV_VERSION)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| format!("couldn't look for idle production backends: {e}"))
 }
 
 /// Takes the right to wake a sleeping backend: true for exactly one caller, so a Relay isn't

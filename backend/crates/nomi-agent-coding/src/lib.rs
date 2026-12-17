@@ -5,9 +5,11 @@
 pub mod brief;
 pub mod files;
 pub mod guides;
+pub mod interactor;
 pub mod relay;
 pub mod report;
 pub mod runtime;
+pub mod scaffolds;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -18,9 +20,11 @@ use sqlx::pool::PoolConnection;
 use sqlx::Postgres;
 use uuid::Uuid;
 
+use nomi_agent_core::code_interactor::{CodeInteractorSandboxOps, SharedCodeInteractor};
 use nomi_agent_core::project_ops::{publish_from_tool, publish_tool_definition, NoProjectOps, SharedProjectOps, PUBLISH_TOOL_NAME};
 use nomi_agent_core::relay_ops::{NoRelayOps, SharedRelayOps, RELAY_TOOL_NAMES};
 use nomi_agent_core::sandbox_ops::{NoSandboxOps, SharedSandboxOps};
+#[cfg(test)]
 use nomi_agent_core::prompts::CODING_SYSTEM_PROMPT;
 use nomi_agent_core::{SubAgent, Tool, ToolOutcome};
 use nomi_llm::ToolDefinition;
@@ -31,12 +35,28 @@ pub use files::{
     list_files_tool_definition, project_file_key, read_file, read_file_tool_definition, search_files, search_files_tool_definition,
     validate_path, write_file, write_file_tool_definition, write_files, write_files_tool_definition,
 };
+pub use interactor::{
+    ensure_dev_mode_tool_definition, get_preview_url_tool_definition, ProjectWorkspaceStore,
+    WebContainerInteractor, ENSURE_DEV_MODE_TOOL_NAME, GET_PREVIEW_URL_TOOL_NAME,
+};
 
 pub const CODING_AGENT_TYPE: &str = "coding";
 
 /// Every tool Koda has, by name (also used by the tool catalog for custom agents).
-pub const TOOL_NAMES: &[&str] =
-    &["read_guide", "list_files", "read_file", "search_files", "write_files", "write_file", "add_attachment", "edit_file", "delete_file", "run_command"];
+pub const TOOL_NAMES: &[&str] = &[
+    "read_guide",
+    "list_files",
+    "read_file",
+    "search_files",
+    "write_files",
+    "write_file",
+    "add_attachment",
+    "edit_file",
+    "delete_file",
+    "run_command",
+    ENSURE_DEV_MODE_TOOL_NAME,
+    GET_PREVIEW_URL_TOOL_NAME,
+];
 
 pub fn tool_definition(name: &str) -> Option<ToolDefinition> {
     Some(match name {
@@ -50,6 +70,8 @@ pub fn tool_definition(name: &str) -> Option<ToolDefinition> {
         "edit_file" => edit_file_tool_definition(),
         "delete_file" => delete_file_tool_definition(),
         "run_command" => runtime::run_command_tool_definition(),
+        ENSURE_DEV_MODE_TOOL_NAME => ensure_dev_mode_tool_definition(),
+        GET_PREVIEW_URL_TOOL_NAME => get_preview_url_tool_definition(),
         _ => return None,
     })
 }
@@ -67,6 +89,8 @@ pub async fn execute(conn: &mut PoolConnection<Postgres>, storage: &ProjectStore
         "edit_file" => edit_file(conn, storage, user_id, input).await,
         "delete_file" => delete_file(conn, storage, user_id, input).await,
         "run_command" => runtime::run_command(conn, user_id, input).await.map(ToolOutcome::text),
+        ENSURE_DEV_MODE_TOOL_NAME => interactor::ensure_dev_mode_with_conn(&mut **conn, &NoSandboxOps, user_id, input).await.map(ToolOutcome::text),
+        GET_PREVIEW_URL_TOOL_NAME => interactor::get_preview_url_with_conn(&mut **conn, &NoSandboxOps, user_id, input).await.map(ToolOutcome::text),
         other => Err(format!("unknown tool: {other}")),
     }
 }
@@ -84,6 +108,8 @@ fn keywords_for(name: &str) -> &'static [&'static str] {
         "edit_file" => &["change", "replace", "patch", "code"],
         "delete_file" => &["remove", "erase", "code"],
         "run_command" => &["terminal", "shell", "npm", "build", "preview"],
+        ENSURE_DEV_MODE_TOOL_NAME => &["dev", "server", "sandbox", "wake", "start", "runtime"],
+        GET_PREVIEW_URL_TOOL_NAME => &["preview", "url", "link", "live", "sandbox", "status"],
         _ => &[],
     }
 }
@@ -139,11 +165,18 @@ pub struct CodingAgent {
     project_ops: SharedProjectOps,
     relay_ops: SharedRelayOps,
     sandbox_ops: SharedSandboxOps,
+    code_interactor: Option<SharedCodeInteractor>,
 }
 
 impl CodingAgent {
     pub fn new(storage: ProjectStore) -> Self {
-        Self { storage, project_ops: std::sync::Arc::new(NoProjectOps), relay_ops: std::sync::Arc::new(NoRelayOps), sandbox_ops: std::sync::Arc::new(NoSandboxOps) }
+        Self {
+            storage,
+            project_ops: std::sync::Arc::new(NoProjectOps),
+            relay_ops: std::sync::Arc::new(NoRelayOps),
+            sandbox_ops: std::sync::Arc::new(NoSandboxOps),
+            code_interactor: None,
+        }
     }
 
     /// Migrations and the backend's schema for projects on Relay (see `relay`).
@@ -155,6 +188,14 @@ impl CodingAgent {
     /// Commands for projects that run in a server sandbox (see `runtime::run_command_with`).
     pub fn with_sandbox_ops(mut self, sandbox_ops: SharedSandboxOps) -> Self {
         self.sandbox_ops = sandbox_ops;
+        self
+    }
+
+    /// Unified workspace & runtime interactor (WebContainer, Boat, Nirvana, or a router).
+    /// Also bridges `sandbox_ops` automatically so brief generation and runtime stay aligned.
+    pub fn with_code_interactor(mut self, interactor: SharedCodeInteractor) -> Self {
+        self.sandbox_ops = std::sync::Arc::new(CodeInteractorSandboxOps::new(interactor.clone()));
+        self.code_interactor = Some(interactor);
         self
     }
 
@@ -177,7 +218,7 @@ impl SubAgent for CodingAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(CODING_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::CODING))
     }
 
     fn tools(&self) -> Vec<ToolDefinition> {
@@ -201,8 +242,16 @@ impl SubAgent for CodingAgent {
         if RELAY_TOOL_NAMES.contains(&name) {
             return relay::execute(conn, &self.storage, self.relay_ops.as_ref(), user_id, name, &input).await.map(ToolOutcome::text);
         }
-        let outcome = if name == "run_command" {
+        let outcome = if name == "read_guide" {
+            guides::read_guide(&input).map(ToolOutcome::text)?
+        } else if let Some(interactor) = &self.code_interactor {
+            interactor::execute_tool(interactor.as_ref(), user_id, name, input.clone()).await?
+        } else if name == "run_command" {
             runtime::run_command_with(conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
+        } else if name == ENSURE_DEV_MODE_TOOL_NAME {
+            interactor::ensure_dev_mode_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
+        } else if name == GET_PREVIEW_URL_TOOL_NAME {
+            interactor::get_preview_url_with_conn(&mut **conn, self.sandbox_ops.as_ref(), user_id, input.clone()).await.map(ToolOutcome::text)?
         } else {
             execute(conn, &self.storage, user_id, name, input.clone()).await?
         };
@@ -230,7 +279,22 @@ impl SubAgent for CodingAgent {
         user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
-        let brief = brief::task_brief(conn, s3, session_id, user_id, messages, self.relay_ops.as_ref(), self.sandbox_ops.as_ref()).await?;
+        if let Some(project_id) = brief::project_for(conn, session_id, user_id, messages).await {
+            if let Err(e) = scaffolds::reseed_if_stack_changed(&mut **conn, &self.storage, project_id).await {
+                tracing::warn!(error = %e, %project_id, "failed to reseed scaffold after stack change");
+            }
+        }
+        let brief = brief::task_brief_with_interactor(
+            conn,
+            s3,
+            session_id,
+            user_id,
+            messages,
+            self.relay_ops.as_ref(),
+            self.sandbox_ops.as_ref(),
+            self.code_interactor.as_deref(),
+        )
+        .await?;
         // Where the build stands, so he knows what he was handed and when he is done.
         Some(match nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await {
             Some(flow) => format!("{brief}\n\n{flow}"),

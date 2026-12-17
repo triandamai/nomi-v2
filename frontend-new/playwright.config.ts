@@ -41,6 +41,7 @@ export default defineConfig({
 				API_URL: 'http://127.0.0.1:4180',
 				ORIGIN: 'http://localhost:4175',
 				PUBLIC_DS_GALLERY: '1',
+				PUBLIC_WAITLIST_VIDEO_STAGE: '1',
 				...(process.env.E2E_COVERAGE === '1' && { E2E_COVERAGE: '1' }),
 			},
 		},

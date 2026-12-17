@@ -32,6 +32,9 @@ interface AuthRepository {
     /** Finishes "Continue with Google" with the code and state Google sent back, and stores the session. */
     suspend fun finishGoogleSignIn(code: String, state: String)
 
+    /** Signs in with a native Google-issued OIDC ID token and optional raw nonce. */
+    suspend fun signInWithGoogleIdToken(idToken: String, nonce: String? = null)
+
     /** Forgets the stored session right away and revokes it on the backend, best effort. */
     suspend fun signOut()
 }
@@ -61,6 +64,10 @@ class SdkAuthRepository(private val engine: NomiEngine, private val tokens: Toke
 
     override suspend fun finishGoogleSignIn(code: String, state: String) {
         translated { engine.get().finishGoogleSignIn(code, state) }
+    }
+
+    override suspend fun signInWithGoogleIdToken(idToken: String, nonce: String?) {
+        translated { engine.get().signInWithGoogleIdToken(idToken, nonce) }
     }
 
     override suspend fun signOut() = engine.get().signOut()

@@ -1,16 +1,24 @@
 import { redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
-import { appHref, domainsFrom, landingHome } from '$lib/domains';
+import { m } from '$lib/paraglide/messages';
+import { getLocale } from '$lib/paraglide/runtime';
+import { getPlatformStatus } from '$lib/server/platform';
+import { appHref, domainsFrom, landingHome, waitlistHome } from '$lib/domains';
+import { organizationAndApp, type PageSeo } from '$lib/seo/seo';
 import type { Actions, PageServerLoad } from './$types';
 
-/**
- * The landing page is for people who aren't signed in; the signed-in go to Home. On its own
- * domain (PUBLIC_LANDING_HOST) its links to the app go to the app's domain.
- */
-export const load: PageServerLoad = ({ locals, url }) => {
+export const load: PageServerLoad = async ({ locals, url, fetch }) => {
 	if (locals.accessToken) redirect(307, '/');
 	const domains = domainsFrom(env);
-	return { home: landingHome(url.hostname, domains), signIn: appHref('/sign-in', url, domains), register: appHref('/register', url, domains) };
+	if ((await getPlatformStatus(fetch)).beta === 'closed') redirect(307, waitlistHome(url.hostname, domains, 'closed'));
+	const description = m.landing_description();
+	const seo: PageSeo = {
+		title: m.landing_title(),
+		description,
+		robots: 'index',
+		structured: organizationAndApp({ origin: url.origin, description, locale: getLocale() }),
+	};
+	return { home: landingHome(url.hostname, domains), signIn: appHref('/sign-in', url, domains), register: appHref('/register', url, domains), seo };
 };
 
 export const actions: Actions = {

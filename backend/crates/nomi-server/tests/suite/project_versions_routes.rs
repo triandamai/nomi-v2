@@ -167,9 +167,10 @@ async fn versions_are_listed_and_any_one_is_restored_as_a_new_version(pool: PgPo
     assert_eq!(body["current"], 4);
     assert_eq!(versions[0]["version"], 4);
     assert_eq!(versions[0]["current"], true);
-    assert_eq!(versions[0]["files"], 1);
+    let base = nomi_agent_coding::scaffolds::default_scaffold("sveltekit").unwrap().files.len();
+    assert_eq!(versions[0]["files"], base + 1);
     assert_eq!(versions[0]["by"]["name"], "owner");
-    assert_eq!(versions[2]["files"], 2);
+    assert_eq!(versions[2]["files"], base + 2);
     assert!(versions.iter().all(|v| v["restorable"] == true));
 
     // Paging.
@@ -312,7 +313,8 @@ async fn files_saved_before_versions_are_kept_on_the_next_change(pool: PgPool) {
     )
     .await;
     assert_eq!(body["versions"][0]["restorable"], true);
-    assert_eq!(body["versions"][0]["files"], 2);
+    let base = nomi_agent_coding::scaffolds::default_scaffold("sveltekit").unwrap().files.len();
+    assert_eq!(body["versions"][0]["files"], base + 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

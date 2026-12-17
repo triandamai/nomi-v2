@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "HOME-03",
+  "route": "/(app)",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "home-03-main",
+      "title": "HOME-03 — Command Palette (⌘K)",
+      "frameIds": [
+        "home-03-home",
+        "home-03-palette"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "home-03-home",
+      "name": "1 · Any workspace page",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Press ⌘K / Ctrl+K or click Search from anywhere.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-01/home-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-01/home-desktop-light.webp"
+      }
+    },
+    {
+      "id": "home-03-palette",
+      "name": "2 · Command Palette open",
+      "x": 1420,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/",
+      "caption": "Jump directly to crew DMs, group chats, apps, or quick actions.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/HOME-03/palette-desktop-dark.webp",
+        "light": "docs/ux/flows/captures/HOME-03/palette-desktop-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "home-03-e1",
+      "fromFrameId": "home-03-home",
+      "toFrameId": "home-03-palette",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Press ⌘K",
+      "kind": "happy"
+    }
+  ]
+}

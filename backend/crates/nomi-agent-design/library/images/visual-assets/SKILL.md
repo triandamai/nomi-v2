@@ -6,7 +6,7 @@ source: "Nomi Design Library"
 ---
 # Visual Assets (Posters, Carousels & Social Cards)
 
-Read alongside `pen-format`, `image-art-direction`, and `slop-audit` before `save_preview` with `kind: "asset"`.
+Read alongside `pen-format`, `image-art-direction`, and `sora-critique` before `save_preview` with `kind: "asset"`.
 
 ## Standard Canvas Sizes
 | Asset Type | Frame Size (`width x height`) | Safe Margin |
@@ -31,6 +31,9 @@ Read alongside `pen-format`, `image-art-direction`, and `slop-audit` before `sav
 - `event-poster` (1080x1440 Swiss editorial event poster `.pen` exemplar)
 - `marketplace-hero` (1080x1080 premium Tokopedia/Shopee product hero `.pen` exemplar)
 - `launch-card` (1600x900 dark SaaS announcement card `.pen` exemplar)
+- `isometric-diagrams` (isometric technical cutaways, hardware/system explainers, 3-tone shading & painter's-order callout craft)
+
+- **NEVER ship a bare photo slide with zero headline or CTA text:** Put full-bleed photos + dark linear scrims in the slide frame's `fill` array (`[{"type":"image","src":"_images/..."},{"type":"linear",...}]`) and overlay crisp display typography (cover hook on Slide 1; clear CTA, address/URL, and hours on the final slide).
 
 ## Out of scope
-Web/app screens live in `templates-apps` and `templates-web`.
+Web/app screens live in `sora-craft`, `pen-format`, and `templates-web`.

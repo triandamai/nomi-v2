@@ -17,37 +17,29 @@ async function reminders(account: Account): Promise<Reminder[]> {
 	return [...list.upcoming, ...list.past];
 }
 
-test('Home on a phone: the greeting, the ask card starting a chat, who it goes to, and its + attaching a file', async ({ page, context }) => {
+test('Home on a phone: the greeting by first name, the slide-out drawer, a file attached, and asking starts a chat', async ({ page, context }) => {
 	const account = await createAccount();
-	// The greeting names whoever is signed in, by their first name.
 	expect((await api(account, '/api/profile', { method: 'PUT', body: JSON.stringify({ display_name: 'Budi Santoso' }) })).ok).toBe(true);
 	await signInAs(context, account);
 	await page.goto('/', { waitUntil: 'networkidle' });
 
-	await expect(page.getByRole('heading', { level: 1 })).toHaveText(/\bBudi\.$/);
-	await expect(page.getByRole('heading', { level: 1 })).not.toContainText('Santoso');
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-	await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-	await expect(page.getByRole('banner')).toBeHidden();
+	await expect(page.getByRole('heading', { level: 1 })).toHaveText('What are we building, Budi?');
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	const drawer = page.getByRole('dialog', { name: 'Main' });
+	await expect(drawer.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+	await page.keyboard.press('Escape');
+	await expect(drawer).toHaveCount(0);
 
-	// Who it goes to is a sheet; Nomi is there and chosen.
-	await page.getByRole('button', { name: /^Send to .+, change$/ }).click();
-	const sheet = page.getByRole('dialog', { name: 'Send to' });
-	await expect(sheet.getByRole('button', { name: 'Nomi' })).toBeVisible();
-	await sheet.getByRole('button', { name: 'Nomi' }).click();
-	await expect(sheet).toHaveCount(0);
-
-	// The + attaches a file, uploaded before the message goes.
+	await page.getByRole('button', { name: 'Attach file' }).click();
 	const chooser = page.waitForEvent('filechooser');
-	await page.getByRole('button', { name: 'Attach a file' }).click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Attach' }).click();
 	await (await chooser).setFiles({ name: 'bca-oct-2026.pdf', mimeType: 'application/pdf', buffer: PDF });
-	await expect(page.getByText('bca-oct-2026.pdf', { exact: true })).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+	await expect(page.getByRole('group', { name: 'bca-oct-2026.pdf' })).toContainText('PDF');
 
-	// Asking starts a chat and opens it.
-	await page.getByPlaceholder('Ask Nomi, or hand something to the crew…').fill('What can I build in 10 minutes?');
-	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await page.getByRole('textbox', { name: 'Prompt' }).fill('What can I build in 10 minutes?');
+	await page.getByRole('button', { name: 'Ask Nomi' }).click();
 	await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}$/);
+	await expect(page.getByRole('main').getByText('bca-oct-2026.pdf')).toBeVisible();
 });
 
 test('the Inbox on a phone: the line under the title, cards that need the person, Mark all read, and New reminder in a sheet', async ({ page, context }) => {
@@ -59,9 +51,9 @@ test('the Inbox on a phone: the line under the title, cards that need the person
 	await page.goto('/inbox', { waitUntil: 'networkidle' });
 
 	await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-	await expect(page.getByRole('banner')).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeVisible();
 	await expect(page.getByRole('main').getByText('3 need you · 0 coming up this week')).toBeVisible();
-	await expect(page.getByRole('radio', { name: /Needs you 3/ })).toBeVisible();
+	await expect(page.getByRole('tab', { name: /Needs you 3/ })).toBeVisible();
 
 	// Mark read on a card takes it out of Needs you.
 	const plan = page.getByRole('article', { name: 'Your plan is now Pro' });
@@ -88,18 +80,19 @@ test('the Inbox on a phone: the line under the title, cards that need the person
 	await expect(page.getByRole('main').getByText('Stretch', { exact: true })).toBeVisible();
 });
 
-test('You on a phone: who’s signed in, the plan, the settings in their groups, back, and Log out', async ({ page, context }) => {
+test('Settings on a phone: opened from the drawer, shows profile, plan, grouped settings, back, and Log out', async ({ page, context }) => {
 	const account = await createAccount();
 	await signInAs(context, account);
 	await page.goto('/', { waitUntil: 'networkidle' });
-	await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'You' }).click();
+	await page.getByRole('button', { name: 'Open navigation menu' }).click();
+	await page.getByRole('dialog', { name: 'Main' }).getByRole('link', { name: 'Settings' }).click();
 	await expect(page).toHaveURL(/\/settings$/);
 
-	await expect(page.getByRole('heading', { level: 1, name: 'You' })).toBeVisible();
-	await expect(page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
+	await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Open navigation menu' })).toBeVisible();
 	await expect(page.getByRole('link', { name: /Profile/ }).first()).toHaveAttribute('href', '/settings/profile');
 	await expect(page.getByRole('meter')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Plan & usage' })).toHaveAttribute('href', '/settings/plan');
+	await expect(page.getByRole('link', { name: /Plan & usage/ })).toHaveAttribute('href', '/settings/plan');
 	for (const group of ['Account', 'AI', 'Workspace']) await expect(page.getByRole('region', { name: group })).toBeVisible();
 
 	// A settings page is a screen inside You, with the way back.

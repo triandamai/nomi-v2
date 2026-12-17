@@ -18,7 +18,7 @@ use std::sync::{Arc, RwLock};
 
 use object_store::ObjectStore;
 use relay_auth::mail::{Outbox, SmtpOutbox};
-use relay_core::config::Standalone;
+use relay_core::config::{Shared, Standalone};
 use relay_core::settings::Settings;
 use relay_core::{Env, Tier};
 use sqlx::postgres::PgPoolOptions;
@@ -85,12 +85,22 @@ pub struct Relay {
     pub http: reqwest::Client,
     /// Set when this Relay serves one project on its own.
     standalone: Option<StandaloneMode>,
+    /// Set when this Relay serves many projects on one shared environment-configured stack.
+    shared_mode: Option<SharedMode>,
 }
 
 /// A standalone Relay: the one project it serves, and its own database, where that project lives.
 #[derive(Clone)]
 pub struct StandaloneMode {
     pub config: Standalone,
+    pub database_url: String,
+}
+
+/// A shared-stack Relay (e.g. Nomi's shared development Relay on Shipyard): many projects live in
+/// isolated schemas in `database_url`, served by one PostgREST and one functions runtime.
+#[derive(Clone)]
+pub struct SharedMode {
+    pub config: Shared,
     pub database_url: String,
 }
 
@@ -126,12 +136,12 @@ impl Relay {
     /// A Relay already pointed at `shared`, as the tests (and only they) make one.
     pub fn new(state: PgPool, shared: HashMap<Env, PgPool>, encryption_key: [u8; 32], public_domain: String) -> Self {
         let live = Live { settings: Settings { public_domain, ..Settings::default() }, shared, store: None };
-        Self { state, encryption_key, live: RwLock::new(Some(Arc::new(live))), dedicated: Mutex::new(HashMap::new()), outbox: Arc::new(SmtpOutbox), http: reqwest::Client::new(), standalone: None }
+        Self { state, encryption_key, live: RwLock::new(Some(Arc::new(live))), dedicated: Mutex::new(HashMap::new()), outbox: Arc::new(SmtpOutbox), http: reqwest::Client::new(), standalone: None, shared_mode: None }
     }
 
     /// A Relay whose settings haven't been saved yet.
     pub fn unconfigured(state: PgPool, encryption_key: [u8; 32]) -> Self {
-        Self { state, encryption_key, live: RwLock::new(None), dedicated: Mutex::new(HashMap::new()), outbox: Arc::new(SmtpOutbox), http: reqwest::Client::new(), standalone: None }
+        Self { state, encryption_key, live: RwLock::new(None), dedicated: Mutex::new(HashMap::new()), outbox: Arc::new(SmtpOutbox), http: reqwest::Client::new(), standalone: None, shared_mode: None }
     }
 
     /// Relay as its saved settings describe it, or unconfigured when there are none.
@@ -160,26 +170,61 @@ impl Relay {
         Ok(relay)
     }
 
+    /// A shared-stack Relay (see `relay_core::config::Shared`): boots from its environment like
+    /// standalone, creates PostgREST's authenticator, revokes `PUBLIC` create on `public` so each
+    /// project stays inside its own `app_<id>` schema, and serves many free-tier projects.
+    pub async fn start_shared(state: PgPool, encryption_key: [u8; 32], database_url: String, shared: Shared) -> Result<Self, RelayError> {
+        let mut relay = Self::unconfigured(state, encryption_key);
+        relay.shared_mode = Some(SharedMode { config: shared, database_url });
+        let saved = settings::load(&relay).await?.unwrap_or_default();
+        let settings = relay.with_environment(saved);
+        let live = Live::connect(settings.clone())?;
+        let mode = relay.shared_mode.clone().expect("just set");
+        let pool = live.shared(mode.config.env)?;
+        postgrest::ensure_authenticator(&pool, &mode.config.pgrst_password).await?;
+        postgrest::harden_shared_database(&pool).await?;
+        settings::point_postgrest(&pool, &settings, relay_core::settings::AUTHENTICATOR).await?;
+        relay.replace(live);
+        Ok(relay)
+    }
+
     /// Set when this Relay serves one project on its own.
     pub fn standalone(&self) -> Option<&StandaloneMode> {
         self.standalone.as_ref()
     }
 
-    /// `settings` with a standalone Relay's environment over them; unchanged otherwise.
+    /// Set when this Relay serves many projects on one shared environment-configured stack.
+    pub fn shared_mode(&self) -> Option<&SharedMode> {
+        self.shared_mode.as_ref()
+    }
+
+    /// Whether projects are reached under `/p/<slug>` on a single host instead of subdomains.
+    pub fn path_routing(&self) -> bool {
+        self.shared_mode.as_ref().is_some_and(|mode| mode.config.path_routing)
+    }
+
+    /// `settings` with a standalone or shared Relay's environment over them; unchanged otherwise.
     pub(crate) fn with_environment(&self, settings: Settings) -> Settings {
-        match &self.standalone {
-            Some(mode) => Settings::standalone(settings, &mode.database_url, &self.encryption_key, &mode.config),
-            None => settings,
+        if let Some(mode) = &self.standalone {
+            Settings::standalone(settings, &mode.database_url, &self.encryption_key, &mode.config)
+        } else if let Some(mode) = &self.shared_mode {
+            Settings::shared(settings, &mode.database_url, &self.encryption_key, &mode.config)
+        } else {
+            settings
         }
     }
 
     /// Where apps reach `slug`'s `env` backend: the instance's own address when standalone
-    /// (`https://<public_domain>`), `https://<slug>[-dev].<public_domain>` otherwise.
+    /// (`https://<public_domain>`), `https://<public_domain>/p/<slug>` under path routing, or
+    /// `https://<slug>[-dev].<public_domain>` otherwise.
     pub fn public_url(&self, slug: &str, env: Env) -> Result<String, RelayError> {
         let domain = self.live()?.settings.public_domain.clone();
-        Ok(match self.standalone {
-            Some(_) => format!("https://{domain}"),
-            None => relay_core::names::public_url(&domain, slug, env),
+        Ok(if self.standalone.is_some() {
+            format!("https://{domain}")
+        } else if self.path_routing() {
+            relay_core::names::public_path_url(&domain, slug)
+        } else {
+            relay_core::names::public_url(&domain, slug, env)
         })
     }
 

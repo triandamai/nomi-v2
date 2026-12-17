@@ -66,6 +66,53 @@
 	let testingStorage = $state(false);
 	let storageTestResult = $state<{ success: boolean; message: string } | null>(null);
 
+	type SharedDevRelayStatus = {
+		shipyard_configured: boolean;
+		images_configured: boolean;
+		can_provision: boolean;
+		state: 'not_provisioned' | 'creating' | 'ready' | 'failed';
+		url: string | null;
+		version: string | null;
+		shipyard_org: string;
+		shipyard_app: string;
+		step: string | null;
+		error: string | null;
+	};
+	let sharedDevRelay = $state<SharedDevRelayStatus | null>(null);
+	let provisioningRelay = $state(false);
+	let provisionError = $state<string | null>(null);
+
+	async function loadSharedDevRelay() {
+		if (params.section !== 'relay') return;
+		try {
+			sharedDevRelay = await adminApi<SharedDevRelayStatus>('configuration/relay/dev');
+		} catch {
+			// Best-effort status panel.
+		}
+	}
+
+	$effect(() => {
+		if (params.section === 'relay') void loadSharedDevRelay();
+	});
+
+	$effect(() => {
+		if (params.section !== 'relay' || sharedDevRelay?.state !== 'creating') return;
+		const id = setInterval(() => void loadSharedDevRelay(), 3000);
+		return () => clearInterval(id);
+	});
+
+	async function provisionSharedDevRelay() {
+		provisioningRelay = true;
+		provisionError = null;
+		try {
+			sharedDevRelay = await adminApi<SharedDevRelayStatus>('configuration/relay/dev/provision', { method: 'POST' });
+		} catch (e) {
+			provisionError = (e as Error).message;
+		} finally {
+			provisioningRelay = false;
+		}
+	}
+
 	async function testStorageConnection() {
 		if (!current || current.name !== 'storage') return;
 		testingStorage = true;
@@ -93,6 +140,7 @@
 			sections = (sections ?? []).map((s) => (s.name === section.name ? section : s));
 			take(section);
 			saved = true;
+			if (section.name === 'relay') void loadSharedDevRelay();
 		} catch (e) {
 			saveError = (e as Error).message;
 		} finally {
@@ -184,6 +232,61 @@
 				</div>
 			</form>
 		</section>
+
+		{#if current.name === 'relay' && sharedDevRelay}
+			<section class="card" style="margin-top: 16px;" aria-labelledby="shared-dev-relay-title">
+				<h2 id="shared-dev-relay-title" class="card__title">Shared development Relay</h2>
+				<p class="card__lede">
+					One shared Shipyard stack (Postgres, PostgREST, Relay and functions) used by every project in dev mode under <code>/p/&lt;slug&gt;</code>. Production publishes still provision a dedicated stack per project.
+				</p>
+				<p class="note">
+					<strong>Status:</strong>
+					{sharedDevRelay.state === 'ready'
+						? 'Ready'
+						: sharedDevRelay.state === 'creating'
+							? `Provisioning…${sharedDevRelay.step ? ` (${sharedDevRelay.step})` : ''}`
+							: sharedDevRelay.state === 'failed'
+								? 'Failed'
+								: 'Not provisioned'}
+					{#if sharedDevRelay.url}
+						<br /><strong>Address:</strong> <code>{sharedDevRelay.url}</code>
+					{/if}
+					{#if sharedDevRelay.version}
+						<br /><strong>Version:</strong> <code>{sharedDevRelay.version}</code>
+					{/if}
+					<br /><strong>Shipyard app:</strong> <code>{sharedDevRelay.shipyard_org}/{sharedDevRelay.shipyard_app}</code>
+				</p>
+				{#if !sharedDevRelay.shipyard_configured}
+					<p class="muted small" style="margin-top: 10px;">Configure Shipyard first before provisioning the shared development Relay.</p>
+				{:else if !sharedDevRelay.images_configured}
+					<p class="muted small" style="margin-top: 10px;">Save Relay image and Functions image above before provisioning.</p>
+				{/if}
+				{#if sharedDevRelay.state === 'failed' && sharedDevRelay.error}
+					<p class="error small" style="margin-top: 10px;" role="alert">{sharedDevRelay.error}</p>
+				{/if}
+				{#if provisionError}
+					<p class="error small" style="margin-top: 10px;" role="alert">{provisionError}</p>
+				{/if}
+				{#if canManage}
+					<div class="actions" style="margin-top: 14px;">
+						<Button
+							variant={sharedDevRelay.state === 'ready' ? 'outlined' : 'filled'}
+							type="button"
+							disabled={provisioningRelay || !sharedDevRelay.can_provision || sharedDevRelay.state === 'creating'}
+							onclick={provisionSharedDevRelay}
+						>
+							{sharedDevRelay.state === 'creating' || provisioningRelay
+								? 'Provisioning…'
+								: sharedDevRelay.state === 'failed'
+									? 'Retry provisioning'
+									: sharedDevRelay.state === 'ready'
+										? 'Update stack'
+										: 'Provision'}
+						</Button>
+					</div>
+				{/if}
+			</section>
+		{/if}
 	{/if}
 {/if}
 

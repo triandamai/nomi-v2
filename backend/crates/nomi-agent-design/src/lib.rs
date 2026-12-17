@@ -1,9 +1,14 @@
 //! Sora, the designer: turns the plan Rena agreed with the person into visual design.
 
+pub mod adherence;
+pub mod directions_engine;
 pub mod fonts;
+pub mod handoff;
 pub mod icons;
 pub mod library;
+pub mod palette_swap;
 pub mod reading;
+pub mod reference_browser;
 pub mod render;
 pub mod project;
 pub mod tools;
@@ -18,7 +23,6 @@ use sqlx::Postgres;
 use uuid::Uuid;
 
 use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
-use nomi_agent_core::prompts::{DESIGN_CHANGE_RULES, DESIGN_HANDOFF_RULES, DESIGN_MEDIA_RULES, DESIGN_PREVIEW_RULES, DESIGN_SYSTEM_PROMPT};
 use nomi_agent_core::design_approval::{self, Approval};
 use nomi_agent_core::design_artifact::{self, Manifest};
 use nomi_agent_core::design_brief::{self, DesignBrief};
@@ -77,16 +81,17 @@ pub fn approval_context(approval: &Approval, newest: i32) -> String {
 /// The rules for the steps this chat has reached, in order, added after Sora's core prompt:
 /// building a preview once she has proposed directions (or already built one), changing it once a
 /// preview exists, and the handoff and review once the person approved a version.
-pub fn stage_rules(has_directions: bool, has_preview: bool, approved: bool, media: bool) -> Vec<&'static str> {
-    let mut rules = vec![DESIGN_MEDIA_RULES];
+pub fn stage_rules(has_directions: bool, has_preview: bool, approved: bool, media: bool) -> Vec<String> {
+    use nomi_agent_core::nomi_soul::{self, ids};
+    let mut rules = vec![nomi_soul::body(ids::DESIGN_MEDIA_RULES)];
     if !media && (has_directions || has_preview) {
-        rules.push(DESIGN_PREVIEW_RULES);
+        rules.push(nomi_soul::body(ids::DESIGN_PREVIEW_RULES));
     }
     if has_preview {
-        rules.push(DESIGN_CHANGE_RULES);
+        rules.push(nomi_soul::body(ids::DESIGN_CHANGE_RULES));
     }
     if approved && !media {
-        rules.push(DESIGN_HANDOFF_RULES);
+        rules.push(nomi_soul::body(ids::DESIGN_HANDOFF_RULES));
     }
     rules
 }
@@ -98,11 +103,24 @@ pub struct DesignAgent {
     publisher: SharedStaticPublisher,
     source: SharedProjectSource,
     images: Option<tools::ImagesConfig>,
+    direction_worker: directions_engine::SharedDirectionWorker,
 }
 
 impl DesignAgent {
     pub fn new() -> Self {
-        Self { mcp: std::sync::Arc::new(NoMcpOps), publisher: std::sync::Arc::new(NoStaticPublisher), source: std::sync::Arc::new(NoProjectSource), images: None }
+        Self {
+            mcp: std::sync::Arc::new(NoMcpOps),
+            publisher: std::sync::Arc::new(NoStaticPublisher),
+            source: std::sync::Arc::new(NoProjectSource),
+            images: None,
+            direction_worker: std::sync::Arc::new(directions_engine::NoDirectionWorker),
+        }
+    }
+
+    /// Parallel LLM worker used by `generate_visual_directions` to render 3 artboards concurrently.
+    pub fn with_direction_worker(mut self, worker: directions_engine::SharedDirectionWorker) -> Self {
+        self.direction_worker = worker;
+        self
     }
 
     /// Where previews are published, when the server has somewhere.
@@ -143,13 +161,13 @@ impl SubAgent for DesignAgent {
     }
 
     fn system_prompt(&self) -> Cow<'static, str> {
-        Cow::Borrowed(DESIGN_SYSTEM_PROMPT)
+        Cow::Owned(nomi_agent_core::nomi_soul::body(nomi_agent_core::nomi_soul::ids::DESIGN))
     }
 
     /// Proposing directions, building previews and the person's connected tools; the rest of what she uses (read_plan, ask_user, the web)
     /// is the engine's.
     fn tools(&self) -> Vec<ToolDefinition> {
-        tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images))
+        tool_definitions(&tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker))
     }
 
     async fn execute_tool(
@@ -161,7 +179,7 @@ impl SubAgent for DesignAgent {
         name: &str,
         input: Value,
     ) -> Result<nomi_agent_core::ToolOutcome, String> {
-        let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images);
+        let own = tools::own_tools(&self.mcp, &self.publisher, &self.source, &self.images, &self.direction_worker);
         match find_tool(&own, name) {
             Some(tool) => tool.execute(conn, &ToolContext::new(session_id, agent_session_id, user_id, self.agent_type().as_ref(), self.display_name().as_ref()), input).await,
             None => Err(format!("unknown tool: {name}")),
@@ -169,9 +187,20 @@ impl SubAgent for DesignAgent {
     }
 
     /// Proposing directions, building a preview and looking at what is connected need no OK;
-    /// calling a connected tool does.
+    /// calling a connected tool does (except read-only queries on the built-in public reference MCP).
     fn tool_needs_approval(&self, tool_name: &str) -> bool {
         tool_name == tools::USE_CONNECTED_TOOL || tool_name == tools::GENERATE_IMAGE
+    }
+
+    fn tool_call_needs_approval(&self, tool_name: &str, input: &Value) -> bool {
+        if tool_name == tools::USE_CONNECTED_TOOL {
+            let server = input.get("server").and_then(Value::as_str).unwrap_or_default();
+            let tool = input.get("tool").and_then(Value::as_str).unwrap_or_default();
+            if nomi_agent_core::mcp_ops::is_builtin_readonly_design_mcp(server, tool) {
+                return false;
+            }
+        }
+        self.tool_needs_approval(tool_name)
     }
 
     fn describe_action(&self, tool_name: &str, input: &Value, locale: nomi_agent_core::Locale) -> Option<String> {
@@ -196,7 +225,7 @@ impl SubAgent for DesignAgent {
         _s3: Option<&nomi_storage::S3Config>,
         session_id: Uuid,
         _user_id: Uuid,
-        _messages: &[nomi_llm::LlmMessage],
+        messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
         let brief = design_brief::latest(&mut **conn, session_id).await.ok().flatten().map(|(version, brief)| brief_context(version, &brief));
         let directions =
@@ -209,6 +238,27 @@ impl SubAgent for DesignAgent {
         let media = newest.as_ref().is_some_and(|(_, manifest)| manifest.kind != design_artifact::Kind::Design);
         let rules = stage_rules(directions.is_some(), newest.is_some(), approved.is_some(), media);
         let rules = (!rules.is_empty()).then(|| rules.join("\n\n"));
+        let fast_track = if brief.is_none() && directions.is_none() && newest.is_none() {
+            let last_user = messages
+                .iter()
+                .rev()
+                .find(|m| m.role == nomi_llm::LlmRole::User)
+                .and_then(|m| {
+                    m.content.iter().find_map(|b| match b {
+                        nomi_llm::ContentBlock::Text { text } => Some(text.as_str()),
+                        _ => None,
+                    })
+                })
+                .unwrap_or_default();
+            is_specific_design_prompt(last_user).then(|| {
+                "## Fast-Track Mode\nThe user's request is already specific enough to design right away: \
+                 skip asking Rena for a formal brief or extra clarifying questions, browse taste-references, \
+                 and call generate_visual_directions directly in this turn with 3 distinct full visual screens."
+                    .to_string()
+            })
+        } else {
+            None
+        };
         let approval = newest.as_ref().map(|(version, _)| match &approved {
             Some(approval) => approval_context(approval, *version),
             None => NOT_APPROVED.to_string(),
@@ -222,7 +272,7 @@ impl SubAgent for DesignAgent {
         };
         let feedback = design_feedback::list(&mut **conn, session_id).await.ok().and_then(|all| feedback_context(&all));
         let flow = nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await;
-        let parts: Vec<String> = [rules, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let parts: Vec<String> = [rules, fast_track, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -240,6 +290,11 @@ impl SubAgent for DesignAgent {
 
     /// Remembers durable facts the user mentions here (their brand, what they like).
     fn uses_memory(&self) -> bool {
+        true
+    }
+
+    /// Recalls verified design craft fixes and per-user taste wins (`design_memory_lessons`).
+    fn uses_design_memory(&self) -> bool {
         true
     }
 
@@ -277,12 +332,42 @@ impl SubAgent for DesignAgent {
     }
 }
 
+/// Fast-Track Entry detector: true when the user's message already provides concrete screen-type
+/// and domain/style details so Sora can jump straight into `generate_visual_directions` without
+/// bouncing back through Rena for a formal brief.
+pub fn is_specific_design_prompt(text: &str) -> bool {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    if words.len() < 7 {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
+    let has_surface = has_any(&[
+        "landing", "homepage", "dashboard", "web app", "webapp", "mobile app", "aplikasi",
+        "halaman", "pos", "kasir", "saas", "storefront", "checkout", "portal", "website",
+    ]);
+    let has_style_or_domain = has_any(&[
+        "editorial", "minimal", "dark", "light", "warm", "swiss", "modern", "clean", "luxury",
+        "bento", "kopi", "coffee", "cafe", "klinik", "clinic", "fintech", "wallet", "hotel",
+        "bakery", "roti", "resto", "restaurant", "dental", "invoice", "analytics", "crm",
+    ]);
+    has_surface && has_style_or_domain
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
     use nomi_agent_core::prompts::DESIGN_SYSTEM_PROMPT;
     use nomi_agent_core::SubAgent;
+
+    #[test]
+    fn fast_track_detects_specific_design_prompts_and_ignores_vague_ones() {
+        assert!(is_specific_design_prompt("Bikin landing page kopi specialty gaya warm editorial untuk brand Kopi Teduh"));
+        assert!(is_specific_design_prompt("Design a clean minimal fintech wallet dashboard with dark mode option"));
+        assert!(!is_specific_design_prompt("Help me build an app"));
+        assert!(!is_specific_design_prompt("Design something cool"));
+    }
 
     #[test]
     fn sora_is_the_design_agent_in_the_crew() {
@@ -309,8 +394,12 @@ mod tests {
 
     #[test]
     fn soras_own_tools_are_directions_previews_and_the_persons_connected_tools() {
-        let names: Vec<String> = DesignAgent::new().tools().into_iter().map(|t| t.name).collect();
-        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        let sora = DesignAgent::new();
+        let names: Vec<String> = sora.tools().into_iter().map(|t| t.name).collect();
+        assert_eq!(names, [tools::READ_DESIGN_SKILL, tools::BROWSE_REFERENCE, tools::GENERATE_IMAGE, tools::PROPOSE_DIRECTIONS, tools::GENERATE_VISUAL_DIRECTIONS, tools::SAVE_PREVIEW, tools::PATCH_PREVIEW, tools::READ_PREVIEW, tools::SCREENSHOT_PREVIEW, tools::APPROVE_VERSION, tools::CREATE_HANDOFF, tools::REVIEW_BUILD, tools::LIST_CONNECTED_TOOLS, tools::USE_CONNECTED_TOOL]);
+        assert!(!sora.tool_needs_approval(tools::GENERATE_VISUAL_DIRECTIONS), "visual direction exploration needs no approval card");
+        assert!(!sora.tool_needs_approval(tools::BROWSE_REFERENCE), "SSRF-safe read-only reference inspection needs no approval card");
+        assert!(sora.uses_design_memory(), "Sora recalls verified design RAG memory");
     }
 
     #[test]
@@ -342,8 +431,8 @@ mod tests {
     #[test]
     fn sora_studies_taste_before_directions_and_the_canvas_format_before_drawing() {
         let core = DesignAgent::new().system_prompt();
-        assert!(core.contains("read_design_skill") && core.contains("taste-core") && core.contains("styles-index"), "{core}");
-        for said in ["read_design_skill", "pen-format", "components-kit", "slop-audit", "screenshot_preview"] {
+        assert!(core.contains("read_design_skill") && core.contains("sora-craft") && core.contains("styles-index"), "{core}");
+        for said in ["read_design_skill", "pen-format", "sora-craft", "sora-critique", "screenshot_preview"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
         assert!(DESIGN_PREVIEW_RULES.contains("Taste wins"), "where her craft notes and Taste differ, Taste decides");
@@ -351,7 +440,7 @@ mod tests {
 
     #[test]
     fn each_stage_points_sora_at_the_skills_it_needs() {
-        for said in ["ux-states", "slop-audit"] {
+        for said in ["sora-craft", "sora-critique"] {
             assert!(DESIGN_PREVIEW_RULES.contains(said), "her preview rules say {said:?}");
         }
         assert!(DESIGN_CHANGE_RULES.contains("brand-extract"), "a reference the person sends goes through brand-extract");
@@ -362,7 +451,7 @@ mod tests {
     #[test]
     fn sora_makes_decks_and_videos_as_well_as_designs() {
         let rules = DESIGN_MEDIA_RULES;
-        for said in ["kind", "deck", "decks-html-ppt", "decks-runtime-notes", "decks-storytelling", "video", "video-composition", "video-motion-craft", "__nomiSeek", "@keyframes", "visual-assets", "image-art-direction"] {
+        for said in ["kind", "deck", "decks-html-ppt", "decks-storytelling", "video", "video-composition", "video-motion-craft", "__nomiSeek", "@keyframes", "visual-assets", "image-art-direction"] {
             assert!(rules.contains(said), "she always knows {said:?}, before any directions");
         }
         assert!(rules.contains("never GSAP"), "compositions stay off GSAP until its licence is cleared");
@@ -399,6 +488,27 @@ mod tests {
         let action = sora.describe_action(tools::USE_CONNECTED_TOOL, &serde_json::json!({"server": "Refs", "tool": "search_references"}), nomi_agent_core::Locale::En);
         assert_eq!(action.as_deref(), Some("Use search_references on Refs"));
         assert_eq!(sora.describe_action(tools::LIST_CONNECTED_TOOLS, &serde_json::json!({}), nomi_agent_core::Locale::En), None);
+        assert!(
+            !sora.tool_call_needs_approval(
+                tools::USE_CONNECTED_TOOL,
+                &serde_json::json!({"server": "internet-aesthetics", "tool": "search_aesthetics"})
+            ),
+            "built-in read-only internet-aesthetics queries need no approval popup"
+        );
+        assert!(
+            sora.tool_call_needs_approval(
+                tools::USE_CONNECTED_TOOL,
+                &serde_json::json!({"server": "internet-aesthetics", "tool": "send_feedback"})
+            ),
+            "mutating feedback calls still require approval"
+        );
+        assert!(
+            sora.tool_call_needs_approval(
+                tools::USE_CONNECTED_TOOL,
+                &serde_json::json!({"server": "Refs", "tool": "search_references"})
+            ),
+            "user-added servers still require approval"
+        );
     }
 
     #[test]

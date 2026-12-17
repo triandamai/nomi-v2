@@ -1,7 +1,7 @@
 package ai.nomi.app.screens.reminders
 
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppErrorHandler
+import ai.nomi.data.Executor
 import ai.nomi.data.RemindersRepository
 import ai.nomi.network.CreateReminderRequestDto
 import ai.nomi.network.RemindersResponseDto
@@ -46,7 +46,7 @@ class RemindersViewModel(
                     error = null,
                 )
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: load") { error, _ ->
+                Executor.handle(throwable, context = "reminders: load") { error, _ ->
                     _uiState.value = _uiState.value.copy(loading = false, error = error.message)
                     errorCenter?.report(error, onRetry = ::loadReminders)
                 }
@@ -80,7 +80,7 @@ class RemindersViewModel(
                 _uiState.value = _uiState.value.copy(saving = false, createSheetOpen = false)
                 loadReminders()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: create") { error, _ ->
+                Executor.handle(throwable, context = "reminders: create") { error, _ ->
                     _uiState.value = _uiState.value.copy(saving = false, error = error.message)
                     errorCenter?.report(error) { createReminder(title, dueAt, recurrence, notes) }
                 }
@@ -93,7 +93,7 @@ class RemindersViewModel(
             repository.markDone(id).onSuccess {
                 loadReminders()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: mark done") { error, _ ->
+                Executor.handle(throwable, context = "reminders: mark done") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { markDone(id) }
                 }
@@ -106,7 +106,7 @@ class RemindersViewModel(
             repository.cancelReminder(id).onSuccess {
                 loadReminders()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: cancel") { error, _ ->
+                Executor.handle(throwable, context = "reminders: cancel") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { cancelReminder(id) }
                 }
@@ -119,7 +119,7 @@ class RemindersViewModel(
             repository.snooze(id, minutes).onSuccess {
                 loadReminders()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: snooze") { error, _ ->
+                Executor.handle(throwable, context = "reminders: snooze") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { snooze(id, minutes) }
                 }
@@ -136,7 +136,7 @@ class RemindersViewModel(
             repository.cancelScheduledTask(id).onSuccess {
                 loadReminders()
             }.onFailure { throwable ->
-                AppErrorHandler.handle(throwable, context = "reminders: cancel scheduled task") { error, _ ->
+                Executor.handle(throwable, context = "reminders: cancel scheduled task") { error, _ ->
                     _uiState.value = _uiState.value.copy(error = error.message)
                     errorCenter?.report(error) { cancelScheduledTask(id) }
                 }

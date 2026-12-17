@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "storyId": "CHAT-03",
+  "route": "/(app)/chat/[id]",
+  "capturedAt": "2026-12-17T02:37:40.725Z",
+  "sections": [
+    {
+      "id": "chat-03-main",
+      "title": "CHAT-03 — Rich Text & Markdown Responses",
+      "frameIds": [
+        "chat-03-desktop",
+        "chat-03-mobile"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "chat-03-desktop",
+      "name": "1 · Formatted crew response",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "Readable typography, bulleted numbers, bold totals, and action bar.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-populated-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-populated-light.webp"
+      }
+    },
+    {
+      "id": "chat-03-mobile",
+      "name": "2 · Mobile formatted response",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/chat/11111111-1111-4111-8111-111111111111",
+      "caption": "390px mobile readable prose.",
+      "captures": {
+        "dark": "docs/ux/flows/captures/CHAT-01/chat-mobile-dark.webp",
+        "light": "docs/ux/flows/captures/CHAT-01/chat-mobile-light.webp"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "chat-03-e1",
+      "fromFrameId": "chat-03-desktop",
+      "toFrameId": "chat-03-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    }
+  ]
+}

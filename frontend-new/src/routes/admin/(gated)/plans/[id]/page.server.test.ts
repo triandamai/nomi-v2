@@ -26,6 +26,13 @@ const form = {
 	promo_ends_at: '',
 	is_active: 'on',
 	sort_order: '2',
+	max_projects: '15',
+	max_orgs: '3',
+	max_org_members: '10',
+	max_custom_crew: '5',
+	max_storage_mb: '2048',
+	custom_domain: 'on',
+	sandbox_size: 'default',
 	all_models: 'on',
 };
 
@@ -68,6 +75,13 @@ describe('a plan', () => {
 				promo_ends_at: null,
 				is_active: true,
 				sort_order: 2,
+				max_projects: 15,
+				max_orgs: 3,
+				max_org_members: 10,
+				max_custom_crew: 5,
+				max_storage_mb: 2048,
+				custom_domain: true,
+				sandbox_size: 'default',
 				all_models: true,
 				model_ids: [],
 			},
@@ -76,7 +90,21 @@ describe('a plan', () => {
 
 	it('saves an existing plan, hidden and with a promotion until a day, restricted to selected models', async () => {
 		const { api, event: saving } = event('p1', {
-			form: { ...form, is_active: '', price_idr: '', promo_label: 'Ramadan', promo_price_label: 'Rp 49.000', promo_price_idr: '49 000', promo_ends_at: '2026-12-31', all_models: '', model_ids: 'm1' },
+			form: {
+				...form,
+				is_active: '',
+				price_idr: '',
+				promo_label: 'Ramadan',
+				promo_price_label: 'Rp 49.000',
+				promo_price_idr: '49 000',
+				promo_ends_at: '2026-12-31',
+				max_projects: '',
+				max_storage_mb: '500',
+				custom_domain: '',
+				sandbox_size: 'small',
+				all_models: '',
+				model_ids: 'm1',
+			},
 			answer: () => json(plan),
 		});
 		expect(await actions.save(saving)).toMatchObject({ action: 'save', ok: true });
@@ -88,6 +116,10 @@ describe('a plan', () => {
 			promo_price_label: 'Rp 49.000',
 			promo_price_idr: 49_000,
 			promo_ends_at: '2026-12-31T23:59:59.000Z',
+			max_projects: null,
+			max_storage_mb: 500,
+			custom_domain: false,
+			sandbox_size: 'small',
 			all_models: false,
 			model_ids: ['m1'],
 		});
@@ -118,6 +150,9 @@ describe('a plan', () => {
 			{ card_tone: 'neon' },
 			{ promo_ends_at: 'soon' },
 			{ sort_order: 'first' },
+			{ max_projects: '-1' },
+			{ max_storage_mb: 'abc' },
+			{ sandbox_size: 'huge' },
 		]) {
 			const { api, event: saving } = event('p1', { form: { ...form, ...wrong } });
 			expect(await actions.save(saving)).toMatchObject({ status: 400, data: { action: 'save', ok: false } });

@@ -12,6 +12,7 @@ nomi-agent-workspace = { path = "../nomi-agent-workspace" }
 nomi-realtime = { path = "../nomi-realtime" }
 nomi-settings = { path = "../nomi-settings" }
 nomi-storage = { path = "../nomi-storage" }
+nomi-soul = { path = "../nomi-soul" }
 nomi-shipyard = { path = "../nomi-shipyard" }
 nomi-mail = { path = "../nomi-mail" }
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "json", "migrate", "macros"] }

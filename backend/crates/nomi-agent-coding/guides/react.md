@@ -61,7 +61,18 @@ export default defineConfig({ server: { allowedHosts: ['.on.boat.dev'] }, plugin
 }
 ```
 
-`index.html` has `<div id="root"></div>` and `<script type="module" src="/src/main.tsx"></script>`.
+`index.html` must include default SEO & OpenGraph meta tags (`<title>`, `<meta name="description">`, `og:type`, `og:title`, `og:description`, `og:image` when provided in the brief, and `twitter:card="summary_large_image"`), plus `<div id="root"></div>` and `<script type="module" src="/src/main.tsx"></script>`.
+`src/lib/analytics.ts`:
+```ts
+declare global {
+  interface Window { __nomiAnalytics?: { track: (name: string, path?: string) => void } }
+}
+export function trackEvent(name: string, path?: string): void {
+  window.__nomiAnalytics?.track(name, path)
+}
+```
+Nomi automatically wires live page views, referrers, form sends, page load timing, uptime, and JS error tracking on publish (shown in the project Monitor sheet).
+
 `src/main.tsx`:
 ```tsx
 import { StrictMode } from 'react'

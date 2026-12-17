@@ -211,3 +211,31 @@ async fn reloading_moves_every_clone_to_the_bucket_and_back() {
     store.reload(None);
     assert!(!clone.is_s3());
 }
+
+#[tokio::test]
+async fn listing_a_prefix_in_the_bucket_pages_and_strips_project_prefix() {
+    let s3 = FakeS3::start().await;
+    s3.state.lock().unwrap().page_size = 2;
+    let config = s3.config().await;
+    let blob = BlobStore::S3(config.clone());
+    assert!(blob.is_s3());
+    assert_eq!(blob.bucket_name(), Some("nomi-test"));
+
+    let store = build_project_store(Some(config));
+    assert_eq!(store.bucket_name().as_deref(), Some("nomi-test"));
+    for name in ["a", "b", "c"] {
+        store.put_object(&format!("p1/{name}.ts"), name, "text/plain").await.unwrap();
+    }
+    store.put_object("p2/other.ts", "x", "text/plain").await.unwrap();
+
+    let listed = store.list_prefix("p1/", 10).await.unwrap();
+    let keys: Vec<&str> = listed.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(keys, vec!["p1/a.ts", "p1/b.ts", "p1/c.ts"]);
+
+    let limited = blob.list_prefix("projects/p1/", 2).await.unwrap();
+    assert_eq!(limited.len(), 2);
+    assert!(blob.list_prefix("projects/p1/", 0).await.unwrap().is_empty());
+
+    s3.fail("GET", "AccessDenied", 403);
+    assert!(blob.list_prefix("projects/p1/", 10).await.is_err());
+}

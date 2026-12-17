@@ -2,7 +2,7 @@
 	import type { PageData } from './$types';
 	type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
 	import { untrack } from 'svelte';
-	import { Activity, ArrowDownUp, SquareKanban, ChevronLeft, ChevronRight, Coins, Cpu, Database, Download, Globe, History, Hourglass, KeyRound, Link, Lock, MemoryStick, MonitorX, Palette, Pencil, RefreshCw, Rocket, Settings, Trash2, UserMinus, Users } from '@lucide/svelte';
+	import { Activity, AlertTriangle, ArrowDownUp, SquareKanban, ChevronLeft, ChevronRight, Coins, Cpu, Database, Download, FileText, Globe, History, Hourglass, KeyRound, Link, MemoryStick, MonitorX, Palette, Pencil, RefreshCw, Rocket, Search as SearchIcon, Settings, Trash2, UserMinus, Users } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import ChatView from '$lib/chat/ChatView.svelte';
 	import Button from '$lib/ds/actions/Button.svelte';
@@ -20,8 +20,8 @@
 	import TrafficBars from '$lib/ds/projects/TrafficBars.svelte';
 	import ResourceRow from '$lib/ds/projects/ResourceRow.svelte';
 	import LogLines from '$lib/ds/projects/LogLines.svelte';
-	import TableChip from '$lib/ds/projects/TableChip.svelte';
-	import RowsGrid from '$lib/ds/projects/RowsGrid.svelte';
+	import ProjectSeoEditor from '$lib/projects/ProjectSeoEditor.svelte';
+	import DatabaseStudio from './DatabaseStudio.svelte';
 	import SettingRow from '$lib/ds/settings/SettingRow.svelte';
 	import PersonRow from '$lib/ds/settings/PersonRow.svelte';
 	import SecretRow from '$lib/ds/projects/SecretRow.svelte';
@@ -33,7 +33,6 @@
 	import DnsRecords from '$lib/ds/projects/DnsRecords.svelte';
 	import { domainView } from '$lib/projects/domains';
 	import Search from '$lib/ds/inputs/Search.svelte';
-	import { cellText } from '$lib/projects/database';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Segmented from '$lib/ds/inputs/Segmented.svelte';
 	import { shiftMonth } from '$lib/admin/format';
@@ -67,7 +66,6 @@
 	import { phoneView } from '$lib/phone.svelte';
 	import { Workspace } from './workspace.svelte';
 	import PhoneWorkspace from './PhoneWorkspace.svelte';
-	import DesignCanvas from '$lib/ds/design/DesignCanvas.svelte';
 
 	// A project's workspace (Flow / Build — Sign in → live URL o882RC, Building and Live; Workspace
 	// tools U16wU, Changes ready → Publish → Publish failed → Published → Deployments): the project
@@ -139,10 +137,26 @@
 	const ROLES = $derived(ws.roles);
 	const RANGE_NOTE: Record<MetricsRange, () => string> = { '1h': m.monitor_last_hour, '24h': m.monitor_today, '7d': m.monitor_week };
 	const trafficLabel = $derived(ws.site ? m.monitor_visits_traffic({ range: RANGE_NOTE[ws.range]() }) : m.monitor_traffic({ range: RANGE_NOTE[ws.range]() }));
-	const rowsLabel = (count: number) => (count < 0 ? m.database_rows_unknown() : count === 1 ? m.database_row_one() : m.database_rows({ count }));
 	const kilobytes = (bytes: number) => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB`);
+
+	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	$effect(() => {
+		const focus = ws.followedPreviewFocus;
+		const win = previewFrame?.contentWindow;
+		if (!focus || !win) return;
+		win.postMessage(
+			{
+				type: 'nomi:preview-sync',
+				scrollX: focus.device === 'phone' ? 0 : focus.scroll_x,
+				scrollY: focus.scroll_y,
+				path: focus.preview_path,
+			},
+			'*',
+		);
+	});
 </script>
 
+<svelte:window onmessage={(event) => ws.reportPreviewMessage(event.data)} />
 <svelte:head><title>{ws.project.name} · {m.app_name()}</title></svelte:head>
 
 {#snippet together()}
@@ -215,7 +229,7 @@
 			status={ws.status}
 			space={ws.project.org_name}
 			url={ws.liveUrl ?? undefined}
-			nav={[...(ws.deploy ? [{ id: 'deployments', label: m.workspace_deployments(), icon: History }] : []), { id: 'issues', label: m.workspace_issues(), icon: SquareKanban }, ...(data.address ? [{ id: 'domain', label: m.workspace_domain(), icon: Link }] : []), ...(ws.deploy ? [{ id: 'monitor', label: m.workspace_monitor(), icon: Activity }] : []), { id: 'usage', label: m.workspace_usage(), icon: Coins }, ...(data.database ? [{ id: 'database', label: m.workspace_database(), icon: Database }] : []), { id: 'settings', label: m.project_settings(), icon: Settings }]}
+			nav={[...(ws.deploy ? [{ id: 'deployments', label: m.workspace_deployments(), icon: History }] : []), { id: 'issues', label: m.workspace_issues(), icon: SquareKanban }, ...(data.address ? [{ id: 'domain', label: m.workspace_domain(), icon: Link }] : []), { id: 'seo', label: m.workspace_seo(), icon: SearchIcon }, ...(ws.deploy ? [{ id: 'monitor', label: m.workspace_monitor(), icon: Activity }] : []), { id: 'usage', label: m.workspace_usage(), icon: Coins }, ...(data.database ? [{ id: 'database', label: m.workspace_database(), icon: Database }] : []), { id: 'settings', label: m.project_settings(), icon: Settings }]}
 			navLabel={m.workspace_tools()}
 			active={ws.sheet ?? undefined}
 			onnav={(id) => (ws.sheet = ws.sheet === id ? null : (id as typeof ws.sheet))}
@@ -330,22 +344,29 @@
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div class="relative min-h-0 flex-1 overflow-auto p-5" onpointermove={ws.trackPointer}>
 			{#each ws.pointers as pointer (pointer.user_id)}
-				<span class="pointer-events-none absolute z-10" style="left: {pointer.x * 100}%; top: {pointer.y * 100}%"><PeerCursor name={pointer.name} peer={pointer.peer} /></span>
+				<span class="pointer-events-none absolute top-0 left-0 z-10 h-full w-full will-change-transform" style="transform: translate3d({pointer.x * 100}%, {pointer.y * 100}%, 0)"><span class="inline-block"><PeerCursor name={pointer.name} peer={pointer.peer} /></span></span>
 			{/each}
 			{#if ws.view === 'design'}
 				{#if ws.hasDesign || ws.soraActivity?.active}
-					<DesignCanvas
-						sessionId={ws.project.session_id}
-						directions={data.design?.directions ?? null}
-						previews={data.design?.previews ?? []}
-						feedback={data.design?.feedback ?? []}
-						approval={data.design?.approval ?? null}
-						soraActivity={ws.soraActivity}
-						embedded
-						onrefresh={async () => {
-							await invalidate('app:workspace-project');
-						}}
-					/>
+					{#await import('$lib/ds/design/DesignCanvas.svelte') then { default: DesignCanvas }}
+						<DesignCanvas
+							sessionId={ws.project.session_id}
+							directions={data.design?.directions ?? null}
+							previews={data.design?.previews ?? []}
+							feedback={data.design?.feedback ?? []}
+							approval={data.design?.approval ?? null}
+							soraActivity={ws.soraActivity}
+							followFocus={ws.followedDesignFocus}
+							onfocuschange={ws.reportDesignFocus}
+							onuserinteract={() => {
+								if (ws.following) ws.following = null;
+							}}
+							embedded
+							onrefresh={async () => {
+								await invalidate('app:workspace-project');
+							}}
+						/>
+					{/await}
 				{:else}
 					<EmptyState
 						icon={Palette}
@@ -364,6 +385,8 @@
 						content={ws.codeText}
 						binary={ws.codeBinary}
 						saving={ws.codeSaving}
+						followLine={ws.followedCodeLine}
+						onfocusline={ws.reportCodeLine}
 						onopen={(index) => {
 							const entry = ws.tree[index];
 							if (entry && entry.kind !== 'folder') {
@@ -393,9 +416,9 @@
 			{:else if ws.frame}
 				{#key ws.reloads}
 					{#if ws.device === 'phone'}
-						<div class="flex justify-center"><PhoneFrame src={ws.frame} title={ws.project.name} /></div>
+						<div class="flex justify-center"><PhoneFrame bind:frame={previewFrame} src={ws.frame} title={ws.project.name} /></div>
 					{:else}
-						<iframe src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border"></iframe>
+						<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full min-h-150 w-full rounded-md bg-surface outline -outline-offset-1 outline-border"></iframe>
 					{/if}
 				{/key}
 			{:else if ws.sandboxOn}
@@ -550,77 +573,61 @@
 			</div>
 		{/if}
 		{#if ws.sheet === 'database'}
-			<div bind:this={sheetBox} class="absolute inset-y-0 right-0 flex w-180 max-w-full">
+			<div bind:this={sheetBox} class="absolute inset-y-0 right-0 flex w-220 max-w-full">
 				<WorkspaceSheet icon={Database} title={m.workspace_database()} meta={ws.project.name} onclose={() => (ws.sheet = null)}>
-					{#if ws.liveUrl}
-						<div>
-							<Segmented
-								label={m.database_source()}
-								options={[
-									{ value: 'development', label: m.database_development() },
-									{ value: 'production', label: m.database_production() },
-								]}
-								value={ws.dbSource}
-								onchange={(value) => {
-									ws.dbSource = value as typeof ws.dbSource;
-									ws.dbTable = null;
-									ws.editingRows = false;
-								}}
-							/>
-						</div>
-					{/if}
-					{#if !ws.canRead}
-						<EmptyState icon={Database} title={m.deploy_unavailable_title()} body={m.database_unavailable_body()} />
-					{:else if !ws.database && ws.dbLoading}
-						<p class="text-ui text-text-3">{m.database_loading()}</p>
-					{:else if ws.database && 'error' in ws.database}
-						<EmptyState icon={Database} title={ws.database.status === 404 ? m.database_none_title() : m.database_failed_title()} body={ws.database.error || m.database_failed_body()} />
-					{:else if ws.database && !ws.database.tables.length}
-						<EmptyState icon={Database} title={m.database_empty_title()} body={m.database_empty_body()} />
-					{:else if ws.database}
-						<div class="flex flex-wrap gap-2">
-							{#each ws.database.tables as table (`${table.schema}.${table.name}`)}
-								<TableChip
-									name={table.name}
-									rows={rowsLabel(table.rows_estimate)}
-									selected={ws.database.table?.name === table.name && ws.database.table?.schema === table.schema}
-									onclick={() => {
-									ws.dbTable = `${table.schema}.${table.name}`;
-									ws.editingRows = false;
-								}}
-								/>
-							{/each}
-						</div>
-						{#if ws.database.rows && ws.database.table}
-							{@const columns = ws.database.rows.columns}
-							{@const raw = ws.database.rows.rows}
-							<RowsGrid
-								label={ws.database.table.name}
-								{columns}
-								rows={raw.map((row) => row.map(cellText))}
-								edit={ws.editingRows && ws.dbKey
-									? {
-											locked: ws.dbKey.map((name) => columns.indexOf(name)),
-											initial: (row, column) => (raw[row][column] === null || raw[row][column] === undefined ? '' : typeof raw[row][column] === 'object' ? JSON.stringify(raw[row][column]) : String(raw[row][column])),
-											onsave: ws.saveCell,
-											cellLabel: (row, column) => m.database_edit_cell({ column: columns[column], row: row + 1 }),
-										}
-									: undefined}
-							/>
-							<p class="font-mono text-label text-text-3">{ws.database.rows.truncated ? m.database_showing_first({ count: ws.database.rows.rows.length }) : rowsLabel(ws.database.rows.rows.length)}</p>
-						{/if}
-						<p class="flex items-center gap-2.5 rounded-sm bg-surface-2 px-3 py-2.5 text-ui text-text-2">
-							<span class="inline-flex shrink-0"><Icon icon={Lock} size={14} /></span>{ws.editingRows && ws.browsed
-								? m.database_editing_note({ table: ws.browsed.table.name, database: ws.dbSource === 'production' ? m.database_production() : m.database_development() })
-								: ws.browsed && !ws.dbKey
-									? m.database_no_key()
-									: m.database_read_only_edit()}
-						</p>
-						<div class="flex flex-wrap gap-2">
-							<Button variant="secondary" label={ws.editingRows ? m.database_done_editing() : m.database_edit_rows()} disabled={!ws.dbKey} onclick={() => (ws.editingRows = !ws.editingRows)} />
-							<Button variant="secondary" iconStart={Download} label={m.database_download_dump()} href={`/projects/${ws.project.id}/database/dump?source=${ws.dbSource}`} />
-						</div>
-					{/if}
+					<DatabaseStudio
+						projectId={ws.project.id}
+						source={ws.dbSource}
+						published={Boolean(ws.liveUrl)}
+						canRead={ws.canRead}
+						section={ws.dbSection}
+						database={ws.database}
+						dbLoading={ws.dbLoading}
+						relay={ws.relay}
+						relayLoading={ws.relayLoading}
+						relayRetrying={ws.relayRetrying}
+						editingRows={ws.editingRows}
+						browsed={ws.browsed}
+						dbKey={ws.dbKey}
+						querySql={ws.querySql}
+						queryRunning={ws.queryRunning}
+						queryResult={ws.queryResult}
+						queryError={ws.queryError}
+						onSourceChange={ws.setDatabaseSource}
+						onSectionChange={(next) => (ws.dbSection = next)}
+						onTableSelect={ws.selectDatabaseTable}
+						onToggleEdit={() => (ws.editingRows = !ws.editingRows)}
+						onSaveCell={ws.saveCell}
+						onRefresh={() => void ws.refreshDatabase()}
+						onRetryRelay={() => void ws.retryRelay()}
+						onQuerySqlChange={(sql) => (ws.querySql = sql)}
+						onRunQuery={(sql) => void ws.runQuery(sql)}
+						onOpenTableInQuery={ws.openTableInQuery}
+						onOpenSecrets={() => (ws.sheet = 'environment')}
+					/>
+				</WorkspaceSheet>
+			</div>
+		{/if}
+		{#if ws.sheet === 'seo'}
+			<div bind:this={sheetBox} class="absolute inset-y-0 right-0 flex w-180 max-w-full">
+				<WorkspaceSheet icon={SearchIcon} title={m.seo_sheet_title()} meta={ws.project.name} onclose={() => (ws.sheet = null)}>
+					<ProjectSeoEditor
+						bind:title={ws.seoTitle}
+						bind:description={ws.seoDescription}
+						bind:ogTitle={ws.seoOgTitle}
+						bind:ogDescription={ws.seoOgDescription}
+						bind:ogImageUrl={ws.seoOgImageUrl}
+						bind:twitterCard={ws.seoTwitterCard}
+						fallbackTitle={ws.project.name}
+						fallbackDescription={ws.project.description ?? ''}
+						previewHost={ws.liveUrl ? ws.liveUrl.replace(/^https?:\/\//, '') : (ws.address?.hostname ?? 'your-app.nomi.app')}
+						canEdit={ws.canEditSeo}
+						saving={ws.seoSaving}
+						uploading={ws.seoUploading}
+						onuploadbanner={ws.uploadSeoBanner}
+						onremovebanner={ws.removeSeoBanner}
+						onsave={ws.saveSeo}
+					/>
 				</WorkspaceSheet>
 			</div>
 		{/if}
@@ -647,16 +654,22 @@
 							</div>
 							<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
 								{#if ws.site}
-									<MonitorStat label={m.monitor_visits()} value={ws.stats?.visitors} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
-									<MonitorStat label={m.monitor_form_sends()} value={ws.siteNumbers?.formSends} note={ws.siteNumbers?.formShare ? m.monitor_form_share({ share: ws.siteNumbers.formShare }) : undefined} notMeasured={m.monitor_not_measured()} />
-									<MonitorStat label="P95" value={ws.stats?.p95} note={m.monitor_page_load()} notMeasured={m.monitor_not_measured()} />
+									<MonitorStat label={m.monitor_visits()} value={ws.analytics?.uniqueVisitors ?? ws.stats?.visitors} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
+									<MonitorStat label={m.monitor_pageviews()} value={ws.analytics?.pageviews} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
+									<MonitorStat label="P95" value={ws.stats?.p95 ?? ws.analytics?.p95Load} note={m.monitor_page_load()} notMeasured={m.monitor_not_measured()} />
 									<MonitorStat label={m.monitor_uptime()} value={ws.siteNumbers?.uptime} note={ws.siteNumbers?.uptimeFor ? m.monitor_uptime_for({ time: ws.siteNumbers.uptimeFor }) : undefined} notMeasured={m.monitor_not_measured()} />
 								{:else}
 									<MonitorStat label={m.monitor_requests()} value={ws.stats?.requests} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
 									<MonitorStat label={m.monitor_errors()} value={ws.stats?.errors} note={ws.stats?.errorShare ? m.monitor_error_share({ share: ws.stats.errorShare }) : undefined} notMeasured={m.monitor_not_measured()} />
-									<MonitorStat label="P95" value={ws.stats?.p95} note={m.monitor_p95_note()} notMeasured={m.monitor_not_measured()} />
-									<MonitorStat label={m.monitor_visitors()} value={ws.stats?.visitors} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
+									<MonitorStat label="P95" value={ws.stats?.p95 ?? ws.analytics?.p95Load} note={m.monitor_p95_note()} notMeasured={m.monitor_not_measured()} />
+									<MonitorStat label={m.monitor_visitors()} value={ws.analytics?.uniqueVisitors ?? ws.stats?.visitors} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
 								{/if}
+							</div>
+							<div class="grid grid-cols-2 gap-2 sm:grid-cols-4">
+								<MonitorStat label={m.monitor_pageviews()} value={ws.analytics?.pageviews} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
+								<MonitorStat label={m.monitor_form_sends()} value={ws.siteNumbers?.formSends} note={ws.siteNumbers?.formShare ? m.monitor_form_share({ share: ws.siteNumbers.formShare }) : undefined} notMeasured={m.monitor_not_measured()} />
+								<MonitorStat label={m.monitor_uptime()} value={ws.siteNumbers?.uptime} note={ws.siteNumbers?.uptimeFor ? m.monitor_uptime_for({ time: ws.siteNumbers.uptimeFor }) : undefined} notMeasured={m.monitor_not_measured()} />
+								<MonitorStat label={m.monitor_client_error_count()} value={ws.analytics?.clientErrorCount} note={RANGE_NOTE[ws.range]()} notMeasured={m.monitor_not_measured()} />
 							</div>
 							{#if ws.traffic?.bars.length}
 								<section class="flex flex-col gap-2">
@@ -667,31 +680,47 @@
 									<TrafficBars label={trafficLabel} bars={ws.traffic.bars} axis={[ws.traffic.bars[0].at, ws.traffic.bars[ws.traffic.bars.length - 1].at]} />
 								</section>
 							{/if}
-							{#if ws.site}
-								<!-- The pen's site Monitor puts where visits come from in Resources' place, its rows wearing the resources' icons (pasted): each wears the globe. -->
-								<section class="flex flex-col gap-2">
-									<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_sources()}</h3>
-									{#if ws.sources?.length}
-										<div class="flex flex-col">
-											{#each ws.sources as source (source.name)}<ResourceRow icon={Globe} name={source.name} value={source.value} />{/each}
-										</div>
-									{:else}
-										<p class="text-ui text-text-3">{m.monitor_sources_none()}</p>
-									{/if}
-								</section>
-							{:else}
 							<section class="flex flex-col gap-2">
-								<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_resources()}</h3>
-								{#if ws.resources?.memory}
+								<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_top_pages()}</h3>
+								{#if ws.topPages?.length}
+									<div class="flex flex-col">
+										{#each ws.topPages as row (row.path)}<ResourceRow icon={FileText} name={row.path} value={row.value} />{/each}
+									</div>
+								{:else}
+									<p class="text-ui text-text-3">{m.monitor_top_pages_none()}</p>
+								{/if}
+							</section>
+							<section class="flex flex-col gap-2">
+								<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_sources()}</h3>
+								{#if ws.sources?.length}
+									<div class="flex flex-col">
+										{#each ws.sources as source (source.name)}<ResourceRow icon={Globe} name={source.name} value={source.value} />{/each}
+									</div>
+								{:else}
+									<p class="text-ui text-text-3">{m.monitor_sources_none()}</p>
+								{/if}
+							</section>
+							<section class="flex flex-col gap-2">
+								<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_client_errors()}</h3>
+								{#if ws.clientErrors?.length}
+									<div class="flex flex-col">
+										{#each ws.clientErrors as err (`${err.message}:${err.path ?? ''}`)}
+											<ResourceRow icon={AlertTriangle} name={err.path ? `${err.path} · ${err.message}` : err.message} value={err.count} />
+										{/each}
+									</div>
+								{:else}
+									<p class="text-ui text-text-3">{m.monitor_client_errors_none()}</p>
+								{/if}
+							</section>
+							{#if !ws.site && ws.resources?.memory}
+								<section class="flex flex-col gap-2">
+									<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_resources()}</h3>
 									<div class="flex flex-col">
 										<ResourceRow icon={MemoryStick} name={m.monitor_memory()} value={ws.resources.memory} />
 										<ResourceRow icon={Cpu} name={m.monitor_cpu()} value={ws.resources.cpu ?? ''} />
 										<ResourceRow icon={ArrowDownUp} name={m.monitor_bandwidth()} value={ws.resources.bandwidth ?? ''} />
 									</div>
-								{:else}
-									<p class="text-ui text-text-3">{m.monitor_not_measured()}</p>
-								{/if}
-							</section>
+								</section>
 							{/if}
 							<section class="flex flex-col gap-0.5">
 								<h3 class="font-mono text-label tracking-label text-text-3 uppercase">{m.monitor_log()}</h3>
@@ -1021,7 +1050,13 @@
 	<BuildShareDialog
 		bind:open={ws.sharing}
 		url={ws.liveUrl}
-		preview={{ title: ws.project.name, ...(ws.project.description && { description: ws.project.description }) }}
+		preview={ws.sharePreview}
+		oneditpreview={ws.canEditSeo
+			? () => {
+					ws.sharing = false;
+					ws.sheet = 'seo';
+				}
+			: undefined}
 		visibility={ws.showcased ? 'public' : 'unlisted'}
 		onvisibility={data.showcase?.can_edit ? (next) => void ws.setShown(next === 'public') : undefined}
 		oninvite={ws.people && ws.projectAdmin

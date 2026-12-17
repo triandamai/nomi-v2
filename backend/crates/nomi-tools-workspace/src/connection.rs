@@ -46,6 +46,10 @@ pub const USED_BY: [&str; 1] = ["workspace"];
 pub struct GoogleConfig {
     pub client_id: String,
     pub client_secret: String,
+    /// Optional native OAuth client IDs accepted as audiences when verifying Google ID tokens.
+    pub ios_client_id: Option<String>,
+    pub android_client_id: Option<String>,
+    pub desktop_client_id: Option<String>,
     /// The app's callback page, registered with the OAuth client
     /// (e.g. https://nomi.example.com/connections/google/callback).
     pub redirect_uri: String,
@@ -56,6 +60,7 @@ pub struct GoogleConfig {
     pub token_url: String,
     pub revoke_url: String,
     pub userinfo_url: String,
+    pub jwks_url: String,
     pub gmail_base: String,
     pub sheets_base: String,
     pub docs_base: String,
@@ -75,12 +80,16 @@ impl GoogleConfig {
         Self {
             client_id,
             client_secret,
+            ios_client_id: None,
+            android_client_id: None,
+            desktop_client_id: None,
             redirect_uri,
             signin_redirect_uri,
             auth_url: "https://accounts.google.com/o/oauth2/v2/auth".to_string(),
             token_url: "https://oauth2.googleapis.com/token".to_string(),
             revoke_url: "https://oauth2.googleapis.com/revoke".to_string(),
             userinfo_url: "https://openidconnect.googleapis.com/v1/userinfo".to_string(),
+            jwks_url: "https://www.googleapis.com/oauth2/v3/certs".to_string(),
             gmail_base: "https://gmail.googleapis.com".to_string(),
             sheets_base: "https://sheets.googleapis.com".to_string(),
             docs_base: "https://docs.googleapis.com".to_string(),
@@ -96,6 +105,7 @@ impl GoogleConfig {
         config.token_url = format!("{base}/token");
         config.revoke_url = format!("{base}/revoke");
         config.userinfo_url = format!("{base}/v1/userinfo");
+        config.jwks_url = format!("{base}/oauth2/v3/certs");
         for url in [&mut config.gmail_base, &mut config.sheets_base, &mut config.docs_base, &mut config.drive_base, &mut config.calendar_base] {
             *url = base.to_string();
         }
@@ -110,6 +120,9 @@ impl GoogleConfig {
                 "client_id" => "GOOGLE_CLIENT_ID",
                 "client_secret" => "GOOGLE_CLIENT_SECRET",
                 "redirect_uri" => "GOOGLE_REDIRECT_URI",
+                "ios_client_id" => "GOOGLE_IOS_CLIENT_ID",
+                "android_client_id" => "GOOGLE_ANDROID_CLIENT_ID",
+                "desktop_client_id" => "GOOGLE_DESKTOP_CLIENT_ID",
                 _ => "GOOGLE_SIGNIN_REDIRECT_URI",
             };
             std::env::var(name).ok()
@@ -124,20 +137,45 @@ impl GoogleConfig {
     }
 
     /// From Admin → Configuration's Google fields (`client_id`, `client_secret`, `redirect_uri`,
-    /// `signin_redirect_uri`), as `get` answers them.
+    /// `signin_redirect_uri`, plus optional native client IDs), as `get` answers them.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Option<Self> {
         let get = |field: &str| get(field).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         let mut config = Self::new(get("client_id")?, get("client_secret")?, get("redirect_uri")?);
         if let Some(signin) = get("signin_redirect_uri") {
             config.signin_redirect_uri = signin;
         }
-        let get = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+        config.ios_client_id = get("ios_client_id");
+        config.android_client_id = get("android_client_id");
+        config.desktop_client_id = get("desktop_client_id");
+        let env_get = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
         // Development only: every Google endpoint on one fake server.
-        if let Some(base) = get("GOOGLE_FAKE_BASE_URL") {
+        if let Some(base) = env_get("GOOGLE_FAKE_BASE_URL") {
             let fake = Self::all_at(&base);
-            config = Self { client_id: config.client_id, client_secret: config.client_secret, redirect_uri: config.redirect_uri, signin_redirect_uri: config.signin_redirect_uri, ..fake };
+            config = Self {
+                client_id: config.client_id,
+                client_secret: config.client_secret,
+                ios_client_id: config.ios_client_id,
+                android_client_id: config.android_client_id,
+                desktop_client_id: config.desktop_client_id,
+                redirect_uri: config.redirect_uri,
+                signin_redirect_uri: config.signin_redirect_uri,
+                ..fake
+            };
         }
         Some(config)
+    }
+
+    /// All configured OAuth client IDs accepted as audiences for Google ID tokens.
+    pub fn allowed_client_ids(&self) -> Vec<String> {
+        let mut ids = vec![self.client_id.clone()];
+        for extra in [&self.ios_client_id, &self.android_client_id, &self.desktop_client_id] {
+            if let Some(id) = extra {
+                if !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+        }
+        ids
     }
 }
 

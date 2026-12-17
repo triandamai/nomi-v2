@@ -1,4 +1,5 @@
 import { getContext, setContext } from 'svelte';
+import type { ComposerModelGroup, ComposerThinking } from './AuraChatComposer.svelte';
 
 // What a chat page tells the app shell around it: its name, pin and place as they change after
 // the page loaded (renamed here or live, pinned, moved), whether its name is being edited, what
@@ -13,6 +14,7 @@ export type ChatHandlers = {
 	pick(action: ChatAction): void;
 	rename(name: string): void;
 	share(): void;
+	mention?(name: string): void;
 };
 
 export type CrewInChat = { replied: string[]; working: string | null };
@@ -31,6 +33,11 @@ export class ChatHeader {
 	leaving = $state<string[]>([]);
 	/** The sign-in ran out as this was being sent: it waits on this device (Session Expired). */
 	signedOutDraft = $state<string | null>(null);
+	modelLabel = $state<string | null>(null);
+	models = $state<ComposerModelGroup[]>([]);
+	thinking = $state<ComposerThinking | null>(null);
+	onModel: ((key: string) => void) | null = null;
+	onThinking: ((level: string) => void) | null = null;
 	handlers: ChatHandlers | null = null;
 
 	/** A chat page takes it over: the changes start from nothing for that chat. */
@@ -53,6 +60,11 @@ export class ChatHeader {
 		this.handlers = null;
 		this.renaming = false;
 		this.crew = { replied: [], working: null };
+		this.modelLabel = null;
+		this.models = [];
+		this.thinking = null;
+		this.onModel = null;
+		this.onThinking = null;
 	}
 
 	/** What to show for `sessionId`: the change made here, else what the page loaded. */

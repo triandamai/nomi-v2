@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "storyId": "BUILD-08",
+  "route": "/(app)/projects/[id]",
+  "sections": [
+    {
+      "id": "build-08-primary",
+      "title": "BUILD-08 — See who is here and where they are looking",
+      "frameIds": [
+        "build-08-desktop",
+        "build-08-mobile"
+      ]
+    },
+    {
+      "id": "build-08-states",
+      "title": "Edge & Recovery States",
+      "frameIds": [
+        "build-08-empty",
+        "build-08-error"
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "id": "build-08-desktop",
+      "name": "BUILD-08 / Desktop · Populated",
+      "x": 0,
+      "y": 0,
+      "width": 1280,
+      "height": 800,
+      "state": "populated",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Open /projects/[id] with real Indonesian builder context."
+    },
+    {
+      "id": "build-08-mobile",
+      "name": "BUILD-08 / Mobile · 390px",
+      "x": 1420,
+      "y": 0,
+      "width": 390,
+      "height": 844,
+      "state": "mobile",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Complete the primary action and review feedback."
+    },
+    {
+      "id": "build-08-empty",
+      "name": "BUILD-08 / Empty state",
+      "x": 0,
+      "y": 940,
+      "width": 1280,
+      "height": 800,
+      "state": "empty",
+      "viewport": "desktop",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet."
+    },
+    {
+      "id": "build-08-error",
+      "name": "BUILD-08 / Error state",
+      "x": 1420,
+      "y": 940,
+      "width": 390,
+      "height": 844,
+      "state": "error",
+      "viewport": "mobile",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Not designed yet."
+    }
+  ],
+  "edges": [
+    {
+      "id": "build-08-e1",
+      "fromFrameId": "build-08-desktop",
+      "toFrameId": "build-08-mobile",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Mobile viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-08-e2",
+      "fromFrameId": "build-08-empty",
+      "toFrameId": "build-08-desktop",
+      "fromSide": "top",
+      "toSide": "bottom",
+      "label": "First action completes",
+      "kind": "happy"
+    },
+    {
+      "id": "build-08-e3",
+      "fromFrameId": "build-08-desktop",
+      "toFrameId": "build-08-error",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "label": "Request fails",
+      "kind": "error"
+    }
+  ]
+}
