@@ -111,12 +111,14 @@ describe('JoinForm Turnstile dialog', () => {
 
 		captured?.callback?.('verified-turnstile-token');
 
+		const joinCalls = () => fetchSpy.mock.calls.filter(([url]) => String(url).includes('/waitlist?/join'));
+
 		await vi.waitFor(() => {
 			expect(document.querySelector('[role="dialog"]')).toBeNull();
-			expect(fetchSpy).toHaveBeenCalledTimes(1);
+			expect(joinCalls()).toHaveLength(1);
 		});
 
-		const [, init] = fetchSpy.mock.calls[0];
+		const [, init] = joinCalls()[0];
 		const body = init?.body as FormData;
 		expect(body.get('turnstile_token')).toBe('verified-turnstile-token');
 		expect(body.get('email')).toBe('budi@warungkopi.id');
