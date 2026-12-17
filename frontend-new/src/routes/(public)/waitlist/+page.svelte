@@ -8,6 +8,7 @@
 	import { trackHere } from '$lib/waitlist/track';
 	import CrewLineup from '../_components/CrewLineup.svelte';
 	import JoinForm from '../_components/JoinForm.svelte';
+	import LaunchVideoStage from '../_components/LaunchVideoStage.svelte';
 	import ProductStage from '../_components/ProductStage.svelte';
 	import type { PageProps } from './$types';
 
@@ -81,7 +82,11 @@
 </article>
 
 <div class="wl-stage">
-	<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
+	{#if data.launchVideo.showStage}
+		<LaunchVideoStage video={data.launchVideo.video} onPlay={() => trackHere('cta_click')} />
+	{:else}
+		<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
+	{/if}
 </div>
 
 <article class="wl-letter" aria-labelledby="wl-for-title">
@@ -106,20 +111,26 @@
 		{m.waitlist_manifesto_line()}
 		<a class="wl-link" href="/manifesto" onclick={() => trackHere('cta_click')}>{m.waitlist_manifesto_link()}</a>
 	</p>
-
-	<div class="wl-end">
-		<p class="wl-signoff">{m.waitlist_signoff({ date })}</p>
-		<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
-		<p class="wl-signature">
-			<span class="wl-signers" aria-hidden="true">
-				{#each signers as agent (agent)}
-					<span class="wl-signer"><Mascot {agent} size={20} live={false} /></span>
-				{/each}
-			</span>
-			<span>{m.waitlist_signature()}</span>
-		</p>
-	</div>
 </article>
+
+{#if data.launchVideo.showStage}
+	<div class="wl-stage" data-stage="build">
+		<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
+	</div>
+{/if}
+
+<section class="wl-letter wl-end" aria-label={m.waitlist_form_submit()}>
+	<p class="wl-signoff">{m.waitlist_signoff({ date })}</p>
+	<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
+	<p class="wl-signature">
+		<span class="wl-signers" aria-hidden="true">
+			{#each signers as agent (agent)}
+				<span class="wl-signer"><Mascot {agent} size={20} live={false} /></span>
+			{/each}
+		</span>
+		<span>{m.waitlist_signature()}</span>
+	</p>
+</section>
 
 <style>
 	.wl-hero,

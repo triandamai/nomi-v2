@@ -14,7 +14,7 @@
 	const otherLocale = locale === 'en' ? 'id' : 'en';
 	const nav = $derived([
 		{ label: m.public_nav_manifesto(), href: '/manifesto', current: page.url.pathname === '/manifesto' },
-		{ label: m.public_nav_play(), href: data.play },
+		...(data.play ? [{ label: m.public_nav_play(), href: data.play }] : []),
 	]);
 </script>
 

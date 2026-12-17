@@ -32,7 +32,8 @@
 			"vars": {
 				"PUBLIC_APP_HOST": "app-staging.nomi.build",
 				"PUBLIC_LANDING_HOST": "staging.nomi.build",
-				"PUBLIC_ASSETS_HOST": "assets-staging.nomi.build"
+				"PUBLIC_ASSETS_HOST": "assets-staging.nomi.build",
+				"PUBLIC_WAITLIST_VIDEO_STAGE": "1"
 			}
 		},
 		"production": {
