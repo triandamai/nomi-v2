@@ -205,14 +205,18 @@
 		});
 	}
 
+	$effect(() => () => voice.abort());
+
 	function toggleVoice() {
 		if (onrecord) {
 			onrecord();
 			return;
 		}
-		voice.toggle((transcript) => {
-			value = value.trim() ? `${value.trimEnd()} ${transcript}` : transcript;
-			requestAnimationFrame(() => field?.focus());
+		voice.toggle(value, (nextDraft) => {
+			value = nextDraft;
+			if (!window.matchMedia('(pointer: coarse)').matches) {
+				requestAnimationFrame(() => field?.focus());
+			}
 		});
 	}
 
@@ -221,6 +225,7 @@
 
 	function send() {
 		if (!canSend) return;
+		voice.stop();
 		const raw = value.trim();
 		const needsPrefix = Boolean(raw && !/^@\w+/i.test(raw) && (targetAgentName?.trim() || targetCrew !== 'nomi'));
 		const text = needsPrefix ? `@${activeCrewName} ${raw}` : raw;

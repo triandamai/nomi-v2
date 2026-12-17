@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { AlarmClock, AlarmClockPlus, ArrowRight, Calendar, Check, CheckCheck, ChevronDown, CircleCheck, Clock, Ellipsis, Equal, ExternalLink, Inbox, MessageSquare, Plus, Repeat, X } from '@lucide/svelte';
+	import { AlarmClock, AlarmClockPlus, ArrowRight, Calendar, Check, CheckCheck, ChevronDown, CircleCheck, Clock, Ellipsis, ExternalLink, Inbox, MessageSquare, PanelLeftOpen, Plus, Repeat, X } from '@lucide/svelte';
 	import { goto, invalidate } from '$app/navigation';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -248,7 +248,7 @@
 					aria-label="Open navigation menu"
 					onclick={() => (drawerOpen = true)}
 				>
-					<Icon icon={Equal} size={18} />
+					<Icon icon={PanelLeftOpen} size={18} />
 					{#if data.unread > 0}
 						<span class="mi-dot" aria-label="{data.unread} unread"></span>
 					{/if}

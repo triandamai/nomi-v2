@@ -2,7 +2,7 @@
 	import {
 		Bell,
 		Bot,
-		Equal,
+		PanelLeftOpen,
 		Layers,
 		MessageSquarePlus,
 		Pencil,
@@ -655,7 +655,7 @@
 					aria-label="Open navigation menu"
 					onclick={() => (drawerOpen = true)}
 				>
-					<Icon icon={Equal} size={18} />
+					<Icon icon={PanelLeftOpen} size={18} />
 					{#if data.unread > 0}
 						<span class="ch-m-unread-dot" aria-label="{data.unread} unread"></span>
 					{/if}

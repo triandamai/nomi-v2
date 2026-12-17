@@ -27,12 +27,16 @@
 	let panelEl = $state<HTMLDivElement>();
 	let backdropEl = $state<HTMLDivElement>();
 	let dragPointerId = -1;
+	let dragTouchId: number | null = null;
+	let dragStartX = 0;
 	let dragStartY = 0;
-	let dragStartTime = 0;
 	let dragLastY = 0;
 	let dragLastTime = 0;
 	let dragOffset = 0;
 	let dragActive = false;
+	let dragLockY = 0;
+	let dragVel = 0;
+	let suppressClickUntil = 0;
 
 	function close() {
 		resetDragStyles();
@@ -48,8 +52,10 @@
 		if (backdropEl) {
 			backdropEl.style.transition = '';
 			backdropEl.style.opacity = '';
+			backdropEl.style.pointerEvents = '';
 		}
 		dragPointerId = -1;
+		dragTouchId = null;
 		dragOffset = 0;
 		dragActive = false;
 	}
@@ -58,85 +64,176 @@
 		return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
 	}
 
-	function canStartSwipe(event: PointerEvent): boolean {
-		if (!isSheetViewport() || event.button !== 0) return false;
-		const target = event.target as HTMLElement | null;
-		if (!target) return false;
-		if (target.closest('button, a, input, textarea, select, label, [data-swipe-ignore]')) return false;
-		const body = target.closest('.nv-dlg-body');
-		if (body && body.scrollTop > 0) return false;
+	function beginSheetDrag(clientX: number, clientY: number, target: HTMLElement | null): boolean {
+		if (!isSheetViewport() || !panelEl || !target) return false;
+		if (target.closest('input, textarea, select, [data-swipe-ignore]')) return false;
+		const onHandle = Boolean(target.closest('.nv-dlg-grab-wrap, .nv-dlg-head'));
+		if (!onHandle) {
+			const body = target.closest('.nv-dlg-body');
+			if (body && body.scrollTop > 1) return false;
+		}
+		dragStartX = clientX;
+		dragStartY = clientY;
+		dragLastY = clientY;
+		dragLastTime = performance.now();
+		dragOffset = 0;
+		dragActive = false;
+		dragLockY = 0;
+		dragVel = 0;
 		return true;
 	}
 
-	function onSheetPointerDown(event: PointerEvent) {
-		if (!panelEl || !canStartSwipe(event)) return;
-		dragPointerId = event.pointerId;
-		dragStartY = event.clientY;
-		dragLastY = event.clientY;
-		dragStartTime = performance.now();
-		dragLastTime = dragStartTime;
-		dragOffset = 0;
-		dragActive = false;
-	}
-
-	function onSheetPointerMove(event: PointerEvent) {
-		if (event.pointerId !== dragPointerId || !panelEl) return;
-		const rawDy = event.clientY - dragStartY;
+	function moveSheetDrag(clientX: number, clientY: number, target: HTMLElement | null): 'active' | 'cancel' | 'pending' {
+		if (!panelEl) return 'cancel';
+		const dx = clientX - dragStartX;
+		const rawDy = clientY - dragStartY;
 		if (!dragActive) {
-			if (Math.abs(rawDy) < 6) return;
+			if (Math.hypot(dx, rawDy) < 7) return 'pending';
+			if (Math.abs(dx) > Math.abs(rawDy) * 1.15) return 'cancel';
+			const onHandle = Boolean(target?.closest('.nv-dlg-grab-wrap, .nv-dlg-head'));
+			const body = panelEl.querySelector('.nv-dlg-body');
+			if (rawDy < 0 && !onHandle && body && body.scrollHeight > body.clientHeight + 2) return 'cancel';
 			dragActive = true;
-			panelEl.setPointerCapture?.(event.pointerId);
+			dragLockY = rawDy;
 			panelEl.style.transition = 'none';
 			if (backdropEl) backdropEl.style.transition = 'none';
 		}
-		const dy = rawDy < 0 ? rawDy * 0.2 : rawDy;
+		const now = performance.now();
+		const dt = Math.max(4, now - dragLastTime);
+		const instant = ((clientY - dragLastY) / dt) * 1000;
+		dragVel = dragVel * 0.45 + instant * 0.55;
+		dragLastY = clientY;
+		dragLastTime = now;
+
+		const delta = rawDy - dragLockY;
+		const dy = delta < 0 ? delta * 0.18 : delta;
 		dragOffset = dy;
-		dragLastY = event.clientY;
-		dragLastTime = performance.now();
-		panelEl.style.transform = `translateY(${dy}px)`;
+		panelEl.style.transform = `translate3d(0, ${dy.toFixed(2)}px, 0)`;
 		if (backdropEl) {
 			const h = Math.max(panelEl.offsetHeight, 1);
 			const progress = Math.max(0, Math.min(1, dy / h));
 			backdropEl.style.opacity = String(1 - progress);
 		}
+		return 'active';
 	}
 
-	function onSheetPointerUp(event: PointerEvent) {
-		if (event.pointerId !== dragPointerId || !panelEl) return;
+	function finishSheetDrag() {
 		const wasActive = dragActive;
 		dragPointerId = -1;
+		dragTouchId = null;
 		dragActive = false;
-		if (!wasActive) return;
-		const elapsed = Math.max(1, performance.now() - dragLastTime);
-		const totalElapsed = Math.max(1, performance.now() - dragStartTime);
-		const instantVelocity = ((event.clientY - dragLastY) / elapsed) * 1000;
-		const avgVelocity = ((event.clientY - dragStartY) / totalElapsed) * 1000;
-		const velocity = Math.max(instantVelocity, avgVelocity);
-		const h = Math.max(panelEl.offsetHeight, 1);
-		const shouldDismiss = dragOffset > h * 0.35 || (dragOffset > 28 && velocity > 500);
+		if (!wasActive || !panelEl) return;
 
+		suppressClickUntil = performance.now() + 250;
+		const h = Math.max(panelEl.offsetHeight, 1);
+		const shouldDismiss = dragOffset > h * 0.28 || (dragOffset > 24 && dragVel > 380);
 		const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-		const dur = reduced ? '140ms' : '260ms';
-		const curve = 'var(--nv-ease-drawer)';
+		const dur = reduced ? '140ms' : '240ms';
 
 		if (shouldDismiss) {
-			panelEl.style.transition = `transform ${dur} ${curve}`;
-			panelEl.style.transform = 'translateY(100%)';
+			panelEl.style.transition = `transform ${dur} var(--nv-ease-drawer)`;
+			panelEl.style.transform = 'translate3d(0, 100%, 0)';
 			if (backdropEl) {
 				backdropEl.style.transition = `opacity ${dur} ease-out`;
 				backdropEl.style.opacity = '0';
 				backdropEl.style.pointerEvents = 'none';
 			}
-			window.setTimeout(() => close(), reduced ? 140 : 250);
+			window.setTimeout(() => close(), reduced ? 140 : 230);
 		} else {
-			panelEl.style.transition = `transform ${dur} ${curve}`;
-			panelEl.style.transform = 'translateY(0)';
+			panelEl.style.transition = `transform ${dur} var(--nv-ease-drawer)`;
+			panelEl.style.transform = 'translate3d(0, 0, 0)';
 			if (backdropEl) {
 				backdropEl.style.transition = `opacity ${dur} ease-out`;
 				backdropEl.style.opacity = '1';
 			}
 		}
 	}
+
+	$effect(() => {
+		if (!open || !panelEl) return;
+		const el = panelEl;
+		let startTarget: HTMLElement | null = null;
+
+		const onTouchStart = (event: TouchEvent) => {
+			if (event.touches.length !== 1) return;
+			const touch = event.touches[0];
+			const target = event.target as HTMLElement | null;
+			if (beginSheetDrag(touch.clientX, touch.clientY, target)) {
+				dragTouchId = touch.identifier;
+				startTarget = target;
+			}
+		};
+
+		const onTouchMove = (event: TouchEvent) => {
+			if (dragTouchId === null) return;
+			const touch = Array.from(event.touches).find((t) => t.identifier === dragTouchId);
+			if (!touch) return;
+			const state = moveSheetDrag(touch.clientX, touch.clientY, startTarget);
+			if (state === 'cancel') {
+				dragTouchId = null;
+				return;
+			}
+			if (state === 'active' && event.cancelable) {
+				event.preventDefault();
+			}
+		};
+
+		const onTouchEnd = (event: TouchEvent) => {
+			if (dragTouchId === null) return;
+			if (Array.from(event.changedTouches).some((t) => t.identifier === dragTouchId)) {
+				finishSheetDrag();
+			}
+		};
+
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.button !== 0) return;
+			const target = event.target as HTMLElement | null;
+			if (beginSheetDrag(event.clientX, event.clientY, target)) {
+				dragPointerId = event.pointerId;
+				startTarget = target;
+			}
+		};
+
+		const onWindowPointerMove = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== dragPointerId) return;
+			const state = moveSheetDrag(event.clientX, event.clientY, startTarget);
+			if (state === 'cancel') dragPointerId = -1;
+		};
+
+		const onWindowPointerUp = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== dragPointerId) return;
+			finishSheetDrag();
+		};
+
+		const onClickCapture = (event: MouseEvent) => {
+			if (performance.now() < suppressClickUntil) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+		};
+
+		el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+		el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+		el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('pointerdown', onPointerDown, { capture: true });
+		el.addEventListener('click', onClickCapture, { capture: true });
+		window.addEventListener('pointermove', onWindowPointerMove);
+		window.addEventListener('pointerup', onWindowPointerUp);
+		window.addEventListener('pointercancel', onWindowPointerUp);
+
+		return () => {
+			el.removeEventListener('touchstart', onTouchStart, true);
+			el.removeEventListener('touchmove', onTouchMove, true);
+			el.removeEventListener('touchend', onTouchEnd, true);
+			el.removeEventListener('touchcancel', onTouchEnd, true);
+			el.removeEventListener('pointerdown', onPointerDown, true);
+			el.removeEventListener('click', onClickCapture, true);
+			window.removeEventListener('pointermove', onWindowPointerMove);
+			window.removeEventListener('pointerup', onWindowPointerUp);
+			window.removeEventListener('pointercancel', onWindowPointerUp);
+		};
+	});
 
 	function onkeydown(event: KeyboardEvent) {
 		if (open && event.key === 'Escape') {
@@ -153,7 +250,12 @@
 		bind:this={backdropEl}
 		class="nv-dlg-backdrop"
 		role="presentation"
-		onpointerdown={(e) => e.target === e.currentTarget && close()}
+		onclick={(e) => {
+			if (e.target === e.currentTarget) {
+				e.stopPropagation();
+				close();
+			}
+		}}
 	>
 		<div
 			bind:this={panelEl}
@@ -163,10 +265,6 @@
 			aria-modal="true"
 			aria-labelledby={titleId}
 			tabindex="-1"
-			onpointerdown={onSheetPointerDown}
-			onpointermove={onSheetPointerMove}
-			onpointerup={onSheetPointerUp}
-			onpointercancel={onSheetPointerUp}
 		>
 			<div class="nv-dlg-grab-wrap" aria-hidden="true">
 				<span class="nv-dlg-grab"></span>
@@ -239,8 +337,8 @@
 	@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
 		@starting-style {
 			.nv-dlg-panel {
-				opacity: 0;
-				transform: translateY(32px);
+				opacity: 1;
+				transform: translate3d(0, 100%, 0);
 			}
 		}
 	}
@@ -360,8 +458,11 @@
 		.nv-dlg-panel[data-size='md'],
 		.nv-dlg-panel[data-size='lg'] {
 			max-width: 100%;
-			border-radius: 20px 20px 0 0;
+			border-radius: 22px 22px 0 0;
+			border-inline: 0;
 			border-bottom: 0;
+			touch-action: pan-y;
+			transition: transform 280ms var(--nv-ease-drawer);
 		}
 
 		.nv-dlg-grab-wrap {

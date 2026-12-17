@@ -29,11 +29,11 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | First visit: greeting, composer, starter chips, and an honest empty `StateBanner` if the showcase has 0 published apps; sidebar shows a calm "No active chats yet" empty cue. The submit button stays disabled until there is text. |
+| **Empty** | First visit: minimalist greeting, composer, and starter chips (no empty showcase box cluttering Home); sidebar shows a calm "No active chats yet" empty cue. The submit button stays disabled until there is text. |
 | **Loading** | Streams `projects`, `models`, and `showcase` via `ready`: shows `Skeleton` placeholders in the model trigger, My apps counter, sidebar, and 3-card 16:9 showcase grid. |
 | **Error** | Prompt failed or offline: preserves `draft` and uploaded `FileChip`s and shows an inline `StateBanner` with Retry (zero raw HTTP status codes). Showcase failure shows an inline `StateBanner` with Retry without blocking Home. |
 | **Populated** | Active workspace pill, My apps popover with status dots, `[ Crew | App ]` sidebar switcher with active DMs, groups, and project rooms, `@` crew mention picker, drag-and-drop `FileDropOverlay`, streamed models, and live community showcase grid with dynamic stack filters. |
-| **Mobile** | Edge-to-edge `100dvh` canvas with floating glassy topbar (`[=]` minimalist borderless slide-out `MobileDrawer`, centered workspace pill, Inbox & Search), snap-scrolling starter chips, compact borderless "Continue" active threads strip (hidden when empty), 16px inputs, and single-column community cards under 440px (no 5-tab bottom bar). |
+| **Mobile** | Edge-to-edge `100dvh` canvas with symmetrical minimalist topbar (`[=]` slide-out `MobileDrawer` with unread dot, centered borderless workspace trigger, Search), optically centered mascot hero + single-row mobile composer (`+` attach/mode portaled bottom sheet, compact model pill, `@`, mic, circular emerald send) + edge-faded starter chips, and an interactive Replit-style bottom `Recent` drawer showing tactile chat cards (peeking horizontal cards at rest, swipe-up/tap expands to full vertical chat-card sheet with 1:1 drag-to-dismiss physics); 16px inputs, and community cards shown only when populated. |
 
 ## Viewports
 - Desktop 1280×800: shell rail plus a centred composer, 3 community cards.
@@ -55,7 +55,7 @@ As a builder opening Nomi, I want one composer where I say what I want (app, dec
 ## Design system decisions
 - Ported from `$lib/ds`: `$lib/ds/chrome` home composer parts.
 - New in `$lib/ui`: none (upgraded `PromptComposer`, `ModelPicker`, `CommunityCard`, `PlanCard`, `MobileTabBar`, `AppShell` with localized copy props, loading/empty states, and draft-safe submit).
-- Route-local: `HomeShell.svelte`, `HomeMain.svelte`, `memberStore.svelte.ts` (detached from `/redesign`).
+- Route-local: `HomeShell.svelte`, `HomeMain.svelte`, `HomeRecentDrawer.svelte`, `memberStore.svelte.ts` (detached from `/redesign`).
 
 ## Notes from production
 - Production `/(app)/+page.svelte` renders inside `ChatWorkspaceShell` (`$lib/ui/`) with `HomeMain.svelte`, real `ComposerUploads` file attachment + drag-and-drop `FileDropOverlay`, `@` crew mention picker, `VoiceDictation` when supported by the browser, live `GET /api/showcase`, and `POST /api/showcase/:id/remix`.

@@ -55,6 +55,13 @@
 	import NewAgentDialog from './NewAgentDialog.svelte';
 	import CustomAgentDialog, { type ManagedAgent } from './CustomAgentDialog.svelte';
 	import MobileDrawer, { type DrawerCrewEntry, type DrawerGroupEntry, type DrawerWorkspace } from './MobileDrawer.svelte';
+	import {
+		applyRubberBand,
+		BUTTON_SPRING,
+		DRAG_SPRING,
+		shouldOpenDrawer,
+		stepSpring,
+	} from './drawerSpring';
 	import { setMobileDrawer } from './mobileDrawer';
 
 	type UsageSummary = {
@@ -126,8 +133,31 @@
 		toggle: () => (drawerOpen = !drawerOpen),
 	});
 	let rootEl = $state<HTMLDivElement>();
-	let edgeStartX = -1;
-	let edgeStartY = -1;
+	let canvasEl = $state<HTMLDivElement>();
+	let veilEl = $state<HTMLDivElement>();
+	let drawerPanelEl = $state<HTMLElement>();
+
+	let drawerX = 0;
+	let drawerVel = 0;
+	let drawerRaf = 0;
+	let drawerTarget = 0;
+	let drawerSpringCfg = BUTTON_SPRING;
+	let drawerLastFrame = 0;
+	let lastSyncedOpen = false;
+
+	let gPointerId = -1;
+	let gTouchId: number | null = null;
+	let gStartX = 0;
+	let gStartY = 0;
+	let gLastX = 0;
+	let gLastTime = 0;
+	let gLockOffsetX = 0;
+	let gStartPos = 0;
+	let gWasOpen = false;
+	let gAxis: 'x' | 'y' | null = null;
+	let gDragging = false;
+	let gVel = 0;
+	let gSuppressClickUntil = 0;
 	let railQuery = $state('');
 	let railFilter = $state<'all' | 'active'>('all');
 	let plusOpen = $state(false);
@@ -460,31 +490,342 @@
 		deleteGroupOpen = true;
 	}
 
-	function onEdgePointerDown(event: PointerEvent) {
-		if (!browser || window.innerWidth > 768 || drawerOpen || event.button !== 0) return;
-		if (event.clientX <= 22) {
-			edgeStartX = event.clientX;
-			edgeStartY = event.clientY;
-		} else {
-			edgeStartX = -1;
-		}
+	function drawerWidth(): number {
+		if (!browser) return 304;
+		return drawerPanelEl?.offsetWidth || Math.min(window.innerWidth * 0.82, 304);
 	}
 
-	function onEdgePointerMove(event: PointerEvent) {
-		if (edgeStartX < 0 || drawerOpen) return;
-		const dx = event.clientX - edgeStartX;
-		const dy = Math.abs(event.clientY - edgeStartY);
-		if (dx > 52 && dx > dy * 1.4) {
-			edgeStartX = -1;
-			drawerOpen = true;
-		} else if (dy > 36) {
-			edgeStartX = -1;
+	function stopDrawerSpring() {
+		if (drawerRaf) {
+			cancelAnimationFrame(drawerRaf);
+			drawerRaf = 0;
 		}
+		drawerLastFrame = 0;
 	}
 
-	function onEdgePointerUp() {
-		edgeStartX = -1;
+	function paintDrawer(x: number, isActive: boolean, allowVeilClick: boolean) {
+		if (!canvasEl || !drawerPanelEl || !veilEl) return;
+		if (!browser || window.innerWidth > 768) {
+			canvasEl.style.transform = '';
+			canvasEl.style.willChange = '';
+			delete canvasEl.dataset.shifted;
+			veilEl.style.opacity = '';
+			veilEl.style.pointerEvents = '';
+			drawerPanelEl.style.transform = '';
+			drawerPanelEl.style.visibility = '';
+			drawerPanelEl.style.pointerEvents = '';
+			drawerPanelEl.style.willChange = '';
+			return;
+		}
+		const w = drawerWidth();
+		const clamped = Math.max(0, x);
+		const progress = w > 0 ? Math.max(0, Math.min(1, clamped / w)) : 0;
+
+		if (clamped <= 0.3 && !isActive) {
+			canvasEl.style.transform = '';
+			canvasEl.style.willChange = '';
+			delete canvasEl.dataset.shifted;
+			veilEl.style.pointerEvents = 'none';
+			drawerPanelEl.style.transform = 'translate3d(-100%, 0, 0)';
+			drawerPanelEl.style.visibility = 'hidden';
+			drawerPanelEl.style.pointerEvents = 'none';
+			drawerPanelEl.style.willChange = '';
+			return;
+		}
+
+		canvasEl.style.willChange = isActive ? 'transform' : '';
+		canvasEl.style.transform = `translate3d(${clamped.toFixed(2)}px, 0, 0)`;
+		if (progress > 0.01) canvasEl.dataset.shifted = 'true';
+		else delete canvasEl.dataset.shifted;
+
+		const panelShift = Math.min(0, clamped - w);
+		drawerPanelEl.style.willChange = isActive ? 'transform' : '';
+		drawerPanelEl.style.visibility = 'visible';
+		drawerPanelEl.style.transform = `translate3d(${panelShift.toFixed(2)}px, 0, 0)`;
+		drawerPanelEl.style.pointerEvents = progress > 0.15 && !gDragging ? 'auto' : 'none';
+
+		veilEl.style.pointerEvents = allowVeilClick ? 'auto' : 'none';
 	}
+
+	function animateDrawerTo(targetX: number, initialVelocity: number, fromDrag: boolean) {
+		stopDrawerSpring();
+		if (!browser || window.innerWidth > 768) {
+			drawerX = 0;
+			drawerVel = 0;
+			paintDrawer(0, false, false);
+			return;
+		}
+		const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const opening = targetX > 0;
+		if (reduced) {
+			drawerX = targetX;
+			drawerVel = 0;
+			paintDrawer(targetX, false, opening);
+			return;
+		}
+		drawerTarget = targetX;
+		drawerVel = initialVelocity;
+		drawerSpringCfg = fromDrag ? DRAG_SPRING : BUTTON_SPRING;
+		drawerLastFrame = performance.now();
+
+		const tick = (now: number) => {
+			const dt = (now - drawerLastFrame) / 1000;
+			drawerLastFrame = now;
+			const next = stepSpring({ x: drawerX, v: drawerVel }, drawerTarget, dt, drawerSpringCfg);
+			drawerX = Math.max(0, next.x);
+			drawerVel = next.v;
+			if (next.done) {
+				drawerRaf = 0;
+				drawerX = drawerTarget;
+				drawerVel = 0;
+				paintDrawer(drawerX, false, drawerTarget > 0);
+				return;
+			}
+			paintDrawer(drawerX, true, drawerTarget > 0);
+			drawerRaf = requestAnimationFrame(tick);
+		};
+
+		paintDrawer(drawerX, true, opening);
+		drawerRaf = requestAnimationFrame(tick);
+	}
+
+	$effect(() => {
+		const isOpen = drawerOpen;
+		if (!browser) return;
+		if (window.innerWidth > 768) {
+			lastSyncedOpen = isOpen;
+			stopDrawerSpring();
+			drawerX = 0;
+			drawerVel = 0;
+			paintDrawer(0, false, false);
+			return;
+		}
+		if (isOpen === lastSyncedOpen) return;
+		lastSyncedOpen = isOpen;
+		animateDrawerTo(isOpen ? drawerWidth() : 0, drawerVel, false);
+	});
+
+	$effect(() => {
+		if (!browser) return;
+		const onResize = () => {
+			if (window.innerWidth > 768) {
+				stopDrawerSpring();
+				drawerX = 0;
+				drawerVel = 0;
+				if (drawerOpen) {
+					lastSyncedOpen = false;
+					drawerOpen = false;
+				}
+				paintDrawer(0, false, false);
+			} else if (drawerOpen && !gDragging && !drawerRaf) {
+				drawerX = drawerWidth();
+				paintDrawer(drawerX, false, true);
+			}
+		};
+		window.addEventListener('resize', onResize);
+		return () => {
+			window.removeEventListener('resize', onResize);
+			stopDrawerSpring();
+		};
+	});
+
+	function hasOpenOverlay(): boolean {
+		return Boolean(
+			rootEl?.querySelector(
+				'[role="dialog"][aria-modal="true"]:not(.mdr-panel), .nv-pop-panel, .mp-pop, .rd-sheet[data-expanded="true"]',
+			),
+		);
+	}
+
+	function insideScrollableHorizontal(target: HTMLElement | null): boolean {
+		let cur = target;
+		while (cur && cur !== rootEl) {
+			if (
+				cur.matches(
+					'input, textarea, select, [contenteditable="true"], .sc-row, .rd-cards-rail, .rd-sheet, pre, code, [data-swipe-ignore]',
+				)
+			) {
+				return true;
+			}
+			if (cur.scrollWidth > cur.clientWidth + 2 && cur.scrollLeft > 0) {
+				const style = getComputedStyle(cur);
+				if (style.overflowX === 'auto' || style.overflowX === 'scroll') return true;
+			}
+			cur = cur.parentElement;
+		}
+		return false;
+	}
+
+	function beginHorizontalGesture(clientX: number, clientY: number, target: HTMLElement | null): boolean {
+		if (!browser || window.innerWidth > 768) return false;
+		if (hasOpenOverlay()) return false;
+		const isClosed = drawerX <= 2 && !drawerOpen;
+		if (isClosed && clientX > 36 && insideScrollableHorizontal(target)) return false;
+
+		gStartX = clientX;
+		gStartY = clientY;
+		gLastX = clientX;
+		gLastTime = performance.now();
+		gStartPos = drawerX;
+		gWasOpen = drawerOpen;
+		gLockOffsetX = 0;
+		gAxis = null;
+		gDragging = false;
+		gVel = 0;
+		return true;
+	}
+
+	function moveHorizontalGesture(clientX: number, clientY: number): 'locked-x' | 'locked-y' | 'pending' {
+		const dx = clientX - gStartX;
+		const dy = clientY - gStartY;
+		const w = drawerWidth();
+
+		if (!gAxis) {
+			const dist = Math.hypot(dx, dy);
+			const edgeBoost = gStartX <= 36 && dx >= 8;
+			if (dist < 10 && !edgeBoost) return 'pending';
+
+			const atClosed = gStartPos <= 2;
+			if (Math.abs(dy) > Math.abs(dx) * 1.25) {
+				gAxis = 'y';
+				return 'locked-y';
+			}
+			if (Math.abs(dx) >= Math.abs(dy) * 0.85) {
+				if (atClosed && dx <= 0) {
+					gAxis = 'y';
+					return 'locked-y';
+				}
+				gAxis = 'x';
+				gDragging = true;
+				stopDrawerSpring();
+				gStartPos = drawerX;
+				gLockOffsetX = dx;
+				document.body.style.userSelect = 'none';
+			} else {
+				return 'pending';
+			}
+		}
+
+		if (gAxis !== 'x') return 'locked-y';
+
+		const now = performance.now();
+		const dt = Math.max(4, now - gLastTime);
+		const instantVel = ((clientX - gLastX) / dt) * 1000;
+		gVel = gVel * 0.45 + instantVel * 0.55;
+		gLastX = clientX;
+		gLastTime = now;
+
+		const rawX = gStartPos + (dx - gLockOffsetX);
+		drawerX = applyRubberBand(rawX, 0, w, 0.18);
+		drawerVel = gVel;
+		paintDrawer(drawerX, true, false);
+		return 'locked-x';
+	}
+
+	function endHorizontalGesture() {
+		const wasDragging = gDragging;
+		gPointerId = -1;
+		gTouchId = null;
+		gAxis = null;
+		gDragging = false;
+		document.body.style.userSelect = '';
+		if (!wasDragging) return;
+
+		gSuppressClickUntil = performance.now() + 260;
+		const w = drawerWidth();
+		const nextOpen = shouldOpenDrawer(drawerX, w, gVel, gWasOpen);
+		lastSyncedOpen = nextOpen;
+		drawerOpen = nextOpen;
+		animateDrawerTo(nextOpen ? w : 0, gVel, true);
+	}
+
+	$effect(() => {
+		if (!browser || !rootEl) return;
+		const el = rootEl;
+
+		const onTouchStart = (event: TouchEvent) => {
+			if (event.touches.length !== 1) return;
+			const touch = event.touches[0];
+			if (beginHorizontalGesture(touch.clientX, touch.clientY, event.target as HTMLElement | null)) {
+				gTouchId = touch.identifier;
+			}
+		};
+
+		const onTouchMove = (event: TouchEvent) => {
+			if (gTouchId === null) return;
+			const touch = Array.from(event.touches).find((t) => t.identifier === gTouchId);
+			if (!touch) return;
+			const state = moveHorizontalGesture(touch.clientX, touch.clientY);
+			if (state === 'locked-y') {
+				gTouchId = null;
+				return;
+			}
+			if (state === 'locked-x' && event.cancelable) {
+				event.preventDefault();
+			}
+		};
+
+		const onTouchEnd = (event: TouchEvent) => {
+			if (gTouchId === null) return;
+			const ended = Array.from(event.changedTouches).some((t) => t.identifier === gTouchId);
+			if (ended) endHorizontalGesture();
+		};
+
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.button !== 0) return;
+			if (beginHorizontalGesture(event.clientX, event.clientY, event.target as HTMLElement | null)) {
+				gPointerId = event.pointerId;
+			}
+		};
+
+		const onWindowPointerMove = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== gPointerId) return;
+			const state = moveHorizontalGesture(event.clientX, event.clientY);
+			if (state === 'locked-y') {
+				gPointerId = -1;
+			}
+		};
+
+		const onWindowPointerUp = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== gPointerId) return;
+			endHorizontalGesture();
+		};
+
+		const onDragStart = (event: DragEvent) => {
+			if (window.innerWidth <= 768) event.preventDefault();
+		};
+
+		const onClickCapture = (event: MouseEvent) => {
+			if (performance.now() < gSuppressClickUntil) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+		};
+
+		el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+		el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+		el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('pointerdown', onPointerDown, { capture: true });
+		el.addEventListener('dragstart', onDragStart, { capture: true });
+		el.addEventListener('click', onClickCapture, { capture: true });
+		window.addEventListener('pointermove', onWindowPointerMove);
+		window.addEventListener('pointerup', onWindowPointerUp);
+		window.addEventListener('pointercancel', onWindowPointerUp);
+
+		return () => {
+			el.removeEventListener('touchstart', onTouchStart, true);
+			el.removeEventListener('touchmove', onTouchMove, true);
+			el.removeEventListener('touchend', onTouchEnd, true);
+			el.removeEventListener('touchcancel', onTouchEnd, true);
+			el.removeEventListener('pointerdown', onPointerDown, true);
+			el.removeEventListener('dragstart', onDragStart, true);
+			el.removeEventListener('click', onClickCapture, true);
+			window.removeEventListener('pointermove', onWindowPointerMove);
+			window.removeEventListener('pointerup', onWindowPointerUp);
+			window.removeEventListener('pointercancel', onWindowPointerUp);
+		};
+	});
 
 	const isEmptyActiveRail = $derived(
 		crewScope === 'active' &&
@@ -774,12 +1115,35 @@
 	class="cws-root"
 	data-nv-root
 	data-theme={resolvedTheme}
-	onpointerdown={onEdgePointerDown}
-	onpointermove={onEdgePointerMove}
-	onpointerup={onEdgePointerUp}
-	onpointercancel={onEdgePointerUp}
 >
-	<AppShell {railOpen} {topbar}>
+	<MobileDrawer
+		bind:open={drawerOpen}
+		bind:panelEl={drawerPanelEl}
+		{personName}
+		{initials}
+		workspaces={drawerWorkspaces}
+		activeWorkspace={activeWorkspaceName}
+		directCrew={allCrewEntries}
+		groups={drawerGroups}
+		projects={drawerProjects}
+		{usage}
+		{unread}
+		{streaming}
+		{resolvedTheme}
+		onClose={() => (drawerOpen = false)}
+		onToggleTheme={toggleTheme}
+		onOpenSearch={openSearch}
+		onNewCrew={() => (newAgentOpen = true)}
+		onChooseWorkspace={(id) => void chooseDrawerWorkspace(id)}
+		onPinCrew={togglePinCrewEntry}
+		onEditCrew={editCrewEntry}
+		onPinGroup={togglePinGroupEntry}
+		onRenameGroup={renameGroupEntry}
+		onDeleteGroup={deleteGroupEntry}
+	/>
+
+	<div bind:this={canvasEl} class="cws-canvas" data-shifted={drawerOpen ? 'true' : undefined}>
+		<AppShell {railOpen} {topbar}>
 		{#snippet spine()}
 			<div class="cws-spine-group">
 				<a href="/" class="cws-brand" aria-label={m.app_name()} title={m.app_name()}>
@@ -1183,32 +1547,14 @@
 		{/snippet}
 
 		{@render children()}
-	</AppShell>
-
-	<MobileDrawer
-		bind:open={drawerOpen}
-		{personName}
-		{initials}
-		workspaces={drawerWorkspaces}
-		activeWorkspace={activeWorkspaceName}
-		directCrew={allCrewEntries}
-		groups={drawerGroups}
-		projects={drawerProjects}
-		{usage}
-		{unread}
-		{streaming}
-		{resolvedTheme}
-		onClose={() => (drawerOpen = false)}
-		onToggleTheme={toggleTheme}
-		onOpenSearch={openSearch}
-		onNewCrew={() => (newAgentOpen = true)}
-		onChooseWorkspace={(id) => void chooseDrawerWorkspace(id)}
-		onPinCrew={togglePinCrewEntry}
-		onEditCrew={editCrewEntry}
-		onPinGroup={togglePinGroupEntry}
-		onRenameGroup={renameGroupEntry}
-		onDeleteGroup={deleteGroupEntry}
-	/>
+		</AppShell>
+		<div
+			bind:this={veilEl}
+			class="cws-stage-veil"
+			role="presentation"
+			onclick={() => (drawerOpen = false)}
+		></div>
+	</div>
 
 	<NewAgentDialog bind:open={newAgentOpen} onclose={() => (newAgentOpen = false)} />
 
@@ -1508,9 +1854,50 @@
 
 <style>
 	.cws-root {
+		position: relative;
 		height: 100dvh;
 		width: 100%;
 		overflow: hidden;
+		background: var(--nv-rail);
+	}
+
+	.cws-canvas {
+		position: relative;
+		height: 100%;
+		width: 100%;
+	}
+
+	.cws-stage-veil {
+		display: none;
+	}
+
+	@media (max-width: 768px) {
+		.cws-root {
+			touch-action: pan-y;
+		}
+
+		.cws-canvas {
+			z-index: 2;
+			height: 100dvh;
+			width: 100%;
+			overflow: hidden;
+			background: var(--nv-bg);
+			touch-action: pan-y;
+		}
+
+		.cws-canvas[data-shifted='true'] {
+			box-shadow: none;
+			border-inline-start: 1px solid var(--nv-border);
+		}
+
+		.cws-stage-veil {
+			display: block;
+			position: absolute;
+			inset: 0;
+			z-index: 50;
+			background: transparent;
+			pointer-events: none;
+		}
 	}
 
 	.cws-spine-group {

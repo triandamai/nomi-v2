@@ -478,7 +478,7 @@
 		</Dialog>
 
 		<Dialog open={mobileSheet === 'crew'} title={m.composer_crew_title()} onclose={() => (mobileSheet = null)}>
-			<div class="nc-sheet-list">
+			<div class="nc-sheet-card">
 				{#each crewOnly as option (option.name)}
 					<button
 						type="button"
@@ -489,13 +489,16 @@
 							mentionInComposer(chosen);
 						}}
 					>
-						<Mascot agent={option.agent} shape={option.shape} tone={option.tone} size={20} live />
+						<span class="nc-sheet-av" aria-hidden="true">
+							<Mascot agent={option.agent} shape={option.shape} tone={option.tone} size={32} live />
+						</span>
 						<span class="nc-sheet-copy">
 							<span class="nc-sheet-label">{option.name}</span>
 							{#if option.role}
 								<span class="nc-sheet-sub">{option.role}</span>
 							{/if}
 						</span>
+						<span class="nc-sheet-tag">@{option.name.toLowerCase().replace(/\s+/g, '')}</span>
 					</button>
 				{/each}
 			</div>
@@ -681,22 +684,40 @@
 		gap: 2px;
 	}
 
+	.nc-sheet-card {
+		display: flex;
+		flex-direction: column;
+		border-radius: 16px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		overflow: hidden;
+	}
+
 	.nc-sheet-row {
 		display: flex;
 		align-items: center;
 		gap: 12px;
 		width: 100%;
-		min-height: 48px;
+		min-height: 54px;
 		padding: 10px 12px;
 		border-radius: var(--nv-r-md);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
-		text-align: left;
+		text-align: start;
 		cursor: pointer;
 		touch-action: manipulation;
 		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.nc-sheet-card .nc-sheet-row {
+		min-height: 58px;
+		border-radius: 0;
+	}
+
+	.nc-sheet-card .nc-sheet-row + .nc-sheet-row {
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.nc-sheet-row:active {
@@ -707,11 +728,33 @@
 		color: var(--nv-accent-text);
 	}
 
+	.nc-sheet-av {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 38px;
+		height: 38px;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		flex-shrink: 0;
+		overflow: hidden;
+	}
+
+	.nc-sheet-av > :global(*) {
+		transform: scale(0.78);
+		transform-origin: center;
+	}
+
 	.nc-sheet-ic {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 22px;
+		width: 34px;
+		height: 34px;
+		border-radius: 10px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
 		flex-shrink: 0;
 		color: var(--nv-text-2);
 	}
@@ -719,14 +762,16 @@
 	.nc-sheet-copy {
 		display: flex;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 		min-width: 0;
 		flex: 1;
 	}
 
 	.nc-sheet-label {
-		font-size: 15px;
-		font-weight: 500;
+		font-size: 14.5px;
+		font-weight: 600;
+		line-height: 1.25;
+		letter-spacing: -0.01em;
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -734,11 +779,24 @@
 	}
 
 	.nc-sheet-sub {
-		font-size: 12px;
-		color: var(--nv-text-3);
+		font-size: 12.5px;
+		line-height: 1.35;
+		color: var(--nv-text-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.nc-sheet-tag {
+		padding: 4px 8px;
+		border-radius: 8px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-family: var(--nv-font-mono);
+		font-size: 11.5px;
+		font-weight: 500;
+		line-height: 1.2;
+		flex-shrink: 0;
 	}
 
 	.nc-sheet-meta {

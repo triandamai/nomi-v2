@@ -264,10 +264,14 @@
 		});
 	}
 
+	$effect(() => () => voice.abort());
+
 	function toggleVoice() {
-		voice.toggle((transcript) => {
-			draft = draft.trim() ? `${draft.trimEnd()} ${transcript}` : transcript;
-			requestAnimationFrame(() => composerEl?.focus());
+		voice.toggle(draft, (nextDraft) => {
+			draft = nextDraft;
+			if (!window.matchMedia('(pointer: coarse)').matches) {
+				requestAnimationFrame(() => composerEl?.focus());
+			}
 		});
 	}
 

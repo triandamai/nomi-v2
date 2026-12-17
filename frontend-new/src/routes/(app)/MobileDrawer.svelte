@@ -77,6 +77,7 @@
 
 	type Props = {
 		open: boolean;
+		panelEl?: HTMLElement;
 		personName: string;
 		initials: string;
 		workspaces: DrawerWorkspace[];
@@ -102,6 +103,7 @@
 
 	let {
 		open = $bindable(false),
+		panelEl = $bindable<HTMLElement | undefined>(),
 		personName,
 		initials,
 		workspaces,
@@ -125,13 +127,6 @@
 		onDeleteGroup,
 	}: Props = $props();
 
-	let panelEl = $state<HTMLElement>();
-	let dragging = $state(false);
-	let dragX = $state(0);
-	let startX = 0;
-	let startY = 0;
-	let startTime = 0;
-	let axisLocked: 'x' | 'y' | null = null;
 	let wsOpen = $state(false);
 	let crewSheet = $state<DrawerCrewEntry | null>(null);
 	let groupSheet = $state<DrawerGroupEntry | null>(null);
@@ -141,18 +136,14 @@
 
 	$effect(() => {
 		if (!open) {
-			dragging = false;
-			dragX = 0;
 			wsOpen = false;
 			return;
 		}
-		requestAnimationFrame(() => panelEl?.focus());
+		requestAnimationFrame(() => panelEl?.focus({ preventScroll: true }));
 	});
 
 	function dismiss() {
 		open = false;
-		dragging = false;
-		dragX = 0;
 		wsOpen = false;
 		onClose();
 	}
@@ -162,46 +153,6 @@
 		void goto(href);
 	}
 
-	function onPointerDown(event: PointerEvent) {
-		if (!open || event.button !== 0) return;
-		startX = event.clientX;
-		startY = event.clientY;
-		startTime = performance.now();
-		axisLocked = null;
-		dragging = false;
-		dragX = 0;
-	}
-
-	function onPointerMove(event: PointerEvent) {
-		if (!open || startTime === 0) return;
-		const dx = event.clientX - startX;
-		const dy = event.clientY - startY;
-		if (!axisLocked) {
-			if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
-			axisLocked = Math.abs(dx) > Math.abs(dy) * 1.2 && dx < 0 ? 'x' : 'y';
-		}
-		if (axisLocked !== 'x') return;
-		dragging = true;
-		dragX = Math.min(0, dx);
-	}
-
-	function onPointerUp(event: PointerEvent) {
-		if (!open || startTime === 0) return;
-		const elapsed = Math.max(1, performance.now() - startTime);
-		const dx = event.clientX - startX;
-		const velocity = dx / elapsed;
-		const width = panelEl?.getBoundingClientRect().width || 300;
-		const wasDragging = dragging;
-		startTime = 0;
-		axisLocked = null;
-		dragging = false;
-		if (wasDragging && (Math.abs(dragX) > width * 0.34 || velocity < -0.45)) {
-			dismiss();
-		} else {
-			dragX = 0;
-		}
-	}
-
 	function onKeydown(event: KeyboardEvent) {
 		if (!open) return;
 		if (event.key === 'Escape') {
@@ -209,40 +160,21 @@
 			dismiss();
 		}
 	}
-
-	const scrimOpacity = $derived.by(() => {
-		if (!open) return 0;
-		const width = panelEl?.getBoundingClientRect().width || 300;
-		return Math.max(0, Math.min(1, 1 - Math.abs(dragX) / width));
-	});
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
-{#if open}
-	<div class="mdr-layer" role="presentation">
-		<div
-			class="mdr-scrim"
-			data-dragging={dragging ? 'true' : undefined}
-			style:opacity={scrimOpacity}
-			role="presentation"
-			onclick={dismiss}
-		></div>
-
-		<div
-			bind:this={panelEl}
-			class="mdr-panel"
-			role="dialog"
-			aria-modal="true"
-			aria-label={m.nav_main()}
-			tabindex="-1"
-			data-dragging={dragging ? 'true' : undefined}
-			style:transform={dragX < 0 ? `translateX(${dragX}px)` : undefined}
-			onpointerdown={onPointerDown}
-			onpointermove={onPointerMove}
-			onpointerup={onPointerUp}
-			onpointercancel={onPointerUp}
-		>
+<div
+	bind:this={panelEl}
+	class="mdr-panel"
+	role="dialog"
+	aria-modal={open ? 'true' : undefined}
+	aria-label={m.nav_main()}
+	aria-hidden={!open}
+	inert={!open}
+	tabindex="-1"
+	data-open={open ? 'true' : 'false'}
+>
 			<header class="mdr-head">
 				<div class="mdr-ws-wrap">
 					<button
@@ -312,7 +244,7 @@
 				</div>
 			</header>
 
-			<div class="mdr-scroll" data-nv-scroll>
+			<div class="mdr-scroll">
 				<nav class="mdr-nav" aria-label="Primary sections">
 					<a
 						href="/"
@@ -532,9 +464,7 @@
 					</a>
 				</div>
 			</footer>
-		</div>
-	</div>
-{/if}
+</div>
 
 <Dialog
 	open={crewSheet !== null}
@@ -655,54 +585,29 @@
 </Dialog>
 
 <style>
-	.mdr-layer {
-		position: fixed;
-		inset: 0;
-		z-index: 75;
-		display: flex;
-	}
-
-	.mdr-scrim {
-		position: absolute;
-		inset: 0;
-		background: oklch(0 0 0 / 0.42);
-		backdrop-filter: blur(4px);
-		transition: opacity var(--nv-dur-menu) var(--nv-ease-out);
-	}
-
-	.mdr-scrim[data-dragging='true'] {
-		transition: none;
-	}
-
 	.mdr-panel {
-		position: relative;
-		z-index: 1;
-		display: flex;
-		flex-direction: column;
-		width: min(82vw, 300px);
-		height: 100dvh;
-		background: var(--nv-rail);
-		color: var(--nv-text);
-		border-inline-end: 1px solid color-mix(in oklch, var(--nv-border) 70%, transparent);
-		box-shadow: var(--nv-shadow-float);
-		outline: none;
-		transition: transform 240ms var(--nv-ease-drawer);
-		will-change: transform;
+		display: none;
 	}
 
-	.mdr-panel[data-dragging='true'] {
-		transition: none;
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		@starting-style {
-			.mdr-scrim {
-				opacity: 0;
-			}
-
-			.mdr-panel {
-				transform: translateX(-100%);
-			}
+	@media (max-width: 768px) {
+		.mdr-panel {
+			position: fixed;
+			top: 0;
+			bottom: 0;
+			left: 0;
+			z-index: 1;
+			display: flex;
+			flex-direction: column;
+			width: min(82vw, 304px);
+			height: 100dvh;
+			background: var(--nv-rail);
+			color: var(--nv-text);
+			outline: none;
+			transform: translate3d(-100%, 0, 0);
+			visibility: hidden;
+			pointer-events: none;
+			contain: layout style;
+			touch-action: pan-y;
 		}
 	}
 
@@ -850,11 +755,16 @@
 		min-height: 0;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		scrollbar-width: none;
 		touch-action: pan-y;
 		display: flex;
 		flex-direction: column;
 		gap: 20px;
 		padding: 6px 10px 24px;
+	}
+
+	.mdr-scroll::-webkit-scrollbar {
+		display: none;
 	}
 
 	.mdr-nav,

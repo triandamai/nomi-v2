@@ -607,7 +607,7 @@
 {/if}
 
 <Dialog open={sheet?.kind === 'crew'} title={m.composer_crew_title()} onclose={closed('crew')}>
-	<div class="mcs-list">
+	<div class="mcs-card">
 		{#each crewOnly as option (option.name)}
 			<button
 				type="button"
@@ -617,13 +617,16 @@
 					onMentionCrew(option.name);
 				}}
 			>
-				<Mascot agent={option.agent} shape={option.shape} tone={option.tone} size={20} live />
+				<span class="mcs-crew-av" aria-hidden="true">
+					<Mascot agent={option.agent} shape={option.shape} tone={option.tone} size={32} live />
+				</span>
 				<span class="mcs-crew-copy">
 					<span class="mcs-row-label">{option.name}</span>
 					{#if option.role}
 						<span class="mcs-crew-role">{option.role}</span>
 					{/if}
 				</span>
+				<span class="mcs-crew-tag">@{option.name.toLowerCase().replace(/\s+/g, '')}</span>
 			</button>
 		{/each}
 	</div>
@@ -637,39 +640,46 @@
 		onclose={closed('group')}
 	>
 		<div class="mcs-list">
-			{#each groupMembers as member, idx (idx)}
-				<div class="mcs-member-row">
-					<Mascot agent={member.agent} shape={member.shape} tone={member.tone} size={20} live />
-					<span class="mcs-crew-copy">
-						<span class="mcs-row-label">{member.name}</span>
-						{#if member.role}
-							<span class="mcs-crew-role">{member.role}</span>
-						{/if}
-					</span>
-				</div>
-			{/each}
-			{#if addableCrew.length > 0}
-				<span class="mcs-divider" role="separator"></span>
-				<p class="mcs-subhead">Add to group</p>
-				{#each addableCrew as candidate (candidate.name)}
-					<button
-						type="button"
-						class="mcs-row"
-						onclick={() => {
-							close();
-							onMentionCrew(candidate.name);
-						}}
-					>
-						<Mascot agent={candidate.agent} shape={candidate.shape} tone={candidate.tone} size={20} live />
+			<div class="mcs-card">
+				{#each groupMembers as member, idx (idx)}
+					<div class="mcs-member-row">
+						<span class="mcs-crew-av" aria-hidden="true">
+							<Mascot agent={member.agent} shape={member.shape} tone={member.tone} size={32} live />
+						</span>
 						<span class="mcs-crew-copy">
-							<span class="mcs-row-label">{candidate.name}</span>
-							{#if candidate.role}
-								<span class="mcs-crew-role">{candidate.role}</span>
+							<span class="mcs-row-label">{member.name}</span>
+							{#if member.role}
+								<span class="mcs-crew-role">{member.role}</span>
 							{/if}
 						</span>
-						<span class="mcs-row-chev"><Icon icon={Plus} size={15} /></span>
-					</button>
+					</div>
 				{/each}
+			</div>
+			{#if addableCrew.length > 0}
+				<p class="mcs-subhead">Add to group</p>
+				<div class="mcs-card">
+					{#each addableCrew as candidate (candidate.name)}
+						<button
+							type="button"
+							class="mcs-row"
+							onclick={() => {
+								close();
+								onMentionCrew(candidate.name);
+							}}
+						>
+							<span class="mcs-crew-av" aria-hidden="true">
+								<Mascot agent={candidate.agent} shape={candidate.shape} tone={candidate.tone} size={32} live />
+							</span>
+							<span class="mcs-crew-copy">
+								<span class="mcs-row-label">{candidate.name}</span>
+								{#if candidate.role}
+									<span class="mcs-crew-role">{candidate.role}</span>
+								{/if}
+							</span>
+							<span class="mcs-row-chev"><Icon icon={Plus} size={15} /></span>
+						</button>
+					{/each}
+				</div>
 			{/if}
 		</div>
 	</Dialog>
@@ -754,7 +764,16 @@
 	.mcs-list {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 8px;
+	}
+
+	.mcs-card {
+		display: flex;
+		flex-direction: column;
+		border-radius: 16px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		overflow: hidden;
 	}
 
 	.mcs-row {
@@ -762,19 +781,29 @@
 		align-items: center;
 		gap: 12px;
 		width: 100%;
-		min-height: 48px;
+		min-height: 52px;
 		padding: 10px 12px;
 		border-radius: var(--nv-r-md);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
-		text-align: left;
+		text-align: start;
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
 		-webkit-user-select: none;
 		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.mcs-card .mcs-row {
+		min-height: 58px;
+		border-radius: 0;
+	}
+
+	.mcs-card .mcs-row + .mcs-row,
+	.mcs-card .mcs-member-row + .mcs-member-row {
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.mcs-row:active {
@@ -813,8 +842,10 @@
 	.mcs-row-label {
 		flex: 1;
 		min-width: 0;
-		font-size: 15px;
-		font-weight: 500;
+		font-size: 14.5px;
+		font-weight: 600;
+		line-height: 1.25;
+		letter-spacing: -0.01em;
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1105,27 +1136,59 @@
 		overflow-wrap: anywhere;
 	}
 
+	.mcs-crew-av {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 38px;
+		height: 38px;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		flex-shrink: 0;
+		overflow: hidden;
+	}
+
+	.mcs-crew-av > :global(*) {
+		transform: scale(0.78);
+		transform-origin: center;
+	}
+
 	.mcs-crew-copy {
 		display: flex;
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.mcs-crew-role {
-		font-size: 12px;
-		color: var(--nv-text-3);
+		font-size: 12.5px;
+		line-height: 1.35;
+		color: var(--nv-text-2);
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.mcs-crew-tag {
+		padding: 4px 8px;
+		border-radius: 8px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-family: var(--nv-font-mono);
+		font-size: 11.5px;
+		font-weight: 500;
+		line-height: 1.2;
+		flex-shrink: 0;
 	}
 
 	.mcs-member-row {
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		padding: 8px 12px;
+		min-height: 58px;
+		padding: 10px 12px;
 	}
 
 	.mcs-credit-cta {

@@ -1,7 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { ArrowUp, Globe, MessageSquare, Mic, Paperclip, Plus, Presentation, X } from '@lucide/svelte';
+	import { ArrowUp, Check, Globe, MessageSquare, Mic, Paperclip, Plus, Presentation, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Popover from '../primitives/Popover.svelte';
 	import ModelPicker, { type ModelOption, type ModelPickerLabels, type ThinkingLevel } from './ModelPicker.svelte';
 
 	export type ComposerMode = 'auto' | 'web' | 'presentation' | 'chat';
@@ -77,12 +78,24 @@
 		onsubmit,
 	}: Props = $props();
 
+	let toolsOpen = $state(false);
+
 	const ctaLabel = $derived(
 		mode === 'web'
 			? (labels.buildApp ?? 'Build app')
 			: mode === 'presentation'
 				? (labels.createDeck ?? 'Create deck')
 				: (labels.askNomi ?? 'Ask Nomi'),
+	);
+
+	const activeModeLabel = $derived(
+		mode === 'web'
+			? (labels.app ?? 'App')
+			: mode === 'presentation'
+				? (labels.deck ?? 'Deck')
+				: mode === 'chat'
+					? (labels.chat ?? 'Chat')
+					: null,
 	);
 
 	const cannotSend = $derived(!value.trim() || streaming || disabled);
@@ -104,11 +117,17 @@
 	}
 
 	function handleAttach() {
+		toolsOpen = false;
 		if (onattach) {
 			onattach();
 			return;
 		}
 		if (!attached.includes('bca-sep-2026.pdf')) attached = [...attached, 'bca-sep-2026.pdf'];
+	}
+
+	function pickMode(next: Exclude<ComposerMode, 'auto'>) {
+		mode = mode === next ? 'auto' : next;
+		toolsOpen = false;
 	}
 </script>
 
@@ -133,11 +152,11 @@
 		<textarea
 			bind:this={textarea}
 			bind:value
-			rows={compact ? 2 : 3}
+			rows={compact ? 1 : 2}
 			enterkeyhint="send"
 			{oninput}
 			{onkeydown}
-			placeholder={labels.placeholder ?? 'Ask Nomi anything, attach receipts for Dana, or describe an app to build…'}
+			placeholder={labels.placeholder ?? 'Ask Nomi anything…'}
 			aria-label={labels.ariaLabel ?? 'Prompt'}
 			class="pc-input"
 		></textarea>
@@ -151,7 +170,7 @@
 					onclick={handleAttach}
 				>
 					<Icon icon={Plus} size={14} />
-					<span class="pc-attach-label">{labels.attach ?? 'Attach'}</span>
+					<span>{labels.attach ?? 'Attach'}</span>
 				</button>
 
 				<div class="pc-pills" role="radiogroup" aria-label={labels.modesAria ?? 'Output mode'}>
@@ -192,14 +211,102 @@
 			</div>
 
 			<div class="pc-bar">
-				<ModelPicker
-					{models}
-					loading={modelsLoading}
-					labels={modelLabels}
-					bind:selectedModel
-					bind:selectedThinking
-					{onManageKeys}
-				/>
+				<div class="pc-bar-lead">
+					<div class="pc-mobile-tools">
+						<Popover bind:open={toolsOpen} align="start" ariaLabel={labels.modesAria ?? 'Attach and mode'}>
+							{#snippet trigger()}
+								<button
+									type="button"
+									class="pc-plus-btn"
+									aria-label={labels.attachAria ?? 'Attach file or choose mode'}
+									aria-expanded={toolsOpen}
+									aria-haspopup="dialog"
+									onclick={() => (toolsOpen = !toolsOpen)}
+								>
+									<Icon icon={Plus} size={16} />
+								</button>
+							{/snippet}
+							{#snippet content()}
+								<div class="pc-sheet">
+									<div class="pc-sheet-group">
+										<button type="button" class="pc-sheet-row" onclick={handleAttach}>
+											<span class="pc-sheet-ic"><Icon icon={Paperclip} size={16} /></span>
+											<span class="pc-sheet-label">{labels.attach ?? 'Attach'}</span>
+										</button>
+									</div>
+									<span class="pc-sheet-head">{labels.modesAria ?? 'Output mode'}</span>
+									<div class="pc-sheet-group">
+										<button
+											type="button"
+											class="pc-sheet-row"
+											data-active={mode === 'web'}
+											onclick={() => pickMode('web')}
+										>
+											<span class="pc-sheet-ic"><Icon icon={Globe} size={16} /></span>
+											<span class="pc-sheet-label">{labels.app ?? 'App'}</span>
+											{#if mode === 'web'}
+												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+											{/if}
+										</button>
+										<button
+											type="button"
+											class="pc-sheet-row"
+											data-active={mode === 'presentation'}
+											onclick={() => pickMode('presentation')}
+										>
+											<span class="pc-sheet-ic"><Icon icon={Presentation} size={16} /></span>
+											<span class="pc-sheet-label">{labels.deck ?? 'Deck'}</span>
+											{#if mode === 'presentation'}
+												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+											{/if}
+										</button>
+										<button
+											type="button"
+											class="pc-sheet-row"
+											data-active={mode === 'chat'}
+											onclick={() => pickMode('chat')}
+										>
+											<span class="pc-sheet-ic"><Icon icon={MessageSquare} size={16} /></span>
+											<span class="pc-sheet-label">{labels.chat ?? 'Chat'}</span>
+											{#if mode === 'chat'}
+												<span class="pc-sheet-check" aria-hidden="true"><Icon icon={Check} size={15} /></span>
+											{/if}
+										</button>
+									</div>
+								</div>
+							{/snippet}
+						</Popover>
+
+						{#if activeModeLabel}
+							<button
+								type="button"
+								class="pc-mode-chip"
+								aria-label={`${activeModeLabel}`}
+								onclick={() => (mode = 'auto')}
+							>
+								{#if mode === 'web'}
+									<Icon icon={Globe} size={12} />
+								{:else if mode === 'presentation'}
+									<Icon icon={Presentation} size={12} />
+								{:else}
+									<Icon icon={MessageSquare} size={12} />
+								{/if}
+								<span class="pc-mode-chip-text">{activeModeLabel}</span>
+								<Icon icon={X} size={12} />
+							</button>
+						{/if}
+					</div>
+
+					<ModelPicker
+						{models}
+						loading={modelsLoading}
+						labels={modelLabels}
+						bind:selectedModel
+						bind:selectedThinking
+						{onManageKeys}
+					/>
+				</div>
+
 				<div class="pc-actions">
 					{#if actions}
 						{@render actions()}
@@ -213,7 +320,7 @@
 							aria-label={labels.voiceAria ?? 'Voice input'}
 							onclick={() => onvoice?.()}
 						>
-							<Icon icon={Mic} size={14} />
+							<Icon icon={Mic} size={15} />
 						</button>
 					{/if}
 					<button
@@ -226,7 +333,7 @@
 						onclick={handleSubmit}
 					>
 						<span class="pc-send-label">{ctaLabel}</span>
-						<Icon icon={ArrowUp} size={14} />
+						<Icon icon={ArrowUp} size={15} />
 					</button>
 				</div>
 			</div>
@@ -276,6 +383,9 @@
 
 	.pc-input {
 		width: 100%;
+		min-height: 56px;
+		max-height: 180px;
+		field-sizing: content;
 		resize: none;
 		border: 0;
 		background: transparent;
@@ -283,6 +393,10 @@
 		font-size: 14.5px;
 		line-height: 1.5;
 		outline: none;
+	}
+
+	.pc-root[data-compact='true'] .pc-input {
+		min-height: 36px;
 	}
 
 	.pc-input::placeholder {
@@ -300,6 +414,13 @@
 
 	.pc-modes {
 		display: flex;
+		align-items: center;
+		gap: 6px;
+		flex-shrink: 0;
+	}
+
+	.pc-mobile-tools {
+		display: none;
 		align-items: center;
 		gap: 6px;
 		flex-shrink: 0;
@@ -386,23 +507,169 @@
 		min-width: 0;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
+		gap: 6px;
 	}
 
-	.pc-actions {
+	.pc-bar-lead {
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.pc-plus-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		cursor: pointer;
+		flex-shrink: 0;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition: background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pc-plus-btn:active {
+		transform: scale(0.94);
+	}
+
+	.pc-mode-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		height: 30px;
+		padding-inline: 9px 7px;
+		border-radius: var(--nv-r-pill);
+		border: 0;
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-size: 12px;
+		font-weight: 600;
+		cursor: pointer;
+		flex-shrink: 0;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+	}
+
+	.pc-mode-chip-text {
+		white-space: nowrap;
+	}
+
+	.pc-sheet {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 220px;
+		padding: 2px 0;
+	}
+
+	.pc-sheet-group {
+		display: flex;
+		flex-direction: column;
+		border-radius: 14px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		overflow: hidden;
+	}
+
+	.pc-sheet-head {
+		padding: 2px 4px 0;
+		font-size: 12px;
+		font-weight: 600;
+		line-height: 1.25;
+		color: var(--nv-text-3);
+	}
+
+	.pc-sheet-row {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		flex-shrink: 0;
+		gap: 12px;
+		width: 100%;
+		min-height: 50px;
+		padding: 10px 12px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font-size: 14.5px;
+		font-weight: 500;
+		line-height: 1.25;
+		text-align: start;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.pc-mic {
+	.pc-sheet-row + .pc-sheet-row {
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.pc-sheet-row[data-active='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.pc-sheet-row:active {
+		background: var(--nv-surface-2);
+	}
+
+	.pc-sheet-ic {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		width: 32px;
 		height: 32px;
-		border-radius: var(--nv-r-sm);
+		border-radius: 9px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		flex-shrink: 0;
+	}
+
+	.pc-sheet-row[data-active='true'] .pc-sheet-ic {
+		border-color: color-mix(in oklab, var(--nv-accent) 32%, var(--nv-border));
+		background: var(--nv-elevated);
+		color: var(--nv-accent-text);
+	}
+
+	.pc-sheet-label {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.pc-sheet-check {
+		display: inline-flex;
+		color: var(--nv-accent-text);
+		flex-shrink: 0;
+	}
+
+	.pc-actions {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		flex-shrink: 0;
+	}
+
+	.pc-mic {
+		position: relative;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
+		border-radius: var(--nv-r-pill);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text-2);
@@ -420,6 +687,35 @@
 	.pc-mic[data-listening='true'] {
 		background: var(--nv-accent-soft);
 		color: var(--nv-accent-text);
+	}
+
+	.pc-mic[data-listening='true']::after {
+		content: '';
+		position: absolute;
+		inset: -3px;
+		border-radius: inherit;
+		border: 1.5px solid var(--nv-accent);
+		opacity: 0;
+		pointer-events: none;
+		animation: pc-mic-pulse 1.4s var(--nv-ease-out) infinite;
+	}
+
+	@keyframes pc-mic-pulse {
+		0% {
+			opacity: 0.55;
+			transform: scale(0.92);
+		}
+		100% {
+			opacity: 0;
+			transform: scale(1.18);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.pc-mic[data-listening='true']::after {
+			animation: none;
+			opacity: 0.45;
+		}
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -450,11 +746,11 @@
 	}
 
 	.pc-send:not(:disabled):active {
-		transform: scale(0.97);
+		transform: scale(0.96);
 	}
 
 	.pc-send:disabled {
-		opacity: 0.45;
+		opacity: 0.42;
 		cursor: not-allowed;
 	}
 
@@ -466,47 +762,64 @@
 
 	@container (max-width: 620px) {
 		.pc-inner {
-			padding: 12px 12px 10px;
+			gap: 8px;
+			padding: 13px 13px 10px;
 		}
 
 		.pc-input {
 			font-size: 16px;
+			line-height: 1.42;
+			min-height: 36px;
+			max-height: 132px;
+			padding-inline: 2px;
 		}
 
 		.pc-foot {
-			flex-direction: column;
-			align-items: stretch;
-			gap: 8px;
+			padding-top: 2px;
+			border-top: 0;
 		}
 
-		.pc-attach-label,
+		.pc-modes {
+			display: none;
+		}
+
+		.pc-mobile-tools {
+			display: inline-flex;
+		}
+
+		.pc-bar-lead {
+			gap: 6px;
+		}
+
 		.pc-send-label {
 			display: none;
 		}
 
-		.pc-attach {
-			width: 40px;
-			height: 40px;
-			padding-inline: 0;
-			justify-content: center;
-			border-radius: var(--nv-r-md);
-		}
-
-		.pc-pill {
-			height: 34px;
-			padding-inline: 10px;
+		.pc-actions {
+			gap: 2px;
 		}
 
 		.pc-mic {
-			width: 40px;
-			height: 40px;
+			width: 34px;
+			height: 34px;
 		}
 
 		.pc-send {
-			width: 42px;
-			height: 42px;
+			width: 34px;
+			height: 34px;
 			padding-inline: 0;
-			border-radius: var(--nv-r-md);
+			border-radius: var(--nv-r-pill);
+			margin-inline-start: 2px;
+		}
+	}
+
+	@container (max-width: 330px) {
+		.pc-mode-chip {
+			padding-inline: 7px 6px;
+		}
+
+		.pc-mode-chip-text {
+			display: none;
 		}
 	}
 </style>

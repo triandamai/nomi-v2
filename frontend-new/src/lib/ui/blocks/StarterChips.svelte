@@ -31,30 +31,39 @@
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: center;
-		gap: 8px;
+		gap: 7px;
 		width: 100%;
 	}
 
 	.sc-chip {
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
-		min-height: 34px;
-		padding-inline: 12px;
+		gap: 6px;
+		min-height: 32px;
+		padding-inline: 11px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
+		background: color-mix(in oklab, var(--nv-surface) 62%, transparent);
 		color: var(--nv-text-2);
-		font-size: 12.5px;
+		font-size: 12px;
 		font-weight: 500;
 		cursor: pointer;
 		flex-shrink: 0;
-		transition: border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition: border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	@media (hover: hover) {
+	.sc-chip:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
 		.sc-chip:hover {
 			border-color: var(--nv-border-strong);
+			background: var(--nv-surface);
 			color: var(--nv-text);
 		}
 	}
@@ -64,7 +73,15 @@
 			flex-wrap: nowrap;
 			justify-content: flex-start;
 			overflow-x: auto;
+			touch-action: pan-x pan-y;
 			scrollbar-width: none;
+			padding-inline-end: 24px;
+			mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
+			-webkit-mask-image: linear-gradient(to right, black 0%, black 88%, transparent 100%);
+		}
+
+		.sc-row::-webkit-scrollbar {
+			display: none;
 		}
 	}
 </style>

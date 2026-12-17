@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount, tick, untrack } from 'svelte';
-	import { ArrowUpRight, AtSign, Bell, Check, ChevronDown, Equal, Layers, Moon, Search, Settings, Sun, X } from '@lucide/svelte';
+	import { ArrowUpRight, AtSign, Check, ChevronDown, Layers, Moon, PanelLeftOpen, Search, Settings, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
@@ -16,6 +16,7 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import { lengthBucket, track } from '$lib/analytics/track';
+	import HomeRecentDrawer from './HomeRecentDrawer.svelte';
 	import type { HomeCrewMember, MemberStore } from './memberStore.svelte';
 
 	type Props = {
@@ -51,8 +52,6 @@
 			? mentionableCrew.filter((member) => member.name.toLowerCase().startsWith(mention!.query.toLowerCase()))
 			: [],
 	);
-
-	const activeResume = $derived(store.threads.slice(0, 4));
 
 	const recipient = $derived(
 		toNomi || !store.startsWith || store.startsWith === 'nomi'
@@ -206,10 +205,14 @@
 		}
 	}
 
+	$effect(() => () => voice.abort());
+
 	function toggleVoice() {
-		voice.toggle((transcript) => {
-			draft = draft.trim() ? `${draft.trimEnd()} ${transcript}` : transcript;
-			composerEl?.focus();
+		voice.toggle(draft, (nextDraft) => {
+			draft = nextDraft;
+			if (!window.matchMedia('(pointer: coarse)').matches) {
+				composerEl?.focus();
+			}
 		});
 	}
 
@@ -282,6 +285,7 @@
 	}
 
 	async function submitPrompt({ text, mode }: { text: string; mode: ComposerMode }) {
+		voice.stop();
 		const clean = text.trim();
 		if (!clean || store.uploadsBlocked || store.streaming) return;
 		const withFiles = store.uploads.uploaded.length > 0;
@@ -340,7 +344,7 @@
 				aria-label="Open navigation menu"
 				onclick={onOpenDrawer}
 			>
-				<Icon icon={Equal} size={18} />
+				<Icon icon={PanelLeftOpen} size={18} />
 				{#if unread > 0}
 					<span class="hm-unread-dot" aria-label="{unread} unread"></span>
 				{/if}
@@ -372,26 +376,30 @@
 
 					{#snippet content()}
 						<div class="hm-menu" role="menu" aria-label={m.workspace_switcher()}>
-							<span class="hm-pop-head">{m.workspace_switcher()}</span>
-							{#each store.workspaces as ws (ws.id)}
-								{@const active = ws.id === store.activeWorkspaceId}
-								<button
-									type="button"
-									role="menuitemradio"
-									aria-checked={active}
-									class="hm-ws-item"
-									data-active={active}
-									onclick={() => void selectWorkspace(ws.id)}
-								>
-									<span class="hm-ws-copy">
-										<span class="hm-ws-name">{ws.name}</span>
-										<span class="hm-ws-meta">{ws.meta}</span>
-									</span>
-									{#if active}
-										<span class="hm-check" aria-hidden="true"><Icon icon={Check} size={13} /></span>
-									{/if}
-								</button>
-							{/each}
+							<div class="hm-pop-head-row">
+								<span class="hm-pop-head">{m.workspace_switcher()}</span>
+							</div>
+							<div class="hm-menu-list">
+								{#each store.workspaces as ws (ws.id)}
+									{@const active = ws.id === store.activeWorkspaceId}
+									<button
+										type="button"
+										role="menuitemradio"
+										aria-checked={active}
+										class="hm-ws-item"
+										data-active={active}
+										onclick={() => void selectWorkspace(ws.id)}
+									>
+										<span class="hm-ws-copy">
+											<span class="hm-ws-name">{ws.name}</span>
+											<span class="hm-ws-meta">{ws.meta}</span>
+										</span>
+										{#if active}
+											<span class="hm-check" aria-hidden="true"><Icon icon={Check} size={14} /></span>
+										{/if}
+									</button>
+								{/each}
+							</div>
 							<button
 								type="button"
 								role="menuitem"
@@ -401,7 +409,7 @@
 									store.openSettings(store.activeWorkspaceId ? `workspaces/${store.activeWorkspaceId}` : 'workspaces');
 								}}
 							>
-								<Icon icon={Settings} size={13} />
+								<Icon icon={Settings} size={14} />
 								<span>{m.workspace_settings()}</span>
 							</button>
 						</div>
@@ -411,18 +419,6 @@
 		</div>
 
 		<div class="hm-top-right">
-			{#if onOpenDrawer}
-				<a
-					href="/inbox"
-					class="hm-mobile-inbox hm-glass-circle"
-					aria-label={unread > 0 ? `Inbox (${unread} unread)` : 'Inbox'}
-				>
-					<Icon icon={Bell} size={18} />
-					{#if unread > 0}
-						<span class="hm-unread-dot" aria-hidden="true"></span>
-					{/if}
-				</a>
-			{/if}
 			<button
 				type="button"
 				class="hm-chip hm-search-btn"
@@ -529,16 +525,16 @@
 			</div>
 		{/if}
 
-		<section class="hm-hero">
-			<div class="hm-mascot">
-				<span class="hm-mascot-glow" data-nv-aura-halo aria-hidden="true"></span>
-				<Mascot agent="nomi" size={96} live mood={draft.trim() ? 'happy' : 'idle'} />
-			</div>
-			<h1 class="hm-title">{m.home_greeting({ name: store.person.firstName })}</h1>
-			<p class="hm-sub">{m.home_subtitle()}</p>
-		</section>
+		<div class="hm-focal">
+			<section class="hm-hero">
+				<div class="hm-mascot">
+					<span class="hm-mascot-glow" data-nv-aura-halo aria-hidden="true"></span>
+					<Mascot agent="nomi" size={96} live mood={draft.trim() ? 'happy' : 'idle'} />
+				</div>
+				<h1 class="hm-title">{m.home_greeting({ name: store.person.firstName })}</h1>
+			</section>
 
-		<section class="hm-composer-wrap">
+			<section class="hm-composer-wrap">
 			<input bind:this={picker} type="file" multiple hidden onchange={pickFiles} />
 
 			<PromptComposer
@@ -581,28 +577,36 @@
 							{/snippet}
 							{#snippet content()}
 								<div class="hm-menu hm-crew-menu" role="menu" aria-label="Mention crew">
-									<span class="hm-pop-head">Mention crew</span>
-									{#each mentionableCrew as member (member.name)}
-										<button
-											type="button"
-											role="menuitem"
-											class="hm-crew-opt"
-											onclick={() => summonCrewMember(member)}
-										>
-											<Mascot
-												agent={member.id}
-												shape={member.shape}
-												tone={member.tone}
-												size={20}
-												live
-												mood={member.status === 'working' ? 'thinking' : 'idle'}
-											/>
-											<span class="hm-crew-copy">
-												<span class="hm-crew-name">{member.name}</span>
-												<span class="hm-crew-role">{member.role}</span>
-											</span>
-										</button>
-									{/each}
+									<div class="hm-pop-head-row">
+										<span class="hm-pop-head">Mention crew</span>
+										<span class="hm-pop-count">{mentionableCrew.length}</span>
+									</div>
+									<div class="hm-crew-list">
+										{#each mentionableCrew as member (member.name)}
+											<button
+												type="button"
+												role="menuitem"
+												class="hm-crew-opt"
+												onclick={() => summonCrewMember(member)}
+											>
+												<span class="hm-crew-av" aria-hidden="true">
+													<Mascot
+														agent={member.id}
+														shape={member.shape}
+														tone={member.tone}
+														size={32}
+														live
+														mood={member.status === 'working' ? 'thinking' : 'idle'}
+													/>
+												</span>
+												<span class="hm-crew-copy">
+													<span class="hm-crew-name">{member.name}</span>
+													<span class="hm-crew-role">{member.role}</span>
+												</span>
+												<span class="hm-crew-tag">@{member.name.toLowerCase().replace(/\s+/g, '')}</span>
+											</button>
+										{/each}
+									</div>
 								</div>
 							{/snippet}
 						</Popover>
@@ -677,139 +681,104 @@
 								pickMention(member);
 							}}
 						>
-							<Mascot
-								agent={member.id}
-								shape={member.shape}
-								tone={member.tone}
-								size={20}
-								live
-								mood={member.status === 'working' ? 'thinking' : 'idle'}
-							/>
+							<span class="hm-crew-av" aria-hidden="true">
+								<Mascot
+									agent={member.id}
+									shape={member.shape}
+									tone={member.tone}
+									size={32}
+									live
+									mood={member.status === 'working' ? 'thinking' : 'idle'}
+								/>
+							</span>
 							<span class="hm-crew-copy">
 								<span class="hm-crew-name">{member.name}</span>
 								<span class="hm-crew-role">{member.role}</span>
 							</span>
+							<span class="hm-crew-tag">@{member.name.toLowerCase().replace(/\s+/g, '')}</span>
 						</button>
 					{/each}
 				</div>
 			{/if}
-		</section>
-
-		{#if activeResume.length > 0}
-			<section class="hm-continue" aria-label="Continue">
-				<div class="hm-cont-head">
-					<span class="hm-cont-label">Continue</span>
-					<a href="/chats" class="hm-cont-all">All crew</a>
-				</div>
-				<div class="hm-cont-strip">
-					{#each activeResume as thread (thread.id)}
-						<a href={thread.href} class="hm-cont-pill">
-							{#if thread.members && thread.members.length > 1}
-								<span class="hm-cont-stack" aria-hidden="true">
-									{#each thread.members.slice(0, 3) as memberId, idx (`${memberId}-${idx}`)}
-										<span class="hm-cont-stack-item">
-											<Mascot agent={memberId} size={16} live mood={thread.working ? 'thinking' : 'idle'} />
-										</span>
-									{/each}
-								</span>
-							{:else}
-								<Mascot agent={thread.agent} size={20} live mood={thread.working ? 'thinking' : 'idle'} />
-							{/if}
-							<span class="hm-cont-title">{thread.title}</span>
-							{#if thread.working}
-								<span class="hm-cont-dot" aria-label="Working"></span>
-							{/if}
-						</a>
-					{/each}
-				</div>
 			</section>
-		{/if}
+		</div>
 
-		<section class="hm-community" aria-labelledby="hm-comm-heading">
-			<div class="hm-comm-head">
-				<h2 id="hm-comm-heading">{m.home_community_heading()}</h2>
-				{#if stackCategories.length > 1}
-					<div class="hm-cat-pills" role="tablist" aria-label={m.home_community_heading()}>
-						<button
-							type="button"
-							role="tab"
-							aria-selected={stackFilter === '__all__'}
-							class="hm-cat-pill"
-							data-active={stackFilter === '__all__'}
-							onclick={() => (stackFilter = '__all__')}
-						>
-							<span>{m.home_community_all()}</span>
-							<span class="hm-cat-num">{store.showcase.length}</span>
-						</button>
-						{#each stackCategories as [stack, count] (stack)}
+		{#if store.showcaseFailed || visibleShowcase.length > 0}
+			<section class="hm-community" aria-labelledby="hm-comm-heading">
+				<div class="hm-comm-head">
+					<h2 id="hm-comm-heading">{m.home_community_heading()}</h2>
+					{#if stackCategories.length > 1}
+						<div class="hm-cat-pills" role="tablist" aria-label={m.home_community_heading()}>
 							<button
 								type="button"
 								role="tab"
-								aria-selected={stackFilter === stack}
+								aria-selected={stackFilter === '__all__'}
 								class="hm-cat-pill"
-								data-active={stackFilter === stack}
+								data-active={stackFilter === '__all__'}
 								onclick={() => {
-								stackFilter = stack;
-								track('home.community_click', { stack, action: 'filter' });
-							}}
+									stackFilter = '__all__';
+									track('home.community_click', { stack: '__all__', action: 'filter' });
+								}}
 							>
-								<span>{stack}</span>
-								<span class="hm-cat-num">{count}</span>
+								<span>{m.home_community_all()}</span>
+								<span class="hm-cat-num">{store.showcase.length}</span>
 							</button>
+							{#each stackCategories as [stack, count] (stack)}
+								<button
+									type="button"
+									role="tab"
+									aria-selected={stackFilter === stack}
+									class="hm-cat-pill"
+									data-active={stackFilter === stack}
+									onclick={() => {
+										stackFilter = stack;
+										track('home.community_click', { stack, action: 'filter' });
+									}}
+								>
+									<span>{stack}</span>
+									<span class="hm-cat-num">{count}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+				</div>
+
+				{#if store.remixError}
+					<StateBanner kind="error" title={m.home_remix_failed()} detail={store.remixError} />
+				{/if}
+
+				{#if store.showcaseFailed}
+					<StateBanner
+						kind="error"
+						title={m.home_community_error_title()}
+						detail={m.home_community_error_body()}
+						actionLabel={m.home_retry()}
+						onAction={() => void store.retryHomeData()}
+					/>
+				{:else}
+					<div class="hm-comm-grid">
+						{#each visibleShowcase.slice(0, 6) as item (item.id)}
+							<CommunityCard
+								name={item.name}
+								author={item.team || m.home_community_maker_fallback()}
+								category={item.stack}
+								blurb={item.blurb}
+								host={hostOf(item.url)}
+								busy={store.remixingId === item.id}
+								actionLabel={m.home_community_remix_label({ name: item.name })}
+								onclick={() => {
+									track('home.community_click', { stack: item.stack, action: 'remix' });
+									void store.remixShowcase(item.id);
+								}}
+							/>
 						{/each}
 					</div>
 				{/if}
-			</div>
-
-			{#if store.remixError}
-				<StateBanner kind="error" title={m.home_remix_failed()} detail={store.remixError} />
-			{/if}
-
-			{#if store.streamLoading && store.showcase.length === 0 && !store.showcaseFailed}
-				<div class="hm-comm-grid" role="status" aria-busy="true" aria-label={m.app_loading()}>
-					{#each [0, 1, 2] as idx (idx)}
-						<div class="hm-comm-skel">
-							<Skeleton shape="card" height="148px" />
-							<Skeleton shape="line" width="64%" height="14px" />
-							<Skeleton shape="line" width="42%" height="12px" />
-						</div>
-					{/each}
-				</div>
-			{:else if store.showcaseFailed}
-				<StateBanner
-					kind="error"
-					title={m.home_community_error_title()}
-					detail={m.home_community_error_body()}
-					actionLabel={m.home_retry()}
-					onAction={() => void store.retryHomeData()}
-				/>
-			{:else if visibleShowcase.length === 0}
-				<StateBanner
-					kind="empty"
-					title={m.home_community_empty_title()}
-					detail={m.home_community_empty_body()}
-				/>
-			{:else}
-				<div class="hm-comm-grid">
-					{#each visibleShowcase.slice(0, 6) as item (item.id)}
-						<CommunityCard
-							name={item.name}
-							author={item.team || m.home_community_maker_fallback()}
-							category={item.stack}
-							blurb={item.blurb}
-							host={hostOf(item.url)}
-							busy={store.remixingId === item.id}
-							actionLabel={m.home_community_remix_label({ name: item.name })}
-							onclick={() => {
-								track('home.community_click', { stack: item.stack, action: 'remix' });
-								void store.remixShowcase(item.id);
-							}}
-						/>
-					{/each}
-				</div>
-			{/if}
-		</section>
+			</section>
+		{/if}
 	</div>
+
+	<HomeRecentDrawer threads={store.threads} />
 </div>
 
 <style>
@@ -819,6 +788,7 @@
 		min-height: 0;
 		flex: 1;
 		flex-direction: column;
+		overflow-x: hidden;
 		overflow-y: auto;
 		scroll-padding-block-start: var(--nv-topbar-h);
 	}
@@ -879,8 +849,7 @@
 		touch-action: manipulation;
 	}
 
-	.hm-mobile-drawer,
-	.hm-mobile-inbox {
+	.hm-mobile-drawer {
 		display: none;
 	}
 
@@ -962,11 +931,46 @@
 		width: 272px;
 	}
 
+	.hm-pop-head-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 4px 9px 5px;
+	}
+
 	.hm-pop-head {
 		padding: 4px 9px 5px;
-		font-size: 11px;
+		font-size: 11.5px;
 		font-weight: 600;
+		line-height: 1.25;
 		color: var(--nv-text-3);
+	}
+
+	.hm-pop-head-row .hm-pop-head {
+		padding: 0;
+	}
+
+	.hm-pop-count {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 22px;
+		height: 20px;
+		padding-inline: 7px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-size: 11.5px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.hm-menu-list,
+	.hm-crew-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
 	}
 
 	.hm-ws-item,
@@ -1006,7 +1010,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.hm-ws-name,
@@ -1015,6 +1019,7 @@
 		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-weight: 600;
+		line-height: 1.25;
 	}
 
 	.hm-ws-meta,
@@ -1022,8 +1027,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 11px;
-		color: var(--nv-text-3);
+		font-size: 12px;
+		line-height: 1.35;
+		color: var(--nv-text-2);
 	}
 
 	.hm-check {
@@ -1135,13 +1141,27 @@
 		position: relative;
 		z-index: 1;
 		display: flex;
+		flex: 1 0 auto;
 		width: 100%;
 		max-width: 960px;
 		margin-inline: auto;
 		flex-direction: column;
 		align-items: center;
-		gap: 28px;
-		padding: 28px 24px 64px;
+		gap: 24px;
+		padding: 16px 24px 48px;
+	}
+
+	.hm-focal {
+		position: relative;
+		z-index: 2;
+		display: flex;
+		flex: 1 0 auto;
+		width: 100%;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 22px;
+		padding-block: clamp(20px, 6vh, 64px) clamp(32px, 10vh, 96px);
 	}
 
 	.hm-banner-wrap {
@@ -1154,7 +1174,7 @@
 		flex-direction: column;
 		align-items: center;
 		text-align: center;
-		gap: 10px;
+		gap: 8px;
 	}
 
 	.hm-mascot {
@@ -1162,36 +1182,27 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 104px;
-		height: 104px;
-		margin-bottom: 4px;
+		width: 92px;
+		height: 92px;
+		margin-bottom: 2px;
 	}
 
 	.hm-mascot-glow {
 		position: absolute;
-		inset: -14px;
+		inset: -12px;
 		border-radius: var(--nv-r-pill);
-		opacity: 0.6;
+		opacity: 0.48;
 		z-index: -1;
 	}
 
 	.hm-title {
 		margin: 0;
-		font-size: clamp(24px, 3.2vw, 32px);
+		font-size: clamp(23px, 3vw, 30px);
 		font-weight: 600;
 		letter-spacing: -0.025em;
-		line-height: 1.15;
+		line-height: 1.18;
 		color: var(--nv-text);
 		text-wrap: balance;
-	}
-
-	.hm-sub {
-		margin: 0;
-		max-width: 50ch;
-		font-size: 14px;
-		line-height: 1.5;
-		color: var(--nv-text-2);
-		text-wrap: pretty;
 	}
 
 	.hm-composer-wrap {
@@ -1275,9 +1286,10 @@
 	}
 
 	.hm-crew-menu {
-		width: 260px;
-		max-height: 280px;
+		width: 300px;
+		max-height: 320px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.hm-mention-list {
@@ -1285,8 +1297,9 @@
 		flex-direction: column;
 		gap: 2px;
 		width: 100%;
-		max-height: 240px;
+		max-height: 260px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 6px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border-strong);
@@ -1299,14 +1312,16 @@
 		align-items: center;
 		gap: 10px;
 		width: 100%;
-		min-height: 40px;
-		padding: 6px 10px;
+		min-height: 46px;
+		padding: 7px 10px;
 		border: 0;
-		border-radius: var(--nv-r-sm);
+		border-radius: var(--nv-r-md);
 		background: transparent;
 		color: var(--nv-text);
-		text-align: left;
+		text-align: start;
 		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
 		transition: background var(--nv-dur-fast) ease;
 	}
 
@@ -1321,17 +1336,37 @@
 		}
 	}
 
+	.hm-crew-av {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		border-radius: 9px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		flex-shrink: 0;
+		overflow: hidden;
+	}
+
+	.hm-crew-av > :global(*) {
+		transform: scale(0.66);
+		transform-origin: center;
+	}
+
 	.hm-crew-copy {
 		display: flex;
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 2px;
 	}
 
 	.hm-crew-name {
 		font-size: 13.5px;
 		font-weight: 600;
+		line-height: 1.25;
+		letter-spacing: -0.01em;
 		color: var(--nv-text);
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -1339,109 +1374,30 @@
 	}
 
 	.hm-crew-role {
-		font-size: 11.5px;
-		color: var(--nv-text-3);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.hm-continue {
-		display: none;
-		width: 100%;
-		max-width: 720px;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.hm-cont-head {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		padding-inline: 2px;
-	}
-
-	.hm-cont-label {
-		font-size: 11.5px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--nv-text-3);
-	}
-
-	.hm-cont-all {
-		font-size: 12.5px;
-		font-weight: 500;
+		font-size: 12px;
+		font-weight: 400;
+		line-height: 1.35;
 		color: var(--nv-text-2);
-		text-decoration: none;
-	}
-
-	.hm-cont-strip {
-		display: flex;
-		gap: 8px;
-		overflow-x: auto;
-		scrollbar-width: none;
-		padding-bottom: 2px;
-		scroll-snap-type: x proximity;
-	}
-
-	.hm-cont-strip::-webkit-scrollbar {
-		display: none;
-	}
-
-	.hm-cont-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		min-height: 40px;
-		max-width: 220px;
-		padding: 0 12px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		font-size: 13.5px;
-		font-weight: 500;
-		text-decoration: none;
-		flex-shrink: 0;
-		scroll-snap-align: start;
-		transition: background var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.hm-cont-pill:active {
-		background: var(--nv-surface-2);
-		transform: scale(0.97);
-	}
-
-	.hm-cont-stack {
-		display: inline-flex;
-		align-items: center;
-		flex-shrink: 0;
-	}
-
-	.hm-cont-stack-item {
-		display: inline-flex;
-	}
-
-	.hm-cont-stack-item + .hm-cont-stack-item {
-		margin-left: -6px;
-	}
-
-	.hm-cont-title {
-		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
 
-	.hm-cont-dot {
-		width: 6px;
-		height: 6px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent);
+	.hm-crew-tag {
+		padding: 3px 7px;
+		border-radius: 7px;
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-family: var(--nv-font-mono);
+		font-size: 11px;
+		font-weight: 500;
+		line-height: 1.2;
 		flex-shrink: 0;
 	}
 
 	.hm-community {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		width: 100%;
 		flex-direction: column;
@@ -1506,17 +1462,7 @@
 		width: 100%;
 	}
 
-	.hm-comm-skel {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
 	@media (max-width: 960px) {
-		.hm-continue {
-			display: flex;
-		}
-
 		.hm-comm-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
@@ -1525,10 +1471,11 @@
 	@media (max-width: 768px) {
 		.hm-topbar {
 			display: grid;
-			grid-template-columns: minmax(42px, 1fr) minmax(0, auto) minmax(42px, 1fr);
+			grid-template-columns: 38px minmax(0, 1fr) 38px;
 			align-items: center;
+			gap: 8px;
 			height: auto;
-			padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
+			padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 8px;
 			background: linear-gradient(
 				to bottom,
 				var(--nv-bg) 55%,
@@ -1539,10 +1486,23 @@
 		.hm-mobile-drawer {
 			display: inline-flex;
 			justify-self: start;
+			width: 38px;
+			height: 38px;
+			border-color: var(--nv-border);
+			background: color-mix(in oklab, var(--nv-surface) 74%, transparent);
+			box-shadow: none;
 		}
 
 		.hm-top-left {
 			justify-self: center;
+			min-width: 0;
+			max-width: 100%;
+			overflow: hidden;
+		}
+
+		.hm-top-left > :global(*) {
+			max-width: 100%;
+			min-width: 0;
 		}
 
 		.hm-top-right {
@@ -1550,18 +1510,21 @@
 		}
 
 		.hm-ws-trigger {
-			height: 40px;
-			padding-inline: 14px 12px;
+			height: 34px;
+			max-width: 100%;
+			min-width: 0;
+			padding-inline: 10px 8px;
 			border-radius: 999px;
-			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
+			border-color: transparent;
+			background: transparent;
+			font-size: 13.5px;
+		}
+
+		.hm-topbar[data-scrolled='true'] .hm-ws-trigger {
+			border-color: var(--nv-border);
 			background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
 			backdrop-filter: blur(14px);
 			-webkit-backdrop-filter: blur(14px);
-			box-shadow: var(--nv-shadow-sm);
-		}
-
-		.hm-mobile-inbox {
-			display: inline-flex;
 		}
 
 		.hm-desk-only {
@@ -1578,21 +1541,41 @@
 		}
 
 		.hm-search-btn {
-			width: 42px;
-			height: 42px;
+			width: 38px;
+			height: 38px;
 			padding: 0;
 			border-radius: 999px;
 			justify-content: center;
-			border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
-			background: color-mix(in oklab, var(--nv-surface) 84%, transparent);
+			border: 1px solid var(--nv-border);
+			background: color-mix(in oklab, var(--nv-surface) 74%, transparent);
 			backdrop-filter: blur(14px);
 			-webkit-backdrop-filter: blur(14px);
-			box-shadow: var(--nv-shadow-sm);
+			box-shadow: none;
 		}
 
 		.hm-stage {
-			gap: 22px;
-			padding: 16px 14px calc(32px + env(safe-area-inset-bottom, 0px));
+			gap: 16px;
+			padding: 8px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+		}
+
+		.hm-focal {
+			gap: 18px;
+			padding-block: clamp(16px, 6vh, 48px) clamp(24px, 8vh, 64px);
+		}
+
+		.hm-mascot {
+			width: 70px;
+			height: 70px;
+			transform: scale(0.76);
+		}
+
+		.hm-title {
+			font-size: 22px;
+			line-height: 1.22;
+		}
+
+		.hm-composer-wrap {
+			gap: 12px;
 		}
 
 		.hm-ws-item,
@@ -1602,13 +1585,108 @@
 		}
 
 		.hm-menu,
-		.hm-apps-menu {
+		.hm-apps-menu,
+		.hm-crew-menu {
 			width: 100%;
+			max-height: none;
+			overflow: visible;
+			gap: 8px;
 		}
 
 		.hm-mention-trigger {
-			width: 40px;
-			height: 40px;
+			width: 34px;
+			height: 34px;
+			border-radius: var(--nv-r-pill);
+		}
+	}
+
+	@media (max-width: 640px) {
+		.hm-pop-head-row {
+			padding: 0 4px 2px;
+		}
+
+		.hm-pop-head {
+			font-size: 15.5px;
+			font-weight: 600;
+			letter-spacing: -0.015em;
+			color: var(--nv-text);
+		}
+
+		.hm-crew-list,
+		.hm-menu-list {
+			gap: 0;
+			border-radius: 16px;
+			border: 1px solid var(--nv-border);
+			background: var(--nv-bg);
+			overflow: hidden;
+		}
+
+		.hm-crew-opt {
+			gap: 12px;
+			min-height: 58px;
+			padding: 10px 12px;
+			border-radius: 0;
+		}
+
+		.hm-crew-opt + .hm-crew-opt,
+		.hm-ws-item + .hm-ws-item {
+			border-top: 1px solid var(--nv-border);
+		}
+
+		.hm-ws-item {
+			min-height: 54px;
+			padding: 10px 12px;
+			border-radius: 0;
+			font-size: 14.5px;
+		}
+
+		.hm-ws-meta {
+			font-size: 12.5px;
+		}
+
+		.hm-pop-foot {
+			margin-top: 0;
+			min-height: 46px;
+			padding: 10px 14px;
+			border-top: 0;
+			border-radius: 14px;
+			border: 1px solid var(--nv-border);
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+			font-size: 14px;
+			font-weight: 500;
+		}
+
+		.hm-crew-av {
+			width: 38px;
+			height: 38px;
+			border-radius: 12px;
+		}
+
+		.hm-crew-av > :global(*) {
+			transform: scale(0.78);
+		}
+
+		.hm-crew-name {
+			font-size: 14.5px;
+			line-height: 1.25;
+		}
+
+		.hm-crew-role {
+			font-size: 12.5px;
+			line-height: 1.35;
+		}
+
+		.hm-crew-tag {
+			padding: 4px 8px;
+			border-radius: 8px;
+			font-size: 11.5px;
+		}
+	}
+
+	@media (max-width: 340px) {
+		.hm-crew-tag {
+			display: none;
 		}
 	}
 

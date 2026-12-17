@@ -15,6 +15,7 @@ function inRoot(): HTMLElement {
 
 describe('PromptComposer', () => {
 	it('switches CTA label across App, Deck, and Chat modes and preserves draft when clearOnSubmit is false', async () => {
+		await page.viewport(900, 720);
 		const onsubmit = vi.fn();
 		await render(PromptComposer, {
 			target: inRoot(),
@@ -36,6 +37,7 @@ describe('PromptComposer', () => {
 	});
 
 	it('respects enterSends=false so Enter inserts a newline without submitting', async () => {
+		await page.viewport(900, 720);
 		const onsubmit = vi.fn();
 		await render(PromptComposer, {
 			target: inRoot(),
@@ -47,5 +49,51 @@ describe('PromptComposer', () => {
 		await userEvent.type(field, 'Line one{Enter}Line two');
 		expect(onsubmit).not.toHaveBeenCalled();
 		await expect.element(field).toHaveValue('Line one\nLine two');
+	});
+
+	it('collapses attach and mode picker into a single-row mobile + menu under 620px', async () => {
+		await page.viewport(390, 844);
+		const host = inRoot();
+		host.style.maxWidth = '360px';
+		const onattach = vi.fn();
+		await render(PromptComposer, {
+			target: host,
+			props: { onattach },
+		});
+
+		await page.getByRole('button', { name: 'Attach file or choose mode' }).click();
+		await expect.element(page.getByRole('button', { name: 'Attach', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'App', exact: true }).click();
+		await expect.element(page.getByRole('button', { name: 'App', exact: true })).toBeVisible();
+		await page.getByRole('button', { name: 'Attach file or choose mode' }).click();
+		await page.getByRole('button', { name: 'Attach', exact: true }).click();
+		expect(onattach).toHaveBeenCalledTimes(1);
+	});
+
+	it('closes mobile ModelPicker and + bottom sheets cleanly without ghost-click reopening when tapping scrim over trigger', async () => {
+		await page.viewport(390, 844);
+		const host = inRoot();
+		host.style.maxWidth = '360px';
+		await render(PromptComposer, { target: host });
+
+		const modelTrigger = page.getByRole('button', { name: /DeepSeek V4 Flash/i });
+		await modelTrigger.click();
+		const modelMenu = page.getByRole('menu', { name: 'Choose model and reasoning' });
+		await expect.element(modelMenu).toBeVisible();
+
+		const mpScrim = document.querySelector<HTMLElement>('.mp-scrim');
+		expect(mpScrim).not.toBeNull();
+		await page.elementLocator(mpScrim!).click({ position: { x: 120, y: 80 } });
+		await expect.element(modelMenu).not.toBeInTheDocument();
+
+		const plusBtn = page.getByRole('button', { name: 'Attach file or choose mode' });
+		await plusBtn.click();
+		const plusDialog = page.getByRole('dialog', { name: 'Attach and mode' });
+		await expect.element(plusDialog).toBeVisible();
+
+		const popScrim = document.querySelector<HTMLElement>('.nv-pop-scrim');
+		expect(popScrim).not.toBeNull();
+		await page.elementLocator(popScrim!).click({ position: { x: 24, y: 80 } });
+		await expect.element(plusDialog).not.toBeInTheDocument();
 	});
 });

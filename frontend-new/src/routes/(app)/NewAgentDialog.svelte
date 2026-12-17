@@ -74,6 +74,21 @@
 	let errorText = $state<string | null>(null);
 	let jobInput = $state<HTMLTextAreaElement>();
 	let nameInput = $state<HTMLInputElement>();
+	let backdropEl = $state<HTMLDivElement>();
+	let dialogEl = $state<HTMLDivElement>();
+	let bodyEl = $state<HTMLDivElement>();
+
+	let dragPointerId = -1;
+	let dragTouchId: number | null = null;
+	let dragStartX = 0;
+	let dragStartY = 0;
+	let dragLastY = 0;
+	let dragLastTime = 0;
+	let dragOffset = 0;
+	let dragActive = false;
+	let dragLockY = 0;
+	let dragVel = 0;
+	let suppressClickUntil = 0;
 
 	const suggestions = $derived(
 		templates.length > 0
@@ -99,7 +114,10 @@
 		if (open) {
 			step = 1;
 			errorText = null;
-			requestAnimationFrame(() => jobInput?.focus());
+			const isMobile = typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+			if (!isMobile) {
+				requestAnimationFrame(() => jobInput?.focus());
+			}
 			if (!templatesLoaded) {
 				templatesLoaded = true;
 				void fetch('/crew')
@@ -110,6 +128,198 @@
 					.catch(() => undefined);
 			}
 		}
+	});
+
+	function resetDragStyles() {
+		if (dialogEl) {
+			dialogEl.style.transition = '';
+			dialogEl.style.transform = '';
+		}
+		if (backdropEl) {
+			backdropEl.style.transition = '';
+			backdropEl.style.opacity = '';
+			backdropEl.style.pointerEvents = '';
+		}
+		dragPointerId = -1;
+		dragTouchId = null;
+		dragActive = false;
+		dragOffset = 0;
+	}
+
+	function isSheetViewport(): boolean {
+		return typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches;
+	}
+
+	function beginSheetDrag(clientX: number, clientY: number, target: HTMLElement | null): boolean {
+		if (!isSheetViewport() || !dialogEl || !target || busy) return false;
+		if (target.closest('input, textarea, select, [data-swipe-ignore]')) return false;
+		const onHandle = Boolean(target.closest('.nad-grab-hit, .nad-preview'));
+		if (!onHandle) {
+			const shapesScroller = target.closest('.nad-shapes-scroll');
+			if (shapesScroller && shapesScroller.scrollTop > 1) return false;
+			if (bodyEl && bodyEl.scrollTop > 1) return false;
+		}
+		dragStartX = clientX;
+		dragStartY = clientY;
+		dragLastY = clientY;
+		dragLastTime = performance.now();
+		dragOffset = 0;
+		dragActive = false;
+		dragLockY = 0;
+		dragVel = 0;
+		return true;
+	}
+
+	function moveSheetDrag(clientX: number, clientY: number, target: HTMLElement | null): 'active' | 'cancel' | 'pending' {
+		if (!dialogEl) return 'cancel';
+		const dx = clientX - dragStartX;
+		const rawDy = clientY - dragStartY;
+		if (!dragActive) {
+			if (Math.hypot(dx, rawDy) < 7) return 'pending';
+			if (Math.abs(dx) > Math.abs(rawDy) * 1.15) return 'cancel';
+			const onHandle = Boolean(target?.closest('.nad-grab-hit, .nad-preview'));
+			const scrollHost = target?.closest('.nad-shapes-scroll') ?? bodyEl;
+			if (rawDy < 0 && !onHandle && scrollHost && scrollHost.scrollHeight > scrollHost.clientHeight + 2) return 'cancel';
+			dragActive = true;
+			dragLockY = rawDy;
+			dialogEl.style.transition = 'none';
+			if (backdropEl) backdropEl.style.transition = 'none';
+		}
+		const now = performance.now();
+		const dt = Math.max(4, now - dragLastTime);
+		const instant = ((clientY - dragLastY) / dt) * 1000;
+		dragVel = dragVel * 0.45 + instant * 0.55;
+		dragLastY = clientY;
+		dragLastTime = now;
+
+		const delta = rawDy - dragLockY;
+		const dy = delta < 0 ? delta * 0.18 : delta;
+		dragOffset = dy;
+		dialogEl.style.transform = `translate3d(0, ${dy.toFixed(2)}px, 0)`;
+		if (backdropEl) {
+			const h = Math.max(dialogEl.offsetHeight, 1);
+			const progress = Math.max(0, Math.min(1, dy / h));
+			backdropEl.style.opacity = String(1 - progress);
+		}
+		return 'active';
+	}
+
+	function finishSheetDrag() {
+		const wasActive = dragActive;
+		dragPointerId = -1;
+		dragTouchId = null;
+		dragActive = false;
+		if (!wasActive || !dialogEl) return;
+
+		suppressClickUntil = performance.now() + 250;
+		const h = Math.max(dialogEl.offsetHeight, 1);
+		const shouldDismiss = dragOffset > h * 0.28 || (dragOffset > 24 && dragVel > 380);
+		const reduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		const dur = reduced ? '140ms' : '240ms';
+
+		if (shouldDismiss) {
+			dialogEl.style.transition = `transform ${dur} var(--nv-ease-drawer)`;
+			dialogEl.style.transform = 'translate3d(0, 100%, 0)';
+			if (backdropEl) {
+				backdropEl.style.transition = `opacity ${dur} ease-out`;
+				backdropEl.style.opacity = '0';
+				backdropEl.style.pointerEvents = 'none';
+			}
+			window.setTimeout(() => close(), reduced ? 140 : 230);
+		} else {
+			dialogEl.style.transition = `transform ${dur} var(--nv-ease-drawer)`;
+			dialogEl.style.transform = 'translate3d(0, 0, 0)';
+			if (backdropEl) {
+				backdropEl.style.transition = `opacity ${dur} ease-out`;
+				backdropEl.style.opacity = '1';
+			}
+		}
+	}
+
+	$effect(() => {
+		if (!open || !dialogEl) return;
+		const el = dialogEl;
+		let startTarget: HTMLElement | null = null;
+
+		const onTouchStart = (event: TouchEvent) => {
+			if (event.touches.length !== 1) return;
+			const touch = event.touches[0];
+			const target = event.target as HTMLElement | null;
+			if (beginSheetDrag(touch.clientX, touch.clientY, target)) {
+				dragTouchId = touch.identifier;
+				startTarget = target;
+			}
+		};
+
+		const onTouchMove = (event: TouchEvent) => {
+			if (dragTouchId === null) return;
+			const touch = Array.from(event.touches).find((t) => t.identifier === dragTouchId);
+			if (!touch) return;
+			const state = moveSheetDrag(touch.clientX, touch.clientY, startTarget);
+			if (state === 'cancel') {
+				dragTouchId = null;
+				return;
+			}
+			if (state === 'active' && event.cancelable) {
+				event.preventDefault();
+			}
+		};
+
+		const onTouchEnd = (event: TouchEvent) => {
+			if (dragTouchId === null) return;
+			if (Array.from(event.changedTouches).some((t) => t.identifier === dragTouchId)) {
+				finishSheetDrag();
+			}
+		};
+
+		const onPointerDown = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.button !== 0) return;
+			const target = event.target as HTMLElement | null;
+			if (beginSheetDrag(event.clientX, event.clientY, target)) {
+				dragPointerId = event.pointerId;
+				startTarget = target;
+			}
+		};
+
+		const onWindowPointerMove = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== dragPointerId) return;
+			const state = moveSheetDrag(event.clientX, event.clientY, startTarget);
+			if (state === 'cancel') dragPointerId = -1;
+		};
+
+		const onWindowPointerUp = (event: PointerEvent) => {
+			if (event.pointerType === 'touch' || event.pointerId !== dragPointerId) return;
+			finishSheetDrag();
+		};
+
+		const onClickCapture = (event: MouseEvent) => {
+			if (performance.now() < suppressClickUntil) {
+				event.preventDefault();
+				event.stopPropagation();
+			}
+		};
+
+		el.addEventListener('touchstart', onTouchStart, { passive: true, capture: true });
+		el.addEventListener('touchmove', onTouchMove, { passive: false, capture: true });
+		el.addEventListener('touchend', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('touchcancel', onTouchEnd, { passive: true, capture: true });
+		el.addEventListener('pointerdown', onPointerDown, { capture: true });
+		el.addEventListener('click', onClickCapture, { capture: true });
+		window.addEventListener('pointermove', onWindowPointerMove);
+		window.addEventListener('pointerup', onWindowPointerUp);
+		window.addEventListener('pointercancel', onWindowPointerUp);
+
+		return () => {
+			el.removeEventListener('touchstart', onTouchStart, true);
+			el.removeEventListener('touchmove', onTouchMove, true);
+			el.removeEventListener('touchend', onTouchEnd, true);
+			el.removeEventListener('touchcancel', onTouchEnd, true);
+			el.removeEventListener('pointerdown', onPointerDown, true);
+			el.removeEventListener('click', onClickCapture, true);
+			window.removeEventListener('pointermove', onWindowPointerMove);
+			window.removeEventListener('pointerup', onWindowPointerUp);
+			window.removeEventListener('pointercancel', onWindowPointerUp);
+		};
 	});
 
 	function suggestNameFromJob(text: string): string {
@@ -133,7 +343,9 @@
 		}
 		pickedColor = true;
 		step = 2;
-		requestAnimationFrame(() => nameInput?.focus());
+		if (!isSheetViewport()) {
+			requestAnimationFrame(() => nameInput?.focus());
+		}
 	}
 
 	function pickSuggestion(item: (typeof suggestions)[number]) {
@@ -160,6 +372,7 @@
 
 	function close() {
 		if (busy) return;
+		resetDragStyles();
 		open = false;
 		resetForm();
 		onclose();
@@ -213,8 +426,19 @@
 <svelte:window {onkeydown} />
 
 {#if open}
-	<div class="nad-backdrop" role="presentation" onclick={close}>
+	<div
+		bind:this={backdropEl}
+		class="nad-backdrop"
+		role="presentation"
+		onclick={(event) => {
+			if (event.target === event.currentTarget) {
+				event.stopPropagation();
+				close();
+			}
+		}}
+	>
 		<div
+			bind:this={dialogEl}
 			class="nad-dialog"
 			role="dialog"
 			aria-modal="true"
@@ -223,6 +447,9 @@
 			onclick={(event) => event.stopPropagation()}
 			onkeydown={(event) => event.stopPropagation()}
 		>
+			<div class="nad-grab-hit" aria-hidden="true">
+				<span class="nad-grab"></span>
+			</div>
 			<button type="button" class="nad-close" aria-label="Close" onclick={close}>
 				<Icon icon={X} size={16} />
 			</button>
@@ -232,17 +459,20 @@
 					<div class="nad-mascot">
 						<Mascot agent="nomi" {shape} tone={previewTone} size={96} live mood={busy ? 'thinking' : 'idle'} />
 					</div>
-					<p class="nad-preview-name">{previewName}</p>
-					{#if showPreviewRole}
-						<p class="nad-preview-role">{job.trim()}</p>
-					{/if}
-					<div class="nad-steps" aria-hidden="true">
-						<span class="nad-step-bar" data-active={step === 1}></span>
-						<span class="nad-step-bar" data-active={step === 2}></span>
+					<div class="nad-preview-copy">
+						<p class="nad-preview-name">{previewName}</p>
+						<p class="nad-step-text">Step {step} of 2</p>
+						{#if showPreviewRole}
+							<p class="nad-preview-role">{job.trim()}</p>
+						{/if}
+						<div class="nad-steps" aria-hidden="true">
+							<span class="nad-step-bar" data-active={step === 1}></span>
+							<span class="nad-step-bar" data-active={step === 2}></span>
+						</div>
 					</div>
 				</div>
 
-				<div class="nad-body" data-step={step}>
+				<div bind:this={bodyEl} class="nad-body" data-step={step}>
 					{#if step === 1}
 						<div class="nad-step-center">
 							<h2 id="nad-title" class="nad-title">What’s the job?</h2>
@@ -384,8 +614,9 @@
 		align-items: center;
 		justify-content: center;
 		padding: 16px;
-		background: color-mix(in oklab, var(--nv-bg) 62%, transparent);
-		backdrop-filter: blur(8px);
+		background: oklch(0 0 0 / 0.48);
+		backdrop-filter: blur(6px);
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
 	}
 
 	.nad-dialog {
@@ -394,29 +625,52 @@
 		max-width: 800px;
 		max-height: calc(100dvh - 32px);
 		border-radius: 24px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-lg, 0 24px 64px rgba(0, 0, 0, 0.24));
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-shadow-float);
 		overflow: hidden;
 		container-type: inline-size;
-		animation: nad-in var(--nv-dur-base, 180ms) var(--nv-ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+		transition: opacity var(--nv-dur-menu) var(--nv-ease-out), transform var(--nv-dur-menu) var(--nv-ease-out);
 	}
 
-	@keyframes nad-in {
-		from {
-			opacity: 0;
-			transform: translateY(8px) scale(0.98);
+	.nad-grab-hit {
+		display: none;
+	}
+
+	.nad-grab {
+		display: block;
+		width: 36px;
+		height: 4px;
+		border-radius: 999px;
+		background: var(--nv-border-strong);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		@starting-style {
+			.nad-backdrop {
+				opacity: 0;
+			}
+
+			.nad-dialog {
+				opacity: 0;
+				transform: translateY(8px) scale(0.98);
+			}
 		}
-		to {
-			opacity: 1;
-			transform: translateY(0) scale(1);
+	}
+
+	@media (max-width: 640px) and (prefers-reduced-motion: no-preference) {
+		@starting-style {
+			.nad-dialog {
+				opacity: 1;
+				transform: translate3d(0, 100%, 0);
+			}
 		}
 	}
 
 	.nad-close {
 		position: absolute;
 		top: 14px;
-		right: 14px;
+		inset-inline-end: 14px;
 		z-index: 2;
 		width: 32px;
 		height: 32px;
@@ -428,12 +682,20 @@
 		align-items: center;
 		justify-content: center;
 		cursor: pointer;
-		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.nad-close:hover {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
+	.nad-close:active {
+		transform: scale(0.94);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.nad-close:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
 	}
 
 	.nad-stage {
@@ -450,8 +712,17 @@
 		gap: 14px;
 		padding: 36px 28px;
 		background: var(--nv-rail);
-		border-right: 1px solid var(--nv-border);
+		border-inline-end: 1px solid var(--nv-border);
 		text-align: center;
+	}
+
+	.nad-preview-copy {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+		max-width: 100%;
 	}
 
 	.nad-mascot {
@@ -474,6 +745,15 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.nad-step-text {
+		display: none;
+		margin: 0;
+		font-size: 12.5px;
+		line-height: 1.35;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.nad-preview-role {
@@ -586,10 +866,12 @@
 		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
 	}
 
-	.nad-pill:hover {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-		border-color: var(--nv-border-strong);
+	@media (hover: hover) and (pointer: fine) {
+		.nad-pill:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.nad-pill[data-active='true'] {
@@ -625,8 +907,10 @@
 		transform: scale(0.82);
 	}
 
-	.nad-color-btn:hover {
-		background: var(--nv-surface-2);
+	@media (hover: hover) and (pointer: fine) {
+		.nad-color-btn:hover {
+			background: var(--nv-surface-2);
+		}
 	}
 
 	.nad-color-btn[data-active='true'] {
@@ -665,10 +949,12 @@
 		transition: border-color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.nad-shape-card:hover {
-		border-color: var(--nv-border-strong);
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.nad-shape-card:hover {
+			border-color: var(--nv-border-strong);
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
 	}
 
 	.nad-shape-card[data-active='true'] {
@@ -732,9 +1018,11 @@
 		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.nad-back:hover:not(:disabled) {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.nad-back:hover:not(:disabled) {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
 	}
 
 	.nad-primary {
@@ -754,8 +1042,10 @@
 		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.nad-primary:hover:not(:disabled) {
-		opacity: 0.92;
+	@media (hover: hover) and (pointer: fine) {
+		.nad-primary:hover:not(:disabled) {
+			opacity: 0.92;
+		}
 	}
 
 	.nad-primary:disabled {
@@ -776,23 +1066,30 @@
 		.nad-preview {
 			flex-direction: row;
 			justify-content: flex-start;
-			text-align: left;
+			text-align: start;
 			padding: 16px 48px 16px 18px;
-			border-right: 0;
+			border-inline-end: 0;
 			border-bottom: 1px solid var(--nv-border);
 			gap: 12px;
 		}
 
+		.nad-preview-copy {
+			align-items: flex-start;
+		}
+
 		.nad-mascot {
-			width: 48px;
-			height: 48px;
-			transform: scale(0.5);
-			transform-origin: center;
+			width: 44px;
+			height: 44px;
+			transform: none;
 			flex-shrink: 0;
 		}
 
-		.nad-preview-role,
-		.nad-steps {
+		.nad-mascot > :global(*) {
+			transform: scale(0.42);
+			transform-origin: center;
+		}
+
+		.nad-preview-role {
 			display: none;
 		}
 
@@ -802,7 +1099,14 @@
 
 		.nad-body[data-step='1'] {
 			display: flex;
+			flex-direction: column;
 			gap: 14px;
+		}
+
+		.nad-body[data-step='1'] .nad-footer {
+			grid-row: auto;
+			align-self: stretch;
+			width: 100%;
 		}
 
 		.nad-step-center {
@@ -812,6 +1116,7 @@
 		.nad-shapes-scroll {
 			max-height: 240px;
 			overflow-y: auto;
+			overscroll-behavior: contain;
 		}
 
 		.nad-shapes-grid {
@@ -821,15 +1126,219 @@
 		.nad-footer {
 			display: grid;
 			grid-template-columns: 1fr;
+			width: 100%;
 		}
 
 		.nad-footer-two {
-			grid-template-columns: auto 1fr;
+			grid-template-columns: 1fr 1fr;
 		}
 
 		.nad-primary {
 			width: 100%;
 			min-height: 44px;
+		}
+	}
+
+	@media (max-width: 640px) {
+		.nad-backdrop {
+			align-items: flex-end;
+			padding: 0;
+			background: oklch(0 0 0 / 0.44);
+			backdrop-filter: blur(4px);
+		}
+
+		.nad-dialog {
+			display: flex;
+			flex-direction: column;
+			max-width: 100%;
+			max-height: 92dvh;
+			border-radius: 22px 22px 0 0;
+			border-inline: 0;
+			border-bottom: 0;
+			border-top: 1px solid var(--nv-border-strong);
+			touch-action: pan-y;
+			transition: transform 280ms var(--nv-ease-drawer);
+		}
+
+		.nad-grab-hit {
+			display: flex;
+			justify-content: center;
+			padding: 10px 0 4px;
+			flex-shrink: 0;
+			touch-action: none;
+		}
+
+		.nad-close {
+			top: 25px;
+			inset-inline-end: 16px;
+			width: 36px;
+			height: 36px;
+			background: var(--nv-surface-2);
+			color: var(--nv-text-2);
+		}
+
+		.nad-stage {
+			display: flex;
+			flex-direction: column;
+			min-height: 0;
+			flex: 1;
+		}
+
+		.nad-preview {
+			flex-direction: row;
+			justify-content: flex-start;
+			align-items: center;
+			text-align: start;
+			padding: 6px 60px 14px 16px;
+			background: var(--nv-elevated);
+			border-inline-end: 0;
+			border-bottom: 1px solid var(--nv-border);
+			gap: 12px;
+			flex-shrink: 0;
+		}
+
+		.nad-mascot {
+			width: 42px;
+			height: 42px;
+			border-radius: 12px;
+			border: 1px solid var(--nv-border);
+			background: var(--nv-surface-2);
+			transform: none;
+			flex-shrink: 0;
+		}
+
+		.nad-mascot > :global(*) {
+			transform: scale(0.38);
+			transform-origin: center;
+		}
+
+		.nad-preview-copy {
+			align-items: flex-start;
+			gap: 2px;
+		}
+
+		.nad-preview-name {
+			font-size: 15.5px;
+			line-height: 1.25;
+		}
+
+		.nad-step-text {
+			display: block;
+		}
+
+		.nad-preview-role,
+		.nad-steps {
+			display: none;
+		}
+
+		.nad-body {
+			padding: 16px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+			gap: 14px;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+
+		.nad-body[data-step='1'] {
+			display: flex;
+			flex-direction: column;
+			gap: 16px;
+		}
+
+		.nad-body[data-step='1'] .nad-footer {
+			grid-row: auto;
+			align-self: stretch;
+			width: 100%;
+		}
+
+		.nad-step-center {
+			gap: 12px;
+			margin: 0;
+		}
+
+		.nad-title {
+			font-size: 19px;
+			line-height: 1.25;
+			padding-right: 0;
+		}
+
+		.nad-textarea,
+		.nad-input {
+			font-size: 16px;
+			line-height: 1.45;
+			padding: 12px 14px;
+			border-color: var(--nv-input-border);
+		}
+
+		.nad-pill {
+			min-height: 36px;
+			padding: 0 13px;
+			font-size: 13px;
+			line-height: 1.2;
+		}
+
+		.nad-colors {
+			display: grid;
+			grid-template-columns: repeat(8, minmax(0, 1fr));
+			gap: 4px;
+			width: 100%;
+		}
+
+		.nad-color-btn {
+			width: 100%;
+			max-width: 42px;
+			height: auto;
+			aspect-ratio: 1;
+			justify-self: center;
+		}
+
+		.nad-color-mascot {
+			transform: scale(0.76);
+		}
+
+		.nad-shapes-scroll {
+			max-height: 220px;
+			overflow-y: auto;
+			overscroll-behavior: contain;
+		}
+
+		.nad-shapes-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+
+		.nad-footer {
+			display: grid;
+			grid-template-columns: 1fr;
+			width: 100%;
+			padding-top: 4px;
+		}
+
+		.nad-footer-two {
+			grid-template-columns: 1fr 1fr;
+			gap: 10px;
+		}
+
+		.nad-back {
+			width: 100%;
+			min-height: 46px;
+			border-radius: 14px;
+			border: 1px solid var(--nv-border-strong);
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+			font-size: 15px;
+		}
+
+		.nad-primary {
+			width: 100%;
+			min-height: 46px;
+			border-radius: 14px;
+			font-size: 15px;
+		}
+	}
+
+	@media (max-width: 350px) {
+		.nad-colors {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+			gap: 8px;
 		}
 	}
 </style>

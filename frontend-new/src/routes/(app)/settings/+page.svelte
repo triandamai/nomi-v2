@@ -7,7 +7,7 @@
 		Building2,
 		ChevronRight,
 		Cpu,
-		Equal,
+		PanelLeftOpen,
 		Layers,
 		LogOut,
 		Moon,
@@ -125,7 +125,7 @@
 					aria-label="Open navigation menu"
 					onclick={() => (drawerOpen = true)}
 				>
-					<Icon icon={Equal} size={18} />
+					<Icon icon={PanelLeftOpen} size={18} />
 					{#if data.unread > 0}
 						<span class="ms-dot" aria-label="{data.unread} unread"></span>
 					{/if}

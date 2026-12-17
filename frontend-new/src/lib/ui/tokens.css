@@ -293,6 +293,16 @@
 	box-shadow: var(--nv-specular);
 }
 
+@media (max-width: 640px) {
+	[data-nv-composer] {
+		border-radius: 22px;
+	}
+
+	[data-nv-composer-inner] {
+		border-radius: 20.5px;
+	}
+}
+
 [data-nv-dot-canvas] {
 	background-color: var(--nv-bg);
 	background-image: radial-gradient(circle, var(--nv-canvas-dot) 1px, transparent 1px);
