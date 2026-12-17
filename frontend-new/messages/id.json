@@ -5379,5 +5379,9 @@
 	"admin_public_storage_close": "Tutup",
 	"admin_waitlist_hero_asset": "URL video atau aset utama",
 	"admin_waitlist_hero_asset_helper": "Opsional: URL video (.mp4, .webm, .mov) atau gambar dari assets.nomi.build/… untuk mengganti pratinjau utama daftar tunggu. Kosongkan untuk bawaan.",
-	"admin_waitlist_hero_asset_manage": "Kelola aset publik"
+	"admin_waitlist_hero_asset_manage": "Kelola aset publik",
+	"waitlist_captcha_dialog_title": "Verifikasi sebentar",
+	"waitlist_captcha_dialog_subtitle": "Pastikan kamu bukan robot untuk lanjut gabung daftar tunggu.",
+	"waitlist_captcha_dialog_cancel": "Batal",
+	"waitlist_captcha_dialog_retry": "Coba lagi"
 }

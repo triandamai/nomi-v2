@@ -5379,5 +5379,9 @@
 	"admin_public_storage_close": "Close",
 	"admin_waitlist_hero_asset": "Hero video or asset URL",
 	"admin_waitlist_hero_asset_helper": "Optional video (.mp4, .webm, .mov) or image URL from assets.nomi.build/… to replace the default waitlist hero preview. Leave blank for default.",
-	"admin_waitlist_hero_asset_manage": "Manage public assets"
+	"admin_waitlist_hero_asset_manage": "Manage public assets",
+	"waitlist_captcha_dialog_title": "Quick security check",
+	"waitlist_captcha_dialog_subtitle": "Confirm you’re human to finish joining the waitlist.",
+	"waitlist_captcha_dialog_cancel": "Cancel",
+	"waitlist_captcha_dialog_retry": "Try again"
 }

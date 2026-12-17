@@ -21,9 +21,11 @@
 		theme?: 'light' | 'dark' | 'auto';
 		token?: string;
 		resetKey?: number;
+		onVerify?: (token: string) => void;
+		onError?: () => void;
 	};
 
-	let { siteKey, theme = 'auto', token = $bindable(''), resetKey = 0 }: Props = $props();
+	let { siteKey, theme = 'auto', token = $bindable(''), resetKey = 0, onVerify, onError }: Props = $props();
 
 	let container: HTMLDivElement | undefined = $state();
 	let widgetId: string | undefined = $state();
@@ -50,6 +52,8 @@
 				if (attempts < 40) {
 					attempts += 1;
 					setTimeout(mountWidget, 250);
+				} else {
+					onError?.();
 				}
 				return;
 			}
@@ -58,12 +62,14 @@
 				theme,
 				callback: (value) => {
 					token = value;
+					onVerify?.(value);
 				},
 				'expired-callback': () => {
 					token = '';
 				},
 				'error-callback': () => {
 					token = '';
+					onError?.();
 				},
 			});
 		};
@@ -81,6 +87,11 @@
 
 <style>
 	.ts-box {
+		display: flex;
+		width: 100%;
 		min-height: 65px;
+		align-items: center;
+		justify-content: center;
+		overflow-x: auto;
 	}
 </style>
