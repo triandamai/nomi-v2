@@ -64,11 +64,16 @@ export function resolveLanguage(raw: string | undefined | null): SupportedLangua
 }
 
 export function getShikiCore(): Promise<HighlighterCore> {
-	corePromise ??= createHighlighterCore({
-		themes: [githubLight, githubDark],
-		langs: [],
-		engine: createJavaScriptRegexEngine({ forgiving: true }),
-	});
+	if (!corePromise) {
+		corePromise = createHighlighterCore({
+			themes: [githubLight, githubDark],
+			langs: [],
+			engine: createJavaScriptRegexEngine({ forgiving: true }),
+		}).catch((err) => {
+			corePromise = undefined;
+			throw err;
+		});
+	}
 	return corePromise;
 }
 
