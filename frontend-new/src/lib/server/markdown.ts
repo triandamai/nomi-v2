@@ -1,6 +1,6 @@
 import { Marked } from 'marked';
 import sanitizeHtml from 'sanitize-html';
-import { SHIKI_THEMES, loadShikiLanguage, resolveLanguage, type SupportedLanguage } from './shiki';
+import { SHIKI_THEMES, SHIKI_TOKENIZE_TIME_LIMIT, loadShikiLanguage, resolveLanguage, type SupportedLanguage } from './shiki';
 
 // A chat message's markdown as sanitised HTML, rendered on the server (a page load, or one
 // message fetched when it lands), so no highlighter, grammar or theme ships to the browser.
@@ -100,7 +100,7 @@ export async function renderMarkdown(source: string, options: MarkdownOptions = 
 					if (language && ready) {
 						try {
 							// No default colour: each token carries both, and the page's theme picks one.
-							return withLangAttribute(ready.highlighter.codeToHtml(text, { lang: ready.lang, themes: SHIKI_THEMES, defaultColor: false }), language);
+							return withLangAttribute(ready.highlighter.codeToHtml(text, { lang: ready.lang, themes: SHIKI_THEMES, defaultColor: false, tokenizeTimeLimit: SHIKI_TOKENIZE_TIME_LIMIT }), language);
 						} catch {
 							// A grammar edge case falls through to the plain block below.
 						}

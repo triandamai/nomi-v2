@@ -1,5 +1,5 @@
 import { plainLines, type CodeKind, type CodeLine } from '$lib/ds/chat/code';
-import { SHIKI_THEMES, loadShikiLanguage, type SupportedLanguage } from './shiki';
+import { SHIKI_THEMES, SHIKI_TOKENIZE_TIME_LIMIT, loadShikiLanguage, type SupportedLanguage } from './shiki';
 
 // The code view's syntax colours, worked out on the server like the chat's code blocks, so no
 // highlighter or grammar ships to the browser. Shiki reads the file; what each piece is (its
@@ -79,7 +79,12 @@ export async function highlightLines(code: string, path: string): Promise<CodeLi
 	try {
 		const ready = await loadShikiLanguage(language);
 		if (!ready) return plainLines(code);
-		const { tokens } = ready.highlighter.codeToTokens(code, { lang: ready.lang, theme: THEME, includeExplanation: true });
+		const { tokens } = ready.highlighter.codeToTokens(code, {
+			lang: ready.lang,
+			theme: THEME,
+			includeExplanation: 'scopeName',
+			tokenizeTimeLimit: SHIKI_TOKENIZE_TIME_LIMIT,
+		});
 		return tokens.map((line) => {
 			const out: CodeLine = [];
 			for (const token of line) {
