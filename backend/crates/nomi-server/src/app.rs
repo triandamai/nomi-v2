@@ -498,6 +498,30 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(crate::routes::admin_storage::delete_public_storage_file),
         )
         .route(
+            "/api/admin/storage/migration/status",
+            get(crate::routes::admin_storage_migration::get_status),
+        )
+        .route(
+            "/api/admin/storage/migration/test",
+            post(crate::routes::admin_storage_migration::test_endpoint),
+        )
+        .route(
+            "/api/admin/storage/migration/scan",
+            post(crate::routes::admin_storage_migration::scan),
+        )
+        .route(
+            "/api/admin/storage/migration/start",
+            post(crate::routes::admin_storage_migration::start),
+        )
+        .route(
+            "/api/admin/storage/migration/cancel",
+            post(crate::routes::admin_storage_migration::cancel),
+        )
+        .route(
+            "/api/admin/storage/migration/clear",
+            post(crate::routes::admin_storage_migration::clear),
+        )
+        .route(
             "/api/public/assets/*path",
             get(crate::routes::admin_storage::serve_public_asset),
         )
