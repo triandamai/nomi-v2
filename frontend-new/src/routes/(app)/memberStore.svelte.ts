@@ -82,18 +82,33 @@ const initials = (name: string) =>
 
 const hostOf = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/, '');
 
+function uniqueBy<T, K>(items: T[], keyOf: (item: T) => K): T[] {
+	const seen = new Set<K>();
+	const out: T[] = [];
+	for (const item of items) {
+		const key = keyOf(item);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push(item);
+	}
+	return out;
+}
+
 function modelsOf(options: ModelOptions): ModelOption[] {
-	return options.groups.flatMap((group) =>
-		group.models
-			.filter((model) => model.enabled)
-			.map((model) => ({
-				id: model.key,
-				label: model.label,
-				provider: group.source === 'nomi' ? m.models_nomi_credits() : group.label,
-				badge: '',
-				note: '',
-				group: group.source === 'nomi' ? ('nomi' as const) : ('byok' as const),
-			})),
+	return uniqueBy(
+		options.groups.flatMap((group) =>
+			group.models
+				.filter((model) => model.enabled)
+				.map((model) => ({
+					id: model.key,
+					label: model.label,
+					provider: group.source === 'nomi' ? m.models_nomi_credits() : group.label,
+					badge: '',
+					note: '',
+					group: group.source === 'nomi' ? ('nomi' as const) : ('byok' as const),
+				})),
+		),
+		(model) => `${model.group}:${model.id}`,
 	);
 }
 
@@ -181,12 +196,12 @@ export class MemberStore {
 			? { title: data.usage.plan, share: data.usage.used, usage: data.usage.share, reset: data.usage.resets }
 			: null;
 		this.unreadCount = data.unread;
-		this.workspaces = data.workspaces;
-		this.activeWorkspaceId = data.projectsWorkspace?.id ?? data.workspaces[0]?.id ?? null;
-		this.activeWorkspace = data.projectsWorkspace?.name ?? data.workspaces[0]?.name ?? '';
-		this.threads = data.threads;
-		this.apps = data.projects.map(appOf);
-		this.showcase = data.showcase.items;
+		this.workspaces = uniqueBy(data.workspaces, (ws) => ws.id);
+		this.activeWorkspaceId = data.projectsWorkspace?.id ?? this.workspaces[0]?.id ?? null;
+		this.activeWorkspace = data.projectsWorkspace?.name ?? this.workspaces[0]?.name ?? '';
+		this.threads = uniqueBy(data.threads, (thread) => thread.id);
+		this.apps = uniqueBy(data.projects.map(appOf), (app) => app.id);
+		this.showcase = uniqueBy(data.showcase.items, (item) => item.id);
 		this.showcaseFailed = data.showcase.failed;
 		this.crew = data.crew.flatMap((member) => {
 			const id = member.agent ?? member.look;

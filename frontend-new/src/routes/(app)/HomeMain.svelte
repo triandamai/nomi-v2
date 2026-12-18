@@ -43,9 +43,18 @@
 	const voice = new VoiceDictation();
 	const HIDDEN_CREW = new Set<string>(['personality', 'supervisor']);
 
-	const mentionableCrew = $derived<HomeCrewMember[]>(
-		store.crew.filter((member) => !HIDDEN_CREW.has(member.id) || member.isOwn),
-	);
+	const mentionableCrew = $derived.by<HomeCrewMember[]>(() => {
+		const seen = new Set<string>();
+		const out: HomeCrewMember[] = [];
+		for (const member of store.crew) {
+			if (HIDDEN_CREW.has(member.id) && !member.isOwn) continue;
+			const key = member.name.toLowerCase();
+			if (seen.has(key)) continue;
+			seen.add(key);
+			out.push(member);
+		}
+		return out;
+	});
 
 	const mentionMatches = $derived(
 		mention
