@@ -22,6 +22,10 @@ pub struct Email {
     pub inline_images: Vec<InlineImage>,
     /// Where a mail app's own Unsubscribe button posts (RFC 8058 one-click), for news and offers.
     pub list_unsubscribe: Option<String>,
+    /// Optional sender override (e.g. `Trian Damai <trian@nomi.build>` for CEO founder notes).
+    pub from: Option<String>,
+    /// Optional Reply-To mailbox so replies go directly to the sender (e.g. `trian@nomi.build`).
+    pub reply_to: Option<String>,
 }
 
 /// An image carried inside the email (so it shows without loading anything from the web).
@@ -129,9 +133,17 @@ impl SmtpMailer {
 }
 
 /// The message as it goes out: plain text, plus HTML when there is some.
-pub fn build_message(from: Mailbox, email: &Email) -> Result<Message, MailError> {
+pub fn build_message(default_from: Mailbox, email: &Email) -> Result<Message, MailError> {
+    let from = email
+        .from
+        .as_deref()
+        .and_then(|value| value.parse::<Mailbox>().ok())
+        .unwrap_or(default_from);
     let to = email.to.parse::<Mailbox>().map_err(|_| MailError::Address(email.to.clone()))?;
     let mut builder = Message::builder().from(from).to(to).subject(&email.subject);
+    if let Some(reply_to) = email.reply_to.as_deref().and_then(|value| value.parse::<Mailbox>().ok()) {
+        builder = builder.reply_to(reply_to);
+    }
     if let Some(url) = &email.list_unsubscribe {
         use lettre::message::header::{HeaderName, HeaderValue};
         builder = builder
@@ -277,6 +289,21 @@ mod tests {
         let plain = Email { to: "ana@example.com".into(), subject: "Code".into(), text: "1".into(), ..Default::default() };
         let raw = String::from_utf8(build_message("a@b.co".parse().unwrap(), &plain).unwrap().formatted()).unwrap();
         assert!(!raw.contains("List-Unsubscribe"));
+    }
+
+    #[test]
+    fn custom_from_and_reply_to_override_default_sender() {
+        let email = Email {
+            to: "budi@example.com".into(),
+            subject: "Hi from Trian".into(),
+            text: "Welcome".into(),
+            from: Some("Trian Damai <trian@nomi.build>".into()),
+            reply_to: Some("Trian Damai <trian@nomi.build>".into()),
+            ..Default::default()
+        };
+        let raw = String::from_utf8(build_message("Nomi <no-reply@nomi.build>".parse().unwrap(), &email).unwrap().formatted()).unwrap();
+        assert!(raw.contains(r#"From: "Trian Damai" <trian@nomi.build>"#), "{raw}");
+        assert!(raw.contains(r#"Reply-To: "Trian Damai" <trian@nomi.build>"#), "{raw}");
     }
 
     #[test]
