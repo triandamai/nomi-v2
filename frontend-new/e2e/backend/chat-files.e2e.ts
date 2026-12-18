@@ -2,6 +2,7 @@ import { expect, test, type Page } from '../support/test';
 import postgres from 'postgres';
 import { api, createAccount, signInAs, type Account } from './support/accounts';
 import { DATABASE_URL } from './support/env';
+import { seedNomiModel } from './support/seed';
 
 // Files in a chat against the real backend (UX contract audit-chat-files, UXP-001): uploading,
 // an upload that fails mid-way (G3), a file the server refuses (G4), a picture the model can't see
@@ -125,6 +126,7 @@ test('a file the server won’t take is refused at its chip, and Backspace remov
 
 test('a picture the model can’t see: the warning, no model to switch to, the draft kept through Settings, then text only (G6)', async ({ page, context }) => {
 	const account = await createAccount();
+	await seedNomiModel(account.email);
 	await hideVisionModels(account);
 	const chat = await newChat(account);
 	await signInAs(context, account);
@@ -167,6 +169,7 @@ test('a picture the model can’t see: the warning, no model to switch to, the d
 
 test('Switch model lists only the models that can see, counts the rest, and picking one clears the warning (G6)', async ({ page, context }) => {
 	const account = await createAccount();
+	await seedNomiModel(account.email);
 	const label = `E2E vision ${Math.random().toString(36).slice(2, 8)}`;
 	const sql = postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
 	const [made] = await sql`
@@ -268,6 +271,7 @@ test.describe('on a phone', () => {
 
 	test('a picture the model can’t see: the pills, and the sheet focuses Add one (G6, M13 · M15)', async ({ page, context }) => {
 		const account = await createAccount();
+		await seedNomiModel(account.email);
 		await hideVisionModels(account);
 		const chat = await newChat(account);
 		await signInAs(context, account);

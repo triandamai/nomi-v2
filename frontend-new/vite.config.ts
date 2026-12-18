@@ -120,7 +120,7 @@ export default defineConfig({
 				test: {
 					name: 'unit',
 					environment: 'node',
-					include: ['src/**/*.test.ts', 'ws-proxy/**/*.test.js', 'cloudflare/**/*.test.js'],
+					include: ['src/**/*.test.ts', 'ws-proxy/**/*.test.js', 'cloudflare/**/*.test.js', 'scripts/**/*.test.mjs'],
 					exclude: ['src/**/*.svelte.test.ts'],
 				},
 			},
