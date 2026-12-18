@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use nomi_agent_coding::files::project_file_key;
-use nomi_agent_core::design_review::{ProjectSource, SharedProjectSource, SourceFile, MAX_SOURCE_FILES, MAX_SOURCE_FILE_BYTES};
+use nomi_agent_core::design_review::{ProjectPreviewTarget, ProjectSource, SharedProjectSource, SourceFile, MAX_SOURCE_FILES, MAX_SOURCE_FILE_BYTES};
 use nomi_storage::ProjectStore;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -41,6 +41,10 @@ impl StoreProjectSource {
     }
 }
 
+fn non_empty_url(raw: Option<String>) -> Option<String> {
+    raw.map(|u| u.trim().to_string()).filter(|u| !u.is_empty())
+}
+
 #[async_trait]
 impl ProjectSource for StoreProjectSource {
     async fn files(&self, user_id: Uuid, project_id: Uuid) -> Result<Vec<SourceFile>, String> {
@@ -68,6 +72,38 @@ impl ProjectSource for StoreProjectSource {
         }
         Ok(files)
     }
+
+    async fn preview_target(&self, user_id: Uuid, project_id: Uuid) -> Result<Option<ProjectPreviewTarget>, String> {
+        let unreadable = |e: sqlx::Error| {
+            tracing::error!(error = %e, "design review: couldn't look up project preview");
+            "the project couldn't be read right now".to_string()
+        };
+        let can_open: bool = sqlx::query_scalar("SELECT can_open_project($1, $2)").bind(project_id).bind(user_id).fetch_one(&self.pool).await.map_err(unreadable)?;
+        if !can_open {
+            return Err(NOT_YOURS.to_string());
+        }
+        let sandbox_url: Option<String> = sqlx::query_scalar(
+            "SELECT preview_url FROM project_sandboxes WHERE project_id = $1 AND state = 'running' AND preview_url IS NOT NULL",
+        )
+        .bind(project_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .flatten();
+        if let Some(url) = non_empty_url(sandbox_url) {
+            return Ok(Some(ProjectPreviewTarget::PublicUrl(url)));
+        }
+        let published_url: Option<String> = sqlx::query_scalar(
+            "SELECT url FROM project_publishes WHERE project_id = $1 AND status = 'succeeded' AND url IS NOT NULL \
+             ORDER BY COALESCE(finished_at, created_at) DESC, created_at DESC LIMIT 1",
+        )
+        .bind(project_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unreadable)?
+        .flatten();
+        Ok(non_empty_url(published_url).map(ProjectPreviewTarget::PublicUrl))
+    }
 }
 
 #[cfg(test)]
@@ -82,5 +118,12 @@ mod tests {
         for path in ["static/logo.png", "node_modules/x/index.js", "package-lock.json", ".svelte-kit/generated/root.js", "dist/assets/app.js", "build/index.html", "README.md", "src/data.json"] {
             assert!(!is_source(path), "{path}");
         }
+    }
+
+    #[test]
+    fn empty_or_blank_preview_urls_are_ignored() {
+        assert_eq!(non_empty_url(None), None);
+        assert_eq!(non_empty_url(Some("   ".into())), None);
+        assert_eq!(non_empty_url(Some(" https://app.example.com ".into())).as_deref(), Some("https://app.example.com"));
     }
 }

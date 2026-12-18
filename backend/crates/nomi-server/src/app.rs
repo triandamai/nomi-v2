@@ -109,6 +109,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/orgs/:org_id/support/keys/:key_id",
             patch(crate::routes::support::update_org_key).delete(crate::routes::support::revoke_org_key),
         )
+        .merge(crate::routes::brand_kits::routes())
         .route("/api/invites", get(crate::routes::orgs::list_my_invites))
         .route("/api/invites/:code", get(crate::routes::orgs::get_invite))
         .route("/api/invites/:code/accept", post(crate::routes::orgs::accept_invite))
@@ -269,6 +270,8 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/connections", get(connections_routes::overview))
         .route("/api/connections/catalog", get(crate::routes::connections_catalog::get_catalog))
         .route("/api/connections/mcp", get(crate::routes::connections_catalog::list_mcp).post(crate::routes::connections_catalog::add_mcp))
+        .route("/api/connections/mcp/oauth/start", post(crate::routes::mcp_oauth::start_mcp_oauth))
+        .route("/api/connections/mcp/oauth/callback", post(crate::routes::mcp_oauth::callback_mcp_oauth))
         .route("/api/connections/mcp/:id", delete(crate::routes::connections_catalog::delete_mcp))
         .route("/api/connections/hevy", get(connections_routes::get_hevy).put(connections_routes::connect_hevy).delete(connections_routes::disconnect_hevy))
         .route("/api/connections/google", get(connections_routes::get_google).delete(connections_routes::disconnect_google))
@@ -777,6 +780,15 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/projects/:id/snapshot", get(crate::routes::project_runtime::snapshot))
         .route("/api/projects/:id/preview", get(projects_routes::preview_project_index))
         .route("/api/projects/:id/preview/*path", get(projects_routes::preview_project_file))
+        .route(
+            "/api/projects/:id/comments",
+            get(crate::routes::project_comments::list_comments).post(crate::routes::project_comments::create_comment),
+        )
+        .route(
+            "/api/projects/:id/comments/:comment_id",
+            patch(crate::routes::project_comments::update_comment).delete(crate::routes::project_comments::delete_comment),
+        )
+        .route("/api/projects/:id/preview-screenshot", post(crate::routes::project_comments::preview_screenshot))
         // Outermost last: every request gets an id (kept when the caller sent one), every
         // response carries it back, and errors become problem details for clients that ask
         // (see crate::problem).
@@ -795,4 +807,31 @@ pub fn build_router(state: AppState) -> Router {
         .layer(SetRequestIdLayer::new(HeaderName::from_static(crate::problem::REQUEST_ID_HEADER), MakeRequestUuid))
         .layer(axum::middleware::from_fn(crate::problem::problem_details))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn build_router_registers_all_routes_without_conflicts() {
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .expect("lazy pool");
+        let state = AppState {
+            pool,
+            jwt_secret: "test-secret".to_string(),
+            http_client: reqwest::Client::new(),
+            settings_key: [0u8; 32],
+            mqtt_broker_host: "localhost".to_string(),
+            mqtt_broker_port: 1883,
+            s3: None,
+            project_storage: nomi_storage::ProjectStore::at(std::env::temp_dir().join("nomi-router-test")),
+            tool_catalog: std::sync::Arc::new(nomi_agent_core::ToolCatalog::empty()),
+            email_codes: crate::sign_in_codes::EmailCodes::Off,
+            shipyard: None,
+            push: std::sync::Arc::new(crate::push::NoopPush),
+        };
+        let _router = build_router(state);
+    }
 }

@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use base64::Engine as _;
 use nomi_agent_core::design_artifact::ArtifactFile;
 use nomi_agent_core::design_review::SourceFile;
 use serde_json::{json, Value};
@@ -11,6 +12,133 @@ use crate::{
     render_pen_to_dir_with_reference_mode, search_references, validate_directions_json,
     validate_media, verify_design_specs,
 };
+
+struct McpImageBlock {
+    mime_type: String,
+    data: String,
+}
+
+struct ToolCallContent {
+    text: String,
+    images: Vec<McpImageBlock>,
+}
+
+impl ToolCallContent {
+    fn text(text: String) -> Self {
+        Self {
+            text,
+            images: Vec::new(),
+        }
+    }
+}
+
+fn readonly_annotations() -> Value {
+    json!({
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "idempotentHint": true
+    })
+}
+
+fn mutating_annotations() -> Value {
+    json!({
+        "readOnlyHint": false,
+        "destructiveHint": false
+    })
+}
+
+fn resolve_references_index_path(worktree: &Path, explicit: Option<&str>) -> PathBuf {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(raw);
+    }
+    let primary = worktree
+        .join("backend/crates/nomi-agent-design/library/styles/taste-references/references-index.json");
+    let candidates = [
+        primary.clone(),
+        worktree.join(".sora-lab/references/index.json"),
+        worktree.join(".sora-lab/references/references-index.json"),
+    ];
+    candidates
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or(primary)
+}
+
+fn encode_png_block(path: &Path) -> Result<McpImageBlock, String> {
+    let bytes = std::fs::read(path)
+        .map_err(|e| format!("failed to read rendered contact sheet {}: {e}", path.display()))?;
+    Ok(McpImageBlock {
+        mime_type: "image/png".to_string(),
+        data: base64::engine::general_purpose::STANDARD.encode(bytes),
+    })
+}
+
+fn search_with_optional_sheet(
+    args: &Value,
+    worktree: &Path,
+    query: &str,
+    explicit_out: Option<&str>,
+    force_sheet: bool,
+) -> Result<ToolCallContent, String> {
+    let index_path = resolve_references_index_path(
+        worktree,
+        args.get("index_path").and_then(Value::as_str),
+    );
+    let tier = args.get("tier").and_then(Value::as_str);
+    let vertical = args.get("vertical").and_then(Value::as_str);
+    let limit = args
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map(|n| n as usize)
+        .unwrap_or(12);
+
+    let (sheet_path, cleanup_temp) = if let Some(path) = explicit_out.map(str::trim).filter(|s| !s.is_empty()) {
+        (Some(PathBuf::from(path)), false)
+    } else if force_sheet {
+        (
+            Some(std::env::temp_dir().join(format!("sora-contact-sheet-{}.png", uuid::Uuid::new_v4()))),
+            true,
+        )
+    } else {
+        (None, false)
+    };
+
+    let result = search_references(
+        &index_path,
+        query,
+        tier,
+        vertical,
+        limit,
+        sheet_path.as_deref(),
+    );
+
+    let mut images = Vec::new();
+    let payload = match result {
+        Ok(val) => {
+            if let Some(ref path) = sheet_path {
+                let encoded = encode_png_block(path);
+                if cleanup_temp {
+                    let _ = std::fs::remove_file(path);
+                }
+                images.push(encoded?);
+            }
+            serde_json::to_string_pretty(&val).map_err(|e| e.to_string())?
+        }
+        Err(err) => {
+            if cleanup_temp {
+                if let Some(ref path) = sheet_path {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            return Err(err);
+        }
+    };
+
+    Ok(ToolCallContent {
+        text: payload,
+        images,
+    })
+}
 
 fn rpc_result(id: Option<Value>, result: Value) -> String {
     json!({
@@ -34,10 +162,13 @@ fn rpc_error(id: Option<Value>, code: i64, message: impl Into<String>) -> String
 }
 
 fn tool_definitions() -> Value {
+    let ro = readonly_annotations();
+    let rw = mutating_annotations();
     json!([
         {
             "name": "sora_get_prompt",
             "description": "Load Sora's system prompt markdown from the candidate worktree.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -48,6 +179,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_read_skill",
             "description": "Read a Sora design skill or reference from the candidate worktree (falling back to compiled library).",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -60,6 +192,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_browse_reference",
             "description": "Fetch and digest a public inspiration URL into observed visual tokens and landmarks.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -71,6 +204,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_validate_directions",
             "description": "Validate proposed design directions JSON against DesignDirections::parse.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -82,6 +216,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_render_pen",
             "description": "Render .pen files to PNGs and layout/taste diagnostics in out_dir.",
+            "annotations": rw,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -105,6 +240,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_patch_pen",
             "description": "Apply surgical JSON patch ops to .pen files and render the updated screens.",
+            "annotations": rw,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -127,6 +263,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_check_adherence",
             "description": "Scan built frontend source files for adherence to an approved handoff package.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -147,6 +284,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_validate_media",
             "description": "Validate deck, video, or asset files against Nomi runtime and Zero-Weed rules.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -166,6 +304,7 @@ fn tool_definitions() -> Value {
         {
             "name": "sora_search_references",
             "description": "Search the Local Taste Library references index and optionally render a 4x3 PNG contact sheet.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -174,14 +313,32 @@ fn tool_definitions() -> Value {
                     "tier": { "type": "string" },
                     "vertical": { "type": "string" },
                     "limit": { "type": "integer" },
-                    "contact_sheet_out": { "type": "string" }
+                    "contact_sheet_out": { "type": "string" },
+                    "include_contact_sheet": { "type": "boolean" }
                 },
                 "required": ["query"]
             }
         },
         {
+            "name": "sora_contact_sheet",
+            "description": "Render a 4x3 PNG contact sheet from the Local Taste Library references index and return it inline.",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "index_path": { "type": "string" },
+                    "tier": { "type": "string" },
+                    "vertical": { "type": "string" },
+                    "limit": { "type": "integer" },
+                    "out_path": { "type": "string" }
+                }
+            }
+        },
+        {
             "name": "sora_verify_design",
             "description": "Verify candidate .pen or brand-system JSON against a reference brand-system spec across 5 axes.",
+            "annotations": ro,
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -242,11 +399,11 @@ fn parse_source_files(args: &Value) -> Result<Vec<SourceFile>, String> {
     Ok(out)
 }
 
-async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<String, String>, String> {
+async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<ToolCallContent, String>, String> {
     let result = match name {
         "sora_get_prompt" => {
             let stage = args.get("stage").and_then(Value::as_str).unwrap_or("all");
-            load_prompt_bundle(worktree, stage)
+            load_prompt_bundle(worktree, stage).map(ToolCallContent::text)
         }
         "sora_read_skill" => {
             let topic = args
@@ -256,7 +413,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
             match topic {
                 Ok(t) => {
                     let reference = args.get("reference").and_then(Value::as_str);
-                    read_skill(worktree, t, reference)
+                    read_skill(worktree, t, reference).map(ToolCallContent::text)
                 }
                 Err(e) => Err(e),
             }
@@ -264,7 +421,8 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
         "sora_browse_reference" => match args.get("url").and_then(Value::as_str) {
             Some(url) => browse_reference(url)
                 .await
-                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string())),
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                .map(ToolCallContent::text),
             None => Err("url is required".to_string()),
         },
         "sora_validate_directions" => {
@@ -279,6 +437,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
             };
             raw.and_then(|r| validate_directions_json(&r))
                 .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                .map(ToolCallContent::text)
         }
         "sora_render_pen" => match parse_artifact_files(args) {
             Ok(files) => {
@@ -298,6 +457,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
                 render_pen_to_dir_with_reference_mode(&refs, &out_dir, target, theme, offline, reference_mode)
                     .await
                     .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                    .map(ToolCallContent::text)
             }
             Err(e) => Err(e),
         },
@@ -313,6 +473,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
                 patch_pen_and_render_with_reference_mode(&files, ops, &out_dir, offline, reference_mode)
                     .await
                     .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                    .map(ToolCallContent::text)
             }
             (Err(e), _) => Err(e),
             (_, None) => Err("ops array is required".to_string()),
@@ -328,47 +489,33 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
                 };
                 pkg.and_then(|p| check_adherence(&p, &sources))
                     .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                    .map(ToolCallContent::text)
             }
             Err(e) => Err(e),
         },
         "sora_validate_media" => match (args.get("kind").and_then(Value::as_str), parse_artifact_files(args)) {
             (Some(kind), Ok(files)) => validate_media(kind, &files)
-                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string())),
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                .map(ToolCallContent::text),
             (None, _) => Err("kind is required".to_string()),
             (_, Err(e)) => Err(e),
         },
         "sora_search_references" => match args.get("query").and_then(Value::as_str) {
             Some(query) => {
-                let index_path = args
-                    .get("index_path")
-                    .and_then(Value::as_str)
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| {
-                        worktree.join("backend/crates/nomi-agent-design/library/styles/taste-references/references-index.json")
-                    });
-                let tier = args.get("tier").and_then(Value::as_str);
-                let vertical = args.get("vertical").and_then(Value::as_str);
-                let limit = args
-                    .get("limit")
-                    .and_then(Value::as_u64)
-                    .map(|n| n as usize)
-                    .unwrap_or(12);
-                let contact_sheet_out = args
-                    .get("contact_sheet_out")
-                    .and_then(Value::as_str)
-                    .map(PathBuf::from);
-                search_references(
-                    &index_path,
-                    query,
-                    tier,
-                    vertical,
-                    limit,
-                    contact_sheet_out.as_deref(),
-                )
-                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                let include_sheet = args
+                    .get("include_contact_sheet")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                let explicit_out = args.get("contact_sheet_out").and_then(Value::as_str);
+                search_with_optional_sheet(args, worktree, query, explicit_out, include_sheet)
             }
             None => Err("query is required".to_string()),
         },
+        "sora_contact_sheet" => {
+            let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+            let explicit_out = args.get("out_path").and_then(Value::as_str);
+            search_with_optional_sheet(args, worktree, query, explicit_out, true)
+        }
         "sora_verify_design" => {
             let reference_json = args
                 .get("reference_json")
@@ -383,6 +530,7 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
                     let mode = args.get("mode").and_then(Value::as_str).unwrap_or("clone");
                     verify_design_specs(ref_json, cand, mode)
                         .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                        .map(ToolCallContent::text)
                 }
                 (Err(e), _) | (_, Err(e)) => Err(e),
             }
@@ -432,13 +580,23 @@ pub async fn handle_rpc_line(line: &str, worktree: &Path) -> Option<String> {
             };
             let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             match call_tool(name, &arguments, worktree).await {
-                Ok(Ok(text)) => rpc_result(
-                    id,
-                    json!({
-                        "content": [{ "type": "text", "text": text }],
-                        "isError": false
-                    }),
-                ),
+                Ok(Ok(call_content)) => {
+                    let mut content = vec![json!({ "type": "text", "text": call_content.text })];
+                    for img in call_content.images {
+                        content.push(json!({
+                            "type": "image",
+                            "mimeType": img.mime_type,
+                            "data": img.data,
+                        }));
+                    }
+                    rpc_result(
+                        id,
+                        json!({
+                            "content": content,
+                            "isError": false
+                        }),
+                    )
+                }
                 Ok(Err(msg)) => rpc_result(
                     id,
                     json!({
@@ -990,5 +1148,202 @@ mod tests {
         .to_string();
         let verify_resp: Value = serde_json::from_str(&handle_rpc_line(&verify_call, &root).await.unwrap()).unwrap();
         assert_eq!(verify_resp["result"]["isError"], false, "verify_resp: {verify_resp}");
+    }
+
+    #[tokio::test]
+    async fn tools_list_includes_eleven_tools_with_annotations() {
+        let root = workspace_root();
+        let list_req = json!({"jsonrpc":"2.0","id":40,"method":"tools/list"}).to_string();
+        let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
+        let tools = list_resp["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 11, "expected 11 tools, got {}", tools.len());
+
+        for name in [
+            "sora_get_prompt",
+            "sora_read_skill",
+            "sora_browse_reference",
+            "sora_validate_directions",
+            "sora_check_adherence",
+            "sora_validate_media",
+            "sora_search_references",
+            "sora_contact_sheet",
+            "sora_verify_design",
+        ] {
+            let tool = tools
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap_or_else(|| panic!("missing tool {name}"));
+            assert_eq!(tool["annotations"]["readOnlyHint"], true, "{name} readOnlyHint");
+            assert_eq!(tool["annotations"]["destructiveHint"], false, "{name} destructiveHint");
+            assert_eq!(tool["annotations"]["idempotentHint"], true, "{name} idempotentHint");
+        }
+        for name in ["sora_render_pen", "sora_patch_pen"] {
+            let tool = tools
+                .iter()
+                .find(|t| t["name"] == name)
+                .unwrap_or_else(|| panic!("missing tool {name}"));
+            assert_eq!(tool["annotations"]["readOnlyHint"], false, "{name} readOnlyHint");
+            assert_eq!(tool["annotations"]["destructiveHint"], false, "{name} destructiveHint");
+        }
+    }
+
+    #[tokio::test]
+    async fn contact_sheet_tool_returns_inline_base64_png_block() {
+        use base64::Engine as _;
+
+        let root = workspace_root();
+        let tmp = tempdir().unwrap();
+        let index_path = tmp.path().join("index.json");
+        std::fs::write(
+            &index_path,
+            r#"[{"slug":"emerald-ledger","title":"Emerald Ledger","tier":"strong","vertical":"fintech"}]"#,
+        )
+        .unwrap();
+
+        let call = json!({
+            "jsonrpc": "2.0",
+            "id": 41,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_contact_sheet",
+                "arguments": {
+                    "query": "emerald",
+                    "index_path": index_path.to_str().unwrap(),
+                    "tier": "strong",
+                    "vertical": "fintech",
+                    "limit": 4
+                }
+            }
+        })
+        .to_string();
+        let resp: Value = serde_json::from_str(&handle_rpc_line(&call, &root).await.unwrap()).unwrap();
+        assert_eq!(resp["result"]["isError"], false, "resp: {resp}");
+        let content = resp["result"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "expected text + image content blocks, got {content:?}");
+        assert_eq!(content[0]["type"], "text");
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mimeType"], "image/png");
+        let b64 = content[1]["data"].as_str().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD.decode(b64).unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"), "inline data must be a valid PNG");
+    }
+
+    #[tokio::test]
+    async fn search_references_attaches_inline_png_when_requested() {
+        use base64::Engine as _;
+
+        let root = workspace_root();
+        let tmp = tempdir().unwrap();
+        let index_path = tmp.path().join("index.json");
+        std::fs::write(
+            &index_path,
+            r#"[{"slug":"warm-roastery","title":"Warm Roastery","tier":"strong","vertical":"coffee"}]"#,
+        )
+        .unwrap();
+
+        let plain_call = json!({
+            "jsonrpc": "2.0",
+            "id": 42,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": {
+                    "query": "roastery",
+                    "index_path": index_path.to_str().unwrap()
+                }
+            }
+        })
+        .to_string();
+        let plain_resp: Value = serde_json::from_str(&handle_rpc_line(&plain_call, &root).await.unwrap()).unwrap();
+        assert_eq!(plain_resp["result"]["isError"], false);
+        assert_eq!(plain_resp["result"]["content"].as_array().unwrap().len(), 1);
+
+        let with_sheet_call = json!({
+            "jsonrpc": "2.0",
+            "id": 43,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": {
+                    "query": "roastery",
+                    "index_path": index_path.to_str().unwrap(),
+                    "include_contact_sheet": true
+                }
+            }
+        })
+        .to_string();
+        let with_sheet_resp: Value = serde_json::from_str(&handle_rpc_line(&with_sheet_call, &root).await.unwrap()).unwrap();
+        assert_eq!(with_sheet_resp["result"]["isError"], false, "resp: {with_sheet_resp}");
+        let content = with_sheet_resp["result"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2, "expected text + image block");
+        assert_eq!(content[1]["type"], "image");
+        assert_eq!(content[1]["mimeType"], "image/png");
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(content[1]["data"].as_str().unwrap())
+            .unwrap();
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+        let out_path = tmp.path().join("explicit-sheet.png");
+        let explicit_call = json!({
+            "jsonrpc": "2.0",
+            "id": 44,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": {
+                    "query": "roastery",
+                    "index_path": index_path.to_str().unwrap(),
+                    "contact_sheet_out": out_path.to_str().unwrap()
+                }
+            }
+        })
+        .to_string();
+        let explicit_resp: Value = serde_json::from_str(&handle_rpc_line(&explicit_call, &root).await.unwrap()).unwrap();
+        assert_eq!(explicit_resp["result"]["isError"], false);
+        assert!(out_path.is_file());
+        assert_eq!(explicit_resp["result"]["content"].as_array().unwrap().len(), 2);
+        assert_eq!(explicit_resp["result"]["content"][1]["mimeType"], "image/png");
+    }
+
+    #[tokio::test]
+    async fn default_index_path_falls_back_to_sora_lab_references() {
+        let tmp_index = tempdir().unwrap();
+        let refs_dir = tmp_index.path().join(".sora-lab/references");
+        std::fs::create_dir_all(&refs_dir).unwrap();
+        std::fs::write(
+            refs_dir.join("index.json"),
+            r#"[{"slug":"fallback-one","title":"Fallback One","tier":"strong"}]"#,
+        )
+        .unwrap();
+
+        let call = json!({
+            "jsonrpc": "2.0",
+            "id": 45,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": { "query": "fallback" }
+            }
+        })
+        .to_string();
+        let resp: Value = serde_json::from_str(&handle_rpc_line(&call, tmp_index.path()).await.unwrap()).unwrap();
+        assert_eq!(resp["result"]["isError"], false, "resp: {resp}");
+        let body: Value = serde_json::from_str(resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body["matched_count"], 1);
+        assert_eq!(body["results"][0]["slug"], "fallback-one");
+
+        let tmp_alt = tempdir().unwrap();
+        let refs_alt = tmp_alt.path().join(".sora-lab/references");
+        std::fs::create_dir_all(&refs_alt).unwrap();
+        std::fs::write(
+            refs_alt.join("references-index.json"),
+            r#"[{"slug":"fallback-two","title":"Fallback Two","tier":"good"}]"#,
+        )
+        .unwrap();
+        let resp_alt: Value = serde_json::from_str(&handle_rpc_line(&call, tmp_alt.path()).await.unwrap()).unwrap();
+        assert_eq!(resp_alt["result"]["isError"], false, "resp_alt: {resp_alt}");
+        let body_alt: Value = serde_json::from_str(resp_alt["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(body_alt["matched_count"], 1);
+        assert_eq!(body_alt["results"][0]["slug"], "fallback-two");
     }
 }

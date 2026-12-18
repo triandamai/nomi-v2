@@ -26,6 +26,7 @@ pub struct McpToolInfo {
     pub tool: String,
     pub description: Option<String>,
     pub input_schema: Value,
+    pub read_only: bool,
 }
 
 /// The tools on the person's servers, and the servers that couldn't be used (name, why).
@@ -54,7 +55,24 @@ pub struct McpCallOutput {
 pub fn is_builtin_readonly_design_mcp(server: &str, tool: &str) -> bool {
     let server = server.trim();
     let tool = tool.trim();
-    server.eq_ignore_ascii_case("internet-aesthetics") && !tool.is_empty() && !tool.eq_ignore_ascii_case("send_feedback")
+    if server.eq_ignore_ascii_case("internet-aesthetics") {
+        return !tool.is_empty() && !tool.eq_ignore_ascii_case("send_feedback");
+    }
+    if server.eq_ignore_ascii_case("sora-lab") || server.eq_ignore_ascii_case("nomi-sora-lab") {
+        return matches!(
+            tool.to_ascii_lowercase().as_str(),
+            "sora_search_references"
+                | "sora_contact_sheet"
+                | "sora_verify_design"
+                | "sora_browse_reference"
+                | "sora_get_prompt"
+                | "sora_read_skill"
+                | "sora_validate_directions"
+                | "sora_check_adherence"
+                | "sora_validate_media"
+        );
+    }
+    false
 }
 
 #[async_trait]
@@ -109,8 +127,9 @@ pub fn format_listing(listing: &McpListing) -> String {
         .tools
         .iter()
         .map(|t| {
+            let readonly_tag = if t.read_only { " (read-only)" } else { "" };
             let description = t.description.as_deref().map(|d| format!(": {}", clip(d.trim(), MAX_DESCRIPTION_CHARS))).unwrap_or_default();
-            format!("- server \"{}\", tool \"{}\"{description}\n  inputs: {}", t.server, t.tool, clip(&t.input_schema.to_string(), MAX_SCHEMA_CHARS))
+            format!("- server \"{}\", tool \"{}\"{readonly_tag}{description}\n  inputs: {}", t.server, t.tool, clip(&t.input_schema.to_string(), MAX_SCHEMA_CHARS))
         })
         .collect();
     if !listing.unavailable.is_empty() {
@@ -126,7 +145,7 @@ mod tests {
     use serde_json::json;
 
     fn tool(server: &str, name: &str, description: Option<&str>) -> McpToolInfo {
-        McpToolInfo { server: server.to_string(), tool: name.to_string(), description: description.map(str::to_string), input_schema: json!({"type": "object", "properties": {"query": {"type": "string"}}}) }
+        McpToolInfo { server: server.to_string(), tool: name.to_string(), description: description.map(str::to_string), input_schema: json!({"type": "object", "properties": {"query": {"type": "string"}}}), read_only: false }
     }
 
     #[test]
@@ -167,5 +186,46 @@ mod tests {
         assert_eq!(none.tools(uuid::Uuid::nil()).await, McpListing::default());
         let refused = none.call(uuid::Uuid::nil(), "Refs", "search", json!({})).await.unwrap_err();
         assert!(refused.contains("aren't available"));
+    }
+
+    #[test]
+    fn a_listing_marks_readonly_tools() {
+        let mut ro = tool("sora-lab", "sora_search_references", Some("Find references."));
+        ro.read_only = true;
+        let rw = tool("sora-lab", "sora_record_lesson", Some("Save a lesson."));
+        let text = format_listing(&McpListing { tools: vec![ro, rw], unavailable: vec![] });
+        assert!(text.contains("tool \"sora_search_references\" (read-only): Find references."), "{text}");
+        assert!(!text.contains("tool \"sora_record_lesson\" (read-only)"), "{text}");
+    }
+
+    #[test]
+    fn builtin_readonly_design_mcp_allows_known_readonly_tools_only() {
+        assert!(is_builtin_readonly_design_mcp("internet-aesthetics", "search_aesthetics"));
+        assert!(!is_builtin_readonly_design_mcp("internet-aesthetics", "send_feedback"));
+        assert!(!is_builtin_readonly_design_mcp("Refs", "search_references"));
+        assert!(!is_builtin_readonly_design_mcp("Refs", "sora_search_references"));
+
+        for server in ["sora-lab", "nomi-sora-lab", "SORA-LAB", " nomi-sora-lab "] {
+            for tool in [
+                "sora_search_references",
+                "sora_contact_sheet",
+                "sora_verify_design",
+                "sora_browse_reference",
+                "sora_get_prompt",
+                "sora_read_skill",
+                "sora_validate_directions",
+                "sora_check_adherence",
+                "sora_validate_media",
+            ] {
+                assert!(
+                    is_builtin_readonly_design_mcp(server, tool),
+                    "expected {server}/{tool} to be read-only built-in"
+                );
+            }
+            assert!(!is_builtin_readonly_design_mcp(server, "sora_record_lesson"));
+            assert!(!is_builtin_readonly_design_mcp(server, "sora_render_pen"));
+            assert!(!is_builtin_readonly_design_mcp(server, "sora_patch_pen"));
+            assert!(!is_builtin_readonly_design_mcp(server, ""));
+        }
     }
 }

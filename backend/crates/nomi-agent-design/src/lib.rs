@@ -12,6 +12,7 @@ pub mod reference_browser;
 pub mod render;
 pub mod project;
 pub mod tools;
+pub mod verifier;
 
 use nomi_agent_core::ToolContext;
 use std::borrow::Cow;
@@ -227,6 +228,21 @@ impl SubAgent for DesignAgent {
         _user_id: Uuid,
         messages: &[nomi_llm::LlmMessage],
     ) -> Option<String> {
+        let brand_kit = match sqlx::query_scalar::<_, Option<Uuid>>("SELECT org_id FROM sessions WHERE id = $1")
+            .bind(session_id)
+            .fetch_optional(&mut **conn)
+            .await
+            .ok()
+            .flatten()
+            .flatten()
+        {
+            Some(org_id) => nomi_agent_core::brand_kit::default_for_org(&mut **conn, org_id)
+                .await
+                .ok()
+                .flatten()
+                .map(|kit| nomi_agent_core::brand_kit::format_for_prompt(&kit)),
+            None => None,
+        };
         let brief = design_brief::latest(&mut **conn, session_id).await.ok().flatten().map(|(version, brief)| brief_context(version, &brief));
         let directions =
             design_directions::latest(&mut **conn, session_id).await.ok().flatten().map(|(version, _, set)| directions_context(version, &set));
@@ -271,8 +287,11 @@ impl SubAgent for DesignAgent {
             None => None,
         };
         let feedback = design_feedback::list(&mut **conn, session_id).await.ok().and_then(|all| feedback_context(&all));
-        let flow = nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await;
-        let parts: Vec<String> = [rules, fast_track, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
+        let flow = resolve_flow_context(
+            nomi_agent_core::build_flow::context_for(&mut **conn, session_id).await,
+            fast_track.is_some(),
+        );
+        let parts: Vec<String> = [rules, fast_track, brand_kit, brief, directions, preview, feedback, approval, flow].into_iter().flatten().collect();
         (!parts.is_empty()).then(|| parts.join("\n\n"))
     }
 
@@ -332,27 +351,17 @@ impl SubAgent for DesignAgent {
     }
 }
 
-/// Fast-Track Entry detector: true when the user's message already provides concrete screen-type
-/// and domain/style details so Sora can jump straight into `generate_visual_directions` without
-/// bouncing back through Rena for a formal brief.
-pub fn is_specific_design_prompt(text: &str) -> bool {
-    let words: Vec<&str> = text.split_whitespace().collect();
-    if words.len() < 7 {
-        return false;
+/// Suppresses the conflicting `Stage::Discovery` flow note while fast-track entry is active
+/// so Sora proceeds directly to `generate_visual_directions` instead of waiting for Rena.
+fn resolve_flow_context(flow: Option<String>, fast_track_active: bool) -> Option<String> {
+    let flow = flow?;
+    if fast_track_active && flow.contains(nomi_agent_core::prompts::FLOW_STAGE_DISCOVERY) {
+        return None;
     }
-    let lower = text.to_lowercase();
-    let has_any = |terms: &[&str]| terms.iter().any(|t| lower.contains(t));
-    let has_surface = has_any(&[
-        "landing", "homepage", "dashboard", "web app", "webapp", "mobile app", "aplikasi",
-        "halaman", "pos", "kasir", "saas", "storefront", "checkout", "portal", "website",
-    ]);
-    let has_style_or_domain = has_any(&[
-        "editorial", "minimal", "dark", "light", "warm", "swiss", "modern", "clean", "luxury",
-        "bento", "kopi", "coffee", "cafe", "klinik", "clinic", "fintech", "wallet", "hotel",
-        "bakery", "roti", "resto", "restaurant", "dental", "invoice", "analytics", "crm",
-    ]);
-    has_surface && has_style_or_domain
+    Some(flow)
 }
+
+pub use nomi_agent_core::build_intent::is_specific_design_prompt;
 
 #[cfg(test)]
 mod tests {
@@ -367,6 +376,23 @@ mod tests {
         assert!(is_specific_design_prompt("Design a clean minimal fintech wallet dashboard with dark mode option"));
         assert!(!is_specific_design_prompt("Help me build an app"));
         assert!(!is_specific_design_prompt("Design something cool"));
+    }
+
+    #[test]
+    fn fast_track_suppresses_discovery_flow_note_without_hiding_later_stages() {
+        use nomi_agent_core::build_flow::{context, Stage};
+
+        let discovery = context(Stage::Discovery);
+        assert_eq!(resolve_flow_context(Some(discovery.clone()), true), None);
+        assert_eq!(resolve_flow_context(Some(discovery.clone()), false), Some(discovery));
+
+        let agreed = context(Stage::PlanAgreed);
+        assert_eq!(resolve_flow_context(Some(agreed.clone()), true), Some(agreed));
+
+        let direction_review = context(Stage::DirectionReview);
+        assert_eq!(resolve_flow_context(Some(direction_review.clone()), true), Some(direction_review));
+
+        assert_eq!(resolve_flow_context(None, true), None);
     }
 
     #[test]

@@ -11,6 +11,11 @@ pub mod inspect;
 pub mod pptx;
 pub mod video;
 
+pub use cdp::{CdpNetworkPolicy, UrlGuard};
+pub use inspect::{
+    AppInspectOutput, AppInspectTarget, DesignIdBox, RoleColors, WebPageAudit, WebPageCapture,
+};
+
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -248,6 +253,54 @@ impl Renderer {
         tokio::time::timeout(timeout, inspect::inspect_video(&chromium, tmp.path(), target))
             .await
             .map_err(|_| RenderError::Timeout(format!("video inspect exceeded {timeout:?}")))?
+    }
+
+    /// Captures a CSSOM/DOM audit and 960×600 PNG of a public web page via SSRF-guarded CDP.
+    pub async fn inspect_public_page(
+        &self,
+        url: &str,
+        url_guard: UrlGuard,
+    ) -> Result<WebPageCapture, RenderError> {
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-ref-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        let timeout = self.config.deck_timeout.min(Duration::from_secs(30));
+        tokio::time::timeout(timeout, inspect::inspect_public_page(&chromium, tmp.path(), url, url_guard))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("public page inspect exceeded {timeout:?}")))?
+    }
+
+    /// Inspects a web app across viewports (default Desktop 1280×800 and Mobile 390×844) and
+    /// returns per-viewport audits plus a composited contact-sheet PNG.
+    pub async fn inspect_app(
+        &self,
+        target: AppInspectTarget,
+        viewports: &[(u32, u32)],
+        url_guard: UrlGuard,
+    ) -> Result<AppInspectOutput, RenderError> {
+        let chromium = cdp::find_chromium(self.config.chromium_path.as_deref())
+            .ok_or_else(|| RenderError::Unavailable("chromium executable not found (set CHROMIUM_PATH)".into()))?;
+        let _permit = self
+            .gate
+            .acquire()
+            .await
+            .map_err(|_| RenderError::Internal("render semaphore closed".into()))?;
+        let tmp = tempfile::Builder::new()
+            .prefix("nomi-app-inspect-")
+            .tempdir()
+            .map_err(|e| RenderError::Internal(format!("failed to create inspect tempdir: {e}")))?;
+        let timeout = self.config.deck_timeout.min(Duration::from_secs(60));
+        tokio::time::timeout(timeout, inspect::inspect_app(&chromium, tmp.path(), target, viewports, url_guard))
+            .await
+            .map_err(|_| RenderError::Timeout(format!("app inspect exceeded {timeout:?}")))?
     }
 }
 
