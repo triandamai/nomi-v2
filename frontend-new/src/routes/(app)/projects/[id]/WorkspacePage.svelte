@@ -460,6 +460,9 @@
 		{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins, count: 0 },
 	]);
 
+	const peopleCount = $derived(
+		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
+	);
 	const railShipTools = $derived([
 		...(data.address
 			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
@@ -693,9 +696,6 @@
 	const mobileChanges = $derived(ws.button.state === 'ready' ? ws.button.count : 0);
 	const ownDomain = $derived(
 		ws.ownDomains.find((one) => one.primary) ?? ws.ownDomains[0] ?? null,
-	);
-	const peopleCount = $derived(
-		ws.people?.people.filter((one) => one.project_role || one.is_owner).length ?? 0,
 	);
 	const mobileTreeRows = $derived(phoneTree(ws.tree, openFolders));
 	const mobileFileLines = $derived(
@@ -1279,7 +1279,7 @@
 							aria-label={m.mobile_back()}
 							onclick={() => void goto('/projects')}
 						>
-							<Icon icon={ChevronLeft} size={19} />
+							<Icon icon={ChevronLeft} size={18} />
 						</button>
 						<Mascot agent="koda" size={20} live mood={kodaMood} />
 						<h1 class="ws-m-title">{ws.project.name}</h1>
@@ -1548,7 +1548,7 @@
 										shutMobileSheet();
 									}}
 								>
-									<Icon icon={Eye} size={17} />
+									<Icon icon={Eye} size={16} />
 									<span>{m.workspace_preview()}</span>
 								</button>
 								<button
@@ -1560,7 +1560,7 @@
 										shutMobileSheet();
 									}}
 								>
-									<Icon icon={Palette} size={17} />
+									<Icon icon={Palette} size={16} />
 									<span>{m.workspace_design()}</span>
 								</button>
 								<button
@@ -1572,7 +1572,7 @@
 										shutMobileSheet();
 									}}
 								>
-									<Icon icon={Code} size={17} />
+									<Icon icon={Code} size={16} />
 									<span>{m.workspace_code()}</span>
 								</button>
 								{#if ws.sandboxOn}
@@ -1585,7 +1585,7 @@
 											shutMobileSheet();
 										}}
 									>
-										<Icon icon={SquareTerminal} size={17} />
+										<Icon icon={SquareTerminal} size={16} />
 										<span>{m.workspace_terminal()}</span>
 									</button>
 								{/if}
@@ -1597,29 +1597,29 @@
 							<div class="ws-m-tools-grid">
 								{#if data.database}
 									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('database')}>
-										<Icon icon={Database} size={17} />
+										<Icon icon={Database} size={16} />
 										<span>{m.workspace_database()}</span>
 									</button>
 								{/if}
 								{#if ws.deploy}
 									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('deployments')}>
-										<Icon icon={History} size={17} />
+										<Icon icon={History} size={16} />
 										<span>{m.workspace_deployments()}</span>
 										{#if ws.rows.length}<span class="ws-m-tile-pill">{ws.rows.length}</span>{/if}
 									</button>
 								{/if}
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('issues')}>
-									<Icon icon={SquareKanban} size={17} />
+									<Icon icon={SquareKanban} size={16} />
 									<span>{m.workspace_issues()}</span>
 								</button>
 								{#if ws.deploy}
 									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('monitor')}>
-										<Icon icon={Activity} size={17} />
+										<Icon icon={Activity} size={16} />
 										<span>{m.workspace_monitor()}</span>
 									</button>
 								{/if}
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('usage')}>
-									<Icon icon={Coins} size={17} />
+									<Icon icon={Coins} size={16} />
 									<span>{m.workspace_usage()}</span>
 								</button>
 							</div>
@@ -1633,16 +1633,16 @@
 							<div class="ws-m-tools-grid">
 								{#if data.address}
 									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('domain')}>
-										<Icon icon={Globe} size={17} />
+										<Icon icon={Globe} size={16} />
 										<span>{m.workspace_domain()}</span>
 									</button>
 								{/if}
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('seo')}>
-									<Icon icon={Search} size={17} />
+									<Icon icon={Search} size={16} />
 									<span>{m.workspace_seo()}</span>
 								</button>
 								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('settings')}>
-									<Icon icon={Settings} size={17} />
+									<Icon icon={Settings} size={16} />
 									<span>{m.project_settings()}</span>
 								</button>
 							</div>
@@ -2599,7 +2599,7 @@
 			{#snippet spine()}
 				<div class="ws-spine-group">
 					<a href="/" class="ws-spine-brand" aria-label={m.app_name()} title={m.app_name()}>
-						<Mascot agent="nomi" size={30} live mood={kodaMood === 'thinking' ? 'thinking' : 'idle'} />
+						<Mascot agent="nomi" size={32} live mood={kodaMood === 'thinking' ? 'thinking' : 'idle'} />
 					</a>
 					<a href="/" class="ws-spine-btn" aria-label={m.nav_home()} title={m.nav_home()}>
 						<Icon icon={House} size={16} />
@@ -2681,7 +2681,7 @@
 					</a>
 
 					<div class="ws-app-card">
-						<Mascot agent="koda" size={22} live mood={kodaMood} />
+						<Mascot agent="koda" size={20} live mood={kodaMood} />
 						<div class="ws-app-card-copy">
 							<span class="ws-app-card-name">{ws.project.name}</span>
 							<span class="ws-app-card-meta">
@@ -2790,7 +2790,7 @@
 						</button>
 
 						<div class="ws-id-group">
-							<Mascot agent="koda" size={18} live mood={kodaMood} />
+							<Mascot agent="koda" size={20} live mood={kodaMood} />
 							{#if ws.projectRenaming}
 								<form class="ws-rename-form" onsubmit={submitInlineRename}>
 									<input

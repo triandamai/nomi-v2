@@ -769,6 +769,10 @@
 		display: none;
 	}
 
+	.dm-val-cell {
+		min-width: 0;
+	}
+
 	.dm-val-inner {
 		display: flex;
 		align-items: center;

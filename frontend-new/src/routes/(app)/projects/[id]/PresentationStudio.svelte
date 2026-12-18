@@ -360,7 +360,7 @@
 {#snippet soraIdlePrompt()}
 	{#if showSoraIdle}
 		<div class="ps-sora-idle" data-testid="sora-idle-prompt">
-			<Mascot agent="sora" size={28} live mood="idle" />
+			<Mascot agent="sora" size={32} live mood="idle" />
 			<p class="ps-sora-idle-title">Ask Sora to refine this deck</p>
 			<p class="ps-sora-idle-body">
 				Reorder slides, tighten headlines, update speaker notes, or switch the tone.

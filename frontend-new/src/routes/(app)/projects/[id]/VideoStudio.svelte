@@ -370,7 +370,7 @@
 {#snippet soraIdlePrompt()}
 	{#if showSoraIdle}
 		<div class="vs-sora-idle" data-testid="sora-idle-prompt">
-			<Mascot agent="sora" size={28} live mood="idle" />
+			<Mascot agent="sora" size={32} live mood="idle" />
 			<p class="vs-sora-idle-title">Ask Sora to refine this video</p>
 			<p class="vs-sora-idle-body">
 				Adjust pacing, rewrite scene captions, swap shots, or tighten the opening hook.

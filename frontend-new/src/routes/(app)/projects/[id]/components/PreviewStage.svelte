@@ -942,7 +942,7 @@
 		min-width: 0;
 		flex: 1;
 		width: 100%;
-		padding: 10px;
+		padding: 0;
 		overflow: hidden;
 	}
 
@@ -956,10 +956,10 @@
 		flex: 1;
 		overflow: hidden;
 		border-radius: 12px;
-		border: 1px solid var(--nv-border-strong);
+		border: 0;
 		outline: none;
 		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-card);
+		box-shadow: none;
 	}
 
 	.pvs-mobile-desktop-wrap {
