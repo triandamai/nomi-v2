@@ -1,18 +1,23 @@
 import type { DeployOverview } from '$lib/adapters/api';
 import type { PublishState } from '$lib/projects/deploy';
 import type { TreeEntry } from '$lib/projects/code';
-import type { PhonePill } from '$lib/ds/projects/PhoneWorkspaceNav.svelte';
 
-// The phone workspace's own reading of the shared state (Mobile Build contract, docs/ux/work/
-// phone-build/40-ux-contract.md): the publish pill per role (§2), the failed publish's card (G3,
-// G8), the publish that went live while it was open, and Code's tree as phone rows.
+export type PhonePill =
+	| { kind: 'none' }
+	| { kind: 'idle' }
+	| { kind: 'ready'; count: number; onpublish: () => void }
+	| { kind: 'publishing'; elapsed: string }
+	| { kind: 'failed'; onretry?: () => void }
+	| { kind: 'ask'; busy?: boolean; onask: () => void }
+	| { kind: 'asked'; onopen: () => void };
 
-/** One sheet at a time on a phone: the desktop's tools, the confirms and the phone's own. */
 export type PhoneSheet =
 	| 'tools'
 	| 'publish'
 	| 'mine'
 	| 'deployments'
+	| 'issues'
+	| 'usage'
 	| 'domain'
 	| 'seo'
 	| 'monitor'

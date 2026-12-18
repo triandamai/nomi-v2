@@ -5,15 +5,18 @@ import { clock as appClock } from '$lib/clock';
 import { deployRows, initialStages, publishState, publishing } from '$lib/projects/deploy';
 import type { BoardColumn, DeployOverview, ExportSummary, IssueBoard, MetricsRange, ProjectUsage, QueryResult } from '$lib/adapters/api';
 import { moveOnBoard } from '$lib/projects/issues';
-import { toasts } from '$lib/ds/overlays/toasts.svelte';
-import type { PaneView } from '$lib/ds/projects/PaneTabs.svelte';
-import type { SubdomainCheck } from '$lib/ds/projects/SubdomainField.svelte';
+import { toasts } from '$lib/toasts';
 import type { DatabaseView, Monitoring, RelayView, TransferTarget } from '$lib/server/workspace';
 import { analyticsSummary, clientErrorRows, monitorStats, resourceRows, siteStats, sourceRows, topPageRows, trafficBars } from '$lib/projects/monitor';
 import { usageView } from '$lib/projects/usage';
 import { getLocale } from '$lib/paraglide/runtime';
-import type { CodeLine } from '$lib/ds/chat/code';
 import { fileTree, firstFile, quoteLines } from '$lib/projects/code';
+
+export type PaneView = 'preview' | 'design' | 'code' | 'terminal';
+export type SubdomainCheck = { state: 'idle' } | { state: 'checking' } | { state: 'available' } | { state: 'taken'; message: string; suggestions?: string[] };
+export type CodeKind = 'keyword' | 'string' | 'fn' | 'number' | 'type' | 'comment' | 'punct';
+export type CodeToken = { text: string; kind?: CodeKind };
+export type CodeLine = CodeToken[];
 import { SandboxRuntime } from '$lib/projects/sandbox.svelte';
 import { DeviceRuntime } from '$lib/projects/device.svelte';
 import { deviceHref } from '$lib/projects/device';
@@ -292,6 +295,24 @@ export class Workspace {
 		}
 		await this.refresh();
 	}
+
+	cancellingPublish = $state(false);
+	cancelPublish = async (publishId?: string) => {
+		const target = publishId ?? this.deploy?.publishes.find((one) => one.status === 'running')?.id;
+		if (!target || this.cancellingPublish) return;
+		this.cancellingPublish = true;
+		try {
+			const response = await fetch(`/projects/${this.project.id}/deploy?publishId=${encodeURIComponent(target)}`, { method: 'DELETE' }).catch(() => null);
+			if (!response || !response.ok) {
+				const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+				toasts.show({ kind: 'error', title: body?.error || m.action_failed() });
+				return;
+			}
+			await this.refresh();
+		} finally {
+			this.cancellingPublish = false;
+		}
+	};
 
 	// ── The sandbox ───────────────────────────────────────────────────────────────────────────
 	/** The project runs on this device (WebContainer) instead of the sandbox: the person chose "Use your device instead". */

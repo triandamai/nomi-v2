@@ -22,15 +22,13 @@ export const load: PageServerLoad = async (event) => {
 	const loaded = await loadProject(event, event.params.id);
 	if (!loaded.project) error(loaded.status === 404 || loaded.status === 403 ? 404 : 503, { message: loaded.status === 404 || loaded.status === 403 ? m.workspace_project_missing() : m.error_title() });
 	const id = event.params.id;
-	// A video opens in Video Maker Studio: its chat with Sora and its newest video.
 	if (loaded.project.kind === 'video') {
 		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadVideo(event, loaded.project.session_id)]);
-		return { ...chat, kind: 'video' as const, title: loaded.project.name, project: loaded.project, studio };
+		return { ...chat, v4: true as const, kind: 'video' as const, title: loaded.project.name, project: loaded.project, studio };
 	}
-	// A presentation opens in Presentation Studio: its chat with Sora and its newest deck.
 	if (loaded.project.kind === 'presentation') {
 		const [chat, studio] = await Promise.all([loadChatPage(event, loaded.project.session_id), loadDeck(event, loaded.project.session_id)]);
-		return { ...chat, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
+		return { ...chat, v4: true as const, kind: 'presentation' as const, title: loaded.project.name, project: loaded.project, studio };
 	}
 	// A site keeps no data unless Koda gave it some: Database shows only when there are tables.
 	const [chat, deploy, address, people, secrets, showcase, sandbox, database, ownDomains, designLoaded] = await Promise.all([
@@ -49,7 +47,7 @@ export const load: PageServerLoad = async (event) => {
 	const token = event.locals.accessToken;
 	const preview = loaded.project.stack === 'static' && loaded.project.files.some((file) => file.path === 'index.html') && token ? `/projects/${id}/preview/~${sealPreview(id, token)}/` : null;
 	// Only `run` is read from the address (not the path): reading more would run this whole load again on every `?open=` tidy.
-	return { ...chat, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio };
+	return { ...chat, v4: true as const, preview, title: loaded.project.name, project: loaded.project, live: loaded.live, domain: loaded.domain, deploy, address, people, secrets, showcase, sandbox: usesSandbox(sandbox), deviceRun: event.url.searchParams.get(DEVICE_PARAM) === DEVICE_VALUE, database, ownDomains, design: designLoaded.studio };
 };
 
 const refused = (sent: { status: number; message: string }) => fail(sent.status, { message: sent.message || m.action_failed() });
