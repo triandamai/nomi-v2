@@ -186,7 +186,7 @@
 			detail={m.issues_none_body()}
 		/>
 	{:else}
-		<div class="ip-mobile-tabs" data-nv-scroll role="tablist" aria-label={m.issues_board_label()}>
+		<div class="ip-mobile-tabs" role="tablist" aria-label={m.issues_board_label()}>
 			<button
 				type="button"
 				role="tab"
@@ -270,8 +270,8 @@
 										<div class="ip-card-top">
 											<span class="ip-issue-num">#{issue.number}</span>
 											<div class="ip-badges">
-												<Badge tone="neutral">{KIND_LABELS[issue.kind]()}</Badge>
-												<Badge tone={severityTone(issue.severity)}>{SEVERITY_LABELS[issue.severity]()}</Badge>
+												<Badge tone="neutral">{KIND_LABELS[issue.kind]?.() ?? issue.kind}</Badge>
+												<Badge tone={severityTone(issue.severity)}>{SEVERITY_LABELS[issue.severity]?.() ?? issue.severity}</Badge>
 												{#if issue.points}
 													<Badge tone="neutral">{m.board_points({ count: issue.points })}</Badge>
 												{/if}
@@ -355,10 +355,8 @@
 
 	.ip-mobile-tabs {
 		display: none;
+		flex-wrap: wrap;
 		gap: 6px;
-		overflow-x: auto;
-		overscroll-behavior: contain;
-		touch-action: pan-x pan-y;
 		padding-bottom: 4px;
 	}
 
@@ -607,6 +605,7 @@
 	@container (max-width: 440px) {
 		.ip-tab {
 			min-height: 44px;
+			padding: 0 10px;
 		}
 
 		.ip-chat-link {

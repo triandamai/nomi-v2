@@ -676,7 +676,7 @@
 		}
 
 		.mu-range-bar :global(.nv-seg-opt) {
-			min-height: 38px;
+			min-height: 44px;
 			height: auto;
 			font-size: var(--nv-text-control);
 		}
@@ -701,6 +701,26 @@
 			height: auto;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
+		}
+	}
+
+	@container (max-width: 380px) {
+		.mu-usage-body :global(.dv-table th),
+		.mu-usage-body :global(.dv-table td) {
+			padding: 9px 8px;
+			font-size: var(--nv-text-meta);
+		}
+
+		.mu-usage-body :global(.dv-table th:first-child),
+		.mu-usage-body :global(.dv-table td:first-child) {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+
+		.mu-usage-body :global(.dv-table th:not(:first-child)),
+		.mu-usage-body :global(.dv-table td:not(:first-child)) {
+			white-space: nowrap;
+			text-align: end;
 		}
 	}
 

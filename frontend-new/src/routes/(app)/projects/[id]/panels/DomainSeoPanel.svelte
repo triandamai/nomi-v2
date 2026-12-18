@@ -109,6 +109,7 @@
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 	let fileInput = $state<HTMLInputElement>();
 	let localBannerUrl = $state<string | null>(null);
+	const bannerUrlId = $props.id();
 
 	const baseSuffix = $derived(
 		address?.base_domain ??
@@ -561,7 +562,7 @@
 					/>
 
 					<div class="dm-sec">
-						<span class="dm-field-head">{m.seo_banner_label()}</span>
+						<label class="dm-field-head" for={bannerUrlId}>{m.seo_banner_label()}</label>
 						<span class="dm-meta">{m.seo_banner_hint()}</span>
 						{#if canEditSeo}
 							<div class="dm-banner-actions">
@@ -592,7 +593,7 @@
 							</div>
 						{/if}
 						<Input
-							label={m.seo_banner_label()}
+							id={bannerUrlId}
 							bind:value={seoOgImageUrl}
 							inputmode="url"
 							maxlength={2048}
@@ -605,7 +606,7 @@
 						<span class="dm-field-head">{m.seo_card_label()}</span>
 						<Segmented
 							ariaLabel={m.seo_card_label()}
-							size="sm"
+							size="md"
 							value={seoTwitterCard}
 							options={[
 								{ value: 'summary_large_image', label: m.seo_card_large() },
@@ -928,6 +929,8 @@
 	.dm-og-large,
 	.dm-og-compact {
 		display: flex;
+		width: 100%;
+		max-width: 480px;
 		overflow: hidden;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border-strong);
@@ -1126,6 +1129,20 @@
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+
+		.dm-addr-end :global(.nv-btn) {
+			min-width: 44px;
+			min-height: 44px;
+			width: 44px;
+			height: 44px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.dm-root :global(.nv-seg-opt) {
+			min-height: 44px;
+			height: auto;
 			font-size: var(--nv-text-control);
 		}
 	}

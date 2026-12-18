@@ -443,7 +443,39 @@ describe('IssuesPanel', () => {
 			props: { columns: SAMPLE_BOARD, onMove, onRetryIssue, onAskKodaFix },
 		});
 		expect(mobHost.scrollWidth).toBeLessThanOrEqual(mobHost.clientWidth);
+		const tabList = mobHost.querySelector('[role="tablist"]') as HTMLElement;
+		expect(tabList.scrollWidth).toBeLessThanOrEqual(tabList.clientWidth);
+		const tabs = Array.from(tabList.querySelectorAll('[role="tab"]')) as HTMLElement[];
+		expect(tabs.length).toBe(5);
+		const tabListRect = tabList.getBoundingClientRect();
+		for (const tab of tabs) {
+			const r = tab.getBoundingClientRect();
+			expect(r.height).toBeGreaterThanOrEqual(44);
+			expect(r.right).toBeLessThanOrEqual(tabListRect.right + 1);
+		}
 		mobHost.remove();
+
+		const unknownKindHost = inRoot(600, 'dark');
+		const exoticColumns: BoardColumn[] = [
+			{
+				...SAMPLE_BOARD[0],
+				issues: [
+					{
+						...SAMPLE_BOARD[0].issues[0],
+						number: 99,
+						kind: 'chore' as BoardColumn['issues'][number]['kind'],
+						severity: 'urgent' as BoardColumn['issues'][number]['severity'],
+					},
+				],
+			},
+		];
+		await render(IssuesPanel, {
+			target: unknownKindHost,
+			props: { columns: exoticColumns, onMove },
+		});
+		expect(unknownKindHost.textContent).toContain('chore');
+		expect(unknownKindHost.textContent).toContain('urgent');
+		unknownKindHost.remove();
 
 		const emptyBoardHost = inRoot(600, 'dark');
 		await render(IssuesPanel, {
@@ -497,7 +529,7 @@ describe('DomainSeoPanel', () => {
 		expect(onCheckDomain).toHaveBeenCalledWith('kopikita.id');
 		domHost.remove();
 
-		const seoHost = inRoot(720, 'light');
+		const seoHost = inRoot(1240, 'light');
 		await render(DomainSeoPanel, {
 			target: seoHost,
 			props: {
@@ -510,6 +542,10 @@ describe('DomainSeoPanel', () => {
 			},
 		});
 		expect(seoHost.textContent).toContain('Warung Kopi Kita');
+		const ogPreview = seoHost.querySelector('.dm-og-large') as HTMLElement;
+		expect(ogPreview.getBoundingClientRect().width).toBeLessThanOrEqual(520);
+		const bannerLabelMatches = (seoHost.textContent ?? '').match(/Share banner \(og:image\)/g) ?? [];
+		expect(bannerLabelMatches.length).toBe(1);
 		await userEvent.click(page.getByRole('button', { name: 'Save SEO' }));
 		expect(onSaveSeo).toHaveBeenCalledTimes(1);
 		seoHost.remove();
@@ -781,7 +817,25 @@ describe('PublishShareExportDialogs', () => {
 			});
 			expect(h3.scrollWidth).toBeLessThanOrEqual(h3.clientWidth);
 			expect((await page.getByRole('button', { name: 'Check now' }).element()).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			const extLink = h3.querySelector('a[aria-label="Open in a new tab"]') as HTMLElement;
+			expect(extLink.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			expect(extLink.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
 			h3.remove();
+
+			const h3Seo = inRoot(width, theme);
+			await render(DomainSeoPanel, {
+				target: h3Seo,
+				props: {
+					mode: 'seo',
+					seoTitle: 'Warung Kopi Kita',
+					previewHost: 'warungkopi.apps.nomi.build',
+					canEditSeo: true,
+				},
+			});
+			expect(h3Seo.scrollWidth).toBeLessThanOrEqual(h3Seo.clientWidth);
+			const cardRadio = page.getByRole('radio', { name: 'Large banner' });
+			expect((await cardRadio.element()).getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			h3Seo.remove();
 
 			const h4 = inRoot(width, theme);
 			await render(MonitorUsagePanel, {
@@ -789,6 +843,8 @@ describe('PublishShareExportDialogs', () => {
 				props: { mode: 'usage', usage: SAMPLE_USAGE },
 			});
 			expect(h4.scrollWidth).toBeLessThanOrEqual(h4.clientWidth);
+			const modelScroll = h4.querySelector('[aria-label="By model"] [data-nv-scroll]') as HTMLElement;
+			expect(modelScroll.scrollWidth).toBeLessThanOrEqual(modelScroll.clientWidth);
 			h4.remove();
 		}
 	});

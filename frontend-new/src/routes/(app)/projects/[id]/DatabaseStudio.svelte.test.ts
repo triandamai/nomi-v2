@@ -251,8 +251,16 @@ describe('DatabaseStudio (v4)', () => {
 				props: baseProps({ compact: true, section: 'tables' }),
 			});
 			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
-			const navBtn = host.querySelector('nav button') as HTMLElement;
-			expect(navBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			const nav = host.querySelector('nav') as HTMLElement;
+			expect(nav.scrollWidth).toBeLessThanOrEqual(nav.clientWidth);
+			const navBtns = Array.from(nav.querySelectorAll('button')) as HTMLElement[];
+			expect(navBtns.length).toBe(5);
+			const navRect = nav.getBoundingClientRect();
+			for (const btn of navBtns) {
+				const r = btn.getBoundingClientRect();
+				expect(r.height).toBeGreaterThanOrEqual(44);
+				expect(r.right).toBeLessThanOrEqual(navRect.right + 1);
+			}
 			host.remove();
 
 			const sqlHost = inRoot(width, theme);

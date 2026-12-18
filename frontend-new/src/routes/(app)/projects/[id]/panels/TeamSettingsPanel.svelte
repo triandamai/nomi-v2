@@ -927,7 +927,7 @@
 		}
 
 		.ts-root :global(.nv-seg-opt) {
-			min-height: 38px;
+			min-height: 44px;
 			height: auto;
 			font-size: var(--nv-text-control);
 		}

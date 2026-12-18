@@ -295,7 +295,7 @@
 		/>
 	{:else}
 		<div class="ds-layout" data-compact={compact ? 'true' : undefined}>
-			<nav class="ds-nav" aria-label={m.database_nav_label()} data-nv-scroll>
+			<nav class="ds-nav" aria-label={m.database_nav_label()}>
 				{#each navItems as item (item.id)}
 					{@const active = section === item.id}
 					<button
@@ -1006,9 +1006,9 @@
 	.ds-layout[data-compact='true'] .ds-nav {
 		width: 100%;
 		flex-direction: row;
-		overflow-x: auto;
-		overscroll-behavior: contain;
-		touch-action: pan-x pan-y;
+		flex-wrap: wrap;
+		overflow-x: visible;
+		gap: 6px;
 		padding-inline-end: 0;
 		padding-bottom: 10px;
 		border-inline-end: 0;
@@ -1658,9 +1658,9 @@
 		.ds-nav {
 			width: 100%;
 			flex-direction: row;
-			overflow-x: auto;
-			overscroll-behavior: contain;
-			touch-action: pan-x pan-y;
+			flex-wrap: wrap;
+			overflow-x: visible;
+			gap: 6px;
 			padding-inline-end: 0;
 			padding-bottom: 10px;
 			border-inline-end: 0;
@@ -1671,7 +1671,7 @@
 	@container (max-width: 440px) {
 		.ds-nav-btn {
 			min-height: 44px;
-			padding: 0 12px;
+			padding: 0 10px;
 			border-radius: var(--nv-r-md);
 		}
 
@@ -1722,7 +1722,7 @@
 		}
 
 		.ds-root :global(.nv-seg-opt) {
-			min-height: 38px;
+			min-height: 44px;
 			height: auto;
 			font-size: var(--nv-text-control);
 		}
