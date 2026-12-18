@@ -9,7 +9,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_i18n::Locale;
-use nomi_mail::layout::{Action, BrandedEmail, Sender};
+use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, Sender};
 use nomi_mail::Mailer;
 
 use crate::notification_settings::{self, Category, Channels};
@@ -117,7 +117,7 @@ fn email_for(to: String, notice: &Notice, locale: Locale, unsubscribe: Option<&s
         let at = links.len().saturating_sub(2);
         links.insert(at, Action { label: locale.t("email.notification_settings"), url: format!("{app}/settings/notifications") });
     }
-    let mut email = email.build_with_links(&links);
+    let mut email = email.build_with_options(&links, &EmailOptions { lang: Some(locale.code().into()), ..Default::default() });
     email.list_unsubscribe = one_click;
     email
 }
@@ -138,7 +138,10 @@ pub fn email_address(to: String, title: String, paragraphs: Vec<String>, action:
         crew_label: locale.t("email.crew_label"),
         footer: format!("{reason} {}", locale.t("email.tagline")),
     }
-    .build_with_links(&crate::unsubscribe::footer(crate::public_url::app_url().as_deref(), locale, None).0);
+    .build_with_options(
+        &crate::unsubscribe::footer(crate::public_url::app_url().as_deref(), locale, None).0,
+        &EmailOptions { lang: Some(locale.code().into()), ..Default::default() },
+    );
     tokio::spawn(async move {
         if let Err(e) = mailer().send(email).await {
             tracing::warn!(error = %e, "failed to send an email");

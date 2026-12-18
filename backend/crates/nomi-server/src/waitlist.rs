@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_i18n::Locale;
-use nomi_mail::layout::{Action, BrandedEmail, Callout, EmailOptions, Sender};
+use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, PersonalEmail, Sender};
 use nomi_mail::Mailer;
 
 pub const BUSINESS_TYPES: [&str; 5] = ["umkm", "small_business", "company", "freelancer", "other"];
@@ -238,7 +238,7 @@ pub async fn join(pool: &PgPool, input: &Join, ip_hash: &str) -> Result<Joined, 
     })
 }
 
-pub fn verification_email(to: &str, name: &str, verify_token: &str, unsubscribe_token: &str, locale: Locale, launch_date: NaiveDate) -> nomi_mail::Email {
+pub fn verification_email(to: &str, name: &str, verify_token: &str, _unsubscribe_token: &str, locale: Locale, launch_date: NaiveDate) -> nomi_mail::Email {
     let date = short_date(launch_date, locale);
     let app = crate::public_url::app_url();
     let action = app.as_deref().map(|app| Action {
@@ -254,12 +254,20 @@ pub fn verification_email(to: &str, name: &str, verify_token: &str, unsubscribe_
         locale.tf("waitlist.verify_launch", &[("date", &date)]),
         locale.t("waitlist.verify_ignore"),
     ];
-    let options = EmailOptions {
-        header_tag: Some(locale.t("waitlist.verify_header_tag")),
-        eyebrow: Some(locale.t("waitlist.verify_eyebrow")),
-        ..Default::default()
+    let email = BrandedEmail {
+        sender: Sender::nomi(),
+        to: to.to_string(),
+        preheader: paragraphs.first().map(|p| p.chars().take(120).collect()).unwrap_or_default(),
+        subject: locale.t("waitlist.verify_subject"),
+        title,
+        paragraphs,
+        highlight: None,
+        action,
+        notes: Vec::new(),
+        crew_label: locale.t("email.crew_label"),
+        footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
     };
-    branded(to, locale.t("waitlist.verify_subject"), title, paragraphs, action, locale, Some(unsubscribe_token), app.as_deref(), &options, false)
+    email.build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
 }
 
 pub fn spawn_verification(pool: PgPool, entry_id: Uuid) {
@@ -499,36 +507,45 @@ pub fn welcome_email(
 ) -> nomi_mail::Email {
     let date = short_date(launch_date, locale);
     let app = crate::public_url::app_url();
-    let hub_action = app.as_deref().map(|app| Action {
-        label: locale.t("waitlist.welcome_action"),
-        url: format!("{app}/waitlist/verify/{verify_token}"),
-    });
-    let secondary_action = app.as_deref().map(|app| Action {
-        label: locale.t("waitlist.welcome_secondary_action"),
-        url: format!("{app}/manifesto"),
-    });
-    let referral_url = app.as_deref().map(|app| format!("{app}/?ref={referral_code}"));
-    let title = match name.trim() {
-        "" => locale.t("waitlist.welcome_title"),
-        name => locale.tf("waitlist.welcome_title_named", &[("name", name)]),
+    let greeting = match name.trim() {
+        "" => locale.t("waitlist.wave_greeting"),
+        name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
     };
     let paragraphs = vec![
+        greeting,
         locale.t("waitlist.welcome_story"),
         locale.tf("waitlist.welcome_launch", &[("date", &date)]),
-        locale.t("waitlist.welcome_manifesto"),
+        locale.t("waitlist.welcome_referral_body"),
     ];
-    let options = EmailOptions {
-        header_tag: Some(locale.t("waitlist.welcome_header_tag")),
-        eyebrow: Some(locale.t("waitlist.welcome_eyebrow")),
-        secondary_action,
-        callout: Some(Callout {
-            eyebrow: locale.t("waitlist.welcome_referral_eyebrow"),
-            body: locale.t("waitlist.welcome_referral_body"),
-            detail: referral_url,
-        }),
-        signoff: Some(locale.t("waitlist.welcome_signoff")),
-    };
-    branded(to, locale.t("waitlist.welcome_subject"), title, paragraphs, hub_action, locale, Some(unsubscribe_token), app.as_deref(), &options, true)
+    let mut links = Vec::new();
+    if let Some(app) = app.as_deref() {
+        links.push(Action {
+            label: locale.t("waitlist.welcome_action"),
+            url: format!("{app}/waitlist/verify/{verify_token}"),
+        });
+        links.push(Action {
+            label: locale.t("waitlist.welcome_referral_eyebrow"),
+            url: format!("{app}/?ref={referral_code}"),
+        });
+    }
+    let footer_links = app
+        .as_deref()
+        .map(|app| vec![Action { label: locale.t("email.unsubscribe"), url: format!("{app}/unsubscribe/{unsubscribe_token}") }])
+        .unwrap_or_default();
+    let mut email = PersonalEmail {
+        to: to.to_string(),
+        subject: locale.t("waitlist.welcome_subject"),
+        lang: locale.code().into(),
+        paragraphs,
+        links,
+        signoff: locale.t("waitlist.welcome_signoff"),
+        footer: locale.t("waitlist.reason"),
+        footer_links,
+    }
+    .build();
+    email.from = Some(CEO_EMAIL_FROM.into());
+    email.reply_to = Some(CEO_EMAIL_FROM.into());
+    email
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1204,12 +1221,29 @@ pub fn wave_email(
     };
     let action = url.filter(|_| !action_label.trim().is_empty()).map(|url| Action { label: action_label.trim().to_string(), url });
     let from_ceo = sender == "ceo";
+    if from_ceo {
+        let (footer_links, _) = crate::unsubscribe::footer(app, locale, token);
+        let unsub_only: Vec<Action> = footer_links.into_iter().take(usize::from(token.is_some())).collect();
+        let mut email = PersonalEmail {
+            to: to.to_string(),
+            subject: subject.to_string(),
+            lang: locale.code().into(),
+            paragraphs,
+            links: action.into_iter().collect(),
+            signoff: locale.t("waitlist.welcome_signoff"),
+            footer: locale.t("waitlist.reason"),
+            footer_links: unsub_only,
+        }
+        .build();
+        email.from = Some(CEO_EMAIL_FROM.into());
+        email.reply_to = Some(CEO_EMAIL_FROM.into());
+        return email;
+    }
     let options = EmailOptions {
-        header_tag: Some(locale.t(if from_ceo { "waitlist.wave_ceo_header_tag" } else { "waitlist.wave_header_tag" })),
-        signoff: from_ceo.then(|| locale.t("waitlist.welcome_signoff")),
+        lang: Some(locale.code().into()),
         ..Default::default()
     };
-    branded(to, subject.to_string(), subject.to_string(), paragraphs, action, locale, token, app, &options, from_ceo)
+    branded(to, subject.to_string(), subject.to_string(), paragraphs, action, locale, token, app, &options, false)
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -1524,6 +1558,11 @@ mod tests {
         let ceo_email = wave_email("budi@kopisenja.id", "Kenalan dulu", "Halo semua.", "Baca manifesto", "/manifesto", "ceo", "Budi", Locale::Id, Some("tok"), Some("https://nomi.build"));
         assert_eq!(ceo_email.from.as_deref(), Some(CEO_EMAIL_FROM));
         assert_eq!(ceo_email.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
+        assert!(ceo_email.inline_images.is_empty(), "CEO launch/wave letters skip marketing attachments");
+        let ceo_html = ceo_email.html.as_deref().unwrap_or_default();
+        assert!(!ceo_html.contains("role=\"presentation\""));
+        assert!(ceo_html.contains("https://nomi.build/unsubscribe/tok"), "keeps UU PDP unsubscribe link in footer");
+        assert_eq!(ceo_email.list_unsubscribe, None, "personal founder launch letters omit bulk List-Unsubscribe header for Primary inbox");
     }
 
     #[test]
@@ -1541,5 +1580,36 @@ mod tests {
         assert_eq!(public_display_name("", "", "mario@alif.build"), "ma***@alif.build");
         assert_eq!(public_display_name("", "Budi Santoso", "budi@kopi.id"), "Budi S.");
         assert_eq!(public_display_name("Kopi Senja", "Budi", "budi@kopi.id"), "Kopi Senja");
+    }
+
+    #[test]
+    fn waitlist_emails_use_transactional_and_deliverable_defaults() {
+        let launch = NaiveDate::from_ymd_opt(2027, 2, 7).unwrap();
+        let verify = verification_email("budi@kopisenja.id", "Budi", "vtok", "utok", Locale::Id, launch);
+        assert_eq!(verify.list_unsubscribe, None, "transactional confirmation email should not carry bulk List-Unsubscribe");
+        assert_eq!(verify.inline_images.len(), 2, "carry only the official Light and Dark Nomi logo lockups");
+        let verify_html = verify.html.unwrap();
+        assert!(verify_html.contains(r#"<html lang="id">"#));
+        assert!(!verify_html.contains("opacity:0"));
+        assert!(!verify_html.contains("class=\"footer-links\""), "keep verification email single-link for Primary inbox");
+
+        let welcome_id = welcome_email("budi@kopisenja.id", "Budi", "utok", "vtok", "BUDI2027", Locale::Id, launch);
+        assert_eq!(welcome_id.from.as_deref(), Some(CEO_EMAIL_FROM));
+        assert_eq!(welcome_id.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
+        assert_eq!(welcome_id.list_unsubscribe, None, "1:1 founder intro omits bulk List-Unsubscribe so Gmail routes to Primary");
+        assert!(welcome_id.inline_images.is_empty(), "personal founder letter has zero attachments");
+        let welcome_html = welcome_id.html.unwrap();
+        assert!(welcome_html.contains(r#"<html lang="id">"#));
+        assert!(!welcome_html.contains("role=\"presentation\""), "personal founder letter avoids marketing table wrapper");
+        assert!(!welcome_html.contains("MENANGKAN HINGGA 100 JUTA TOKEN"));
+        assert!(!welcome_html.contains("SALAM DARI CEO"));
+        assert!(welcome_id.text.contains("100 juta token"));
+
+        let welcome_en = welcome_email("alice@kopisenja.id", "Alice", "utok", "vtok", "ALICE123", Locale::En, launch);
+        assert!(welcome_en.inline_images.is_empty());
+        assert_eq!(welcome_en.list_unsubscribe, None);
+        assert!(welcome_en.html.unwrap().contains(r#"<html lang="en">"#));
+        assert!(!welcome_en.text.contains("WIN UP TO 100M"));
+        assert!(welcome_en.text.contains("100M"));
     }
 }
