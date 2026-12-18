@@ -1,6 +1,5 @@
 <script lang="ts">
 	import {
-		AtSign,
 		Check,
 		Copy,
 		Database,
@@ -12,6 +11,7 @@
 		MessageCircle,
 		Rocket,
 		Send,
+		Share2,
 		Square,
 		Users,
 	} from '@lucide/svelte';
@@ -308,7 +308,7 @@
 			size="md"
 			onclose={onCloseShare}
 		>
-			<div class="pse-body" data-pse-body="" {@attach trackScrollFade}>
+			<div class="pse-body" data-pse-body="" data-pse-share="" {@attach trackScrollFade}>
 				<div class="pse-link-bar">
 					<span class="pse-link-host">{displayHost}</span>
 					<Button variant="secondary" size="sm" onclick={() => void copyShareUrl()}>
@@ -326,25 +326,27 @@
 
 				{#if sharePreview}
 					<div class="pse-og-card">
-						{#if sharePreview.image}
-							<img src={sharePreview.image} alt="" class="pse-og-thumb" />
-						{:else}
-							<span class="pse-og-empty" aria-hidden="true">
-								<Icon icon={Image} size={18} />
-							</span>
-						{/if}
-						<div class="pse-og-copy">
-							<span class="pse-meta">{displayHost}</span>
-							<span class="pse-og-title">{sharePreview.title}</span>
-							{#if sharePreview.description}
-								<span class="pse-og-desc">{sharePreview.description}</span>
+						<div class="pse-og-main">
+							{#if sharePreview.image}
+								<img src={sharePreview.image} alt="" class="pse-og-thumb" />
+							{:else}
+								<span class="pse-og-empty" aria-hidden="true">
+									<Icon icon={Image} size={18} />
+								</span>
 							{/if}
-							{#if onEditSeo}
-								<button type="button" class="pse-inline-link" onclick={onEditSeo}>
-									{m.bshare_edit_preview()}
-								</button>
-							{/if}
+							<div class="pse-og-copy">
+								<span class="pse-meta pse-og-host">{displayHost}</span>
+								<span class="pse-og-title">{sharePreview.title}</span>
+								{#if sharePreview.description}
+									<span class="pse-og-desc">{sharePreview.description}</span>
+								{/if}
+							</div>
 						</div>
+						{#if onEditSeo}
+							<button type="button" class="pse-og-edit-strip" onclick={onEditSeo}>
+								{m.bshare_edit_preview()}
+							</button>
+						{/if}
 					</div>
 				{/if}
 
@@ -371,11 +373,13 @@
 
 				{#if onInvitePeople}
 					<div class="pse-invite-card">
-						<span class="pse-invite-icon" aria-hidden="true">
-							<Icon icon={Users} size={15} />
-						</span>
 						<div class="pse-vis-copy">
-							<span class="pse-row-title">{m.bshare_together()}</span>
+							<span class="pse-invite-head">
+								<span class="pse-invite-icon" aria-hidden="true">
+									<Icon icon={Users} size={15} />
+								</span>
+								<span class="pse-row-title">{m.bshare_together()}</span>
+							</span>
 							<span class="pse-meta">{m.bshare_together_help({ name: 'Koda' })}</span>
 						</div>
 						<Button variant="secondary" size="sm" onclick={onInvitePeople}>
@@ -411,7 +415,7 @@
 							rel="noopener noreferrer"
 							class="pse-target-link"
 						>
-							<Icon icon={AtSign} size={14} />
+							<Icon icon={Share2} size={14} />
 							<span>X</span>
 						</a>
 						<a href={`mailto:?body=${encodedUrl}`} class="pse-target-link">
@@ -660,16 +664,23 @@
 
 	.pse-og-card {
 		display: flex;
+		flex-direction: column;
 		overflow: hidden;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 	}
 
+	.pse-og-main {
+		display: flex;
+		align-items: stretch;
+		min-width: 0;
+	}
+
 	.pse-og-thumb,
 	.pse-og-empty {
-		width: 96px;
-		height: 86px;
+		width: 88px;
+		min-height: 72px;
 		flex-shrink: 0;
 		object-fit: cover;
 		background: var(--nv-surface-2);
@@ -694,6 +705,12 @@
 		padding: 10px 12px;
 	}
 
+	.pse-og-host {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	.pse-og-title {
 		font-size: var(--nv-text-body);
 		font-weight: 600;
@@ -711,16 +728,31 @@
 		white-space: nowrap;
 	}
 
-	.pse-inline-link {
-		align-self: flex-start;
-		margin-top: 2px;
-		padding: 0;
+	.pse-og-edit-strip {
+		display: flex;
+		align-items: center;
+		width: 100%;
+		min-height: 36px;
+		padding: 0 12px;
 		border: 0;
+		border-top: 1px solid var(--nv-border);
 		background: transparent;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		color: var(--nv-accent-text);
+		text-align: left;
 		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	.pse-og-edit-strip:active {
+		background: var(--nv-surface-hover);
+	}
+
+	.pse-og-edit-strip:focus-visible {
+		outline-offset: -2px;
 	}
 
 	.pse-vis-row,
@@ -737,6 +769,13 @@
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
+	}
+
+	.pse-invite-head {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		min-width: 0;
 	}
 
 	.pse-invite-icon {
@@ -877,7 +916,8 @@
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.pse-target-link:hover {
+		.pse-target-link:hover,
+		.pse-og-edit-strip:hover {
 			background: var(--nv-surface-hover);
 		}
 	}
@@ -910,7 +950,7 @@
 			bottom: 0;
 			z-index: 2;
 			flex-shrink: 0;
-			border-top: 1px solid var(--nv-border-strong);
+			border-top: 1px solid var(--nv-border);
 			background: var(--nv-elevated);
 			padding: 10px 16px max(14px, env(safe-area-inset-bottom, 0px));
 		}
@@ -919,7 +959,7 @@
 			content: '';
 			position: absolute;
 			inset-inline: 0;
-			bottom: 100%;
+			bottom: calc(100% + 1px);
 			height: 24px;
 			pointer-events: none;
 			background: linear-gradient(to bottom, transparent, var(--nv-elevated));
@@ -972,19 +1012,82 @@
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
 		}
+	}
 
-		.pse-inline-link {
-			min-height: 38px;
-			display: inline-flex;
-			align-items: center;
+	@media (max-width: 420px) {
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-grab-wrap) {
+			padding: 8px 0 2px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-head) {
+			padding: 8px 14px 10px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-body) {
+			padding: 10px 14px 12px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-foot) {
+			padding: 8px 14px max(12px, env(safe-area-inset-bottom, 0px));
 		}
 	}
 
 	@media (max-width: 360px) {
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-head) {
+			padding-inline: 12px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-body) {
+			padding-inline: 12px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-foot) {
+			padding-inline: 12px;
+		}
+	}
+
+	@container (max-width: 420px) {
+		.pse-body[data-pse-share] {
+			gap: 8px;
+		}
+
+		.pse-link-bar {
+			padding: 4px 4px 4px 10px;
+		}
+
+		.pse-og-main {
+			align-items: center;
+			gap: 10px;
+			padding: 8px 10px;
+		}
+
+		.pse-og-thumb,
+		.pse-og-empty {
+			width: 44px;
+			height: 44px;
+			min-height: 0;
+			border-radius: var(--nv-r-sm);
+		}
+
+		.pse-og-copy {
+			padding: 0;
+			gap: 1px;
+		}
+
+		.pse-og-edit-strip {
+			min-height: 36px;
+			padding: 0 10px;
+		}
+
 		.pse-vis-row,
 		.pse-invite-card {
 			flex-direction: column;
 			align-items: stretch;
+			gap: 6px;
+		}
+
+		.pse-invite-card {
+			padding: 9px 10px;
 			gap: 8px;
 		}
 
@@ -1000,6 +1103,14 @@
 
 		.pse-invite-card :global(.nv-btn) {
 			width: 100%;
+		}
+
+		.pse-targets-sec {
+			gap: 6px;
+		}
+
+		.pse-targets {
+			gap: 6px;
 		}
 	}
 

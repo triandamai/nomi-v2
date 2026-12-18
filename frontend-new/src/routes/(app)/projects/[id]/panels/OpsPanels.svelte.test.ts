@@ -934,6 +934,92 @@ describe('PublishShareExportDialogs', () => {
 		}
 	});
 
+	it('fits all four SEND TO links unclipped above a bordered Done footer at 390x844 and 320x844 with compact preview, inline invite icon, and non-@ X icon', async () => {
+		for (const [vpW, vpH, theme] of [
+			[390, 844, 'dark'],
+			[320, 844, 'light'],
+		] as const) {
+			await page.viewport(vpW, vpH);
+			const shareHost = inRoot(vpW, theme);
+			await render(PublishShareExportDialogs, {
+				target: shareHost,
+				props: {
+					projectId: 'proj-kopi',
+					projectName: 'warung-kopi',
+					liveUrl: 'https://warungkopi.apps.nomi.build',
+					shownUrl: 'warungkopi.apps.nomi.build',
+					nextNumber: 3,
+					unpublishedChanges: 0,
+					shareOpen: true,
+					sharePreview: { title: 'Warung Kopi', description: 'Menu kopi harian' },
+					showcased: false,
+					canEditShowcase: true,
+					onToggleShowcase: vi.fn(),
+					onInvitePeople: vi.fn(),
+					onEditSeo: vi.fn(),
+					onCloseShare: vi.fn(),
+				},
+			});
+
+			const panel = document.querySelector('.nv-dlg-panel') as HTMLElement;
+			const body = panel.querySelector('.nv-dlg-body') as HTMLElement;
+			const foot = panel.querySelector('.nv-dlg-foot') as HTMLElement;
+			body.scrollTop = 0;
+
+			expect(panel.scrollWidth).toBeLessThanOrEqual(panel.clientWidth + 1);
+			expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight + 1);
+
+			const panelRect = panel.getBoundingClientRect();
+			const bodyRect = body.getBoundingClientRect();
+			const footRect = foot.getBoundingClientRect();
+			const footStyle = getComputedStyle(foot);
+			expect(footStyle.borderTopWidth).toBe('1px');
+			expect(footStyle.borderTopStyle).toBe('solid');
+			expect(footStyle.borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+			expect(parseFloat(getComputedStyle(foot, '::before').bottom)).toBeGreaterThanOrEqual(foot.clientHeight + 1 - 0.5);
+
+			const waLink = panel.querySelector('a[href^="https://wa.me/?text="]') as HTMLElement;
+			const tgLink = panel.querySelector('a[href^="https://t.me/share/url"]') as HTMLElement;
+			const xLink = panel.querySelector('a[href^="https://x.com/intent/post"]') as HTMLElement;
+			const mailLink = panel.querySelector('a[href^="mailto:?body="]') as HTMLElement;
+			for (const link of [waLink, tgLink, xLink, mailLink]) {
+				const lr = link.getBoundingClientRect();
+				expect(lr.height).toBeGreaterThanOrEqual(44);
+				expect(lr.top).toBeGreaterThanOrEqual(bodyRect.top - 1);
+				expect(lr.bottom).toBeLessThanOrEqual(Math.min(bodyRect.bottom, footRect.top) + 1);
+				expect(lr.right).toBeLessThanOrEqual(panelRect.right + 1);
+			}
+
+			expect(xLink.querySelector('.lucide-at-sign')).toBeNull();
+			expect(xLink.querySelector('.lucide-share-2, .lucide-external-link')).not.toBeNull();
+
+			const ogCard = panel.querySelector('.pse-og-card') as HTMLElement;
+			const ogMain = ogCard.querySelector('.pse-og-main') as HTMLElement;
+			expect(ogMain).not.toBeNull();
+			const ogThumb = ogCard.querySelector('.pse-og-thumb, .pse-og-empty') as HTMLElement;
+			expect(ogThumb.getBoundingClientRect().width).toBeCloseTo(44, 0);
+			expect(ogThumb.getBoundingClientRect().height).toBeCloseTo(44, 0);
+			const editBtn = page.getByRole('button', { name: 'Edit preview' }).element() as HTMLElement;
+			const ogCardRect = ogCard.getBoundingClientRect();
+			const ogMainRect = ogMain.getBoundingClientRect();
+			const editRect = editBtn.getBoundingClientRect();
+			expect(editRect.top).toBeGreaterThanOrEqual(ogMainRect.bottom - 1);
+			expect(editRect.width).toBeGreaterThanOrEqual(ogCardRect.width - 4);
+
+			const inviteCard = panel.querySelector('.pse-invite-card') as HTMLElement;
+			const inviteIcon = inviteCard.querySelector('.pse-invite-icon') as HTMLElement;
+			const inviteTitle = inviteCard.querySelector('.pse-row-title') as HTMLElement;
+			const iconRect = inviteIcon.getBoundingClientRect();
+			const titleRect = inviteTitle.getBoundingClientRect();
+			const iconCenterY = iconRect.top + iconRect.height / 2;
+			const titleCenterY = titleRect.top + titleRect.height / 2;
+			expect(Math.abs(iconCenterY - titleCenterY)).toBeLessThanOrEqual(4);
+			expect(titleRect.left).toBeGreaterThanOrEqual(iconRect.right - 1);
+
+			shareHost.remove();
+		}
+	});
+
 	it('meets mobile 390px and 320px zero-overflow, >=44px button height, and >=16px input rules across all panels', async () => {
 		await page.viewport(390, 844);
 		for (const [width, theme] of [
