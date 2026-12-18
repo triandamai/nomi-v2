@@ -91,6 +91,7 @@ fn extract_hex_literals(content: &str) -> Vec<String> {
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'#' {
+            let prev_ok = i == 0 || bytes[i - 1] != b'&';
             let start = i;
             let mut j = i + 1;
             while j < bytes.len() && bytes[j].is_ascii_hexdigit() {
@@ -98,7 +99,7 @@ fn extract_hex_literals(content: &str) -> Vec<String> {
             }
             let len = j - (i + 1);
             let next_ok = j >= bytes.len() || !(bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_');
-            if (len == 6 || len == 3) && next_ok {
+            if prev_ok && (len == 6 || len == 3) && next_ok {
                 if let Some(hex) = normalize_hex(&content[start..j]) {
                     found.push(hex);
                 }
@@ -116,6 +117,38 @@ fn is_system_font(font: &str) -> bool {
         font.trim().to_lowercase().as_str(),
         "sans-serif" | "serif" | "monospace" | "system-ui" | "arial" | "helvetica" | "georgia" | "ui-sans-serif" | "ui-monospace"
     )
+}
+
+fn has_transition_all(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    for prop in ["transition", "transition-property"] {
+        let mut offset = 0usize;
+        while let Some(rel) = lower[offset..].find(prop) {
+            let pos = offset + rel;
+            let prev_ok = pos == 0
+                || !(bytes[pos - 1].is_ascii_alphanumeric() || bytes[pos - 1] == b'-' || bytes[pos - 1] == b'_');
+            let mut i = pos + prop.len();
+            while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                i += 1;
+            }
+            if prev_ok && bytes.get(i) == Some(&b':') {
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                if lower[i..].starts_with("all") {
+                    let after = i + 3;
+                    let boundary = after >= bytes.len()
+                        || matches!(bytes[after], b' ' | b'\t' | b'\n' | b'\r' | b';' | b'}' | b')' | b',');
+                    if boundary {
+                        return true;
+                    }
+                }
+            }
+            offset = pos + prop.len();
+        }
+    }
+    false
 }
 
 /// Scans Koda's built UI files against the approved handoff package.
@@ -150,11 +183,22 @@ pub fn scan_build_adherence(package: &Package, files: &[SourceFile]) -> Adherenc
         combined_lower.push_str(&lower);
         combined_lower.push('\n');
 
-        if lower.contains("--color-") || lower.contains("--nv-") || lower.contains("--bg") || lower.contains("--accent") || lower.contains(":root") {
+        if lower.contains("--color-")
+            || lower.contains("--nv-")
+            || lower.contains("--bg")
+            || lower.contains("--background")
+            || lower.contains("--primary")
+            || lower.contains("--surface")
+            || lower.contains("--fg")
+            || lower.contains("--ink")
+            || lower.contains("--accent")
+            || lower.contains(":root")
+            || lower.contains("@theme")
+        {
             has_css_custom_props = true;
         }
 
-        if lower.contains("transition: all") || lower.contains("transition:all") {
+        if has_transition_all(&lower) {
             violations.push(AdherenceViolation {
                 file: file.path.clone(),
                 kind: ViolationKind::TransitionAll,
@@ -325,5 +369,27 @@ mod tests {
         };
         assert!(report.passed());
         assert!(report.to_markdown().contains("All scanned files adhere"));
+    }
+
+    #[test]
+    fn ignores_html_entities_and_allow_discrete_while_catching_transition_property_all() {
+        let pkg = sample_package();
+        let clean = vec![SourceFile {
+            path: "src/app.css".into(),
+            content: "@theme { --background: #FAF7F2; --ink: #1C1917; --accent: #B45309; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; } .panel { transition: allow-discrete 200ms; }".into(),
+        }, SourceFile {
+            path: "src/routes/+page.svelte".into(),
+            content: "<footer>&#169; 2026 Kopi Pagi &#8212; Bandung</footer>".into(),
+        }];
+        let clean_report = scan_build_adherence(&pkg, &clean);
+        assert_eq!(clean_report.score, 100, "unexpected violations: {:?}", clean_report.violations);
+        assert!(clean_report.passed());
+
+        let bad = vec![SourceFile {
+            path: "src/app.css".into(),
+            content: ":root { --color-paper: #FAF7F2; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; } .x { transition-property:   all; }".into(),
+        }];
+        let bad_report = scan_build_adherence(&pkg, &bad);
+        assert!(bad_report.violations.iter().any(|v| v.kind == ViolationKind::TransitionAll));
     }
 }

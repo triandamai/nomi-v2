@@ -26,7 +26,42 @@ npm run stack:down
 
 # 4. Unit tests
 npm test
+npm run test:all
 ```
+
+## Sora Local Testing & Evolution Lab
+
+### Mode 1: Direct Sora Lab (`sora-lab`)
+Run fast offline structural checks and local prompt evolution loops for Sora via `sora-lab/cli.mjs`:
+
+```bash
+cd eval
+npm run sora-lab -- --help
+```
+
+### Mode 2: Antigravity CLI OpenAI Bridge (`agy-llm.mjs`)
+Run the real `nomi-orchestrator` against your local Antigravity CLI (`agy`) subscription through an OpenAI-compatible HTTP bridge (`http://127.0.0.1:4010` by default):
+
+```bash
+cd eval
+
+# 1. Verify Antigravity CLI authentication before starting
+node agy-llm.mjs --check-auth   # or: npm run agy-llm:check
+
+# 2. Start the OpenAI-compatible bridge (routes intent/memory to fastModel and tool turns to mainModel)
+npm run agy-llm
+
+# 3. Point nomi-orchestrator / eval CLI at the local bridge
+EVAL_MOCK_LLM_URL=http://host.docker.internal:4010 npm run smoke:mock
+# Or in live mode:
+EVAL_LLM_BASE_URL=http://host.docker.internal:4010/v1 EVAL_LLM_API_KEY=agy-local npm run smoke:live
+```
+
+Environment overrides for `agy-llm.mjs`:
+- `AGY_BIN` (default `/Users/marioprasetyo/.local/bin/agy`)
+- `AGY_LLM_PORT` (default `4010`)
+- `AGY_TIMEOUT_MS` (default `180000`)
+- `AGY_FAST_MODEL` / `AGY_MAIN_MODEL` / `AGY_FAST_EFFORT` / `AGY_MAIN_EFFORT`
 
 ## Triggering from Desk / GitHub Actions
 Dispatch `.github/workflows/release-eval.yml` (`workflow_dispatch`) with:

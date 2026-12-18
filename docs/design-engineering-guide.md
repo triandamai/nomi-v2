@@ -23,7 +23,7 @@ cd nomi-v2
 
 `bootstrap-designer.sh` automatically:
 1. Wires `git config core.hooksPath .githooks` (enforces **zero AI attribution** on every commit locally).
-2. Verifies Node.js, GitHub CLI auth, and every **pre-bundled repo skill**.
+2. Verifies Node.js, GitHub CLI auth, and all **50 pre-bundled repo skills**.
 3. Installs `frontend-new` dependencies (`npm ci`) if missing.
 4. Prints your active staging branch (`staging/0.1.xx`) and live URLs.
 
@@ -38,7 +38,7 @@ npm run dev
 ### 4. Zero-setup for any new AI agent
 Opening `nomi-v2` in **Antigravity, Claude Code, Cursor, or Codex** works out of the box with zero extra downloads:
 - **Root rules:** `AGENTS.md` and `CLAUDE.md` (`@AGENTS.md`) load automatically on turn 1.
-- **Pre-bundled skills:** Canonical copies live in `.claude/skills/` and are symlinked into `.agents/skills/`, so every agent sees the exact same skill suite immediately.
+- **Pre-bundled skills:** All 50 canonical skills live in `.claude/skills/` (with 32 core skills symlinked into `.agents/skills/`), so every agent sees the repo skill suite immediately.
 - **Session & edit guards:** `.claude/hooks/session-start.sh` wires `.githooks` and prints the active staging base; `.claude/hooks/design-guard.sh` nudges on `INDEX.md` sync, presentational boundaries, raw hex, `transition: all`, and OTP input semantics after UI edits without blocking iteration.
 - **Zero AI attribution (enforced everywhere):** `.claude/settings.json` sets `"attribution": { "commit": "", "pr": "", "sessionUrl": false }` and `"includeCoAuthoredBy": false`; `.githooks/commit-msg` rejects commits locally; `.github/workflows/no-ai-attribution.yml` blocks PRs in CI.
 - **Optional Portal MCP:** Connect `nomi-portal` (`https://portal.nomi.build/api/mcp`) in your editor if you want automatic Kanban board updates (`nomi_start_task` / `nomi_link_pr`).
@@ -47,7 +47,7 @@ Opening `nomi-v2` in **Antigravity, Claude Code, Cursor, or Codex** works out of
 
 ## Part 2 — How to Use the Bundled Skills
 
-Every skill is already in `.agents/skills/` and `.claude/skills/`. Read `nomi-interface-craft` before building a screen, form, transition or flow: it holds the judgment calls and v4 motion, form and flow values. They fall into two groups:
+All 50 skills live in `.claude/skills/` (with 32 core skills symlinked into `.agents/skills/`). Read `nomi-interface-craft` before building a screen, form, transition or flow: it holds the judgment calls and v4 motion, form and flow values. They fall into two groups:
 
 1. **Craft & System Skills (auto-triggered or `/skill-name`):** Agents load these automatically when relevant, or you can invoke them explicitly by name (e.g. `/better-layout`, `/better-accessibility`).
 2. **Workflow Slash-Command Skills (invoke explicitly with `/skill-name`):** Marked `disable-model-invocation: true` so they only run when you explicitly ask for them (e.g. `/variant`, `/viewport-audit`, `/interface-review`).
@@ -58,28 +58,37 @@ Every skill is already in `.agents/skills/` and `.claude/skills/`. Read `nomi-in
 |---|---|---|---|
 | **Foundation** | `design-system` | Auto | Always-on Nomi DS v4 & v3 rules, OKLCH tokens, responsive contracts, and lint gates |
 | **Foundation** | `nomi-ui-flows` | Auto | Screenshot-captured `.flow.json` manifest schema, `npm run flows:snap` Dark/Light WebP captures, connected flow arrows, and `/flows` verification |
+| **Foundation** | `nomi-design-taste` | Auto | Product-owner visual taste: pure-white Light Aura frames, zero-scrim slide drawers, Crew/Kru copy, bare mascots, optical centering, and OG card craft |
 | **Foundation** | `nomi-interface-craft` | Auto | Judgment and v4 values learned from the Interfaces magazine + Emil craft: when to animate, motion tokens, multi-step flows, sheets, gates, forms, and the hand-off checklist |
 | **Foundation** | `emil-design-eng` | Auto | Emil Kowalski's design-engineering philosophy: press/hover physics, popover origins, blur-masked transitions, optical polish, and invisible details |
 | **Foundation** | `apple-design` / `mobile-native` | Auto | Fluid physical motion, spring handoff, `44px` touch UX, `100dvh`, safe-area insets, `(hover: hover) and (pointer: fine)` gating, `touch-action`, and `16px` mobile inputs |
 | **Foundation** | `ask-emil` / `learn-taste` | Auto | Route to the right craft/motion skill, or turn recurring design corrections into permanent rules in `DESIGN.md` |
 | **Explore** | `/explain-interface` | Manual | Reverse-engineer how a live website, visual effect, or interaction works from a URL or screenshot |
+| **Explore** | `/reverse-engineer-website` | Auto | Full URL-to-code pipeline (REA-Web): capture a live public site, probe motion/widgets, rebuild with `design-to-code`, visually diff, and verify |
 | **Explore** | `/variant` | Manual | Generate 3 distinct UI explorations of a Nomi component or section side-by-side to pick a direction |
 | **Explore** | `/build-design` | Auto | Translate a Figma frame or screenshot directly into code using Nomi's `$lib/ui/` tokens & components |
+| **Explore** | `/design-to-code` | Auto | Turn screenshots, Figma frames, mockups, or live URLs into responsive, accessible frontend code with font/motion/visual-diff checks |
+| **Build** | `/design-taste-frontend` | Auto | Taste Skill 2.6: brief-specific art direction, distinctive landing/product/dashboard composition, plain language, and local responsive browser check |
+| **Build** | `/taste-copywriting` | Auto | Write or edit website and interface copy in ordinary, precise language (3-second hero clarity, action-named controls, zero fluff) |
 | **Build** | `/better-design-system` | Auto | Structure a new primitive/block: naming, closed TypeScript unions, tokens, `INDEX.md`, and lint rules |
 | **Build** | `/better-layout` | Auto | Fix grouping, alignment, reading order, spacing, responsive shells, and text-expansion resilience |
 | **Build** | `/better-ui` | Auto | Polish surfaces, border radii, optical alignment, shadows, image outlines, and icon states |
 | **Build** | `/better-colors` | Auto | Tune OKLCH semantic tokens, Dark/Light contrast pairs, and soft Nomi Aura surfaces |
 | **Build** | `/better-typography` | Auto | Fix type scale, font features (`tabular-nums`), wrapping, truncation, and line length |
-| **Build** | `/better-motion` / `animate` / `choreograph` / `gestures` / `animation-performance` | Auto | Decide what should move, pick composite-only GPU curves/durations, coordinate staggers/swaps, and build 1:1 interruptible drag/sheet gestures |
+| **Build** | `/better-motion` / `animate` / `choreograph` / `gestures` / `animation-performance` / `animation-vocabulary` | Auto | Decide what should move, pick composite-only GPU curves/durations, coordinate staggers/swaps, build 1:1 interruptible drag/sheet gestures, and name motion effects precisely |
+| **Build** | `/micro-interactions` / `/web-animations` / `/interactive-showcases` | Auto | Match or build hover/press/focus states (`micro-interactions`), load/scroll motion (`web-animations`), and working DOM tabs/accordions/sliders (`interactive-showcases`) |
 | **Stress-Test** | `fix-layout-shift` / `interrupt-ui` | Auto | Hunt & eliminate CLS/numeric width jitter and verify every transition reverses cleanly mid-flight |
-| **Review** | `review-animations` / `remove-animations` / `improve-animations` | Auto | Critique motion against Emil's craft bar, subtract unnecessary high-frequency animations, or audit motion across a module |
-| **Build** | `/better-writing` | Auto | Tighten labels, empty states, errors, and confirmations to Nomi's honest Indonesian-builder voice |
+| **Review** | `review-animations` / `remove-animations` / `improve-animations` / `find-animation-opportunities` | Auto | Critique motion against Emil's craft bar, subtract unnecessary high-frequency animations, audit motion across a module, or spot purposeful motion gaps |
+| **Build** | `/better-writing` / `bahasa-indonesia-plain` | Auto | Tighten labels, empty states, errors, and confirmations to Nomi's honest Indonesian-builder voice (`kamu`, active voice, one idea per sentence) |
 | **Stress-Test** | `/state-machine` | Manual | Render every state (Empty, Loading, Error, Populated, Overflow) on a throwaway switcher to inspect |
 | **Stress-Test** | `/break` | Manual | Stress-test a component under adversarial edge cases (long names, slow networks, tiny widths) |
 | **Stress-Test** | `/viewport-audit` | Manual | Sweep a route from `320px` phone to `1440px` desktop and fix clipping, overflow, or awkward breaks |
 | **Stress-Test** | `/better-accessibility` | Auto | Audit & fix WCAG 2.2 AA: keyboard navigation, `:focus-visible`, ARIA, forms, live regions, zoom |
+| **Review** | `final-visual-gate` | Auto | Zero-tolerance final QA gate across `1280×800`, `820×1180`, `390×844`, and `320px` (`20px`/`32px` reflow) in Dark & Light modes with live probes and `Coverage:` footer |
 | **Review** | `/interface-review` | Manual | Review **only your current branch/PR diff** for introduced UI/UX/a11y regressions before pushing |
+| **Review** | `/ui-review` | Auto | Render-first UI/a11y critique across widths with Event Timing probes, ranked into `blocking` / `should-fix` / `note` |
 | **Review** | `/better-interface` | Auto | Run a full cross-discipline audit across accessibility, layout, copy, typography, color, UI, motion |
+| **Maintain** | `/token-mapping` | Auto | Read-only audit mapping hardcoded CSS/hex/px/shadow values onto Nomi's `--nv-*` OKLCH design tokens |
 | **Maintain** | `/setup-design-system` | Auto | Resync `.agents/skills/design-system/SKILL.md` whenever Nomi DS v4 adds new layers or conventions |
 | **Automate** | `/afk` | Manual | Let an agent explore, polish, and leave a report on a local branch while you're away |
 | **Automate** | `/upskill` | Manual | Study past sessions and propose new hooks, skills, or automations that save team time |
@@ -104,20 +113,26 @@ Every skill is already in `.agents/skills/` and `.claude/skills/`. Read `nomi-in
 **6. Fast pre-PR diff check**
 > `/interface-review` Review my uncommitted changes and current branch diff against Nomi DS v4 and WCAG 2.2 AA before I push.
 
+**7. Art direction & plain copy for a marketing or landing section (Taste Skill 2.6)**
+> `/design-taste-frontend` `/taste-copywriting` Design and write the `/welcome` hero and product showcase using Nomi's `--nv-*` OKLCH tokens. Make the offer and primary action clear in 3 seconds with zero buzzwords.
+
+**8. Reconstructing a reference & auditing tokens/renders (REA-Web)**
+> `/reverse-engineer-website` `/design-to-code` Study this reference URL, rebuild the layout and interactive tabs (`/interactive-showcases`, `/micro-interactions`) onto `$lib/ui/`, then run `/token-mapping` and `/ui-review` across `390px` and `1280px`.
+
 ---
 
 ## Part 3 — Non-Negotiable Craft Rules (1-Page Cheat Sheet)
 
 ### Visual Identity
-- **Tokens only:** Use `--nv-*` OKLCH tokens from `frontend-new/src/lib/ui/tokens.css` (`--nv-bg`, `--nv-rail`, `--nv-surface`, `--nv-accent`, `--nv-warn-badge-bg`, `--nv-aura-1..5`). Zero raw hex (`#...`) in `<style>`.
-- **Primary actions:** Nomi emerald (`Button variant="primary"` / `--nv-accent`) — never generic black primary CTAs.
-- **Bare Mascots:** Render `Mascot` bare (`16 | 20 | 32 | 96`) — never boxed inside an avatar circle or card.
+- **Tokens only:** Use `--nv-*` OKLCH tokens from `frontend-new/src/lib/ui/tokens.css` (`--nv-bg`, `--nv-rail`, `--nv-surface`, `--nv-accent`, `--nv-warn-badge-bg`, `--nv-aura-1..5`). Zero raw hex (`#...`) in `<style>`. Light-mode Aura/marketing surfaces use pure white `--nv-surface` (`oklch(1 0 0)`) with hairline borders.
+- **Primary actions & copy:** Nomi emerald (`Button variant="primary"` / `--nv-accent`) — never generic black primary CTAs. Always use **Crew** / **Kru** in user-facing copy, never "Agent" or "Agents".
+- **Bare Mascots & zero-scrim drawers:** Render `Mascot` bare (`16 | 20 | 32 | 96`) — never boxed inside an avatar circle or card. Muse-style mobile slide-push drawers translate content at `scale(1)` with zero dark overlay scrim and zero edge drop shadow.
 - **macOS inset stage:** On desktop (`>= 1024px`), keep the `54px` edge-to-edge Spine + `256px` Context Rail + rounded `14px` inset stage (`8px` inset, `--nv-panel-shadow`). On mobile (`< 768px`), go full-bleed (`0px` inset).
 - **Thumbnails & Thinking:** Real 16:9 images with translucent `1px` inset outline (`--nv-img-outline`) and zero gradient overlays; borderless text-shimmer `ThinkingTimeline` (no orb spinners).
 
 ### Accessibility & Mobile-Critical Floor (WCAG 2.2 AA)
 - **Focus:** Every interactive element uses the `2px solid var(--nv-accent)` `:focus-visible` ring (`>= 3:1` contrast). Never strip `outline` without a visible replacement.
-- **Touch & Typography:** Mobile touch targets `40–48px` (pseudo-element hit expansion for compact switches/checkboxes); mobile `<input>`, `<textarea>`, and `<select>` at `>= 16px` (prevents iOS zoom); zero horizontal overflow down to `320px` width.
+- **Touch & Typography:** Mobile touch targets `>= 44px` (pseudo-element hit expansion for compact switches/checkboxes); mobile `<input>`, `<textarea>`, and `<select>` at `>= 16px` (prevents iOS zoom); zero horizontal overflow down to `320px` width.
 - **Forms & Live Regions:** Use native `<button>` and `<a>`. Validate on submit with `aria-invalid` and `aria-describedby` (never disabled submits waiting on validity). Use `OtpInput` (`type="text" inputmode="numeric"`), never `type="number"` and never block paste. Mount `Toast` once so `role="status"` exists before messages arrive.
 - **Motion:** Guard every animation with `@media (prefers-reduced-motion: reduce)` and list explicit transitioned properties (never `transition: all`).
 

@@ -24,7 +24,7 @@ Key traits: `1600x900`, true neutral obsidian `#09090B`, subtle 1px surface UI p
       "layout": "vertical",
       "gap": 24,
       "children": [
-        { "type": "text", "id": "lc-kicker", "content": "NOMI · FULL OWNERSHIP", "fontFamily": "IBM Plex Mono", "fontSize": 20, "fontWeight": 600, "letterSpacing": 1.8, "fill": "#A1A1AA" },
+        { "type": "text", "id": "lc-meta", "content": "Nomi · Full ownership", "fontFamily": "Plus Jakarta Sans", "fontSize": 20, "fontWeight": 500, "fill": "#A1A1AA" },
         { "type": "text", "id": "lc-h1", "content": "Export Your Full Repo Anytime.", "width": "fill_container", "textGrowth": "fixed-width", "fontFamily": "Space Grotesk", "fontSize": 78, "fontWeight": 600, "lineHeight": 1.04, "letterSpacing": -2.2, "fill": "#FAFAFA" },
         { "type": "text", "id": "lc-sub", "content": "Zero lock-in. Clean Git repository, database schema, and deploy config ready to run anywhere.", "width": 620, "textGrowth": "fixed-width", "fontFamily": "Plus Jakarta Sans", "fontSize": 26, "lineHeight": 1.5, "fill": "#A1A1AA" }
       ]

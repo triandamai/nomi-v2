@@ -3946,6 +3946,21 @@ name = "nomi-skills"
 version = "0.1.0"
 
 [[package]]
+name = "nomi-sora-lab"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nomi-agent-core",
+ "nomi-agent-design",
+ "resvg",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "nomi-soul"
 version = "0.1.0"
 dependencies = [

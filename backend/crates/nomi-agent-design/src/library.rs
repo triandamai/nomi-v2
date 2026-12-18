@@ -29,10 +29,10 @@ include!(concat!(env!("OUT_DIR"), "/library.rs"));
 pub const MAX_SKILL_BYTES: usize = 16_000;
 
 pub const AREAS: &[(&str, &str)] = &[
-    ("taste", "Nomi house craft and critique rulebook: Operate/Persuade modes, 14 palettes, DS v4 Interface Craft precision, UX states, and surgical polish"),
+    ("taste", "Taste Skill 2.6 house craft & critique rulebook (3-second clarity, Operate/Persuade/Read modes, 14 palettes, DS v4 precision) and taste-copywriting plain UI copy"),
     ("styles", "eight curated 2026 directions, starter token systems, and Local Taste Library (149 product cards + 168 named Internet Aesthetics via search:<keywords>)"),
-    ("canvas", "OpenPencil .pen schema with gold exemplars and measured extract-taste + explain-interface brand extraction"),
-    ("components", "Koda shadcn-svelte design-system handoff and DS v4 frequency-based motion notes"),
+    ("canvas", "OpenPencil .pen schema with gold exemplars, brand-extract, and reverse-engineer-web (Observed/Inferred/Substituted URL-to-design recreation)"),
+    ("components", "Koda shadcn-svelte design-system handoff and REA-Web 3-layer motion/widget specs (micro-interactions, web-animations, interactive-showcases)"),
     ("decks", "studio-grade HTML slide decks, full-height slide layout, 10-theme runtime contract, and storytelling arcs"),
     ("video", "Nomi video composition contract (window.__nomiSeek + WAAPI), safe zones, and DS v4 motion craft"),
     ("images", "Nomi House Art Direction (8 recipes for generate_image) and posters/carousels/social assets"),
@@ -297,7 +297,7 @@ mod tests {
         let mut listed: Vec<(String, String)> = LIBRARY.iter().map(|s| (s.area.to_string(), s.name.to_string())).collect();
         listed.sort();
         assert_eq!(listed, skill_folders());
-        assert_eq!(LIBRARY.len(), 16, "expected 16 consolidated Nomi skills (incl. taste-references), got {}", LIBRARY.len());
+        assert_eq!(LIBRARY.len(), 18, "expected 18 consolidated Nomi skills (incl. taste-references, taste-copywriting, reverse-engineer-web), got {}", LIBRARY.len());
     }
 
     #[test]
@@ -459,7 +459,7 @@ mod tests {
     #[test]
     fn the_sources_name_every_library_and_its_licence() {
         let sources = std::fs::read_to_string(library_dir().join("SOURCES.md")).unwrap();
-        for said in ["Taste Skill", "Leonxlnx/taste-skill", "mengto/skills", "shadcn", "shadcn-svelte", "beUI", "Beautiful UI", "rare-ui", "MIT", "Commons Clause"] {
+        for said in ["Taste Skill", "2.6.0", "taste-copywriting", "Leonxlnx/taste-skill", "Atharvsinh-codez/REA-Web", "arla6ka/design.how", "mengto/skills", "shadcn", "shadcn-svelte", "beUI", "Beautiful UI", "rare-ui", "MIT", "Commons Clause"] {
             assert!(sources.contains(said), "SOURCES.md names {said:?}");
         }
         assert!(sources.contains("reference only"), "rare-ui is only a reference");
@@ -475,5 +475,19 @@ mod tests {
         assert!(card.contains("# Taste Card:") && card.contains("## Measured Tokens"), "{card}");
         let miss = read_design_skill(&json!({"topic": "search:zzzznotamatch999"})).unwrap();
         assert!(miss.contains("No library match"), "{miss}");
+    }
+
+    #[test]
+    fn taste_26_and_rea_web_skills_are_readable_and_upgraded() {
+        let copy = read_design_skill(&json!({"topic": "taste-copywriting"})).unwrap();
+        assert!(copy.contains("three seconds"), "taste-copywriting covers 3-second opening clarity");
+        let rea = read_design_skill(&json!({"topic": "reverse-engineer-web"})).unwrap();
+        assert!(rea.contains("Observed") && rea.contains("Inferred") && rea.contains("Substituted"), "reverse-engineer-web requires evidence tags");
+        let craft = read_design_skill(&json!({"topic": "sora-craft"})).unwrap();
+        assert!(craft.contains("3 seconds") || craft.contains("three seconds"), "sora-craft includes Taste Skill 2.6 opening clarity");
+        let handoff = read_design_skill(&json!({"topic": "components-handoff"})).unwrap();
+        assert!(handoff.contains("interactive-showcases"), "components-handoff links interactive-showcases reference");
+        let showcases = read_design_skill(&json!({"topic": "components-handoff", "reference": "interactive-showcases"})).unwrap();
+        assert!(showcases.starts_with("# "), "interactive-showcases reference starts with title");
     }
 }
