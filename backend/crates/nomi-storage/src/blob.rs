@@ -16,6 +16,12 @@ pub struct StoredObject {
     pub last_modified_secs: Option<i64>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UploadedPart {
+    pub part_number: i32,
+    pub etag: String,
+}
+
 #[derive(Clone)]
 pub enum BlobStore {
     S3(S3Config),
@@ -228,6 +234,245 @@ impl BlobStore {
             },
         }
     }
+
+    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, BlobError> {
+        match self {
+            BlobStore::S3(s3) => {
+                let res = s3.client.head_object().bucket(&s3.bucket).key(key).send().await;
+                match res {
+                    Ok(output) => Ok(Some(output.content_length().unwrap_or(0).max(0) as u64)),
+                    Err(aws_sdk_s3::error::SdkError::ServiceError(e)) if e.err().is_not_found() => Ok(None),
+                    Err(e) => {
+                        tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 head_size failed");
+                        Err(BlobError::S3(format!("S3 head_size failed for bucket '{}' key '{}': {e}", s3.bucket, key)))
+                    }
+                }
+            }
+            BlobStore::Disk(root) => match tokio::fs::metadata(root.join(key)).await {
+                Ok(meta) if meta.is_file() => Ok(Some(meta.len())),
+                Ok(_) => Ok(None),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+        }
+    }
+
+    pub async fn get_bytes_range(&self, key: &str, start: u64, end_inclusive: u64) -> Result<Option<Vec<u8>>, BlobError> {
+        if end_inclusive < start {
+            return Ok(Some(Vec::new()));
+        }
+        match self {
+            BlobStore::S3(s3) => {
+                let range_header = format!("bytes={start}-{end_inclusive}");
+                let res = s3.client.get_object().bucket(&s3.bucket).key(key).range(range_header).send().await;
+                let output = match res {
+                    Ok(output) => output,
+                    Err(aws_sdk_s3::error::SdkError::ServiceError(e)) if e.err().is_no_such_key() => return Ok(None),
+                    Err(e) => {
+                        tracing::error!(bucket = %s3.bucket, %key, start, end_inclusive, error = ?e, "S3 get_bytes_range failed");
+                        return Err(BlobError::S3(format!("S3 get_bytes_range failed for bucket '{}' key '{}': {e}", s3.bucket, key)));
+                    }
+                };
+                let bytes = output
+                    .body
+                    .collect()
+                    .await
+                    .map_err(|e| BlobError::S3(format!("S3 get_bytes_range body error for key '{key}': {e}")))?
+                    .into_bytes();
+                Ok(Some(bytes.to_vec()))
+            }
+            BlobStore::Disk(root) => {
+                use tokio::io::{AsyncReadExt, AsyncSeekExt};
+                let mut file = match tokio::fs::File::open(root.join(key)).await {
+                    Ok(f) => f,
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+                    Err(e) => return Err(e.into()),
+                };
+                file.seek(std::io::SeekFrom::Start(start)).await?;
+                let len = end_inclusive - start + 1;
+                let mut buf = Vec::with_capacity(len.min(8 * 1024 * 1024) as usize);
+                file.take(len).read_to_end(&mut buf).await?;
+                Ok(Some(buf))
+            }
+        }
+    }
+
+    pub async fn create_multipart_upload(&self, key: &str, content_type: &str) -> Result<String, BlobError> {
+        match self {
+            BlobStore::S3(s3) => {
+                let out = s3
+                    .client
+                    .create_multipart_upload()
+                    .bucket(&s3.bucket)
+                    .key(key)
+                    .content_type(content_type)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        tracing::error!(bucket = %s3.bucket, %key, error = ?e, "S3 create_multipart_upload failed");
+                        BlobError::S3(format!("S3 create_multipart_upload failed for key '{key}': {e}"))
+                    })?;
+                out.upload_id()
+                    .map(str::to_string)
+                    .ok_or_else(|| BlobError::S3(format!("S3 create_multipart_upload returned no upload_id for key '{key}'")))
+            }
+            BlobStore::Disk(root) => {
+                let upload_id = uuid::Uuid::new_v4().to_string();
+                let dir = disk_multipart_dir(root, &upload_id)?;
+                tokio::fs::create_dir_all(&dir).await?;
+                Ok(upload_id)
+            }
+        }
+    }
+
+    pub async fn upload_multipart_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: i32,
+        bytes: Vec<u8>,
+    ) -> Result<UploadedPart, BlobError> {
+        if !(1..=10_000).contains(&part_number) {
+            return Err(BlobError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid multipart part_number",
+            )));
+        }
+        match self {
+            BlobStore::S3(s3) => {
+                let out = s3
+                    .client
+                    .upload_part()
+                    .bucket(&s3.bucket)
+                    .key(key)
+                    .upload_id(upload_id)
+                    .part_number(part_number)
+                    .body(ByteStream::from(bytes))
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        tracing::error!(bucket = %s3.bucket, %key, %upload_id, part_number, error = ?e, "S3 upload_part failed");
+                        BlobError::S3(format!("S3 upload_part {part_number} failed for key '{key}': {e}"))
+                    })?;
+                let etag = out
+                    .e_tag()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| format!("\"part-{part_number}\""));
+                Ok(UploadedPart { part_number, etag })
+            }
+            BlobStore::Disk(root) => {
+                let dir = disk_multipart_dir(root, upload_id)?;
+                tokio::fs::create_dir_all(&dir).await?;
+                let len = bytes.len();
+                let part_path = dir.join(format!("part-{part_number:05}"));
+                tokio::fs::write(&part_path, bytes).await?;
+                Ok(UploadedPart {
+                    part_number,
+                    etag: format!("\"disk-{part_number}-{len}\""),
+                })
+            }
+        }
+    }
+
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        mut parts: Vec<UploadedPart>,
+    ) -> Result<(), BlobError> {
+        if parts.is_empty() {
+            return Err(BlobError::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "multipart upload has no parts",
+            )));
+        }
+        parts.sort_by_key(|p| p.part_number);
+        match self {
+            BlobStore::S3(s3) => {
+                use aws_sdk_s3::types::{CompletedMultipartUpload, CompletedPart};
+                let completed_parts: Vec<CompletedPart> = parts
+                    .into_iter()
+                    .map(|p| CompletedPart::builder().part_number(p.part_number).e_tag(p.etag).build())
+                    .collect();
+                let upload = CompletedMultipartUpload::builder().set_parts(Some(completed_parts)).build();
+                s3.client
+                    .complete_multipart_upload()
+                    .bucket(&s3.bucket)
+                    .key(key)
+                    .upload_id(upload_id)
+                    .multipart_upload(upload)
+                    .send()
+                    .await
+                    .map_err(|e| {
+                        tracing::error!(bucket = %s3.bucket, %key, %upload_id, error = ?e, "S3 complete_multipart_upload failed");
+                        BlobError::S3(format!("S3 complete_multipart_upload failed for key '{key}': {e}"))
+                    })?;
+                Ok(())
+            }
+            BlobStore::Disk(root) => {
+                use tokio::io::AsyncWriteExt;
+                let dir = disk_multipart_dir(root, upload_id)?;
+                let target = root.join(key);
+                if let Some(parent) = target.parent() {
+                    tokio::fs::create_dir_all(parent).await?;
+                }
+                let staging_target = dir.join("assembled.tmp");
+                let mut out = tokio::fs::File::create(&staging_target).await?;
+                for part in &parts {
+                    let part_path = dir.join(format!("part-{:05}", part.part_number));
+                    let mut src = tokio::fs::File::open(&part_path).await?;
+                    tokio::io::copy(&mut src, &mut out).await?;
+                }
+                out.flush().await?;
+                drop(out);
+                if tokio::fs::rename(&staging_target, &target).await.is_err() {
+                    tokio::fs::copy(&staging_target, &target).await?;
+                }
+                let _ = tokio::fs::remove_dir_all(&dir).await;
+                Ok(())
+            }
+        }
+    }
+
+    pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), BlobError> {
+        match self {
+            BlobStore::S3(s3) => {
+                if let Err(e) = s3
+                    .client
+                    .abort_multipart_upload()
+                    .bucket(&s3.bucket)
+                    .key(key)
+                    .upload_id(upload_id)
+                    .send()
+                    .await
+                {
+                    tracing::warn!(bucket = %s3.bucket, %key, %upload_id, error = ?e, "S3 abort_multipart_upload returned error");
+                }
+                Ok(())
+            }
+            BlobStore::Disk(root) => {
+                let dir = disk_multipart_dir(root, upload_id)?;
+                match tokio::fs::remove_dir_all(&dir).await {
+                    Ok(()) => Ok(()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+                    Err(e) => Err(e.into()),
+                }
+            }
+        }
+    }
+}
+
+fn disk_multipart_dir(root: &Path, upload_id: &str) -> Result<PathBuf, BlobError> {
+    if upload_id.is_empty()
+        || upload_id.len() > 128
+        || !upload_id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(BlobError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "invalid upload_id",
+        )));
+    }
+    Ok(root.join(".multipart").join(upload_id))
 }
 
 async fn list_s3_prefix(s3: &S3Config, prefix: &str, max_keys: usize) -> Result<Vec<StoredObject>, BlobError> {
@@ -314,6 +559,9 @@ async fn list_disk_prefix(root: &Path, prefix: &str, max_keys: usize) -> Result<
             let path = entry.path();
             let file_type = entry.file_type().await?;
             if file_type.is_dir() {
+                if entry.file_name() == ".multipart" {
+                    continue;
+                }
                 stack.push(path);
             } else if file_type.is_file() {
                 let Ok(rel) = path.strip_prefix(root) else { continue };
@@ -442,6 +690,43 @@ mod tests {
 
         assert!(!store.is_s3());
         assert_eq!(store.bucket_name(), None);
+        let _ = tokio::fs::remove_dir_all(root).await;
+    }
+
+    #[tokio::test]
+    async fn disk_multipart_upload_and_range_reads_round_trip() {
+        let root = std::env::temp_dir().join(format!("nomi-blob-multipart-{}", uuid::Uuid::new_v4()));
+        let store = BlobStore::Disk(root.clone());
+
+        let upload_id = store.create_multipart_upload("public-assets/videos/demo.mp4", "video/mp4").await.unwrap();
+        let p2 = store.upload_multipart_part("public-assets/videos/demo.mp4", &upload_id, 2, b"world!".to_vec()).await.unwrap();
+        let p1 = store.upload_multipart_part("public-assets/videos/demo.mp4", &upload_id, 1, b"hello ".to_vec()).await.unwrap();
+
+        let listed_mid = store.list_prefix("", 100).await.unwrap();
+        assert!(listed_mid.is_empty(), "in-progress .multipart files must not be listed");
+
+        store
+            .complete_multipart_upload("public-assets/videos/demo.mp4", &upload_id, vec![p2, p1])
+            .await
+            .unwrap();
+
+        assert_eq!(store.head_size("public-assets/videos/demo.mp4").await.unwrap(), Some(12));
+        assert_eq!(store.head_size("public-assets/videos/missing.mp4").await.unwrap(), None);
+        assert_eq!(store.get_bytes("public-assets/videos/demo.mp4").await.unwrap(), Some(b"hello world!".to_vec()));
+        assert_eq!(store.get_bytes_range("public-assets/videos/demo.mp4", 6, 10).await.unwrap(), Some(b"world".to_vec()));
+        assert_eq!(store.get_bytes_range("public-assets/videos/missing.mp4", 0, 5).await.unwrap(), None);
+
+        let abort_id = store.create_multipart_upload("public-assets/videos/cancel.mp4", "video/mp4").await.unwrap();
+        store.upload_multipart_part("public-assets/videos/cancel.mp4", &abort_id, 1, b"temp".to_vec()).await.unwrap();
+        store.abort_multipart_upload("public-assets/videos/cancel.mp4", &abort_id).await.unwrap();
+        assert!(!root.join(".multipart").join(&abort_id).exists());
+        store.abort_multipart_upload("public-assets/videos/cancel.mp4", &abort_id).await.unwrap();
+
+        assert!(store.upload_multipart_part("k", &abort_id, 0, b"x".to_vec()).await.is_err());
+        assert!(store.complete_multipart_upload("k", &abort_id, Vec::new()).await.is_err());
+        assert!(store.abort_multipart_upload("k", "../escape").await.is_err());
+        assert_eq!(store.get_bytes_range("public-assets/videos/demo.mp4", 8, 2).await.unwrap(), Some(Vec::new()));
+
         let _ = tokio::fs::remove_dir_all(root).await;
     }
 }

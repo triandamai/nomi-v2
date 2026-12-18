@@ -14,7 +14,7 @@
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
-	import { attachStreamVideo, isHlsSource, isVideoSource } from '$lib/media/hls';
+	import { attachStreamVideo, isVideoSource } from '$lib/media/hls';
 	import type { PublicStorageItem } from './+page.server';
 
 	let { data } = $props();
@@ -22,11 +22,22 @@
 	const language = getLocale();
 	const canManage = $derived(can(data.access, 'configuration', 'manage') || can(data.access, 'user', 'manage') || can(data.access, 'projects', 'manage') || can(data.access, 'waitlist', 'manage'));
 
+	const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+	const MULTIPART_THRESHOLD_BYTES = 8 * 1024 * 1024;
+	const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024;
+
 	let folderInput = $state('');
 	let selectedFile = $state<File | null>(null);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let uploading = $state(false);
+	let uploadLoaded = $state(0);
+	let uploadTotal = $state(0);
+	let uploadPhase = $state<'uploading' | 'saving'>('uploading');
+	let activeXhr = $state<XMLHttpRequest | null>(null);
+	let uploadAborted = $state(false);
 	let uploadNotice = $state<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+	const uploadPercent = $derived(uploadTotal > 0 ? Math.min(100, Math.round((uploadLoaded / uploadTotal) * 100)) : 0);
 
 	let search = $state('');
 	let activeFolder = $state<string>('__all__');
@@ -77,7 +88,7 @@
 		const item = previewItem;
 		const el = previewVideoEl;
 		if (!item || !el || !isVideo(item.content_type, item.path)) return;
-		const src = isHlsSource(item.public_url) ? item.public_url : fileProxyUrl(item.path);
+		const src = `/public/assets/${item.path}`;
 		return attachStreamVideo(el, { src, autoplay: false });
 	});
 
@@ -93,39 +104,184 @@
 
 	function onFileChange(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
-		selectedFile = input.files?.[0] ?? null;
-		uploadNotice = null;
+		const file = input.files?.[0] ?? null;
+		selectedFile = file;
+		uploadNotice = file && file.size > MAX_UPLOAD_BYTES ? { kind: 'error', text: m.admin_public_storage_upload_too_large() } : null;
+	}
+
+	function cancelUpload() {
+		uploadAborted = true;
+		activeXhr?.abort();
+	}
+
+	function sendXhr<T>(url: string, headers: Record<string, string>, body: Blob, onProgress: (loaded: number) => void): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			const xhr = new XMLHttpRequest();
+			activeXhr = xhr;
+			xhr.open('POST', url);
+			for (const [k, v] of Object.entries(headers)) {
+				xhr.setRequestHeader(k, v);
+			}
+			xhr.upload.onprogress = (progressEvent) => {
+				if (progressEvent.lengthComputable) {
+					onProgress(progressEvent.loaded);
+				}
+			};
+			xhr.onload = () => {
+				if (xhr.status >= 200 && xhr.status < 300) {
+					try {
+						resolve(JSON.parse(xhr.responseText) as T);
+					} catch {
+						reject(new Error('failed'));
+					}
+					return;
+				}
+				if (xhr.status === 401 || xhr.status === 403) {
+					reject(new Error('expired'));
+					return;
+				}
+				if (xhr.status === 413) {
+					reject(new Error('too_large'));
+					return;
+				}
+				reject(new Error('failed'));
+			};
+			xhr.onerror = () => reject(new Error('failed'));
+			xhr.onabort = () => reject(new Error('canceled'));
+			xhr.send(body);
+		});
+	}
+
+	async function uploadMultipart(file: File): Promise<PublicStorageItem> {
+		const initRes = await fetch('/admin/storage/public/multipart/init', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				name: file.name,
+				folder: cleanFolder || undefined,
+				content_type: file.type || undefined,
+				size_bytes: file.size,
+			}),
+		});
+		if (!initRes.ok) {
+			if (initRes.status === 401 || initRes.status === 403) throw new Error('expired');
+			if (initRes.status === 413) throw new Error('too_large');
+			throw new Error('failed');
+		}
+		const init = (await initRes.json()) as {
+			upload_id: string;
+			path: string;
+			content_type: string;
+			part_size: number;
+		};
+		const partSize = init.part_size > 0 ? init.part_size : DEFAULT_PART_SIZE_BYTES;
+		const parts: { part_number: number; etag: string }[] = [];
+		let completedBytes = 0;
+
+		try {
+			let partNumber = 1;
+			for (let offset = 0; offset < file.size; offset += partSize) {
+				if (uploadAborted) throw new Error('canceled');
+				const slice = file.slice(offset, Math.min(offset + partSize, file.size));
+				const uploaded = await sendXhr<{ part_number: number; etag: string }>(
+					'/admin/storage/public/multipart/part',
+					{
+						'content-type': 'application/octet-stream',
+						'x-upload-id': encodeURIComponent(init.upload_id),
+						'x-part-number': String(partNumber),
+						'x-asset-path': encodeURIComponent(init.path),
+					},
+					slice,
+					(partLoaded) => {
+						uploadLoaded = Math.min(file.size, completedBytes + Math.min(partLoaded, slice.size));
+					},
+				);
+				parts.push(uploaded);
+				completedBytes += slice.size;
+				uploadLoaded = Math.min(file.size, completedBytes);
+				partNumber += 1;
+			}
+
+			if (uploadAborted) throw new Error('canceled');
+			uploadPhase = 'saving';
+			const completeRes = await fetch('/admin/storage/public/multipart/complete', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					upload_id: init.upload_id,
+					path: init.path,
+					content_type: init.content_type,
+					size_bytes: file.size,
+					parts,
+				}),
+			});
+			if (!completeRes.ok) {
+				if (completeRes.status === 401 || completeRes.status === 403) throw new Error('expired');
+				throw new Error('failed');
+			}
+			return (await completeRes.json()) as PublicStorageItem;
+		} catch (err) {
+			void fetch('/admin/storage/public/multipart/abort', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ upload_id: init.upload_id, path: init.path }),
+			}).catch(() => {});
+			throw err;
+		}
 	}
 
 	async function uploadAsset(event: SubmitEvent) {
 		event.preventDefault();
 		if (!selectedFile || uploading) return;
+		if (selectedFile.size > MAX_UPLOAD_BYTES) {
+			uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_too_large() };
+			return;
+		}
+		const file = selectedFile;
 		uploading = true;
+		uploadAborted = false;
+		uploadLoaded = 0;
+		uploadTotal = file.size;
+		uploadPhase = 'uploading';
 		uploadNotice = null;
 		try {
-			const headers: Record<string, string> = {
-				'content-type': selectedFile.type || 'application/octet-stream',
-				'x-file-name': encodeURIComponent(selectedFile.name),
-			};
-			if (cleanFolder) headers['x-asset-folder'] = encodeURIComponent(cleanFolder);
-			const res = await fetch('/admin/storage/public/upload', {
-				method: 'POST',
-				headers,
-				body: selectedFile,
-			});
-			if (!res.ok) {
-				uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_failed() };
-				return;
-			}
-			const created = (await res.json()) as PublicStorageItem;
+			const created =
+				file.size > MULTIPART_THRESHOLD_BYTES
+					? await uploadMultipart(file)
+					: await sendXhr<PublicStorageItem>(
+							'/admin/storage/public/upload',
+							{
+								'content-type': file.type || 'application/octet-stream',
+								'x-file-name': encodeURIComponent(file.name),
+								...(cleanFolder ? { 'x-asset-folder': encodeURIComponent(cleanFolder) } : {}),
+							},
+							file,
+							(loaded) => {
+								uploadLoaded = Math.min(file.size, loaded);
+								if (loaded >= file.size) uploadPhase = 'saving';
+							},
+						);
 			uploadNotice = { kind: 'success', text: m.admin_public_storage_upload_ok({ path: created.path }) };
 			selectedFile = null;
 			if (fileInputEl) fileInputEl.value = '';
 			await invalidateAll();
-		} catch {
-			uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_failed() };
+		} catch (err) {
+			const reason = err instanceof Error ? err.message : 'failed';
+			const text =
+				reason === 'canceled'
+					? m.admin_public_storage_upload_canceled()
+					: reason === 'too_large'
+						? m.admin_public_storage_upload_too_large()
+						: reason === 'expired'
+							? m.admin_public_storage_upload_session_expired()
+							: m.admin_public_storage_upload_failed();
+			uploadNotice = { kind: 'error', text };
 		} finally {
+			activeXhr = null;
+			uploadAborted = false;
 			uploading = false;
+			uploadLoaded = 0;
+			uploadTotal = 0;
 		}
 	}
 
@@ -175,12 +331,17 @@
 
 		{#if canManage}
 			{#snippet uploadFooter()}
-				<Button
-					label={uploading ? m.admin_public_storage_uploading() : m.admin_public_storage_upload_btn()}
-					variant="inverse"
-					type="submit"
-					disabled={!selectedFile || uploading}
-				/>
+				<div class="flex items-center gap-2">
+					{#if uploading}
+						<Button label={m.admin_public_storage_upload_cancel()} variant="ghost" type="button" onclick={cancelUpload} />
+					{/if}
+					<Button
+						label={uploading ? m.admin_public_storage_uploading() : m.admin_public_storage_upload_btn()}
+						variant="inverse"
+						type="submit"
+						disabled={!selectedFile || uploading || selectedFile.size > MAX_UPLOAD_BYTES}
+					/>
+				</div>
 			{/snippet}
 			<form onsubmit={uploadAsset}>
 				<FormSection title={m.admin_public_storage_upload_title()} description={m.admin_public_storage_upload_desc()} footer={uploadFooter}>
@@ -195,6 +356,7 @@
 							placeholder={m.admin_public_storage_folder_placeholder()}
 							helper={m.admin_public_storage_folder_helper()}
 							mono
+							disabled={uploading}
 							autocomplete="off"
 						/>
 						<div class="flex flex-col gap-1.5">
@@ -205,6 +367,7 @@
 									bind:this={fileInputEl}
 									type="file"
 									onchange={onFileChange}
+									disabled={uploading}
 									class="ps-file-input"
 								/>
 								{#if selectedFile}
@@ -216,6 +379,25 @@
 							<span class="text-label text-text-3">{m.admin_public_storage_target_url()}</span>
 							<span class="break-all font-mono text-caption text-text">{previewTargetUrl}</span>
 						</div>
+						{#if uploading}
+							<div class="flex flex-col gap-2 rounded-md bg-surface-2 px-3 py-2.5" role="status" aria-live="polite">
+								<div class="flex items-center justify-between gap-2 text-caption">
+									<span class="font-medium text-text">
+										{uploadPhase === 'saving'
+											? m.admin_public_storage_upload_saving()
+											: m.admin_public_storage_upload_progress({
+													percent: String(uploadPercent),
+													loaded: formatBytes(uploadLoaded),
+													total: formatBytes(uploadTotal),
+												})}
+									</span>
+									<span class="font-mono text-text-2 tabular-nums">{uploadPercent}%</span>
+								</div>
+								<div class="h-2 w-full overflow-hidden rounded-full bg-surface">
+									<div class="ps-progress-fill h-full rounded-full bg-accent" style="width: {uploadPercent}%"></div>
+								</div>
+							</div>
+						{/if}
 					</div>
 					{#if uploadNotice}
 						<Notice kind={uploadNotice.kind} text={uploadNotice.text} />
@@ -521,5 +703,9 @@
 		max-height: 62vh;
 		max-width: 100%;
 		border-radius: 0.5rem;
+	}
+
+	.ps-progress-fill {
+		transition: width 150ms ease-out;
 	}
 </style>

@@ -11,19 +11,23 @@ import { waitlistFaqItems } from '$lib/waitlist/faq';
 import { JOINED_COOKIE, joinedCookie, type JoinProblem } from '$lib/waitlist/join';
 import { launchDateLabel } from '$lib/waitlist/launch';
 import { normalizeRefCode, type ReferrerInfo } from '$lib/waitlist/referrals';
-import { resolveLaunchVideo } from '$lib/waitlist/video';
+import { resolveLaunchVideo, resolvePublicAssetUrl } from '$lib/waitlist/video';
 import type { Actions, PageServerLoad } from './$types';
 
 const FROM_AUTH = new Set(['sign-in', 'register']);
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
 	const rawRef = normalizeRefCode(url.searchParams.get('ref'));
-	const [status, referrerRes] = await Promise.all([
+	const [rawStatus, referrerRes] = await Promise.all([
 		getPlatformStatus(fetch),
 		rawRef
 			? fetch(apiUrl(`/api/waitlist/referrer/${encodeURIComponent(rawRef)}`), { signal: AbortSignal.timeout(1500) }).catch(() => null)
 			: Promise.resolve(null),
 	]);
+	const status = {
+		...rawStatus,
+		heroAssetUrl: resolvePublicAssetUrl(rawStatus.heroAssetUrl, env.PUBLIC_ASSETS_HOST),
+	};
 	let referrer: ReferrerInfo | null = null;
 	let refCode = rawRef;
 	if (referrerRes?.ok) {
