@@ -26,13 +26,13 @@ export const actions: Actions = {
 			launch_date: field(form, 'launch_date'),
 			hero_asset_url: field(form, 'hero_asset_url'),
 		});
-		invalidatePublicCache('platform-status');
+		await invalidatePublicCache('platform-status');
 		return res;
 	},
 	mode: async (event) => {
 		const beta = field(await event.request.formData(), 'beta') === 'open' ? 'open' : 'closed';
 		const res = await act<{ beta: string; moved_to_waitlist: number }>(event, 'mode', '/api/admin/platform/beta', 'PUT', { beta });
-		invalidatePublicCache('platform-status');
+		await invalidatePublicCache('platform-status');
 		return res;
 	},
 };

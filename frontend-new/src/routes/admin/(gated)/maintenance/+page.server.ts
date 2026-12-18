@@ -23,7 +23,7 @@ export const actions: Actions = {
 		const until = date ? utcInstant(date, time) : null;
 		if ((date && !until) || (!date && time)) return refuse('save', m.admin_maintenance_until_invalid());
 		const result = await act<Maintenance>(event, 'save', '/api/admin/maintenance', 'PUT', { enabled: form.get('enabled') === 'on', message, until });
-		invalidatePublicCache('maintenance');
+		await invalidatePublicCache('maintenance');
 		return result;
 	},
 };
