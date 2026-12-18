@@ -8,6 +8,7 @@ export const load: PageServerLoad = async (event) => {
 	const { status, studio } = await loadStudio(event, event.params.id);
 	if (!studio) error(status === 404 || status === 403 ? 404 : 503, { message: m.studio_not_found() });
 	return {
+		v4: true,
 		...studio,
 		title: m.studio_title(),
 		wanted: event.url.searchParams.get('version'),

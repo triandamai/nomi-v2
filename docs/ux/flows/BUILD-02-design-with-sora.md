@@ -4,7 +4,7 @@
 - **Domain:** BUILD
 - **Routes:** `/(app)/chat/[id]/design`
 - **Backend:** `design_studio.rs`, `design_bridge.js`
-- **Preview:** none yet
+- **Preview:** `/chat/[id]/design`
 - **Flow:** `docs/ux/flows/BUILD-02-design-with-sora.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
@@ -25,26 +25,28 @@ As a builder, I want Sora to show a few design directions I can compare, revise 
 ## States
 | State | Behaviour |
 |---|---|
-| **Empty** | Centered calm prompt explaining Sora's previews will appear here once she starts designing. |
-| **Loading** | 3 side-by-side placeholder direction cards (`Design 1`, `Design 2`, `Design 3`) with `motion-safe:animate-pulse` while Sora crafts the first set (`aria-busy="true"`). |
-| **Error** | Inline `role="alert"` banner inside the Direction Picker bar if `select-and-build` fails, or retryable canvas error card if `.pen` fails to load. |
-| **Populated** | Zoomable OpenPencil canvas with radio Direction Picker strip, primary `Build with Design X →` CTA, `Generate 3 more`, and confirmed `Sent Design X to Koda` status banner after handoff. |
-| **Mobile** | Direction radio cards scroll horizontally (`min-h-11` 44px touch targets) above full-width action buttons, with 320px reflow without clipped controls. |
+| **Empty** | Centered calm v4 card with bare Sora mascot explaining Sora's previews will appear here once she starts designing, plus a clear link back to chat. |
+| **Loading** | 3 side-by-side `Card` + `Skeleton` direction placeholders (`Design 1`, `Design 2`, `Design 3`) with bare thinking Sora mascot while Sora crafts the first set (`aria-busy="true"`). |
+| **Error** | Plain human `StateBanner` (`role="alert"`, zero raw HTTP/backend error codes) inside the Direction Picker bar if `select-and-build` or `swap-palette` fails, or retryable `StateBanner` card inside `OpenPencilViewer` if `.pen` fails to load. |
+| **Populated** | Zoomable dot-grid OpenPencil canvas with radio Direction Picker strip, zero-LLM `Swap palette` popover, version switcher, Export PNG/PDF/Copy link popover with `Toast` feedback, primary emerald `Build with Design X →` CTA, `Generate 3 more`, pinned feedback, and confirmed `Sent Design X to Koda` banner after handoff. |
+| **Mobile** | Direction radio cards scroll horizontally (`>=44px` touch targets) above a container-adaptive footer (`Swap palette` + `Generate 3 more` 50/50 over full-width emerald `Build with Design X →`), bottom-sheet popovers/dialogs, scrollable `>=44px` bottom toolbar, and zero horizontal overflow at `390px` and `320px`. |
 
 ## Viewports
-- Desktop 1280×800: Single-row Direction Picker strip (left radio group, right `Generate 3 more` + `Build with Design X →`) above full-bleed zoomable canvas.
-- Tablet 820×1180: Same single-row picker strip with horizontal scroll if 4 directions are present; zoom/fit toolbar anchored bottom-center.
-- Mobile 390×844 and 320 reflow: Stacked 2-row picker (horizontal swipe radio cards on row 1, action buttons wrapping cleanly on row 2, all controls `>= 44px`).
+- Desktop 1280×800: Sticky `TopBar` + single-row Direction Picker strip (left radio group, right `Swap palette` + `Generate 3 more` + `Build with Design X →`) above full-bleed dot-grid zoomable canvas with floating bottom toolbar and top-right Layers/Tokens/Checks inspector.
+- Tablet 820×1180: Direction Picker adapts cleanly without clipped controls; zoom/tool dock anchored bottom-center.
+- Mobile 390×844 and 320 reflow: Stacked 2-row picker (horizontal radio cards on row 1, adaptive 2+1 `>=44px` action grid on row 2), bottom-sheet popovers/dialogs for palette swap, version switch, export, pinned notes, and inspector, with `scrollWidth <= clientWidth`.
 
 ## Components
-- `DesignCanvas` (`$lib/ds/design/DesignCanvas.svelte`), `OpenPencilViewer` (`$lib/ds/design/OpenPencilViewer.svelte`), `Menu` (`$lib/ds/overlays/Menu.svelte`), `Icon` (`$lib/ds/foundations/Icon.svelte`).
+- `src/lib/ui/shells/TopBar.svelte`, `src/lib/ui/primitives/Button.svelte`, `src/lib/ui/primitives/Popover.svelte`, `src/lib/ui/primitives/Badge.svelte`, `src/lib/ui/primitives/Card.svelte`, `src/lib/ui/primitives/Dialog.svelte`, `src/lib/ui/primitives/Skeleton.svelte`, `src/lib/ui/primitives/Textarea.svelte`, `src/lib/ui/primitives/Checkbox.svelte`, `src/lib/ui/primitives/Toast.svelte`, `src/lib/ui/blocks/StateBanner.svelte`
+- Studio modules: `src/lib/design/DesignStudio.svelte`, `src/lib/design/OpenPencilViewer.svelte`
+- Shared foundations: `src/lib/ds/agents/Mascot.svelte`, `src/lib/ds/foundations/Icon.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: `DesignCanvas` updated in place with semantic tokens only (zero raw hex in CSS, zero `transition: all`).
-- New in `$lib/ui`: none yet (single-route Studio canvas; stays route/studio-scoped per Rule of Two).
-- Route-local: `/(app)/chat/[id]/design/+page.svelte` wraps `DesignCanvas`.
+- Rebuilt on v4 `$lib/ui/` + `--nv-*` OKLCH tokens: `src/lib/design/DesignStudio.svelte` and `src/lib/design/OpenPencilViewer.svelte` replace the legacy `$lib/ds/design/` studio UI on `/(app)/chat/[id]/design` and are ready to embed inside `/(app)/projects/[id]` Design tab (`BUILD-01`), while legacy `$lib/ds/design/*` remains frozen for `test:twins`.
+- New in `$lib/ui`: none (composed entirely from existing `$lib/ui/` shells, primitives, and blocks).
+- Route-local: `/(app)/chat/[id]/design/+page.server.ts` sets `v4: true` and `+page.svelte` wraps `DesignStudio` in `[data-nv-root][data-theme={theme}]`.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light
-- [x] Every state above reachable and covered by unit tests (`DesignCanvas.svelte.test.ts`)
+- [x] Every state above reachable and covered by Chromium component tests (`src/lib/design/DesignStudio.svelte.test.ts`)
 - [ ] Production route on `$lib/ui` with a Playwright e2e
