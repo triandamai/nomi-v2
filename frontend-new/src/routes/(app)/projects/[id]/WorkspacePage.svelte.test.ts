@@ -1,0 +1,625 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { tick } from 'svelte';
+import { render } from 'vitest-browser-svelte';
+import { page, userEvent } from 'vitest/browser';
+import '$lib/ui/tokens.css';
+
+const mockLiveState = vi.hoisted(() => ({
+	people: [] as { user_id: string; name: string; view: 'preview' | 'design' | 'code' | 'terminal'; path: string | null }[],
+	pointers: {} as Record<string, { name: string; x: number; y: number; view: string; at: number }>,
+	focuses: {} as Record<string, { view: 'preview' | 'design' | 'code' | 'terminal'; name: string; at: number; path?: string; line?: number; device?: 'desktop' | 'phone'; rx?: number; ry?: number }>,
+}));
+
+vi.mock('$lib/chat/events', () => ({
+	connectChat: () => () => {},
+}));
+
+vi.mock('$lib/projects/live.svelte', () => {
+	class ProjectLive {
+		people: typeof mockLiveState.people;
+		me: string | null = 'u1';
+		pointers: typeof mockLiveState.pointers;
+		focuses: typeof mockLiveState.focuses;
+
+		constructor() {
+			this.people = [...mockLiveState.people];
+			this.pointers = { ...mockLiveState.pointers };
+			this.focuses = { ...mockLiveState.focuses };
+		}
+
+		start() {}
+		stop() {}
+		moveTo() {}
+		point() {}
+		sendFocus() {}
+		requestFollowSync() {}
+		onDeployChange() {
+			return () => {};
+		}
+		onSandboxChange() {
+			return () => {};
+		}
+		onFollowSyncRequest() {
+			return () => {};
+		}
+	}
+	return { ProjectLive };
+});
+
+import { toasts } from '$lib/toasts';
+import WorkspacePage from './WorkspacePage.svelte';
+import type { PageData } from './$types';
+
+type WorkspaceData = Exclude<PageData, { kind: 'presentation' } | { kind: 'video' }>;
+
+function makeData(overrides?: {
+	phone?: boolean;
+	theme?: 'dark' | 'light' | 'system';
+	name?: string;
+	liveUrl?: string | null;
+	preview?: string | null;
+	available?: boolean;
+	role?: 'admin' | 'member' | 'viewer';
+	publishes?: Record<string, unknown>[];
+	unpublishedChanges?: number | null;
+	files?: { path: string; size: number }[];
+	database?: boolean;
+	sandbox?: boolean;
+	hasDesign?: boolean;
+}): WorkspaceData {
+	const name = overrides?.name ?? 'warung-kopi-menu';
+	const liveUrl = overrides && 'liveUrl' in overrides ? overrides.liveUrl : null;
+	const available = overrides?.available ?? true;
+	const role = overrides?.role ?? 'admin';
+	const files =
+		overrides?.files ?? [
+			{ path: 'index.html', size: 120 },
+			{ path: 'menu/items.json', size: 42 },
+		];
+	const publishes = overrides?.publishes ?? [];
+	const preview =
+		overrides && 'preview' in overrides
+			? overrides.preview
+			: 'about:blank';
+
+	return {
+		v4: true,
+		title: name,
+		phone: overrides?.phone ?? false,
+		theme: overrides?.theme ?? 'dark',
+		now: '2026-12-18T10:00:00Z',
+		timeZone: 'Asia/Jakarta',
+		deviceId: 'dev-1',
+		unread: 0,
+		chats: 1,
+		recents: [],
+		workspaces: [],
+		projectsWorkspace: null,
+		person: { id: 'u1', name: 'Mario Prasetyo', email: 'mario@kopi.id', avatar: null },
+		usage: null,
+		crew: {
+			summary: { total: 2, active: 0 },
+			rows: [
+				{ id: 'koda', name: 'Koda', role: 'Builder', state: 'idle' },
+				{ id: 'nomi', name: 'Nomi', role: 'Lead', state: 'idle' },
+			],
+		},
+		releaseNotes: [],
+		legal: null,
+		restored: false,
+		chat: {
+			id: 's1',
+			title: name,
+			meta: 'Project chat',
+			pinned: false,
+			inProjectId: 'p1',
+			chatType: null,
+			parentSessionId: null,
+			parentTitle: null,
+			externalRefId: null,
+			subSessionCount: 0,
+		},
+		subSessions: [],
+		messages: [],
+		hasOlder: false,
+		projects: [],
+		thinking: 'medium',
+		models: { groups: [], current: null },
+		model: null,
+		agentStatus: null,
+		genUiEnabled: false,
+		fromSupport: false,
+		preview,
+		project: {
+			id: 'p1',
+			name,
+			description: 'Kasir dan menu harian Warung Kopi Bu Siti',
+			kind: 'app',
+			session_id: 's1',
+			org_id: 'org-1',
+			org_name: 'Kopi Kita',
+			status: 'ready',
+			stack: 'static',
+			version: 2,
+			files,
+			seo: null,
+		},
+		live: liveUrl ? { url: liveUrl, deploys: 1 } : null,
+		domain: null,
+		deploy: {
+			available,
+			role,
+			url: liveUrl,
+			unpublished_changes: overrides && 'unpublishedChanges' in overrides ? overrides.unpublishedChanges : 2,
+			backend_setup: null,
+			publishes,
+		},
+		address: {
+			hostname: liveUrl ? 'warung-kopi.apps.nomi.build' : null,
+			subdomain: liveUrl ? 'warung-kopi' : null,
+			base_domain: 'apps.nomi.build',
+			url: liveUrl,
+			pending_hostname: null,
+			can_edit: role === 'admin',
+		},
+		people: {
+			me: 'u1',
+			my_role: role,
+			access: 'org',
+			people: [
+				{ user_id: 'u1', name: 'Mario Prasetyo', email: 'mario@kopi.id', avatar_url: null, project_role: 'admin', is_owner: true },
+				{ user_id: 'u2', name: 'Sari Wulandari', email: 'sari@kopi.id', avatar_url: null, project_role: 'member', is_owner: false },
+			],
+		},
+		secrets: {
+			can_edit: role === 'admin',
+			secrets: [{ name: 'QRIS_KEY', updated_at: '2026-12-18T09:00:00Z', updated_by_name: 'Mario Prasetyo' }],
+		},
+		showcase: {
+			showcase: false,
+			can_edit: role === 'admin',
+		},
+		sandbox: overrides?.sandbox ?? false,
+		deviceRun: false,
+		database: overrides?.database ?? true,
+		ownDomains: [],
+		design: overrides?.hasDesign
+			? {
+					directions: {
+						directions: [
+							{ id: 'd1', name: 'Warm Paper', description: 'Clean editorial menu', tokens: { bg: '#fff', fg: '#111', accent: '#10b981' } },
+						],
+					},
+					previews: [
+						{
+							version: 1,
+							kind: 'web',
+							direction_id: 'd1',
+							title: 'Warm Paper',
+							pages: [{ path: 'index.html', title: 'Home' }],
+							elements: [],
+							preview_token: 'ab'.repeat(32),
+							published_url: null,
+							created_at: '2026-12-18T09:00:00Z',
+						},
+					],
+					feedback: [],
+					approval: null,
+				}
+			: { directions: null, previews: [], feedback: [], approval: null },
+	} as unknown as WorkspaceData;
+}
+
+function mountTarget(): HTMLElement {
+	document.body.innerHTML = '';
+	document.body.style.margin = '0';
+	document.body.style.padding = '0';
+	const host = document.createElement('div');
+	host.style.width = '100vw';
+	host.style.height = '100dvh';
+	document.body.append(host);
+	return host;
+}
+
+let fetchSpy: ReturnType<typeof vi.spyOn>;
+
+function setupFetch(overrides?: {
+	queue?: unknown[];
+	requests?: unknown[];
+	issues?: { columns: unknown[] };
+	fileText?: string;
+}) {
+	fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+		const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+		if (url.includes('/queue')) {
+			return new Response(JSON.stringify({ asks: overrides?.queue ?? [] }), { status: 200 });
+		}
+		if (url.includes('/requests')) {
+			return new Response(JSON.stringify({ requests: overrides?.requests ?? [] }), { status: 200 });
+		}
+		if (url.includes('/deploy') && init?.method === 'DELETE') {
+			return new Response(JSON.stringify({ ok: true }), { status: 200 });
+		}
+		if (url.includes('/deploy')) {
+			return new Response(
+				JSON.stringify({ available: true, role: 'admin', url: null, unpublished_changes: 2, backend_setup: null, publishes: [] }),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/file')) {
+			return new Response(
+				JSON.stringify({
+					binary: false,
+					content: overrides?.fileText ?? '<h1>Warung Kopi Bu Siti</h1>\n<p>Kopi susu gula aren</p>\n<p>Es kopi</p>',
+				}),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/issues')) {
+			return new Response(
+				JSON.stringify(
+					overrides?.issues ?? {
+						columns: [
+							{ id: 'ready', fixed: 'ready', name: 'Ready', issues: [] },
+							{ id: 'done', fixed: 'done', name: 'Done', issues: [] },
+						],
+					},
+				),
+				{ status: 200 },
+			);
+		}
+		if (url.includes('/database/relay')) {
+			return new Response(JSON.stringify({ backend: 'postgres' }), { status: 200 });
+		}
+		if (url.includes('/database')) {
+			return new Response(JSON.stringify({ tables: [], table: null, rows: null }), { status: 200 });
+		}
+		if (url.includes('/export/summary')) {
+			return new Response(JSON.stringify({ files: 2, bytes: 2048, database: 'none', env: ['QRIS_KEY'] }), { status: 200 });
+		}
+		if (url.includes('/transfer')) {
+			return new Response(JSON.stringify([]), { status: 200 });
+		}
+		return new Response(JSON.stringify({ ok: true }), { status: 200 });
+	});
+}
+
+beforeEach(() => {
+	mockLiveState.people = [];
+	mockLiveState.pointers = {};
+	mockLiveState.focuses = {};
+	toasts.clear();
+});
+
+afterEach(() => {
+	fetchSpy?.mockRestore();
+	toasts.clear();
+	vi.restoreAllMocks();
+});
+
+describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
+	it('renders desktop 1280x800 v4 split workspace in dark & light with tools, CodeBrowser, DesignStudio, BuildConsole, PresenceStrip, and Publish Stop', async () => {
+		await page.viewport(1280, 800);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+		];
+		mockLiveState.pointers = {
+			u2: { name: 'Sari Wulandari', x: 0.42, y: 0.35, view: 'preview', at: Date.now() },
+		};
+		setupFetch({
+			queue: [
+				{ id: 'q1', text: 'Rename the shop', who: 'Mario Prasetyo', mine: true, state: 'running', created_at: '2026-12-18T10:00:00Z' },
+				{ id: 'q2', text: 'Make Pre-order green', who: 'Mario Prasetyo', mine: true, state: 'next', created_at: '2026-12-18T10:00:05Z' },
+				{ id: 'q3', text: 'Add nasi uduk section', who: 'Sari Wulandari', mine: false, state: 'queued', created_at: '2026-12-18T10:00:10Z' },
+			],
+			requests: [
+				{
+					id: 'req-1',
+					environment: 'production',
+					note: 'Updated menu prices',
+					status: 'pending',
+					requested_by: 'u2',
+					requested_by_name: 'Sari Wulandari',
+					decided_by_name: null,
+					decided_at: null,
+					publish_id: null,
+					created_at: '2026-12-18T10:00:00Z',
+				},
+			],
+		});
+
+		const runningData = makeData({
+			theme: 'dark',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+			hasDesign: true,
+			publishes: [
+				{
+					id: 'pub-2',
+					version: 2,
+					environment: 'production',
+					status: 'running',
+					is_live: false,
+					can_roll_back: false,
+					rollback_of_version: null,
+					created_at: '2026-12-18T09:59:30Z',
+					finished_at: null,
+					created_by: 'Mario Prasetyo',
+					started_by_agent: null,
+					error: null,
+					failure: null,
+				},
+			],
+		});
+
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: runningData },
+		});
+
+		const root = container.querySelector('[data-nv-root]');
+		expect(root).not.toBeNull();
+		expect(root?.getAttribute('data-theme')).toBe('dark');
+
+		await expect.element(page.getByRole('link', { name: 'Back to projects' })).toHaveAttribute('href', '/projects');
+		await expect.element(page.getByRole('banner').getByText('warung-kopi-menu', { exact: true })).toBeVisible();
+		await expect.element(page.getByRole('separator', { name: 'Resize chat' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+
+		const consoleBtn = container.querySelector('.bc-bar') as HTMLButtonElement | null;
+		expect(consoleBtn).not.toBeNull();
+		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('false');
+		await userEvent.click(consoleBtn!);
+		expect(consoleBtn?.getAttribute('aria-expanded')).toBe('true');
+
+		const presenceBtn = page.getByRole('button', { name: 'People here: Sari Wulandari' });
+		await expect.element(presenceBtn).toBeVisible();
+		await presenceBtn.click();
+		await expect.element(page.getByText('In this project · 2')).toBeVisible();
+		await expect.element(page.getByText('Mario Prasetyo (you)')).toBeVisible();
+		await page.getByRole('button', { name: 'Follow' }).click();
+		await expect.element(page.getByText('Following Sari Wulandari · Code · index.html')).toBeVisible();
+		await expect.element(page.getByRole('radio', { name: 'Code' })).toHaveAttribute('aria-checked', 'true');
+		await page.getByRole('button', { name: 'Stop following' }).click();
+
+		await page.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Preview' })).toHaveAttribute('aria-checked', 'true');
+		expect(container.querySelector('[data-peer-cursor]')).not.toBeNull();
+
+		await page.getByRole('radio', { name: 'Code' }).click();
+		await expect.element(page.getByRole('treeitem', { name: /index\.html/ })).toBeVisible();
+
+		await page.getByRole('radio', { name: 'Design' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Design' })).toHaveAttribute('aria-checked', 'true');
+
+		const chat = page.getByRole('region', { name: 'Chat' });
+		await expect.element(chat.getByRole('region', { name: '3 asks in line' })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: /Do Sari.s first/ })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: 'Review in preview' })).toBeVisible();
+		await expect.element(chat.getByRole('button', { name: 'Decline Sari Wulandari’s request' })).toBeVisible();
+
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		for (const toolName of ['Deployments', 'Database', 'Issues', 'Domain', 'Settings']) {
+			await tools.getByRole('button', { name: toolName }).click();
+			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'true');
+			await userEvent.keyboard('{Escape}');
+			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'false');
+		}
+
+		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
+		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
+		await expect.element(stopBtn).toBeVisible();
+		await stopBtn.click();
+		expect(fetchSpy).toHaveBeenCalledWith(
+			'/projects/p1/deploy?publishId=pub-2',
+			expect.objectContaining({ method: 'DELETE' }),
+		);
+
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('adapts cleanly on tablet 820x1180 in light mode with zero overflow and accessible tools', async () => {
+		await page.viewport(820, 1180);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: makeData({ theme: 'light', liveUrl: 'https://warung-kopi.apps.nomi.build' }) },
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('light');
+		await expect.element(page.getByRole('link', { name: 'Back to projects' })).toBeVisible();
+		await expect.element(page.getByRole('navigation', { name: 'Project tools' })).toBeVisible();
+		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
+
+		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
+		await expect.element(page.getByRole('button', { name: 'Close' })).toBeVisible();
+		await page.getByRole('button', { name: 'Close' }).click();
+
+		const paneSwitch = page.getByRole('radiogroup', { name: 'Workspace pane' });
+		await paneSwitch.getByRole('radio', { name: 'Stage' }).click();
+		await expect.element(page.getByRole('radio', { name: 'Code' })).toBeVisible();
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+	});
+
+	it('supports member Ask to publish, Asked to publish, and Take it back with single topbar button', async () => {
+		await page.viewport(1280, 800);
+		setupFetch({
+			requests: [
+				{
+					id: 'req-self',
+					requested_by: 'u1',
+					requested_by_name: 'Mario Prasetyo',
+					environment: 'production',
+					note: 'Ready to go live',
+					status: 'pending',
+					created_at: '2026-12-18T10:00:00Z',
+					decided_by_name: null,
+					decided_at: null,
+					publish_id: null,
+				},
+			],
+		});
+		const memberData = makeData({
+			role: 'member',
+			available: false,
+			liveUrl: null,
+			publishes: [],
+		});
+		await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: memberData },
+		});
+
+		const askedBtn = page.getByRole('button', { name: 'Asked to publish' });
+		await expect.element(askedBtn).toBeVisible();
+		expect(document.querySelectorAll('button').length).toBeGreaterThan(0);
+		await askedBtn.click();
+		await expect.element(page.getByRole('button', { name: 'Take it back' })).toBeVisible();
+	});
+
+	it('shows mobile failed-publish log/fix actions and presence follow banner', async () => {
+		await page.viewport(390, 844);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'preview', path: null },
+		];
+		setupFetch();
+		const failedData = makeData({
+			phone: true,
+			theme: 'dark',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+			publishes: [
+				{
+					id: 'pub-fail',
+					version: 3,
+					environment: 'production',
+					status: 'failed',
+					is_live: false,
+					can_roll_back: false,
+					rollback_of_version: null,
+					summary: 'Failed build',
+					error: 'Missing build entry script',
+					created_at: '2026-12-18T10:05:00Z',
+					finished_at: '2026-12-18T10:06:00Z',
+				},
+			],
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: failedData },
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('dark');
+		const presenceStrip = page.getByRole('button', { name: /Sari Wulandari/ });
+		await expect.element(presenceStrip).toBeVisible();
+		await presenceStrip.click();
+		await page.getByRole('button', { name: 'Follow Sari Wulandari' }).click();
+		await expect.element(page.getByText(/Following Sari Wulandari/)).toBeVisible();
+		await page.getByRole('button', { name: 'Stop' }).click();
+
+		await page.getByRole('radiogroup', { name: 'Chat or preview' }).getByRole('radio', { name: 'Chat' }).click();
+		const alertEl = page.getByRole('alert');
+		await expect.element(alertEl.getByRole('button', { name: 'View log' })).toBeVisible();
+		await alertEl.getByRole('button', { name: 'Fix it' }).click();
+		await expect.element(page.getByLabelText(/Publish log/)).toBeVisible();
+		expect(container.querySelector('.cv-v4-quote-snip')?.textContent).toContain('Missing build entry script');
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+	});
+
+	it('replaces legacy PhoneWorkspace on 390x844 and 320x568 with phone-build contracts, >=44px targets, >=16px inputs, 240px desktop preview card, and mobile Toast', async () => {
+		await page.viewport(390, 844);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					phone: true,
+					theme: 'light',
+					liveUrl: null,
+					available: false,
+					database: false,
+					publishes: [],
+				}),
+			},
+		});
+
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('light');
+		await expect.element(page.getByRole('heading', { level: 1, name: 'warung-kopi-menu' })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Back', exact: true })).toBeVisible();
+		await expect.element(page.getByRole('button', { name: 'Project options' })).toBeVisible();
+		expect(document.querySelectorAll('a[aria-label="Back to projects"]').length).toBe(0);
+		expect(document.querySelectorAll('nav[aria-label="Project tools"]').length).toBe(0);
+
+		const switcher = page.getByRole('radiogroup', { name: 'Chat or preview' });
+		await expect.element(switcher.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
+		expect(document.querySelectorAll('textarea[aria-label="Message"]').length).toBe(1);
+		const composer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(parseFloat(getComputedStyle(composer).fontSize)).toBeGreaterThanOrEqual(16);
+
+		const backBtn = page.getByRole('button', { name: 'Back', exact: true }).element();
+		const optsBtn = page.getByRole('button', { name: 'Project options' }).element();
+		expect(backBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(optsBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+		await switcher.getByRole('radio', { name: 'Preview' }).click();
+		await expect.element(page.getByRole('button', { name: 'Reload' })).toBeVisible();
+		await expect.element(page.getByRole('radio', { name: 'Phone' })).toHaveAttribute('aria-checked', 'true');
+
+		const frameEl = container.querySelector('iframe[title="warung-kopi-menu"]') as HTMLIFrameElement;
+		expect(Math.round(frameEl.getBoundingClientRect().width)).toBe(390);
+
+		await page.getByRole('radio', { name: 'Desktop' }).click();
+		await expect.element(page.getByText('1440 px wide, scaled to fit · pinch to zoom')).toBeVisible();
+		const scaledFrame = container.querySelector('iframe[title="warung-kopi-menu"]') as HTMLIFrameElement;
+		expect(scaledFrame.getAttribute('style')).toMatch(/width: 1440px/);
+		const cardEl = scaledFrame.parentElement?.parentElement as HTMLElement;
+		expect(Math.round(cardEl.getBoundingClientRect().height)).toBe(240);
+
+		const askBar = page.getByRole('button', { name: 'Ask Koda for a change…' });
+		expect(askBar.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		await askBar.click();
+		await expect.element(switcher.getByRole('radio', { name: 'Chat' })).toHaveAttribute('aria-checked', 'true');
+
+		await page.getByRole('button', { name: 'Project options' }).click();
+		const toolsDlg = page.getByRole('dialog', { name: 'warung-kopi-menu' });
+		await expect.element(toolsDlg.getByText('No Database: this site doesn’t store data.')).toBeVisible();
+		await toolsDlg.getByRole('button', { name: /^Settings/ }).click();
+		const settingsDlg = page.getByRole('dialog', { name: 'Settings' });
+		await expect.element(settingsDlg.getByRole('button', { name: /^Transfer ownership/ })).toBeVisible();
+		expect(settingsDlg.element().querySelectorAll('button').length).toBeGreaterThanOrEqual(3);
+		await settingsDlg.getByRole('button', { name: 'Close' }).click();
+
+		toasts.show({ kind: 'success', title: 'Saved menu changes' });
+		await tick();
+		await expect.element(page.getByText('Saved menu changes')).toBeVisible();
+
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+
+		await page.viewport(320, 568);
+		await new Promise((r) => setTimeout(r, 50));
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+	});
+
+	it('renders empty state, ?run=device reload link, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					preview: null,
+					liveUrl: null,
+					available: false,
+					publishes: [],
+				}),
+			},
+		});
+
+		await expect.element(page.getByText('Nothing to preview yet')).toBeVisible();
+		expect(container.querySelectorAll('button[aria-label^="Publish"]').length).toBe(0);
+		expect(Array.from(container.querySelectorAll('button')).filter((b) => /^Publish/.test(b.textContent?.trim() ?? '')).length).toBe(0);
+		const deviceAnchor = container.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement | null;
+		expect(deviceAnchor).not.toBeNull();
+		expect(deviceAnchor?.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect(container.textContent).not.toMatch(/\b[45]\d{2}\s*·|\bERR_[A-Z0-9_]+/);
+	});
+});

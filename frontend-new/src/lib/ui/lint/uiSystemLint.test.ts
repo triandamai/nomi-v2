@@ -102,6 +102,23 @@ describe('nomi v4 ui design system lint', () => {
 			'../../routes/(app)/HomeShell.svelte',
 			'../../routes/(app)/HomeMain.svelte',
 			'../../routes/(app)/chats/+page.svelte',
+			'../../routes/(app)/projects/[id]/WorkspacePage.svelte',
+			'../../routes/(app)/projects/[id]/DatabaseStudio.svelte',
+			'../../routes/(app)/projects/[id]/PresentationStudio.svelte',
+			'../../routes/(app)/projects/[id]/VideoStudio.svelte',
+			'../../routes/(app)/projects/[id]/panels/DeploymentsPanel.svelte',
+			'../../routes/(app)/projects/[id]/panels/DomainSeoPanel.svelte',
+			'../../routes/(app)/projects/[id]/panels/IssuesPanel.svelte',
+			'../../routes/(app)/projects/[id]/panels/MonitorUsagePanel.svelte',
+			'../../routes/(app)/projects/[id]/panels/PublishShareExportDialogs.svelte',
+			'../../routes/(app)/projects/[id]/panels/SecretsPanel.svelte',
+			'../../routes/(app)/projects/[id]/panels/TeamSettingsPanel.svelte',
+			'../../routes/(app)/projects/[id]/components/SplitPane.svelte',
+			'../../routes/(app)/projects/[id]/components/PreviewStage.svelte',
+			'../../routes/(app)/projects/[id]/components/CodeBrowser.svelte',
+			'../../routes/(app)/projects/[id]/components/TurnQueueTray.svelte',
+			'../../routes/(app)/chat/[id]/design/+page.svelte',
+			'../design/DesignStudio.svelte',
 		];
 		for (const rel of guardedFiles) {
 			const source = readFileSync(join(uiDir, rel), 'utf8');

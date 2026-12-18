@@ -30,6 +30,7 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import Prose from '$lib/ui/primitives/Prose.svelte';
 	import PromptComposer from '$lib/ui/blocks/PromptComposer.svelte';
 	import StarterChips from '$lib/ui/blocks/StarterChips.svelte';
 	import CommunityCard from '$lib/ui/blocks/CommunityCard.svelte';
@@ -51,6 +52,8 @@
 	import RunStateCard from '$lib/ui/blocks/RunStateCard.svelte';
 	import ChatTurn from '$lib/ui/blocks/ChatTurn.svelte';
 	import PreviewBar from '$lib/ui/blocks/PreviewBar.svelte';
+	import PresenceStrip, { type PresenceMember } from '$lib/ui/blocks/PresenceStrip.svelte';
+	import PeerCursor from '$lib/ui/blocks/PeerCursor.svelte';
 	import MilestoneCard from '$lib/ui/blocks/MilestoneCard.svelte';
 	import BuildConsole from '$lib/ui/blocks/BuildConsole.svelte';
 	import OpsPanel from '$lib/ui/blocks/OpsPanel.svelte';
@@ -131,6 +134,22 @@
 		{ agent: 'rena', name: 'Rena', role: 'Riset' },
 	];
 	let demoInboxDone = $state(false);
+	let demoProseSize = $state<'body' | 'compact'>('body');
+	let demoPresenceFollowing = $state<string | null>('sari');
+	let demoCursorsActive = $state(true);
+	const demoProseHtml = `<h2>Ringkasan menu Warung Kopi Bu Siti</h2><p>Semua item sudah aktif di kasir tablet dengan <strong>QRIS dinamis</strong> dan struk otomatis.</p><ul><li>Harga sudah termasuk PPN 0% UMKM</li><li>Stok harian diperbarui otomatis dari dapur</li></ul><table><thead><tr><th>Menu</th><th>Harga</th><th>Terjual</th></tr></thead><tbody><tr><td>Kopi Susu Gula Aren</td><td>Rp 22.000</td><td>148</td></tr><tr><td>Es Teh Melati</td><td>Rp 12.000</td><td>94</td></tr></tbody></table><pre><code>export const qrisFee = 0;</code></pre>`;
+	const demoPresenceMembers: PresenceMember[] = [
+		{ id: 'sari', name: 'Sari Wulandari', initials: 'SW', where: 'Code · index.html', tone: 'teal', online: true },
+		{ id: 'raka', name: 'Raka Pratama', initials: 'RP', where: 'Preview', tone: 'orange', online: true },
+		{ id: 'nadia', name: 'Nadia Putri', initials: 'NP', where: 'Design', tone: 'violet', online: true },
+		{ id: 'bima', name: 'Bima Sakti', initials: 'BS', where: 'Code · app.css', tone: 'blue', online: true },
+		{ id: 'self', name: 'Mario Prasetyo', initials: 'MP', where: 'Preview', tone: 'plain', online: true, self: true },
+	];
+	const demoPresenceBannerMembers: PresenceMember[] = demoPresenceMembers.map((member) => ({
+		...member,
+		name: member.where ? `${member.name} · ${member.where}` : member.name,
+		where: undefined,
+	}));
 	let copiedToken = $state('');
 
 	$effect(() => {
@@ -455,6 +474,32 @@
 								<div class="type-row">
 									<span class="tr-tag">Code · Mono</span>
 									<code class="tr-code">src/routes/redesign/+page.svelte · +42 -6</code>
+								</div>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="Prose · Markdown, code blocks & tabular tables"
+							responsive
+							align="stretch"
+							code={`<Prose html={renderedHtml} size="body" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="row-wrap">
+									<Segmented
+										ariaLabel="Prose density"
+										size="sm"
+										options={[
+											{ value: 'body', label: 'Body' },
+											{ value: 'compact', label: 'Compact' },
+										]}
+										value={demoProseSize}
+										onchange={(next) => (demoProseSize = next as 'body' | 'compact')}
+									/>
+								</div>
+								<div class="prose-demo-box">
+									<Prose html={demoProseHtml} size={demoProseSize} />
 								</div>
 							</div>
 						</SpecimenCard>
@@ -1239,6 +1284,66 @@
 							<div class="block-stack">
 								<MilestoneCard />
 								<BuildConsole />
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="PresenceStrip · Collaborators, popover & follow banner"
+							responsive
+							align="stretch"
+							code={`<PresenceStrip members={members} followingId={followingId} onFollow={(id) => (followingId = id)} onStopFollow={() => (followingId = null)} />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="presence-demo-row">
+									<span class="presence-demo-label">Live project header</span>
+									<PresenceStrip
+										display="avatars"
+										members={demoPresenceMembers}
+										maxVisible={3}
+										followingId={demoPresenceFollowing}
+										onFollow={(id) => {
+											demoPresenceFollowing = id;
+											pushToast('Following collaborator', undefined, 'info');
+										}}
+										onStopFollow={() => (demoPresenceFollowing = null)}
+									/>
+								</div>
+								<PresenceStrip
+									display="banner"
+									members={demoPresenceBannerMembers}
+									followingId={demoPresenceFollowing}
+									onStopFollow={() => (demoPresenceFollowing = null)}
+								/>
+							</div>
+						</SpecimenCard>
+
+						<SpecimenCard
+							title="PeerCursor · Multi-tone composite stage overlay"
+							responsive
+							align="stretch"
+							code={`<PeerCursor name="Sari Wulandari" x={26} y={34} tone="teal" />\n<PeerCursor name="Raka Pratama" x={78} y={52} tone="orange" />`}
+							onCopy={() => pushToast('Copied code', undefined, 'info')}
+						>
+							<div class="block-stack">
+								<div class="row-wrap">
+									<Button
+										variant="secondary"
+										size="sm"
+										onclick={() => (demoCursorsActive = !demoCursorsActive)}
+									>
+										<span>{demoCursorsActive ? 'Hide cursors' : 'Show cursors'}</span>
+									</Button>
+								</div>
+								<div class="pcur-demo-canvas">
+									<div class="pcur-demo-card">
+										<span class="pcur-demo-title">Warung Kopi Menu · Preview</span>
+										<span class="pcur-demo-sub">3 collaborators pointing live on the stage</span>
+									</div>
+									<PeerCursor name="Sari Wulandari" x={10} y={16} tone="teal" active={demoCursorsActive} />
+									<PeerCursor name="Raka Pratama" x={88} y={20} tone="orange" active={demoCursorsActive} />
+									<PeerCursor name="Nadia Putri" x={16} y={70} tone="violet" active={demoCursorsActive} />
+								</div>
 							</div>
 						</SpecimenCard>
 					{:else if activePage === 'ops-projects'}
@@ -2053,6 +2158,70 @@
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 12.5px;
 		color: var(--nv-accent-text);
+	}
+
+	.prose-demo-box {
+		width: 100%;
+		padding: 16px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.presence-demo-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		width: 100%;
+		padding: 10px 14px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.presence-demo-label {
+		font-size: 12.5px;
+		font-weight: 500;
+		color: var(--nv-text-2);
+	}
+
+	.pcur-demo-canvas {
+		position: relative;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 100%;
+		height: 220px;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background-color: var(--nv-surface);
+		background-image: radial-gradient(var(--nv-border-strong) 1px, transparent 1px);
+		background-size: 16px 16px;
+	}
+
+	.pcur-demo-card {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		padding: 14px 18px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		text-align: center;
+	}
+
+	.pcur-demo-title {
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.pcur-demo-sub {
+		font-size: 12px;
+		color: var(--nv-text-3);
 	}
 
 	.pop-demo {
