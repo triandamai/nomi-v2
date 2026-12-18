@@ -1,4 +1,4 @@
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use chrono::NaiveDate;
@@ -76,7 +76,43 @@ pub async fn verify(State(state): State<AppState>, Json(input): Json<VerifyInput
         return Err(error(StatusCode::NOT_FOUND, "invalid_token"));
     }
     match waitlist::verify(&state.pool, token).await.map_err(failed)? {
-        Some(entry) => Ok(Json(entry)),
+        Some(entry) => {
+            if !entry.already_verified {
+                waitlist::spawn_welcome(state.pool.clone(), entry.id);
+            }
+            Ok(Json(entry))
+        }
+        None => Err(error(StatusCode::NOT_FOUND, "invalid_token")),
+    }
+}
+
+pub async fn leaderboard(State(state): State<AppState>) -> Result<Json<waitlist::PublicLeaderboard>, ApiError> {
+    Ok(Json(waitlist::public_leaderboard(&state.pool, None).await.map_err(failed)?))
+}
+
+pub async fn referrer(State(state): State<AppState>, Path(code): Path<String>) -> Result<Json<waitlist::ReferrerInfo>, ApiError> {
+    Ok(Json(waitlist::lookup_referrer(&state.pool, &code).await.map_err(failed)?))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateProfileInput {
+    pub token: String,
+    #[serde(default)]
+    pub display_name: String,
+}
+
+#[derive(Serialize)]
+pub struct UpdatedProfile {
+    pub display_name: String,
+}
+
+pub async fn update_profile(State(state): State<AppState>, Json(input): Json<UpdateProfileInput>) -> Result<Json<UpdatedProfile>, ApiError> {
+    let token = input.token.trim();
+    if token.is_empty() {
+        return Err(error(StatusCode::NOT_FOUND, "invalid_token"));
+    }
+    match waitlist::update_display_name(&state.pool, token, &input.display_name).await.map_err(failed)? {
+        Some(display_name) => Ok(Json(UpdatedProfile { display_name })),
         None => Err(error(StatusCode::NOT_FOUND, "invalid_token")),
     }
 }

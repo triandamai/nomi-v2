@@ -123,7 +123,14 @@ async fn page_events_are_counted_and_unknown_kinds_refused(pool: PgPool) {
 async fn only_waitlist_admins_see_the_list(pool: PgPool) {
     let app = App::new(pool);
     let member = app.person("siti@contoh.id").await;
-    for uri in ["/api/admin/waitlist/summary", "/api/admin/waitlist/entries", "/api/admin/waitlist/campaigns", "/api/admin/platform/beta"] {
+    for uri in [
+        "/api/admin/waitlist/summary",
+        "/api/admin/waitlist/entries",
+        "/api/admin/waitlist/referrals",
+        "/api/admin/waitlist/referrals.csv",
+        "/api/admin/waitlist/campaigns",
+        "/api/admin/platform/beta",
+    ] {
         assert_eq!(app.get(uri, &member).await.0, StatusCode::FORBIDDEN, "{uri}");
     }
 }
@@ -312,4 +319,160 @@ async fn the_summary_compares_periods_and_shows_where_signups_come_from(pool: Pg
     assert_eq!(s["utm_mediums"], json!([{ "key": "reel", "visits": 2, "signups": 2 }]));
     assert_eq!(s["utm_campaigns"], json!([{ "key": "launch-7feb", "visits": 2, "signups": 2 }]));
     assert_eq!(s["period_business_types"], json!([{ "key": "umkm", "count": 2 }, { "key": "company", "count": 1 }]));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn referrals_leaderboard_prizes_anti_abuse_and_admin_controls(pool: PgPool) {
+    let app = App::new(pool.clone());
+    let admin = app.admin("mario@nomi.build").await;
+
+    assert_eq!(join_from(&app, json!({ "email": "alice@kopisenja.id", "name": "Alice Wijaya" }), "198.51.100.10").await.0, StatusCode::ACCEPTED);
+    let (status, alice_v) = verify_email(&app, &pool, "alice@kopisenja.id").await;
+    assert_eq!(status, StatusCode::OK);
+    let alice_code = alice_v["referral_code"].as_str().unwrap().to_string();
+    assert_eq!(alice_code.len(), 8);
+    assert_eq!(alice_v["display_name"].as_str(), Some("Alice W."));
+    assert_eq!(alice_v["verified_referrals"].as_i64(), Some(0));
+    assert!(alice_v["rank"].is_null());
+    assert_eq!(alice_v["reward_tokens"].as_i64(), Some(0));
+
+    let alice_token: String = sqlx::query_scalar("SELECT verify_token FROM waitlist_entries WHERE email = 'alice@kopisenja.id'").fetch_one(&pool).await.unwrap();
+    let alice_id: uuid::Uuid = sqlx::query_scalar("SELECT id FROM waitlist_entries WHERE email = 'alice@kopisenja.id'").fetch_one(&pool).await.unwrap();
+
+    let (status, info) = app.call("GET", &format!("/api/waitlist/referrer/{alice_code}"), None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((info["valid"].as_bool(), info["display_name"].as_str()), (Some(true), Some("Alice W.")));
+
+    let (status, prof) = app.call("PATCH", "/api/waitlist/profile", None, Some(json!({ "token": alice_token, "display_name": "Warung Alice" }))).await;
+    assert_eq!((status, prof["display_name"].as_str()), (StatusCode::OK, Some("Warung Alice")));
+    let (status, _) = app.call("PATCH", "/api/waitlist/profile", None, Some(json!({ "token": "bad-token", "display_name": "Nope" }))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let intro = nomi_server::waitlist::welcome_email(
+        "alice@kopisenja.id",
+        "Alice Wijaya",
+        "unsub-tok",
+        &alice_token,
+        &alice_code,
+        nomi_i18n::Locale::En,
+        chrono::NaiveDate::from_ymd_opt(2027, 2, 7).unwrap(),
+    );
+    assert_eq!(intro.from.as_deref(), Some(nomi_server::waitlist::CEO_EMAIL_FROM));
+    assert_eq!(intro.reply_to.as_deref(), Some(nomi_server::waitlist::CEO_EMAIL_FROM));
+    assert!(intro.text.contains("Trian"));
+    assert!(intro.text.contains("100M"));
+
+    assert_eq!(join_from(&app, json!({ "email": "alice+spam@kopisenja.id", "ref_code": alice_code }), "198.51.100.11").await.0, StatusCode::ACCEPTED);
+    assert_eq!(verify_email(&app, &pool, "alice+spam@kopisenja.id").await.0, StatusCode::OK);
+    let self_ref: Option<uuid::Uuid> = sqlx::query_scalar("SELECT referred_by_id FROM waitlist_entries WHERE email = 'alice+spam@kopisenja.id'").fetch_one(&pool).await.unwrap();
+    assert_eq!(self_ref, None, "canonical self-referral is ignored");
+
+    assert_eq!(join_from(&app, json!({ "email": "bob@kopisenja.id", "ref_code": alice_code }), "198.51.100.12").await.0, StatusCode::ACCEPTED);
+    let (_, alice_pending) = verify_email(&app, &pool, "alice@kopisenja.id").await;
+    assert_eq!((alice_pending["verified_referrals"].as_i64(), alice_pending["pending_referrals"].as_i64()), (Some(0), Some(1)));
+    assert!(alice_pending["rank"].is_null(), "pending referrals do not rank");
+
+    assert_eq!(verify_email(&app, &pool, "bob@kopisenja.id").await.0, StatusCode::OK);
+    for idx in 1..=3 {
+        let email = format!("sameip{idx}@kopisenja.id");
+        assert_eq!(join_from(&app, json!({ "email": email, "ref_code": alice_code }), "198.51.100.77").await.0, StatusCode::ACCEPTED);
+        assert_eq!(verify_email(&app, &pool, &email).await.0, StatusCode::OK);
+    }
+
+    let (_, alice_ranked) = verify_email(&app, &pool, "alice@kopisenja.id").await;
+    assert_eq!(alice_ranked["verified_referrals"].as_i64(), Some(3), "bob + max 2 from same IP");
+    assert_eq!(alice_ranked["rank"].as_i64(), Some(1));
+    assert_eq!(alice_ranked["reward_tokens"].as_i64(), Some(100_000_000));
+    assert_eq!(alice_ranked["leaderboard"][0]["is_you"].as_bool(), Some(true));
+
+    for (ref_email, ref_name, count, ip_base) in [
+        ("citra@contoh.id", "Citra Lestari", 2, 120),
+        ("doni@contoh.id", "Doni Pratama", 1, 130),
+        ("eka@contoh.id", "Eka Putra", 1, 140),
+    ] {
+        assert_eq!(join_from(&app, json!({ "email": ref_email, "name": ref_name }), &format!("198.51.100.{ip_base}")).await.0, StatusCode::ACCEPTED);
+        let (_, v) = verify_email(&app, &pool, ref_email).await;
+        let code = v["referral_code"].as_str().unwrap().to_string();
+        for n in 1..=count {
+            let child = format!("child_{ip_base}_{n}@contoh.id");
+            assert_eq!(join_from(&app, json!({ "email": child, "ref_code": code }), &format!("198.51.100.{}", ip_base + n)).await.0, StatusCode::ACCEPTED);
+            assert_eq!(verify_email(&app, &pool, &child).await.0, StatusCode::OK);
+        }
+    }
+
+    let (status, board) = app.call("GET", "/api/waitlist/leaderboard", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(board["total_prize_pool_tokens"].as_i64(), Some(174_000_000));
+    let entries = board["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 4);
+    assert_eq!((entries[0]["display_name"].as_str(), entries[0]["rank"].as_i64(), entries[0]["reward_tokens"].as_i64()), (Some("Warung Alice"), Some(1), Some(100_000_000)));
+    assert_eq!((entries[1]["display_name"].as_str(), entries[1]["rank"].as_i64(), entries[1]["reward_tokens"].as_i64()), (Some("Citra L."), Some(2), Some(50_000_000)));
+    assert_eq!((entries[2]["display_name"].as_str(), entries[2]["rank"].as_i64(), entries[2]["reward_tokens"].as_i64()), (Some("Doni P."), Some(3), Some(10_000_000)));
+    assert_eq!((entries[3]["display_name"].as_str(), entries[3]["rank"].as_i64(), entries[3]["reward_tokens"].as_i64()), (Some("Eka P."), Some(4), Some(2_000_000)));
+    assert!(!board.to_string().contains("alice@kopisenja.id"), "public leaderboard never leaks raw emails");
+
+    let (status, report) = app.get("/api/admin/waitlist/referrals", &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(report["summary"]["total_referrers"].as_i64(), Some(4));
+    assert_eq!(report["entries"][0]["email"].as_str(), Some("alice@kopisenja.id"));
+    assert_eq!(report["entries"][0]["same_ip_flagged_count"].as_i64(), Some(1));
+
+    let (status, _) = app
+        .send("PATCH", &format!("/api/admin/waitlist/referrals/{alice_id}/eligibility"), &admin, json!({ "disqualified": true, "reason": "Suspicious IP burst" }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (_, after_disq) = app.call("GET", "/api/waitlist/leaderboard", None, None).await;
+    let promoted = after_disq["entries"].as_array().unwrap();
+    assert_eq!(promoted.len(), 3);
+    assert_eq!((promoted[0]["display_name"].as_str(), promoted[0]["reward_tokens"].as_i64()), (Some("Citra L."), Some(100_000_000)));
+    assert_eq!((promoted[1]["display_name"].as_str(), promoted[1]["reward_tokens"].as_i64()), (Some("Doni P."), Some(50_000_000)));
+    assert_eq!((promoted[2]["display_name"].as_str(), promoted[2]["reward_tokens"].as_i64()), (Some("Eka P."), Some(10_000_000)));
+
+    let (_, invalid_ref) = app.call("GET", &format!("/api/waitlist/referrer/{alice_code}"), None, None).await;
+    assert_eq!(invalid_ref["valid"].as_bool(), Some(false));
+
+    let (status, _) = app
+        .send("PATCH", &format!("/api/admin/waitlist/referrals/{alice_id}/eligibility"), &admin, json!({ "disqualified": false }))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, csv) = app.get("/api/admin/waitlist/referrals.csv", &admin).await;
+    assert_eq!(status, StatusCode::OK);
+    let csv = csv.as_str().unwrap();
+    assert!(csv.starts_with("rank,email,display_name,referral_code,verified_referrals,pending_referrals,same_ip_flagged,reward_tokens,disqualified,disqualified_reason\n"));
+    assert!(csv.contains("1,alice@kopisenja.id,Warung Alice,"));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn ceo_campaign_sends_from_trian_email(pool: PgPool) {
+    let app = App::new(pool.clone());
+    join(&app, "budi@kopisenja.id").await;
+    verify_email(&app, &pool, "budi@kopisenja.id").await;
+    let admin = app.admin("mario@nomi.build").await;
+    let (status, draft) = app
+        .send(
+            "POST",
+            "/api/admin/waitlist/campaigns",
+            &admin,
+            json!({
+                "subject": "Salam kenal dari Trian",
+                "body": "Terima kasih sudah gabung daftar tunggu Nomi.",
+                "action_label": "Baca manifesto",
+                "action_url": "/manifesto",
+                "sender": "ceo"
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(draft["sender"].as_str(), Some("ceo"));
+    let id = draft["id"].as_str().unwrap();
+    assert_eq!(app.send("POST", &format!("/api/admin/waitlist/campaigns/{id}/send"), &admin, json!({})).await.0, StatusCode::OK);
+
+    let mailer = MemoryMailer::default();
+    assert_eq!(nomi_server::waitlist::drain_outbox(&pool, &mailer, 20).await.unwrap(), 1);
+    let email = mailer.last_to("budi@kopisenja.id").expect("ceo wave email sent");
+    assert_eq!(email.from.as_deref(), Some(nomi_server::waitlist::CEO_EMAIL_FROM));
+    assert_eq!(email.reply_to.as_deref(), Some(nomi_server::waitlist::CEO_EMAIL_FROM));
+    assert!(email.text.contains("Trian Damai"));
 }

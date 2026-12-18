@@ -191,3 +191,55 @@ pub async fn set_beta(State(state): State<AppState>, AuthClaims(claims): AuthCla
     };
     Ok(Json(BetaChanged { beta: input.beta, moved_to_waitlist }))
 }
+
+#[derive(Deserialize)]
+pub struct ReferralsQuery {
+    pub q: Option<String>,
+    pub status: Option<String>,
+    pub limit: Option<i64>,
+}
+
+pub async fn referrals(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<ReferralsQuery>,
+) -> Result<Json<waitlist::AdminReferralsReport>, ApiError> {
+    allowed(&claims, "view")?;
+    let report = waitlist::admin_referrals(&state.pool, query.q.as_deref(), query.status.as_deref(), query.limit.unwrap_or(100))
+        .await
+        .map_err(failed)?;
+    Ok(Json(report))
+}
+
+pub async fn referrals_csv(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Query(query): Query<ReferralsQuery>,
+) -> Result<Response, ApiError> {
+    allowed(&claims, "write")?;
+    let report = waitlist::admin_referrals(&state.pool, query.q.as_deref(), query.status.as_deref(), 500)
+        .await
+        .map_err(failed)?;
+    let name = format!("attachment; filename=\"nomi-waitlist-referrals-{}.csv\"", Utc::now().format("%Y-%m-%d"));
+    Ok(([(header::CONTENT_TYPE, "text/csv; charset=utf-8".to_string()), (header::CONTENT_DISPOSITION, name)], waitlist::referrals_to_csv(&report.entries)).into_response())
+}
+
+#[derive(Deserialize)]
+pub struct EligibilityInput {
+    pub disqualified: bool,
+    #[serde(default)]
+    pub reason: String,
+}
+
+pub async fn set_referral_eligibility(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Path(id): Path<Uuid>,
+    Json(input): Json<EligibilityInput>,
+) -> Result<StatusCode, ApiError> {
+    allowed(&claims, "manage")?;
+    match waitlist::set_referral_eligibility(&state.pool, id, input.disqualified, &input.reason).await.map_err(failed)? {
+        true => Ok(StatusCode::NO_CONTENT),
+        false => Err(error(StatusCode::NOT_FOUND, "not_found")),
+    }
+}
