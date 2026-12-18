@@ -1,4 +1,4 @@
-import { DEFAULT_RANGE, RANGES, type BetaAdmin, type Summary } from '$lib/admin/waitlist';
+import { DEFAULT_RANGE, RANGES, type AdminReferralsReport, type BetaAdmin, type Summary } from '$lib/admin/waitlist';
 import { act, field, getJson, mustLoad } from '$lib/server/admin';
 import { invalidatePublicCache } from '$lib/server/publicCache';
 import type { Actions, PageServerLoad } from './$types';
@@ -10,11 +10,12 @@ export const load: PageServerLoad = async (event) => {
 	const asked = Number(event.url.searchParams.get('days'));
 	const days = (RANGES as readonly number[]).includes(asked) ? asked : DEFAULT_RANGE;
 	const now = Date.now();
-	const [summaryRes, betaRes] = await Promise.all([
+	const [summaryRes, betaRes, referralsRes] = await Promise.all([
 		getJson<Summary>(event, `/api/admin/waitlist/summary?from=${isoDay(now - (days - 1) * DAY_MS)}&to=${isoDay(now)}`),
 		getJson<BetaAdmin>(event, '/api/admin/platform/beta'),
+		getJson<AdminReferralsReport>(event, '/api/admin/waitlist/referrals?limit=5'),
 	]);
-	return { days, summary: mustLoad(summaryRes), beta: mustLoad(betaRes) };
+	return { days, summary: mustLoad(summaryRes), beta: mustLoad(betaRes), referrals: referralsRes.ok ? referralsRes.data : null };
 };
 
 export const actions: Actions = {

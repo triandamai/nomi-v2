@@ -40,8 +40,23 @@ describe('joining the waiting list', () => {
 		expect(page).toMatchObject({
 			fromAuth: true,
 			email: 'budi@gmail.com',
+			refCode: '',
+			referrer: null,
 			status: { open: true, beta: 'open', launchDate: '2027-02-07' },
 			launchVideo: { video: null, showStage: false },
 		});
+	});
+
+	it('resolves a valid referral code and forwards ref_code on join', async () => {
+		const backend = fakeBackend((call) => {
+			if (call.url.endsWith('/api/waitlist/referrer/ALICE123')) return json({ valid: true, display_name: 'Alice W.' });
+			return json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' });
+		});
+		const page = await load(fakeEvent({ url: 'http://localhost/waitlist?ref=alice123', fetch: backend.fetch }) as never);
+		expect(page).toMatchObject({ refCode: 'ALICE123', referrer: { code: 'ALICE123', displayName: 'Alice W.' } });
+
+		const joined = join(new Response(null, { status: 202 }), { email: 'bob@warungkopi.id', ref_code: 'alice123' });
+		expect(await thrown(() => joined.result)).toMatchObject({ status: 303, location: '/waitlist/joined' });
+		expect(joined.backend.calls[0].body).toMatchObject({ email: 'bob@warungkopi.id', ref_code: 'ALICE123' });
 	});
 });

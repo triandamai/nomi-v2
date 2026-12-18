@@ -24,6 +24,9 @@ As a UMKM owner, small business or small company that wants its own app or inter
 - Joining needs only an email; business type and "what do you want to build" are optional.
 - Joining twice with the same email gives the same calm confirmation and never reveals whether the address was already on the list.
 - After joining, `/waitlist/joined` confirms the email, offers an .ics and Google Calendar link for launch day, and a way to fix a typo.
+- Opening `/?ref=CODE` or `/waitlist?ref=CODE` resolves the inviter's public display name (with zero cookies or storage added on passive visits), shows an invite pill above the hero title, and attributes the signup once confirmed.
+- Confirming email on `/waitlist/verify/[token]` opens the Nomi Crew Launch Quest & Top-10 Leaderboard Hub inside an `AuraStage` sheet: personal referral URL copy/share bar, inline display-name disclosure editor, 4-step Crew milestone track (`Confirmed → 1st invite → Top 10 · 2M+ → Top 3 · 10M+`), live next-rank coaching, Top-3 Crew Podium (`100M / 50M / 10M tokens`), and ranks `#4–#10` (`2M tokens` each, 174M total launch token pool).
+- Admins manage the referral leaderboard, anti-abuse IP flags, disqualify/reinstate actions, winners CSV export (`/admin/waitlist/referrals`), and CEO sender waves (`Trian Damai <trian@nomi.build>`) in `/admin/waitlist/email`.
 - When the list is closed, the form is replaced by a calm closed note; nothing is lost.
 - Page views, CTA clicks and submits are counted without storing an IP or email in the event.
 

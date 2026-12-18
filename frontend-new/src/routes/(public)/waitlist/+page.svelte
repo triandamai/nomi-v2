@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { Sparkles } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import { legalHref, legalLang } from '$lib/legal/links';
@@ -58,13 +60,19 @@
 			<span class="wl-glow" data-nv-aura-halo aria-hidden="true"></span>
 			<Mascot agent="nomi" size={96} />
 		</div>
+		{#if data.referrer}
+			<p class="wl-invite" role="status">
+				<Icon icon={Sparkles} size={14} />
+				<span>{m.waitlist_invited_by({ name: data.referrer.displayName })}</span>
+			</p>
+		{/if}
 		{#if data.fromAuth}
 			<p class="wl-from" role="status">{m.waitlist_from_auth()}</p>
 		{/if}
 		<h1 id="wl-title" class="wl-h1">{m.waitlist_hero_title()}</h1>
 		<p class="wl-lead">{lead}</p>
 		<div class="wl-form">
-			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building>
+			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building>
 				{#snippet meta()}
 					{m.waitlist_legal_note()}
 					<a class="wl-legal-link" href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
@@ -130,7 +138,7 @@
 
 <section class="wl-letter wl-end" aria-label={m.waitlist_form_submit()}>
 	<p class="wl-signoff">{m.waitlist_signoff({ date })}</p>
-	<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
+	<JoinForm variant="inline" labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} refCode={data.refCode} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} />
 	<p class="wl-signature">
 		<span class="wl-signers" aria-hidden="true">
 			{#each signers as agent (agent)}
@@ -193,6 +201,21 @@
 		border-radius: var(--nv-r-pill);
 		opacity: 0.4;
 		pointer-events: none;
+	}
+
+	.wl-invite {
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		margin: 0 0 14px;
+		padding: 6px 12px;
+		border: 1px solid color-mix(in oklab, var(--nv-accent) 28%, var(--nv-border));
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
+		color: var(--nv-accent-text);
+		font-size: 13px;
+		font-weight: 500;
+		line-height: 1.3;
 	}
 
 	.wl-from {

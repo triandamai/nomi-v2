@@ -122,3 +122,38 @@ test('terms and privacy routes land on legal pages with PublicShell and no sign-
 	await expect(page).toHaveURL('/legal/privasi?lang=en');
 	await expect(page.locator('a[href*="/sign-in"]')).toHaveCount(0);
 });
+
+test('referral link shows inviter pill, verify page renders leaderboard hub, and admin manages referrals and CEO sender', async ({ page, context }) => {
+	await page.goto('/?ref=ALICE123', { waitUntil: 'networkidle' });
+	await expect(page).toHaveURL('/waitlist?ref=ALICE123');
+	await expect(page.getByText('Diundang oleh Alice W.')).toBeVisible();
+	await expect(page.locator('input[name="ref_code"]').first()).toHaveValue('ALICE123');
+
+	const token = 'a'.repeat(64);
+	await page.goto(`/waitlist/verify/${token}`, { waitUntil: 'networkidle' });
+	await expect(page.getByRole('heading', { level: 1, name: 'Email terkonfirmasi. Kamu udah masuk daftar tunggu.' })).toBeVisible();
+	await expect(page.locator('#vf-ref-url')).toHaveValue(/\/\?ref=ALICE123$/);
+	await expect(page.getByText('100 juta token').first()).toBeVisible();
+	await expect(page.getByText('50 juta token').first()).toBeVisible();
+	await expect(page.getByText('10 juta token').first()).toBeVisible();
+	await expect(page.getByText('2 juta token').first()).toBeVisible();
+	await expect(page.getByText('Papan peringkat Top 10')).toBeVisible();
+
+	await page.getByRole('button', { name: 'Ubah nama tampilan' }).click();
+	await page.getByLabel('Nama di papan peringkat').fill('Warung Alice');
+	await page.getByRole('button', { name: 'Simpan nama' }).click();
+	await expect(page.getByText('Nama tampilan diperbarui.')).toBeVisible();
+
+	await context.addCookies([{ name: 'access_token', value: 'e2e-admin-token', url: 'http://localhost:4175' }]);
+	await page.goto('/admin/waitlist/referrals', { waitUntil: 'networkidle' });
+	await expect(page.getByRole('heading', { level: 1, name: 'Papan referral' })).toBeVisible();
+	await expect(page.getByText('alice@kopisenja.id')).toBeVisible();
+	await expect(page.getByText('1 dibatasi IP sama')).toBeVisible();
+	await expect(page.getByRole('link', { name: 'Export CSV pemenang' })).toHaveAttribute('href', '/admin/waitlist/referrals/export.csv');
+
+	await page.goto('/admin/waitlist/email', { waitUntil: 'networkidle' });
+	await expect(page.getByLabel('Pengirim')).toBeVisible();
+	await page.getByRole('button', { name: 'Pakai templat perkenalan CEO' }).click();
+	await expect(page.getByLabel('Pengirim')).toHaveValue('ceo');
+	await expect(page.getByLabel('Subjek')).toHaveValue('Kenalan dulu, gua Trian dari Nomi');
+});

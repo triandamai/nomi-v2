@@ -10,13 +10,30 @@ import { organizationAndApp, type PageSeo } from '$lib/seo/seo';
 import { waitlistFaqItems } from '$lib/waitlist/faq';
 import { JOINED_COOKIE, joinedCookie, type JoinProblem } from '$lib/waitlist/join';
 import { launchDateLabel } from '$lib/waitlist/launch';
+import { normalizeRefCode, type ReferrerInfo } from '$lib/waitlist/referrals';
 import { resolveLaunchVideo } from '$lib/waitlist/video';
 import type { Actions, PageServerLoad } from './$types';
 
 const FROM_AUTH = new Set(['sign-in', 'register']);
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
-	const status = await getPlatformStatus(fetch);
+	const rawRef = normalizeRefCode(url.searchParams.get('ref'));
+	const [status, referrerRes] = await Promise.all([
+		getPlatformStatus(fetch),
+		rawRef
+			? fetch(apiUrl(`/api/waitlist/referrer/${encodeURIComponent(rawRef)}`), { signal: AbortSignal.timeout(1500) }).catch(() => null)
+			: Promise.resolve(null),
+	]);
+	let referrer: ReferrerInfo | null = null;
+	let refCode = rawRef;
+	if (referrerRes?.ok) {
+		const info = (await referrerRes.json().catch(() => null)) as { valid?: boolean; display_name?: string } | null;
+		if (info?.valid && typeof info.display_name === 'string' && info.display_name.trim()) {
+			referrer = { code: rawRef, displayName: info.display_name.trim() };
+		} else if (info && info.valid === false) {
+			refCode = '';
+		}
+	}
 	const domains = domainsFrom(env);
 	const locale = getLocale();
 	const description = m.waitlist_description();
@@ -46,6 +63,8 @@ export const load: PageServerLoad = async ({ fetch, url }) => {
 		status,
 		fromAuth: FROM_AUTH.has(url.searchParams.get('from') ?? ''),
 		email: (url.searchParams.get('email') ?? '').slice(0, 254),
+		refCode,
+		referrer,
 		now: Date.now(),
 		launchVideo,
 		seo,
@@ -72,6 +91,7 @@ export const actions: Actions = {
 			utm_campaign: field(data, 'utm_campaign', 120),
 			referrer_host: field(data, 'referrer_host', 120),
 			turnstile_token: field(data, 'turnstile_token', 2048),
+			ref_code: normalizeRefCode(field(data, 'ref_code', 24)),
 		};
 		const response = await fetch(apiUrl('/api/waitlist'), {
 			method: 'POST',

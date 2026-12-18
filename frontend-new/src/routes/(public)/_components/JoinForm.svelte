@@ -19,6 +19,7 @@
 		open: boolean;
 		closedMessage?: string;
 		email?: string;
+		refCode?: string;
 		building?: string;
 		problem?: JoinProblem | null;
 		turnstileSiteKey?: string;
@@ -33,6 +34,7 @@
 		open,
 		closedMessage = '',
 		email = '',
+		refCode = '',
 		building = $bindable(''),
 		problem = null,
 		turnstileSiteKey = '',
@@ -184,7 +186,11 @@
 		};
 	};
 
-	const formHidden = $derived(turnstileSiteKey ? { ...hidden, turnstile_token: turnstileToken } : hidden);
+	const formHidden = $derived({
+		...hidden,
+		...(refCode ? { ref_code: refCode } : {}),
+		...(turnstileSiteKey ? { turnstile_token: turnstileToken } : {}),
+	});
 	const attach = fromAction(enhance, () => submit);
 </script>
 
