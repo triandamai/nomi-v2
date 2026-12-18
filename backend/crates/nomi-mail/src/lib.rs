@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 use lettre::message::{header::ContentType, Attachment, Mailbox, MultiPart, SinglePart};
 use lettre::transport::smtp::authentication::Credentials;
+use lettre::transport::smtp::extension::ClientId;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Message, Tokio1Executor};
 
 /// One email, with a plain-text body and an optional HTML one.
@@ -128,19 +129,28 @@ impl SmtpMailer {
             builder = builder.credentials(Credentials::new(user.clone(), pass.clone()));
         }
         let from = config.from.parse::<Mailbox>().map_err(|_| MailError::Address(config.from.clone()))?;
+        let builder = builder.hello_name(ClientId::Domain(from.email.domain().to_string()));
         Ok(Self { transport: builder.build(), from })
     }
 }
 
 /// The message as it goes out: plain text, plus HTML when there is some.
 pub fn build_message(default_from: Mailbox, email: &Email) -> Result<Message, MailError> {
+    let default_domain = default_from.email.domain().to_string();
     let from = email
         .from
         .as_deref()
         .and_then(|value| value.parse::<Mailbox>().ok())
+        .filter(|candidate| candidate.email.domain().eq_ignore_ascii_case(&default_domain))
         .unwrap_or(default_from);
+    let from_domain = from.email.domain().to_string();
     let to = email.to.parse::<Mailbox>().map_err(|_| MailError::Address(email.to.clone()))?;
-    let mut builder = Message::builder().from(from).to(to).subject(&email.subject);
+    let mut builder = Message::builder()
+        .from(from)
+        .to(to)
+        .subject(&email.subject)
+        .message_id(Some(format!("<{}@{from_domain}>", uuid::Uuid::new_v4())))
+        .date_now();
     if let Some(reply_to) = email.reply_to.as_deref().and_then(|value| value.parse::<Mailbox>().ok()) {
         builder = builder.reply_to(reply_to);
     }
@@ -304,6 +314,24 @@ mod tests {
         let raw = String::from_utf8(build_message("Nomi <no-reply@nomi.build>".parse().unwrap(), &email).unwrap().formatted()).unwrap();
         assert!(raw.contains(r#"From: "Trian Damai" <trian@nomi.build>"#), "{raw}");
         assert!(raw.contains(r#"Reply-To: "Trian Damai" <trian@nomi.build>"#), "{raw}");
+        assert!(raw.contains("@nomi.build>"), "Message-ID must use the sender domain: {raw}");
+        assert!(raw.contains("Date: "), "Date header must be present: {raw}");
+    }
+
+    #[test]
+    fn cross_domain_from_override_preserves_dmarc_alignment() {
+        let email = Email {
+            to: "budi@example.com".into(),
+            subject: "Hi from Trian".into(),
+            text: "Welcome".into(),
+            from: Some("Trian Damai <trian@nomi.build>".into()),
+            reply_to: Some("Trian Damai <trian@nomi.build>".into()),
+            ..Default::default()
+        };
+        let raw = String::from_utf8(build_message("Nomi <no-reply@mail.other.test>".parse().unwrap(), &email).unwrap().formatted()).unwrap();
+        assert!(raw.contains("From: Nomi <no-reply@mail.other.test>"), "must keep authenticated sender domain: {raw}");
+        assert!(raw.contains(r#"Reply-To: "Trian Damai" <trian@nomi.build>"#), "{raw}");
+        assert!(raw.contains("@mail.other.test>"), "Message-ID must align with From domain: {raw}");
     }
 
     #[test]
