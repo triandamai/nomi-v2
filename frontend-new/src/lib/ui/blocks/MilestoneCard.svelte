@@ -1,11 +1,22 @@
 <script lang="ts">
+	import { History, RotateCcw } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Badge from '../primitives/Badge.svelte';
+
+	export type MilestoneStatus = 'live' | 'previous' | 'failed';
+
 	type Props = {
 		version?: string;
 		title?: string;
 		time?: string;
 		duration?: string;
 		current?: boolean;
+		status?: MilestoneStatus;
+		historyLabel?: string;
+		restoreLabel?: string;
 		onHistory?: () => void;
+		onRestore?: () => void;
+		class?: string;
 	};
 
 	let {
@@ -14,90 +25,216 @@
 		time = '14:04',
 		duration = '2.4s',
 		current = true,
+		status,
+		historyLabel = 'History',
+		restoreLabel = 'Restore',
 		onHistory,
+		onRestore,
+		class: className = '',
 	}: Props = $props();
+
+	const resolvedStatus = $derived<MilestoneStatus>(status ?? (current ? 'live' : 'previous'));
+	const showRestore = $derived(Boolean(onRestore) && resolvedStatus !== 'live');
 </script>
 
-<div class="mc-card">
-	<div class="mc-top">
-		<span class="mc-ver">{version}</span>
-		<span class="mc-title">{title}</span>
-		{#if current}
-			<span class="mc-current">Current</span>
-		{/if}
-	</div>
-	<div class="mc-foot">
+<section class={`mc-card ${className}`.trim()} aria-label={`${version} ${title}`}>
+	<div class="mc-body">
+		<div class="mc-head">
+			<span class="mc-ver">{version}</span>
+			<span class="mc-title">{title}</span>
+			<span class="mc-badge-slot">
+				{#if resolvedStatus === 'live'}
+					<Badge tone="accent" dot>Current</Badge>
+				{:else if resolvedStatus === 'failed'}
+					<Badge tone="danger">Needs attention</Badge>
+				{:else if status === 'previous'}
+					<Badge tone="neutral">Previous</Badge>
+				{/if}
+			</span>
+		</div>
 		<span class="mc-meta">{time} · {duration}</span>
-		<button type="button" class="mc-link" onclick={() => onHistory?.()}>History</button>
 	</div>
-</div>
+
+	<div class="mc-foot">
+		<div class="mc-actions">
+			<button type="button" class="mc-btn" onclick={() => onHistory?.()}>
+				<Icon icon={History} size={13} />
+				<span>{historyLabel}</span>
+			</button>
+			{#if showRestore}
+				<button type="button" class="mc-btn mc-btn-restore" onclick={() => onRestore?.()}>
+					<Icon icon={RotateCcw} size={13} />
+					<span>{restoreLabel}</span>
+				</button>
+			{/if}
+		</div>
+	</div>
+</section>
 
 <style>
 	.mc-card {
+		container-type: inline-size;
 		display: flex;
 		width: 100%;
+		min-width: 0;
 		flex-direction: column;
-		gap: 8px;
-		padding: 11px 12px;
-		border-radius: 12px;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		box-shadow: var(--nv-specular);
 	}
 
-	.mc-top {
+	.mc-body {
 		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 12px 14px;
+	}
+
+	.mc-head {
+		display: grid;
+		grid-template-columns: auto minmax(0, 1fr) auto;
 		align-items: center;
 		gap: 8px;
 	}
 
 	.mc-ver {
-		padding: 1px 6px;
-		border-radius: 5px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		padding: 2px 7px;
+		border-radius: var(--nv-r-xs);
 		background: var(--nv-surface-2);
-		font-size: 11px;
+		color: var(--nv-text);
+		font-size: var(--nv-text-meta);
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 	}
 
 	.mc-title {
-		flex: 1;
 		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 12.5px;
-		font-weight: 500;
+		font-size: var(--nv-text-title);
+		font-weight: 600;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+		color: var(--nv-text);
 	}
 
-	.mc-current {
-		padding: 1px 7px;
-		border-radius: 999px;
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-		font-size: 10.5px;
-		font-weight: 600;
+	.mc-badge-slot {
+		display: inline-flex;
+		justify-content: flex-end;
+		flex-shrink: 0;
+	}
+
+	.mc-meta {
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
 	}
 
 	.mc-foot {
 		display: flex;
 		align-items: center;
-		justify-content: space-between;
-		font-size: 11.5px;
-		color: var(--nv-text-3);
+		justify-content: flex-end;
+		padding: 8px 14px;
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-rail);
 	}
 
-	.mc-meta {
-		font-variant-numeric: tabular-nums;
+	.mc-actions {
+		display: flex;
+		align-items: center;
+		gap: 8px;
 	}
 
-	.mc-link {
-		border: 0;
-		padding: 0;
-		background: transparent;
+	.mc-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		height: 30px;
+		padding: 0 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
 		color: var(--nv-text-2);
-		font-size: 11.5px;
-		font-weight: 500;
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		box-shadow: var(--nv-specular);
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.mc-btn-restore {
+		color: var(--nv-text);
+		border-color: var(--nv-border-strong);
+	}
+
+	.mc-btn:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.mc-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	@container (max-width: 440px) {
+		.mc-body {
+			padding: 12px;
+		}
+
+		.mc-head {
+			grid-template-columns: auto minmax(0, 1fr);
+			gap: 8px;
+		}
+
+		.mc-badge-slot {
+			grid-column: 2;
+			grid-row: 1;
+		}
+
+		.mc-title {
+			grid-column: 1 / -1;
+			grid-row: 2;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			text-wrap: balance;
+		}
+
+		.mc-foot {
+			padding: 10px 12px;
+			justify-content: stretch;
+		}
+
+		.mc-actions {
+			display: grid;
+			width: 100%;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			gap: 8px;
+		}
+
+		.mc-btn {
+			width: 100%;
+			height: auto;
+			min-height: 44px;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
 	}
 </style>
