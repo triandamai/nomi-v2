@@ -1,13 +1,48 @@
 <script lang="ts">
 	import '$lib/ui/tokens.css';
+	import { invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { Moon, Sun } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 	import { legalHref, legalLang } from '$lib/legal/links';
+	import { applyTheme } from '$lib/theme';
 	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
+
+	let themeOverride = $state<'light' | 'dark' | null>(null);
+	const theme = $derived(themeOverride ?? data.theme);
+
+	$effect(() => {
+		if (themeOverride && data.theme === themeOverride) themeOverride = null;
+	});
+
+	async function toggleTheme() {
+		const prev = theme;
+		const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
+		themeOverride = next;
+		applyTheme(next);
+		try {
+			const res = await fetch('/waitlist/theme', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ theme: next }),
+			});
+			if (res.ok) {
+				await invalidateAll();
+				return;
+			}
+		} catch {
+			themeOverride = prev === data.theme ? null : prev;
+			applyTheme(prev);
+			return;
+		}
+		themeOverride = prev === data.theme ? null : prev;
+		applyTheme(prev);
+	}
 
 	const locale = getLocale();
 	const lang = legalLang(locale);
@@ -24,9 +59,18 @@
 	{/if}
 </svelte:head>
 
-<div class="pl-root" data-nv-root data-theme={data.theme}>
+<div class="pl-root" data-nv-root data-theme={theme}>
 	<PublicShell homeHref={data.waitlistHome} homeLabel={m.public_home()} navLabel={m.public_nav_label()} {nav}>
 		{#snippet trailing()}
+			<button
+				type="button"
+				class="pl-link pl-theme"
+				aria-label={theme === 'dark' ? m.home_nav_theme_light() : m.home_nav_theme_dark()}
+				aria-pressed={theme === 'dark'}
+				onclick={toggleTheme}
+			>
+				<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
+			</button>
 			<button type="button" class="pl-link" aria-label={m.public_language()} onclick={() => setLocale(otherLocale)}>
 				{otherLocale.toUpperCase()}
 			</button>
@@ -83,6 +127,11 @@
 		min-width: 40px;
 		background: transparent;
 		color: var(--nv-text-2);
+	}
+
+	.pl-theme {
+		min-width: 36px;
+		padding-inline: 8px;
 	}
 
 	.pl-link:hover {
