@@ -82,6 +82,7 @@ public struct HealthResponse: Codable, Sendable, Equatable {
 public enum DeckMode: String, Codable, Sendable, CaseIterable, Identifiable {
     case duel
     case triage
+    case golden10
 
     public var id: String { rawValue }
 
@@ -91,6 +92,8 @@ public enum DeckMode: String, Codable, Sendable, CaseIterable, Identifiable {
             return "Pairwise Gen Duel"
         case .triage:
             return "Reference Triage"
+        case .golden10:
+            return "Golden 10 Tournament"
         }
     }
 
@@ -100,6 +103,8 @@ public enum DeckMode: String, Codable, Sendable, CaseIterable, Identifiable {
             return "Compare A vs B"
         case .triage:
             return "Review Library"
+        case .golden10:
+            return "Golden 10"
         }
     }
 }
@@ -406,6 +411,8 @@ public struct VotePayload: Codable, Sendable, Equatable {
     public let subjectType: String?
     public let leftId: String?
     public let rightId: String?
+    public let scenarioId: String?
+    public let verdict: String?
     public let reasonTags: [String]
     public let expertId: String
     public let expertRole: String
@@ -421,6 +428,8 @@ public struct VotePayload: Codable, Sendable, Equatable {
         case subjectType = "subject_type"
         case leftId = "left_id"
         case rightId = "right_id"
+        case scenarioId = "scenario_id"
+        case verdict
         case reasonTags = "reason_tags"
         case expertId = "expert_id"
         case expertRole = "expert_role"
@@ -437,6 +446,8 @@ public struct VotePayload: Codable, Sendable, Equatable {
         subjectType: String? = nil,
         leftId: String? = nil,
         rightId: String? = nil,
+        scenarioId: String? = nil,
+        verdict: String? = nil,
         reasonTags: [String] = [],
         expertId: String,
         expertRole: String,
@@ -451,6 +462,8 @@ public struct VotePayload: Codable, Sendable, Equatable {
         self.subjectType = subjectType
         self.leftId = leftId
         self.rightId = rightId
+        self.scenarioId = scenarioId
+        self.verdict = verdict
         self.reasonTags = reasonTags
         self.expertId = expertId
         self.expertRole = expertRole

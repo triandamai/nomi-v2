@@ -782,6 +782,8 @@ struct ModelsTests {
     func plainEnglishLabels() {
         #expect(DeckMode.duel.plainTitle == "Compare A vs B")
         #expect(DeckMode.triage.plainTitle == "Review Library")
+        #expect(DeckMode.golden10.plainTitle == "Golden 10")
+        #expect(DeckMode.golden10.title == "Golden 10 Tournament")
 
         #expect(VoteReasonTag.typographyScale.plainLabel == "Type scale")
         #expect(VoteReasonTag.spacingRhythm.plainLabel == "Spacing")

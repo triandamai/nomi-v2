@@ -295,11 +295,13 @@ public final class LabAPIClient {
         vertical: String? = nil
     ) async throws -> DeckResponse {
         var query = [URLQueryItem(name: "mode", value: mode.rawValue)]
-        if let subject, !subject.isEmpty, subject != "all" {
-            query.append(URLQueryItem(name: "subject", value: subject))
-        }
-        if let vertical, !vertical.isEmpty {
-            query.append(URLQueryItem(name: "vertical", value: vertical))
+        if mode != .golden10 {
+            if let subject, !subject.isEmpty, subject != "all" {
+                query.append(URLQueryItem(name: "subject", value: subject))
+            }
+            if let vertical, !vertical.isEmpty {
+                query.append(URLQueryItem(name: "vertical", value: vertical))
+            }
         }
         return try await perform(method: "GET", path: "/api/deck", queryItems: query)
     }
