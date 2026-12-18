@@ -96,16 +96,18 @@
 			<ul class="sp-list" aria-label={m.env_title()}>
 				{#each secrets.secrets as secret (secret.name)}
 					<li class="sp-row">
-						<span class="sp-icon" aria-hidden="true">
-							<Icon icon={KeyRound} size={14} />
-						</span>
-						<div class="sp-copy">
-							<span class="sp-name">{secret.name}</span>
-							<span class="sp-meta">
-								{[m.env_updated({ when: ago(secret.updated_at, new Date()) }), secret.updated_by_name]
-									.filter(Boolean)
-									.join(' · ')}
+						<div class="sp-head">
+							<span class="sp-icon" aria-hidden="true">
+								<Icon icon={KeyRound} size={14} />
 							</span>
+							<div class="sp-copy">
+								<span class="sp-name">{secret.name}</span>
+								<span class="sp-meta">
+									{[m.env_updated({ when: ago(secret.updated_at, new Date()) }), secret.updated_by_name]
+										.filter(Boolean)
+										.join(' · ')}
+								</span>
+							</div>
 						</div>
 						<div class="sp-trail">
 							<span class="sp-mask" aria-label="Hidden value">••••••</span>
@@ -205,11 +207,19 @@
 
 	.sp-row {
 		display: flex;
-		flex-wrap: wrap;
 		align-items: center;
+		justify-content: space-between;
 		gap: 10px;
 		padding: 12px 14px;
 		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.sp-head {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 10px;
 	}
 
 	.sp-row:last-child {
@@ -286,6 +296,13 @@
 		background: var(--nv-rail);
 	}
 
+	.sp-form-foot :global(.nv-btn[data-variant='primary']:disabled) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border);
+		color: var(--nv-text-3);
+		opacity: 1;
+	}
+
 	.sp-note {
 		margin: 0;
 		font-size: var(--nv-text-meta);
@@ -294,21 +311,39 @@
 	}
 
 	@container (max-width: 480px) {
+		.sp-row {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+		}
+
+		.sp-trail {
+			width: 100%;
+			justify-content: space-between;
+			padding-top: 8px;
+			border-top: 1px solid var(--nv-border);
+		}
+
+		.sp-trail :global(.nv-btn) {
+			min-width: 40px;
+			min-height: 40px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.sp-root :global(.nv-input) {
+			font-size: 16px;
+			min-height: 44px;
+		}
+
 		.sp-form-body {
 			grid-template-columns: minmax(0, 1fr);
 		}
 	}
 
 	@container (max-width: 440px) {
-		.sp-root :global(.nv-input) {
-			font-size: 16px;
-			min-height: 44px;
-		}
-
 		.sp-trail :global(.nv-btn) {
 			min-width: 44px;
 			min-height: 44px;
-			border-radius: var(--nv-r-md);
 		}
 
 		.sp-form-foot {
@@ -317,6 +352,7 @@
 		}
 
 		.sp-form-foot :global(.nv-btn) {
+			width: 100%;
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);

@@ -500,7 +500,7 @@ describe('TurnQueueTray', () => {
 		expect(reqCard.textContent).toMatch(/asked 14:04/);
 		await userEvent.click(page.getByRole('button', { name: 'Publish' }));
 		expect(onApprove).toHaveBeenCalledWith('r1');
-		await userEvent.click(page.getByRole('button', { name: 'Review in preview' }));
+		await userEvent.click(page.getByRole('button', { name: 'Preview', exact: true }));
 		expect(onReview).toHaveBeenCalledTimes(1);
 		await userEvent.click(page.getByRole('button', { name: 'Decline Sari Wulandari’s request' }));
 		expect(onDecline).toHaveBeenCalledWith('r1');
@@ -714,5 +714,229 @@ describe('Audit #44 regressions (CodeBrowser mobile edit & header, ChatView pane
 		const rect = closeBtn.getBoundingClientRect();
 		expect(rect.width).toBeGreaterThanOrEqual(44);
 		expect(rect.height).toBeGreaterThanOrEqual(44);
+	});
+});
+
+describe('Code Chat & Queue polish regressions', () => {
+	const toSrgb = (color: string): [number, number, number] => {
+		const ctx = document.createElement('canvas').getContext('2d')!;
+		ctx.fillStyle = color;
+		ctx.fillRect(0, 0, 1, 1);
+		const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+		return [r / 255, g / 255, b / 255];
+	};
+
+	const relLum = ([r, g, b]: [number, number, number]) => {
+		const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+		return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+	};
+
+	const contrastRatio = (fg: string, bg: string) => {
+		const l1 = relLum(toSrgb(fg));
+		const l2 = relLum(toSrgb(bg));
+		return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+	};
+
+	it('keeps CodeBrowser line numbers sticky, resets editor scrollLeft, removes raw green outline, fixes dark Save contrast, supports soft wrap, removes duplicate filename, and hides ⌘S hint on touch', async () => {
+		await page.viewport(320, 640);
+		const longLine = 'export const warungMenu = "https://warungkopinusantara.co.id/assets/menu-item-very-long-unbreakable-identifier-2026.webp";';
+		const host = inRoot(320, 640, 'dark');
+		await render(CodeBrowser, {
+			target: host,
+			props: {
+				tree: [{ name: 'App.svelte', depth: 0, kind: 'file', path: 'src/App.svelte', active: true }],
+				path: 'src/App.svelte',
+				lines: [[{ text: longLine, kind: 'string' }], [{ text: 'const price = 18000;', kind: 'number' }]],
+				content: `${longLine}\nconst price = 18000;`,
+				editable: true,
+				onSave: vi.fn(async () => true),
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+			},
+		});
+
+		expect(host.querySelector('.cb-mobile-picker-path')).toBeNull();
+		const lnBtn = host.querySelector('.cb-ln-btn') as HTMLElement;
+		expect(getComputedStyle(lnBtn).position).toBe('sticky');
+
+		const wrapBtn = page.getByRole('button', { name: /Wrap/i });
+		await userEvent.click(wrapBtn);
+		expect(getComputedStyle(host.querySelector('.cb-code-text') as HTMLElement).whiteSpace).toBe('pre-wrap');
+		await userEvent.click(wrapBtn);
+		expect(getComputedStyle(host.querySelector('.cb-code-text') as HTMLElement).whiteSpace).toBe('pre');
+
+		const touchHint = host.querySelector('.cb-hint-touch') as HTMLElement;
+		expect(touchHint).not.toBeNull();
+		expect(touchHint.textContent).not.toMatch(/⌘S|Ctrl\+S/);
+
+		await userEvent.click(page.getByRole('button', { name: 'Edit' }));
+		await tick();
+		const textarea = host.querySelector('.cb-editor-input') as HTMLTextAreaElement;
+		expect(textarea.scrollLeft).toBe(0);
+		textarea.focus();
+		expect(textarea.classList.contains('outline-none')).toBe(true);
+		expect(getComputedStyle(textarea).outlineStyle).toBe('none');
+
+		const saveBtn = page.getByRole('button', { name: 'Save' }).element() as HTMLButtonElement;
+		const saveStyles = getComputedStyle(saveBtn);
+		expect(parseFloat(saveStyles.opacity)).toBeGreaterThanOrEqual(0.95);
+		expect(contrastRatio(saveStyles.color, saveStyles.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+		host.remove();
+	});
+
+	it('keeps collapsible file tree toggle available at tablet container width 640px', async () => {
+		await page.viewport(820, 1180);
+		const host = inRoot(640, 680, 'light');
+		await render(CodeBrowser, {
+			target: host,
+			props: {
+				tree: [
+					{ name: 'src', depth: 0, kind: 'folder', path: 'src' },
+					{ name: 'App.svelte', depth: 1, kind: 'file', path: 'src/App.svelte', active: true },
+				],
+				path: 'src/App.svelte',
+				lines: [[{ text: 'const ok = true;', kind: 'keyword' }]],
+				content: 'const ok = true;',
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+			},
+		});
+
+		const toggle = page.getByRole('button', { name: 'Hide file tree' });
+		await expect.element(toggle).toBeVisible();
+		await userEvent.click(toggle);
+		await expect.element(page.getByRole('button', { name: 'Show file tree' })).toBeVisible();
+		host.remove();
+	});
+
+	it('removes orphaned middot, uses sans-serif names with monospace timers, and stretches member Ask button at 320px in TurnQueueTray', async () => {
+		await page.viewport(320, 740);
+		const host = inRoot(320, 740, 'dark');
+		await render(TurnQueueTray, {
+			target: host,
+			props: {
+				role: 'member',
+				canAskPublish: true,
+				asks: [
+					{ id: 'a1', text: 'Build menu', who: { name: 'Mario Prasetyo', initials: 'MP' }, state: 'running', meta: 'Mario Prasetyo · running', elapsed: '00:42' },
+					{ id: 'a2', text: 'Add footer', who: { name: 'Sari Wulandari', initials: 'SW', tone: 'teal' }, state: 'next', meta: 'Sari Wulandari · next' },
+				],
+				requests: [
+					{
+						id: 'r-blank',
+						requestedByName: 'Sari Wulandari',
+						meta: '   ',
+						status: 'pending',
+					},
+				],
+				onAskPublish: vi.fn(),
+				onReview: vi.fn(),
+			},
+		});
+
+		const sep = host.querySelector('.ap-sep') as HTMLElement | null;
+		expect(sep === null || getComputedStyle(sep).display === 'none').toBe(true);
+		const previewBtn = page.getByRole('button', { name: 'Preview', exact: true });
+		await expect.element(previewBtn).toBeVisible();
+
+		const sub = host.querySelector('.tqt-q-sub') as HTMLElement;
+		expect(getComputedStyle(sub).fontFamily).not.toContain('monospace');
+		const elapsed = host.querySelector('.tqt-elapsed') as HTMLElement;
+		expect(getComputedStyle(elapsed).fontFamily).toContain('monospace');
+		expect(getComputedStyle(elapsed).fontVariantNumeric).toContain('tabular-nums');
+
+		const askBtn = page.getByRole('button', { name: 'Ask to publish' }).element() as HTMLElement;
+		expect(askBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(280);
+		host.remove();
+	});
+
+	it('renders assistant bodies reliably (HTML and plain content fallback) and ensures high-contrast dark Send button in ChatView pane mode', async () => {
+		await page.viewport(390, 844);
+		const host = inRoot(390, 760, 'dark');
+		const mockData = {
+			title: 'Kopi Kita',
+			meta: 'Kopi Kita',
+			theme: 'dark',
+			chat: {
+				id: 'chat-pane-2',
+				title: 'Kopi Kita',
+				meta: 'Kopi Kita',
+				pinned: false,
+				inProjectId: 'proj-1',
+				chatType: null,
+				parentSessionId: null,
+				parentTitle: null,
+				externalRefId: null,
+				subSessionCount: 0,
+			},
+			subSessions: [],
+			messages: [
+				{
+					id: 'u1',
+					sender: 'user',
+					content: 'Add QRIS badge',
+					content_html: '<p>Add QRIS badge</p>',
+					content_blocks: [],
+					created_at: '2026-12-18T10:00:00Z',
+					my_feedback: null,
+					agent_display_name: null,
+					memory_count: 0,
+				},
+				{
+					id: 'a1',
+					sender: 'assistant',
+					content: 'Added the QRIS badge in HTML.',
+					content_html: '<p>Added the QRIS badge in HTML.</p>',
+					content_blocks: [],
+					created_at: '2026-12-18T10:00:05Z',
+					my_feedback: null,
+					agent_display_name: 'Koda',
+					memory_count: 0,
+				},
+				{
+					id: 'a2',
+					sender: 'assistant',
+					content: 'Fallback body without HTML.',
+					content_html: '',
+					content_blocks: [],
+					created_at: '2026-12-18T10:00:10Z',
+					my_feedback: null,
+					agent_display_name: 'Koda',
+					memory_count: 0,
+				},
+			],
+			hasOlder: false,
+			projects: [],
+			thinking: 'medium',
+			models: { groups: [], selected: null },
+			model: null,
+			agentStatus: null,
+			genUiEnabled: false,
+			fromSupport: false,
+			crew: { rows: [] },
+			usage: null,
+		} as unknown as ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+
+		await render(ChatView, {
+			target: host,
+			props: {
+				data: mockData,
+				pane: true,
+			},
+		});
+
+		const bodies = host.querySelectorAll('.cv-v4-rbody');
+		expect(bodies.length).toBe(2);
+		expect(bodies[0].textContent).toContain('Added the QRIS badge in HTML.');
+		expect(bodies[1].textContent).toContain('Fallback body without HTML.');
+
+		const sendBtn = host.querySelector('.ac-send-btn') as HTMLButtonElement;
+		expect(sendBtn).not.toBeNull();
+		const sendStyle = getComputedStyle(sendBtn);
+		expect(contrastRatio(sendStyle.color, sendStyle.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+
+		const input = host.querySelector('.ac-input') as HTMLTextAreaElement;
+		expect(parseFloat(getComputedStyle(input).fontSize)).toBeGreaterThanOrEqual(16);
+		host.remove();
 	});
 });

@@ -2,12 +2,14 @@
   "version": 1,
   "storyId": "BUILD-02",
   "route": "/(app)/chat/[id]/design",
+  "previewUrl": "/redesign?view=build&tool=design",
   "sections": [
     {
       "id": "build-02-primary",
       "title": "BUILD-02 — Compare and pick a design with Sora",
       "frameIds": [
         "build-02-desktop",
+        "build-02-tablet",
         "build-02-mobile"
       ]
     },
@@ -16,6 +18,7 @@
       "title": "Edge & Recovery States",
       "frameIds": [
         "build-02-empty",
+        "build-02-loading",
         "build-02-error"
       ]
     }
@@ -32,12 +35,25 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/[id]/design",
-      "caption": "Sora runs `generate_visual_directions` and opens the Design Studio with 3 side-by-side artboards (`Design 1`, `Design 2`, `Design 3`)."
+      "caption": "2-pane split: 3 side-by-side artboards with inline radios + floating zoom pill beside 344px Guided Sora rail."
+    },
+    {
+      "id": "build-02-tablet",
+      "name": "BUILD-02 / Tablet · 820px",
+      "x": 1400,
+      "y": 0,
+      "width": 820,
+      "height": 1180,
+      "state": "populated",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "TopBar + Canvas | Sora Segmented switcher keeps both artboard and guided rail uncrowded."
     },
     {
       "id": "build-02-mobile",
       "name": "BUILD-02 / Mobile · 390px",
-      "x": 1420,
+      "x": 2340,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -45,39 +61,61 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/chat/[id]/design",
-      "caption": "User zooms/inspects on canvas and clicks the radio card for their preferred direction (e.g. `Design 2`)."
+      "caption": "Canvas | Sora 44px switcher, horizontal radio strip, pinch/pan artboard, and full-width emerald CTA."
     },
     {
       "id": "build-02-empty",
       "name": "BUILD-02 / Empty state",
       "x": 0,
-      "y": 940,
+      "y": 1300,
       "width": 1280,
       "height": 800,
       "state": "empty",
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/chat/[id]/design",
-      "caption": "Centered calm prompt explaining Sora's previews will appear here once she starts designing."
+      "caption": "Centered calm v4 card with bare Sora mascot explaining previews appear once designing starts."
+    },
+    {
+      "id": "build-02-loading",
+      "name": "BUILD-02 / Loading state",
+      "x": 1400,
+      "y": 1300,
+      "width": 820,
+      "height": 1180,
+      "state": "loading",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/chat/[id]/design",
+      "caption": "3 side-by-side Card + Skeleton placeholders with thinking Sora mascot while directions generate."
     },
     {
       "id": "build-02-error",
       "name": "BUILD-02 / Error state",
-      "x": 1420,
-      "y": 940,
+      "x": 2340,
+      "y": 1300,
       "width": 390,
       "height": 844,
       "state": "error",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/chat/[id]/design",
-      "caption": "Inline `role=\"alert\"` banner inside the Direction Picker bar if `select-and-build` fails, or retryable canvas error card if `.pen` fails to load."
+      "caption": "Plain human StateBanner (error) inside rail/action bar or OpenPencilViewer retry card — zero raw HTTP codes."
     }
   ],
   "edges": [
     {
       "id": "build-02-e1",
       "fromFrameId": "build-02-desktop",
+      "toFrameId": "build-02-tablet",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tablet viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-02-e2",
+      "fromFrameId": "build-02-tablet",
       "toFrameId": "build-02-mobile",
       "fromSide": "right",
       "toSide": "left",
@@ -85,21 +123,21 @@
       "kind": "branch"
     },
     {
-      "id": "build-02-e2",
+      "id": "build-02-e3",
       "fromFrameId": "build-02-empty",
       "toFrameId": "build-02-desktop",
       "fromSide": "top",
       "toSide": "bottom",
-      "label": "First action completes",
+      "label": "Directions generated",
       "kind": "happy"
     },
     {
-      "id": "build-02-e3",
+      "id": "build-02-e4",
       "fromFrameId": "build-02-desktop",
       "toFrameId": "build-02-error",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
+      "label": "Action or canvas fails",
       "kind": "error"
     }
   ]

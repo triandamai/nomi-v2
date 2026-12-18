@@ -51,6 +51,7 @@
 		Save,
 		Trash2,
 		Upload,
+		WrapText,
 	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
@@ -142,6 +143,8 @@
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
 	let editing = $state(false);
+	let wrapLines = $state(false);
+	let canScrollRight = $state(false);
 	let draft = $state('');
 	let draftForPath = $state<string | null>(null);
 	let saveStatus = $state<'idle' | 'saved' | 'error'>('idle');
@@ -262,6 +265,52 @@
 		}
 	});
 
+	function resetEditorScroll() {
+		if (editorArea) {
+			editorArea.scrollLeft = 0;
+			editorArea.scrollTop = 0;
+		}
+		if (editorGutter) {
+			editorGutter.scrollTop = 0;
+		}
+	}
+
+	function updateScrollFade() {
+		if (!codeScrollEl || wrapLines || editing) {
+			canScrollRight = false;
+			return;
+		}
+		canScrollRight = codeScrollEl.scrollWidth - codeScrollEl.scrollLeft - codeScrollEl.clientWidth > 2;
+	}
+
+	function observeScrollFade(node: HTMLElement) {
+		const update = () => updateScrollFade();
+		const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(update) : null;
+		ro?.observe(node);
+		queueMicrotask(update);
+		return {
+			destroy() {
+				ro?.disconnect();
+			},
+		};
+	}
+
+	$effect(() => {
+		if (!editing) return;
+		void tick().then(() => {
+			resetEditorScroll();
+		});
+	});
+
+	$effect(() => {
+		void resolvedLines.length;
+		void wrapLines;
+		void editing;
+		void treeCollapsed;
+		void path;
+		void tick().then(() => updateScrollFade());
+	});
+
 	$effect(() => {
 		const target = followLine;
 		if (!target || !codeScrollEl || resolvedLines.length === 0) return;
@@ -373,7 +422,11 @@
 		draft = content;
 		editing = true;
 		saveStatus = 'idle';
-		void tick().then(() => editorArea?.focus());
+		void tick().then(() => {
+			resetEditorScroll();
+			editorArea?.focus({ preventScroll: true });
+			resetEditorScroll();
+		});
 	}
 
 	async function saveDraft() {
@@ -402,6 +455,7 @@
 	}
 
 	function emitCodeScrollLine() {
+		updateScrollFade();
 		if (!onFocusLine || !codeScrollEl || Date.now() < muteScrollUntil || resolvedLines.length === 0) {
 			return;
 		}
@@ -443,7 +497,11 @@
 		draftForPath = target;
 		draft = '';
 		editing = true;
-		void tick().then(() => editorArea?.focus());
+		void tick().then(() => {
+			resetEditorScroll();
+			editorArea?.focus({ preventScroll: true });
+			resetEditorScroll();
+		});
 	}
 
 	async function confirmDelete(target: string) {
@@ -635,9 +693,6 @@
 			>
 				<Icon icon={mobilePickerOpen ? ChevronDown : ChevronRight} size={15} />
 				<span class="cb-mobile-picker-label">{m.files_title()}</span>
-				{#if path}
-					<span class="cb-mobile-picker-path">{path}</span>
-				{/if}
 			</button>
 			{#if editable && (onCreate || canImport)}
 				<div class="cb-mobile-picker-acts">
@@ -730,6 +785,20 @@
 				{:else if meta}
 					<span class="cb-meta">{meta}</span>
 				{/if}
+				{#if path && !binary && effectiveState === 'populated'}
+					<button
+						type="button"
+						class="cb-wrap-btn"
+						aria-label={wrapLines ? 'Disable wrap' : 'Wrap lines'}
+						aria-pressed={wrapLines}
+						data-active={wrapLines ? 'true' : undefined}
+						title={wrapLines ? 'Disable wrap' : 'Wrap lines'}
+						onclick={() => (wrapLines = !wrapLines)}
+					>
+						<Icon icon={WrapText} size={13} />
+						<span class="cb-wrap-label">Wrap</span>
+					</button>
+				{/if}
 				{#if editable && onDelete && path && confirmDeletePath !== path}
 					<button
 						type="button"
@@ -770,7 +839,7 @@
 
 				{#if editable && !binary && content !== null && onSave}
 					{#if editing}
-						<Button variant="primary" size="sm" disabled={!dirty} loading={saving} onclick={() => void saveDraft()}>
+						<Button variant="primary" size="sm" class="cb-save-btn" disabled={!dirty} loading={saving} onclick={() => void saveDraft()}>
 							<Icon icon={Save} size={13} />
 							<span>{saving ? m.code_saving() : m.code_save()}</span>
 						</Button>
@@ -822,7 +891,7 @@
 			</div>
 		{/if}
 
-		<div class="cb-viewport">
+		<div class="cb-viewport" data-editing={editing ? 'true' : 'false'} data-wrap={wrapLines ? 'true' : undefined}>
 			{#if cursors.length > 0 && !editing}
 				<div class="cb-cursors" data-peer-cursor-host="">
 					{#each cursors as cursor (cursor.id)}
@@ -831,7 +900,7 @@
 							x={cursor.x}
 							y={cursor.y}
 							unit={cursor.unit ?? 'percent'}
-							tone={cursor.tone ?? 'teal'}
+							tone={cursor.tone}
 							active={cursor.active ?? true}
 						/>
 					{/each}
@@ -901,11 +970,12 @@
 						bind:this={editorArea}
 						bind:value={draft}
 						aria-label={path}
-						wrap="off"
+						wrap={wrapLines ? 'soft' : 'off'}
 						spellcheck="false"
 						autocapitalize="off"
 						autocomplete="off"
-						class="cb-editor-input"
+						class="cb-editor-input outline-none"
+						data-wrap={wrapLines ? 'true' : undefined}
 						onscroll={() => {
 							if (editorGutter && editorArea) editorGutter.scrollTop = editorArea.scrollTop;
 							emitEditorCursorLine();
@@ -919,13 +989,14 @@
 				<div
 					bind:this={codeScrollEl}
 					use:keyboardScroll
+					use:observeScrollFade
 					data-nv-scroll
 					role="region"
 					aria-label={path || m.workspace_code()}
 					class="cb-code-scroll"
 					onscroll={emitCodeScrollLine}
 				>
-					<code class="cb-code-block">
+					<code class="cb-code-block" data-wrap={wrapLines ? 'true' : undefined}>
 						{#each resolvedLines as line, index (index)}
 							{@const n = index + 1}
 							<span
@@ -958,6 +1029,9 @@
 						{/each}
 					</code>
 				</div>
+				{#if canScrollRight && !wrapLines}
+					<div class="cb-code-fade" aria-hidden="true"></div>
+				{/if}
 
 				{#if range}
 					<div class="cb-selection-dock">
@@ -977,7 +1051,8 @@
 		<footer class="cb-foot">
 			{#if editable}
 				<Icon icon={Pencil} size={12} />
-				<span>{m.code_editable_hint({ name: 'Koda' })}</span>
+				<span class="cb-hint-desktop">{m.code_editable_hint({ name: 'Koda' })}</span>
+				<span class="cb-hint-touch">Edit directly and tap Save to update, or ask Koda in the chat.</span>
 			{:else}
 				<Icon icon={Lock} size={12} />
 				<span>{m.code_readonly({ name: 'Koda' })}</span>
@@ -1468,6 +1543,21 @@
 		padding-block: 10px;
 	}
 
+	.cb-code-fade {
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		z-index: 4;
+		width: 28px;
+		pointer-events: none;
+		background: linear-gradient(to left, var(--nv-bg), transparent);
+	}
+
+	.cb-code-block[data-wrap='true'] {
+		min-width: 0;
+		width: 100%;
+	}
+
 	.cb-code-block {
 		display: flex;
 		min-width: max-content;
@@ -1483,8 +1573,7 @@
 	.cb-code-row {
 		display: flex;
 		min-height: 24px;
-		align-items: center;
-		gap: 12px;
+		align-items: flex-start;
 		padding-inline-end: 16px;
 	}
 
@@ -1497,6 +1586,9 @@
 	}
 
 	.cb-ln-btn {
+		position: sticky;
+		left: 0;
+		z-index: 2;
 		display: inline-flex;
 		width: 44px;
 		min-height: 24px;
@@ -1505,7 +1597,8 @@
 		justify-content: flex-end;
 		padding-inline: 8px;
 		border: 0;
-		background: transparent;
+		border-inline-end: 1px solid var(--nv-border);
+		background: var(--nv-bg);
 		color: var(--nv-text-3);
 		font-family: inherit;
 		font-size: var(--nv-text-meta);
@@ -1514,6 +1607,14 @@
 		user-select: none;
 		-webkit-user-select: none;
 		transition: color var(--nv-dur-fast) ease;
+	}
+
+	.cb-code-row[data-selected='true'] .cb-ln-btn {
+		background: color-mix(in oklab, var(--nv-accent) 14%, var(--nv-bg));
+	}
+
+	.cb-code-row[data-followed='true'] .cb-ln-btn {
+		background: color-mix(in oklab, var(--nv-info) 14%, var(--nv-bg));
 	}
 
 	.cb-ln-btn[data-selected='true'] {
@@ -1528,7 +1629,15 @@
 	}
 
 	.cb-code-text {
+		padding-inline-start: 12px;
 		white-space: pre;
+	}
+
+	.cb-code-block[data-wrap='true'] .cb-code-text {
+		min-width: 0;
+		flex: 1;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	.cb-tok[data-token='keyword'] {
@@ -1618,6 +1727,13 @@
 		flex: 1;
 		overflow: hidden;
 		background: var(--nv-bg);
+		transition: box-shadow var(--nv-dur-fast) ease;
+	}
+
+	.cb-editor-wrap:focus-within {
+		box-shadow:
+			inset 0 0 0 1px var(--nv-border-strong),
+			inset 0 0 0 2px var(--nv-accent-soft);
 	}
 
 	.cb-editor-gutter {
@@ -1651,6 +1767,7 @@
 		white-space: pre;
 		padding: 12px 14px;
 		border: 0;
+		outline: none;
 		background: var(--nv-bg);
 		color: var(--nv-text);
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -1658,11 +1775,63 @@
 		line-height: 24px;
 	}
 
+	.cb-editor-input[data-wrap='true'] {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
+	.cb-editor-input:focus-visible {
+		outline: none;
+	}
+
+	.cb-wrap-btn {
+		display: inline-flex;
+		height: 28px;
+		margin-inline-start: auto;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		gap: 4px;
+		padding: 0 8px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-meta);
+		font-weight: 500;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.cb-wrap-btn[data-active='true'] {
+		border-color: color-mix(in oklab, var(--nv-accent) 45%, var(--nv-border));
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+	}
+
+	.cb-head-actions :global(.cb-save-btn:disabled) {
+		opacity: 1;
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text-2);
+	}
+
+	.cb-head-actions :global(.cb-save-btn:not(:disabled)) {
+		background: var(--nv-accent);
+		border-color: transparent;
+		color: var(--nv-accent-ink);
+	}
+
 	.cb-delete-icon {
 		display: inline-flex;
 		width: 30px;
 		height: 30px;
-		margin-inline-start: auto;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
@@ -1758,7 +1927,24 @@
 		font-weight: 500;
 	}
 
+	.cb-hint-touch {
+		display: none;
+	}
+
 	@media (pointer: coarse) {
+		.cb-hint-desktop {
+			display: none;
+		}
+
+		.cb-hint-touch {
+			display: inline;
+		}
+
+		.cb-tree-toggle {
+			width: 40px;
+			height: 40px;
+		}
+
 		.cb-editor-input,
 		.cb-editor-gutter {
 			font-size: 16px;
@@ -1771,9 +1957,44 @@
 		}
 	}
 
-	@container (max-width: 680px) {
+	@container (min-width: 561px) and (max-width: 860px) {
+		.cb-sidebar {
+			width: 184px;
+		}
+
+		.cb-tree-toggle {
+			display: inline-flex;
+			width: 36px;
+			height: 36px;
+		}
+	}
+
+	@container (max-width: 560px) {
+		.cb-hint-desktop {
+			display: none;
+		}
+
+		.cb-hint-touch {
+			display: inline;
+		}
+
 		.cb-sidebar,
 		.cb-tree-toggle {
+			display: none;
+		}
+
+		.cb-wrap-btn {
+			width: 44px;
+			height: 44px;
+			padding: 0;
+			border-radius: var(--nv-r-md);
+		}
+
+		.cb-wrap-label {
+			display: none;
+		}
+
+		.cb-meta {
 			display: none;
 		}
 
@@ -1809,18 +2030,6 @@
 
 		.cb-mobile-picker-label {
 			flex-shrink: 0;
-		}
-
-		.cb-mobile-picker-path {
-			min-width: 0;
-			flex: 1;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-			font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-			font-size: var(--nv-text-meta);
-			font-weight: 400;
-			color: var(--nv-text-3);
 		}
 
 		.cb-mobile-picker-acts {

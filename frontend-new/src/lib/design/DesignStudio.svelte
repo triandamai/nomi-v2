@@ -155,21 +155,21 @@
 	const resolvedBackHref = $derived(backHref ?? `/chat/${sessionId}`);
 
 	let isCompact = $state(false);
-	let isNarrow = $state(false);
+	let isTablet = $state(false);
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		const mqCompact = window.matchMedia('(max-width: 640px)');
-		const mqNarrow = window.matchMedia('(max-width: 860px)');
+		const mqTablet = window.matchMedia('(min-width: 641px) and (max-width: 1023px)');
 		const sync = () => {
 			isCompact = mqCompact.matches;
-			isNarrow = mqNarrow.matches;
+			isTablet = mqTablet.matches;
 		};
 		sync();
 		mqCompact.addEventListener('change', sync);
-		mqNarrow.addEventListener('change', sync);
+		mqTablet.addEventListener('change', sync);
 		return () => {
 			mqCompact.removeEventListener('change', sync);
-			mqNarrow.removeEventListener('change', sync);
+			mqTablet.removeEventListener('change', sync);
 		};
 	});
 
@@ -211,6 +211,11 @@
 
 	function dismissToast(id: number) {
 		toastItems = toastItems.filter((item) => item.id !== id);
+	}
+
+	function openNotesLabel(count: number): string {
+		const base = m.studio_revise_bar_count({ count });
+		return count === 1 ? base.replace(/\bnotes\b/i, 'note') : base;
 	}
 
 	function plainError(raw: string | null | undefined, fallback: string): string {
@@ -257,6 +262,7 @@
 	const directionList = $derived(directions?.directions ?? []);
 	const activeDirection = $derived(activeDirectionForPreview(directions, current));
 	const splitPages = $derived(current ? splitCanvasPages(current.pages) : { systemPages: [], flowPages: [] });
+	const allFramePages = $derived([...splitPages.systemPages, ...splitPages.flowPages]);
 
 	let shownPage = $state(ENTRY_PAGE);
 	let device = $state<Device>('desktop');
@@ -274,7 +280,20 @@
 	let panOrigin = $state<{ x: number; y: number; panX: number; panY: number } | null>(null);
 	let viewportEl = $state<HTMLElement | null>(null);
 	let stageEl = $state<HTMLElement | null>(null);
+	let stageWidth = $state(0);
+	let activeArtboardIndex = $state(0);
+	const isSingleArtboard = $derived(stageWidth > 0 ? stageWidth < 520 : isCompact);
 	let applyingFollow = false;
+
+	$effect(() => {
+		const el = stageEl;
+		if (!el || typeof ResizeObserver === 'undefined') return;
+		const observer = new ResizeObserver(([entry]) => {
+			stageWidth = entry.contentRect.width;
+		});
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
 
 	$effect(() => {
 		const target = followFocus;
@@ -398,6 +417,15 @@
 						: null,
 	);
 
+	const hasCanvasError = $derived(penNotice?.kind === 'failed');
+
+	$effect(() => {
+		if (hasCanvasError) {
+			paletteMenuOpen = false;
+			confirming = false;
+		}
+	});
+
 	function retryPen() {
 		pen = null;
 	}
@@ -408,9 +436,14 @@
 
 	let fittedFor = $state<string | null>(null);
 	$effect(() => {
-		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${isNarrow ? 'n' : 'w'}`;
+		const modeTag = isSingleArtboard ? 's' : isTablet ? 't' : 'w';
+		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
 		if (canvasEngine !== 'openpencil' || !stageEl || fittedFor === key || openPencilModel.frames.length === 0) return;
 		fittedFor = key;
+		if (isSingleArtboard && openPencilModel.frames.length > 1) {
+			focusDirectionFrame(activeOpenPencilIndex);
+			return;
+		}
 		fitPen();
 	});
 
@@ -438,8 +471,8 @@
 		const bottom = Math.max(...frames.map((f) => f.y + f.height));
 		const room = { w: stageEl.clientWidth || 900, h: stageEl.clientHeight || 720 };
 		const allZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h - FIT_TOP - 40, bottom - top));
-		if (frames.length > 1 && ((right - left) * allZoom > room.w - 32 || (isCompact && allZoom < 0.45))) {
-			focusDirectionFrame(selectedDirectionIndex);
+		if (frames.length > 1 && (isSingleArtboard || (right - left) * allZoom > room.w - 32 || (isCompact && allZoom < 0.45))) {
+			focusDirectionFrame(activeOpenPencilIndex);
 			return;
 		}
 		fitFrameBounds(left, top, right, bottom, room);
@@ -605,7 +638,9 @@
 			fitPen();
 			return;
 		}
-		const boardCount = Math.max(1, (current ? splitPages.flowPages.length + 1 : 0) + directionList.length);
+		const boardCount = isSingleArtboard
+			? 1
+			: Math.max(1, (current ? splitPages.flowPages.length + 1 : 0) + directionList.length);
 		const totalWidth = boardCount * (canvasBoardWidth + 32);
 		const vw = viewportEl?.clientWidth ?? 1200;
 		zoom = fitZoom(vw, totalWidth);
@@ -784,7 +819,7 @@
 	let approveError = $state('');
 
 	async function approve() {
-		if (!current || approving) return;
+		if (!current || approving || hasCanvasError) return;
 		approving = true;
 		approveError = '';
 		try {
@@ -832,7 +867,9 @@
 	const showCanvasInlineRadios = $derived(
 		showDirectionPicker &&
 			canvasEngine === 'openpencil' &&
-			!isNarrow &&
+			!isCompact &&
+			!isTablet &&
+			!isSingleArtboard &&
 			openPencilModel.frames.length >= directionList.length &&
 			!penNotice,
 	);
@@ -840,6 +877,41 @@
 	const showTopRadioStrip = $derived(
 		showDirectionPicker && !showCanvasInlineRadios && penNotice?.kind !== 'failed',
 	);
+
+	const activeOpenPencilIndex = $derived(
+		showDirectionPicker
+			? selectedDirectionIndex
+			: Math.max(0, Math.min(activeArtboardIndex, Math.max(0, openPencilModel.frames.length - 1))),
+	);
+
+	const activeFramePage = $derived(
+		allFramePages.find((p) => p.path === shownPage) ?? allFramePages[0] ?? null,
+	);
+
+	const renderedFramePages = $derived(
+		isSingleArtboard && allFramePages.length > 1 && activeFramePage ? [activeFramePage] : allFramePages,
+	);
+
+	const showArtboardSwitcher = $derived(
+		!hasCanvasError &&
+			isSingleArtboard &&
+			((canvasEngine === 'openpencil' && openPencilModel.frames.length > 1 && !showTopRadioStrip) ||
+				(canvasEngine === 'frames' && allFramePages.length > 1)),
+	);
+
+	function selectArtboard(index: number) {
+		activeArtboardIndex = index;
+		if (canvasEngine === 'openpencil') {
+			focusDirectionFrame(index);
+		} else {
+			const pageItem = allFramePages[index];
+			if (pageItem) {
+				shownPage = pageItem.path;
+				selection = null;
+				pinPopoverOpen = false;
+			}
+		}
+	}
 
 	const stepTitle = $derived(
 		guidedStep === 1 ? 'Pick a direction' : guidedStep === 2 ? 'Choose your colors' : 'Ready to build',
@@ -889,7 +961,7 @@
 	}
 
 	async function buildSelectedDirection() {
-		if (!current || !selectedDirection || buildingDirection) return;
+		if (!current || !selectedDirection || buildingDirection || hasCanvasError) return;
 		buildingDirection = true;
 		buildDirectionError = '';
 		const slotNumber = selectedDirectionIndex + 1;
@@ -929,9 +1001,10 @@
 	let swappingPalette = $state(false);
 	let swapPaletteError = $state('');
 	let paletteAppliedName = $state('');
+	let appliedPaletteId = $state<string | null>(null);
 
 	async function applyPalettePreset(paletteId: string) {
-		if (!current || swappingPalette) return;
+		if (!current || swappingPalette || hasCanvasError) return;
 		swappingPalette = true;
 		swapPaletteError = '';
 		paletteAppliedName = '';
@@ -953,6 +1026,7 @@
 			}
 			const outcome = (await response.json()) as StudioSwapPaletteOutcome;
 			paletteAppliedName = outcome.palette_name;
+			appliedPaletteId = paletteId;
 			paletteMenuOpen = false;
 			pushToast(m.studio_palette_applied({ name: outcome.palette_name }), 'ok');
 			await refresh();
@@ -1007,7 +1081,7 @@
 	const request = $derived(refineMessage('', feedback, (numbers) => m.studio_refine_default({ numbers })));
 
 	async function askSora() {
-		if (!request || asking) return;
+		if (!request || asking || hasCanvasError) return;
 		asking = true;
 		askError = '';
 		try {
@@ -1240,9 +1314,11 @@
 								<span>{m.studio_approved()}</span>
 							</span>
 							<span class="ds-sub-sep" aria-hidden="true">·</span>
-							<span>v{current.version}</span>
+							<span class="ds-sub-ver">v{current.version}</span>
 						{:else}
-							{activeDirection?.name ?? current.direction_id} · {m.studio_version({ version: current.version })}
+							<span class="ds-sub-dir">{activeDirection?.name ?? current.direction_id}</span>
+							<span class="ds-sub-sep" aria-hidden="true">·</span>
+							<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 						{/if}
 					</span>
 				{/if}
@@ -1263,6 +1339,7 @@
 					<Button
 						variant="primary"
 						size="sm"
+						disabled={hasCanvasError}
 						onclick={() => {
 							approveError = '';
 							confirming = true;
@@ -1278,7 +1355,7 @@
 
 {#snippet guidedRail()}
 	<aside class="ds-rail" aria-label={m.studio_sora_panel()} data-testid="sora-guided-rail">
-		{#if !isNarrow}
+		{#if !isCompact && !isTablet}
 			<header class="ds-rail-top">
 				<div class="ds-rail-top-left">
 					<Button
@@ -1367,7 +1444,7 @@
 					{/if}
 				</p>
 
-				{#if guidedStep === 2 && current && isPenPreview(current)}
+				{#if guidedStep === 2 && current && isPenPreview(current) && !hasCanvasError}
 					<div
 						class="ds-palette-grid"
 						role="menu"
@@ -1375,12 +1452,14 @@
 						data-testid="palette-swap-popover"
 					>
 						{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
+							{@const isActive = appliedPaletteId === preset.id}
 							<button
 								type="button"
 								role="menuitem"
 								class="ds-palette-chip"
 								data-testid={`palette-preset-${preset.id}`}
-								disabled={swappingPalette || buildingDirection}
+								data-active={isActive ? 'true' : undefined}
+								disabled={swappingPalette || buildingDirection || hasCanvasError}
 								onclick={() => void applyPalettePreset(preset.id)}
 							>
 								<span class="ds-swatches" aria-hidden="true">
@@ -1389,6 +1468,9 @@
 									{/each}
 								</span>
 								<span class="ds-palette-chip-name">{preset.name}</span>
+								{#if isActive}
+									<span class="ds-palette-check" aria-hidden="true"><Icon icon={Check} size={13} /></span>
+								{/if}
 							</button>
 						{/each}
 					</div>
@@ -1448,6 +1530,7 @@
 								type="button"
 								class="ds-choice-pill ds-choice-pill-primary"
 								data-testid="keep-direction-btn"
+								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 2)}
 							>
 								Keep {m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })}
@@ -1457,6 +1540,7 @@
 									<button
 										type="button"
 										class="ds-choice-pill"
+										disabled={hasCanvasError}
 										onclick={() => pickDirectionSlot(dir.id)}
 									>
 										{m.studio_direction_slot({ number: String(idx + 1) })}
@@ -1468,7 +1552,7 @@
 									type="button"
 									class="ds-choice-pill"
 									data-testid="swap-palette-trigger"
-									disabled={swappingPalette || buildingDirection}
+									disabled={swappingPalette || buildingDirection || hasCanvasError}
 									onclick={() => {
 										swapPaletteError = '';
 										guidedStep = 2;
@@ -1495,6 +1579,7 @@
 								type="button"
 								class="ds-choice-pill ds-choice-pill-primary"
 								data-testid="keep-colors-btn"
+								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 3)}
 							>
 								Keep these colors
@@ -1502,6 +1587,7 @@
 							<button
 								type="button"
 								class="ds-choice-pill"
+								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 1)}
 							>
 								Back to directions
@@ -1523,6 +1609,7 @@
 								type="button"
 								class="ds-choice-pill"
 								data-testid="swap-palette-trigger"
+								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 2)}
 							>
 								<Icon icon={Palette} size={14} />
@@ -1545,7 +1632,7 @@
 						type="button"
 						class="ds-action-btn ds-action-primary ds-action-full"
 						data-testid="build-with-direction-cta"
-						disabled={buildingDirection || swappingPalette}
+						disabled={buildingDirection || swappingPalette || hasCanvasError}
 						aria-busy={buildingDirection ? 'true' : undefined}
 						onclick={() => void buildSelectedDirection()}
 					>
@@ -1564,6 +1651,7 @@
 					variant="primary"
 					size="lg"
 					width="full"
+					disabled={hasCanvasError}
 					onclick={() => {
 						approveError = '';
 						confirming = true;
@@ -1656,11 +1744,11 @@
 			</div>
 		</section>
 	{:else}
-		{#if embedded || isNarrow}
+		{#if embedded || isCompact || isTablet}
 			{@render topBarHeader()}
 		{/if}
 
-		{#if !embedded && isNarrow}
+		{#if !embedded && isCompact}
 			<div class="ds-mobile-switcher" data-testid="mobile-pane-switcher">
 				<Segmented
 					options={[
@@ -1695,7 +1783,7 @@
 		{/if}
 
 		<div class="ds-workspace" data-embedded={embedded ? 'true' : undefined}>
-			{#if embedded || !isNarrow || mobilePane === 'canvas'}
+			{#if embedded || !isCompact || mobilePane === 'canvas'}
 				<section class="ds-canvas-pane" aria-label={m.studio_title()}>
 					{#if showTopRadioStrip}
 						<div class="ds-radio-strip-bar">
@@ -1726,6 +1814,42 @@
 								{/each}
 							</div>
 						</div>
+					{:else if showArtboardSwitcher}
+						<div class="ds-artboard-switcher-bar">
+							<div
+								class="ds-artboard-switcher"
+								role="tablist"
+								aria-label={m.studio_title()}
+								data-testid="artboard-switcher"
+								data-nv-scroll
+							>
+								{#if canvasEngine === 'openpencil'}
+									{#each openPencilModel.frames as frame, idx (frame.id)}
+										<button
+											type="button"
+											role="tab"
+											aria-selected={activeOpenPencilIndex === idx}
+											class="ds-artboard-btn"
+											onclick={() => selectArtboard(idx)}
+										>
+											<span class="ds-artboard-btn-label">{frame.title}</span>
+										</button>
+									{/each}
+								{:else}
+									{#each allFramePages as pageItem, idx (pageItem.path)}
+										<button
+											type="button"
+											role="tab"
+											aria-selected={activeFramePage?.path === pageItem.path}
+											class="ds-artboard-btn"
+											onclick={() => selectArtboard(idx)}
+										>
+											<span class="ds-artboard-btn-label">{pageItem.title}</span>
+										</button>
+									{/each}
+								{/if}
+							</div>
+						</div>
 					{/if}
 
 					<div class="ds-stage" bind:this={stageEl}>
@@ -1745,6 +1869,8 @@
 								selectedDirectionId={effectiveDirectionId}
 								showInlineRadios={showCanvasInlineRadios}
 								onSelectDirection={pickDirectionSlot}
+								singleArtboard={isSingleArtboard}
+								activeFrameIndex={activeOpenPencilIndex}
 								pins={canvasPins}
 								selectedNodeId={selection?.id ?? null}
 								loading={penNotice?.kind === 'loading'}
@@ -1779,15 +1905,19 @@
 									style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
 									data-testid="spatial-canvas-plane"
 								>
-									{#each [...splitPages.systemPages, ...splitPages.flowPages] as pageItem (pageItem.path)}
-										<article class="ds-artboard" data-artboard-page={pageItem.path} style:width={`${canvasBoardWidth}px`}>
+									{#each renderedFramePages as pageItem (pageItem.path)}
+										<article
+											class="ds-artboard"
+											data-artboard-page={pageItem.path}
+											style:width={`${isSingleArtboard && stageWidth > 0 ? Math.max(260, stageWidth - 24) : canvasBoardWidth}px`}
+										>
 											<span class="ds-artboard-label">{pageItem.title}</span>
 											{#key `${current.preview_token}/${pageItem.path}`}
 												<iframe
 													bind:this={canvasFrames[pageItem.path]}
 													class="ds-artboard-frame"
 													data-inert={tool === 'move' ? 'true' : undefined}
-													style:width={`${canvasBoardWidth}px`}
+													style:width={`${isSingleArtboard && stageWidth > 0 ? Math.max(260, stageWidth - 24) : canvasBoardWidth}px`}
 													src={previewUrl(current, pageItem.path)}
 													sandbox="allow-scripts"
 													referrerpolicy="no-referrer"
@@ -1818,7 +1948,7 @@
 							</aside>
 						{/if}
 
-						{#if waiting > 0}
+						{#if waiting > 0 && !hasCanvasError}
 							<div
 								data-testid="revise-with-sora-bar"
 								class="ds-revise-bar"
@@ -1826,7 +1956,7 @@
 								aria-label={m.studio_refine_title()}
 							>
 								<Mascot agent="sora" size={20} live mood={asking ? 'thinking' : 'idle'} />
-								<span class="ds-revise-count">{m.studio_revise_bar_count({ count: waiting })}</span>
+								<span class="ds-revise-count">{openNotesLabel(waiting)}</span>
 								{#if asked}
 									<span class="ds-revise-sent" role="status">{m.studio_refine_sent()}</span>
 									<Button variant="secondary" size="sm" onclick={() => void refresh()}>
@@ -1843,7 +1973,8 @@
 							</div>
 						{/if}
 
-						<div class="ds-toolbar-wrap">
+						{#if !hasCanvasError}
+							<div class="ds-toolbar-wrap">
 							<div class="ds-toolbar" role="toolbar" aria-label={m.studio_tools()}>
 								<button
 									type="button"
@@ -1922,6 +2053,7 @@
 								{/if}
 							</div>
 						</div>
+						{/if}
 					</div>
 
 					{#if embedded && showDirectionPicker && selectedDirection}
@@ -1940,7 +2072,7 @@
 													data-testid="swap-palette-trigger"
 													aria-expanded={paletteMenuOpen}
 													aria-haspopup="menu"
-													disabled={swappingPalette || buildingDirection}
+													disabled={swappingPalette || buildingDirection || hasCanvasError}
 													onclick={() => {
 														paletteMenuOpen = !paletteMenuOpen;
 														swapPaletteError = '';
@@ -1959,12 +2091,14 @@
 												>
 													<span class="ds-menu-heading">{m.studio_swap_palette_title()}</span>
 													{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
+														{@const isActive = appliedPaletteId === preset.id}
 														<button
 															type="button"
 															role="menuitem"
 															class="ds-palette-item"
 															data-testid={`palette-preset-${preset.id}`}
-															disabled={swappingPalette}
+															data-active={isActive ? 'true' : undefined}
+															disabled={swappingPalette || hasCanvasError}
 															onclick={() => void applyPalettePreset(preset.id)}
 														>
 															<span class="ds-palette-item-left">
@@ -1975,7 +2109,11 @@
 																</span>
 																<span class="ds-palette-name">{preset.name}</span>
 															</span>
-															<Badge tone="neutral">{preset.mode === 'dark' ? 'Dark' : 'Light'}</Badge>
+															{#if isActive}
+																<span class="ds-palette-check" aria-hidden="true"><Icon icon={Check} size={14} /></span>
+															{:else}
+																<Badge tone="neutral">{preset.mode === 'dark' ? 'Dark' : 'Light'}</Badge>
+															{/if}
 														</button>
 													{/each}
 												</div>
@@ -1999,7 +2137,7 @@
 									type="button"
 									class="ds-action-btn ds-action-primary"
 									data-testid="build-with-direction-cta"
-									disabled={buildingDirection || swappingPalette}
+									disabled={buildingDirection || swappingPalette || hasCanvasError}
 									aria-busy={buildingDirection ? 'true' : undefined}
 									onclick={() => void buildSelectedDirection()}
 								>
@@ -2027,7 +2165,7 @@
 				</section>
 			{/if}
 
-			{#if !embedded && (!isNarrow || mobilePane === 'sora')}
+			{#if !embedded && (!isCompact || mobilePane === 'sora')}
 				{@render guidedRail()}
 			{/if}
 		</div>
@@ -2232,10 +2370,9 @@
 
 	.ds-sora-bubble {
 		margin: 0;
-		padding: 10px 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface-2);
+		padding: 2px 0;
+		border: 0;
+		background: transparent;
 		font-size: var(--nv-text-body);
 		line-height: 1.5;
 		color: var(--nv-text);
@@ -2251,11 +2388,11 @@
 		max-width: 85%;
 		padding: 8px 14px;
 		border-radius: var(--nv-r-pill);
-		border: 1px solid transparent;
-		background: var(--nv-text);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
 		font-size: var(--nv-text-control);
-		font-weight: 600;
-		color: var(--nv-bg);
+		font-weight: 500;
+		color: var(--nv-text);
 		overflow-wrap: anywhere;
 	}
 
@@ -2355,11 +2492,25 @@
 		}
 	}
 
+	.ds-palette-chip[data-active='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
 	.ds-palette-chip-name {
 		min-width: 0;
+		flex: 1;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+
+	.ds-palette-check {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-accent-text);
 	}
 
 	.ds-inline-status {
@@ -2417,7 +2568,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		min-height: 36px;
+		min-height: 38px;
 		padding: 6px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
@@ -2488,8 +2639,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		width: 34px;
-		height: 34px;
+		width: 38px;
+		height: 38px;
 		border: 0;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
@@ -2518,10 +2669,76 @@
 		flex-shrink: 0;
 	}
 
+	.ds-mobile-switcher :global(.nv-seg) {
+		background: var(--nv-bg);
+		border-color: var(--nv-border-strong);
+	}
+
 	.ds-mobile-switcher :global(.nv-seg[data-size='md'] .nv-seg-opt) {
 		height: 38px;
 		min-height: 38px;
 		font-size: var(--nv-text-control);
+	}
+
+	.ds-mobile-switcher :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	:global([data-nv-root][data-theme='light']) .ds-mobile-switcher :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface);
+	}
+
+	.ds-artboard-switcher-bar {
+		padding: 6px 12px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		flex-shrink: 0;
+	}
+
+	.ds-artboard-switcher {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		overflow-x: auto;
+		touch-action: pan-x pan-y;
+	}
+
+	.ds-artboard-btn {
+		display: inline-flex;
+		flex: 1 0 auto;
+		min-width: 0;
+		min-height: 38px;
+		align-items: center;
+		justify-content: center;
+		padding: 6px 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font: 500 var(--nv-text-meta) / 1.2 inherit;
+		white-space: nowrap;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	.ds-artboard-btn[aria-selected='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.ds-artboard-btn-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		max-width: 16ch;
 	}
 
 	.ds-radio-strip-bar {
@@ -2662,12 +2879,12 @@
 	}
 
 	.ds-sub {
-		display: inline-flex;
+		display: flex;
 		align-items: center;
 		gap: 4px;
 		min-width: 0;
+		max-width: 100%;
 		overflow: hidden;
-		text-overflow: ellipsis;
 		white-space: nowrap;
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
@@ -2675,8 +2892,22 @@
 		color: var(--nv-text-2);
 	}
 
+	.ds-sub-dir {
+		min-width: 0;
+		flex: 0 1 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ds-sub-ver {
+		flex-shrink: 0;
+		white-space: nowrap;
+	}
+
 	.ds-sub-approved {
 		display: inline-flex;
+		flex-shrink: 0;
 		align-items: center;
 		gap: 3px;
 		font-weight: 600;
@@ -2684,6 +2915,7 @@
 	}
 
 	.ds-sub-sep {
+		flex-shrink: 0;
 		color: var(--nv-text-3);
 	}
 
@@ -2804,7 +3036,7 @@
 		width: 100%;
 		min-height: 36px;
 		padding: 7px 10px;
-		border: 0;
+		border: 1px solid transparent;
 		border-radius: var(--nv-r-sm);
 		background: transparent;
 		color: var(--nv-text);
@@ -2813,12 +3045,15 @@
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
-		transition: background var(--nv-dur-fast) ease;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
 	}
 
-	.ds-menu-item[data-active='true'] {
+	.ds-menu-item[data-active='true'],
+	.ds-palette-item[data-active='true'] {
+		border-color: var(--nv-accent);
 		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
+		color: var(--nv-text);
+		font-weight: 600;
 	}
 
 	.ds-palette-item:disabled {
@@ -2935,7 +3170,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px 16px;
+		padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		flex-shrink: 0;
@@ -3225,9 +3460,11 @@
 
 	.ds-artboard {
 		display: flex;
+		min-width: 0;
 		flex-shrink: 0;
 		flex-direction: column;
 		gap: 8px;
+		overflow: hidden;
 	}
 
 	.ds-artboard-label {
@@ -3241,10 +3478,11 @@
 
 	.ds-artboard-frame {
 		height: 680px;
+		overflow: hidden;
 		border: 0;
 		border-radius: var(--nv-r-sm);
 		background: var(--nv-surface);
-		outline: 1px solid var(--nv-img-outline);
+		outline: 1px solid var(--nv-border-strong);
 		outline-offset: -1px;
 		box-shadow: var(--nv-shadow-float);
 	}
@@ -3444,10 +3682,55 @@
 		gap: 8px;
 	}
 
-	@media (max-width: 860px) {
+	@media (min-width: 641px) and (max-width: 1023px) {
+		.ds-workspace {
+			flex-direction: column;
+		}
+
+		.ds-canvas-pane {
+			flex: 1 1 62%;
+			min-height: 55%;
+		}
+
 		.ds-rail {
 			width: 100%;
+			flex: 0 0 38%;
+			max-height: 410px;
 			border-left: 0;
+			border-top: 1px solid var(--nv-border);
+		}
+
+		.ds-rail-scroll {
+			gap: 10px;
+			padding: 12px 16px 8px;
+		}
+
+		.ds-sora-identity {
+			flex-direction: row;
+			justify-content: flex-start;
+			gap: 8px;
+			padding-bottom: 0;
+			text-align: left;
+		}
+
+		.ds-palette-grid {
+			grid-template-columns: repeat(3, minmax(0, 1fr));
+		}
+
+		.ds-rail-footer {
+			gap: 8px;
+			padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
+		}
+
+		.ds-top-trigger {
+			min-height: 38px;
+		}
+
+		.ds-tool-btn,
+		.ds-fit-pill,
+		.ds-device-btn {
+			min-width: 38px;
+			min-height: 38px;
 		}
 	}
 
@@ -3458,6 +3741,11 @@
 	}
 
 	@media (max-width: 640px) {
+		.ds-rail {
+			width: 100%;
+			border-left: 0;
+		}
+
 		.ds-shell :global(.tb-bar) {
 			padding-inline: 12px;
 			gap: 6px;
@@ -3479,7 +3767,8 @@
 		.ds-palette-item,
 		.ds-palette-chip,
 		.ds-choice-pill,
-		.ds-radio-pill {
+		.ds-radio-pill,
+		.ds-artboard-btn {
 			min-height: 44px;
 		}
 
@@ -3487,12 +3776,20 @@
 			min-height: 44px;
 		}
 
+		.ds-embedded-bar {
+			gap: 6px;
+			max-height: 30dvh;
+			overflow-y: auto;
+			padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+		}
+
 		.ds-mobile-switcher :global(.nv-seg[data-size='md'] .nv-seg-opt) {
 			height: 44px;
 			min-height: 44px;
 		}
 
-		.ds-composer-input {
+		.ds-composer-input,
+		.ds-pin-form :global(textarea) {
 			font-size: 16px;
 		}
 
@@ -3602,7 +3899,7 @@
 
 		.ds-tool-btn,
 		.ds-fit-pill {
-			width: 36px;
+			width: 38px;
 		}
 
 		.ds-zoom-label {

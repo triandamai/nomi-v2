@@ -1,9 +1,16 @@
 <script lang="ts">
-	import { MousePointer2 } from '@lucide/svelte';
-	import Icon from '$lib/ds/foundations/Icon.svelte';
-
 	export type PeerCursorTone = 'teal' | 'orange' | 'violet' | 'blue';
 	export type PeerCursorUnit = 'percent' | 'px';
+
+	const PEER_TONES: readonly PeerCursorTone[] = ['teal', 'orange', 'violet', 'blue'];
+
+	function toneForPeer(peerName: string): PeerCursorTone {
+		let hash = 0;
+		for (let i = 0; i < peerName.length; i += 1) {
+			hash = (hash * 31 + peerName.charCodeAt(i)) >>> 0;
+		}
+		return PEER_TONES[hash % PEER_TONES.length];
+	}
 
 	type Props = {
 		name: string;
@@ -20,7 +27,7 @@
 		x,
 		y,
 		unit = 'percent',
-		tone = 'teal',
+		tone,
 		active = true,
 		class: className = '',
 	}: Props = $props();
@@ -28,6 +35,7 @@
 	const tx = $derived(unit === 'px' ? `${x}px` : `${x}%`);
 	const ty = $derived(unit === 'px' ? `${y}px` : `${y}%`);
 	const flipX = $derived(unit === 'percent' && x > 72);
+	const resolvedTone = $derived(tone ?? toneForPeer(name));
 </script>
 
 <span
@@ -39,12 +47,20 @@
 	<span class="pcur-layer" style:transform={`translate3d(${tx}, ${ty}, 0)`}>
 		<span
 			data-peer-pointer=""
-			data-tone={tone}
+			data-tone={resolvedTone}
 			data-flip-x={flipX ? 'true' : undefined}
 			class="pcur-pointer"
 		>
 			<span class="pcur-arrow">
-				<Icon icon={MousePointer2} size={16} />
+				<svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+					<path
+						d="M2.2 1.8L13.4 6.6L8.2 8.4L6.4 13.6L2.2 1.8Z"
+						fill="currentColor"
+						stroke="var(--nv-bg)"
+						stroke-width="1.25"
+						stroke-linejoin="round"
+					/>
+				</svg>
 			</span>
 			<span class="pcur-pill">{name}</span>
 		</span>
@@ -92,7 +108,7 @@
 		display: inline-flex;
 		flex-direction: column;
 		align-items: flex-start;
-		gap: 2px;
+		gap: 0;
 		--pcur-bg: var(--nv-accent);
 		--pcur-ink: var(--nv-accent-ink);
 	}
@@ -136,11 +152,13 @@
 
 	.pcur-arrow {
 		display: inline-flex;
+		line-height: 0;
 		color: var(--pcur-bg);
 	}
 
 	.pcur-pill {
-		margin-inline-start: 12px;
+		margin-inline-start: 10px;
+		margin-top: -3px;
 		max-width: 150px;
 		overflow: hidden;
 		text-overflow: ellipsis;
@@ -157,6 +175,6 @@
 
 	.pcur-pointer[data-flip-x='true'] .pcur-pill {
 		margin-inline-start: 0;
-		transform: translateX(-100%);
+		transform: translateX(calc(-100% + 4px));
 	}
 </style>

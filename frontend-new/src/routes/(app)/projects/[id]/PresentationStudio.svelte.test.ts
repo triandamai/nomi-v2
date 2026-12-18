@@ -136,6 +136,37 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		await expect.element(page.getByRole('heading', { level: 1, name: 'New project' })).toBeVisible();
 		await expect.element(page.getByText('3 slides · version 1')).toBeVisible();
 		await expect.element(page.getByRole('complementary', { name: 'Sora' })).toBeVisible();
+		expect(document.body.textContent ?? '').not.toContain('Â·');
+		expect(document.title).not.toContain('Â·');
+		expect(document.title).toContain('·');
+
+		const idlePrompt = container.querySelector('[data-testid="sora-idle-prompt"]');
+		expect(idlePrompt).not.toBeNull();
+		expect(idlePrompt?.textContent ?? '').not.toMatch(/\bAgents?\b/);
+
+		const thumbBox = container.querySelector('.ps-thumb-box') as HTMLElement | null;
+		const thumbFrame = container.querySelector('.ps-thumb-frame') as HTMLIFrameElement | null;
+		expect(thumbBox).not.toBeNull();
+		expect(thumbFrame).not.toBeNull();
+		expect(getComputedStyle(thumbBox!).overflow).toBe('hidden');
+		expect(parseFloat(getComputedStyle(thumbFrame!).width)).toBe(1280);
+		expect(parseFloat(getComputedStyle(thumbFrame!).height)).toBe(720);
+		expect(getComputedStyle(thumbFrame!).transform).toContain('matrix(');
+		expect(getComputedStyle(thumbFrame!).transformOrigin).toBe('0px 0px');
+
+		const activeThumb = container.querySelector('.ps-thumb[data-active="true"]') as HTMLElement | null;
+		expect(activeThumb).not.toBeNull();
+		expect(getComputedStyle(activeThumb!).boxShadow).not.toBe('none');
+
+		const fakeStepTime = document.createElement('span');
+		fakeStepTime.className = 'cv-v4-step-time';
+		fakeStepTime.textContent = '00:12';
+		const fakeLiveStep = document.createElement('div');
+		fakeLiveStep.className = 'cv-v4-live-step';
+		fakeLiveStep.append(fakeStepTime);
+		container.querySelector('.ps-chat-body')?.append(fakeLiveStep);
+		expect(getComputedStyle(fakeStepTime).display).toBe('none');
+		fakeLiveStep.remove();
 
 		const notes = page.getByRole('region', { name: 'Speaker notes' });
 		await expect.element(page.getByText('1 / 3')).toBeVisible();
@@ -175,6 +206,13 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 		await expect.element(page.getByRole('button', { name: 'Sora' })).toBeVisible();
+		const tabletHeader = container.querySelector('header.tb-bar') as HTMLElement | null;
+		const tabletRail = container.querySelector('nav[aria-label="Slides"]') as HTMLElement | null;
+		expect(tabletHeader).not.toBeNull();
+		expect(tabletRail).not.toBeNull();
+		expect(tabletRail!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			tabletHeader!.getBoundingClientRect().bottom - 1,
+		);
 	});
 
 	it('preserves exact 390x844 mobile 16:9 stage geometry, swipe, >=44px targets, >=16px chat input, and 320px zero overflow', async () => {
@@ -240,6 +278,20 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		await page.viewport(320, 640);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+		const mScroll = container.querySelector('.ps-m-scroll') as HTMLElement | null;
+		const mStage = container.querySelector('.ps-m-stage') as HTMLElement | null;
+		const mStrip = container.querySelector('.ps-m-strip') as HTMLElement | null;
+		expect(mScroll).not.toBeNull();
+		expect(mStage).not.toBeNull();
+		expect(mStrip).not.toBeNull();
+		expect(mStage!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			mScroll!.getBoundingClientRect().top + 4,
+		);
+		expect(parseFloat(getComputedStyle(mStage!).borderTopLeftRadius)).toBeGreaterThanOrEqual(6);
+		expect(getComputedStyle(mStage!).overflow).toBe('hidden');
+		expect(getComputedStyle(mStrip!).overflowX).toBe('auto');
+		expect(parseFloat(getComputedStyle(mStrip!).paddingTop)).toBeGreaterThanOrEqual(6);
+		expect(parseFloat(getComputedStyle(mStrip!).paddingLeft)).toBeGreaterThanOrEqual(12);
 	});
 
 	it('opens Export PDF/PPTX dialog with ProgressBlock scaleX progress, file size, and sanitizes raw backend errors', async () => {
@@ -281,6 +333,7 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		await expect.element(sheet.getByText(/pitch-deck-v1\.pdf/)).toBeVisible();
 		await expect.element(sheet.getByText(/2\s*KB/)).toBeVisible();
 		await expect.element(sheet.getByRole('button', { name: 'Download' })).toBeVisible();
+		await expect.element(sheet.getByRole('button', { name: 'Export again' })).toBeVisible();
 
 		fetcher.mockImplementationOnce(async () =>
 			Response.json({ error: '503 · ERR_CHROMIUM_CRASH: too_many_codes' }, { status: 503 }),
@@ -321,6 +374,8 @@ describe('PresentationStudio (BUILD-03 v4)', () => {
 		const alert = page.getByRole('alert');
 		await expect.element(alert).toBeVisible();
 		expect(alert.element().textContent).not.toMatch(/502|upstream_timeout/);
+		expect(errTarget.querySelector('.ps-stage-col [role="alert"]')).not.toBeNull();
+		expect(errTarget.querySelector('.ps-desk-body .ps-rail')).not.toBeNull();
 		await page.getByRole('button', { name: 'Try again' }).click();
 		expect(onretry).toHaveBeenCalledOnce();
 	});

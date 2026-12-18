@@ -2,12 +2,14 @@
   "version": 1,
   "storyId": "BUILD-04",
   "route": "/(app)/projects/[id]",
+  "previewUrl": "/redesign?view=build",
   "sections": [
     {
       "id": "build-04-primary",
       "title": "BUILD-04 — Review and export a video",
       "frameIds": [
         "build-04-desktop",
+        "build-04-tablet",
         "build-04-mobile"
       ]
     },
@@ -16,6 +18,7 @@
       "title": "Edge & Recovery States",
       "frameIds": [
         "build-04-empty",
+        "build-04-loading",
         "build-04-error"
       ]
     }
@@ -32,12 +35,25 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Open /projects/[id] with real Indonesian builder context."
+      "caption": "TopBar + 220px scene rail + aspect-fitted video player with transport controls + 360px Sora chat pane."
+    },
+    {
+      "id": "build-04-tablet",
+      "name": "BUILD-04 / Tablet · 820px",
+      "x": 1400,
+      "y": 0,
+      "width": 820,
+      "height": 1180,
+      "state": "populated",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Scene rail beside video stage; Sora chat opens in a collapsible sheet/drawer."
     },
     {
       "id": "build-04-mobile",
       "name": "BUILD-04 / Mobile · 390px",
-      "x": 1420,
+      "x": 2340,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -45,39 +61,61 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Complete the primary action and review feedback."
+      "caption": "Single-column video player (16px inset), >=44px scene rows, 50/50 Export + Approve footer, Ask Sora bar."
     },
     {
       "id": "build-04-empty",
       "name": "BUILD-04 / Empty state",
       "x": 0,
-      "y": 940,
+      "y": 1300,
       "width": 1280,
       "height": 800,
       "state": "empty",
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
+      "caption": "Before first cut, StateBanner (empty) with bare Sora mascot invites video prompt."
+    },
+    {
+      "id": "build-04-loading",
+      "name": "BUILD-04 / Loading state",
+      "x": 1400,
+      "y": 1300,
+      "width": 820,
+      "height": 1180,
+      "state": "loading",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Aspect-ratio Skeleton player with scene outline; ProgressBlock tracks MP4 render progress."
     },
     {
       "id": "build-04-error",
       "name": "BUILD-04 / Error state",
-      "x": 1420,
-      "y": 940,
+      "x": 2340,
+      "y": 1300,
       "width": 390,
       "height": 844,
       "state": "error",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
+      "caption": "Plain human Toast or StateBanner (error) with Try again / Reload player — zero raw HTTP codes."
     }
   ],
   "edges": [
     {
       "id": "build-04-e1",
       "fromFrameId": "build-04-desktop",
+      "toFrameId": "build-04-tablet",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tablet viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-04-e2",
+      "fromFrameId": "build-04-tablet",
       "toFrameId": "build-04-mobile",
       "fromSide": "right",
       "toSide": "left",
@@ -85,21 +123,21 @@
       "kind": "branch"
     },
     {
-      "id": "build-04-e2",
+      "id": "build-04-e3",
       "fromFrameId": "build-04-empty",
       "toFrameId": "build-04-desktop",
       "fromSide": "top",
       "toSide": "bottom",
-      "label": "First action completes",
+      "label": "First cut assembled",
       "kind": "happy"
     },
     {
-      "id": "build-04-e3",
+      "id": "build-04-e4",
       "fromFrameId": "build-04-desktop",
       "toFrameId": "build-04-error",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
+      "label": "Export or player fails",
       "kind": "error"
     }
   ]

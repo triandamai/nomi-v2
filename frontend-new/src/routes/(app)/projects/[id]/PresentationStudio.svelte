@@ -97,6 +97,7 @@
 	let tabletChatOpen = $state(false);
 	let exportOpen = $state(false);
 	let soraWorking = $state(false);
+	let chatStarted = $state(false);
 	let approveError = $state('');
 	let exportJob = $state<ExportJob | null>(null);
 	let approved = $state<number | null>(null);
@@ -121,30 +122,44 @@
 	const isApproved = $derived(Boolean(deck && approvedVersion === deck.version));
 	const hasDeck = $derived(Boolean(deck && slides.length > 0));
 	const isLoading = $derived(loading);
+	const showSoraIdle = $derived(data.messages.length === 0 && !chatStarted && !soraWorking);
+	const projectName = $derived(cleanMiddot(data.project.name));
 	const soraMood = $derived<'thinking' | 'happy' | 'idle'>(
 		soraWorking || isLoading ? 'thinking' : isApproved ? 'happy' : 'idle',
 	);
 	const sub = $derived(
 		deck
-			? m.studio_deck_sub({ count: String(slides.length), version: String(deck.version) })
-			: m.studio_deck_making(),
+			? cleanMiddot(m.studio_deck_sub({ count: String(slides.length), version: String(deck.version) }))
+			: cleanMiddot(m.studio_deck_making()),
 	);
 	const presentHref = $derived(
 		deck ? `/design-preview/${encodeURIComponent(deck.preview_token)}/index.html#/${current + 1}` : '',
 	);
 	const activeSlideLabel = $derived(
-		m.studio_slide_label({
-			number: String(current + 1),
-			title: slides[current]?.title || m.studio_slide_untitled(),
-		}),
+		cleanMiddot(
+			m.studio_slide_label({
+				number: String(current + 1),
+				title: cleanMiddot(slides[current]?.title || m.studio_slide_untitled()),
+			}),
+		),
 	);
+
+	function cleanMiddot(raw: string): string {
+		return raw.replace(/\u00c2\u00b7/g, '·');
+	}
+
+	function formatExportSize(bytes: number): string {
+		if (!Number.isFinite(bytes) || bytes <= 0) return '';
+		if (bytes < 1024 * 1024 * 1024) return fileSize(bytes);
+		return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)}\u00a0GB`;
+	}
 
 	function plainError(raw: string | null | undefined, fallback: string): string {
 		if (!raw) return fallback;
-		const trimmed = raw.trim();
+		const trimmed = cleanMiddot(raw.trim());
 		if (!trimmed) return fallback;
 		if (
-			/\b[45]\d{2}\b|\bERR_[A-Z0-9_]+\b|\b[a-z0-9]+_[a-z0-9_]+\b|·\s*[a-z_]+|ECONNREFUSED|stack\s*trace|HTTP\s*\d{3}|chromium|playwright|puppeteer|exception|traceback/i.test(
+			/\b[45]\d{2}\b|\bERR_[A-Z0-9_]+\b|\b[a-z0-9]+_[a-z0-9_]+\b|·\s*[a-z_]+|status\s*\d{3}|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|ETIMEDOUT|stack\s*trace|HTTP\s*\d{3}|chromium|ffmpeg|playwright|puppeteer|exception|traceback/i.test(
 				trimmed,
 			)
 		) {
@@ -268,7 +283,8 @@
 		clearInterval(timer);
 
 		if (made.ok) {
-			const summary = `${made.name} · ${fileSize(made.size)}`;
+			const sizeLabel = formatExportSize(made.size);
+			const summary = sizeLabel ? `${cleanMiddot(made.name)} · ${sizeLabel}` : cleanMiddot(made.name);
 			exportJob = {
 				format,
 				status: 'done',
@@ -313,6 +329,14 @@
 	}
 
 	function handleChatEvent(event: ChatEvent) {
+		if (
+			event.kind === 'MessageCreated' ||
+			event.kind === 'AgentSessionStarted' ||
+			event.kind === 'AgentPhaseChanged' ||
+			event.kind === 'TurnCompleted'
+		) {
+			chatStarted = true;
+		}
 		if (event.kind === 'AgentSessionStarted' || event.kind === 'AgentPhaseChanged') {
 			soraWorking = true;
 		} else if (
@@ -330,66 +354,77 @@
 	}
 </script>
 
-<svelte:head><title>{data.project.name} · {m.app_name()}</title></svelte:head>
+<svelte:head><title>{projectName} · {m.app_name()}</title></svelte:head>
 <svelte:window {onkeydown} />
+
+{#snippet soraIdlePrompt()}
+	{#if showSoraIdle}
+		<div class="ps-sora-idle" data-testid="sora-idle-prompt">
+			<Mascot agent="sora" size={28} live mood="idle" />
+			<p class="ps-sora-idle-title">Ask Sora to refine this deck</p>
+			<p class="ps-sora-idle-body">
+				Reorder slides, tighten headlines, update speaker notes, or switch the tone.
+			</p>
+		</div>
+	{/if}
+{/snippet}
 
 <div class="ps-root" data-nv-root data-theme={theme}>
 	{#if phone.current && asking}
 		<div class="ps-mobile-shell">
-			<TopBar>
-				{#snippet leading()}
-					<button
-						type="button"
-						class="ps-m-back-btn"
-						aria-label={m.mobile_back()}
-						onclick={() => (asking = false)}
-					>
-						<Icon icon={ChevronLeft} size={20} />
-					</button>
-					<div class="ps-head-copy">
-						<h1 class="ps-h1">{data.project.name}</h1>
-						<span class="ps-sora-inline">
-							<Mascot agent="sora" size={20} live mood={soraMood} />
-							<span>{m.studio_sora_panel()}</span>
-						</span>
-					</div>
-				{/snippet}
-			</TopBar>
+			<div class="ps-topbar-wrap">
+				<TopBar>
+					{#snippet leading()}
+						<button
+							type="button"
+							class="ps-m-back-btn"
+							aria-label={m.mobile_back()}
+							onclick={() => (asking = false)}
+						>
+							<Icon icon={ChevronLeft} size={20} />
+						</button>
+						<div class="ps-head-copy">
+							<h1 class="ps-h1">{projectName}</h1>
+							<span class="ps-sora-inline">
+								<Mascot agent="sora" size={20} live mood={soraMood} />
+								<span>{m.studio_sora_panel()}</span>
+							</span>
+						</div>
+					{/snippet}
+				</TopBar>
+			</div>
 			<div class="ps-chat-body">
-				<ChatView {data} pane placeholder={m.studio_message_sora()} onevent={handleChatEvent} />
+				<ChatView
+					{data}
+					pane
+					placeholder={m.studio_message_sora()}
+					onevent={handleChatEvent}
+					after={soraIdlePrompt}
+				/>
 			</div>
 		</div>
 	{:else if phone.current}
 		<section aria-label={m.studio_presentation()} class="ps-mobile-shell">
-			<TopBar>
-				{#snippet leading()}
-					<a href="/projects" class="ps-back-link">
-						<Icon icon={ChevronLeft} size={18} />
-						<span>{m.nav_projects()}</span>
-					</a>
-				{/snippet}
-				{#snippet trailing()}
-					{#if exportJob?.status === 'running'}
-						<Badge tone="warn" dot>{m.studio_export()}</Badge>
-					{/if}
-				{/snippet}
-			</TopBar>
-
-			<div class="ps-m-header">
-				<h1 class="ps-m-title">{data.project.name}</h1>
-				<p class="ps-m-sub">{sub}</p>
+			<div class="ps-topbar-wrap">
+				<TopBar>
+					{#snippet leading()}
+						<a href="/projects" class="ps-back-link">
+							<Icon icon={ChevronLeft} size={18} />
+							<span>{m.nav_projects()}</span>
+						</a>
+					{/snippet}
+					{#snippet trailing()}
+						{#if exportJob?.status === 'running'}
+							<Badge tone="warn" dot>{m.studio_export()}</Badge>
+						{/if}
+					{/snippet}
+				</TopBar>
 			</div>
 
-			{#if approveError}
-				<div class="ps-m-alert">
-					<StateBanner
-						kind="error"
-						title={approveError}
-						actionLabel={m.studio_export_try_again()}
-						onAction={() => void approve()}
-					/>
-				</div>
-			{/if}
+			<div class="ps-m-header">
+				<h1 class="ps-m-title">{projectName}</h1>
+				<p class="ps-m-sub">{sub}</p>
+			</div>
 
 			{#if isLoading}
 				<div class="ps-m-scroll" data-nv-scroll>
@@ -407,6 +442,16 @@
 				</div>
 			{:else if safeStageError}
 				<div class="ps-m-scroll" data-nv-scroll>
+					{#if approveError}
+						<div class="ps-m-alert">
+							<StateBanner
+								kind="error"
+								title={approveError}
+								actionLabel={m.studio_export_try_again()}
+								onAction={() => void approve()}
+							/>
+						</div>
+					{/if}
 					<div class="ps-m-alert">
 						<StateBanner
 							kind="error"
@@ -419,6 +464,16 @@
 				</div>
 			{:else if hasDeck && deck}
 				<div class="ps-m-scroll" data-nv-scroll>
+					{#if approveError}
+						<div class="ps-m-alert">
+							<StateBanner
+								kind="error"
+								title={approveError}
+								actionLabel={m.studio_export_try_again()}
+								onAction={() => void approve()}
+							/>
+						</div>
+					{/if}
 					<div class="ps-m-stage-pad">
 						<div class="ps-m-stage">
 							{#key stageReloadKey}
@@ -478,10 +533,12 @@
 								type="button"
 								data-slide={index}
 								aria-current={index === current ? 'true' : undefined}
-								aria-label={m.studio_slide_label({
-									number: String(index + 1),
-									title: item.title || m.studio_slide_untitled(),
-								})}
+								aria-label={cleanMiddot(
+									m.studio_slide_label({
+										number: String(index + 1),
+										title: cleanMiddot(item.title || m.studio_slide_untitled()),
+									}),
+								)}
 								class="ps-thumb"
 								data-active={index === current ? 'true' : undefined}
 								onclick={() => show(index)}
@@ -505,7 +562,7 @@
 						<section aria-label={m.studio_notes()} class="ps-notes-card">
 							<h2 class="ps-notes-label">{m.studio_notes()}</h2>
 							<p class="ps-notes-body" data-empty={!slides[current]?.notes ? 'true' : undefined}>
-								{slides[current]?.notes || m.studio_notes_none()}
+								{cleanMiddot(slides[current]?.notes || m.studio_notes_none())}
 							</p>
 						</section>
 					</div>
@@ -556,57 +613,48 @@
 	{:else}
 		<div class="ps-desk-shell">
 			<section aria-label={m.studio_presentation()} class="ps-desk-main">
-				<TopBar>
-					{#snippet leading()}
-						<a href="/projects" class="ps-desk-back" aria-label={m.nav_projects()}>
-							<Icon icon={ChevronLeft} size={16} />
-						</a>
-						<div class="ps-head-copy">
-							<h1 class="ps-h1">{data.project.name}</h1>
-							<p class="ps-sub">{sub}</p>
-						</div>
-					{/snippet}
-					{#snippet trailing()}
-						{#if !desktop}
-							<Button variant="secondary" size="sm" onclick={() => (tabletChatOpen = true)}>
-								<Mascot agent="sora" size={16} live={false} />
-								<span>{m.studio_sora_panel()}</span>
-							</Button>
-						{/if}
-						{#if hasDeck && deck}
-							<Button variant="secondary" size="sm" href={presentHref} target="_blank">
-								<Icon icon={Play} size={14} />
-								<span>{m.studio_present()}</span>
-							</Button>
-							<Button variant="secondary" size="sm" onclick={openExport}>
-								<Icon icon={Download} size={14} />
-								<span>{m.studio_export()}</span>
-							</Button>
-							{#if isApproved}
-								<Badge tone="accent">
-									<Icon icon={Check} size={12} />
-									<span>{m.studio_approved_version({ version: String(deck.version) })}</span>
-								</Badge>
-							{:else}
-								<Button variant="primary" size="sm" loading={approving} onclick={() => void approve()}>
-									<Icon icon={Check} size={14} />
-									<span>{m.studio_approve_version({ version: String(deck.version) })}</span>
+				<div class="ps-topbar-wrap">
+					<TopBar>
+						{#snippet leading()}
+							<a href="/projects" class="ps-desk-back" aria-label={m.nav_projects()}>
+								<Icon icon={ChevronLeft} size={16} />
+							</a>
+							<div class="ps-head-copy">
+								<h1 class="ps-h1">{projectName}</h1>
+								<p class="ps-sub">{sub}</p>
+							</div>
+						{/snippet}
+						{#snippet trailing()}
+							{#if !desktop}
+								<Button variant="secondary" size="sm" onclick={() => (tabletChatOpen = true)}>
+									<Mascot agent="sora" size={16} live={false} />
+									<span>{m.studio_sora_panel()}</span>
 								</Button>
 							{/if}
-						{/if}
-					{/snippet}
-				</TopBar>
-
-				{#if approveError}
-					<div class="ps-banner-wrap">
-						<StateBanner
-							kind="error"
-							title={approveError}
-							actionLabel={m.studio_export_try_again()}
-							onAction={() => void approve()}
-						/>
-					</div>
-				{/if}
+							{#if hasDeck && deck}
+								<Button variant="secondary" size="sm" href={presentHref} target="_blank">
+									<Icon icon={Play} size={14} />
+									<span>{m.studio_present()}</span>
+								</Button>
+								<Button variant="secondary" size="sm" onclick={openExport}>
+									<Icon icon={Download} size={14} />
+									<span>{m.studio_export()}</span>
+								</Button>
+								{#if isApproved}
+									<Badge tone="accent">
+										<Icon icon={Check} size={12} />
+										<span>{m.studio_approved_version({ version: String(deck.version) })}</span>
+									</Badge>
+								{:else}
+									<Button variant="primary" size="sm" loading={approving} onclick={() => void approve()}>
+										<Icon icon={Check} size={14} />
+										<span>{m.studio_approve_version({ version: String(deck.version) })}</span>
+									</Button>
+								{/if}
+							{/if}
+						{/snippet}
+					</TopBar>
+				</div>
 
 				{#if isLoading}
 					<div class="ps-desk-body" data-testid="deck-loading" aria-busy="true" role="status">
@@ -629,18 +677,6 @@
 							</div>
 						</div>
 					</div>
-				{:else if safeStageError}
-					<div class="ps-empty-center">
-						<div class="ps-error-box">
-							<StateBanner
-								kind="error"
-								title={safeStageError}
-								detail={m.studio_export_nothing_charged()}
-								actionLabel={m.studio_export_try_again()}
-								onAction={reloadStage}
-							/>
-						</div>
-					</div>
 				{:else if hasDeck && deck}
 					<div class="ps-desk-body">
 						<nav bind:this={strip} aria-label={m.studio_slides()} class="ps-rail" data-nv-scroll>
@@ -649,10 +685,12 @@
 									type="button"
 									data-slide={index}
 									aria-current={index === current ? 'true' : undefined}
-									aria-label={m.studio_slide_label({
-										number: String(index + 1),
-										title: item.title || m.studio_slide_untitled(),
-									})}
+									aria-label={cleanMiddot(
+										m.studio_slide_label({
+											number: String(index + 1),
+											title: cleanMiddot(item.title || m.studio_slide_untitled()),
+										}),
+									)}
 									class="ps-thumb"
 									data-active={index === current ? 'true' : undefined}
 									onclick={() => show(index)}
@@ -673,65 +711,106 @@
 						</nav>
 
 						<div class="ps-stage-col" data-nv-scroll>
-							<div class="ps-stage-inner">
-								<div class="ps-stage-frame">
-									{#key stageReloadKey}
-										<iframe
-											bind:this={stage}
-											title={activeSlideLabel}
-											sandbox="allow-scripts"
-											src={slideSrc(deck.preview_token, 0)}
-											onload={handleStageLoad}
-											onerror={handleStageError}
-											class="ps-desk-iframe"
-										></iframe>
-									{/key}
-									{#if !stageLoaded}
-										<div class="ps-stage-skel" aria-hidden="true">
-											<Skeleton shape="card" width="100%" height="100%" />
-										</div>
-									{/if}
+							{#if approveError}
+								<div class="ps-banner-wrap">
+									<StateBanner
+										kind="error"
+										title={approveError}
+										actionLabel={m.studio_export_try_again()}
+										onAction={() => void approve()}
+									/>
 								</div>
+							{/if}
 
-								<div class="ps-desk-nav">
-									<Button
-										variant="ghost"
-										size="sm"
-										iconOnly
-										ariaLabel={m.studio_slide_previous()}
-										disabled={current <= 0}
-										onclick={() => show(current - 1)}
-									>
-										<Icon icon={ChevronLeft} size={16} />
-									</Button>
-									<span class="ps-counter">{current + 1} / {slides.length}</span>
-									<Button
-										variant="ghost"
-										size="sm"
-										iconOnly
-										ariaLabel={m.studio_slide_next()}
-										disabled={current >= slides.length - 1}
-										onclick={() => show(current + 1)}
-									>
-										<Icon icon={ChevronRight} size={16} />
-									</Button>
-									<Button
-										variant="ghost"
-										size="sm"
-										iconOnly
-										ariaLabel={m.studio_pen_retry()}
-										onclick={reloadStage}
-									>
-										<Icon icon={RotateCw} size={14} />
-									</Button>
+							{#if safeStageError}
+								<div class="ps-stage-error">
+									<div class="ps-error-box">
+										<StateBanner
+											kind="error"
+											title={safeStageError}
+											detail={m.studio_export_nothing_charged()}
+											actionLabel={m.studio_export_try_again()}
+											onAction={reloadStage}
+										/>
+									</div>
 								</div>
+							{:else}
+								<div class="ps-stage-inner">
+									<div class="ps-stage-frame">
+										{#key stageReloadKey}
+											<iframe
+												bind:this={stage}
+												title={activeSlideLabel}
+												sandbox="allow-scripts"
+												src={slideSrc(deck.preview_token, 0)}
+												onload={handleStageLoad}
+												onerror={handleStageError}
+												class="ps-desk-iframe"
+											></iframe>
+										{/key}
+										{#if !stageLoaded}
+											<div class="ps-stage-skel" aria-hidden="true">
+												<Skeleton shape="card" width="100%" height="100%" />
+											</div>
+										{/if}
+									</div>
 
-								<section aria-label={m.studio_notes()} class="ps-notes-card">
-									<h2 class="ps-notes-label">{m.studio_notes()}</h2>
-									<p class="ps-notes-body" data-empty={!slides[current]?.notes ? 'true' : undefined}>
-										{slides[current]?.notes || m.studio_notes_none()}
-									</p>
-								</section>
+									<div class="ps-desk-nav">
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											ariaLabel={m.studio_slide_previous()}
+											disabled={current <= 0}
+											onclick={() => show(current - 1)}
+										>
+											<Icon icon={ChevronLeft} size={16} />
+										</Button>
+										<span class="ps-counter">{current + 1} / {slides.length}</span>
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											ariaLabel={m.studio_slide_next()}
+											disabled={current >= slides.length - 1}
+											onclick={() => show(current + 1)}
+										>
+											<Icon icon={ChevronRight} size={16} />
+										</Button>
+										<Button
+											variant="ghost"
+											size="sm"
+											iconOnly
+											ariaLabel={m.studio_pen_retry()}
+											onclick={reloadStage}
+										>
+											<Icon icon={RotateCw} size={14} />
+										</Button>
+									</div>
+
+									<section aria-label={m.studio_notes()} class="ps-notes-card">
+										<h2 class="ps-notes-label">{m.studio_notes()}</h2>
+										<p class="ps-notes-body" data-empty={!slides[current]?.notes ? 'true' : undefined}>
+											{cleanMiddot(slides[current]?.notes || m.studio_notes_none())}
+										</p>
+									</section>
+								</div>
+							{/if}
+						</div>
+					</div>
+				{:else if safeStageError}
+					<div class="ps-desk-body">
+						<div class="ps-stage-col" data-nv-scroll>
+							<div class="ps-stage-error">
+								<div class="ps-error-box">
+									<StateBanner
+										kind="error"
+										title={safeStageError}
+										detail={m.studio_export_nothing_charged()}
+										actionLabel={m.studio_export_try_again()}
+										onAction={reloadStage}
+									/>
+								</div>
 							</div>
 						</div>
 					</div>
@@ -756,16 +835,28 @@
 						{/if}
 					</div>
 					<div class="ps-chat-body">
-						<ChatView {data} pane placeholder={m.studio_message_sora()} onevent={handleChatEvent} />
+						<ChatView
+							{data}
+							pane
+							placeholder={m.studio_message_sora()}
+							onevent={handleChatEvent}
+							after={soraIdlePrompt}
+						/>
 					</div>
 				</aside>
 			{/if}
 		</div>
 
 		{#if !desktop}
-			<Dialog bind:open={tabletChatOpen} title={data.project.name} subtitle={m.studio_sora_panel()} size="lg">
+			<Dialog bind:open={tabletChatOpen} title={projectName} subtitle={m.studio_sora_panel()} size="lg">
 				<div class="ps-tablet-chat">
-					<ChatView {data} pane placeholder={m.studio_message_sora()} onevent={handleChatEvent} />
+					<ChatView
+						{data}
+						pane
+						placeholder={m.studio_message_sora()}
+						onevent={handleChatEvent}
+						after={soraIdlePrompt}
+					/>
 				</div>
 			</Dialog>
 		{/if}
@@ -833,15 +924,26 @@
 						progress={exportJob.progress}
 					/>
 					{#if exportJob.status === 'done' && exportJob.file}
-						<Button
-							variant="primary"
-							size="lg"
-							width="full"
-							onclick={() => exportJob?.file && saveFile(exportJob.file.blob, exportJob.file.name)}
-						>
-							<Icon icon={Download} size={15} />
-							<span>{m.studio_export_download()}</span>
-						</Button>
+						<div class="ps-export-actions">
+							<Button
+								variant="primary"
+								size="lg"
+								width="full"
+								onclick={() => exportJob?.file && saveFile(exportJob.file.blob, exportJob.file.name)}
+							>
+								<Icon icon={Download} size={15} />
+								<span>{m.studio_export_download()}</span>
+							</Button>
+							<Button
+								variant="secondary"
+								size="lg"
+								width="full"
+								onclick={() => exportJob && void runExport(exportJob.format)}
+							>
+								<Icon icon={RotateCw} size={14} />
+								<span>Export again</span>
+							</Button>
+						</div>
 					{/if}
 				{/if}
 			{/if}
@@ -945,12 +1047,25 @@
 		color: var(--nv-text-2);
 	}
 
+	.ps-topbar-wrap {
+		position: relative;
+		z-index: 2;
+		flex-shrink: 0;
+		width: 100%;
+		background: var(--nv-bg);
+	}
+
 	.ps-banner-wrap {
-		padding: 12px 16px 0;
+		width: 100%;
+		max-width: 1040px;
+		padding-bottom: 12px;
 		flex-shrink: 0;
 	}
 
 	.ps-desk-body {
+		position: relative;
+		z-index: 1;
+		isolation: isolate;
 		display: flex;
 		flex: 1;
 		min-height: 0;
@@ -1011,6 +1126,12 @@
 		color: var(--nv-text);
 	}
 
+	.ps-root:not([data-theme='light']) .ps-thumb[data-active='true'] {
+		background: color-mix(in oklab, var(--nv-accent) 16%, var(--nv-elevated));
+		border-color: var(--nv-accent);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
 	@media (hover: hover) and (pointer: fine) {
 		.ps-thumb:not([data-active='true']):hover {
 			background: var(--nv-surface-hover);
@@ -1033,23 +1154,35 @@
 	}
 
 	.ps-thumb-box {
+		--ps-thumb-w: 112px;
+		--ps-thumb-scale: 0.0875;
 		position: relative;
-		width: 112px;
-		height: 63px;
+		width: var(--ps-thumb-w);
+		aspect-ratio: 16 / 9;
 		flex-shrink: 0;
 		overflow: hidden;
 		border-radius: var(--nv-r-xs);
 		background: var(--nv-surface);
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		box-shadow: 0 0 0 1px var(--nv-img-outline) inset;
 		pointer-events: none;
 	}
 
+	.ps-m-strip .ps-thumb-box {
+		--ps-thumb-w: 96px;
+		--ps-thumb-scale: 0.075;
+	}
+
 	.ps-thumb-frame {
+		position: absolute;
+		top: 0;
+		left: 0;
 		display: block;
-		width: 100%;
-		height: 100%;
+		width: 1280px;
+		height: 720px;
 		border: 0;
+		transform: scale(var(--ps-thumb-scale));
+		transform-origin: top left;
+		pointer-events: none;
 	}
 
 	.ps-stage-col {
@@ -1061,6 +1194,15 @@
 		align-items: center;
 		overflow-y: auto;
 		padding: 24px;
+	}
+
+	.ps-stage-error {
+		display: flex;
+		flex: 1;
+		width: 100%;
+		min-height: 0;
+		align-items: center;
+		justify-content: center;
 	}
 
 	.ps-stage-inner {
@@ -1180,6 +1322,40 @@
 		min-height: 0;
 		flex-direction: column;
 		overflow: hidden;
+	}
+
+	.ps-chat-body :global(.cv-v4-live-step .cv-v4-step-time),
+	.ps-tablet-chat :global(.cv-v4-live-step .cv-v4-step-time) {
+		display: none;
+	}
+
+	.ps-sora-idle {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 8px;
+		margin: 24px 0 8px;
+		padding: 20px 16px;
+		border-radius: var(--nv-r-lg);
+		border: 1px dashed var(--nv-border-strong);
+		background: var(--nv-surface);
+		text-align: center;
+	}
+
+	.ps-sora-idle-title {
+		margin: 0;
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		color: var(--nv-text);
+		text-wrap: balance;
+	}
+
+	.ps-sora-idle-body {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		line-height: 1.5;
+		color: var(--nv-text-2);
+		text-wrap: pretty;
 	}
 
 	.ps-tablet-chat {
@@ -1368,20 +1544,20 @@
 
 	.ps-m-stage-pad {
 		width: 100%;
-		padding-inline: 16px;
+		padding: 8px 16px 2px;
 		box-sizing: border-box;
 		flex-shrink: 0;
 	}
 
 	.ps-m-stage {
 		position: relative;
+		isolation: isolate;
 		width: 100%;
 		aspect-ratio: 16 / 9;
 		overflow: hidden;
-		border-radius: var(--nv-r-sm);
+		border-radius: var(--nv-r-md);
 		background: var(--nv-surface);
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		box-shadow: 0 0 0 1px var(--nv-img-outline) inset;
 	}
 
 	.ps-m-iframe {
@@ -1389,6 +1565,7 @@
 		width: 100%;
 		height: 100%;
 		border: 0;
+		border-radius: inherit;
 		pointer-events: none;
 	}
 
@@ -1409,11 +1586,23 @@
 
 	.ps-m-strip {
 		display: flex;
+		width: 100%;
+		max-width: 100%;
+		box-sizing: border-box;
 		flex-shrink: 0;
-		gap: 6px;
+		align-items: center;
+		gap: 8px;
 		overflow-x: auto;
-		padding: 4px 16px;
+		overflow-y: hidden;
+		padding: 8px 16px;
+		scroll-padding-inline: 16px;
+		-webkit-overflow-scrolling: touch;
 		touch-action: pan-x pan-y;
+	}
+
+	.ps-m-strip .ps-thumb {
+		padding: 5px 7px;
+		gap: 5px;
 	}
 
 	.ps-m-notes-pad {
@@ -1550,6 +1739,24 @@
 		font-size: var(--nv-text-body);
 		font-weight: 600;
 		color: var(--nv-text);
+	}
+
+	.ps-export-actions {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.ps-mobile-shell :global(textarea),
+	.ps-mobile-shell :global(input:not([type='range'])) {
+		font-size: 16px;
+	}
+
+	@media (max-width: 640px) {
+		.ps-chat-body :global(textarea),
+		.ps-tablet-chat :global(textarea) {
+			font-size: 16px;
+		}
 	}
 
 	.ps-export-hint {

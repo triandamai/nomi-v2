@@ -280,29 +280,35 @@
 								<tbody>
 									{#each shown.records as rec (`${rec.type}:${rec.name}`)}
 										{@const copyId = `${own.hostname}:${rec.type}:${rec.name}`}
-										<tr>
-											<td class="dm-mono">{rec.type}</td>
-											<td class="dm-mono">{rec.name}</td>
-											<td class="dm-val-cell">
-												<span class="dm-mono">{rec.value}</span>
-												<button
-													type="button"
-													class="dm-copy-btn"
-													data-copied={copiedKey === copyId ? 'true' : undefined}
-													aria-label={copiedKey === copyId ? m.copy_done() : m.dns_copy({ value: rec.value })}
-													onclick={() => void copyValue(copyId, rec.value)}
-												>
-													<span class="dm-copy-stack" aria-hidden="true">
-														<span class="dm-copy-glyph" data-shown={copiedKey !== copyId ? 'true' : undefined}>
-															<Icon icon={Copy} size={13} />
-														</span>
-														<span class="dm-copy-glyph" data-shown={copiedKey === copyId ? 'true' : undefined}>
-															<Icon icon={Check} size={13} />
-														</span>
-													</span>
-												</button>
+										<tr data-dns-record="">
+											<td class="dm-mono" data-cell="type">{rec.type}</td>
+											<td class="dm-mono" data-cell="name">
+												<span class="dm-col-label" aria-hidden="true">{m.domain_col_name()}</span>
+												<span class="dm-name-text">{rec.name}</span>
 											</td>
-											<td>
+											<td class="dm-val-cell" data-cell="value">
+												<span class="dm-col-label" aria-hidden="true">{m.domain_col_value()}</span>
+												<div class="dm-val-inner">
+													<span class="dm-mono dm-val-text">{rec.value}</span>
+													<button
+														type="button"
+														class="dm-copy-btn"
+														data-copied={copiedKey === copyId ? 'true' : undefined}
+														aria-label={copiedKey === copyId ? m.copy_done() : m.dns_copy({ value: rec.value })}
+														onclick={() => void copyValue(copyId, rec.value)}
+													>
+														<span class="dm-copy-stack" aria-hidden="true">
+															<span class="dm-copy-glyph" data-shown={copiedKey !== copyId ? 'true' : undefined}>
+																<Icon icon={Copy} size={13} />
+															</span>
+															<span class="dm-copy-glyph" data-shown={copiedKey === copyId ? 'true' : undefined}>
+																<Icon icon={Check} size={13} />
+															</span>
+														</span>
+													</button>
+												</div>
+											</td>
+											<td data-cell="status">
 												<Badge tone={rec.found ? 'accent' : 'warn'} dot>
 													{rec.found ? m.domain_found() : m.domain_waiting()}
 												</Badge>
@@ -759,10 +765,19 @@
 		color: var(--nv-text);
 	}
 
-	.dm-val-cell {
+	.dm-col-label {
+		display: none;
+	}
+
+	.dm-val-inner {
 		display: flex;
 		align-items: center;
 		gap: 8px;
+	}
+
+	.dm-val-text,
+	.dm-name-text {
+		min-width: 0;
 	}
 
 	.dm-copy-btn {
@@ -1075,9 +1090,137 @@
 		}
 	}
 
+	.dm-root :global(.nv-btn[data-variant='primary']:disabled) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border);
+		color: var(--nv-text-3);
+		opacity: 1;
+	}
+
+	:global([data-nv-root][data-theme='dark']) .dm-root :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
+	}
+
+	@media (max-width: 640px) {
+		.dm-root :global(.nv-input),
+		.dm-root :global(.nv-ta) {
+			font-size: 16px;
+		}
+	}
+
 	@container (max-width: 520px) {
 		.dm-two-col {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.dm-table-wrap {
+			overflow-x: visible;
+		}
+
+		.dm-table,
+		.dm-table tbody {
+			display: block;
+			width: 100%;
+		}
+
+		.dm-table thead {
+			display: none;
+		}
+
+		.dm-table tbody {
+			display: flex;
+			flex-direction: column;
+			gap: 8px;
+			padding: 12px 14px;
+		}
+
+		.dm-table tr {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr) auto;
+			grid-template-areas:
+				'type status'
+				'name name'
+				'value value';
+			align-items: center;
+			gap: 8px;
+			padding: 10px 12px;
+			border-radius: var(--nv-r-md);
+			border: 1px solid var(--nv-border);
+			background: var(--nv-bg);
+		}
+
+		.dm-table td {
+			padding: 0;
+			border-bottom: 0;
+			white-space: normal;
+			min-width: 0;
+		}
+
+		.dm-table td[data-cell='type'] {
+			grid-area: type;
+			justify-self: start;
+			display: inline-flex;
+			align-items: center;
+			padding: 2px 7px;
+			border-radius: var(--nv-r-xs);
+			border: 1px solid var(--nv-border);
+			background: var(--nv-surface-2);
+			font-size: var(--nv-text-meta);
+			font-weight: 600;
+		}
+
+		.dm-table td[data-cell='status'] {
+			grid-area: status;
+			justify-self: end;
+		}
+
+		.dm-table td[data-cell='name'] {
+			grid-area: name;
+			display: flex;
+			flex-direction: column;
+			gap: 2px;
+		}
+
+		.dm-table td[data-cell='value'] {
+			grid-area: value;
+			display: flex;
+			flex-direction: column;
+			gap: 4px;
+		}
+
+		.dm-col-label {
+			display: block;
+			font-family: inherit;
+			font-size: 11px;
+			font-weight: 600;
+			text-transform: uppercase;
+			letter-spacing: 0.04em;
+			color: var(--nv-text-3);
+		}
+
+		.dm-val-inner {
+			justify-content: space-between;
+			width: 100%;
+			min-width: 0;
+		}
+
+		.dm-val-text,
+		.dm-name-text {
+			flex: 1;
+			overflow-wrap: anywhere;
+		}
+
+		.dm-copy-btn {
+			width: 40px;
+			height: 40px;
+			min-width: 40px;
+			min-height: 40px;
+			border-radius: var(--nv-r-sm);
+			border-color: var(--nv-border-strong);
+			background: var(--nv-surface);
 		}
 	}
 
@@ -1087,9 +1230,27 @@
 			font-size: 16px;
 		}
 
+		.dm-sub-row {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.dm-sub-row > :global(.nv-field) {
+			min-width: 0;
+		}
+
+		.dm-suffix {
+			align-self: flex-start;
+			max-width: 100%;
+			overflow-wrap: anywhere;
+		}
+
 		.dm-copy-btn {
 			width: 44px;
 			height: 44px;
+			min-width: 44px;
+			min-height: 44px;
+			border-radius: var(--nv-r-md);
 		}
 
 		.dm-suggest-chip {

@@ -255,7 +255,7 @@
 		background: var(--nv-accent-ink);
 	}
 
-	@container (max-width: 768px) {
+	@container (max-width: 680px) {
 		.sp-divider {
 			display: none;
 		}

@@ -891,4 +891,361 @@ describe('DesignStudio (v4)', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('P0 #6: renders soft v4 user chat bubbles without stark inverted black/white fills in Light and Dark', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			for (const theme of ['light', 'dark'] as const) {
+				await page.viewport(1280, 800);
+				const host = mountRoot(theme);
+				render(DesignStudio, {
+					target: host,
+					props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+				});
+
+				const bubble = document.querySelector('[data-testid="selected-direction-pill"]') as HTMLElement;
+				expect(bubble).not.toBeNull();
+				const rootStyles = getComputedStyle(host);
+				const bubbleStyles = getComputedStyle(bubble);
+				const probe = document.createElement('span');
+				probe.style.backgroundColor = 'var(--nv-surface-2)';
+				probe.style.color = 'var(--nv-text)';
+				host.append(probe);
+				const expectedBg = getComputedStyle(probe).backgroundColor;
+				const expectedColor = getComputedStyle(probe).color;
+				probe.remove();
+
+				expect(bubbleStyles.backgroundColor).toBe(expectedBg);
+				expect(bubbleStyles.color).toBe(expectedColor);
+				expect(bubbleStyles.backgroundColor).not.toBe(rootStyles.color);
+				expect(parseFloat(bubbleStyles.borderTopWidth)).toBeGreaterThanOrEqual(1);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('P0 #7: strictly clips artboards with overflow hidden, SVG clipPath, and no double emerald frame border', async () => {
+		const unclippedPen = JSON.stringify({
+			version: '1.0',
+			children: [
+				{
+					id: 'design-1',
+					type: 'frame',
+					name: 'Warung Kopi Kita',
+					x: 0,
+					y: 0,
+					width: 360,
+					height: 480,
+					children: [
+						{
+							id: 'warung-title',
+							type: 'text',
+							name: 'Warung Title',
+							content: 'Warung Kopi Kita Nusantara Roastery & Bakery Extended Heading',
+							x: 16,
+							y: 20,
+							width: 320,
+							height: 40,
+							fontSize: 32,
+						},
+					],
+				},
+				{ id: 'design-2', type: 'frame', name: 'Design 2', x: 420, y: 0, width: 360, height: 480 },
+			],
+		});
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(unclippedPen, { status: 200 })));
+		try {
+			await page.viewport(1280, 800);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+			});
+
+			await vi.waitFor(() => {
+				expect(document.querySelectorAll('.op-frame-ring').length).toBeGreaterThanOrEqual(2);
+			});
+
+			const viewer = document.querySelector('.op-viewer') as HTMLElement;
+			expect(getComputedStyle(viewer).overflow).toBe('hidden');
+
+			const clipPaths = document.querySelectorAll('svg clipPath');
+			expect(clipPaths.length).toBeGreaterThanOrEqual(2);
+
+			const chosenRing = document.querySelector('.op-frame-ring[data-chosen="true"]') as HTMLElement;
+			expect(chosenRing).not.toBeNull();
+			expect(getComputedStyle(chosenRing).overflow).toBe('hidden');
+			expect(getComputedStyle(chosenRing).boxSizing).toBe('border-box');
+			expect(getComputedStyle(chosenRing).boxShadow).not.toContain('0px 0px 0px 3px');
+
+			const otherRing = document.querySelector('.op-frame-ring:not([data-chosen="true"])') as HTMLElement;
+			expect(otherRing).not.toBeNull();
+			expect(getComputedStyle(otherRing).overflow).toBe('hidden');
+			expect(getComputedStyle(otherRing).borderTopColor).not.toBe('rgba(0, 0, 0, 0)');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('P0 #8: hides or disables open notes, Revise with Sora, Palette, Build, and Approve CTAs on canvas load error', async () => {
+		const fetchSpy = vi.fn(async () => new Response('not found', { status: 404 }));
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			await page.viewport(1280, 800);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [penVersion],
+					feedback: [openNote],
+					approval: null,
+				},
+			});
+
+			await expect.element(page.getByRole('alert')).toHaveTextContent('Couldn’t load this design');
+			expect(document.body.textContent).not.toMatch(/\bHTTP\s*404\b|\b404\b/);
+			expect(document.querySelector('[data-testid="revise-with-sora-bar"]')).toBeNull();
+			expect(document.querySelector('[role="toolbar"]')).toBeNull();
+
+			const buildBtn = document.querySelector('[data-testid="build-with-direction-cta"]') as HTMLButtonElement;
+			const paletteBtn = document.querySelector('[data-testid="swap-palette-trigger"]') as HTMLButtonElement;
+			expect(buildBtn).not.toBeNull();
+			expect(buildBtn.disabled).toBe(true);
+			expect(paletteBtn).not.toBeNull();
+			expect(paletteBtn.disabled).toBe(true);
+
+			fetchSpy.mockImplementation(async () => new Response(threeFramePen, { status: 200 }));
+			await page.getByRole('button', { name: 'Try again' }).click();
+			await vi.waitFor(() => expect(document.querySelector('[role="alert"]')).toBeNull());
+			await expect.element(page.getByTestId('revise-with-sora-bar')).toBeVisible();
+			expect((document.querySelector('[data-testid="build-with-direction-cta"]') as HTMLButtonElement).disabled).toBe(false);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('P0 #9: cleanly ellipses mobile header version, bounds Sora refining pill, caps embedded dock height, and switches single artboard below 520px', async () => {
+		const longDirections: StudioDirectionSet = {
+			...threeDirections,
+			directions: threeDirections.directions.map((d, i) =>
+				i === 0 ? { ...d, name: 'Warm Espresso Roastery Special Edition' } : d,
+			),
+		};
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			await page.viewport(320, 568);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: longDirections,
+					previews: [penVersion],
+					feedback: [],
+					approval: null,
+					embedded: true,
+					soraActivity: {
+						active: true,
+						label: 'Sora Refining hero typography and spacing',
+						targetId: 'design-1',
+						tool: 'patch_preview',
+						tick: 1,
+					},
+				},
+			});
+
+			const subDir = document.querySelector('.ds-sub-dir') as HTMLElement;
+			const subVer = document.querySelector('.ds-sub-ver') as HTMLElement;
+			expect(subDir).not.toBeNull();
+			expect(subVer).not.toBeNull();
+			expect(subVer.textContent?.trim()).toBe('v3');
+			expect(getComputedStyle(subDir).textOverflow).toBe('ellipsis');
+			const subRect = (document.querySelector('.ds-sub') as HTMLElement).getBoundingClientRect();
+			expect(subVer.getBoundingClientRect().right).toBeLessThanOrEqual(subRect.right + 1);
+
+			const viewer = document.querySelector('.op-viewer') as HTMLElement;
+			const cursor = document.querySelector('[data-testid="sora-live-cursor"]') as HTMLElement;
+			const toolbar = document.querySelector('[role="toolbar"]') as HTMLElement;
+			expect(cursor).not.toBeNull();
+			const viewerRect = viewer.getBoundingClientRect();
+			const cursorRect = cursor.getBoundingClientRect();
+			const toolbarRect = toolbar.getBoundingClientRect();
+			expect(cursorRect.left).toBeGreaterThanOrEqual(viewerRect.left - 1);
+			expect(cursorRect.right).toBeLessThanOrEqual(viewerRect.right + 1);
+			expect(cursorRect.bottom).toBeLessThanOrEqual(toolbarRect.top + 1);
+
+			const dock = document.querySelector('[data-testid="direction-picker-bar"]') as HTMLElement;
+			expect(dock).not.toBeNull();
+			expect(dock.getBoundingClientRect().height).toBeLessThanOrEqual(568 * 0.3 + 1);
+
+			await vi.waitFor(() => {
+				expect(document.querySelectorAll('.op-frame-ring').length).toBe(1);
+			});
+			await page.getByTestId('direction-card-2').click();
+			await vi.waitFor(() => {
+				expect(document.querySelectorAll('.op-frame-ring').length).toBe(1);
+			});
+
+			render(DesignStudio, {
+				target: mountRoot('light'),
+				props: {
+					sessionId: 's1',
+					directions: null,
+					previews: htmlPreviews,
+					feedback: [],
+					approval: null,
+				},
+			});
+			const switcher = document.querySelector('[data-testid="artboard-switcher"]') as HTMLElement;
+			expect(switcher).not.toBeNull();
+			expect(document.querySelectorAll('.ds-artboard').length).toBe(1);
+			await page.getByRole('tab', { name: 'Menu' }).click();
+			await vi.waitFor(() => {
+				expect(document.querySelector('.ds-artboard')?.getAttribute('data-artboard-page')).toBe('menu/index.html');
+			});
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('Tablet 820x1180 keeps clean stacked layout with canvas >=55% and zero collision between chat, swatches, and controls', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			await page.viewport(820, 1180);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [penVersion],
+					feedback: [],
+					approval: null,
+				},
+			});
+
+			expect(document.querySelector('[data-testid="mobile-pane-switcher"]')).toBeNull();
+			const canvasPane = document.querySelector('.ds-canvas-pane') as HTMLElement;
+			const rail = document.querySelector('[data-testid="sora-guided-rail"]') as HTMLElement;
+			expect(canvasPane).not.toBeNull();
+			expect(rail).not.toBeNull();
+
+			const canvasRect = canvasPane.getBoundingClientRect();
+			const railRect = rail.getBoundingClientRect();
+			expect(canvasRect.height).toBeGreaterThanOrEqual(1180 * 0.55 - 1);
+			expect(canvasRect.bottom).toBeLessThanOrEqual(railRect.top + 1);
+			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+			await page.getByTestId('keep-direction-btn').click();
+			await expect.element(page.getByTestId('palette-swap-popover')).toBeVisible();
+			const paletteRect = (document.querySelector('[data-testid="palette-swap-popover"]') as HTMLElement).getBoundingClientRect();
+			const toolbarRect = (document.querySelector('[role="toolbar"]') as HTMLElement).getBoundingClientRect();
+			expect(paletteRect.top).toBeGreaterThanOrEqual(toolbarRect.bottom - 1);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('Polish: pluralizes 1 open note vs 2 open notes, tucks pins inside corner, highlights active palette, elevates Dark segment, and uses 16px mobile inputs', async () => {
+		const secondNote: StudioFeedback = { ...openNote, id: 'f2', number: 2, body: 'Second note' };
+		const pinPen = JSON.stringify({
+			version: '1.0',
+			children: [{ id: 'hero', type: 'frame', name: 'Hero', x: 0, y: 0, width: 640, height: 420 }],
+		});
+		const onrefresh = vi.fn(async () => {});
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (input: RequestInfo | URL) => {
+				const url = String(input);
+				if (url.endsWith('/canvas.pen')) return new Response(pinPen, { status: 200 });
+				if (url === '/chat/s1/api/design/swap-palette') {
+					return new Response(
+						JSON.stringify({ version: 4, palette_id: 'obsidian-craft', palette_name: 'Obsidian Craft', updated_tokens: 4 }),
+						{ status: 201, headers: { 'content-type': 'application/json' } },
+					);
+				}
+				return new Response(JSON.stringify({ ok: true }), { status: 200 });
+			}),
+		);
+		try {
+			await page.viewport(1280, 800);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: htmlPreviews,
+					feedback: [openNote],
+					approval: null,
+				},
+			});
+			await expect.element(page.getByTestId('revise-with-sora-bar')).toHaveTextContent('1 open note');
+			expect(document.querySelector('[data-testid="revise-with-sora-bar"]')?.textContent).not.toContain('1 open notes');
+
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: htmlPreviews,
+					feedback: [openNote, secondNote],
+					approval: null,
+				},
+			});
+			await expect.element(page.getByTestId('revise-with-sora-bar')).toHaveTextContent('2 open notes');
+
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [penVersion],
+					feedback: [{ ...openNote, element_id: 'hero', page: 'canvas.pen', pin: { x: 0, y: 0 } }],
+					approval: null,
+					onrefresh,
+				},
+			});
+			await vi.waitFor(() => expect(document.querySelector('.op-pin')).not.toBeNull());
+			const frameRing = document.querySelector('.op-frame-ring') as HTMLElement;
+			const pin = document.querySelector('.op-pin') as HTMLElement;
+			const fRect = frameRing.getBoundingClientRect();
+			const pRect = pin.getBoundingClientRect();
+			expect(pRect.left).toBeGreaterThanOrEqual(fRect.left - 1);
+			expect(pRect.top).toBeGreaterThanOrEqual(fRect.top - 1);
+
+			await page.getByTestId('keep-direction-btn').click();
+			await page.getByTestId('palette-preset-obsidian-craft').click();
+			await vi.waitFor(() => {
+				expect(document.querySelector('[data-testid="palette-preset-obsidian-craft"]')?.getAttribute('data-active')).toBe('true');
+			});
+
+			await page.viewport(390, 844);
+			const host = mountRoot('dark');
+			render(DesignStudio, {
+				target: host,
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [penVersion],
+					feedback: [],
+					approval: null,
+				},
+			});
+			const segTrack = document.querySelector('[data-testid="mobile-pane-switcher"] .nv-seg') as HTMLElement;
+			const segActive = document.querySelector('[data-testid="mobile-pane-switcher"] .nv-seg-opt[data-active="true"]') as HTMLElement;
+			expect(getComputedStyle(segActive).backgroundColor).not.toBe(getComputedStyle(segTrack).backgroundColor);
+			const probe = document.createElement('span');
+			probe.style.backgroundColor = 'var(--nv-surface-2)';
+			host.append(probe);
+			const expectedSegBg = getComputedStyle(probe).backgroundColor;
+			probe.remove();
+			expect(getComputedStyle(segActive).backgroundColor).toBe(expectedSegBg);
+
+			for (const btn of Array.from(document.querySelectorAll('[role="toolbar"] button')) as HTMLElement[]) {
+				expect(btn.getBoundingClientRect().width).toBeGreaterThanOrEqual(38);
+				expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(38);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });

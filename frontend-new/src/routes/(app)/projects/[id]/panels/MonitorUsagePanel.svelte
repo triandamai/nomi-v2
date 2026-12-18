@@ -455,6 +455,54 @@
 		justify-content: flex-start;
 	}
 
+	.mu-range-bar :global(.nv-seg) {
+		background: var(--nv-rail);
+	}
+
+	.mu-range-bar :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-elevated);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	:global([data-nv-root]:not([data-theme='light'])) .mu-range-bar :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular), var(--nv-shadow-card);
+	}
+
+	.mu-root :global(.ch-bar-fill) {
+		width: 100%;
+		max-width: 48px;
+		border-radius: 6px 6px 0 0;
+	}
+
+	.mu-root :global(.ch-bars) {
+		grid-auto-columns: minmax(32px, 1fr);
+		gap: 10px;
+	}
+
+	.mu-root :global(.dv-item-meta) {
+		margin-inline-start: auto;
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mu-root :global(.dv-field dd) {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.mu-root :global(.dv-table th:not(:first-child)),
+	.mu-root :global(.dv-table td:not(:first-child)),
+	.mu-root :global(.ch-table th:not(:first-child)),
+	.mu-root :global(.ch-table td) {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+
 	.mu-kpi-grid {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -662,10 +710,20 @@
 	@container (max-width: 580px) {
 		.mu-kpi-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 8px;
 		}
 
 		.mu-usage-kpis {
-			grid-template-columns: minmax(0, 1fr);
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 8px;
+		}
+
+		.mu-usage-kpis > :first-child {
+			grid-column: 1 / -1;
+		}
+
+		.mu-kpi-card {
+			padding: 10px 12px;
 		}
 	}
 
@@ -681,8 +739,22 @@
 			font-size: var(--nv-text-control);
 		}
 
+		.mu-root :global(.ch-bar-fill) {
+			max-width: 34px;
+		}
+
+		.mu-root :global(.ch-bars) {
+			grid-auto-columns: minmax(28px, 1fr);
+			gap: 6px;
+		}
+
 		.mu-month-bar {
 			justify-content: space-between;
+		}
+
+		.mu-month-label {
+			min-width: 0;
+			flex: 1;
 		}
 
 		.mu-month-bar :global(.nv-btn) {
@@ -697,6 +769,7 @@
 		}
 
 		.mu-err-foot :global(.nv-btn) {
+			width: 100%;
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);
@@ -725,8 +798,13 @@
 	}
 
 	@container (max-width: 340px) {
-		.mu-kpi-grid {
+		.mu-kpi-grid,
+		.mu-usage-kpis {
 			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.mu-usage-kpis > :first-child {
+			grid-column: auto;
 		}
 	}
 </style>

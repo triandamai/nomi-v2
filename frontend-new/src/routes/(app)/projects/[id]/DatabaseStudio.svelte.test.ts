@@ -210,6 +210,159 @@ describe('DatabaseStudio (v4)', () => {
 		expect(Math.abs(afterWidth - beforeWidth)).toBeLessThanOrEqual(1);
 	});
 
+	it('humanizes auth method and OIDC provider labels instead of raw slugs', async () => {
+		await page.viewport(1280, 800);
+		const host = inRoot(840, 'dark');
+		await render(DatabaseStudio, { target: host, props: baseProps({ section: 'auth' }) });
+
+		const methodBadges = Array.from(host.querySelectorAll('.ds-tag-row .nv-badge')).map((el) =>
+			el.textContent?.trim(),
+		);
+		expect(methodBadges).toEqual(['Email', 'Magic link']);
+		expect(host.textContent).not.toContain('magic_link');
+
+		const providerTitle = host.querySelector('.ds-provider-title') as HTMLElement | null;
+		expect(providerTitle?.textContent?.trim()).toBe('Google');
+	});
+
+	it('uses elevated Dark active segments and neutral disabled primary buttons with v4 tokens', async () => {
+		await page.viewport(1280, 800);
+		const host = inRoot(840, 'dark');
+		await render(DatabaseStudio, {
+			target: host,
+			props: baseProps({ section: 'query', querySql: '   ' }),
+		});
+
+		const probe = document.createElement('div');
+		probe.style.background = 'var(--nv-surface-2)';
+		probe.style.color = 'var(--nv-text-3)';
+		probe.style.borderColor = 'var(--nv-border)';
+		probe.style.outlineColor = 'var(--nv-surface)';
+		host.append(probe);
+		const tokens = getComputedStyle(probe);
+		const expectedSurface2 = tokens.backgroundColor;
+		const expectedText3 = tokens.color;
+		const expectedBorder = tokens.borderTopColor;
+		const expectedSurface = tokens.outlineColor;
+		probe.remove();
+
+		const activeSeg = host.querySelector('.nv-seg-opt[data-active="true"]') as HTMLElement;
+		expect(activeSeg).not.toBeNull();
+		const segStyle = getComputedStyle(activeSeg);
+		expect(segStyle.backgroundColor).toBe(expectedSurface);
+		expect(segStyle.borderTopColor).toBe(expectedBorder);
+
+		const runBtn = (await page.getByRole('button', { name: 'Run query' }).element()) as HTMLButtonElement;
+		expect(runBtn.disabled).toBe(true);
+		const btnStyle = getComputedStyle(runBtn);
+		expect(btnStyle.opacity).toBe('1');
+		expect(btnStyle.backgroundColor).toBe(expectedSurface2);
+		expect(btnStyle.color).toBe(expectedText3);
+	});
+
+	it('right-aligns numeric columns with tabular-nums in Tables and SQL results', async () => {
+		await page.viewport(1280, 800);
+		const host = inRoot(920, 'light');
+		await render(DatabaseStudio, { target: host, props: baseProps({ section: 'tables' }) });
+
+		const headers = Array.from(host.querySelectorAll('table th')) as HTMLElement[];
+		const firstRowCells = Array.from(host.querySelectorAll('table tbody tr:first-child td')) as HTMLElement[];
+		for (const idx of [0, 4]) {
+			const thStyle = getComputedStyle(headers[idx]);
+			const tdStyle = getComputedStyle(firstRowCells[idx]);
+			expect(['end', 'right']).toContain(thStyle.textAlign);
+			expect(['end', 'right']).toContain(tdStyle.textAlign);
+			expect(tdStyle.fontVariantNumeric).toContain('tabular-nums');
+		}
+		expect(['start', 'left']).toContain(getComputedStyle(firstRowCells[1]).textAlign);
+		host.remove();
+
+		const sqlHost = inRoot(920, 'dark');
+		await render(DatabaseStudio, {
+			target: sqlHost,
+			props: baseProps({ section: 'query', queryResult: SAMPLE_DB.rows }),
+		});
+		const sqlCells = Array.from(sqlHost.querySelectorAll('table tbody tr:first-child td')) as HTMLElement[];
+		expect(['end', 'right']).toContain(getComputedStyle(sqlCells[4]).textAlign);
+		expect(getComputedStyle(sqlCells[4]).fontVariantNumeric).toContain('tabular-nums');
+	});
+
+	it('shows a top table selector on tablet (<=540px) and chips on desktop, with scroll edge fade on overflowing tables', async () => {
+		await page.viewport(1280, 800);
+		const onTableSelect = vi.fn();
+		const deskHost = inRoot(920, 'dark');
+		await render(DatabaseStudio, { target: deskHost, props: baseProps({ onTableSelect }) });
+		expect(getComputedStyle(deskHost.querySelector('.ds-chip-row') as HTMLElement).display).not.toBe('none');
+		expect(getComputedStyle(deskHost.querySelector('.ds-table-picker') as HTMLElement).display).toBe('none');
+		deskHost.remove();
+
+		await page.viewport(820, 1180);
+		const tabletHost = inRoot(450, 'dark');
+		await render(DatabaseStudio, { target: tabletHost, props: baseProps({ onTableSelect }) });
+		expect(getComputedStyle(tabletHost.querySelector('.ds-chip-row') as HTMLElement).display).toBe('none');
+		const select = tabletHost.querySelector('select.ds-table-select') as HTMLSelectElement;
+		expect(select).not.toBeNull();
+		expect(getComputedStyle(tabletHost.querySelector('.ds-table-picker') as HTMLElement).display).not.toBe('none');
+		expect(parseFloat(getComputedStyle(select).fontSize)).toBeGreaterThanOrEqual(16);
+		await userEvent.selectOptions(select, 'public.menu_items');
+		expect(onTableSelect).toHaveBeenCalledWith('public.menu_items');
+
+		const frame = tabletHost.querySelector('.ds-table-frame') as HTMLElement;
+		const wrap = frame.querySelector('.ds-table-wrap') as HTMLElement;
+		expect(frame).not.toBeNull();
+		if (wrap.scrollWidth > wrap.clientWidth + 1) {
+			await expect.poll(() => frame.dataset.fadeRight).toBe('true');
+			wrap.scrollLeft = wrap.scrollWidth;
+			wrap.dispatchEvent(new Event('scroll'));
+			await expect.poll(() => frame.dataset.fadeLeft).toBe('true');
+		}
+		tabletHost.remove();
+
+		await page.viewport(390, 844);
+		const smallHost = inRoot(320, 'light');
+		await render(DatabaseStudio, { target: smallHost, props: baseProps({ section: 'tables' }) });
+		const smallFrame = smallHost.querySelector('.ds-table-frame') as HTMLElement;
+		const smallWrap = smallFrame.querySelector('.ds-table-wrap') as HTMLElement;
+		expect(smallWrap.scrollWidth).toBeGreaterThan(smallWrap.clientWidth + 1);
+		await expect.poll(() => smallFrame.dataset.fadeRight).toBe('true');
+		smallWrap.scrollLeft = smallWrap.scrollWidth;
+		smallWrap.dispatchEvent(new Event('scroll'));
+		await expect.poll(() => smallFrame.dataset.fadeLeft).toBe('true');
+		smallHost.remove();
+	});
+
+	it('stacks toolbars and adapts action footers full/equal-width at <=440px container width', async () => {
+		await page.viewport(390, 844);
+		const host = inRoot(390, 'light');
+		await render(DatabaseStudio, { target: host, props: baseProps({ compact: false, section: 'tables' }) });
+
+		const actions = host.querySelector('.ds-actions') as HTMLElement;
+		const actionBtns = Array.from(actions.querySelectorAll('.nv-btn')) as HTMLElement[];
+		expect(actionBtns.length).toBe(2);
+		const w0 = actionBtns[0].getBoundingClientRect().width;
+		const w1 = actionBtns[1].getBoundingClientRect().width;
+		expect(Math.abs(w0 - w1)).toBeLessThanOrEqual(2);
+		expect(w0 + w1).toBeGreaterThanOrEqual(actions.getBoundingClientRect().width - 12);
+
+		const controls = host.querySelector('.ds-table-controls') as HTMLElement;
+		const openSqlBtn = controls.querySelector('.nv-btn') as HTMLElement;
+		expect(openSqlBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+			controls.getBoundingClientRect().width - 2,
+		);
+		expect(openSqlBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(38);
+		host.remove();
+
+		const authHost = inRoot(320, 'dark');
+		await render(DatabaseStudio, { target: authHost, props: baseProps({ section: 'auth' }) });
+		const warnFoot = authHost.querySelector('.ds-warn-foot') as HTMLElement;
+		const secretsBtn = warnFoot.querySelector('.nv-btn') as HTMLElement;
+		expect(secretsBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(
+			warnFoot.getBoundingClientRect().width - 32,
+		);
+		expect(secretsBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		authHost.remove();
+	});
+
 	it('renders Empty, Loading, Relay waking/failed, and Error states with zero raw error codes', async () => {
 		await page.viewport(1280, 800);
 

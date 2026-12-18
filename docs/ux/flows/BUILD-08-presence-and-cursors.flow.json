@@ -2,12 +2,14 @@
   "version": 1,
   "storyId": "BUILD-08",
   "route": "/(app)/projects/[id]",
+  "previewUrl": "/redesign?view=build",
   "sections": [
     {
       "id": "build-08-primary",
       "title": "BUILD-08 — See who is here and where they are looking",
       "frameIds": [
         "build-08-desktop",
+        "build-08-tablet",
         "build-08-mobile"
       ]
     },
@@ -16,6 +18,7 @@
       "title": "Edge & Recovery States",
       "frameIds": [
         "build-08-empty",
+        "build-08-loading",
         "build-08-error"
       ]
     }
@@ -32,12 +35,25 @@
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Open /projects/[id] with real Indonesian builder context."
+      "caption": "PresenceStrip (up to 4 avatars +N) in PreviewBar, Follow Popover, and live PeerCursor overlays."
+    },
+    {
+      "id": "build-08-tablet",
+      "name": "BUILD-08 / Tablet · 820px",
+      "x": 1400,
+      "y": 0,
+      "width": 820,
+      "height": 1180,
+      "state": "populated",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "PresenceStrip + anchored Popover above inline ~450px Workspace Stage with clipped PeerCursors."
     },
     {
       "id": "build-08-mobile",
       "name": "BUILD-08 / Mobile · 390px",
-      "x": 1420,
+      "x": 2340,
       "y": 0,
       "width": 390,
       "height": 844,
@@ -45,39 +61,61 @@
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Complete the primary action and review feedback."
+      "caption": "Compact avatar stack in 2-row PreviewBar opening Dialog bottom sheet with >=44px Follow rows."
     },
     {
       "id": "build-08-empty",
       "name": "BUILD-08 / Empty state",
       "x": 0,
-      "y": 940,
+      "y": 1300,
       "width": 1280,
       "height": 800,
       "state": "empty",
       "viewport": "desktop",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
+      "caption": "No other teammates online — PresenceStrip renders nothing so PreviewBar stays uncluttered."
+    },
+    {
+      "id": "build-08-loading",
+      "name": "BUILD-08 / Loading state",
+      "x": 1400,
+      "y": 1300,
+      "width": 820,
+      "height": 1180,
+      "state": "loading",
+      "viewport": "tablet",
+      "platform": "web",
+      "liveRoute": "/projects/[id]",
+      "caption": "Initial presence fetch and WebSocket connect quietly in the background with zero layout shift."
     },
     {
       "id": "build-08-error",
       "name": "BUILD-08 / Error state",
-      "x": 1420,
-      "y": 940,
+      "x": 2340,
+      "y": 1300,
       "width": 390,
       "height": 844,
       "state": "error",
       "viewport": "mobile",
       "platform": "web",
       "liveRoute": "/projects/[id]",
-      "caption": "Not designed yet."
+      "caption": "Cleared cursors with calm reconnecting banner — zero raw socket or HTTP codes."
     }
   ],
   "edges": [
     {
       "id": "build-08-e1",
       "fromFrameId": "build-08-desktop",
+      "toFrameId": "build-08-tablet",
+      "fromSide": "right",
+      "toSide": "left",
+      "label": "Tablet viewport",
+      "kind": "branch"
+    },
+    {
+      "id": "build-08-e2",
+      "fromFrameId": "build-08-tablet",
       "toFrameId": "build-08-mobile",
       "fromSide": "right",
       "toSide": "left",
@@ -85,21 +123,21 @@
       "kind": "branch"
     },
     {
-      "id": "build-08-e2",
+      "id": "build-08-e3",
       "fromFrameId": "build-08-empty",
       "toFrameId": "build-08-desktop",
       "fromSide": "top",
       "toSide": "bottom",
-      "label": "First action completes",
+      "label": "Teammate joins",
       "kind": "happy"
     },
     {
-      "id": "build-08-e3",
+      "id": "build-08-e4",
       "fromFrameId": "build-08-desktop",
       "toFrameId": "build-08-error",
       "fromSide": "bottom",
       "toSide": "top",
-      "label": "Request fails",
+      "label": "Live connection drops",
       "kind": "error"
     }
   ]

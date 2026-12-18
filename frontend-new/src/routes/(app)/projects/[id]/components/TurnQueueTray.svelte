@@ -186,7 +186,7 @@
 					<ApprovalCard
 						agent="koda"
 						title={m.publish_request_title({ name: personFirst })}
-						subtitle={row.meta}
+						subtitle={row.meta?.trim() || undefined}
 						status={mapRequestStatus(row.status)}
 						decidedAt={row.decidedAt}
 						fields={fieldsFor(row)}
@@ -194,7 +194,7 @@
 						approveLabel={m.ws_publish()}
 						denyLabel={m.publish_request_decline()}
 						denyAriaLabel={m.publish_request_decline_of({ name: row.requestedByName })}
-						reviewLabel={m.publish_review()}
+						reviewLabel="Preview"
 						onApprove={() => onApprove?.(row.id)}
 						onDeny={() => onDecline?.(row.id)}
 						onReview={onReview}
@@ -468,6 +468,15 @@
 		min-width: 0;
 	}
 
+	.tqt-requests :global(.ap-sub-row) {
+		column-gap: 8px;
+		row-gap: 2px;
+	}
+
+	.tqt-requests :global(.ap-sep) {
+		display: none;
+	}
+
 	.tqt-member-bar {
 		display: flex;
 		align-items: center;
@@ -548,7 +557,6 @@
 	}
 
 	.tqt-q-meta {
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-3);
 	}
@@ -637,7 +645,6 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 6px;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-3);
 	}
@@ -707,7 +714,6 @@
 
 	.tqt-mine-meta {
 		margin: 0;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-2);
@@ -817,6 +823,20 @@
 		.tqt-q-copy {
 			grid-area: copy;
 			width: 100%;
+		}
+	}
+
+	@container (max-width: 360px) {
+		.tqt-member-bar {
+			width: 100%;
+			justify-content: stretch;
+		}
+
+		.tqt-member-btn,
+		.tqt-member-bar :global(.tqt-ask-btn) {
+			width: 100%;
+			min-width: 0;
+			min-height: 44px;
 		}
 	}
 </style>

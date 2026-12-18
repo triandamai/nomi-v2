@@ -3,6 +3,7 @@
 	import {
 		AlertTriangle,
 		Check,
+		ChevronDown,
 		Copy,
 		Database,
 		Download,
@@ -154,6 +155,69 @@
 		return m.database_rule_service();
 	};
 
+	const AUTH_METHOD_LABELS: Record<string, string> = {
+		email: 'Email',
+		password: 'Password',
+		email_password: 'Email & password',
+		magic_link: 'Magic link',
+		otp: 'One-time code',
+		email_otp: 'Email code',
+		sms: 'SMS code',
+		phone: 'Phone',
+		anonymous: 'Anonymous',
+		passkey: 'Passkey',
+		sso: 'Single sign-on',
+		saml: 'SAML SSO',
+		oauth: 'OAuth',
+	};
+
+	const OIDC_PROVIDER_LABELS: Record<string, string> = {
+		google: 'Google',
+		github: 'GitHub',
+		apple: 'Apple',
+		microsoft: 'Microsoft',
+		azure: 'Microsoft',
+		discord: 'Discord',
+		slack: 'Slack',
+		facebook: 'Facebook',
+		twitter: 'X',
+		x: 'X',
+		linkedin: 'LinkedIn',
+		gitlab: 'GitLab',
+		bitbucket: 'Bitbucket',
+		okta: 'Okta',
+		auth0: 'Auth0',
+		keycloak: 'Keycloak',
+		oidc: 'OIDC',
+	};
+
+	function humanizeSlug(raw: string): string {
+		const clean = raw.trim().replace(/[_-]+/g, ' ').replace(/\s+/g, ' ');
+		if (!clean) return raw;
+		return clean.charAt(0).toUpperCase() + clean.slice(1);
+	}
+
+	function authMethodLabel(method: string): string {
+		const key = method.trim().toLowerCase().replace(/-/g, '_');
+		return AUTH_METHOD_LABELS[key] ?? humanizeSlug(method);
+	}
+
+	function oidcProviderLabel(id: string): string {
+		const key = id.trim().toLowerCase().replace(/-/g, '_');
+		return OIDC_PROVIDER_LABELS[key] ?? humanizeSlug(id);
+	}
+
+	function isNumericColumn(rows: unknown[][], colIdx: number): boolean {
+		let hasValue = false;
+		for (const row of rows) {
+			const val = row[colIdx];
+			if (val === null || val === undefined || val === '') continue;
+			if (typeof val !== 'number' || !Number.isFinite(val)) return false;
+			hasValue = true;
+		}
+		return hasValue;
+	}
+
 	const navItems = $derived<
 		{ id: DatabaseSection; label: string; icon: Component<LucideProps>; count?: number; warn?: boolean }[]
 	>([
@@ -226,6 +290,43 @@
 	function keyboardScroll(node: HTMLElement) {
 		node.tabIndex = 0;
 	}
+
+	function scrollFade(node: HTMLElement) {
+		const frame = node.parentElement;
+		if (!frame) return;
+		const update = () => {
+			const overflow = node.scrollWidth > node.clientWidth + 1;
+			if (!overflow) {
+				delete frame.dataset.fadeLeft;
+				delete frame.dataset.fadeRight;
+				return;
+			}
+			if (node.scrollLeft > 1) frame.dataset.fadeLeft = 'true';
+			else delete frame.dataset.fadeLeft;
+			if (node.scrollLeft + node.clientWidth < node.scrollWidth - 1) frame.dataset.fadeRight = 'true';
+			else delete frame.dataset.fadeRight;
+		};
+		update();
+		const raf = requestAnimationFrame(update);
+		let active = true;
+		void document.fonts?.ready.then(() => {
+			if (active) update();
+		});
+		node.addEventListener('scroll', update, { passive: true });
+		window.addEventListener('resize', update, { passive: true });
+		const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+		ro?.observe(node);
+		if (node.firstElementChild) ro?.observe(node.firstElementChild);
+		return {
+			destroy() {
+				active = false;
+				cancelAnimationFrame(raf);
+				node.removeEventListener('scroll', update);
+				window.removeEventListener('resize', update);
+				ro?.disconnect();
+			},
+		};
+	}
 </script>
 
 <div class={`ds-root ${className}`.trim()} data-nv-database-studio="" data-compact={compact ? 'true' : undefined}>
@@ -280,7 +381,10 @@
 						{relaySetup.state === 'creating' ? m.database_relay_creating() : m.database_relay_waking()}
 					</span>
 					{#if relaySetup.step}
-						<span class="ds-status-detail">{relaySetup.step}</span>
+						{@const safeStep = sanitizeUiError(relaySetup.step, '')}
+						{#if safeStep}
+							<span class="ds-status-detail">{safeStep}</span>
+						{/if}
 					{/if}
 				</div>
 			</div>
@@ -346,6 +450,27 @@
 							detail={m.database_empty_body()}
 						/>
 					{:else if database}
+						<div class="ds-table-picker">
+							<label class="ds-table-picker-wrap">
+								<span class="ds-sr-only">{m.database_tab_tables()}</span>
+								<select
+									class="ds-table-select"
+									aria-label={m.database_tab_tables()}
+									value={database.table ? `${database.table.schema}.${database.table.name}` : ''}
+									onchange={(event) => onTableSelect(event.currentTarget.value)}
+								>
+									{#each database.tables as table (`${table.schema}.${table.name}`)}
+										<option value={`${table.schema}.${table.name}`}>
+											{table.name} ({rowsLabel(table.rows_estimate)})
+										</option>
+									{/each}
+								</select>
+								<span class="ds-select-chevron" aria-hidden="true">
+									<Icon icon={ChevronDown} size={15} />
+								</span>
+							</label>
+						</div>
+
 						<div class="ds-chip-row" data-nv-scroll>
 							{#each database.tables as table (`${table.schema}.${table.name}`)}
 								{@const selected = database.table?.name === table.name && database.table?.schema === table.schema}
@@ -406,33 +531,36 @@
 									<h3 class="ds-sec-title">{m.database_columns_heading()}</h3>
 									<Badge tone="neutral">{activeRelayTable.columns.length}</Badge>
 								</div>
-								<div
-									class="ds-table-wrap"
-									data-nv-scroll=""
-									role="region"
-									aria-label={m.database_columns_heading()}
-									use:keyboardScroll
-								>
-									<table class="ds-table">
-										<thead>
-											<tr>
-												<th scope="col">{m.database_column_name()}</th>
-												<th scope="col">{m.database_column_type()}</th>
-												<th scope="col">{m.database_column_nullable()}</th>
-											</tr>
-										</thead>
-										<tbody>
-											{#each activeRelayTable.columns as col (col.name)}
+								<div class="ds-table-frame">
+									<div
+										class="ds-table-wrap"
+										data-nv-scroll=""
+										role="region"
+										aria-label={m.database_columns_heading()}
+										use:keyboardScroll
+										use:scrollFade
+									>
+										<table class="ds-table">
+											<thead>
 												<tr>
-													<td class="ds-cell-strong">{col.name}</td>
-													<td class="ds-cell-muted">{col.type}</td>
-													<td class="ds-cell-subtle">
-														{col.nullable ? m.database_nullable_yes() : m.database_nullable_no()}
-													</td>
+													<th scope="col">{m.database_column_name()}</th>
+													<th scope="col">{m.database_column_type()}</th>
+													<th scope="col">{m.database_column_nullable()}</th>
 												</tr>
-											{/each}
-										</tbody>
-									</table>
+											</thead>
+											<tbody>
+												{#each activeRelayTable.columns as col (col.name)}
+													<tr>
+														<td class="ds-cell-strong">{col.name}</td>
+														<td class="ds-cell-muted">{col.type}</td>
+														<td class="ds-cell-subtle">
+															{col.nullable ? m.database_nullable_yes() : m.database_nullable_no()}
+														</td>
+													</tr>
+												{/each}
+											</tbody>
+										</table>
+									</div>
 								</div>
 
 								<div class="ds-sec-head">
@@ -470,57 +598,62 @@
 							{#if database.rows && database.table}
 								{@const columns = database.rows.columns}
 								{@const raw = database.rows.rows}
+								{@const numericCols = columns.map((_, idx) => isNumericColumn(raw, idx))}
 								{@const canEdit = !compact && editingRows && Boolean(dbKey)}
-								<div
-									class="ds-table-wrap"
-									data-nv-scroll=""
-									role="region"
-									aria-label={database.table.name}
-									use:keyboardScroll
-								>
-									<table class="ds-table" aria-label={database.table.name}>
-										<thead>
-											<tr>
-												{#each columns as column (column)}
-													<th scope="col">{column}</th>
-												{/each}
-											</tr>
-										</thead>
-										<tbody>
-											{#each raw as row, rIdx (rIdx)}
+								<div class="ds-table-frame">
+									<div
+										class="ds-table-wrap"
+										data-nv-scroll=""
+										role="region"
+										aria-label={database.table.name}
+										use:keyboardScroll
+										use:scrollFade
+									>
+										<table class="ds-table" aria-label={database.table.name}>
+											<thead>
 												<tr>
-													{#each row as rawCell, cIdx (cIdx)}
-														{@const formatted = cellText(rawCell)}
-														{#if canEdit && !lockedCols.includes(cIdx)}
-															<td class="ds-cell-editable">
-																{#if editCell?.row === rIdx && editCell.column === cIdx}
-																	<input
-																		bind:this={cellInput}
-																		bind:value={editDraft}
-																		aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
-																		disabled={cellSaving}
-																		onkeydown={handleCellKeydown}
-																		class="ds-cell-input"
-																	/>
-																{:else}
-																	<button
-																		type="button"
-																		aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
-																		onclick={() => void startCellEdit(raw, rIdx, cIdx)}
-																		class="ds-cell-btn"
-																	>
-																		{formatted}
-																	</button>
-																{/if}
-															</td>
-														{:else}
-															<td>{formatted}</td>
-														{/if}
+													{#each columns as column, cIdx (column)}
+														<th scope="col" data-numeric={numericCols[cIdx] ? 'true' : undefined}>{column}</th>
 													{/each}
 												</tr>
-											{/each}
-										</tbody>
-									</table>
+											</thead>
+											<tbody>
+												{#each raw as row, rIdx (rIdx)}
+													<tr>
+														{#each row as rawCell, cIdx (cIdx)}
+															{@const formatted = cellText(rawCell)}
+															{@const isNum = numericCols[cIdx]}
+															{#if canEdit && !lockedCols.includes(cIdx)}
+																<td class="ds-cell-editable" data-numeric={isNum ? 'true' : undefined}>
+																	{#if editCell?.row === rIdx && editCell.column === cIdx}
+																		<input
+																			bind:this={cellInput}
+																			bind:value={editDraft}
+																			aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
+																			disabled={cellSaving}
+																			onkeydown={handleCellKeydown}
+																			class="ds-cell-input"
+																		/>
+																	{:else}
+																		<button
+																			type="button"
+																			aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
+																			onclick={() => void startCellEdit(raw, rIdx, cIdx)}
+																			class="ds-cell-btn"
+																		>
+																			{formatted}
+																		</button>
+																	{/if}
+																</td>
+															{:else}
+																<td data-numeric={isNum ? 'true' : undefined}>{formatted}</td>
+															{/if}
+														{/each}
+													</tr>
+												{/each}
+											</tbody>
+										</table>
+									</div>
 								</div>
 								<p class="ds-meta-line">
 									{database.rows.truncated
@@ -563,16 +696,18 @@
 					{#if tablesList.length > 0}
 						<div class="ds-stack-sm">
 							<h3 class="ds-sec-title">{m.database_query_quick_tables()}</h3>
-							<div class="ds-quick-row">
-								{#each tablesList as table (`${table.schema}.${table.name}`)}
-									<button
-										type="button"
-										class="ds-quick-chip"
-										onclick={() => onOpenTableInQuery(table.name)}
-									>
-										{table.name}
-									</button>
-								{/each}
+							<div class="ds-quick-frame">
+								<div class="ds-quick-row" data-nv-scroll="" use:scrollFade>
+									{#each tablesList as table (`${table.schema}.${table.name}`)}
+										<button
+											type="button"
+											class="ds-quick-chip"
+											onclick={() => onOpenTableInQuery(table.name)}
+										>
+											{table.name}
+										</button>
+									{/each}
+								</div>
 							</div>
 						</div>
 					{/if}
@@ -625,31 +760,35 @@
 
 					{#if queryResult}
 						{#if queryResult.columns.length > 0}
-							<div
-								class="ds-table-wrap"
-								data-nv-scroll=""
-								role="region"
-								aria-label={m.database_tab_query()}
-								use:keyboardScroll
-							>
-								<table class="ds-table" aria-label={m.database_tab_query()}>
-									<thead>
-										<tr>
-											{#each queryResult.columns as column (column)}
-												<th scope="col">{column}</th>
-											{/each}
-										</tr>
-									</thead>
-									<tbody>
-										{#each queryResult.rows as row, rIdx (rIdx)}
+							{@const numericCols = queryResult.columns.map((_, idx) => isNumericColumn(queryResult.rows, idx))}
+							<div class="ds-table-frame">
+								<div
+									class="ds-table-wrap"
+									data-nv-scroll=""
+									role="region"
+									aria-label={m.database_tab_query()}
+									use:keyboardScroll
+									use:scrollFade
+								>
+									<table class="ds-table" aria-label={m.database_tab_query()}>
+										<thead>
 											<tr>
-												{#each row as cell, cIdx (cIdx)}
-													<td>{cellText(cell)}</td>
+												{#each queryResult.columns as column, cIdx (column)}
+													<th scope="col" data-numeric={numericCols[cIdx] ? 'true' : undefined}>{column}</th>
 												{/each}
 											</tr>
-										{/each}
-									</tbody>
-								</table>
+										</thead>
+										<tbody>
+											{#each queryResult.rows as row, rIdx (rIdx)}
+												<tr>
+													{#each row as cell, cIdx (cIdx)}
+														<td data-numeric={numericCols[cIdx] ? 'true' : undefined}>{cellText(cell)}</td>
+													{/each}
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+								</div>
 							</div>
 							<p class="ds-meta-line">
 								{queryResult.truncated
@@ -800,7 +939,7 @@
 							{:else}
 								<div class="ds-tag-row">
 									{#each authMethods as method (method)}
-										<Badge tone="accent">{method}</Badge>
+										<Badge tone="accent">{authMethodLabel(method)}</Badge>
 									{/each}
 								</div>
 							{/if}
@@ -815,7 +954,7 @@
 								<div class="ds-card-list">
 									{#each relayReady.auth.oidc as provider (provider.id)}
 										<div class="ds-item-card">
-											<span class="ds-mono-title">{provider.id}</span>
+											<span class="ds-provider-title">{oidcProviderLabel(provider.id)}</span>
 											<span class="ds-code-line">{provider.issuer}</span>
 											<span class="ds-code-key">{provider.client_id}</span>
 										</div>
@@ -925,6 +1064,33 @@
 		color: var(--nv-text);
 	}
 
+	.ds-root :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface);
+		border-color: var(--nv-border);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-root :global(.nv-btn[data-variant='primary']:disabled) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border);
+		color: var(--nv-text-3);
+		opacity: 1;
+		box-shadow: none;
+	}
+
+	.ds-sr-only {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		padding: 0;
+		margin: -1px;
+		overflow: hidden;
+		clip: rect(0, 0, 0, 0);
+		white-space: nowrap;
+		border: 0;
+	}
+
 	.ds-top {
 		display: flex;
 		flex-wrap: wrap;
@@ -1015,6 +1181,11 @@
 		border-bottom: 1px solid var(--nv-border);
 	}
 
+	.ds-layout[data-compact='true'] .ds-nav-btn {
+		background: var(--nv-rail);
+		border-color: var(--nv-border);
+	}
+
 	.ds-nav-btn {
 		display: inline-flex;
 		align-items: center;
@@ -1046,10 +1217,11 @@
 	}
 
 	.ds-nav-btn[data-active='true'] {
-		background: var(--nv-accent-soft);
-		border-color: color-mix(in oklab, var(--nv-accent) 45%, transparent);
+		background: var(--nv-surface);
+		border-color: var(--nv-border);
 		color: var(--nv-text);
 		font-weight: 600;
+		box-shadow: var(--nv-specular);
 	}
 
 	.ds-nav-icon {
@@ -1068,6 +1240,7 @@
 
 	.ds-nav-count {
 		margin-inline-start: auto;
+		text-align: end;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		font-variant-numeric: tabular-nums;
@@ -1104,6 +1277,61 @@
 		flex-direction: column;
 		gap: 8px;
 		min-width: 0;
+	}
+
+	.ds-table-picker {
+		display: none;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.ds-table-picker-wrap {
+		position: relative;
+		display: flex;
+		width: 100%;
+		align-items: center;
+	}
+
+	.ds-table-select {
+		width: 100%;
+		min-height: 40px;
+		padding-block: 8px;
+		padding-inline: 12px 36px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 16px;
+		font-weight: 600;
+		line-height: 1.3;
+		box-shadow: var(--nv-specular);
+		appearance: none;
+		-webkit-appearance: none;
+		cursor: pointer;
+		box-sizing: border-box;
+	}
+
+	.ds-table-select:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -1px;
+	}
+
+	.ds-select-chevron {
+		position: absolute;
+		inset-inline-end: 12px;
+		display: inline-flex;
+		align-items: center;
+		color: var(--nv-text-3);
+		pointer-events: none;
+	}
+
+	.ds-layout[data-compact='true'] .ds-table-picker {
+		display: block;
+	}
+
+	.ds-layout[data-compact='true'] .ds-chip-row {
+		display: none;
 	}
 
 	.ds-chip-row {
@@ -1189,6 +1417,13 @@
 		overflow-wrap: anywhere;
 	}
 
+	.ds-provider-title {
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
 	.ds-sec-head {
 		display: flex;
 		flex-wrap: wrap;
@@ -1213,16 +1448,50 @@
 		color: var(--nv-text-3);
 	}
 
+	.ds-table-frame {
+		position: relative;
+		width: 100%;
+		max-width: 100%;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-table-frame::before,
+	.ds-table-frame::after {
+		content: '';
+		position: absolute;
+		inset-block: 0;
+		width: 24px;
+		pointer-events: none;
+		opacity: 0;
+		z-index: 2;
+		transition: opacity var(--nv-dur-fast) ease;
+	}
+
+	.ds-table-frame::before {
+		inset-inline-start: 0;
+		background: linear-gradient(to right, var(--nv-surface), transparent);
+	}
+
+	.ds-table-frame::after {
+		inset-inline-end: 0;
+		background: linear-gradient(to left, var(--nv-surface), transparent);
+	}
+
+	.ds-table-frame:global([data-fade-left='true'])::before,
+	.ds-table-frame:global([data-fade-right='true'])::after {
+		opacity: 1;
+	}
+
 	.ds-table-wrap {
 		width: 100%;
 		max-width: 100%;
 		overflow-x: auto;
 		overscroll-behavior: contain;
 		touch-action: pan-x pan-y;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.ds-table {
@@ -1238,6 +1507,18 @@
 		text-align: start;
 		border-bottom: 1px solid var(--nv-border);
 		white-space: nowrap;
+	}
+
+	.ds-table th[data-numeric='true'],
+	.ds-table td[data-numeric='true'] {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ds-cell-editable[data-numeric='true'] .ds-cell-btn,
+	.ds-cell-editable[data-numeric='true'] .ds-cell-input {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
 	}
 
 	.ds-table th {
@@ -1338,15 +1619,46 @@
 		gap: 8px;
 	}
 
+	.ds-quick-frame {
+		position: relative;
+		width: 100%;
+		min-width: 0;
+	}
+
+	.ds-quick-frame::after {
+		content: '';
+		position: absolute;
+		inset-block: 0;
+		inset-inline-end: 0;
+		width: 24px;
+		pointer-events: none;
+		opacity: 0;
+		background: linear-gradient(to left, var(--nv-bg), transparent);
+		transition: opacity var(--nv-dur-fast) ease;
+	}
+
+	.ds-quick-frame:global([data-fade-right='true'])::after {
+		opacity: 1;
+	}
+
 	.ds-quick-row {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 	}
 
+	.ds-layout[data-compact='true'] .ds-quick-row {
+		flex-wrap: nowrap;
+		overflow-x: auto;
+		overscroll-behavior: contain;
+		touch-action: pan-x pan-y;
+		padding-bottom: 2px;
+	}
+
 	.ds-quick-chip {
 		display: inline-flex;
 		align-items: center;
+		flex-shrink: 0;
 		min-height: 30px;
 		padding: 0 10px;
 		border-radius: var(--nv-r-sm);
@@ -1355,6 +1667,7 @@
 		color: var(--nv-text-2);
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: var(--nv-text-meta);
+		white-space: nowrap;
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
@@ -1666,6 +1979,36 @@
 			border-inline-end: 0;
 			border-bottom: 1px solid var(--nv-border);
 		}
+
+		.ds-nav-btn {
+			background: var(--nv-rail);
+			border-color: var(--nv-border);
+		}
+
+		.ds-nav-btn[data-active='true'] {
+			background: var(--nv-surface);
+			border-color: var(--nv-border);
+			color: var(--nv-text);
+			box-shadow: var(--nv-specular);
+		}
+	}
+
+	@container (max-width: 540px) {
+		.ds-table-picker {
+			display: block;
+		}
+
+		.ds-chip-row {
+			display: none;
+		}
+
+		.ds-quick-row {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			overscroll-behavior: contain;
+			touch-action: pan-x pan-y;
+			padding-bottom: 2px;
+		}
 	}
 
 	@container (max-width: 440px) {
@@ -1673,6 +2016,30 @@
 			min-height: 44px;
 			padding: 0 10px;
 			border-radius: var(--nv-r-md);
+		}
+
+		.ds-table-select {
+			min-height: 44px;
+			font-size: 16px;
+		}
+
+		.ds-table-bar {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+		}
+
+		.ds-table-controls {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			width: 100%;
+			gap: 8px;
+		}
+
+		.ds-sql-foot {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
 		}
 
 		.ds-table-chip,
@@ -1689,13 +2056,21 @@
 
 		.ds-cell-input {
 			font-size: 16px;
-			min-height: 36px;
+			min-height: 38px;
+		}
+
+		.ds-table-controls :global(.nv-btn[data-variant='ghost']) {
+			border-color: var(--nv-border);
+			background: var(--nv-surface);
+			color: var(--nv-text);
+			box-shadow: var(--nv-specular);
 		}
 
 		.ds-actions {
 			display: grid;
 			grid-auto-flow: column;
 			grid-auto-columns: minmax(0, 1fr);
+			width: 100%;
 			gap: 8px;
 		}
 
@@ -1719,6 +2094,11 @@
 
 		.ds-top :global(.nv-btn[data-icon-only='true']) {
 			width: 44px;
+			flex-shrink: 0;
+		}
+
+		.ds-table-controls :global(.nv-seg) {
+			width: 100%;
 		}
 
 		.ds-root :global(.nv-seg-opt) {

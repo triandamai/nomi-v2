@@ -398,12 +398,34 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await expect.element(chat.getByRole('button', { name: 'Decline Sari Wulandari’s request' })).toBeVisible();
 
 		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		const spine = container.querySelector('aside[aria-label="Primary navigation"]');
+		expect(spine).not.toBeNull();
+		expect(Math.round(spine!.getBoundingClientRect().width)).toBe(54);
+		expect(Math.round(tools.element().getBoundingClientRect().width)).toBe(256);
+		await expect.element(tools.getByRole('tab', { name: 'Crew' })).toBeVisible();
+		await expect.element(tools.getByRole('tab', { name: 'App' })).toHaveAttribute('aria-selected', 'true');
+		await expect.element(tools.getByRole('link', { name: /Create new app/ })).toBeVisible();
+		await expect.element(tools.getByText('Build', { exact: true })).toBeVisible();
+		await expect.element(tools.getByText('Data & Ops', { exact: true })).toBeVisible();
+		await expect.element(tools.getByText('Publish & Ownership', { exact: true })).toBeVisible();
+		await expect.element(tools.getByRole('button', { name: /Export full repo/ })).toBeVisible();
+
 		for (const toolName of ['Deployments', 'Database', 'Issues', 'Domain', 'Settings']) {
 			await tools.getByRole('button', { name: toolName }).click();
 			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'true');
+			expect(container.querySelector('.ws-drawer-scrim')).toBeNull();
+			expect(container.querySelector('.ws-drawer')).toBeNull();
 			await userEvent.keyboard('{Escape}');
 			await expect.element(tools.getByRole('button', { name: toolName })).toHaveAttribute('aria-pressed', 'false');
 		}
+
+		const resizeHandle = page.getByRole('separator', { name: 'Resize chat' }).element() as HTMLElement;
+		const beforeWidth = Number(resizeHandle.getAttribute('aria-valuenow'));
+		resizeHandle.focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBeGreaterThan(beforeWidth);
+		await userEvent.keyboard('{ArrowLeft}');
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(beforeWidth);
 
 		await page.getByRole('banner').getByRole('button', { name: /Publishing/ }).click();
 		const stopBtn = page.getByRole('button', { name: 'Stop publish' });
@@ -427,12 +449,33 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 
 		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-theme')).toBe('light');
 		await expect.element(page.getByRole('link', { name: 'Back to projects' })).toBeVisible();
-		await expect.element(page.getByRole('navigation', { name: 'Project tools' })).toBeVisible();
+		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
 		await expect.element(page.getByRole('region', { name: 'Chat' })).toBeVisible();
 
+		const toolsTrigger = page.getByRole('button', { name: 'Workspace tools' });
+		await expect.element(toolsTrigger).toBeVisible();
+		await toolsTrigger.click();
+		const tabletTools = page.getByRole('navigation', { name: 'Project tools' });
+		await expect.element(tabletTools).toBeVisible();
+		expect(Math.round(tabletTools.element().getBoundingClientRect().left)).toBe(54);
+		const scrim = container.querySelector('.as-scrim') as HTMLElement | null;
+		expect(scrim).not.toBeNull();
+		scrim!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+		await tick();
+		expect(container.querySelector('nav[aria-label="Project tools"]')).toBeNull();
+
+		await toolsTrigger.click();
 		await page.getByRole('navigation', { name: 'Project tools' }).getByRole('button', { name: 'Settings' }).click();
+		expect(container.querySelector('.ws-drawer-scrim')).toBeNull();
 		await expect.element(page.getByRole('button', { name: 'Close' })).toBeVisible();
 		await page.getByRole('button', { name: 'Close' }).click();
+
+		const headerEl = page.getByRole('banner').element();
+		const headerRight = headerEl.getBoundingClientRect().right;
+		for (const btn of headerEl.querySelectorAll('button')) {
+			const rect = btn.getBoundingClientRect();
+			if (rect.width > 0) expect(rect.right).toBeLessThanOrEqual(headerRight + 1);
+		}
 
 		const paneSwitch = page.getByRole('radiogroup', { name: 'Workspace pane' });
 		await paneSwitch.getByRole('radio', { name: 'Stage' }).click();
@@ -596,6 +639,13 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await page.viewport(320, 568);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+		const compactComposer = document.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(compactComposer.getAttribute('placeholder')).toBe('Ask Koda...');
+		const compactTitle = page.getByRole('heading', { level: 1, name: 'warung-kopi-menu' }).element();
+		expect(compactTitle.getBoundingClientRect().width).toBeGreaterThanOrEqual(80);
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('chat');
+		await page.getByRole('button', { name: 'Toggle console' }).click();
+		expect(container.querySelector('[data-nv-root]')?.getAttribute('data-mobile-pane')).toBe('stage');
 	});
 
 	it('renders empty state, ?run=device reload link, zero publish button when unavailable, and never leaks raw HTTP error codes', async () => {

@@ -79,6 +79,23 @@
 		return new Date(`${day}T00:00:00`).toLocaleDateString(activeLocale, { day: 'numeric', month: 'short' });
 	}
 
+	function formatPoints(points: number): string {
+		if (points === 1) {
+			return activeLocale.startsWith('id') ? '1 poin' : '1 pt';
+		}
+		return m.board_points({ count: points });
+	}
+
+	function issueAction(issue: ProjectIssue): { label: string; isFix: boolean } {
+		if (issue.crew_state === 'failed' || issue.kind === 'bug') {
+			return { label: 'Ask Koda to fix', isFix: true };
+		}
+		if (issue.kind === 'enhancement') {
+			return { label: 'Ask Koda to build', isFix: false };
+		}
+		return { label: 'Ask Koda to start', isFix: false };
+	}
+
 	type IssueStatusView = {
 		text: string;
 		tone: 'neutral' | 'accent' | 'warn' | 'danger';
@@ -250,6 +267,7 @@
 						<ul class="ip-card-list">
 							{#each col.issues as issue (issue.number)}
 								{@const status = issueStatus(issue, col)}
+								{@const action = issueAction(issue)}
 								{@const showRetry = Boolean(issue.crew_state === 'failed' && col.fixed === 'ready' && onRetryIssue)}
 								{@const actionCount = (showRetry ? 1 : 0) + (onAskKodaFix ? 1 : 0)}
 								<li
@@ -273,7 +291,7 @@
 												<Badge tone="neutral">{KIND_LABELS[issue.kind]?.() ?? issue.kind}</Badge>
 												<Badge tone={severityTone(issue.severity)}>{SEVERITY_LABELS[issue.severity]?.() ?? issue.severity}</Badge>
 												{#if issue.points}
-													<Badge tone="neutral">{m.board_points({ count: issue.points })}</Badge>
+													<Badge tone="neutral">{formatPoints(issue.points)}</Badge>
 												{/if}
 											</div>
 										</div>
@@ -318,8 +336,8 @@
 											{/if}
 											{#if onAskKodaFix}
 												<Button variant="secondary" size="sm" onclick={() => onAskKodaFix(issue)}>
-													<Icon icon={Wrench} size={12} />
-													<span>Ask Koda to fix</span>
+													<Icon icon={action.isFix ? Wrench : ArrowUpRight} size={12} />
+													<span>{action.label}</span>
 												</Button>
 											{/if}
 										</div>
@@ -338,7 +356,7 @@
 
 <style>
 	.ip-root {
-		container-type: inline-size;
+		container: ip-board / inline-size;
 		display: flex;
 		width: 100%;
 		min-width: 0;
@@ -392,6 +410,10 @@
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
+	}
+
+	.ip-tab[data-active='true'] .ip-tab-count {
+		color: var(--nv-text-2);
 	}
 
 	.ip-board {
@@ -459,6 +481,7 @@
 	}
 
 	.ip-card {
+		container: ip-card / inline-size;
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
@@ -583,12 +606,27 @@
 		}
 	}
 
-	@container (max-width: 600px) {
+	@container ip-board (min-width: 561px) and (max-width: 1040px) {
+		.ip-board {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			align-items: stretch;
+			overflow-x: visible;
+		}
+
+		.ip-col {
+			width: auto;
+			min-width: 0;
+		}
+	}
+
+	@container ip-board (max-width: 560px) {
 		.ip-mobile-tabs {
 			display: flex;
 		}
 
 		.ip-board {
+			display: flex;
 			flex-direction: column;
 			overflow-x: visible;
 		}
@@ -602,7 +640,27 @@
 		}
 	}
 
-	@container (max-width: 440px) {
+	@media (max-width: 639px) {
+		.ip-mobile-tabs {
+			display: flex;
+		}
+
+		.ip-board {
+			display: flex;
+			flex-direction: column;
+			overflow-x: visible;
+		}
+
+		.ip-col {
+			width: 100%;
+		}
+
+		.ip-loading {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	@container ip-board (max-width: 440px) {
 		.ip-tab {
 			min-height: 44px;
 			padding: 0 10px;
@@ -611,7 +669,9 @@
 		.ip-chat-link {
 			min-height: 44px;
 		}
+	}
 
+	@container ip-card (max-width: 440px) {
 		.ip-card-foot[data-count='1'] {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr);
@@ -626,6 +686,25 @@
 		.ip-card-foot :global(.nv-btn) {
 			min-height: 44px;
 			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+	}
+
+	@container ip-card (max-width: 340px) {
+		.ip-card-foot[data-count='1'],
+		.ip-card-foot[data-count='2'] {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			grid-auto-flow: row;
+		}
+
+		.ip-card-foot :global(.nv-btn) {
+			width: 100%;
+			min-height: 44px;
+			height: auto;
+			white-space: normal;
+			text-align: center;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
 		}

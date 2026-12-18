@@ -6,6 +6,7 @@
 		ChevronUp,
 		Copy,
 		ExternalLink,
+		RotateCcw,
 		Square,
 		Wrench,
 	} from '@lucide/svelte';
@@ -15,7 +16,7 @@
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
-	import OpsPanel, { type OpsDeployment } from '$lib/ui/blocks/OpsPanel.svelte';
+	import OpsPanel from '$lib/ui/blocks/OpsPanel.svelte';
 	import ProgressBlock from '$lib/ui/blocks/ProgressBlock.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import { sanitizeUiError } from './plainError';
@@ -78,30 +79,17 @@
 	const settledRows = $derived(rows.filter((row) => row.state !== 'running'));
 	const displayUrl = $derived(shownUrl ?? (liveUrl ? liveUrl.replace(/^https?:\/\//, '').replace(/\/$/, '') : null));
 
-	const opsDeployments = $derived<OpsDeployment[]>(
-		settledRows.map((row) => {
-			const cleanErr = row.error ? sanitizeUiError(row.error, m.deploy_failed_body()) : null;
-			const meta = cleanErr && row.state === 'failed' ? `${row.meta} · ${cleanErr}` : row.meta;
-			const status: OpsDeployment['status'] =
-				row.state === 'live'
-					? 'live'
-					: row.state === 'failed'
-						? 'failed'
-						: 'previous';
-			return {
-				id: row.id,
-				version: row.number,
-				title: row.title,
-				meta,
-				status,
-			};
-		}),
-	);
+	function versionLabel(row: DeployRowData): string {
+		if (row.version > 0) return `v${row.version}`;
+		return row.number.startsWith('#') ? `v${row.number.slice(1)}` : row.number;
+	}
 
-	function handleOpsRollback(versionLabel: string) {
-		if (!canAdmin || !onRollback || rollingBackId) return;
-		const matched = settledRows.find((row) => row.number === versionLabel && row.state === 'rollback');
-		if (matched) onRollback(matched.id);
+	function rowMeta(row: DeployRowData): string {
+		if (row.state === 'failed' && row.error) {
+			const cleanErr = sanitizeUiError(row.error, m.deploy_failed_body());
+			return `${row.meta} · ${cleanErr}`;
+		}
+		return row.meta;
 	}
 
 	async function copyLiveUrl() {
@@ -276,12 +264,51 @@
 				onEmptyAction={onPublish}
 			/>
 		{:else if settledRows.length > 0}
-			<OpsPanel
-				kind="deployments"
-				deployments={opsDeployments}
-				rollbackLabel="Rollback"
-				onRollback={canAdmin && onRollback ? handleOpsRollback : undefined}
-			/>
+			<ol class="dp-tl" aria-label={m.workspace_deployments()}>
+				{#each settledRows as row, idx (row.id)}
+					{@const ver = versionLabel(row)}
+					{@const isLast = idx === settledRows.length - 1}
+					<li class="dp-tl-row" data-deploy-status={row.state} data-has-action={row.state === 'rollback' && canAdmin && onRollback ? 'true' : undefined}>
+						<div class="dp-tl-rail" aria-hidden="true">
+							<span class="dp-tl-dot" data-state={row.state}></span>
+							{#if !isLast}
+								<span class="dp-tl-line"></span>
+							{/if}
+						</div>
+						<div class="dp-tl-card">
+							<div class="dp-tl-main">
+								<div class="dp-tl-head">
+									<span class="dp-tl-ver">{ver}</span>
+									{#if row.state === 'live'}
+										<span class="dp-tl-sep" aria-hidden="true">·</span>
+										<Badge tone="accent" dot>Current</Badge>
+									{:else if row.state === 'failed'}
+										<Badge tone="danger">{m.deploy_state_failed()}</Badge>
+									{/if}
+								</div>
+								<div class="dp-tl-copy">
+									<span class="dp-tl-title">{row.title}</span>
+									<span class="dp-tl-meta">{rowMeta(row)}</span>
+								</div>
+							</div>
+							{#if row.state === 'rollback' && canAdmin && onRollback}
+								<div class="dp-tl-actions">
+									<Button
+										variant="secondary"
+										size="sm"
+										loading={rollingBackId === row.id}
+										disabled={Boolean(rollingBackId && rollingBackId !== row.id)}
+										onclick={() => onRollback(row.id)}
+									>
+										<Icon icon={RotateCcw} size={13} />
+										<span>Rollback</span>
+									</Button>
+								</div>
+							{/if}
+						</div>
+					</li>
+				{/each}
+			</ol>
 			<p class="dp-note">{m.deploy_rollback_note({ number: nextNumber })}</p>
 		{/if}
 	{/if}
@@ -493,6 +520,140 @@
 		font-variant-numeric: tabular-nums;
 	}
 
+	.dp-tl {
+		display: flex;
+		flex-direction: column;
+		margin: 0;
+		padding: 0;
+		list-style: none;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.dp-tl-row {
+		display: grid;
+		grid-template-columns: 16px minmax(0, 1fr);
+		gap: 10px;
+		padding: 0 14px;
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.dp-tl-row:last-child {
+		border-bottom: 0;
+	}
+
+	.dp-tl-rail {
+		position: relative;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		padding-top: 19px;
+	}
+
+	.dp-tl-dot {
+		position: relative;
+		z-index: 1;
+		width: 8px;
+		height: 8px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
+	.dp-tl-dot[data-state='live'] {
+		background: var(--nv-accent);
+		box-shadow: 0 0 0 3px var(--nv-accent-soft);
+	}
+
+	.dp-tl-dot[data-state='failed'] {
+		background: var(--nv-danger);
+		box-shadow: 0 0 0 3px var(--nv-danger-soft);
+	}
+
+	.dp-tl-line {
+		width: 1px;
+		flex: 1;
+		margin-top: 4px;
+		background: var(--nv-border-strong);
+	}
+
+	.dp-tl-card {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 12px 0;
+	}
+
+	.dp-tl-main {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 3px;
+	}
+
+	.dp-tl-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.dp-tl-ver {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 30px;
+		height: 22px;
+		padding-inline: 7px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		font-size: var(--nv-text-meta);
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.dp-tl-sep {
+		color: var(--nv-text-3);
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
+	}
+
+	.dp-tl-copy {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.dp-tl-title {
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		line-height: 1.35;
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
+	.dp-tl-meta {
+		font-size: var(--nv-text-meta);
+		line-height: 1.4;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+		overflow-wrap: anywhere;
+	}
+
+	.dp-tl-actions {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
 		.dp-copy-glyph {
 			transform: scale(0.45);
@@ -518,30 +679,72 @@
 	}
 
 	@container (max-width: 440px) {
+		.dp-live-bar {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+			padding: 12px;
+		}
+
+		.dp-live-actions {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			width: 100%;
+			gap: 8px;
+		}
+
 		.dp-copy-btn {
-			width: 44px;
+			width: 100%;
 			height: 44px;
 			border-radius: var(--nv-r-md);
 		}
 
 		.dp-live-actions :global(.nv-btn) {
+			width: 100%;
 			min-height: 44px;
 			min-width: 44px;
 			border-radius: var(--nv-r-md);
 		}
 
-		.dp-card-foot[data-count='1'] {
+		.dp-tl-row {
+			grid-template-columns: 12px minmax(0, 1fr);
+			gap: 8px;
+			padding: 0 12px;
+		}
+
+		.dp-tl-card {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 10px;
+		}
+
+		.dp-tl-actions {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			width: 100%;
+		}
+
+		.dp-tl-actions :global(.nv-btn) {
+			width: 100%;
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+
+		.dp-card-foot[data-count='1'],
+		.dp-card-foot[data-count='3'] {
 			display: grid;
 			grid-template-columns: minmax(0, 1fr);
 		}
 
 		.dp-card-foot[data-count='2'] {
 			display: grid;
-			grid-auto-flow: column;
-			grid-auto-columns: minmax(0, 1fr);
+			grid-template-columns: repeat(2, minmax(0, 1fr));
 		}
 
 		.dp-card-foot :global(.nv-btn) {
+			width: 100%;
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);

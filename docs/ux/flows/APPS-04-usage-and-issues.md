@@ -1,10 +1,10 @@
 # APPS-04 — Check traffic, usage and problems of a live app
 
-- **Status:** `proposed`
+- **Status:** `designed`
 - **Domain:** APPS
 - **Routes:** `/(app)/projects/[id]`
 - **Backend:** `project_usage.rs`, `project_issues.rs`, `usage.rs`
-- **Preview:** none yet
+- **Preview:** `/redesign?view=build&tool=monitor`
 - **Flow:** `docs/ux/flows/APPS-04-usage-and-issues.flow.json`
 - **PR:** none yet
 - **E2E:** none yet
@@ -29,14 +29,15 @@ As the owner of a live app, I want traffic, resource use and runtime problems in
 | **Loading** | Switching Monitor ranges (`1h | 24h | 7d`), Usage months, or opening the Issues board renders `Skeleton` cards and table rows matching final heights (zero CLS) while `/projects/[id]/monitor`, `/projects/[id]/usage`, and `/projects/[id]/issues` fetch real data. |
 | **Error** | If Monitor metrics, Usage, or the Issues board cannot be loaded, `StateBanner` (`error`) explains in plain language ("Couldn't load live metrics right now." / "Couldn't load usage for this month." / "Couldn't load the issues board right now.") with a **Try again** button — zero raw HTTP status numbers or backend error codes — while unaffected panels remain usable. Failed crew issues show a calm status badge with **Retry**. |
 | **Populated** | Monitor shows `tabular-nums` KPI cards, `ChartCard` with accessible `Chart / Table` toggle, uptime/sources/top pages (`DataViewCard`), container CPU/memory stats, and real grouped `client_errors` (`message`, `path`, `count`, `last_seen`) with **Ask Koda to fix**; Usage shows monthly tokens, calls, and `Rp` cost (`tabular-nums`), model rows, and admin-only teammate rows; Issues displays the real Kanban board (`Backlog`, `Ready to dev`, custom columns, `Done`, `Closed`) with severity badges, creation timestamps, crew state (`queued | working | done | failed`), move controls, and **Ask Koda to fix** / **Retry**. |
-| **Mobile** | Monitor, Usage, and Issues open from the mobile Tools sheet inside full-height `Dialog` bottom sheets; range and month controls use `Segmented` and `Select` (`>=44px` touch targets, `>=16px` inputs); KPI cards reflow to 2 columns (1 column at `320px`); `ChartCard` keeps its 1-tap `Table` view; Kanban columns and breakdowns scroll horizontally inside `data-nv-scroll` containers with zero page-level overflow at `390×844` and `320px`. |
+| **Mobile** | Monitor, Usage, and Issues open from the mobile Tools bottom sheet inside full-height `Dialog` sheets; range and month controls use `Segmented` and `Select` (`>=44px` touch targets, `>=16px` inputs); KPI cards reflow to 2 columns (1 column at `320px`); `ChartCard` keeps its 1-tap `Table` view; Kanban columns and breakdowns scroll horizontally inside `data-nv-scroll` containers with zero page-level overflow at `390×844` and `320px`. |
 
 ## Viewports
-- Desktop `1280×800`: Monitor, Usage, and Issues open inside the workspace ops stage beside the chat column; Kanban columns scroll smoothly inside a `data-nv-scroll` board container.
-- Tablet `820×1180`: same structure with `320px` chat rail, responsive 2-column KPI grid, and `data-nv-scroll` tables/columns.
-- Mobile `390×844` and `320px` reflow: full-height `Dialog` bottom sheets, `>=44px` controls, `>=16px` inputs, 1–2 column KPI cards, `data-nv-scroll` tables/board, zero horizontal overflow.
+- Desktop `1280×800`: Monitor, Usage, and Issues open inline inside the unified Workspace Stage of `AppShell.svelte` beside the resizable Chat Pane; Kanban columns scroll inside `data-nv-scroll`.
+- Tablet `820×1180`: collapsed overlay sidebar drawer with inline ~450px Workspace Stage, responsive 2-column KPI grid, and `data-nv-scroll` tables/columns.
+- Mobile `390×844` and `320px` reflow: opened from the Tools bottom sheet into full-height `Dialog` sheets, `>=44px` controls, `>=16px` inputs, 1–2 column KPI cards, `data-nv-scroll` tables/board, zero horizontal overflow.
 
 ## Components
+- `src/lib/ui/shells/AppShell.svelte`
 - `src/lib/ui/blocks/OpsPanel.svelte`
 - `src/lib/ui/blocks/ChartCard.svelte`
 - `src/lib/ui/blocks/DataViewCard.svelte`
@@ -51,14 +52,14 @@ As the owner of a live app, I want traffic, resource use and runtime problems in
 - `src/lib/ui/primitives/Toast.svelte`
 
 ## Design system decisions
-- Ported from `$lib/ds`: Monitor, Usage, and Issues sheets rebuilt cleanly on `$lib/ui/` (`OpsPanel`, `ChartCard`, `DataViewCard`, `StateBanner`, `Dialog`) with `tabular-nums` currency/counters and accessible `Chart / Table` toggles.
+- Rebuilt on v4 `$lib/ui/` inside `MonitorUsagePanel.svelte` and `IssuesPanel.svelte` (`OpsPanel`, `ChartCard`, `DataViewCard`, `StateBanner`, `Dialog`) with `tabular-nums` currency/counters and accessible `Chart / Table` toggles.
 - New in `$lib/ui`: none.
-- Route-local: Kanban issue board columns/move controls and monthly Rupiah usage breakdown inside `/(app)/projects/[id]`.
+- Route-local: `src/routes/(app)/projects/[id]/panels/MonitorUsagePanel.svelte` and `IssuesPanel.svelte` (Kanban board move controls and monthly Rupiah usage breakdown).
 
 ## Backend boundary
 - Token usage and Rupiah spend map directly to `GET /api/projects/:id/usage?month=YYYY-MM` (`project_usage.rs`, returning `tokens`, `calls`, `own_key_tokens`, `spend_usd`, `usd_to_idr`, `by_model`, and `by_person` populated only when `shows_people` is true for project admins).
 - Project issues map directly to the real Kanban board API (`GET /api/projects/:id/board`, `POST /api/projects/:id/issues/:number/move`, `POST /api/projects/:id/issues/:number/retry` in `project_issues.rs`) where moving an issue into `Ready to dev` queues it for Koda.
-- Runtime traffic, uptime, container CPU/memory, logs, and grouped runtime errors map directly to `GET /api/projects/:id/deploy/metrics?range=1h|24h|7d` (including live beacon `client_errors: [{ message, path, count, last_seen }]`, `top_pages`, `sources`, `uptime`), `GET /api/projects/:id/deploy/usage`, and `GET /api/projects/:id/deploy/logs?tail=40`. The UI shows only real backend data and never fabricates synthetic crash stack traces.
+- Runtime traffic, uptime, container CPU/memory, logs, and grouped runtime errors map directly to `GET /api/projects/:id/deploy/metrics?range=1h|24h|7d`, `GET /api/projects/:id/deploy/usage`, and `GET /api/projects/:id/deploy/logs?tail=40`. The UI shows only real backend data and never fabricates synthetic crash stack traces.
 
 ## Verification
 - [ ] Desktop, tablet and mobile in dark and light

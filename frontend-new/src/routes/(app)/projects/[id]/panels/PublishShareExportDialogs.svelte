@@ -193,6 +193,32 @@
 		repoValidationError = null;
 		onPushGithub?.();
 	}
+
+	function trackScrollFade(node: HTMLElement) {
+		const scroller = node.closest('.nv-dlg-body') as HTMLElement | null;
+		const panel = node.closest('.nv-dlg-panel') as HTMLElement | null;
+		if (!scroller || !panel) return;
+		const sync = () => {
+			const hasMore = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 4;
+			if (hasMore) {
+				panel.setAttribute('data-pse-more', 'true');
+			} else {
+				panel.removeAttribute('data-pse-more');
+			}
+		};
+		sync();
+		scroller.addEventListener('scroll', sync, { passive: true });
+		window.addEventListener('resize', sync);
+		const observer = new ResizeObserver(sync);
+		observer.observe(node);
+		observer.observe(scroller);
+		return () => {
+			scroller.removeEventListener('scroll', sync);
+			window.removeEventListener('resize', sync);
+			observer.disconnect();
+			panel.removeAttribute('data-pse-more');
+		};
+	}
 </script>
 
 <div class={`pse-root ${className}`.trim()}>
@@ -203,7 +229,7 @@
 		size="md"
 		onclose={onClosePublish}
 	>
-		<div class="pse-body">
+		<div class="pse-body" data-pse-body="" {@attach trackScrollFade}>
 			{#if publishing || publishProgress}
 				<ProgressBlock
 					kind="task"
@@ -282,7 +308,7 @@
 			size="md"
 			onclose={onCloseShare}
 		>
-			<div class="pse-body">
+			<div class="pse-body" data-pse-body="" {@attach trackScrollFade}>
 				<div class="pse-link-bar">
 					<span class="pse-link-host">{displayHost}</span>
 					<Button variant="secondary" size="sm" onclick={() => void copyShareUrl()}>
@@ -413,7 +439,7 @@
 		size="md"
 		onclose={onCloseExport}
 	>
-		<div class="pse-body">
+		<div class="pse-body" data-pse-body="" {@attach trackScrollFade}>
 			<span class="pse-sec-label">{m.export_included()}</span>
 			<ul class="pse-export-list">
 				<li class="pse-export-row">
@@ -478,7 +504,7 @@
 		size="md"
 		onclose={onCloseGithubPush}
 	>
-		<form id="pse-gh-form" class="pse-body" onsubmit={handleGithubSubmit} novalidate>
+		<form id="pse-gh-form" class="pse-body" data-pse-body="" {@attach trackScrollFade} onsubmit={handleGithubSubmit} novalidate>
 			{#if pushing}
 				<ProgressBlock
 					kind="task"
@@ -757,7 +783,7 @@
 		display: inline-flex;
 		align-items: center;
 		gap: 6px;
-		min-height: 36px;
+		min-height: 38px;
 		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border-strong);
@@ -827,6 +853,29 @@
 		width: 100%;
 	}
 
+	:global(.nv-dlg-panel:has([data-pse-body]) .nv-btn[data-variant='primary']:disabled) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border);
+		color: var(--nv-text-3);
+		opacity: 1;
+	}
+
+	:global([data-nv-root][data-theme='dark']) .pse-summary-list,
+	:global([data-nv-root][data-theme='dark']) .pse-export-list,
+	:global([data-nv-root][data-theme='dark']) .pse-og-card,
+	:global([data-nv-root][data-theme='dark']) .pse-invite-card,
+	:global([data-nv-root][data-theme='dark']) .pse-target-link {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+	}
+
+	:global([data-nv-root][data-theme='dark']) .pse-vis-row :global(.nv-seg-opt[data-active='true']) {
+		background: var(--nv-surface-2);
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
+	}
+
 	@media (hover: hover) and (pointer: fine) {
 		.pse-target-link:hover {
 			background: var(--nv-surface-hover);
@@ -834,7 +883,72 @@
 	}
 
 	@media (max-width: 640px) {
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body])) {
+			display: flex;
+			flex-direction: column;
+			max-height: 88dvh;
+			border-radius: 20px 20px 0 0;
+			overflow: hidden;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-grab-wrap),
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-head) {
+			flex-shrink: 0;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-body) {
+			flex: 1 1 auto;
+			min-height: 0;
+			overflow-y: auto;
+			-webkit-overflow-scrolling: touch;
+			overscroll-behavior: contain;
+			padding: 12px 16px 24px;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-foot) {
+			position: sticky;
+			bottom: 0;
+			z-index: 2;
+			flex-shrink: 0;
+			border-top: 1px solid var(--nv-border-strong);
+			background: var(--nv-elevated);
+			padding: 10px 16px max(14px, env(safe-area-inset-bottom, 0px));
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-foot::before) {
+			content: '';
+			position: absolute;
+			inset-inline: 0;
+			bottom: 100%;
+			height: 24px;
+			pointer-events: none;
+			background: linear-gradient(to bottom, transparent, var(--nv-elevated));
+			opacity: 0;
+			transition: opacity var(--nv-dur-fast) ease;
+		}
+
+		:global([data-nv-root] .nv-dlg-panel[data-size][data-pse-more='true'] .nv-dlg-foot::before) {
+			opacity: 1;
+		}
+
+		.pse-body {
+			gap: 10px;
+		}
+
+		.pse-og-thumb,
+		.pse-og-empty {
+			width: 80px;
+			height: 74px;
+		}
+
+		.pse-targets {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 8px;
+		}
+
 		.pse-target-link {
+			justify-content: center;
 			min-height: 44px;
 			border-radius: var(--nv-r-md);
 		}
@@ -860,9 +974,32 @@
 		}
 
 		.pse-inline-link {
-			min-height: 36px;
+			min-height: 38px;
 			display: inline-flex;
 			align-items: center;
+		}
+	}
+
+	@media (max-width: 360px) {
+		.pse-vis-row,
+		.pse-invite-card {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+		}
+
+		.pse-vis-row :global(.nv-seg) {
+			width: 100%;
+		}
+
+		.pse-vis-row :global(.nv-seg-opt) {
+			min-height: 40px;
+			height: auto;
+			font-size: var(--nv-text-control);
+		}
+
+		.pse-invite-card :global(.nv-btn) {
+			width: 100%;
 		}
 	}
 

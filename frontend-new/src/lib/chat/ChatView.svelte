@@ -1862,7 +1862,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
 	bind:this={paneRootEl}
-	class="relative flex h-full w-full min-h-0 flex-1"
+	class="cv-root relative flex h-full w-full min-h-0 flex-1"
 	data-nv-root={pane ? '' : undefined}
 	data-theme={pane ? paneTheme : undefined}
 	ondragenter={onStageDragEnter}
@@ -1921,7 +1921,7 @@
 					</span>
 					<span class="cv-v4-m-work-label">{m.phone_crew_working({ count: String(flows.working.length) })}</span>
 					<V4Button variant="ghost" size="sm" onclick={() => void stopAll()}>
-						<Square size={12} strokeWidth={1.75} />
+						<Square size={12} fill="currentColor" strokeWidth={1.75} />
 						<span>{m.crew_stop_all()}</span>
 					</V4Button>
 				</div>
@@ -2049,7 +2049,11 @@
 									</div>
 									<div class="cv-v4-rbody">
 										{#if pane}
-											<V4Prose html={reply.content_html} />
+											{#if reply.content_html?.trim()}
+												<V4Prose html={reply.content_html} />
+											{:else if (reply as { content?: string }).content?.trim()}
+												<p class="cv-v4-stream-text">{(reply as { content?: string }).content}</p>
+											{/if}
 										{:else}
 											<ChatProse {phone} html={reply.content_html} />
 										{/if}
@@ -2144,9 +2148,15 @@
 								{#if supportGenUi && (hasCodeBlocks(message.content) || !hasGenUiCodeView(message))}
 									<HighlightedReply text={message.content} {phone} fallbackAsCode={!hasCodeBlocks(message.content)} />
 								{:else if pane}
-									<V4Prose html={message.content_html} />
-								{:else}
+									{#if message.content_html?.trim()}
+										<V4Prose html={message.content_html} />
+									{:else if message.content?.trim()}
+										<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{message.content}</p>
+									{/if}
+								{:else if message.content_html?.trim()}
 									<ChatProse {phone} html={message.content_html} />
+								{:else if message.content?.trim()}
+									<p class="cv-v4-stream-text" data-phone={phone ? 'true' : undefined}>{message.content}</p>
 								{/if}
 							{/if}
 							{#if images.length}
@@ -3757,6 +3767,40 @@
 	[data-message-id] {
 		content-visibility: auto;
 		contain-intrinsic-block-size: auto 120px;
+	}
+
+	.cv-root[data-theme='dark'] :global(.ac-send-btn:not([data-ready='true'])) {
+		background: var(--nv-surface-2);
+		border: 1px solid var(--nv-border-strong);
+		color: var(--nv-text-2);
+	}
+
+	.cv-root[data-theme='dark'] :global(.ac-send-btn[data-ready='true']) {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.cv-root :global(.ac-stop-btn svg) {
+		fill: currentColor;
+	}
+
+	.cv-root :global(.ac-pill) {
+		gap: 8px;
+	}
+
+	.cv-root :global(.ac-input) {
+		padding-inline-end: 10px;
+	}
+
+	@media (max-width: 640px), (pointer: coarse) {
+		.cv-root :global(.ac-input) {
+			font-size: 16px;
+		}
+
+		.cv-root :global(.ac-wrap[data-phone='true']) {
+			padding-inline: 12px;
+			padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {

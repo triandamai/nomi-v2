@@ -144,6 +144,27 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await expect.element(page.getByText('360p · 30 fps')).toBeVisible();
 		await expect.element(page.getByRole('button', { name: 'Export MP4' })).toBeVisible();
 		await expect.element(page.getByRole('complementary', { name: 'Sora' })).toBeVisible();
+		expect(document.body.textContent ?? '').not.toContain('Â·');
+		expect(document.title).not.toContain('Â·');
+		expect(document.title).toContain('·');
+
+		const idlePrompt = container.querySelector('[data-testid="sora-idle-prompt"]');
+		expect(idlePrompt).not.toBeNull();
+		expect(idlePrompt?.textContent ?? '').not.toMatch(/\bAgents?\b/);
+
+		const activeSceneRow = container.querySelector('.vs-scene-row[data-active="true"]') as HTMLElement | null;
+		expect(activeSceneRow).not.toBeNull();
+		expect(getComputedStyle(activeSceneRow!).boxShadow).not.toBe('none');
+
+		const fakeStepTime = document.createElement('span');
+		fakeStepTime.className = 'cv-v4-step-time';
+		fakeStepTime.textContent = '00:12';
+		const fakeLiveStep = document.createElement('div');
+		fakeLiveStep.className = 'cv-v4-live-step';
+		fakeLiveStep.append(fakeStepTime);
+		container.querySelector('.vs-chat-body')?.append(fakeLiveStep);
+		expect(getComputedStyle(fakeStepTime).display).toBe('none');
+		fakeLiveStep.remove();
 
 		const scenes = page.getByRole('navigation', { name: 'Scenes' });
 		const s1 = scenes.getByRole('button', { name: 'Scene 1: Intro, at 00:00, 2s' });
@@ -192,6 +213,17 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 		await expect.element(page.getByRole('button', { name: 'Sora' })).toBeVisible();
+		const tabletHeader = container.querySelector('header.tb-bar') as HTMLElement | null;
+		const tabletRail = container.querySelector('nav[aria-label="Scenes"]') as HTMLElement | null;
+		const tabletStage = container.querySelector('.vs-desk-stage-shell') as HTMLElement | null;
+		expect(tabletHeader).not.toBeNull();
+		expect(tabletRail).not.toBeNull();
+		expect(tabletStage).not.toBeNull();
+		expect(tabletRail!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			tabletHeader!.getBoundingClientRect().bottom - 1,
+		);
+		const tBox = tabletStage!.getBoundingClientRect();
+		expect(Math.abs(tBox.width / tBox.height - 16 / 9)).toBeLessThan(0.05);
 	});
 
 	it('preserves exact 390x844 mobile 16:9 stage geometry, >=44px controls, >=16px chat input, and 320px zero overflow', async () => {
@@ -251,6 +283,29 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await page.viewport(320, 640);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+		const mScroll = container.querySelector('.vs-m-scroll') as HTMLElement | null;
+		const mStage = container.querySelector('.vs-m-stage-shell') as HTMLElement | null;
+		const mCard = container.querySelector('.vs-m-controls-card') as HTMLElement | null;
+		const mTransport = container.querySelector('.vs-transport-mobile') as HTMLElement | null;
+		expect(mScroll).not.toBeNull();
+		expect(mStage).not.toBeNull();
+		expect(mCard).not.toBeNull();
+		expect(mTransport).not.toBeNull();
+		expect(mStage!.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			mScroll!.getBoundingClientRect().top + 4,
+		);
+		expect(parseFloat(getComputedStyle(mCard!).borderTopWidth)).toBeGreaterThanOrEqual(1);
+		expect(mCard!.scrollWidth).toBeLessThanOrEqual(mCard!.clientWidth + 1);
+		const ctlButtons = [...mTransport!.querySelectorAll('button')] as HTMLButtonElement[];
+		expect(ctlButtons.length).toBeGreaterThanOrEqual(3);
+		const firstCenterY =
+			ctlButtons[0].getBoundingClientRect().top + ctlButtons[0].getBoundingClientRect().height / 2;
+		for (const btn of ctlButtons) {
+			const r = btn.getBoundingClientRect();
+			expect(r.width).toBeGreaterThanOrEqual(38);
+			expect(r.height).toBeGreaterThanOrEqual(38);
+			expect(Math.abs(r.top + r.height / 2 - firstCenterY)).toBeLessThanOrEqual(4);
+		}
 	});
 
 	it('opens Export MP4 dialog with ProgressBlock scaleX progress, file size, and sanitizes raw errors', async () => {
@@ -288,6 +343,7 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await expect.element(dialog.getByText(/promo-v1\.mp4/)).toBeVisible();
 		await expect.element(dialog.getByText(/1\.5\s*MB/)).toBeVisible();
 		await expect.element(dialog.getByRole('button', { name: 'Download' })).toBeVisible();
+		await expect.element(dialog.getByRole('button', { name: 'Export again' })).toBeVisible();
 
 		await userEvent.keyboard('{Escape}');
 		expect(document.querySelector('[role="dialog"]')).toBeNull();
@@ -297,7 +353,7 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		);
 		await page.getByRole('button', { name: 'Export MP4' }).click();
 		const retryDialog = page.getByRole('dialog', { name: 'Export version 1' });
-		await retryDialog.getByRole('button', { name: 'Export MP4' }).click();
+		await retryDialog.getByRole('button', { name: 'Export again' }).click();
 		const alert = retryDialog.getByRole('alert');
 		await expect.element(alert).toBeVisible();
 		expect(alert.element().textContent).not.toMatch(/504|ERR_FFMPEG_FAIL|render_timeout/);
@@ -321,13 +377,16 @@ describe('VideoStudio (BUILD-04 v4)', () => {
 		await expect.element(page.getByTestId('video-loading')).toHaveAttribute('aria-busy', 'true');
 
 		const onretry = vi.fn();
+		const errTarget = mountTarget();
 		await render(VideoStudio, {
-			target: mountTarget(),
+			target: errTarget,
 			props: { data: makeData({ theme: 'dark' }), error: '500 · ERR_STREAM_LOST', onretry },
 		});
 		const alert = page.getByRole('alert');
 		await expect.element(alert).toBeVisible();
 		expect(alert.element().textContent).not.toMatch(/500|ERR_STREAM_LOST/);
+		expect(errTarget.querySelector('.vs-stage-col [role="alert"]')).not.toBeNull();
+		expect(errTarget.querySelector('.vs-desk-body .vs-rail')).not.toBeNull();
 		await page.getByRole('button', { name: 'Try again' }).click();
 		expect(onretry).toHaveBeenCalledOnce();
 	});

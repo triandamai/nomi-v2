@@ -50,6 +50,8 @@
 		selectedDirectionId?: string | null;
 		showInlineRadios?: boolean;
 		onSelectDirection?: (directionId: string) => void;
+		singleArtboard?: boolean;
+		activeFrameIndex?: number;
 		loading?: boolean;
 		errorTitle?: string;
 		errorDetail?: string;
@@ -77,6 +79,8 @@
 		selectedDirectionId = null,
 		showInlineRadios = false,
 		onSelectDirection,
+		singleArtboard = false,
+		activeFrameIndex = 0,
 		loading = false,
 		errorTitle,
 		errorDetail,
@@ -131,8 +135,16 @@
 		{ value: 'lint', label: m.studio_inspector_checks({ count: model.lintIssues.length }) },
 	]);
 
+	const singleFrameMode = $derived(singleArtboard || (size.w > 0 && size.w < 520));
+	const clampedFrameIndex = $derived(
+		model.frames.length > 0 ? Math.max(0, Math.min(activeFrameIndex, model.frames.length - 1)) : 0,
+	);
+	const activeFrame = $derived(
+		singleFrameMode && model.frames.length > 1 ? (model.frames[clampedFrameIndex] ?? null) : null,
+	);
+
 	const useFrameRadios = $derived(
-		showInlineRadios && directionSlots.length >= 2 && model.frames.length >= directionSlots.length,
+		showInlineRadios && !singleFrameMode && directionSlots.length >= 2 && model.frames.length >= directionSlots.length,
 	);
 
 	$effect(() => {
@@ -195,20 +207,51 @@
 		const styles = hostEl ? getComputedStyle(hostEl) : null;
 		const accentCss = styles?.getPropertyValue('--nv-accent').trim() || undefined;
 		const componentCss = styles?.getPropertyValue('--nv-violet').trim() || undefined;
-		paintOpenPencilSceneCanvas(canvasEl, model, {
-			panX,
-			panY,
-			zoom,
-			hoveredNodeId: panning ? null : hoveredNodeId,
-			selectedNodeId,
-			accentCss,
-			componentCss,
-			sessionId,
-			imageCache,
-			onImageLoad: () => {
-				assetTick += 1;
-			},
-		});
+		const savedClips: Array<{ node: { clipsContent: boolean }; prev: boolean }> = [];
+		const savedVisibility: Array<{ node: { visible: boolean }; prev: boolean }> = [];
+		const enforceClip = (nodeId: string, isTopFrame: boolean) => {
+			const node = model.graph.getNode(nodeId);
+			if (!node) return;
+			if (node.type === 'FRAME' || node.type === 'COMPONENT' || node.type === 'INSTANCE') {
+				const hasTextChild = node.childIds.some((cid) => model.graph.getNode(cid)?.type === 'TEXT');
+				if (isTopFrame || hasTextChild) {
+					savedClips.push({ node, prev: node.clipsContent });
+					node.clipsContent = true;
+				}
+			}
+			for (const cid of node.childIds) {
+				enforceClip(cid, false);
+			}
+		};
+		try {
+			for (const frame of model.frames) {
+				const frameNode = model.graph.getNode(frame.nodeId);
+				if (!frameNode) continue;
+				if (activeFrame && frame.id !== activeFrame.id) {
+					savedVisibility.push({ node: frameNode, prev: frameNode.visible });
+					frameNode.visible = false;
+					continue;
+				}
+				enforceClip(frame.nodeId, true);
+			}
+			paintOpenPencilSceneCanvas(canvasEl, model, {
+				panX,
+				panY,
+				zoom,
+				hoveredNodeId: panning ? null : hoveredNodeId,
+				selectedNodeId,
+				accentCss,
+				componentCss,
+				sessionId,
+				imageCache,
+				onImageLoad: () => {
+					assetTick += 1;
+				},
+			});
+		} finally {
+			for (const entry of savedClips) entry.node.clipsContent = entry.prev;
+			for (const entry of savedVisibility) entry.node.visible = entry.prev;
+		}
 	}
 
 	$effect(() => {
@@ -216,6 +259,7 @@
 		void size.h;
 		void assetTick;
 		void themeTick;
+		void activeFrame;
 		paint();
 	});
 
@@ -345,6 +389,16 @@
 		if (wasDrag || panning) return;
 
 		const at = world(e);
+		if (
+			activeFrame &&
+			(at.worldX < activeFrame.x ||
+				at.worldX > activeFrame.x + activeFrame.width ||
+				at.worldY < activeFrame.y ||
+				at.worldY > activeFrame.y + activeFrame.height)
+		) {
+			onemptyclick?.();
+			return;
+		}
 		if (tool === 'select' && onSelectDirection) {
 			const pickedSlot = directionForWorldPoint(at.worldX, at.worldY);
 			if (pickedSlot) onSelectDirection(pickedSlot.id);
@@ -424,40 +478,72 @@
 	}
 
 	const frameDecorations = $derived(
-		model.frames.map((frame, idx) => {
-			const dirSlot = directionSlots[idx] ?? null;
-			const chosen = Boolean(dirSlot && selectedDirectionId === dirSlot.id);
-			return {
-				id: frame.id,
-				title: frame.title,
-				left: panX + frame.x * zoom,
-				top: panY + frame.y * zoom,
-				labelTop: panY + frame.y * zoom - FRAME_LABEL_GAP,
-				width: frame.width * zoom,
-				height: frame.height * zoom,
-				dirSlot,
-				chosen,
-				idx,
-			};
-		}),
+		errorTitle
+			? []
+			: model.frames.flatMap((frame, idx) => {
+					if (activeFrame && frame.id !== activeFrame.id) return [];
+					const dirSlot = directionSlots[idx] ?? null;
+					const chosen = Boolean(dirSlot && selectedDirectionId === dirSlot.id);
+					return [
+						{
+							id: frame.id,
+							title: frame.title,
+							left: panX + frame.x * zoom,
+							top: panY + frame.y * zoom,
+							labelTop: panY + frame.y * zoom - FRAME_LABEL_GAP,
+							width: frame.width * zoom,
+							height: frame.height * zoom,
+							dirSlot,
+							chosen,
+							idx,
+						},
+					];
+				}),
 	);
 
 	const placedPins = $derived(
-		pins.flatMap((pin) => {
-			const bounds = getStudioTargetBounds(model, pin.pagePath, pin.elementId);
-			if (!bounds) return [];
-			return [
-				{
-					pin,
-					left: panX + (bounds.x + bounds.width * pin.x) * zoom,
-					top: panY + (bounds.y + bounds.height * pin.y) * zoom,
-				},
-			];
-		}),
+		errorTitle
+			? []
+			: pins.flatMap((pin) => {
+					const bounds = getStudioTargetBounds(model, pin.pagePath, pin.elementId);
+					if (!bounds) return [];
+					const rawLeft = panX + (bounds.x + bounds.width * pin.x) * zoom;
+					const rawTop = panY + (bounds.y + bounds.height * pin.y) * zoom;
+					if (activeFrame) {
+						const afLeft = panX + activeFrame.x * zoom;
+						const afTop = panY + activeFrame.y * zoom;
+						const afRight = afLeft + activeFrame.width * zoom;
+						const afBottom = afTop + activeFrame.height * zoom;
+						if (rawLeft < afLeft - 2 || rawLeft > afRight + 2 || rawTop < afTop - 2 || rawTop > afBottom + 2) {
+							return [];
+						}
+					}
+					const fLeft = panX + bounds.x * zoom;
+					const fTop = panY + bounds.y * zoom;
+					const fRight = fLeft + bounds.width * zoom;
+					const fBottom = fTop + bounds.height * zoom;
+					const pad = 6;
+					const pinSize = 24;
+					const left =
+						fRight - fLeft > pinSize + pad * 2
+							? Math.max(fLeft + pad, Math.min(rawLeft, fRight - pinSize - pad))
+							: fLeft + Math.max(0, (fRight - fLeft - pinSize) / 2);
+					const top =
+						fBottom - fTop > pinSize + pad * 2
+							? Math.max(fTop + pad, Math.min(rawTop, fBottom - pinSize - pad))
+							: fTop + Math.max(0, (fBottom - fTop - pinSize) / 2);
+					return [
+						{
+							pin,
+							left,
+							top,
+						},
+					];
+				}),
 	);
 
 	const soraCursor = $derived.by(() => {
-		if (!soraActivity?.active) return null;
+		if (!soraActivity?.active || errorTitle) return null;
 		const vw = size.w || 320;
 		const vh = size.h || 240;
 		const clampPos = (
@@ -466,7 +552,10 @@
 			label: string,
 			box: { left: number; top: number; width: number; height: number } | null,
 		) => {
-			const y = Math.max(8, Math.min(rawY, Math.max(8, vh - 46)));
+			const topPad = Math.min(40, Math.max(8, vh - 120));
+			const bottomPad = isCompact ? 128 : 104;
+			const maxY = Math.max(topPad, vh - bottomPad);
+			const y = Math.max(topPad, Math.min(rawY, maxY));
 			const flipX = rawX > vw * 0.55;
 			if (flipX) {
 				const maxRightX = Math.max(8, vw - 26);
@@ -474,22 +563,33 @@
 				const maxWidth = Math.max(96, Math.min(vw - 16, x + 10));
 				return { x, y, flipX, maxWidth, label, box };
 			}
-			const x = Math.max(8, Math.min(rawX, Math.max(8, vw - 140)));
+			const x = Math.max(8, Math.min(rawX, Math.max(8, vw - Math.min(168, vw - 16))));
 			const maxWidth = Math.max(96, vw - x - 8);
 			return { x, y, flipX, maxWidth, label, box };
 		};
 		const bounds = soraActivity.targetId ? getStudioTargetBounds(model, null, soraActivity.targetId) : null;
 		if (bounds) {
-			const box = {
-				left: panX + bounds.x * zoom,
-				top: panY + bounds.y * zoom,
-				width: Math.max(24, bounds.width * zoom),
-				height: Math.max(24, bounds.height * zoom),
-			};
-			return clampPos(box.left + box.width * 0.62, box.top + box.height * 0.42, soraActivity.label || 'Designing…', box);
+			const overlapsChosen = frameDecorations.some(
+				(f) => f.chosen && f.id === soraActivity.targetId,
+			);
+			const box = overlapsChosen
+				? null
+				: {
+						left: panX + bounds.x * zoom,
+						top: panY + bounds.y * zoom,
+						width: Math.max(24, bounds.width * zoom),
+						height: Math.max(24, bounds.height * zoom),
+					};
+			return clampPos(
+				panX + (bounds.x + bounds.width * 0.62) * zoom,
+				panY + (bounds.y + bounds.height * 0.42) * zoom,
+				soraActivity.label || 'Designing…',
+				box,
+			);
 		}
 		const step = soraActivity.tick + soraDrift;
-		const frame = model.frames[step % Math.max(1, model.frames.length)];
+		const pool = activeFrame ? [activeFrame] : model.frames;
+		const frame = pool[step % Math.max(1, pool.length)];
 		const phase = step * 1.15;
 		if (frame) {
 			const fx = frame.x + frame.width * (0.28 + 0.44 * (0.5 + 0.5 * Math.sin(phase)));
@@ -504,9 +604,33 @@
 		);
 	});
 
+	function clipExportedSvg(rawSvg: string): string {
+		if (!rawSvg || rawSvg.includes('<clipPath')) return rawSvg;
+		const frames = activeFrame ? [activeFrame] : model.frames;
+		if (frames.length === 0) return rawSvg;
+		const openEnd = rawSvg.indexOf('>');
+		const closeStart = rawSvg.lastIndexOf('</svg>');
+		if (openEnd === -1 || closeStart <= openEnd) return rawSvg;
+		const defs = frames
+			.map(
+				(f, i) =>
+					`<clipPath id="op-svg-clip-${i}" clipPathUnits="userSpaceOnUse"><rect x="${f.x}" y="${f.y}" width="${f.width}" height="${f.height}" rx="8" /></clipPath>`,
+			)
+			.join('');
+		const clipId = 'op-svg-clip-0';
+		const head = rawSvg.slice(0, openEnd + 1);
+		const body = rawSvg.slice(openEnd + 1, closeStart);
+		const tail = rawSvg.slice(closeStart);
+		if (frames.length === 1) {
+			return `${head}<defs>${defs}</defs><g clip-path="url(#${clipId})">${body}</g>${tail}`;
+		}
+		return `${head}<defs>${defs}</defs>${body}${tail}`;
+	}
+
 	async function copySceneSvg() {
-		const svg = exportStudioSceneToSVG(model);
-		if (!svg) return;
+		const raw = exportStudioSceneToSVG(model);
+		if (!raw) return;
+		const svg = clipExportedSvg(raw);
 		try {
 			await navigator.clipboard.writeText(svg);
 			copiedSvg = true;
@@ -519,8 +643,9 @@
 	}
 
 	function downloadSceneSvg() {
-		const svg = exportStudioSceneToSVG(model);
-		if (!svg) return;
+		const raw = exportStudioSceneToSVG(model);
+		if (!raw) return;
+		const svg = clipExportedSvg(raw);
 		const url = URL.createObjectURL(new Blob([svg], { type: 'image/svg+xml' }));
 		const a = document.createElement('a');
 		a.href = url;
@@ -629,6 +754,22 @@
 		aria-label={m.studio_canvas_openpencil()}
 	></canvas>
 
+	<svg class="op-clip-defs" aria-hidden="true" width="0" height="0" focusable="false">
+		<defs>
+			{#each frameDecorations as item (item.id)}
+				<clipPath id={`op-frame-clip-${item.idx}`} clipPathUnits="userSpaceOnUse">
+					<rect
+						x="0"
+						y="0"
+						width={Math.max(0, item.width)}
+						height={Math.max(0, item.height)}
+						rx={Math.max(0, Math.min(8, item.width * 0.04))}
+					/>
+				</clipPath>
+			{/each}
+		</defs>
+	</svg>
+
 	<div class="op-overlay" aria-hidden="true">
 		{#each frameDecorations as item (item.id)}
 			<div
@@ -638,6 +779,7 @@
 				style:top={`${item.top}px`}
 				style:width={`${item.width}px`}
 				style:height={`${item.height}px`}
+				style:clip-path={`url(#op-frame-clip-${item.idx})`}
 			></div>
 			{#if !useFrameRadios}
 				<span
@@ -833,6 +975,14 @@
 		-webkit-user-select: none;
 	}
 
+	.op-clip-defs {
+		position: absolute;
+		width: 0;
+		height: 0;
+		overflow: hidden;
+		pointer-events: none;
+	}
+
 	.op-overlay {
 		position: absolute;
 		inset: 0;
@@ -842,15 +992,17 @@
 
 	.op-frame-ring {
 		position: absolute;
+		box-sizing: border-box;
+		overflow: hidden;
 		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-img-outline);
+		border: 1px solid var(--nv-border-strong);
 		box-shadow: var(--nv-shadow-card);
 		transition: border-color var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
 	}
 
 	.op-frame-ring[data-chosen='true'] {
-		border: 2px solid var(--nv-accent);
-		box-shadow: 0 0 0 3px var(--nv-accent-soft), var(--nv-shadow-card);
+		border: 1.5px solid var(--nv-accent);
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.op-frame-label {
@@ -950,12 +1102,12 @@
 		z-index: 7;
 		display: grid;
 		place-items: center;
-		min-width: 28px;
-		height: 28px;
-		padding-inline: 6px;
-		transform: translate(-4px, -100%);
+		min-width: 24px;
+		height: 24px;
+		padding-inline: 5px;
+		transform: translate(0, 0);
 		border: 2px solid var(--nv-surface);
-		border-radius: 14px 14px 14px 3px;
+		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font: 600 var(--nv-text-meta) / 1 inherit;
@@ -964,7 +1116,7 @@
 		touch-action: manipulation;
 		user-select: none;
 		-webkit-user-select: none;
-		box-shadow: var(--nv-shadow-float);
+		box-shadow: var(--nv-shadow-card);
 		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
@@ -975,7 +1127,7 @@
 	}
 
 	.op-pin:active {
-		transform: translate(-4px, -100%) scale(0.95);
+		transform: scale(0.95);
 	}
 
 	.op-status-layer {
@@ -1072,8 +1224,8 @@
 		align-items: center;
 		justify-content: center;
 		min-width: 0;
-		min-height: 32px;
-		padding-inline: 8px;
+		min-height: 38px;
+		padding-inline: 10px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid transparent;
 		background: transparent;
@@ -1208,7 +1360,7 @@
 		position: absolute;
 		top: 0;
 		left: 0;
-		border: 2px solid var(--nv-accent);
+		border: 1.5px dashed var(--nv-accent);
 		border-radius: var(--nv-r-xs);
 		background: var(--nv-accent-soft);
 	}
@@ -1218,6 +1370,7 @@
 		top: 0;
 		left: 0;
 		z-index: 15;
+		box-sizing: border-box;
 		display: inline-flex;
 		max-width: calc(100% - 16px);
 		align-items: flex-start;
@@ -1283,6 +1436,12 @@
 		}
 		50% {
 			opacity: 0.45;
+		}
+	}
+
+	@media (max-width: 1023px) {
+		.op-frame-radio {
+			min-height: 38px;
 		}
 	}
 

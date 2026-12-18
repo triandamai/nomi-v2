@@ -500,6 +500,64 @@ describe('IssuesPanel', () => {
 		});
 		expect(errBoardHost.textContent).not.toMatch(RAW_ERROR_CODE_RE);
 	});
+
+	it('fixes 1 pt / 2 pts pluralization, tailored CTA copy, 320px stacked actions, and tablet 2x2 vs narrow inline layout', async () => {
+		await page.viewport(1280, 800);
+		const onMove = vi.fn();
+		const onRetryIssue = vi.fn();
+		const onAskKodaFix = vi.fn();
+
+		const deskHost = inRoot(900, 'dark');
+		await render(IssuesPanel, {
+			target: deskHost,
+			props: { columns: SAMPLE_BOARD, onMove, onRetryIssue, onAskKodaFix },
+		});
+		expect(deskHost.textContent).toContain('1 pt');
+		expect(deskHost.textContent).not.toContain('1 pts');
+		expect(deskHost.textContent).toContain('2 pts');
+		expect(deskHost.textContent).toContain('Ask Koda to build');
+		expect(deskHost.textContent).toContain('Ask Koda to fix');
+		deskHost.remove();
+
+		await page.viewport(820, 1180);
+		const tabletWide = inRoot(780, 'dark');
+		await render(IssuesPanel, {
+			target: tabletWide,
+			props: { columns: SAMPLE_BOARD, onMove, onRetryIssue, onAskKodaFix },
+		});
+		const wideBoard = tabletWide.querySelector('.ip-board') as HTMLElement;
+		expect(getComputedStyle(wideBoard).display).toBe('grid');
+		tabletWide.remove();
+
+		const tabletNarrow = inRoot(450, 'light');
+		await render(IssuesPanel, {
+			target: tabletNarrow,
+			props: { columns: SAMPLE_BOARD, onMove, onRetryIssue, onAskKodaFix },
+		});
+		const narrowTabs = tabletNarrow.querySelector('[role="tablist"]') as HTMLElement;
+		expect(getComputedStyle(narrowTabs).display).not.toBe('none');
+		expect(tabletNarrow.scrollWidth).toBeLessThanOrEqual(tabletNarrow.clientWidth);
+		tabletNarrow.remove();
+
+		await page.viewport(320, 640);
+		const mob320 = inRoot(320, 'dark');
+		await render(IssuesPanel, {
+			target: mob320,
+			props: { columns: SAMPLE_BOARD, onMove, onRetryIssue, onAskKodaFix },
+		});
+		const failedCard = mob320.querySelector('[data-card="11"]') as HTMLElement;
+		const cardRect = failedCard.getBoundingClientRect();
+		const retryBtn = page.getByRole('button', { name: 'Try again' }).element() as HTMLElement;
+		const fixBtn = page.getByRole('button', { name: 'Ask Koda to fix' }).element() as HTMLElement;
+		const retryRect = retryBtn.getBoundingClientRect();
+		const fixRect = fixBtn.getBoundingClientRect();
+		expect(fixRect.top).toBeGreaterThanOrEqual(retryRect.bottom - 1);
+		expect(retryRect.right).toBeLessThanOrEqual(cardRect.right + 1);
+		expect(fixRect.right).toBeLessThanOrEqual(cardRect.right + 1);
+		expect(retryRect.height).toBeGreaterThanOrEqual(44);
+		expect(fixRect.height).toBeGreaterThanOrEqual(44);
+		expect(mob320.scrollWidth).toBeLessThanOrEqual(mob320.clientWidth);
+	});
 });
 
 describe('DomainSeoPanel', () => {
@@ -563,6 +621,56 @@ describe('DomainSeoPanel', () => {
 		expect(emptyDomHost.textContent).toContain('No address yet');
 		expect(emptyDomHost.textContent).toContain('Use your own domain');
 		expect(emptyDomHost.textContent).not.toMatch(RAW_ERROR_CODE_RE);
+	});
+
+	it('renders stacked DNS record cards with unclipped values, copy buttons >=38px, status pills, and neutral disabled button at <=520px', async () => {
+		for (const [vpW, vpH, hostW, theme] of [
+			[820, 1180, 450, 'dark'],
+			[390, 844, 390, 'light'],
+			[320, 640, 320, 'dark'],
+		] as const) {
+			await page.viewport(vpW, vpH);
+			const domHost = inRoot(hostW, theme);
+			await render(DomainSeoPanel, {
+				target: domHost,
+				props: {
+					mode: 'domain',
+					address: SAMPLE_ADDRESS,
+					ownDomains: SAMPLE_OWN_DOMAINS,
+					liveUrl: SAMPLE_ADDRESS.url,
+					newDomain: '',
+					renaming: true,
+					subdomainName: 'warung-kopi',
+				},
+			});
+
+			const card = domHost.querySelector('section[aria-label="kopikita.id"]') as HTMLElement;
+			const cardRect = card.getBoundingClientRect();
+			const rows = Array.from(card.querySelectorAll('tbody tr')) as HTMLElement[];
+			expect(rows.length).toBe(2);
+			for (const row of rows) {
+				expect(getComputedStyle(row).display).toBe('grid');
+				const rowRect = row.getBoundingClientRect();
+				expect(rowRect.right).toBeLessThanOrEqual(cardRect.right + 1);
+			}
+			const copyBtns = Array.from(card.querySelectorAll('.dm-copy-btn')) as HTMLElement[];
+			expect(copyBtns.length).toBe(2);
+			for (const btn of copyBtns) {
+				const br = btn.getBoundingClientRect();
+				expect(br.width).toBeGreaterThanOrEqual(38);
+				expect(br.height).toBeGreaterThanOrEqual(38);
+				expect(br.right).toBeLessThanOrEqual(cardRect.right + 1);
+			}
+			const thead = card.querySelector('thead') as HTMLElement;
+			expect(getComputedStyle(thead).display).toBe('none');
+			const addBtn = page.getByRole('button', { name: 'Add domain' }).element() as HTMLButtonElement;
+			expect(addBtn.disabled).toBe(true);
+			expect(getComputedStyle(addBtn).opacity).toBe('1');
+			const subInput = domHost.querySelector('input') as HTMLInputElement;
+			expect(parseFloat(getComputedStyle(subInput).fontSize)).toBeGreaterThanOrEqual(16);
+			expect(domHost.scrollWidth).toBeLessThanOrEqual(domHost.clientWidth);
+			domHost.remove();
+		}
 	});
 });
 
@@ -767,6 +875,63 @@ describe('PublishShareExportDialogs', () => {
 		});
 		await userEvent.click(page.getByRole('button', { name: 'Stop publish' }));
 		expect(onStopPublish).toHaveBeenCalledTimes(1);
+	});
+
+	it('renders Share dialog as mobile bottom-sheet with unclipped WhatsApp/Telegram above sticky footer and stacked toggle at <=360px', async () => {
+		for (const [vpW, vpH, theme] of [
+			[390, 844, 'dark'],
+			[320, 568, 'light'],
+		] as const) {
+			await page.viewport(vpW, vpH);
+			const shareHost = inRoot(vpW, theme);
+			await render(PublishShareExportDialogs, {
+				target: shareHost,
+				props: {
+					projectId: 'proj-kopi',
+					projectName: 'warung-kopi',
+					liveUrl: 'https://warungkopi.apps.nomi.build',
+					shownUrl: 'warungkopi.apps.nomi.build',
+					nextNumber: 3,
+					unpublishedChanges: 0,
+					shareOpen: true,
+					sharePreview: { title: 'Warung Kopi', description: 'Menu kopi harian' },
+					showcased: false,
+					canEditShowcase: true,
+					onToggleShowcase: vi.fn(),
+					onInvitePeople: vi.fn(),
+					onEditSeo: vi.fn(),
+					onCloseShare: vi.fn(),
+				},
+			});
+
+			const panel = document.querySelector('.nv-dlg-panel') as HTMLElement;
+			const body = panel.querySelector('.nv-dlg-body') as HTMLElement;
+			const foot = panel.querySelector('.nv-dlg-foot') as HTMLElement;
+			const panelStyle = getComputedStyle(panel);
+			expect(panelStyle.borderTopLeftRadius).toBe('20px');
+			expect(panelStyle.borderTopRightRadius).toBe('20px');
+
+			body.scrollTop = body.scrollHeight;
+			const footRect = foot.getBoundingClientRect();
+			const waLink = panel.querySelector('a[href^="https://wa.me/?text="]') as HTMLElement;
+			const tgLink = panel.querySelector('a[href^="https://t.me/share/url"]') as HTMLElement;
+			for (const link of [waLink, tgLink]) {
+				const lr = link.getBoundingClientRect();
+				expect(lr.height).toBeGreaterThanOrEqual(38);
+				expect(lr.bottom).toBeLessThanOrEqual(footRect.top + 1);
+				expect(lr.right).toBeLessThanOrEqual(panel.getBoundingClientRect().right + 1);
+			}
+
+			if (vpW <= 360) {
+				const visRow = panel.querySelector('.pse-vis-row') as HTMLElement;
+				const visCopy = visRow.querySelector('.pse-vis-copy') as HTMLElement;
+				const seg = visRow.querySelector('[role="radiogroup"]') as HTMLElement;
+				expect(seg.getBoundingClientRect().top).toBeGreaterThanOrEqual(visCopy.getBoundingClientRect().bottom - 1);
+				expect(seg.getBoundingClientRect().width).toBeGreaterThanOrEqual(visRow.getBoundingClientRect().width - 2);
+			}
+
+			shareHost.remove();
+		}
 	});
 
 	it('meets mobile 390px and 320px zero-overflow, >=44px button height, and >=16px input rules across all panels', async () => {

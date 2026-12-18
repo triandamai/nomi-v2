@@ -2,7 +2,7 @@
 
 Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read the story before you change a page, and update it in the same PR.
 
-51 stories · 15 designed · 16 proposed · 8 building · 12 shipped
+51 stories · 22 designed · 9 proposed · 8 building · 12 shipped
 
 ## How this works
 
@@ -62,14 +62,14 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 | ID | Story | Routes | Status |
 |---|---|---|---|
 | [BUILD-01](flows/BUILD-01-build-workspace.md) | Build an app with Koda and watch the preview | `/(app)/projects/[id]` | `designed` |
-| [BUILD-02](flows/BUILD-02-design-with-sora.md) | Compare and pick a design with Sora | `/(app)/chat/[id]/design` | `proposed` |
-| [BUILD-03](flows/BUILD-03-deck-studio.md) | Review and export a deck | `/(app)/projects/[id]` | `proposed` |
-| [BUILD-04](flows/BUILD-04-video-studio.md) | Review and export a video | `/(app)/projects/[id]` | `proposed` |
+| [BUILD-02](flows/BUILD-02-design-with-sora.md) | Compare and pick a design with Sora | `/(app)/chat/[id]/design` | `designed` |
+| [BUILD-03](flows/BUILD-03-deck-studio.md) | Review and export a deck | `/(app)/projects/[id]` | `designed` |
+| [BUILD-04](flows/BUILD-04-video-studio.md) | Review and export a video | `/(app)/projects/[id]` | `designed` |
 | [BUILD-05](flows/BUILD-05-code-and-console.md) | Read the code and the live logs | `/(app)/projects/[id]` | `designed` |
 | [BUILD-06](flows/BUILD-06-data-and-ops.md) | Inspect data, secrets and health | `/(app)/projects/[id]` | `designed` |
 | [BUILD-07](flows/BUILD-07-publish-and-export.md) | Publish, roll back, or take my code with me | `/(app)/projects/[id]` | `designed` |
-| [BUILD-08](flows/BUILD-08-presence-and-cursors.md) | See who is here and where they are looking | `/(app)/projects/[id]` | `proposed` |
-| [BUILD-09](flows/BUILD-09-turn-queue-and-requests.md) | Take turns with Koda and approve publishes together | `/(app)/projects/[id]` | `proposed` |
+| [BUILD-08](flows/BUILD-08-presence-and-cursors.md) | See who is here and where they are looking | `/(app)/projects/[id]` | `designed` |
+| [BUILD-09](flows/BUILD-09-turn-queue-and-requests.md) | Take turns with Koda and approve publishes together | `/(app)/projects/[id]` | `designed` |
 
 ## APPS — Apps hub
 
@@ -77,8 +77,8 @@ Every user-facing flow in Nomi, one story per file in [`flows/`](flows/). Read t
 |---|---|---|---|
 | [APPS-01](flows/APPS-01-apps-list.md) | Find and open my apps | `/(app)/projects` | `designed` |
 | [APPS-02](flows/APPS-02-create-or-import.md) | Create a new app or import a repo | `/(app)/projects` | `designed` |
-| [APPS-03](flows/APPS-03-manage-an-app.md) | Rename, move, transfer or delete an app | `/(app)/projects` | `proposed` |
-| [APPS-04](flows/APPS-04-usage-and-issues.md) | Check traffic, usage and problems of a live app | `/(app)/projects/[id]` | `proposed` |
+| [APPS-03](flows/APPS-03-manage-an-app.md) | Rename, move, transfer or delete an app | `/(app)/projects` | `designed` |
+| [APPS-04](flows/APPS-04-usage-and-issues.md) | Check traffic, usage and problems of a live app | `/(app)/projects/[id]` | `designed` |
 
 ## INBOX — Inbox and approvals
 

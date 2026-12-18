@@ -4,6 +4,7 @@
 	import {
 		Activity,
 		AlertTriangle,
+		ArrowUpRight,
 		Check,
 		ChevronDown,
 		ChevronLeft,
@@ -13,7 +14,6 @@
 		Copy,
 		Database,
 		Download,
-		Ellipsis,
 		Eye,
 		FileCode,
 		FileText,
@@ -21,17 +21,26 @@
 		Globe,
 		History,
 		Hourglass,
+		House,
+		Inbox,
 		KeyRound,
+		Layers,
+		LayoutGrid,
 		Link,
 		MessageSquare,
+		Monitor,
+		Moon,
 		Palette,
+		PanelLeft,
 		Plus,
 		Rocket,
 		Search,
 		Settings,
 		Share2,
+		Smartphone,
 		SquareKanban,
 		SquareTerminal,
+		Sun,
 		Trash2,
 		Users,
 		X,
@@ -57,6 +66,7 @@
 	import Popover from '$lib/ui/primitives/Popover.svelte';
 	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
+	import AppShell from '$lib/ui/shells/AppShell.svelte';
 	import BuildConsole, { type ConsoleLine } from '$lib/ui/blocks/BuildConsole.svelte';
 	import MilestoneCard from '$lib/ui/blocks/MilestoneCard.svelte';
 	import PresenceStrip, {
@@ -158,14 +168,48 @@
 		}
 	});
 
-	let chatWidth = $state(350);
+	let railOpen = $state(typeof window === 'undefined' ? true : window.innerWidth >= 1024);
+	let isTablet = $state(
+		typeof window !== 'undefined' && window.innerWidth <= 1023 && window.innerWidth > 768,
+	);
+	let compactPlaceholder = $state(typeof window !== 'undefined' && window.innerWidth <= 380);
+	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 300 : 350);
 	let tabletPane = $state<'leading' | 'trailing'>('leading');
 	let dropping = $state(false);
 	let consoleOpen = $state(false);
 	let consoleClearedAt = $state(0);
 	let versionsOpen = $state(false);
 	let renameDraft = $state('');
-	let drawerEl = $state<HTMLElement>();
+	let inlinePanelEl = $state<HTMLElement>();
+
+	$effect(() => {
+		if (typeof window === 'undefined') return;
+		const mqTablet = window.matchMedia('(max-width: 1023px)');
+		const mqMobile = window.matchMedia('(max-width: 768px)');
+		const mqCompact = window.matchMedia('(max-width: 380px)');
+		const sync = () => {
+			const narrow = mqTablet.matches;
+			const mobile = mqMobile.matches;
+			isTablet = narrow && !mobile;
+			compactPlaceholder = mqCompact.matches;
+			if (narrow) {
+				railOpen = false;
+				if (chatWidth > 320) chatWidth = 300;
+			} else {
+				railOpen = true;
+				if (chatWidth === 300) chatWidth = 350;
+			}
+		};
+		sync();
+		mqTablet.addEventListener('change', sync);
+		mqMobile.addEventListener('change', sync);
+		mqCompact.addEventListener('change', sync);
+		return () => {
+			mqTablet.removeEventListener('change', sync);
+			mqMobile.removeEventListener('change', sync);
+			mqCompact.removeEventListener('change', sync);
+		};
+	});
 
 	let mobileSheet = $state<PhoneSheet | null>(null);
 	let mobileScreen = $state<MobileScreen | null>(null);
@@ -348,7 +392,7 @@
 
 	$effect(() => {
 		if (!phone.current && ws.sheet) {
-			void tick().then(() => drawerEl?.focus());
+			void tick().then(() => inlinePanelEl?.focus());
 		}
 	});
 
@@ -393,18 +437,55 @@
 				: 'idle',
 	);
 
-	const desktopTools = $derived(
-		[
-			...(ws.deploy ? [{ id: 'deployments' as ToolSheet, label: m.workspace_deployments(), icon: History }] : []),
-			{ id: 'issues' as ToolSheet, label: m.workspace_issues(), icon: SquareKanban },
-			...(data.address ? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Link }] : []),
-			{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search },
-			...(ws.deploy ? [{ id: 'monitor' as ToolSheet, label: m.workspace_monitor(), icon: Activity }] : []),
-			{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins },
-			...(data.database ? [{ id: 'database' as ToolSheet, label: m.workspace_database(), icon: Database }] : []),
-			{ id: 'settings' as ToolSheet, label: m.project_settings(), icon: Settings },
-		],
-	);
+	const appVersionLabel = $derived(`v${ws.liveNumber ?? ws.project.version}`);
+
+	const railOpsTools = $derived([
+		...(data.database
+			? [{ id: 'database' as ToolSheet, label: m.workspace_database(), icon: Database, count: 0 }]
+			: []),
+		...(ws.deploy
+			? [
+					{
+						id: 'deployments' as ToolSheet,
+						label: m.workspace_deployments(),
+						icon: History,
+						count: ws.rows.length,
+					},
+				]
+			: []),
+		{ id: 'issues' as ToolSheet, label: m.workspace_issues(), icon: SquareKanban, count: 0 },
+		...(ws.deploy
+			? [{ id: 'monitor' as ToolSheet, label: m.workspace_monitor(), icon: Activity, count: 0 }]
+			: []),
+		{ id: 'usage' as ToolSheet, label: m.workspace_usage(), icon: Coins, count: 0 },
+	]);
+
+	const railShipTools = $derived([
+		...(data.address
+			? [{ id: 'domain' as ToolSheet, label: m.workspace_domain(), icon: Globe, count: 0 }]
+			: []),
+		{ id: 'seo' as ToolSheet, label: m.workspace_seo(), icon: Search, count: 0 },
+		...(ws.people
+			? [{ id: 'people' as ToolSheet, label: 'Team & Access', icon: Users, count: peopleCount }]
+			: []),
+		...(ws.secrets
+			? [
+					{
+						id: 'environment' as ToolSheet,
+						label: 'Secrets',
+						icon: KeyRound,
+						count: ws.secrets.secrets.length,
+					},
+				]
+			: []),
+		{ id: 'settings' as ToolSheet, label: `App ${m.project_settings()}`, icon: Settings, count: 0 },
+	]);
+
+	const railBuildViews = $derived([
+		{ id: 'preview' as PaneView, label: m.workspace_preview(), icon: Eye },
+		{ id: 'design' as PaneView, label: m.workspace_design(), icon: Palette },
+		{ id: 'code' as PaneView, label: m.workspace_code(), icon: Code },
+	]);
 
 	const stageViewOptions = $derived(
 		ws.paneViews.map((id) => ({
@@ -412,13 +493,47 @@
 			label:
 				id === 'preview'
 					? m.workspace_preview()
-					: id === 'design'
-						? m.workspace_design()
-						: id === 'code'
-							? m.workspace_code()
+					: id === 'code'
+						? m.workspace_code()
+						: id === 'design'
+							? m.workspace_design()
 							: m.workspace_terminal(),
 		})),
 	);
+
+	const mobileStageLabel = $derived(
+		mobileScreen === 'code' || mobileScreen === 'file'
+			? m.workspace_code()
+			: mobileScreen === 'design'
+				? m.workspace_design()
+				: mobileScreen === 'terminal'
+					? m.workspace_terminal()
+					: m.ws_preview(),
+	);
+
+	function selectStageView(next: PaneView) {
+		ws.sheet = null;
+		ws.view = next;
+		tabletPane = 'trailing';
+		if (isTablet) railOpen = false;
+	}
+
+	function selectRailTool(id: ToolSheet) {
+		ws.sheet = ws.sheet === id ? null : id;
+		tabletPane = 'trailing';
+		if (isTablet) railOpen = false;
+	}
+
+	function toggleConsoleFromRail() {
+		if (ws.sheet) ws.sheet = null;
+		consoleOpen = !consoleOpen;
+		tabletPane = 'trailing';
+		if (isTablet) railOpen = false;
+	}
+
+	function toggleWorkspaceTheme() {
+		themeCtx?.changeTheme(theme === 'dark' ? 'light' : 'dark');
+	}
 
 	const presenceMembers = $derived<PresenceMember[]>([
 		...ws.peers.map((person) => ({
@@ -664,8 +779,19 @@
 
 	function handleWindowKeyDown(event: KeyboardEvent) {
 		if (event.key !== 'Escape') return;
+		if (phone.current) {
+			if (mobileSheet === 'tools') {
+				event.preventDefault();
+				shutMobileSheet();
+			}
+			return;
+		}
+		if (isTablet && railOpen) {
+			event.preventDefault();
+			railOpen = false;
+			return;
+		}
 		if (
-			phone.current ||
 			!ws.sheet ||
 			ws.dialog ||
 			ws.removingDomain ||
@@ -870,7 +996,13 @@
 	{/if}
 {/snippet}
 
-<div class="ws-root" data-nv-root data-theme={theme} data-mobile={phone.current ? 'true' : undefined}>
+<div
+	class="ws-root"
+	data-nv-root
+	data-theme={theme}
+	data-mobile={phone.current ? 'true' : undefined}
+	data-mobile-pane={phone.current ? (mobileTab === 'chat' ? 'chat' : 'stage') : undefined}
+>
 	{#if phone.current}
 		<Toast items={mobileToastEntries} />
 
@@ -1138,132 +1270,146 @@
 				{/if}
 			</div>
 		{:else}
-			<header class="ws-m-nav">
-				<button
-					type="button"
-					class="ws-m-icon-btn"
-					aria-label={m.mobile_back()}
-					onclick={() => void goto('/projects')}
-				>
-					<Icon icon={ChevronLeft} size={20} />
-				</button>
-				<div class="ws-m-id">
-					<h1 class="ws-m-title">{ws.project.name}</h1>
-					<p class="ws-m-status">
-						<span class="ws-m-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
-						<span>{mobileStatusLine}</span>
-					</p>
-				</div>
-				<div class="ws-m-trail">
-					{#if mobilePill.kind === 'ready'}
+			<header class="ws-m-build-bar">
+				<div class="ws-m-build-top">
+					<div class="ws-m-build-id">
 						<button
 							type="button"
-							class="ws-m-pub"
-							aria-haspopup="dialog"
-							onclick={mobilePill.onpublish}
+							class="ws-m-back-btn"
+							aria-label={m.mobile_back()}
+							onclick={() => void goto('/projects')}
 						>
-							<Icon icon={Rocket} size={14} />
-							<span>{m.pb_publish_count({ count: mobilePill.count })}</span>
+							<Icon icon={ChevronLeft} size={19} />
 						</button>
-					{:else if mobilePill.kind === 'publishing'}
+						<Mascot agent="koda" size={20} live mood={kodaMood} />
+						<h1 class="ws-m-title">{ws.project.name}</h1>
+					</div>
+					<div class="ws-m-trail">
 						<button
 							type="button"
-							class="ws-m-pill"
+							class="ws-m-tool-btn"
+							aria-label={m.project_options()}
 							aria-haspopup="dialog"
-							onclick={() => (ws.confirming = true)}
+							onclick={() => openMobileSheet('tools')}
 						>
-							<span class="ws-spin" aria-hidden="true"></span>
-							<span>{m.ws_publishing({ elapsed: mobilePill.elapsed })}</span>
+							<Icon icon={LayoutGrid} size={16} />
 						</button>
-					{:else if mobilePill.kind === 'failed'}
-						{#if mobilePill.onretry}
+						{#if mobilePill.kind === 'ready'}
+							<button
+								type="button"
+								class="ws-m-pub"
+								aria-haspopup="dialog"
+								onclick={mobilePill.onpublish}
+							>
+								<Icon icon={Rocket} size={13} />
+								<span class="ws-m-pub-lbl">{m.ws_publish()}</span>
+								<span class="ws-m-pub-num">{mobilePill.count}</span>
+							</button>
+						{:else if mobilePill.kind === 'publishing'}
 							<button
 								type="button"
 								class="ws-m-pill"
-								data-danger="true"
 								aria-haspopup="dialog"
-								onclick={mobilePill.onretry}
+								onclick={() => (ws.confirming = true)}
 							>
-								<Icon icon={AlertTriangle} size={14} />
-								<span>{m.pb_failed_retry()}</span>
+								<span class="ws-spin" aria-hidden="true"></span>
+								<span>{m.ws_publishing({ elapsed: mobilePill.elapsed })}</span>
 							</button>
-						{:else}
-							<Badge tone="danger">{m.pb_failed()}</Badge>
+						{:else if mobilePill.kind === 'failed'}
+							{#if mobilePill.onretry}
+								<button
+									type="button"
+									class="ws-m-pill"
+									data-danger="true"
+									aria-haspopup="dialog"
+									onclick={mobilePill.onretry}
+								>
+									<Icon icon={AlertTriangle} size={13} />
+									<span>{m.pb_failed_retry()}</span>
+								</button>
+							{:else}
+								<Badge tone="danger">{m.pb_failed()}</Badge>
+							{/if}
+						{:else if mobilePill.kind === 'idle'}
+							<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+						{:else if mobilePill.kind === 'ask'}
+							<button
+								type="button"
+								class="ws-m-tool-btn"
+								aria-label={m.publish_ask()}
+								disabled={mobilePill.busy}
+								onclick={mobilePill.onask}
+							>
+								<Icon icon={Rocket} size={16} />
+							</button>
+						{:else if mobilePill.kind === 'asked'}
+							<button
+								type="button"
+								class="ws-m-tool-btn"
+								aria-label={m.publish_asked()}
+								aria-haspopup="dialog"
+								onclick={mobilePill.onopen}
+							>
+								<Icon icon={Hourglass} size={16} />
+							</button>
 						{/if}
-					{:else if mobilePill.kind === 'idle'}
-						<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
-					{:else if mobilePill.kind === 'ask'}
+					</div>
+				</div>
+
+				<div class="ws-m-seg-row">
+					<div
+						role="radiogroup"
+						aria-label={m.ws_switch()}
+						tabindex="-1"
+						class="ws-m-switch"
+						onkeydown={handleMobileSwitchKeyDown}
+					>
 						<button
+							bind:this={mobileSwitchBtns[0]}
 							type="button"
-							class="ws-m-icon-btn"
-							aria-label={m.publish_ask()}
-							disabled={mobilePill.busy}
-							onclick={mobilePill.onask}
+							role="radio"
+							aria-checked={mobileTab === 'chat'}
+							tabindex={mobileTab === 'chat' ? 0 : -1}
+							class="ws-m-switch-btn"
+							data-active={mobileTab === 'chat' ? 'true' : undefined}
+							onclick={() => (ws.workspaceView = 'chat')}
 						>
-							<Icon icon={Rocket} size={18} />
+							<Icon icon={MessageSquare} size={14} />
+							<span>{m.ws_chat()}</span>
 						</button>
-					{:else if mobilePill.kind === 'asked'}
 						<button
+							bind:this={mobileSwitchBtns[1]}
 							type="button"
-							class="ws-m-icon-btn"
-							aria-label={m.publish_asked()}
-							aria-haspopup="dialog"
-							onclick={mobilePill.onopen}
+							role="radio"
+							aria-checked={mobileTab === 'preview'}
+							tabindex={mobileTab === 'preview' ? 0 : -1}
+							class="ws-m-switch-btn"
+							data-active={mobileTab === 'preview' ? 'true' : undefined}
+							onclick={() => (ws.workspaceView = 'pane')}
 						>
-							<Icon icon={Hourglass} size={18} />
+							<Icon icon={Eye} size={14} />
+							<span>{mobileStageLabel}</span>
+							{#if mobileChanges > 0}
+								<span class="ws-m-count">{mobileChanges}</span>
+							{/if}
 						</button>
-					{/if}
+					</div>
 					<button
 						type="button"
-						class="ws-m-icon-btn"
-						aria-label={m.project_options()}
-						aria-haspopup="dialog"
-						onclick={() => openMobileSheet('tools')}
+						class="ws-m-console-btn"
+						data-open={consoleOpen || consoleErrorCount > 0 ? 'true' : undefined}
+						aria-label="Toggle console"
+						aria-pressed={consoleOpen}
+						onclick={() => {
+							ws.workspaceView = 'pane';
+							consoleOpen = !consoleOpen;
+						}}
 					>
-						<Icon icon={Ellipsis} size={20} />
+						<Icon icon={SquareTerminal} size={15} />
+						<span class="ws-m-console-dot" data-err={consoleErrorCount > 0 ? 'true' : undefined} aria-hidden="true"></span>
 					</button>
 				</div>
 			</header>
-
-			<div class="ws-m-switch-wrap">
-				<div
-					role="radiogroup"
-					aria-label={m.ws_switch()}
-					tabindex="-1"
-					class="ws-m-switch"
-					onkeydown={handleMobileSwitchKeyDown}
-				>
-					<button
-						bind:this={mobileSwitchBtns[0]}
-						type="button"
-						role="radio"
-						aria-checked={mobileTab === 'chat'}
-						tabindex={mobileTab === 'chat' ? 0 : -1}
-						class="ws-m-switch-btn"
-						data-active={mobileTab === 'chat' ? 'true' : undefined}
-						onclick={() => (ws.workspaceView = 'chat')}
-					>
-						<Icon icon={MessageSquare} size={15} />
-						<span>{m.ws_chat()}</span>
-					</button>
-					<button
-						bind:this={mobileSwitchBtns[1]}
-						type="button"
-						role="radio"
-						aria-checked={mobileTab === 'preview'}
-						tabindex={mobileTab === 'preview' ? 0 : -1}
-						class="ws-m-switch-btn"
-						data-active={mobileTab === 'preview' ? 'true' : undefined}
-						onclick={() => (ws.workspaceView = 'pane')}
-					>
-						<Icon icon={Eye} size={15} />
-						<span>{m.ws_preview()}</span>
-						{#if mobileChanges > 0}
-							<span class="ws-m-count">{mobileChanges}</span>
-						{/if}
-					</button>
-				</div>
-			</div>
 
 			{#if ws.peers.length > 0}
 				<div class="ws-m-presence-strip">
@@ -1286,6 +1432,7 @@
 				<ChatView
 					{data}
 					pane
+					placeholder={compactPlaceholder ? 'Ask Koda...' : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
 					onactivity={() => void ws.loadQueue()}
@@ -1332,6 +1479,24 @@
 						onUseDevice={ws.useDevice}
 						onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
 					/>
+					{#if consoleOpen}
+						<div class="ws-m-console-dock">
+							<BuildConsole
+								bind:open={consoleOpen}
+								lines={consoleLines}
+								title={m.sandbox_terminal_run()}
+								emptyLabel={m.sandbox_terminal_empty()}
+								onCopy={() => {}}
+								onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}
+								onFix={ws.sandboxPhase === 'failed'
+									? () => {
+											ws.askToFix();
+											void toMobileChat(false);
+										}
+									: undefined}
+							/>
+						</div>
+					{/if}
 					<div class="ws-m-ask-wrap">
 						<button type="button" class="ws-m-ask-btn" onclick={() => void toMobileChat(true)}>
 							<Mascot agent="koda" size={20} live={false} />
@@ -1342,140 +1507,177 @@
 			{/if}
 		{/if}
 
-		<Dialog
-			open={mobileSheet === 'tools'}
-			title={ws.project.name}
-			subtitle={ws.liveUrl && ws.liveNumber
-				? m.pb_tools_live({ kind: mobileKind, number: ws.liveNumber })
-				: m.pb_tools_sub({ kind: mobileKind, status: ws.status.label })}
-			onclose={() => closeMobileSheet('tools')}
-		>
-			<div class="ws-m-sheet-list">
-				{#if ws.deploy}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('deployments')}>
-						<Icon icon={History} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_deployments()}</span></span>
-						{#if ws.rows.length}<span class="ws-m-row-end">{ws.rows.length}</span>{/if}
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				{#if data.address}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('domain')}>
-						<Icon icon={Link} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_domain()}</span></span>
-						<span class="ws-m-row-end">{ownDomain?.hostname ?? m.pb_free_address()}</span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('seo')}>
-					<Icon icon={Search} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_seo()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				{#if ws.deploy}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('monitor')}>
-						<Icon icon={Activity} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_monitor()}</span></span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('usage')}>
-					<Icon icon={Coins} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_usage()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('issues')}>
-					<Icon icon={SquareKanban} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_issues()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				{#if data.database}
-					<button type="button" class="ws-m-row" onclick={() => openMobileSheet('database')}>
-						<Icon icon={Database} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_database()}</span></span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-				<button type="button" class="ws-m-row" onclick={() => openMobileSheet('settings')}>
-					<Icon icon={Settings} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.project_settings()}</span></span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				{#if ws.site && !data.database}
-					<p class="ws-m-note">{m.pb_no_database()}</p>
-				{/if}
-				<p class="ws-m-kicker">{m.pb_under_hood()}</p>
-				<button
-					type="button"
-					class="ws-m-row"
-					onclick={() => {
-						mobileScreen = 'code';
-						shutMobileSheet();
-					}}
-				>
-					<Icon icon={Code} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_code()}</span></span>
-					<span class="ws-m-row-end">{m.pb_read_only()}</span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				<button
-					type="button"
-					class="ws-m-row"
-					onclick={() => {
-						mobileScreen = 'design';
-						shutMobileSheet();
-					}}
-				>
-					<Icon icon={Palette} size={16} />
-					<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_design()}</span></span>
-					<span class="ws-m-row-end">{m.pb_read_only()}</span>
-					<Icon icon={ChevronRight} size={15} />
-				</button>
-				{#if ws.sandboxOn}
-					<button
-						type="button"
-						class="ws-m-row"
-						onclick={() => {
-							mobileScreen = 'terminal';
-							shutMobileSheet();
-						}}
-					>
-						<Icon icon={SquareTerminal} size={16} />
-						<span class="ws-m-row-copy"><span class="ws-m-row-title">{m.workspace_terminal()}</span></span>
-						<span class="ws-m-row-end">{m.pb_what_koda_ran()}</span>
-						<Icon icon={ChevronRight} size={15} />
-					</button>
-				{/if}
-			</div>
-			{#snippet footer()}
-				<div class="ws-m-sheet-foot" data-count={ws.liveUrl ? '2' : '1'}>
-					{#if ws.liveUrl}
+		{#if mobileSheet === 'tools'}
+			<div
+				class="ws-m-sheet-backdrop"
+				role="presentation"
+				onpointerdown={(event) => event.target === event.currentTarget && closeMobileSheet('tools')}
+			>
+				<div class="ws-m-sheet" role="dialog" aria-modal="true" aria-label={ws.project.name} tabindex="-1">
+					<span class="ws-m-sheet-grab" aria-hidden="true"></span>
+					<div class="ws-m-sheet-head">
+						<div class="ws-m-sheet-id">
+							<h2 class="ws-m-sheet-title">{ws.project.name}</h2>
+							<p class="ws-m-sheet-sub">
+								{ws.liveUrl && ws.liveNumber
+									? m.pb_tools_live({ kind: mobileKind, number: ws.liveNumber })
+									: m.pb_tools_sub({ kind: mobileKind, status: ws.status.label })}
+							</p>
+						</div>
+						<button
+							type="button"
+							class="ws-m-sheet-x"
+							aria-label={m.action_close()}
+							onclick={() => closeMobileSheet('tools')}
+						>
+							<Icon icon={X} size={16} />
+						</button>
+					</div>
+
+					<div class="ws-m-sheet-scroll" data-nv-scroll>
+						<div class="ws-m-sheet-group">
+							<span class="ws-m-kicker">Build</span>
+							<div class="ws-m-tools-grid">
+								<button
+									type="button"
+									class="ws-m-tool-tile"
+									data-active={!mobileScreen ? 'true' : undefined}
+									onclick={() => {
+										mobileScreen = null;
+										ws.workspaceView = 'pane';
+										shutMobileSheet();
+									}}
+								>
+									<Icon icon={Eye} size={17} />
+									<span>{m.workspace_preview()}</span>
+								</button>
+								<button
+									type="button"
+									class="ws-m-tool-tile"
+									data-active={mobileScreen === 'design' ? 'true' : undefined}
+									onclick={() => {
+										mobileScreen = 'design';
+										shutMobileSheet();
+									}}
+								>
+									<Icon icon={Palette} size={17} />
+									<span>{m.workspace_design()}</span>
+								</button>
+								<button
+									type="button"
+									class="ws-m-tool-tile"
+									data-active={mobileScreen === 'code' || mobileScreen === 'file' ? 'true' : undefined}
+									onclick={() => {
+										mobileScreen = 'code';
+										shutMobileSheet();
+									}}
+								>
+									<Icon icon={Code} size={17} />
+									<span>{m.workspace_code()}</span>
+								</button>
+								{#if ws.sandboxOn}
+									<button
+										type="button"
+										class="ws-m-tool-tile"
+										data-active={mobileScreen === 'terminal' ? 'true' : undefined}
+										onclick={() => {
+											mobileScreen = 'terminal';
+											shutMobileSheet();
+										}}
+									>
+										<Icon icon={SquareTerminal} size={17} />
+										<span>{m.workspace_terminal()}</span>
+									</button>
+								{/if}
+							</div>
+						</div>
+
+						<div class="ws-m-sheet-group">
+							<span class="ws-m-kicker">Data & Ops</span>
+							<div class="ws-m-tools-grid">
+								{#if data.database}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('database')}>
+										<Icon icon={Database} size={17} />
+										<span>{m.workspace_database()}</span>
+									</button>
+								{/if}
+								{#if ws.deploy}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('deployments')}>
+										<Icon icon={History} size={17} />
+										<span>{m.workspace_deployments()}</span>
+										{#if ws.rows.length}<span class="ws-m-tile-pill">{ws.rows.length}</span>{/if}
+									</button>
+								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('issues')}>
+									<Icon icon={SquareKanban} size={17} />
+									<span>{m.workspace_issues()}</span>
+								</button>
+								{#if ws.deploy}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('monitor')}>
+										<Icon icon={Activity} size={17} />
+										<span>{m.workspace_monitor()}</span>
+									</button>
+								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('usage')}>
+									<Icon icon={Coins} size={17} />
+									<span>{m.workspace_usage()}</span>
+								</button>
+							</div>
+							{#if ws.site && !data.database}
+								<p class="ws-m-note">{m.pb_no_database()}</p>
+							{/if}
+						</div>
+
+						<div class="ws-m-sheet-group">
+							<span class="ws-m-kicker">Publish & Ownership</span>
+							<div class="ws-m-tools-grid">
+								{#if data.address}
+									<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('domain')}>
+										<Icon icon={Globe} size={17} />
+										<span>{m.workspace_domain()}</span>
+									</button>
+								{/if}
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('seo')}>
+									<Icon icon={Search} size={17} />
+									<span>{m.workspace_seo()}</span>
+								</button>
+								<button type="button" class="ws-m-tool-tile" onclick={() => openMobileSheet('settings')}>
+									<Icon icon={Settings} size={17} />
+									<span>{m.project_settings()}</span>
+								</button>
+							</div>
+						</div>
+					</div>
+
+					<div class="ws-m-sheet-foot" data-count={ws.liveUrl ? '2' : '1'}>
+						{#if ws.liveUrl}
+							<Button
+								variant="secondary"
+								size="md"
+								onclick={() => {
+									shutMobileSheet();
+									ws.sharing = true;
+								}}
+							>
+								<Icon icon={Share2} size={14} />
+								<span>{m.workspace_share()}</span>
+							</Button>
+						{/if}
 						<Button
 							variant="secondary"
 							size="md"
 							onclick={() => {
 								shutMobileSheet();
-								ws.sharing = true;
+								void ws.openExport();
 							}}
 						>
-							<Icon icon={Share2} size={14} />
-							<span>{m.workspace_share()}</span>
+							<Icon icon={Download} size={14} />
+							<span>{m.projects_detail_export()}</span>
 						</Button>
-					{/if}
-					<Button
-						variant="secondary"
-						size="md"
-						onclick={() => {
-							shutMobileSheet();
-							void ws.openExport();
-						}}
-					>
-						<Icon icon={Download} size={14} />
-						<span>{m.projects_detail_export()}</span>
-					</Button>
+					</div>
 				</div>
-			{/snippet}
-		</Dialog>
+			</div>
+		{/if}
 
 		<Dialog
 			open={mobileSheet === 'deployments'}
@@ -2388,204 +2590,414 @@
 			</div>
 		</Dialog>
 	{:else}
-		<header class="ws-topbar">
-			<div class="ws-bar-lead">
-				<a href="/projects" class="ws-back-link" aria-label={m.workspace_back()}>
-					<Icon icon={ChevronLeft} size={16} />
-				</a>
-				<Mascot agent="koda" size={20} live mood={kodaMood} />
-				{#if ws.projectRenaming}
-					<form class="ws-rename-form" onsubmit={submitInlineRename}>
-						<input
-							type="text"
-							class="ws-rename-input"
-							aria-label={m.projects_rename_label()}
-							bind:value={renameDraft}
-							onkeydown={(event) => {
-								if (event.key === 'Escape') {
-									event.stopPropagation();
-									ws.projectRenaming = false;
-								}
-							}}
-						/>
-						<Button type="submit" variant="primary" size="sm">
-							<span>{m.workspace_rename_save()}</span>
-						</Button>
-					</form>
-				{:else}
+		<AppShell
+			{railOpen}
+			railLabel={m.workspace_tools()}
+			spineLabel="Primary navigation"
+			onBackdropClick={() => (railOpen = false)}
+		>
+			{#snippet spine()}
+				<div class="ws-spine-group">
+					<a href="/" class="ws-spine-brand" aria-label={m.app_name()} title={m.app_name()}>
+						<Mascot agent="nomi" size={30} live mood={kodaMood === 'thinking' ? 'thinking' : 'idle'} />
+					</a>
+					<a href="/" class="ws-spine-btn" aria-label={m.nav_home()} title={m.nav_home()}>
+						<Icon icon={House} size={16} />
+					</a>
+					<a href="/chats" class="ws-spine-btn" aria-label={m.nav_chats()} title={m.nav_chats()}>
+						<Icon icon={MessageSquare} size={16} />
+					</a>
+					<a
+						href="/projects"
+						class="ws-spine-btn"
+						data-active="true"
+						aria-label={m.workspace_back()}
+						title={m.workspace_back()}
+					>
+						<Icon icon={Layers} size={16} />
+					</a>
+					<a href="/inbox" class="ws-spine-btn" aria-label={m.nav_inbox()} title={m.nav_inbox()}>
+						<Icon icon={Inbox} size={16} />
+						{#if data.unread > 0}
+							<span class="ws-spine-badge" aria-label={`${data.unread} unread`}>{data.unread}</span>
+						{/if}
+					</a>
+				</div>
+				<div class="ws-spine-group">
 					<button
 						type="button"
-						class="ws-title-btn"
-						title={m.projects_rename()}
-						onclick={startInlineRename}
+						class="ws-spine-btn"
+						aria-label={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+						title={railOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+						aria-pressed={railOpen}
+						onclick={() => (railOpen = !railOpen)}
 					>
-						<span class="ws-project-name">{ws.project.name}</span>
+						<Icon icon={PanelLeft} size={16} />
 					</button>
-				{/if}
-				<Badge tone={statusBadgeTone} dot={Boolean(ws.liveUrl)}>{ws.status.label}</Badge>
-				{#if ws.project.org_name}
-					<span class="ws-org">{ws.project.org_name}</span>
-				{/if}
-			</div>
+					<button
+						type="button"
+						class="ws-spine-btn"
+						aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+						title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+						onclick={toggleWorkspaceTheme}
+					>
+						<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
+					</button>
+					<a href="/settings" class="ws-spine-btn" aria-label={m.nav_settings()} title={m.nav_settings()}>
+						<Icon icon={Settings} size={16} />
+					</a>
+					{#if ws.myName}
+						<a href="/settings" class="ws-spine-avatar" aria-label={ws.myName} title={ws.myName}>
+							{ws.initials}
+						</a>
+					{/if}
+				</div>
+			{/snippet}
 
-			<div class="ws-bar-trail">
-				<div class="ws-tablet-pane-switch">
-					<Segmented
-						ariaLabel="Workspace pane"
-						size="sm"
-						options={[
-							{ value: 'leading', label: m.ws_chat() },
-							{ value: 'trailing', label: 'Stage' },
-						]}
-						value={tabletPane}
-						onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
-					/>
+			{#snippet rail()}
+				<div class="ws-rail-head">
+					<div class="ws-mode-switch" role="tablist" aria-label="Workspace mode">
+						<button
+							type="button"
+							role="tab"
+							aria-selected="false"
+							class="ws-mode-tab"
+							onclick={() => void goto('/chats')}
+						>
+							<Icon icon={MessageSquare} size={13} />
+							<span>Crew</span>
+						</button>
+						<button type="button" role="tab" aria-selected="true" class="ws-mode-tab">
+							<Icon icon={Layers} size={13} />
+							<span>App</span>
+						</button>
+					</div>
 				</div>
 
-				{#if ws.peers.length > 0}
-					<PresenceStrip
-						display="avatars"
-						members={presenceMembers}
-						followingId={ws.following}
-						ariaLabel={presenceAriaLabel}
-						menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
-						followLabel={m.presence_follow()}
-						stopFollowingLabel="Stop following"
-						youLabel={m.workspace_you()}
-						onFollow={(id) => (ws.following = id)}
-						onStopFollow={() => (ws.following = null)}
-					/>
-				{/if}
+				<div class="ws-rail-scroll" data-nv-scroll>
+					<a href="/projects" class="ws-rail-create">
+						<Icon icon={Plus} size={14} />
+						<span>Create new app</span>
+					</a>
 
-				{#if ws.rows.length > 0}
-					<Popover bind:open={versionsOpen} align="end" ariaLabel={m.workspace_deployments()}>
-						{#snippet trigger()}
+					<div class="ws-app-card">
+						<Mascot agent="koda" size={22} live mood={kodaMood} />
+						<div class="ws-app-card-copy">
+							<span class="ws-app-card-name">{ws.project.name}</span>
+							<span class="ws-app-card-meta">
+								<span class="ws-app-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
+								<span>{[ws.project.org_name, appVersionLabel].filter(Boolean).join(' · ')}</span>
+							</span>
+						</div>
+					</div>
+
+					<div class="ws-rail-section">
+						<span class="ws-rail-label">Build</span>
+						<div class="ws-rail-list">
+							{#each railBuildViews as item (item.id)}
+								<button
+									type="button"
+									class="ws-tool-row"
+									data-active={!ws.sheet && ws.view === item.id ? 'true' : undefined}
+									aria-pressed={!ws.sheet && ws.view === item.id}
+									onclick={() => selectStageView(item.id)}
+								>
+									<Icon icon={item.icon} size={15} />
+									<span>{item.label}</span>
+								</button>
+							{/each}
 							<button
 								type="button"
-								class="ws-ver-btn"
-								aria-haspopup="dialog"
-								aria-expanded={versionsOpen}
-								onclick={() => (versionsOpen = !versionsOpen)}
+								class="ws-tool-row"
+								data-active={!ws.sheet && consoleOpen ? 'true' : undefined}
+								aria-pressed={consoleOpen}
+								onclick={toggleConsoleFromRail}
 							>
-								<span>#{ws.liveNumber ?? ws.rows[0].version}</span>
-								<Icon icon={ChevronDown} size={12} />
+								<Icon icon={SquareTerminal} size={15} />
+								<span>Console</span>
+								<span class="ws-tool-pill" data-open={consoleOpen ? 'true' : undefined} data-err={consoleErrorCount > 0 ? 'true' : undefined}>
+									{#if consoleOpen}<span class="ws-pill-dot" aria-hidden="true"></span>{/if}
+									<span>{consoleErrorCount > 0 ? consoleErrorCount : consoleLines.length}</span>
+								</span>
 							</button>
-						{/snippet}
-						{#snippet content()}
-							<div class="ws-ver-list">
-								{#each ws.rows.slice(0, 6) as row (row.id)}
+						</div>
+					</div>
+
+					<div class="ws-rail-section">
+						<span class="ws-rail-label">Data & Ops</span>
+						<div class="ws-rail-list">
+							{#each railOpsTools as tool (tool.id)}
+								<button
+									type="button"
+									class="ws-tool-row"
+									data-active={isToolActive(tool.id) ? 'true' : undefined}
+									aria-pressed={isToolActive(tool.id)}
+									onclick={() => selectRailTool(tool.id)}
+								>
+									<Icon icon={tool.icon} size={15} />
+									<span>{tool.label}</span>
+									{#if tool.count > 0}
+										<span class="ws-tool-pill">{tool.count}</span>
+									{/if}
+								</button>
+							{/each}
+						</div>
+					</div>
+
+					<div class="ws-rail-section">
+						<span class="ws-rail-label">Publish & Ownership</span>
+						<div class="ws-rail-list">
+							{#each railShipTools as tool (tool.id)}
+								<button
+									type="button"
+									class="ws-tool-row"
+									data-active={isToolActive(tool.id) ? 'true' : undefined}
+									aria-pressed={isToolActive(tool.id)}
+									onclick={() => selectRailTool(tool.id)}
+								>
+									<Icon icon={tool.icon} size={15} />
+									<span>{tool.label}</span>
+									{#if tool.count > 0}
+										<span class="ws-tool-pill">{tool.count}</span>
+									{/if}
+								</button>
+							{/each}
+						</div>
+					</div>
+				</div>
+
+				<div class="ws-rail-foot">
+					<button type="button" class="ws-rail-export" onclick={() => void ws.openExport()}>
+						<Icon icon={Download} size={14} />
+						<span>Export full repo</span>
+						<Icon icon={ArrowUpRight} size={13} />
+					</button>
+				</div>
+			{/snippet}
+
+			{#snippet topbar()}
+				<header class="ws-topbar">
+					<div class="ws-bar-lead">
+						<button
+							type="button"
+							class="ws-tools-trigger"
+							data-rail-open={railOpen ? 'true' : undefined}
+							aria-label="Workspace tools"
+							aria-expanded={railOpen}
+							onclick={() => (railOpen = !railOpen)}
+						>
+							<Icon icon={LayoutGrid} size={15} />
+						</button>
+
+						<div class="ws-id-group">
+							<Mascot agent="koda" size={18} live mood={kodaMood} />
+							{#if ws.projectRenaming}
+								<form class="ws-rename-form" onsubmit={submitInlineRename}>
+									<input
+										type="text"
+										class="ws-rename-input"
+										aria-label={m.projects_rename_label()}
+										bind:value={renameDraft}
+										onkeydown={(event) => {
+											if (event.key === 'Escape') {
+												event.stopPropagation();
+												ws.projectRenaming = false;
+											}
+										}}
+									/>
+									<Button type="submit" variant="primary" size="sm">
+										<span>{m.workspace_rename_save()}</span>
+									</Button>
+								</form>
+							{:else}
+								<button
+									type="button"
+									class="ws-title-btn"
+									title={m.projects_rename()}
+									onclick={startInlineRename}
+								>
+									<span class="ws-project-name">{ws.project.name}</span>
+								</button>
+							{/if}
+						</div>
+
+						<div class="ws-view-tabs">
+							<Segmented
+								ariaLabel={m.workspace_views()}
+								size="sm"
+								options={stageViewOptions}
+								value={ws.view}
+								onchange={(next) => selectStageView(next as PaneView)}
+							/>
+						</div>
+
+						{#if !ws.sheet && ws.view === 'preview' && ws.frame}
+							<div class="ws-device-group">
+								<button
+									type="button"
+									class="ws-dev-btn"
+									data-active={ws.device === 'desktop' ? 'true' : undefined}
+									aria-label="Desktop preview"
+									aria-pressed={ws.device === 'desktop'}
+									onclick={() => (ws.device = 'desktop')}
+								>
+									<Icon icon={Monitor} size={14} />
+								</button>
+								<button
+									type="button"
+									class="ws-dev-btn"
+									data-active={ws.device === 'phone' ? 'true' : undefined}
+									aria-label="Mobile preview"
+									aria-pressed={ws.device === 'phone'}
+									onclick={() => (ws.device = 'phone')}
+								>
+									<Icon icon={Smartphone} size={14} />
+								</button>
+							</div>
+						{/if}
+					</div>
+
+					<div class="ws-bar-trail">
+						<div class="ws-tablet-pane-switch">
+							<Segmented
+								ariaLabel="Workspace pane"
+								size="sm"
+								options={[
+									{ value: 'leading', label: m.ws_chat() },
+									{ value: 'trailing', label: 'Stage' },
+								]}
+								value={tabletPane}
+								onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
+							/>
+						</div>
+
+						{#if ws.peers.length > 0}
+							<PresenceStrip
+								display="avatars"
+								members={presenceMembers}
+								followingId={ws.following}
+								ariaLabel={presenceAriaLabel}
+								menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
+								followLabel={m.presence_follow()}
+								stopFollowingLabel="Stop following"
+								youLabel={m.workspace_you()}
+								onFollow={(id) => (ws.following = id)}
+								onStopFollow={() => (ws.following = null)}
+							/>
+						{/if}
+
+						{#if ws.rows.length > 0}
+							<Popover bind:open={versionsOpen} align="end" ariaLabel={m.workspace_deployments()}>
+								{#snippet trigger()}
 									<button
 										type="button"
-										class="ws-ver-item"
-										data-current={row.state === 'live' ? 'true' : undefined}
-										onclick={() => {
-											versionsOpen = false;
-											ws.sheet = 'deployments';
-										}}
+										class="ws-ver-btn"
+										aria-haspopup="dialog"
+										aria-expanded={versionsOpen}
+										onclick={() => (versionsOpen = !versionsOpen)}
 									>
-										<span class="ws-ver-num">{row.number}</span>
-										<span class="ws-ver-copy">
-											<span class="ws-ver-title">{row.title}</span>
-											<span class="ws-ver-meta">{row.meta}</span>
-										</span>
-										{#if row.state === 'live'}
-											<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
-										{:else if row.state === 'failed'}
-											<Badge tone="danger">{m.deploy_state_failed()}</Badge>
-										{/if}
+										<span>v{ws.liveNumber ?? ws.rows[0].version}</span>
+										<Icon icon={ChevronDown} size={12} />
 									</button>
-								{/each}
-							</div>
-						{/snippet}
-					</Popover>
-				{/if}
+								{/snippet}
+								{#snippet content()}
+									<div class="ws-ver-list">
+										{#each ws.rows.slice(0, 6) as row (row.id)}
+											<button
+												type="button"
+												class="ws-ver-item"
+												data-current={row.state === 'live' ? 'true' : undefined}
+												onclick={() => {
+													versionsOpen = false;
+													ws.sheet = 'deployments';
+												}}
+											>
+												<span class="ws-ver-num">{row.number}</span>
+												<span class="ws-ver-copy">
+													<span class="ws-ver-title">{row.title}</span>
+													<span class="ws-ver-meta">{row.meta}</span>
+												</span>
+												{#if row.state === 'live'}
+													<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
+												{:else if row.state === 'failed'}
+													<Badge tone="danger">{m.deploy_state_failed()}</Badge>
+												{/if}
+											</button>
+										{/each}
+									</div>
+								{/snippet}
+							</Popover>
+						{/if}
 
-				{#if ws.liveUrl}
-					<Button variant="secondary" size="sm" ariaLabel={m.workspace_share()} onclick={() => (ws.sharing = true)}>
-						<Icon icon={Share2} size={13} />
-						<span class="ws-act-lbl">{m.workspace_share()}</span>
-					</Button>
-				{/if}
+						{#if ws.liveUrl}
+							<Button variant="secondary" size="sm" ariaLabel={m.workspace_share()} onclick={() => (ws.sharing = true)}>
+								<Icon icon={Share2} size={13} />
+								<span class="ws-act-lbl">{m.workspace_share()}</span>
+							</Button>
+						{/if}
 
-				<Button
-					variant="secondary"
-					size="sm"
-					ariaLabel={m.workspace_export()}
-					onclick={() => void ws.openExport()}
-				>
-					<Icon icon={Download} size={13} />
-					<span class="ws-act-lbl">{m.workspace_export()}</span>
-				</Button>
-
-				{#if ws.role === 'viewer'}
-					{#if ws.button.state === 'publishing'}
-						<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-					{:else if ws.button.state === 'idle'}
-						<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
-					{/if}
-				{:else if ws.role === 'member'}
-					{#if ws.button.state === 'publishing'}
-						<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-					{:else if ws.mine}
-						<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
-							<Icon icon={Hourglass} size={13} />
-							<span>{m.publish_asked()}</span>
+						<Button
+							variant="secondary"
+							size="sm"
+							ariaLabel={m.workspace_export()}
+							onclick={() => void ws.openExport()}
+						>
+							<Icon icon={Download} size={13} />
+							<span class="ws-act-lbl">{m.workspace_export()}</span>
 						</Button>
-					{:else if ws.button.state === 'idle'}
-						<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
-					{:else}
-						<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
-							<Icon icon={Rocket} size={13} />
-							<span>{m.publish_ask()}</span>
-						</Button>
-					{/if}
-				{:else if ws.button.state === 'ready'}
-					<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
-						<Icon icon={Rocket} size={13} />
-						<span>{m.ws_publish()}</span>
-						<span class="ws-pub-badge">{ws.button.count}</span>
-					</Button>
-				{:else if ws.button.state === 'publishing'}
-					<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
-						<span class="ws-spin" aria-hidden="true"></span>
-						<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
-					</Button>
-				{:else if ws.button.state === 'failed'}
-					<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
-						<Icon icon={AlertTriangle} size={13} />
-						<span>{m.ws_publish_failed()}</span>
-					</Button>
-				{:else if ws.button.state === 'idle'}
-					<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
-				{/if}
-			</div>
-		</header>
 
-		<div class="ws-desk-body">
-			<nav class="ws-tool-rail" aria-label={m.workspace_tools()}>
-				{#each desktopTools as tool (tool.id)}
-					<button
-						type="button"
-						class="ws-rail-btn"
-						data-active={isToolActive(tool.id) ? 'true' : undefined}
-						data-bottom={tool.id === 'settings' ? 'true' : undefined}
-						aria-label={tool.label}
-						title={tool.label}
-						aria-pressed={isToolActive(tool.id)}
-						onclick={() => (ws.sheet = ws.sheet === tool.id ? null : tool.id)}
-					>
-						<Icon icon={tool.icon} size={16} />
-					</button>
-				{/each}
-			</nav>
+						{#if ws.role === 'viewer'}
+							{#if ws.button.state === 'publishing'}
+								<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+							{:else if ws.button.state === 'idle'}
+								<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+							{/if}
+						{:else if ws.role === 'member'}
+							{#if ws.button.state === 'publishing'}
+								<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+							{:else if ws.mine}
+								<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
+									<Icon icon={Hourglass} size={13} />
+									<span>{m.publish_asked()}</span>
+								</Button>
+							{:else if ws.button.state === 'idle'}
+								<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+							{:else}
+								<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
+									<Icon icon={Rocket} size={13} />
+									<span>{m.publish_ask()}</span>
+								</Button>
+							{/if}
+						{:else if ws.button.state === 'ready'}
+							<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
+								<Icon icon={Rocket} size={13} />
+								<span>{m.ws_publish()}</span>
+								<span class="ws-pub-badge">{ws.button.count}</span>
+							</Button>
+						{:else if ws.button.state === 'publishing'}
+							<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
+								<span class="ws-spin" aria-hidden="true"></span>
+								<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
+							</Button>
+						{:else if ws.button.state === 'failed'}
+							<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
+								<Icon icon={AlertTriangle} size={13} />
+								<span>{m.ws_publish_failed()}</span>
+							</Button>
+						{:else if ws.button.state === 'idle'}
+							<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
+						{/if}
+					</div>
+				</header>
+			{/snippet}
 
-			<div class="ws-stage-frame">
+			<div class="ws-split-wrap">
 				<SplitPane
 					bind:width={chatWidth}
 					min={270}
-					max={560}
+					max={620}
 					defaultWidth={350}
-					stageMin={400}
+					stageMin={360}
 					mobilePane={tabletPane}
 					leadingLabel={m.workspace_chat()}
 					trailingLabel={m.workspace_preview()}
@@ -2596,9 +3008,7 @@
 								<Mascot agent="koda" size={16} live mood={kodaMood} />
 								<span class="ws-chat-title">{m.workspace_chat()}</span>
 							</span>
-							<span class="ws-chat-crew" aria-hidden="true">
-								<Mascot agent="nomi" size={16} live={false} />
-							</span>
+							<Badge tone={statusBadgeTone} dot={Boolean(ws.liveUrl)}>{ws.status.label}</Badge>
 						</div>
 						<div
 							class="ws-chat-body"
@@ -2625,6 +3035,7 @@
 							<ChatView
 								{data}
 								pane
+								placeholder={compactPlaceholder ? 'Ask Koda...' : undefined}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								onactivity={() => void ws.loadQueue()}
@@ -2641,124 +3052,393 @@
 
 					{#snippet trailing()}
 						<div class="ws-stage-col">
-							<div class="ws-stage-bar">
-								<Segmented
-									ariaLabel={m.workspace_views()}
-									size="sm"
-									options={stageViewOptions}
-									value={ws.view}
-									onchange={(next) => (ws.view = next as PaneView)}
-								/>
-								<div class="ws-stage-bar-end">
-									{#if ws.view !== 'terminal'}
+							{#if ws.sheet && activeSheetMeta}
+								<section
+									bind:this={inlinePanelEl}
+									class="ws-inline-panel"
+									aria-label={activeSheetMeta.title}
+									tabindex="-1"
+								>
+									<div class="ws-inline-head">
+										<span class="ws-inline-title-wrap">
+											<span class="ws-inline-ic" aria-hidden="true">
+												<Icon icon={activeSheetMeta.icon} size={16} />
+											</span>
+											<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
+											<span class="ws-inline-meta">{ws.project.name}</span>
+										</span>
 										<button
 											type="button"
-											class="ws-console-toggle"
-											data-open={consoleOpen ? 'true' : undefined}
-											data-err={consoleErrorCount > 0 ? 'true' : undefined}
-											aria-label="Toggle console"
-											aria-pressed={consoleOpen}
-											onclick={() => (consoleOpen = !consoleOpen)}
+											class="ws-inline-close"
+											aria-label={m.action_close()}
+											onclick={closeDesktopSheet}
 										>
-											<Icon icon={SquareTerminal} size={14} />
-											{#if consoleErrorCount > 0}
-												<span class="ws-err-count">{consoleErrorCount}</span>
-											{/if}
+											<Icon icon={X} size={16} />
 										</button>
-									{/if}
-								</div>
-							</div>
+									</div>
 
-							{#if ws.followed}
-								<div class="ws-follow-slot">
-									<PresenceStrip
-										display="banner"
-										members={presenceBannerMembers}
-										followingId={ws.following}
-										followingLabel="Following"
-										stopFollowingLabel="Stop following"
-										onStopFollow={() => (ws.following = null)}
-									/>
-								</div>
-							{/if}
-
-							<div class="ws-stage-main">
-								{#if ws.view === 'design'}
-									{#if ws.hasDesign || ws.soraActivity?.active}
-										{#await import('$lib/design/DesignStudio.svelte') then { default: DesignStudio }}
-											<DesignStudio
-												sessionId={ws.project.session_id}
-												directions={data.design?.directions ?? null}
-												previews={data.design?.previews ?? []}
-												feedback={data.design?.feedback ?? []}
-												approval={data.design?.approval ?? null}
-												soraActivity={ws.soraActivity}
-												followFocus={ws.followedDesignFocus}
-												onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}
-												onuserinteract={() => {
-													if (ws.following) ws.following = null;
-												}}
-												embedded={true}
-												onrefresh={async () => {
-													await invalidate('app:workspace-project');
-												}}
+									<div class="ws-inline-body" data-nv-scroll>
+										{#if ws.sheet === 'deployments' && ws.deploy}
+											<DeploymentsPanel
+												available={ws.deploy.available}
+												liveUrl={ws.liveUrl}
+												shownUrl={ws.shownUrl}
+												rows={ws.rows}
+												nextNumber={ws.nextNumber}
+												role={ws.role}
+												running={runningPublish}
+												cancelling={ws.cancellingPublish}
+												{failure}
+												rollingBackId={ws.rollingBack ?? null}
+												onPublish={() => (ws.confirming = true)}
+												onStopPublish={(id) => void ws.cancelPublish(id)}
+												onRollback={(id) => void ws.rollBack(id)}
+												onFixFailure={fixPublishFailure}
+												onRetry={() => void ws.refresh()}
 											/>
-										{/await}
-									{:else}
-										<div class="ws-stage-empty">
-											<StateBanner
-												kind="empty"
-												title={ws.buildingOrPublished
-													? m.workspace_no_design_artifact_title()
-													: m.workspace_no_design_title()}
-												detail={ws.buildingOrPublished
-													? m.workspace_no_design_artifact_body()
-													: m.workspace_no_design_body()}
+										{:else if ws.sheet === 'issues'}
+											<IssuesPanel
+												columns={ws.board}
+												loading={!ws.board && !ws.boardFailed}
+												failed={ws.boardFailed}
+												timeZone={ws.time.timeZone}
+												now={ws.now}
+												onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
+												onRetryIssue={(num) => void ws.retryIssue(num)}
+												onRetryLoad={() => void ws.loadBoard()}
 											/>
-										</div>
-									{/if}
-								{:else if ws.view === 'code'}
-									{#if (ws.project.files.length && ws.codePath) || ws.canEditCode}
-										<CodeBrowser
-											tree={ws.tree}
-											path={ws.codePath ?? ''}
-											meta={codeMeta}
-											lines={ws.codeText === null ? [] : (ws.codeLines ?? plainLines(ws.codeText))}
-											editable={ws.canEditCode}
-											content={ws.codeText}
-											binary={ws.codeBinary}
-											saving={ws.codeSaving}
-											followLine={ws.followedCodeLine}
-											followName={ws.followed?.name ?? null}
-											followTone={ws.followed?.peer === 2 ? 'orange' : 'teal'}
-											cursors={stageCursors}
-											onOpen={(index) => {
-												const entry = ws.tree[index];
-												if (entry && entry.kind !== 'folder') ws.openFile(entry.path);
-											}}
-											onAskFile={() => ws.codePath && ws.quoteFile(ws.codePath)}
-											onAskLines={ws.askAbout}
-											onSave={ws.saveFile}
-											onCreate={ws.createFile}
-											onDelete={ws.deleteFile}
-											onImportFiles={ws.importFiles}
-											onImportUrl={ws.importFromUrl}
-											onImportGit={ws.importFromGit}
-											onFocusLine={ws.reportCodeLine}
+										{:else if ws.sheet === 'domain' && ws.address}
+											<DomainSeoPanel
+												mode="domain"
+												address={ws.address}
+												ownDomains={ws.ownDomains}
+												liveUrl={ws.liveUrl}
+												timeZone={ws.time.timeZone}
+												renaming={ws.renaming}
+												bind:subdomainName={ws.name}
+												subdomainCheck={ws.check}
+												savingSubdomain={ws.saving}
+												bind:newDomain={ws.newDomain}
+												domainBusy={ws.domainBusy}
+												domainError={ws.domainError}
+												removingDomain={ws.removingDomain}
+												onStartRenaming={ws.startRenaming}
+												onCancelRenaming={() => (ws.renaming = false)}
+												onSubdomainInput={ws.checkSoon}
+												onPickSuggestion={(picked) => {
+													ws.name = picked;
+													ws.checkSoon(picked);
+												}}
+												onSaveSubdomain={() => void ws.saveName()}
+												onAddDomain={async (hostname) => {
+													if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
+												}}
+												onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
+												onMakePrimary={(hostname) =>
+													void ws.domainAction(
+														'domainPrimary',
+														hostname,
+														m.domain_primary_done({ hostname }),
+													)}
+												onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
+												onConfirmRemoveDomain={async (hostname) => {
+													if (
+														await ws.domainAction(
+															'domainRemove',
+															hostname,
+															m.domain_removed({ hostname }),
+														)
+													) {
+														ws.removingDomain = null;
+													}
+												}}
+												onCancelRemoveDomain={() => (ws.removingDomain = null)}
+											/>
+										{:else if ws.sheet === 'seo'}
+											<DomainSeoPanel
+												mode="seo"
+												bind:seoTitle={ws.seoTitle}
+												bind:seoDescription={ws.seoDescription}
+												bind:seoOgTitle={ws.seoOgTitle}
+												bind:seoOgDescription={ws.seoOgDescription}
+												bind:seoOgImageUrl={ws.seoOgImageUrl}
+												bind:seoTwitterCard={ws.seoTwitterCard}
+												fallbackTitle={ws.project.name}
+												fallbackDescription={ws.project.description ?? ''}
+												previewHost={ws.liveUrl
+													? ws.liveUrl.replace(/^https?:\/\//, '')
+													: (ws.address?.hostname ?? 'your-app.nomi.app')}
+												canEditSeo={ws.canEditSeo}
+												seoSaving={ws.seoSaving}
+												seoUploading={ws.seoUploading}
+												onUploadSeoBanner={(file) => void ws.uploadSeoBanner(file)}
+												onRemoveSeoBanner={() => void ws.removeSeoBanner()}
+												onSaveSeo={(seo) => void ws.saveSeo(seo)}
+											/>
+										{:else if ws.sheet === 'monitor' && ws.deploy}
+											<MonitorUsagePanel
+												mode="monitor"
+												liveUrl={ws.liveUrl}
+												site={ws.site}
+												range={ws.range}
+												monitoring={ws.monitoring}
+												monitorLoading={Boolean(ws.liveUrl && !ws.monitoring && !ws.monitorFailed)}
+												monitorFailed={ws.monitorFailed}
+												timeZone={ws.time.timeZone}
+												now={ws.now}
+												onRangeChange={(next) => (ws.range = next)}
+												onRetryMonitor={() => void ws.loadMonitoring(ws.range)}
+												onPublish={() => (ws.confirming = true)}
+											/>
+										{:else if ws.sheet === 'usage'}
+											<MonitorUsagePanel
+												mode="usage"
+												usage={ws.usage}
+												usageLoading={ws.usageLoading}
+												usageFailed={ws.usageFailed}
+												onUsageMonthChange={(month) => void ws.loadUsage(month)}
+												onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
+											/>
+										{:else if ws.sheet === 'database'}
+											<DatabaseStudio
+												projectId={ws.project.id}
+												source={ws.dbSource}
+												published={Boolean(ws.liveUrl)}
+												canRead={ws.canRead}
+												section={ws.dbSection}
+												database={ws.database}
+												dbLoading={ws.dbLoading}
+												relay={ws.relay}
+												relayLoading={ws.relayLoading}
+												relayRetrying={ws.relayRetrying}
+												editingRows={ws.editingRows}
+												browsed={ws.browsed}
+												dbKey={ws.dbKey}
+												querySql={ws.querySql}
+												queryRunning={ws.queryRunning}
+												queryResult={ws.queryResult}
+												queryError={ws.queryError}
+												onSourceChange={ws.setDatabaseSource}
+												onSectionChange={(next) => (ws.dbSection = next)}
+												onTableSelect={ws.selectDatabaseTable}
+												onToggleEdit={() => (ws.editingRows = !ws.editingRows)}
+												onSaveCell={ws.saveCell}
+												onRefresh={() => void ws.refreshDatabase()}
+												onRetryRelay={() => void ws.retryRelay()}
+												onQuerySqlChange={(sql) => (ws.querySql = sql)}
+												onRunQuery={(sql) => void ws.runQuery(sql)}
+												onOpenTableInQuery={ws.openTableInQuery}
+												onOpenSecrets={() => (ws.sheet = 'environment')}
+											/>
+										{:else if ws.sheet === 'people' || ws.sheet === 'settings'}
+											<TeamSettingsPanel
+												mode={ws.sheet === 'people' ? 'people' : 'settings'}
+												projectId={ws.project.id}
+												projectName={ws.project.name}
+												orgName={ws.project.org_name}
+												liveUrl={ws.liveUrl}
+												shownUrl={ws.shownUrl}
+												fileCount={ws.project.files.length}
+												deployCount={ws.rows.length}
+												people={ws.people}
+												secretsCount={ws.secrets ? ws.secrets.secrets.length : null}
+												showcased={ws.showcased}
+												canEditShowcase={Boolean(data.showcase?.can_edit)}
+												projectAdmin={ws.projectAdmin}
+												bind:inviteEmail={ws.inviteEmail}
+												bind:inviteRole={ws.inviteRole}
+												peopleError={ws.peopleError ?? null}
+												busyPeople={ws.busyPeople}
+												invited={ws.invited}
+												activeDialog={ws.dialog}
+												targets={ws.targets}
+												bind:targetQuery={ws.targetQuery}
+												bind:selectedTarget={ws.target}
+												bind:confirmName={ws.confirmName}
+												bind:renameName={ws.renameName}
+												acting={ws.acting}
+												actError={ws.actError ?? null}
+												onOpenPeople={() => (ws.sheet = 'people')}
+												onOpenSecrets={() => (ws.sheet = 'environment')}
+												onToggleShowcase={data.showcase ? (next) => void ws.setShown(next) : undefined}
+												onInviteSubmit={(email, role) =>
+													void ws.peopleAct('invite', { email, role }, m.people_invited({ email }))}
+												onChangeRole={(userId, role, name) =>
+													void ws.peopleAct('role', { user: userId, role }, m.people_role_changed({ name }))}
+												onRemovePerson={(userId, name) =>
+													void ws.peopleAct('remove', { user: userId }, m.people_removed({ name }))}
+												onAccessChange={(access) =>
+													void ws.peopleAct(
+														'access',
+														{ access },
+														access === 'members' ? m.people_access_limited() : m.people_access_opened(),
+													)}
+												onOpenDialog={(which) => ws.openDialog(which)}
+												onCloseDialog={() => (ws.dialog = null)}
+												onTargetQueryChange={(q) => {
+													clearTimeout(ws.findTimer);
+													ws.findTimer = setTimeout(() => void ws.findTargets(q.trim()), 300);
+												}}
+												onSubmitRename={(name) => void ws.act('rename', { name })}
+												onSubmitTransfer={(to, name) => void ws.act('transfer', { to, name })}
+												onSubmitTakedown={() => void ws.act('takedown', {})}
+												onSubmitDelete={(name) => void ws.act('delete', { name })}
+											/>
+										{:else if ws.sheet === 'environment'}
+											<SecretsPanel
+												secrets={ws.secrets}
+												bind:envName={ws.envName}
+												bind:envValue={ws.envValue}
+												envError={ws.envError ?? null}
+												saving={ws.savingEnv}
+												onSave={ws.saveSecret}
+												onRemove={(name) => void ws.removeSecret(name)}
+											/>
+										{/if}
+									</div>
+								</section>
+							{:else}
+								{#if ws.followed}
+									<div class="ws-follow-slot">
+										<PresenceStrip
+											display="banner"
+											members={presenceBannerMembers}
+											followingId={ws.following}
+											followingLabel="Following"
+											stopFollowingLabel="Stop following"
+											onStopFollow={() => (ws.following = null)}
 										/>
-									{:else}
-										<div class="ws-stage-empty">
-											<StateBanner
-												kind="empty"
-												title={m.workspace_no_files_title()}
-												detail={m.workspace_no_files_body()}
+									</div>
+								{/if}
+
+								<div class="ws-stage-main">
+									{#if ws.view === 'design'}
+										{#if ws.hasDesign || ws.soraActivity?.active}
+											{#await import('$lib/design/DesignStudio.svelte') then { default: DesignStudio }}
+												<DesignStudio
+													sessionId={ws.project.session_id}
+													directions={data.design?.directions ?? null}
+													previews={data.design?.previews ?? []}
+													feedback={data.design?.feedback ?? []}
+													approval={data.design?.approval ?? null}
+													soraActivity={ws.soraActivity}
+													followFocus={ws.followedDesignFocus}
+													onfocuschange={(focus) => untrack(() => ws.reportDesignFocus(focus))}
+													onuserinteract={() => {
+														if (ws.following) ws.following = null;
+													}}
+													embedded={true}
+													onrefresh={async () => {
+														await invalidate('app:workspace-project');
+													}}
+												/>
+											{/await}
+										{:else}
+											<div class="ws-stage-empty">
+												<StateBanner
+													kind="empty"
+													title={ws.buildingOrPublished
+														? m.workspace_no_design_artifact_title()
+														: m.workspace_no_design_title()}
+													detail={ws.buildingOrPublished
+														? m.workspace_no_design_artifact_body()
+														: m.workspace_no_design_body()}
+												/>
+											</div>
+										{/if}
+									{:else if ws.view === 'code'}
+										{#if (ws.project.files.length && ws.codePath) || ws.canEditCode}
+											<CodeBrowser
+												tree={ws.tree}
+												path={ws.codePath ?? ''}
+												meta={codeMeta}
+												lines={ws.codeText === null ? [] : (ws.codeLines ?? plainLines(ws.codeText))}
+												editable={ws.canEditCode}
+												content={ws.codeText}
+												binary={ws.codeBinary}
+												saving={ws.codeSaving}
+												followLine={ws.followedCodeLine}
+												followName={ws.followed?.name ?? null}
+												followTone={ws.followed?.peer === 2 ? 'orange' : 'teal'}
+												cursors={stageCursors}
+												onOpen={(index) => {
+													const entry = ws.tree[index];
+													if (entry && entry.kind !== 'folder') ws.openFile(entry.path);
+												}}
+												onAskFile={() => ws.codePath && ws.quoteFile(ws.codePath)}
+												onAskLines={ws.askAbout}
+												onSave={ws.saveFile}
+												onCreate={ws.createFile}
+												onDelete={ws.deleteFile}
+												onImportFiles={ws.importFiles}
+												onImportUrl={ws.importFromUrl}
+												onImportGit={ws.importFromGit}
+												onFocusLine={ws.reportCodeLine}
+											/>
+										{:else}
+											<div class="ws-stage-empty">
+												<StateBanner
+													kind="empty"
+													title={m.workspace_no_files_title()}
+													detail={m.workspace_no_files_body()}
+												/>
+											</div>
+										{/if}
+									{:else if ws.view === 'terminal' && ws.runtime}
+										<div class="ws-stage-term">
+											<BuildConsole
+												open={true}
+												lines={consoleLines}
+												title={m.sandbox_terminal_run()}
+												emptyLabel={m.sandbox_terminal_empty()}
+												onCopy={() => {}}
+												onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}
+												onFix={ws.sandboxPhase === 'failed' ? () => ws.askToFix() : undefined}
 											/>
 										</div>
+									{:else}
+										<PreviewStage
+											title={ws.project.name}
+											frameUrl={ws.frame}
+											shownUrl={ws.sandboxOn
+												? ws.onDevice
+													? m.device_preview_shown()
+													: m.workspace_preview_sandbox()
+												: ws.shownUrl}
+											openUrl={ws.sandboxOn ? null : ws.liveUrl}
+											liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
+											deployLabel={ws.liveUrl && ws.liveNumber
+												? m.projects_deploy({ number: ws.liveNumber })
+												: undefined}
+											sandboxOn={ws.sandboxOn}
+											sandboxPhase={ws.sandboxPhase}
+											sandboxLog={ws.runtime?.log ?? ''}
+											error={ws.runtime?.error ?? null}
+											bind:device={ws.device}
+											mobileLayout={false}
+											showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
+											showDeviceSwitch={false}
+											reloadKey={ws.reloads}
+											deviceLink={ws.deviceLink}
+											cursors={stageCursors}
+											followSync={previewFollowSync}
+											emptyDetail={ws.project.status === 'building'
+												? m.workspace_nothing_building()
+												: m.workspace_nothing_body()}
+											onReload={() => void reloadPreview()}
+											onRetry={() => void ws.runtime?.retry()}
+											onAskToFix={ws.askToFix}
+											onUseDevice={ws.useDevice}
+											onPointerTrack={handlePreviewPointerTrack}
+											onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
+										/>
 									{/if}
-								{:else if ws.view === 'terminal' && ws.runtime}
-									<div class="ws-stage-term">
+								</div>
+
+								{#if ws.view !== 'terminal'}
+									<div class="ws-console-dock">
 										<BuildConsole
-											open={true}
+											bind:open={consoleOpen}
 											lines={consoleLines}
 											title={m.sandbox_terminal_run()}
 											emptyLabel={m.sandbox_terminal_empty()}
@@ -2767,316 +3447,13 @@
 											onFix={ws.sandboxPhase === 'failed' ? () => ws.askToFix() : undefined}
 										/>
 									</div>
-								{:else}
-									<PreviewStage
-										title={ws.project.name}
-										frameUrl={ws.frame}
-										shownUrl={ws.sandboxOn
-											? ws.onDevice
-												? m.device_preview_shown()
-												: m.workspace_preview_sandbox()
-											: ws.shownUrl}
-										openUrl={ws.sandboxOn ? null : ws.liveUrl}
-										liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-										deployLabel={ws.liveUrl && ws.liveNumber
-											? m.projects_deploy({ number: ws.liveNumber })
-											: undefined}
-										sandboxOn={ws.sandboxOn}
-										sandboxPhase={ws.sandboxPhase}
-										sandboxLog={ws.runtime?.log ?? ''}
-										error={ws.runtime?.error ?? null}
-										bind:device={ws.device}
-										mobileLayout={false}
-										showAddressBar={Boolean(ws.frame || ws.sandboxOn)}
-										showDeviceSwitch={Boolean(ws.frame)}
-										reloadKey={ws.reloads}
-										deviceLink={ws.deviceLink}
-										cursors={stageCursors}
-										followSync={previewFollowSync}
-										emptyDetail={ws.project.status === 'building'
-											? m.workspace_nothing_building()
-											: m.workspace_nothing_body()}
-										onReload={() => void reloadPreview()}
-										onRetry={() => void ws.runtime?.retry()}
-										onAskToFix={ws.askToFix}
-										onUseDevice={ws.useDevice}
-										onPointerTrack={handlePreviewPointerTrack}
-										onPreviewMessage={(raw) => ws.reportPreviewMessage(raw)}
-									/>
 								{/if}
-							</div>
-
-							{#if ws.view !== 'terminal'}
-								<div class="ws-console-dock">
-									<BuildConsole
-										bind:open={consoleOpen}
-										lines={consoleLines}
-										title={m.sandbox_terminal_run()}
-										emptyLabel={m.sandbox_terminal_empty()}
-										onCopy={() => {}}
-										onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}
-										onFix={ws.sandboxPhase === 'failed' ? () => ws.askToFix() : undefined}
-									/>
-								</div>
 							{/if}
 						</div>
 					{/snippet}
 				</SplitPane>
-
-				{#if ws.sheet && activeSheetMeta}
-					<div
-						class="ws-drawer-scrim"
-						role="presentation"
-						onclick={() => closeDesktopSheet()}
-					></div>
-					<section
-						bind:this={drawerEl}
-						class="ws-drawer"
-						data-wide={ws.sheet === 'issues' || ws.sheet === 'database' ? 'true' : undefined}
-						aria-label={activeSheetMeta.title}
-						tabindex="-1"
-					>
-						<div class="ws-drawer-head">
-							<span class="ws-drawer-title-wrap">
-								<span class="ws-drawer-ic" aria-hidden="true">
-									<Icon icon={activeSheetMeta.icon} size={16} />
-								</span>
-								<h2 class="ws-drawer-title">{activeSheetMeta.title}</h2>
-								<span class="ws-drawer-meta">{ws.project.name}</span>
-							</span>
-							<button
-								type="button"
-								class="ws-drawer-close"
-								aria-label={m.action_close()}
-								onclick={closeDesktopSheet}
-							>
-								<Icon icon={X} size={16} />
-							</button>
-						</div>
-
-						<div class="ws-drawer-body" data-nv-scroll>
-							{#if ws.sheet === 'deployments' && ws.deploy}
-								<DeploymentsPanel
-									available={ws.deploy.available}
-									liveUrl={ws.liveUrl}
-									shownUrl={ws.shownUrl}
-									rows={ws.rows}
-									nextNumber={ws.nextNumber}
-									role={ws.role}
-									running={runningPublish}
-									cancelling={ws.cancellingPublish}
-									{failure}
-									rollingBackId={ws.rollingBack ?? null}
-									onPublish={() => (ws.confirming = true)}
-									onStopPublish={(id) => void ws.cancelPublish(id)}
-									onRollback={(id) => void ws.rollBack(id)}
-									onFixFailure={fixPublishFailure}
-									onRetry={() => void ws.refresh()}
-								/>
-							{:else if ws.sheet === 'issues'}
-								<IssuesPanel
-									columns={ws.board}
-									loading={!ws.board && !ws.boardFailed}
-									failed={ws.boardFailed}
-									timeZone={ws.time.timeZone}
-									now={ws.now}
-									onMove={(num, col, index) => void ws.moveIssue(num, col, index)}
-									onRetryIssue={(num) => void ws.retryIssue(num)}
-									onRetryLoad={() => void ws.loadBoard()}
-								/>
-							{:else if ws.sheet === 'domain' && ws.address}
-								<DomainSeoPanel
-									mode="domain"
-									address={ws.address}
-									ownDomains={ws.ownDomains}
-									liveUrl={ws.liveUrl}
-									timeZone={ws.time.timeZone}
-									renaming={ws.renaming}
-									bind:subdomainName={ws.name}
-									subdomainCheck={ws.check}
-									savingSubdomain={ws.saving}
-									bind:newDomain={ws.newDomain}
-									domainBusy={ws.domainBusy}
-									domainError={ws.domainError}
-									removingDomain={ws.removingDomain}
-									onStartRenaming={ws.startRenaming}
-									onCancelRenaming={() => (ws.renaming = false)}
-									onSubdomainInput={ws.checkSoon}
-									onPickSuggestion={(picked) => {
-										ws.name = picked;
-										ws.checkSoon(picked);
-									}}
-									onSaveSubdomain={() => void ws.saveName()}
-									onAddDomain={async (hostname) => {
-										if (await ws.domainAction('domainAdd', hostname)) ws.newDomain = '';
-									}}
-									onCheckDomain={(hostname) => void ws.domainAction('domainCheck', hostname)}
-									onMakePrimary={(hostname) =>
-										void ws.domainAction(
-											'domainPrimary',
-											hostname,
-											m.domain_primary_done({ hostname }),
-										)}
-									onRequestRemoveDomain={(hostname) => (ws.removingDomain = hostname)}
-									onConfirmRemoveDomain={async (hostname) => {
-										if (
-											await ws.domainAction(
-												'domainRemove',
-												hostname,
-												m.domain_removed({ hostname }),
-											)
-										) {
-											ws.removingDomain = null;
-										}
-									}}
-									onCancelRemoveDomain={() => (ws.removingDomain = null)}
-								/>
-							{:else if ws.sheet === 'seo'}
-								<DomainSeoPanel
-									mode="seo"
-									bind:seoTitle={ws.seoTitle}
-									bind:seoDescription={ws.seoDescription}
-									bind:seoOgTitle={ws.seoOgTitle}
-									bind:seoOgDescription={ws.seoOgDescription}
-									bind:seoOgImageUrl={ws.seoOgImageUrl}
-									bind:seoTwitterCard={ws.seoTwitterCard}
-									fallbackTitle={ws.project.name}
-									fallbackDescription={ws.project.description ?? ''}
-									previewHost={ws.liveUrl
-										? ws.liveUrl.replace(/^https?:\/\//, '')
-										: (ws.address?.hostname ?? 'your-app.nomi.app')}
-									canEditSeo={ws.canEditSeo}
-									seoSaving={ws.seoSaving}
-									seoUploading={ws.seoUploading}
-									onUploadSeoBanner={(file) => void ws.uploadSeoBanner(file)}
-									onRemoveSeoBanner={() => void ws.removeSeoBanner()}
-									onSaveSeo={(seo) => void ws.saveSeo(seo)}
-								/>
-							{:else if ws.sheet === 'monitor' && ws.deploy}
-								<MonitorUsagePanel
-									mode="monitor"
-									liveUrl={ws.liveUrl}
-									site={ws.site}
-									range={ws.range}
-									monitoring={ws.monitoring}
-									monitorLoading={Boolean(ws.liveUrl && !ws.monitoring && !ws.monitorFailed)}
-									monitorFailed={ws.monitorFailed}
-									timeZone={ws.time.timeZone}
-									now={ws.now}
-									onRangeChange={(next) => (ws.range = next)}
-									onRetryMonitor={() => void ws.loadMonitoring(ws.range)}
-									onPublish={() => (ws.confirming = true)}
-								/>
-							{:else if ws.sheet === 'usage'}
-								<MonitorUsagePanel
-									mode="usage"
-									usage={ws.usage}
-									usageLoading={ws.usageLoading}
-									usageFailed={ws.usageFailed}
-									onUsageMonthChange={(month) => void ws.loadUsage(month)}
-									onRetryUsage={() => void ws.loadUsage(ws.usageMonth)}
-								/>
-							{:else if ws.sheet === 'database'}
-								<DatabaseStudio
-									projectId={ws.project.id}
-									source={ws.dbSource}
-									published={Boolean(ws.liveUrl)}
-									canRead={ws.canRead}
-									section={ws.dbSection}
-									database={ws.database}
-									dbLoading={ws.dbLoading}
-									relay={ws.relay}
-									relayLoading={ws.relayLoading}
-									relayRetrying={ws.relayRetrying}
-									editingRows={ws.editingRows}
-									browsed={ws.browsed}
-									dbKey={ws.dbKey}
-									querySql={ws.querySql}
-									queryRunning={ws.queryRunning}
-									queryResult={ws.queryResult}
-									queryError={ws.queryError}
-									onSourceChange={ws.setDatabaseSource}
-									onSectionChange={(next) => (ws.dbSection = next)}
-									onTableSelect={ws.selectDatabaseTable}
-									onToggleEdit={() => (ws.editingRows = !ws.editingRows)}
-									onSaveCell={ws.saveCell}
-									onRefresh={() => void ws.refreshDatabase()}
-									onRetryRelay={() => void ws.retryRelay()}
-									onQuerySqlChange={(sql) => (ws.querySql = sql)}
-									onRunQuery={(sql) => void ws.runQuery(sql)}
-									onOpenTableInQuery={ws.openTableInQuery}
-									onOpenSecrets={() => (ws.sheet = 'environment')}
-								/>
-							{:else if ws.sheet === 'people' || ws.sheet === 'settings'}
-								<TeamSettingsPanel
-									mode={ws.sheet === 'people' ? 'people' : 'settings'}
-									projectId={ws.project.id}
-									projectName={ws.project.name}
-									orgName={ws.project.org_name}
-									liveUrl={ws.liveUrl}
-									shownUrl={ws.shownUrl}
-									fileCount={ws.project.files.length}
-									deployCount={ws.rows.length}
-									people={ws.people}
-									secretsCount={ws.secrets ? ws.secrets.secrets.length : null}
-									showcased={ws.showcased}
-									canEditShowcase={Boolean(data.showcase?.can_edit)}
-									projectAdmin={ws.projectAdmin}
-									bind:inviteEmail={ws.inviteEmail}
-									bind:inviteRole={ws.inviteRole}
-									peopleError={ws.peopleError ?? null}
-									busyPeople={ws.busyPeople}
-									invited={ws.invited}
-									activeDialog={ws.dialog}
-									targets={ws.targets}
-									bind:targetQuery={ws.targetQuery}
-									bind:selectedTarget={ws.target}
-									bind:confirmName={ws.confirmName}
-									bind:renameName={ws.renameName}
-									acting={ws.acting}
-									actError={ws.actError ?? null}
-									onOpenPeople={() => (ws.sheet = 'people')}
-									onOpenSecrets={() => (ws.sheet = 'environment')}
-									onToggleShowcase={data.showcase ? (next) => void ws.setShown(next) : undefined}
-									onInviteSubmit={(email, role) =>
-										void ws.peopleAct('invite', { email, role }, m.people_invited({ email }))}
-									onChangeRole={(userId, role, name) =>
-										void ws.peopleAct('role', { user: userId, role }, m.people_role_changed({ name }))}
-									onRemovePerson={(userId, name) =>
-										void ws.peopleAct('remove', { user: userId }, m.people_removed({ name }))}
-									onAccessChange={(access) =>
-										void ws.peopleAct(
-											'access',
-											{ access },
-											access === 'members' ? m.people_access_limited() : m.people_access_opened(),
-										)}
-									onOpenDialog={(which) => ws.openDialog(which)}
-									onCloseDialog={() => (ws.dialog = null)}
-									onTargetQueryChange={(q) => {
-										clearTimeout(ws.findTimer);
-										ws.findTimer = setTimeout(() => void ws.findTargets(q.trim()), 300);
-									}}
-									onSubmitRename={(name) => void ws.act('rename', { name })}
-									onSubmitTransfer={(to, name) => void ws.act('transfer', { to, name })}
-									onSubmitTakedown={() => void ws.act('takedown', {})}
-									onSubmitDelete={(name) => void ws.act('delete', { name })}
-								/>
-							{:else if ws.sheet === 'environment'}
-								<SecretsPanel
-									secrets={ws.secrets}
-									bind:envName={ws.envName}
-									bind:envValue={ws.envValue}
-									envError={ws.envError ?? null}
-									saving={ws.savingEnv}
-									onSave={ws.saveSecret}
-									onRemove={(name) => void ws.removeSecret(name)}
-								/>
-							{/if}
-						</div>
-					</section>
-				{/if}
 			</div>
-		</div>
+		</AppShell>
 	{/if}
 
 	<PublishShareExportDialogs
@@ -3187,16 +3564,376 @@
 		background: var(--nv-bg);
 	}
 
-	.ws-topbar {
+	.ws-spine-group {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.ws-spine-brand {
+		position: relative;
+		display: inline-flex;
+		width: 38px;
+		height: 38px;
+		margin-bottom: 6px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-sm);
+		text-decoration: none;
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-spine-brand:active {
+		transform: scale(0.95);
+	}
+
+	.ws-spine-btn {
+		position: relative;
+		display: inline-flex;
+		width: 34px;
+		height: 34px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-3);
+		text-decoration: none;
+		cursor: pointer;
+		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-spine-btn[data-active='true'] {
+		border-color: var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ws-spine-btn:active {
+		transform: scale(0.94);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-spine-btn:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-spine-badge {
+		position: absolute;
+		top: 2px;
+		right: 2px;
+		min-width: 15px;
+		height: 15px;
+		padding: 0 4px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		font-size: 10px;
+		font-weight: 700;
+		line-height: 15px;
+		text-align: center;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ws-spine-avatar {
+		display: inline-flex;
+		width: 30px;
+		height: 30px;
+		margin-top: 4px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: 11px;
+		font-weight: 600;
+		text-decoration: none;
+	}
+
+	.ws-rail-head {
 		display: flex;
 		height: var(--nv-topbar-h);
-		min-height: 52px;
+		flex-shrink: 0;
+		align-items: center;
+		padding: 0 10px;
+	}
+
+	.ws-mode-switch {
+		display: grid;
+		width: 100%;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 4px;
+		padding: 3px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-mode-tab {
+		display: inline-flex;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		border: 1px solid transparent;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text-3);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.ws-mode-tab[aria-selected='true'] {
+		border-color: var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-mode-tab:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-rail-scroll {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 10px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 4px 10px 8px;
+	}
+
+	.ws-rail-create {
+		display: flex;
+		height: 32px;
+		width: 100%;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+		padding: 0 11px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: 12.5px;
+		font-weight: 500;
+		text-decoration: none;
+		box-shadow: var(--nv-specular);
+		transition: background var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-rail-create:hover {
+			background: var(--nv-surface-hover);
+		}
+	}
+
+	.ws-app-card {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 9px;
+		padding: 7px 9px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-app-card-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ws-app-card-name {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 13px;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ws-app-card-meta {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 5px;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 11px;
+		color: var(--nv-text-3);
+	}
+
+	.ws-app-dot {
+		width: 7px;
+		height: 7px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-text-3);
+	}
+
+	.ws-app-dot[data-live='true'] {
+		background: var(--nv-accent);
+	}
+
+	.ws-rail-section {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.ws-rail-label {
+		padding: 0 8px;
+		font-size: 11px;
+		font-weight: 600;
+		letter-spacing: 0.03em;
+		color: var(--nv-text-3);
+	}
+
+	.ws-rail-list {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ws-tool-row {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 9px;
+		padding: 5.5px 9px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-2);
+		font-size: 13px;
+		text-align: start;
+		cursor: pointer;
+		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.ws-tool-row[data-active='true'] {
+		border-color: var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-weight: 500;
+		box-shadow: var(--nv-specular);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-tool-row:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-tool-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		margin-inline-start: auto;
+		padding: 1px 7px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-size: 11px;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ws-tool-pill[data-open='true'] {
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.ws-tool-pill[data-err='true'] {
+		background: color-mix(in oklab, var(--nv-danger) 14%, transparent);
+		color: var(--nv-danger);
+		font-weight: 600;
+	}
+
+	.ws-pill-dot {
+		width: 6px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+	}
+
+	.ws-rail-foot {
+		padding: 8px 10px 4px;
+		flex-shrink: 0;
+	}
+
+	.ws-rail-export {
+		display: flex;
+		width: 100%;
+		height: 36px;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		padding: 0 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		color: var(--nv-text-2);
+		font-size: 12.5px;
+		font-weight: 500;
+		cursor: pointer;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-rail-export:hover {
+			border-color: var(--nv-border-strong);
+			background: var(--nv-surface);
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-topbar {
+		position: relative;
+		z-index: 30;
+		display: flex;
+		height: var(--nv-topbar-h);
+		min-height: 50px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: space-between;
 		gap: 10px;
 		padding: 0 12px;
-		background: var(--nv-rail);
+		border-bottom: 1px solid var(--nv-border);
+		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
+		backdrop-filter: blur(12px);
 		min-width: 0;
 	}
 
@@ -3216,8 +3953,8 @@
 		flex-shrink: 0;
 	}
 
-	.ws-back-link {
-		display: inline-flex;
+	.ws-tools-trigger {
+		display: none;
 		width: 32px;
 		height: 32px;
 		flex-shrink: 0;
@@ -3227,33 +3964,71 @@
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text-2);
-		text-decoration: none;
+		cursor: pointer;
 		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
 		transition:
 			background var(--nv-dur-fast) ease,
 			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) var(--nv-ease-out);
+			color var(--nv-dur-fast) ease;
 	}
 
-	.ws-back-link:active {
-		transform: scale(0.97);
+	.ws-tools-trigger[data-rail-open='false'] {
+		display: inline-flex;
 	}
 
-	@media (hover: hover) and (pointer: fine) {
-		.ws-back-link:hover {
-			background: var(--nv-surface-hover);
-			border-color: var(--nv-border-strong);
-			color: var(--nv-text);
-		}
+	.ws-id-group {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.ws-view-tabs {
+		flex-shrink: 0;
+	}
+
+	.ws-device-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		flex-shrink: 0;
+	}
+
+	.ws-dev-btn {
+		display: inline-flex;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.ws-dev-btn[data-active='true'] {
+		border-color: var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+	}
+
+	.ws-split-wrap {
+		display: flex;
+		min-height: 0;
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
 	}
 
 	.ws-title-btn {
 		display: inline-flex;
 		min-width: 0;
-		max-width: 280px;
+		max-width: 190px;
 		align-items: center;
 		padding: 4px 6px;
 		border: 1px solid transparent;
@@ -3304,18 +4079,7 @@
 		font-weight: 500;
 	}
 
-	.ws-org {
-		min-width: 0;
-		max-width: 160px;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--nv-text-meta);
-		color: var(--nv-text-3);
-	}
-
-	.ws-ver-btn,
-	.ws-console-toggle {
+	.ws-ver-btn {
 		display: inline-flex;
 		height: 32px;
 		align-items: center;
@@ -3340,35 +4104,16 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ws-console-toggle[data-open='true'] {
-		border-color: var(--nv-border-strong);
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-	}
-
-	.ws-console-toggle[data-err='true'] {
-		border-color: color-mix(in oklab, var(--nv-danger) 40%, var(--nv-border));
-		color: var(--nv-danger);
-	}
-
-	.ws-ver-btn:active,
-	.ws-console-toggle:active {
+	.ws-ver-btn:active {
 		transform: scale(0.97);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.ws-ver-btn:hover,
-		.ws-console-toggle:hover {
+		.ws-ver-btn:hover {
 			background: var(--nv-surface-hover);
 			border-color: var(--nv-border-strong);
 			color: var(--nv-text);
 		}
-	}
-
-	.ws-err-count {
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		font-variant-numeric: tabular-nums;
 	}
 
 	.ws-ver-list {
@@ -3468,93 +4213,115 @@
 		}
 	}
 
-	.ws-desk-body {
+	.ws-inline-panel {
 		display: flex;
 		min-height: 0;
 		min-width: 0;
 		flex: 1;
-		overflow: hidden;
-	}
-
-	.ws-tool-rail {
-		display: flex;
-		width: 52px;
-		flex-shrink: 0;
 		flex-direction: column;
-		align-items: center;
-		gap: 6px;
-		padding: 4px 8px 10px;
-		background: var(--nv-rail);
+		overflow: hidden;
+		background: var(--nv-bg);
+		outline: none;
 	}
 
-	.ws-rail-btn {
-		position: relative;
+	.ws-inline-head {
+		display: flex;
+		min-height: 48px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 8px 16px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-inline-title-wrap {
 		display: inline-flex;
-		width: 36px;
-		height: 36px;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ws-inline-ic {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-text-2);
+	}
+
+	.ws-inline-title {
+		margin: 0;
+		font-size: var(--nv-text-title);
+		font-weight: 600;
+		line-height: 1.3;
+		color: var(--nv-text);
+		white-space: nowrap;
+	}
+
+	.ws-inline-meta {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+	}
+
+	.ws-inline-close {
+		display: inline-flex;
+		width: 32px;
+		height: 32px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border-radius: var(--nv-r-sm);
 		border: 1px solid transparent;
+		border-radius: var(--nv-r-sm);
 		background: transparent;
-		color: var(--nv-text-3);
+		color: var(--nv-text-2);
 		cursor: pointer;
 		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
 		transition:
 			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) var(--nv-ease-out);
-	}
-
-	.ws-rail-btn[data-bottom='true'] {
-		margin-top: auto;
-	}
-
-	.ws-rail-btn[data-active='true'] {
-		border-color: var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		box-shadow: var(--nv-specular);
-	}
-
-	.ws-rail-btn[data-active='true']::before {
-		position: absolute;
-		inset-inline-start: -8px;
-		top: 8px;
-		bottom: 8px;
-		width: 3px;
-		border-radius: 0 var(--nv-r-pill) var(--nv-r-pill) 0;
-		background: var(--nv-accent);
-		content: '';
-	}
-
-	.ws-rail-btn:active {
-		transform: scale(0.96);
+			color var(--nv-dur-fast) ease;
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.ws-rail-btn:hover {
+		.ws-inline-close:hover {
 			background: var(--nv-surface-hover);
 			color: var(--nv-text);
 		}
 	}
 
-	.ws-stage-frame {
-		position: relative;
+	.ws-inline-body {
 		display: flex;
-		min-width: 0;
 		min-height: 0;
 		flex: 1;
-		margin: 0 var(--nv-shell-inset) var(--nv-shell-inset) 0;
-		overflow: hidden;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-		box-shadow: var(--nv-panel-shadow);
+		flex-direction: column;
+		gap: 14px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		padding: 16px 20px 24px;
+	}
+
+	.ws-chat-body :global(.overflow-y-auto),
+	.ws-m-chat-pane :global(.overflow-y-auto) {
+		padding-bottom: 24px;
+	}
+
+	.ws-chat-body :global(.overscroll-none)::before,
+	.ws-m-chat-pane :global(.overscroll-none)::before {
+		position: absolute;
+		inset-inline: 0;
+		bottom: 100%;
+		height: 20px;
+		background: linear-gradient(to top, var(--nv-bg), transparent);
+		pointer-events: none;
+		content: '';
+	}
+
+	.ws-m-chat-pane :global(.overscroll-none) {
+		padding-bottom: env(safe-area-inset-bottom, 0px);
 	}
 
 	.ws-chat-head {
@@ -3580,13 +4347,6 @@
 		font-size: var(--nv-text-control);
 		font-weight: 600;
 		color: var(--nv-text);
-	}
-
-	.ws-chat-crew {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		opacity: 0.85;
 	}
 
 	.ws-chat-body {
@@ -3630,25 +4390,6 @@
 		background: var(--nv-rail);
 	}
 
-	.ws-stage-bar {
-		display: flex;
-		min-height: 44px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 6px 12px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.ws-stage-bar-end {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		flex-shrink: 0;
-	}
-
 	.ws-follow-slot {
 		flex-shrink: 0;
 		padding: 8px 12px;
@@ -3685,113 +4426,6 @@
 		padding: 8px 12px 10px;
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-bg);
-	}
-
-	.ws-drawer-scrim {
-		position: absolute;
-		inset: 0;
-		z-index: 25;
-		background: oklch(0 0 0 / 0.24);
-	}
-
-	.ws-drawer {
-		position: absolute;
-		inset-block: 0;
-		inset-inline-end: 0;
-		z-index: 30;
-		display: flex;
-		width: min(680px, 100%);
-		max-width: 100%;
-		flex-direction: column;
-		border-inline-start: 1px solid var(--nv-border-strong);
-		background: var(--nv-bg);
-		box-shadow: var(--nv-shadow-float);
-		outline: none;
-	}
-
-	.ws-drawer[data-wide='true'] {
-		width: 100%;
-		border-inline-start: 0;
-	}
-
-	.ws-drawer-head {
-		display: flex;
-		min-height: 52px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 10px 16px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.ws-drawer-title-wrap {
-		display: inline-flex;
-		min-width: 0;
-		flex: 1;
-		align-items: center;
-		gap: 8px;
-	}
-
-	.ws-drawer-ic {
-		display: inline-flex;
-		flex-shrink: 0;
-		color: var(--nv-text-2);
-	}
-
-	.ws-drawer-title {
-		margin: 0;
-		font-size: var(--nv-text-title);
-		font-weight: 600;
-		line-height: 1.3;
-		color: var(--nv-text);
-		white-space: nowrap;
-	}
-
-	.ws-drawer-meta {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--nv-text-meta);
-		color: var(--nv-text-3);
-	}
-
-	.ws-drawer-close {
-		display: inline-flex;
-		width: 32px;
-		height: 32px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		border: 1px solid transparent;
-		border-radius: var(--nv-r-sm);
-		background: transparent;
-		color: var(--nv-text-2);
-		cursor: pointer;
-		touch-action: manipulation;
-		transition:
-			background var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ws-drawer-close:hover {
-			background: var(--nv-surface-hover);
-			color: var(--nv-text);
-		}
-	}
-
-	.ws-drawer-body {
-		display: flex;
-		min-height: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 14px;
-		overflow-y: auto;
-		overscroll-behavior: contain;
-		padding: 16px 20px 24px;
 	}
 
 	.ws-together {
@@ -3982,18 +4616,6 @@
 		white-space: nowrap;
 	}
 
-	.ws-m-dot {
-		width: 7px;
-		height: 7px;
-		flex-shrink: 0;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-text-3);
-	}
-
-	.ws-m-dot[data-live='true'] {
-		background: var(--nv-accent);
-	}
-
 	.ws-m-trail {
 		display: inline-flex;
 		flex-shrink: 0;
@@ -4040,13 +4662,6 @@
 	.ws-m-pub:active,
 	.ws-m-pill:active {
 		transform: scale(0.97);
-	}
-
-	.ws-m-switch-wrap {
-		flex-shrink: 0;
-		padding: 8px 12px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
 	}
 
 	.ws-m-switch {
@@ -4487,14 +5102,349 @@
 		color: var(--nv-text-2);
 	}
 
+	.ws-m-build-bar {
+		position: sticky;
+		top: 0;
+		z-index: 20;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		flex-shrink: 0;
+		padding: 8px 12px 10px;
+		border-bottom: 1px solid var(--nv-border);
+		background: color-mix(in oklab, var(--nv-bg) 94%, transparent);
+		backdrop-filter: blur(12px);
+		min-width: 0;
+	}
+
+	.ws-m-build-top {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 6px;
+		min-width: 0;
+	}
+
+	.ws-m-build-id {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.ws-m-back-btn {
+		display: inline-flex;
+		min-width: 44px;
+		min-height: 44px;
+		margin-inline-start: -8px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border: 0;
+		border-radius: var(--nv-r-md);
+		background: transparent;
+		color: var(--nv-text);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.ws-m-tool-btn {
+		display: inline-flex;
+		min-width: 44px;
+		min-height: 44px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-md);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.ws-m-pub-num {
+		display: inline-flex;
+		min-width: 17px;
+		height: 17px;
+		padding: 0 5px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-pill);
+		background: oklch(0 0 0 / 0.18);
+		font-size: 11px;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ws-m-seg-row {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ws-m-seg-row .ws-m-switch {
+		flex: 1;
+		min-width: 0;
+	}
+
+	.ws-m-console-btn {
+		position: relative;
+		display: inline-flex;
+		width: 44px;
+		height: 44px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.ws-m-console-btn[data-open='true'] {
+		border-color: var(--nv-border-strong);
+		color: var(--nv-text);
+	}
+
+	.ws-m-console-dot {
+		position: absolute;
+		top: 8px;
+		right: 8px;
+		width: 6px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+	}
+
+	.ws-m-console-dot[data-err='true'] {
+		background: var(--nv-danger);
+	}
+
+	.ws-m-console-dock {
+		flex-shrink: 0;
+		padding: 8px 12px 0;
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-m-sheet-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 90;
+		display: flex;
+		align-items: flex-end;
+		background: oklch(0 0 0 / 0.48);
+		backdrop-filter: blur(4px);
+	}
+
+	.ws-m-sheet {
+		display: flex;
+		width: 100%;
+		max-height: 85dvh;
+		flex-direction: column;
+		gap: 12px;
+		padding: 10px 16px max(18px, env(safe-area-inset-bottom, 0px));
+		border-radius: 20px 20px 0 0;
+		border-top: 1px solid var(--nv-border-strong);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.ws-m-sheet-grab {
+		width: 36px;
+		height: 4px;
+		margin: 0 auto;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
+	.ws-m-sheet-head {
+		display: flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.ws-m-sheet-id {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ws-m-sheet-title {
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--nv-text-title);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ws-m-sheet-sub {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+	}
+
+	.ws-m-sheet-x {
+		display: inline-flex;
+		width: 36px;
+		height: 36px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border: 0;
+		border-radius: var(--nv-r-sm);
+		background: transparent;
+		color: var(--nv-text-2);
+		cursor: pointer;
+	}
+
+	.ws-m-sheet-scroll {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 14px;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+	}
+
+	.ws-m-sheet-group {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.ws-m-tools-grid {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 8px;
+	}
+
+	.ws-m-tool-tile {
+		position: relative;
+		display: flex;
+		min-height: 62px;
+		flex-direction: column;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		padding: 10px 6px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-size: 12px;
+		font-weight: 500;
+		text-align: center;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.ws-m-tool-tile[data-active='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	.ws-m-tile-pill {
+		position: absolute;
+		top: 6px;
+		right: 6px;
+		padding: 0 5px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		font-size: 10px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	@media (max-width: 360px) {
+		.ws-m-build-bar {
+			padding: 8px 10px 10px;
+		}
+
+		.ws-m-back-btn {
+			min-width: 34px;
+			margin-inline-start: -6px;
+		}
+
+		.ws-m-tool-btn {
+			min-width: 36px;
+		}
+
+		.ws-m-pub {
+			padding: 0 8px;
+			gap: 4px;
+			font-size: 12.5px;
+		}
+
+		.ws-m-pub-lbl {
+			display: none;
+		}
+	}
+
+	@media (max-width: 340px) {
+		.ws-m-tools-grid {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
 	.ws-tablet-pane-switch {
 		display: none;
 	}
 
-	@media (max-width: 960px) {
-		.ws-org,
+	@media (max-width: 1340px) {
 		.ws-act-lbl {
 			display: none;
+		}
+	}
+
+	@media (max-width: 1023px) {
+		.ws-tools-trigger {
+			display: inline-flex;
+		}
+
+		.ws-title-btn {
+			max-width: 130px;
+		}
+
+		.ws-device-group {
+			display: none;
+		}
+	}
+
+	@media (max-width: 900px) {
+		.ws-act-lbl {
+			display: none;
+		}
+
+		.ws-topbar {
+			gap: 6px;
+			padding: 0 8px;
+		}
+
+		.ws-bar-lead,
+		.ws-bar-trail {
+			gap: 5px;
+		}
+
+		.ws-title-btn {
+			max-width: 110px;
+			padding: 4px 4px;
 		}
 	}
 

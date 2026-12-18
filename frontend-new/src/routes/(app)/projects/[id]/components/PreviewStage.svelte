@@ -3,6 +3,7 @@
 
 	export type PreviewStageState = 'auto' | 'empty' | 'loading' | 'error' | 'populated';
 	export type PreviewStageDevice = 'desktop' | 'phone';
+	export type PreviewStageFrame = 'desktop' | 'tablet' | 'phone';
 
 	export type PreviewStageCursor = {
 		id: string;
@@ -23,7 +24,7 @@
 </script>
 
 <script lang="ts">
-	import { ExternalLink, Laptop, Monitor, RotateCw, Smartphone, Sparkles } from '@lucide/svelte';
+	import { ExternalLink, Laptop, Monitor, RotateCw, Smartphone, Sparkles, Tablet } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
@@ -51,6 +52,7 @@
 		error?: string | null;
 		state?: PreviewStageState;
 		device?: PreviewStageDevice;
+		defaultFrame?: PreviewStageFrame;
 		mobileLayout?: boolean;
 		showAddressBar?: boolean;
 		showDeviceSwitch?: boolean;
@@ -68,6 +70,7 @@
 		onUseDevice?: () => void;
 		onFocusChat?: () => void;
 		onDeviceChange?: (device: PreviewStageDevice) => void;
+		onFrameChange?: (frame: PreviewStageFrame) => void;
 		onPointerTrack?: (coords: { rx: number; ry: number }) => void;
 		onPreviewMessage?: (data: unknown) => void;
 		class?: string;
@@ -88,6 +91,7 @@
 		error = null,
 		state: stageState = 'auto',
 		device = $bindable<PreviewStageDevice>('desktop'),
+		defaultFrame,
 		mobileLayout = false,
 		showAddressBar = true,
 		showDeviceSwitch = false,
@@ -105,6 +109,7 @@
 		onUseDevice,
 		onFocusChat,
 		onDeviceChange,
+		onFrameChange,
 		onPointerTrack,
 		onPreviewMessage,
 		class: className = '',
@@ -113,9 +118,33 @@
 	let frameLoaded = $state(false);
 	let scaledWidth = $state(334);
 	let scaledHeight = $state(216);
+	let tabletWrapWidth = $state(768);
+	let tabletWrapHeight = $state(568);
+	let tabletSelected = $state<boolean | null>(null);
 	let deviceRadios = $state<HTMLButtonElement[]>([]);
 
 	const desktopScale = $derived(Math.min(1, Math.max(0.15, scaledWidth / 1440)));
+	const tabletScale = $derived(Math.min(1, Math.max(0.25, tabletWrapWidth / 768)));
+
+	const activeFrame = $derived<PreviewStageFrame>(
+		mobileLayout
+			? device
+			: device === 'phone'
+				? 'phone'
+				: (tabletSelected ?? defaultFrame === 'tablet')
+					? 'tablet'
+					: 'desktop',
+	);
+
+	const STALE_FILES_LABEL = /^(the project['’]s files|file proyek)$/i;
+
+	function normalizeShownUrl(raw: string | null | undefined, isSandbox: boolean): string {
+		const trimmed = raw?.trim();
+		if (!trimmed || STALE_FILES_LABEL.test(trimmed)) {
+			return isSandbox ? 'Local preview' : 'index.html';
+		}
+		return trimmed;
+	}
 
 	function safeExternalUrl(raw: string | null | undefined): string | null {
 		if (!raw) return null;
@@ -134,7 +163,9 @@
 		if (
 			/\b[45]\d{2}\b/.test(trimmed) ||
 			/\bERR_[A-Z0-9_]+\b/.test(trimmed) ||
-			/\b[a-z]+_[a-z_]+\b/.test(trimmed) ||
+			/\bE[A-Z]{4,}\b/.test(trimmed) ||
+			/\b[a-z]+_[a-z_]+\b/i.test(trimmed) ||
+			/\b\w*Error:/.test(trimmed) ||
 			/\bat\s+\S+\s*\(/.test(trimmed) ||
 			/node:[a-z]+/i.test(trimmed)
 		) {
@@ -180,9 +211,7 @@
 		return { label: 'Idle', tone: 'neutral' };
 	});
 
-	const resolvedShownUrl = $derived(
-		shownUrl ?? (sandboxOn ? m.workspace_preview_sandbox() : m.workspace_preview_files()),
-	);
+	const resolvedShownUrl = $derived(normalizeShownUrl(shownUrl, sandboxOn));
 
 	const loadingHeading = $derived(
 		sandboxPhase === 'building'
@@ -207,25 +236,58 @@
 	);
 
 	const errorHeading = $derived(
-		sandboxPhase === 'stopped' ? m.sandbox_stopped_title() : m.sandbox_failed_title(),
+		sandboxOn
+			? sandboxPhase === 'stopped'
+				? m.sandbox_stopped_title()
+				: m.sandbox_failed_title()
+			: 'Preview couldn’t load',
 	);
 
-	const errorDetail = $derived(
-		sanitizeHumanError(
-			error,
-			sandboxPhase === 'stopped' ? m.sandbox_stopped_body() : m.sandbox_failed_body(),
-		),
+	const errorFallbackDetail = $derived(
+		sandboxOn
+			? sandboxPhase === 'stopped'
+				? m.sandbox_stopped_body()
+				: m.sandbox_failed_body()
+			: 'Something went wrong while loading this preview. Try again to reload it.',
 	);
 
-	const deviceOptions: readonly { value: PreviewStageDevice; label: () => string; icon: typeof Smartphone }[] = [
-		{ value: 'phone', label: () => m.workspace_phone(), icon: Smartphone },
+	const errorDetail = $derived(sanitizeHumanError(error, errorFallbackDetail));
+
+	const retryAction = $derived(onRetry ?? onReload);
+	const retryLabel = $derived(onRetry ? m.sandbox_start_again() : 'Try again');
+
+	type DeviceOption = {
+		value: PreviewStageFrame;
+		label: () => string;
+		icon: typeof Smartphone;
+	};
+
+	const desktopDeviceOptions: readonly DeviceOption[] = [
 		{ value: 'desktop', label: () => m.workspace_desktop(), icon: Monitor },
+		{ value: 'tablet', label: () => 'Tablet', icon: Tablet },
+		{ value: 'phone', label: () => m.workspace_phone(), icon: Smartphone },
 	];
+
+	const mobileDeviceOptions: readonly DeviceOption[] = [
+		{ value: 'desktop', label: () => m.workspace_desktop(), icon: Monitor },
+		{ value: 'phone', label: () => m.workspace_phone(), icon: Smartphone },
+	];
+
+	const deviceOptions = $derived(mobileLayout ? mobileDeviceOptions : desktopDeviceOptions);
+
+	let prevDevice: PreviewStageDevice | null = null;
+	$effect(() => {
+		const current = device;
+		if (prevDevice !== null && current === 'phone' && prevDevice !== 'phone') {
+			tabletSelected = false;
+		}
+		prevDevice = current;
+	});
 
 	$effect(() => {
 		void frameUrl;
 		void reloadKey;
-		void device;
+		void activeFrame;
 		frameLoaded = false;
 	});
 
@@ -250,9 +312,17 @@
 		onPreviewMessage?.(raw);
 	}
 
-	function selectDevice(next: PreviewStageDevice, focus = false) {
-		device = next;
-		onDeviceChange?.(next);
+	function selectFrame(next: PreviewStageFrame, focus = false) {
+		if (next === 'tablet') {
+			tabletSelected = true;
+			device = 'desktop';
+			onDeviceChange?.('desktop');
+		} else {
+			tabletSelected = false;
+			device = next;
+			onDeviceChange?.(next);
+		}
+		onFrameChange?.(next);
 		if (focus) {
 			const idx = deviceOptions.findIndex((item) => item.value === next);
 			deviceRadios[idx]?.focus();
@@ -260,9 +330,25 @@
 	}
 
 	function handleDeviceKeyDown(event: KeyboardEvent) {
-		if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+		const dir =
+			event.key === 'ArrowRight' || event.key === 'ArrowDown'
+				? 1
+				: event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+					? -1
+					: 0;
+		if (!dir) return;
 		event.preventDefault();
-		selectDevice(device === 'phone' ? 'desktop' : 'phone', true);
+		const opts = deviceOptions;
+		const focusedIdx = deviceRadios.findIndex((el) => el === event.target);
+		const currentIdx =
+			focusedIdx >= 0
+				? focusedIdx
+				: Math.max(
+						0,
+						opts.findIndex((item) => item.value === activeFrame),
+					);
+		const nextIdx = (currentIdx + dir + opts.length) % opts.length;
+		selectFrame(opts[nextIdx].value, true);
 	}
 
 	function pointerTrack(node: HTMLElement) {
@@ -335,7 +421,7 @@
 						onkeydown={handleDeviceKeyDown}
 					>
 						{#each deviceOptions as option, idx (option.value)}
-							{@const checked = option.value === device}
+							{@const checked = option.value === activeFrame}
 							<button
 								bind:this={deviceRadios[idx]}
 								type="button"
@@ -345,7 +431,7 @@
 								tabindex={checked ? 0 : -1}
 								class="pvs-device-btn"
 								data-active={checked ? 'true' : undefined}
-								onclick={() => selectDevice(option.value)}
+								onclick={() => selectFrame(option.value)}
 							>
 								<Icon icon={option.icon} size={14} />
 							</button>
@@ -356,7 +442,7 @@
 		</div>
 	{/if}
 
-	<div class="pvs-stage" data-state={effectiveState} use:pointerTrack>
+	<div class="pvs-stage" data-state={effectiveState} data-nv-dot-canvas="" use:pointerTrack>
 		{#if cursors.length > 0}
 			<div class="pvs-cursors" data-peer-cursor-host="">
 				{#each cursors as cursor (cursor.id)}
@@ -375,7 +461,7 @@
 		{#if effectiveState === 'populated' && frameUrl}
 			{#if mobileLayout && device === 'desktop'}
 				<div class="pvs-mobile-desktop-wrap">
-					<div class="pvs-desktop-card">
+					<div class="pvs-desktop-card" data-device-frame="desktop">
 						<div
 							bind:clientWidth={scaledWidth}
 							bind:clientHeight={scaledHeight}
@@ -400,24 +486,52 @@
 				</div>
 			{:else if mobileLayout}
 				<div class="pvs-mobile-phone-wrap">
-					{#key reloadKey}
-						<iframe
-							bind:this={frame}
-							src={frameUrl}
-							{title}
-							class="pvs-full-frame"
-							onload={() => (frameLoaded = true)}
-						></iframe>
-					{/key}
-					{#if !frameLoaded}
-						<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
-					{/if}
+					<div class="pvs-mobile-frame" data-device-frame="phone">
+						{#key reloadKey}
+							<iframe
+								bind:this={frame}
+								src={frameUrl}
+								{title}
+								class="pvs-full-frame"
+								onload={() => (frameLoaded = true)}
+							></iframe>
+						{/key}
+						{#if !frameLoaded}
+							<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
+						{/if}
+					</div>
 				</div>
-			{:else if device === 'phone'}
+			{:else if activeFrame === 'tablet'}
+				<div class="pvs-tablet-stage">
+					<div class="pvs-tablet-shell" data-tablet-frame="" data-device-frame="tablet">
+						<div class="pvs-device-notch" data-device-notch="" aria-hidden="true">
+							<span class="pvs-device-pill"></span>
+						</div>
+						<div
+							bind:clientWidth={tabletWrapWidth}
+							bind:clientHeight={tabletWrapHeight}
+							class="pvs-tablet-viewport"
+						>
+							{#key reloadKey}
+								<iframe
+									bind:this={frame}
+									src={frameUrl}
+									{title}
+									class={tabletScale < 1 ? 'pvs-scaled-frame' : 'pvs-full-frame'}
+									style={tabletScale < 1
+										? `width: 768px; height: ${Math.max(1, tabletWrapHeight) / tabletScale}px; transform: scale(${tabletScale})`
+										: undefined}
+									onload={() => (frameLoaded = true)}
+								></iframe>
+							{/key}
+						</div>
+					</div>
+				</div>
+			{:else if activeFrame === 'phone'}
 				<div class="pvs-phone-stage">
-					<div class="pvs-phone-shell" data-phone-frame="">
-						<div class="pvs-phone-notch" aria-hidden="true">
-							<span class="pvs-phone-pill"></span>
+					<div class="pvs-phone-shell" data-phone-frame="" data-device-frame="phone">
+						<div class="pvs-device-notch" data-device-notch="" aria-hidden="true">
+							<span class="pvs-device-pill"></span>
 						</div>
 						{#key reloadKey}
 							<iframe
@@ -432,7 +546,7 @@
 				</div>
 			{:else}
 				<div class="pvs-desk-stage">
-					<div class="pvs-desk-frame">
+					<div class="pvs-desk-frame" data-device-frame="desktop">
 						{#key reloadKey}
 							<iframe
 								bind:this={frame}
@@ -472,11 +586,11 @@
 			<div class="pvs-state-scroll" data-nv-scroll use:keyboardScroll>
 				<div class="pvs-state-card" data-state="error">
 					<StateBanner kind="error" title={errorHeading} detail={errorDetail} />
-					<div class="pvs-error-actions" data-count={(onAskToFix ? 1 : 0) + (onRetry ? 1 : 0)}>
-						{#if onRetry}
-							<Button variant="secondary" size="sm" onclick={onRetry}>
+					<div class="pvs-error-actions" data-count={(onAskToFix ? 1 : 0) + (retryAction ? 1 : 0)}>
+						{#if retryAction}
+							<Button variant="secondary" size="sm" onclick={retryAction}>
 								<Icon icon={RotateCw} size={13} />
-								<span>{m.sandbox_start_again()}</span>
+								<span>{retryLabel}</span>
 							</Button>
 						{/if}
 						{#if onAskToFix}
@@ -545,24 +659,28 @@
 		flex: 1;
 		flex-direction: column;
 		overflow: hidden;
-		background: var(--nv-rail);
+		background: var(--nv-bg);
 	}
 
 	.pvs-bar {
 		display: flex;
-		min-height: 44px;
+		min-height: 42px;
 		flex-shrink: 0;
 		align-items: center;
 		gap: 8px;
 		padding: 6px 12px;
 		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		background: color-mix(in oklab, var(--nv-bg) 92%, transparent);
+		backdrop-filter: blur(10px);
 		min-width: 0;
 	}
 
 	.pvs-status {
 		display: inline-flex;
-		flex-shrink: 0;
+		min-width: 0;
+		max-width: 100%;
+		flex-shrink: 1;
+		overflow: hidden;
 	}
 
 	.pvs-url-pill {
@@ -688,6 +806,9 @@
 		flex: 1;
 		flex-direction: column;
 		overflow: hidden;
+		background-color: var(--nv-bg);
+		background-image: radial-gradient(circle, var(--nv-border) 1px, transparent 1px);
+		background-size: 20px 20px;
 	}
 
 	.pvs-cursors {
@@ -701,66 +822,111 @@
 	.pvs-desk-stage {
 		display: flex;
 		min-height: 0;
+		min-width: 0;
 		flex: 1;
-		padding: 16px;
+		padding: 20px;
 	}
 
 	.pvs-desk-frame {
 		display: flex;
 		width: 100%;
+		max-width: 100%;
+		min-width: 0;
 		min-height: 0;
 		flex: 1;
 		overflow: hidden;
 		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border);
+		border: 1px solid var(--nv-border-strong);
+		outline: none;
 		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-card);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.pvs-tablet-stage {
+		display: flex;
+		min-height: 0;
+		min-width: 0;
+		flex: 1;
+		align-items: flex-start;
+		justify-content: center;
+		overflow-y: auto;
+		overflow-x: hidden;
+		padding: 20px;
+	}
+
+	.pvs-tablet-shell {
+		display: flex;
+		width: min(768px, 100%);
+		max-width: 100%;
+		height: min(1024px, 100%);
+		min-height: min(420px, 100%);
+		flex-shrink: 0;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: 22px;
+		border: 1px solid var(--nv-border-strong);
+		outline: none;
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.pvs-tablet-viewport {
+		position: relative;
+		width: 100%;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		overflow: hidden;
+		background: var(--nv-surface);
 	}
 
 	.pvs-phone-stage {
 		display: flex;
 		min-height: 0;
+		min-width: 0;
 		flex: 1;
 		align-items: flex-start;
 		justify-content: center;
 		overflow-y: auto;
+		overflow-x: hidden;
 		padding: 20px 16px;
 	}
 
 	.pvs-phone-shell {
 		display: flex;
 		width: min(390px, 100%);
+		max-width: 100%;
 		height: min(740px, 100%);
-		min-height: 520px;
+		min-height: min(520px, 100%);
 		flex-shrink: 0;
 		flex-direction: column;
 		overflow: hidden;
-		border-radius: 36px;
-		border: 6px solid var(--nv-surface-2);
-		outline: 1px solid var(--nv-border-strong);
+		border-radius: 30px;
+		border: 1px solid var(--nv-border-strong);
+		outline: none;
 		background: var(--nv-surface);
 		box-shadow: var(--nv-shadow-float);
 	}
 
-	.pvs-phone-notch {
+	.pvs-device-notch {
 		display: flex;
-		height: 24px;
+		height: 22px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		background: var(--nv-surface);
 	}
 
-	.pvs-phone-pill {
-		width: 64px;
-		height: 6px;
+	.pvs-device-pill {
+		width: 56px;
+		height: 4px;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-border-strong);
 	}
 
 	.pvs-phone-iframe,
 	.pvs-full-frame {
+		display: block;
 		width: 100%;
 		height: 100%;
 		min-height: 0;
@@ -773,20 +939,40 @@
 		position: relative;
 		display: flex;
 		min-height: 0;
+		min-width: 0;
 		flex: 1;
 		width: 100%;
+		padding: 10px;
 		overflow: hidden;
+	}
+
+	.pvs-mobile-frame {
+		position: relative;
+		display: flex;
+		width: 100%;
+		max-width: 100%;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		overflow: hidden;
+		border-radius: 12px;
+		border: 1px solid var(--nv-border-strong);
+		outline: none;
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.pvs-mobile-desktop-wrap {
 		display: flex;
 		min-height: 0;
+		min-width: 0;
 		flex: 1;
 		flex-direction: column;
 		align-items: center;
 		gap: 12px;
 		overflow-y: auto;
-		padding: 12px 16px 80px;
+		overflow-x: hidden;
+		padding: 10px 10px 80px;
 	}
 
 	.pvs-desktop-card {
@@ -794,11 +980,14 @@
 		box-sizing: border-box;
 		height: 240px;
 		width: 100%;
+		max-width: 100%;
 		flex-shrink: 0;
-		border-radius: var(--nv-r-md);
+		border-radius: 12px;
 		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-bg);
-		padding: 12px;
+		outline: none;
+		background: var(--nv-surface);
+		padding: 8px;
+		box-shadow: var(--nv-shadow-card);
 	}
 
 	.pvs-desktop-card-inner {
@@ -806,12 +995,12 @@
 		width: 100%;
 		height: 100%;
 		overflow: hidden;
-		border-radius: var(--nv-r-xs);
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		border-radius: var(--nv-r-sm);
+		background: var(--nv-surface);
 	}
 
 	.pvs-scaled-frame {
+		display: block;
 		transform-origin: top left;
 		border: 0;
 		background: var(--nv-surface);
@@ -947,8 +1136,7 @@
 		align-items: flex-start;
 		gap: 6px;
 		width: 100%;
-		padding-top: 10px;
-		border-top: 1px solid var(--nv-border);
+		padding-top: 4px;
 	}
 
 	.pvs-empty-card .pvs-device-fallback {
@@ -996,7 +1184,7 @@
 		color: var(--nv-text-3);
 	}
 
-	@container (max-width: 440px) {
+	@container (max-width: 540px) {
 		.pvs-bar {
 			flex-wrap: wrap;
 			padding: 6px 10px;
@@ -1013,16 +1201,52 @@
 			margin-inline-start: auto;
 		}
 
+		.pvs-desk-stage,
+		.pvs-tablet-stage,
+		.pvs-phone-stage {
+			padding: 12px;
+		}
+
+		.pvs-desk-frame {
+			border-radius: 12px;
+		}
+
+		.pvs-tablet-shell {
+			border-radius: 16px;
+			min-height: min(360px, 100%);
+		}
+
+		.pvs-phone-shell {
+			border-radius: 24px;
+			min-height: min(460px, 100%);
+		}
+	}
+
+	@container (max-width: 440px) {
+		.pvs-desk-stage,
+		.pvs-tablet-stage,
+		.pvs-phone-stage {
+			padding: 10px;
+		}
+
 		.pvs-icon-btn {
-			width: 44px;
-			height: 44px;
+			width: 40px;
+			height: 40px;
+			min-width: 40px;
+			min-height: 40px;
 			border-radius: var(--nv-r-md);
 		}
 
 		.pvs-device-btn {
-			min-width: 44px;
-			min-height: 44px;
+			width: 40px;
+			height: 40px;
+			min-width: 40px;
+			min-height: 40px;
 			border-radius: var(--nv-r-sm);
+		}
+
+		.pvs-device-btn::after {
+			inset: 0;
 		}
 
 		.pvs-state-card {
@@ -1057,6 +1281,26 @@
 			width: 100%;
 			min-height: 44px;
 			border-radius: var(--nv-r-md);
+		}
+	}
+
+	@container (max-width: 360px) {
+		.pvs-bar {
+			padding: 6px 8px;
+			gap: 4px;
+		}
+
+		.pvs-device-group {
+			padding: 2px;
+			gap: 1px;
+		}
+
+		.pvs-icon-btn,
+		.pvs-device-btn {
+			width: 38px;
+			height: 38px;
+			min-width: 38px;
+			min-height: 38px;
 		}
 	}
 </style>
