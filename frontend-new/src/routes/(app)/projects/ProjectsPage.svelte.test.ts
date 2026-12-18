@@ -152,7 +152,6 @@ function makeData(overrides?: {
 		timeZone: 'Asia/Jakarta',
 		deviceId: 'dev-1',
 		unread: 0,
-		chats: 2,
 		recents: [],
 		workspaces: mockState.workspaces,
 		projectsWorkspace: mockState.workspaces.find((w) => w.chosen) ?? null,
@@ -359,7 +358,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 
 		await panel.getByRole('button', { name: 'Ask Koda to change something' }).click();
 		const askInput = panel.getByRole('textbox', { name: 'Ask Koda about warung-kopi' });
-		await expect.element(askInput).toBeFocused();
+		await expect.element(askInput).toHaveFocus();
 		await userEvent.fill(askInput, 'Add QRIS checkout');
 		await userEvent.keyboard('{Enter}');
 		expect(pageAction).toHaveBeenCalledWith('/projects', 'ask', { session: 's-live', text: 'Add QRIS checkout' });
@@ -375,7 +374,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 
 	it('renders plain human error state with Retry and ZERO raw HTTP codes, plus loading skeleton on retry', async () => {
 		await page.viewport(1280, 800);
-		let releaseRetry: (() => void) | null = null;
+		let releaseRetry = () => {};
 		mockState.invalidate.mockImplementationOnce(
 			() =>
 				new Promise<void>((resolve) => {
@@ -395,7 +394,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		await page.getByRole('button', { name: 'Retry' }).click();
 		await tick();
 		expect(container.querySelector('[aria-busy="true"]')).not.toBeNull();
-		releaseRetry?.();
+		releaseRetry();
 		await tick();
 		expect(mockState.invalidate).toHaveBeenCalledWith('app:projects');
 	});
