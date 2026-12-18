@@ -257,6 +257,101 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(headers.get('x-file-name')).toBe('demo.mp4');
 		expect(headers.get('x-asset-folder')).toBe('waitlist');
 		expect(headers.get('authorization')).toBe('Bearer tok123');
+		expect(headers.get('content-length')).toBeNull();
+	});
+
+	it('refreshes access_token from refresh_token cookie when uploading to /admin/storage/public/upload', async () => {
+		const fetcher = vi.fn(async (url) => {
+			if (String(url).endsWith('/api/auth/refresh')) {
+				return new Response(JSON.stringify({ access_token: 'fresh-tok' }), {
+					status: 200,
+					headers: { 'content-type': 'application/json' },
+				});
+			}
+			return new Response(JSON.stringify({ path: 'waitlist/video.mp4' }), {
+				status: 201,
+				headers: { 'content-type': 'application/json' },
+			});
+		});
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://app.nomi.test/admin/storage/public/upload', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'refresh_token=ref999',
+					'content-type': 'video/mp4',
+					'x-file-name': 'video.mp4',
+				},
+				body: 'video-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(201);
+		expect(fetcher).toHaveBeenCalledTimes(2);
+		const [uploadUrl, uploadInit] = fetcher.mock.calls[1];
+		expect(String(uploadUrl)).toBe('https://api.nomi.test/api/admin/storage/public');
+		expect(new Headers(uploadInit.headers).get('authorization')).toBe('Bearer fresh-tok');
+	});
+
+	it('proxies same-origin /public/assets/* GET and HEAD requests to backend /api/public/assets/* with Range support', async () => {
+		const fetcher = vi.fn(
+			async () =>
+				new Response('video-chunk', {
+					status: 206,
+					headers: {
+						'content-type': 'video/mp4',
+						'content-range': 'bytes 0-10/100',
+						'accept-ranges': 'bytes',
+						'cache-control': 'public, max-age=3600',
+					},
+				}),
+		);
+		const sveltekit = { fetch: vi.fn(async () => new Response('from-sveltekit')) };
+		const handler = createCloudflareHandler(sveltekit, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://nomi.build/public/assets/waitlist/hero.mp4', { headers: { range: 'bytes=0-10' } }),
+			env,
+			{},
+		);
+		expect(res.status).toBe(206);
+		expect(res.headers.get('content-type')).toBe('video/mp4');
+		expect(res.headers.get('content-range')).toBe('bytes 0-10/100');
+		expect(await res.text()).toBe('video-chunk');
+		expect(sveltekit.fetch).not.toHaveBeenCalled();
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/public/assets/waitlist/hero.mp4');
+		expect(new Headers(calledInit.headers).get('range')).toBe('bytes=0-10');
+	});
+
+	it('streams /admin/storage/public/multipart/part with multipart upload headers', async () => {
+		const fetcher = vi.fn(async () => new Response(JSON.stringify({ part_number: 2, etag: '"e2"' }), { status: 200, headers: { 'content-type': 'application/json' } }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://app.nomi.test/admin/storage/public/multipart/part', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'application/octet-stream',
+					'x-upload-id': 'up-123',
+					'x-part-number': '2',
+					'x-asset-path': 'waitlist%2Fhero.mp4',
+				},
+				body: 'chunk-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(200);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/admin/storage/public/multipart/part');
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+		expect(headers.get('x-upload-id')).toBe('up-123');
+		expect(headers.get('x-part-number')).toBe('2');
+		expect(headers.get('x-asset-path')).toBe('waitlist%2Fhero.mp4');
 	});
 
 	it('delegates normal requests to SvelteKit', async () => {

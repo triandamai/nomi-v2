@@ -476,6 +476,23 @@ pub fn build_router(state: AppState) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(crate::routes::admin_storage::MAX_PUBLIC_ASSET_BYTES)),
         )
         .route(
+            "/api/admin/storage/public/multipart/init",
+            post(crate::routes::admin_storage::init_public_storage_multipart),
+        )
+        .route(
+            "/api/admin/storage/public/multipart/part",
+            post(crate::routes::admin_storage::upload_public_storage_multipart_part)
+                .layer(axum::extract::DefaultBodyLimit::max(crate::routes::admin_storage::MAX_PUBLIC_ASSET_PART_BYTES)),
+        )
+        .route(
+            "/api/admin/storage/public/multipart/complete",
+            post(crate::routes::admin_storage::complete_public_storage_multipart),
+        )
+        .route(
+            "/api/admin/storage/public/multipart/abort",
+            post(crate::routes::admin_storage::abort_public_storage_multipart),
+        )
+        .route(
             "/api/admin/storage/public/file",
             get(crate::routes::admin_storage::get_public_storage_file)
                 .delete(crate::routes::admin_storage::delete_public_storage_file),

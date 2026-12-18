@@ -624,6 +624,10 @@ pub async fn delete_user_storage_file(
 pub const PUBLIC_ASSETS_PREFIX: &str = "public/";
 pub const DEFAULT_PUBLIC_ASSETS_ORIGIN: &str = "https://assets.nomi.build";
 pub const MAX_PUBLIC_ASSET_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_PUBLIC_ASSET_MULTIPART_BYTES: u64 = 500 * 1024 * 1024;
+pub const PUBLIC_ASSET_PART_SIZE_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_PUBLIC_ASSET_PART_BYTES: usize = 10 * 1024 * 1024;
+const MAX_STREAM_RANGE_BYTES: u64 = 8 * 1024 * 1024;
 
 #[derive(Deserialize)]
 pub struct PublicStorageListQuery {
@@ -641,6 +645,44 @@ pub struct PublicStorageUploadQuery {
     pub path: Option<String>,
     pub folder: Option<String>,
     pub name: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct PublicStorageMultipartInitRequest {
+    pub name: String,
+    pub folder: Option<String>,
+    pub content_type: Option<String>,
+    pub size_bytes: Option<u64>,
+}
+
+#[derive(Serialize)]
+pub struct PublicStorageMultipartInitResponse {
+    pub upload_id: String,
+    pub path: String,
+    pub storage_key: String,
+    pub content_type: String,
+    pub part_size: usize,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct PublicStorageMultipartPartPayload {
+    pub part_number: i32,
+    pub etag: String,
+}
+
+#[derive(Deserialize)]
+pub struct PublicStorageMultipartCompleteRequest {
+    pub upload_id: String,
+    pub path: String,
+    pub content_type: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub parts: Vec<PublicStorageMultipartPartPayload>,
+}
+
+#[derive(Deserialize)]
+pub struct PublicStorageMultipartAbortRequest {
+    pub upload_id: String,
+    pub path: String,
 }
 
 #[derive(Serialize)]
@@ -753,7 +795,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
     }
 }
 
-fn parse_byte_range(header_value: &str, total_len: usize) -> Option<(usize, usize)> {
+fn parse_byte_range(header_value: &str, total_len: u64) -> Option<(u64, u64)> {
     if total_len == 0 {
         return None;
     }
@@ -763,21 +805,21 @@ fn parse_byte_range(header_value: &str, total_len: usize) -> Option<(usize, usiz
     }
     let (start_str, end_str) = spec.split_once('-')?;
     if start_str.is_empty() {
-        let suffix: usize = end_str.parse().ok()?;
+        let suffix: u64 = end_str.parse().ok()?;
         if suffix == 0 {
             return None;
         }
         let start = total_len.saturating_sub(suffix);
         return Some((start, total_len - 1));
     }
-    let start: usize = start_str.parse().ok()?;
+    let start: u64 = start_str.parse().ok()?;
     if start >= total_len {
         return None;
     }
     let end = if end_str.is_empty() {
         total_len - 1
     } else {
-        end_str.parse::<usize>().ok()?.min(total_len - 1)
+        end_str.parse::<u64>().ok()?.min(total_len - 1)
     };
     if end < start {
         return None;
@@ -926,6 +968,186 @@ pub async fn upload_public_storage_file(
     Ok((StatusCode::CREATED, Json(item)))
 }
 
+pub async fn init_public_storage_multipart(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<PublicStorageMultipartInitRequest>,
+) -> Result<Json<PublicStorageMultipartInitResponse>, Refused> {
+    require_public_storage_manage(&claims)?;
+    if let Some(size) = req.size_bytes {
+        if size == 0 {
+            return Err((StatusCode::BAD_REQUEST, "empty file"));
+        }
+        if size > MAX_PUBLIC_ASSET_MULTIPART_BYTES {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "file too large"));
+        }
+    }
+
+    let clean_name = normalize_public_path(&req.name).ok_or((StatusCode::BAD_REQUEST, "invalid file name"))?;
+    let clean_folder = normalize_public_folder(req.folder.as_deref().unwrap_or(""))
+        .ok_or((StatusCode::BAD_REQUEST, "invalid folder"))?;
+    let rel_path = if clean_folder.is_empty() {
+        clean_name
+    } else {
+        format!("{clean_folder}/{clean_name}")
+    };
+
+    let guessed = guess_content_type(&rel_path);
+    let content_type = req
+        .content_type
+        .as_deref()
+        .map(|s| s.split(';').next().unwrap_or("").trim())
+        .filter(|ct| !ct.is_empty() && *ct != "application/octet-stream")
+        .map(str::to_string)
+        .unwrap_or_else(|| guessed.to_string());
+
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let upload_id = state
+        .project_storage
+        .create_multipart_upload(&storage_key, &content_type)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, key = %storage_key, "admin public storage: failed to start multipart upload");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to start upload")
+        })?;
+
+    Ok(Json(PublicStorageMultipartInitResponse {
+        upload_id,
+        path: rel_path,
+        storage_key,
+        content_type,
+        part_size: PUBLIC_ASSET_PART_SIZE_BYTES,
+    }))
+}
+
+pub async fn upload_public_storage_multipart_part(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    headers: axum::http::HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Json<PublicStorageMultipartPartPayload>, Refused> {
+    require_public_storage_manage(&claims)?;
+    if body.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "empty part"));
+    }
+    if body.len() > MAX_PUBLIC_ASSET_PART_BYTES {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "part too large"));
+    }
+
+    let upload_id = headers
+        .get("x-upload-id")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_header_component)
+        .filter(|s| !s.trim().is_empty())
+        .ok_or((StatusCode::BAD_REQUEST, "missing upload id"))?;
+
+    let part_number = headers
+        .get("x-part-number")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<i32>().ok())
+        .filter(|n| (1..=10_000).contains(n))
+        .ok_or((StatusCode::BAD_REQUEST, "invalid part number"))?;
+
+    let raw_path = headers
+        .get("x-asset-path")
+        .and_then(|v| v.to_str().ok())
+        .map(decode_header_component)
+        .ok_or((StatusCode::BAD_REQUEST, "missing asset path"))?;
+    let rel_path = normalize_public_path(&raw_path).ok_or((StatusCode::BAD_REQUEST, "invalid asset path"))?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+
+    let uploaded = state
+        .project_storage
+        .upload_multipart_part(&storage_key, &upload_id, part_number, body.to_vec())
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, key = %storage_key, part_number, "admin public storage: failed to upload part");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to upload part")
+        })?;
+
+    Ok(Json(PublicStorageMultipartPartPayload {
+        part_number: uploaded.part_number,
+        etag: uploaded.etag,
+    }))
+}
+
+pub async fn complete_public_storage_multipart(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<PublicStorageMultipartCompleteRequest>,
+) -> Result<(StatusCode, Json<PublicStorageItem>), Refused> {
+    require_public_storage_manage(&claims)?;
+    if req.upload_id.trim().is_empty() || req.parts.is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "missing upload parts"));
+    }
+    let rel_path = normalize_public_path(&req.path).ok_or((StatusCode::BAD_REQUEST, "invalid path"))?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let parts: Vec<nomi_storage::UploadedPart> = req
+        .parts
+        .into_iter()
+        .map(|p| nomi_storage::UploadedPart {
+            part_number: p.part_number,
+            etag: p.etag,
+        })
+        .collect();
+
+    state
+        .project_storage
+        .complete_multipart_upload(&storage_key, &req.upload_id, parts)
+        .await
+        .map_err(|e| {
+            tracing::error!(error = %e, key = %storage_key, "admin public storage: failed to complete multipart upload");
+            (StatusCode::INTERNAL_SERVER_ERROR, "failed to finalize upload")
+        })?;
+
+    let size_bytes = state
+        .project_storage
+        .head_size(&storage_key)
+        .await
+        .ok()
+        .flatten()
+        .or(req.size_bytes)
+        .unwrap_or(0);
+
+    let guessed = guess_content_type(&rel_path);
+    let content_type = req
+        .content_type
+        .as_deref()
+        .map(|s| s.split(';').next().unwrap_or("").trim())
+        .filter(|ct| !ct.is_empty() && *ct != "application/octet-stream")
+        .map(str::to_string)
+        .unwrap_or_else(|| guessed.to_string());
+
+    let origin = public_assets_origin();
+    let item = PublicStorageItem {
+        name: filename_of(&rel_path),
+        folder: folder_of(&rel_path),
+        public_url: public_asset_url(&origin, &rel_path),
+        path: rel_path,
+        storage_key,
+        content_type,
+        size_bytes,
+        updated_at: Some(Utc::now().to_rfc3339()),
+    };
+
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+pub async fn abort_public_storage_multipart(
+    State(state): State<AppState>,
+    AuthClaims(claims): AuthClaims,
+    Json(req): Json<PublicStorageMultipartAbortRequest>,
+) -> Result<StatusCode, Refused> {
+    require_public_storage_manage(&claims)?;
+    if req.upload_id.trim().is_empty() {
+        return Err((StatusCode::BAD_REQUEST, "missing upload id"));
+    }
+    let rel_path = normalize_public_path(&req.path).ok_or((StatusCode::BAD_REQUEST, "invalid path"))?;
+    let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
+    let _ = state.project_storage.abort_multipart_upload(&storage_key, &req.upload_id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn get_public_storage_file(
     State(state): State<AppState>,
     AuthClaims(claims): AuthClaims,
@@ -983,34 +1205,70 @@ pub async fn serve_public_asset(
 ) -> Result<Response, StatusCode> {
     let rel_path = normalize_public_path(&raw_path).ok_or(StatusCode::NOT_FOUND)?;
     let storage_key = format!("{PUBLIC_ASSETS_PREFIX}{rel_path}");
-    let bytes = state
+    let total_len = state
         .project_storage
-        .get_bytes(&storage_key)
+        .head_size(&storage_key)
         .await
         .map_err(|e| {
-            tracing::error!(error = %e, key = %storage_key, "public assets: failed to read object");
+            tracing::error!(error = %e, key = %storage_key, "public assets: failed to stat object");
             StatusCode::INTERNAL_SERVER_ERROR
         })?
         .ok_or(StatusCode::NOT_FOUND)?;
 
-    let total_len = bytes.len();
     let content_type = guess_content_type(&rel_path);
 
     let mut response = if let Some(range_val) = req_headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
-        let Some((start, end)) = parse_byte_range(range_val, total_len) else {
+        let Some((start, requested_end)) = parse_byte_range(range_val, total_len) else {
             let mut res = StatusCode::RANGE_NOT_SATISFIABLE.into_response();
             if let Ok(v) = HeaderValue::from_str(&format!("bytes */{total_len}")) {
                 res.headers_mut().insert(header::CONTENT_RANGE, v);
             }
             return Ok(res);
         };
-        let slice = bytes[start..=end].to_vec();
+        let max_end = start.saturating_add(MAX_STREAM_RANGE_BYTES - 1).min(total_len - 1);
+        let end = requested_end.min(max_end);
+        let slice = state
+            .project_storage
+            .get_bytes_range(&storage_key, start, end)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, key = %storage_key, start, end, "public assets: failed to read range");
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let actual_end = start + slice.len().saturating_sub(1) as u64;
         let mut res = (StatusCode::PARTIAL_CONTENT, slice).into_response();
-        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{end}/{total_len}")) {
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes {start}-{actual_end}/{total_len}")) {
+            res.headers_mut().insert(header::CONTENT_RANGE, v);
+        }
+        res
+    } else if total_len > MAX_STREAM_RANGE_BYTES {
+        let end = (MAX_STREAM_RANGE_BYTES - 1).min(total_len - 1);
+        let slice = state
+            .project_storage
+            .get_bytes_range(&storage_key, 0, end)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, key = %storage_key, "public assets: failed to read initial chunk");
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?
+            .ok_or(StatusCode::NOT_FOUND)?;
+        let actual_end = slice.len().saturating_sub(1) as u64;
+        let mut res = (StatusCode::PARTIAL_CONTENT, slice).into_response();
+        if let Ok(v) = HeaderValue::from_str(&format!("bytes 0-{actual_end}/{total_len}")) {
             res.headers_mut().insert(header::CONTENT_RANGE, v);
         }
         res
     } else {
+        let bytes = state
+            .project_storage
+            .get_bytes(&storage_key)
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, key = %storage_key, "public assets: failed to read object");
+                StatusCode::INTERNAL_SERVER_ERROR
+            })?
+            .ok_or(StatusCode::NOT_FOUND)?;
         bytes.into_response()
     };
 

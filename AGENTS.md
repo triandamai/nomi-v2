@@ -4,7 +4,7 @@
 - **Push flow:** When asked to push, commit, push, and immediately open or update the PR.
 - **Green CI:** Diagnose and fix every failing CI check at its root cause and watch until green.
 - **No AI attribution:** Write Conventional Commits as a human author. Never credit an AI tool or model in commits, PRs, comments, tags, or release notes.
-- **Test-first:** Write or update a failing test first, implement the minimal fix, and never report a check as passing without running it.
+- **Strict TDD & zero test bypass (critical):** Follow strict Red → Green → Refactor TDD (write or update a failing test first, verify it fails, implement the minimal fix, and never report a check as passing without running it after the final edit). Never delete, skip (`#[ignore]`, `.skip`), comment out, weaken, or rewrite existing failing tests to force a change through; when a change breaks an existing test, build a proper workaround that satisfies both the new goal and the protected contract. Full rule: `.agents/rules/strict-tdd-no-test-bypass.md`.
 
 ## Design Engineering (Code + Screenshot-Captured Flows)
 
