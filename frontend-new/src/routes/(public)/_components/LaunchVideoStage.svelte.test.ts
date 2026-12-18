@@ -1,9 +1,59 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
 import { page } from 'vitest/browser';
 import '$lib/ui/tokens.css';
 import type { LaunchVideo } from '$lib/waitlist/video';
 import LaunchVideoStage from './LaunchVideoStage.svelte';
+
+const hlsMock = vi.hoisted(() => {
+	type Handler = (event: string, data: unknown) => void;
+	const instances: Array<{
+		handlers: Map<string, Handler[]>;
+		loadSource: ReturnType<typeof vi.fn>;
+		attachMedia: ReturnType<typeof vi.fn>;
+		destroy: ReturnType<typeof vi.fn>;
+		recoverMediaError: ReturnType<typeof vi.fn>;
+		emit: (event: string, data: unknown) => void;
+	}> = [];
+
+	class MockHls {
+		static Events = {
+			MANIFEST_PARSED: 'hlsManifestParsed',
+			ERROR: 'hlsError',
+		};
+		static ErrorTypes = {
+			NETWORK_ERROR: 'networkError',
+			MEDIA_ERROR: 'mediaError',
+		};
+		static isSupported = vi.fn(() => true);
+
+		handlers = new Map<string, Handler[]>();
+		loadSource = vi.fn();
+		attachMedia = vi.fn();
+		destroy = vi.fn();
+		recoverMediaError = vi.fn();
+
+		constructor() {
+			instances.push(this);
+		}
+
+		on(event: string, handler: Handler) {
+			const list = this.handlers.get(event) ?? [];
+			list.push(handler);
+			this.handlers.set(event, list);
+		}
+
+		emit(event: string, data: unknown) {
+			for (const handler of this.handlers.get(event) ?? []) {
+				handler(event, data);
+			}
+		}
+	}
+
+	return { MockHls, instances };
+});
+
+vi.mock('hls.js', () => ({ default: hlsMock.MockHls }));
 
 function mountHost(width: number, theme: 'light' | 'dark' = 'light'): HTMLElement {
 	const host = document.createElement('div');
@@ -42,6 +92,11 @@ const FILE_VIDEO: LaunchVideo = {
 };
 
 describe('LaunchVideoStage', () => {
+	beforeEach(() => {
+		hlsMock.instances.length = 0;
+		hlsMock.MockHls.isSupported.mockReturnValue(true);
+	});
+
 	it('renders the calm empty state with no play button or media when video is null', async () => {
 		await page.viewport(1280, 800);
 		const host = mountHost(1280, 'light');
@@ -80,15 +135,23 @@ describe('LaunchVideoStage', () => {
 		await render(LaunchVideoStage, { target: host, props: { video: HLS_VIDEO, onPlay } });
 
 		expect(host.querySelector('video')).toBeNull();
+		expect(hlsMock.instances).toHaveLength(0);
 		await page.getByRole('button').click();
 		expect(onPlay).toHaveBeenCalledTimes(1);
 
 		await expect.poll(() => host.querySelector('video')).not.toBeNull();
+		await expect.poll(() => hlsMock.instances.length).toBe(1);
 		const videoEl = host.querySelector('video');
+		const hls = hlsMock.instances[0];
 		expect(videoEl?.getAttribute('preload')).toBe('none');
 		expect(videoEl?.getAttribute('controlslist')).toBe('nodownload');
+		expect(hls.loadSource).toHaveBeenCalledWith(HLS_VIDEO.src);
+		expect(hls.attachMedia).toHaveBeenCalledWith(videoEl);
 
-		await expect.poll(() => host.querySelector('.vs-frame')?.getAttribute('data-state'), { timeout: 5000 }).toBe('error');
+		hls.emit('hlsError', { type: 'networkError', fatal: true });
+
+		await expect.poll(() => host.querySelector('.vs-frame')?.getAttribute('data-state')).toBe('error');
+		expect(hls.destroy).toHaveBeenCalled();
 		expect(host.querySelector('[role="alert"] a')).toBeNull();
 		const alertText = host.querySelector('[role="alert"]')?.textContent ?? '';
 		expect(alertText).not.toMatch(/\b[45]\d{2}\b|ERR_|MEDIA_ERR/);
