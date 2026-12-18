@@ -245,27 +245,29 @@ pub fn verification_email(to: &str, name: &str, verify_token: &str, _unsubscribe
         label: locale.t("waitlist.verify_action"),
         url: format!("{app}/waitlist/verify/{verify_token}"),
     });
-    let greeting = match name.trim() {
-        "" => locale.t("waitlist.wave_greeting"),
-        name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
+    let title = match name.trim() {
+        "" => locale.t("waitlist.verify_title"),
+        name => locale.tf("waitlist.verify_title_named", &[("name", name)]),
     };
     let paragraphs = vec![
-        greeting,
         locale.t("waitlist.verify_intro"),
         locale.tf("waitlist.verify_launch", &[("date", &date)]),
         locale.t("waitlist.verify_ignore"),
     ];
-    PersonalEmail {
+    let email = BrandedEmail {
+        sender: Sender::nomi(),
         to: to.to_string(),
+        preheader: paragraphs.first().map(|p| p.chars().take(120).collect()).unwrap_or_default(),
         subject: locale.t("waitlist.verify_subject"),
-        lang: locale.code().into(),
+        title,
         paragraphs,
-        links: action.into_iter().collect(),
-        signoff: locale.t("waitlist.team_signoff"),
-        footer: String::new(),
-        footer_links: Vec::new(),
-    }
-    .build()
+        highlight: None,
+        action,
+        notes: Vec::new(),
+        crew_label: locale.t("email.crew_label"),
+        footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
+    };
+    email.build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
 }
 
 pub fn spawn_verification(pool: PgPool, entry_id: Uuid) {
@@ -1579,14 +1581,31 @@ mod tests {
         let launch = NaiveDate::from_ymd_opt(2027, 2, 7).unwrap();
         let verify = verification_email("budi@kopisenja.id", "Budi", "vtok", "utok", Locale::Id, launch);
         assert_eq!(verify.list_unsubscribe, None, "transactional confirmation email should not carry bulk List-Unsubscribe");
-        assert!(verify.inline_images.is_empty(), "verification email avoids binary attachments for Primary inbox");
+        assert_eq!(verify.inline_images.len(), 2, "carry only the official Light and Dark Nomi logo lockups");
+        assert_eq!(verify.inline_images[0].content_id, "sender");
+        assert_eq!(verify.inline_images[1].content_id, "nomi-dark");
         let verify_html = verify.html.unwrap();
         assert!(verify_html.contains(r#"<html lang="id">"#));
-        assert!(!verify_html.contains("role=\"presentation\""), "verification email uses clean 1:1 flow");
+        assert!(verify_html.contains(r#"class="card""#), "verification email keeps the branded Nomi card layout");
+        assert!(
+            verify_html.contains(r#"src="cid:sender""#) && verify_html.contains(r#"src="cid:nomi-dark""#),
+            "verification email keeps both official Light and Dark Nomi logo lockups"
+        );
+        assert!(verify_html.contains(r#"class="logo-light""#) && verify_html.contains(r#"class="logo-dark""#));
+        assert!(verify_html.contains(r#"class="ink h1-mob""#), "verification email renders the branded heading");
         assert!(!verify_html.contains("opacity:0"));
         assert!(!verify_html.to_lowercase().contains("unsubscribe"));
         assert!(!verify_html.contains("class=\"footer-links\""), "keep verification email single-link for Primary inbox");
-        assert!(verify.text.contains("— Tim Nomi"));
+        assert!(!verify_html.contains("PT Gak Kemahalan Gak Kemurahan"), "transactional branded email omits commercial address footer");
+        assert!(verify.text.contains("— Nomi"));
+
+        let verify_en = verification_email("alice@kopisenja.id", "Alice", "vtok", "utok", Locale::En, launch);
+        assert_eq!(verify_en.inline_images.len(), 2);
+        assert_eq!(verify_en.list_unsubscribe, None);
+        let verify_en_html = verify_en.html.unwrap();
+        assert!(verify_en_html.contains(r#"<html lang="en">"#));
+        assert!(verify_en_html.contains(r#"class="card""#));
+        assert!(verify_en_html.contains("Confirm your email, Alice"));
 
         let welcome_id = welcome_email("budi@kopisenja.id", "Budi", "utok", "vtok", "BUDI2027", Locale::Id, launch);
         assert_eq!(welcome_id.from.as_deref(), Some(CEO_EMAIL_FROM));
