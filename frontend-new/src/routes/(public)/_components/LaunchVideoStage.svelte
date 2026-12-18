@@ -56,7 +56,11 @@
 		if (stage === 'loading') stage = 'playing';
 	}
 
-	function handleError() {
+	function handleError(event?: Event) {
+		const target = event?.currentTarget;
+		if (target && videoEl && target !== videoEl && target instanceof Node && !videoEl.contains(target)) {
+			return;
+		}
 		if (stage === 'loading' || stage === 'playing') {
 			errorReason = typeof navigator !== 'undefined' && navigator.onLine === false ? 'offline' : 'failed';
 			stage = 'error';
@@ -187,7 +191,7 @@
 						controls
 						controlslist="nodownload"
 						playsinline
-						preload="none"
+						preload="auto"
 						poster={video.poster}
 						aria-label={m.waitlist_video_region()}
 						onloadedmetadata={handleReady}
@@ -214,7 +218,7 @@
 						controlslist="nodownload"
 						autoplay
 						playsinline
-						preload="none"
+						preload="auto"
 						poster={video.poster}
 						aria-label={m.waitlist_video_region()}
 						onloadedmetadata={handleReady}
