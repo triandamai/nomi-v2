@@ -7,8 +7,10 @@
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
 	import { legalHref, legalLang } from '$lib/legal/links';
+	import { isVideoSource } from '$lib/media/hls';
 	import { daysUntil, launchDateLabel } from '$lib/waitlist/launch';
 	import { trackHere } from '$lib/waitlist/track';
+	import { parseLaunchVideo } from '$lib/waitlist/video';
 	import CrewLineup from '../_components/CrewLineup.svelte';
 	import JoinForm from '../_components/JoinForm.svelte';
 	import LaunchVideoStage from '../_components/LaunchVideoStage.svelte';
@@ -29,7 +31,11 @@
 
 	const locale = getLocale();
 	const lang = legalLang(locale);
-	const heroAssetUrl = $derived(data.launchVideo.fromHeroAsset ? '' : data.status.heroAssetUrl);
+	const heroAssetUrl = $derived(
+		data.launchVideo.fromHeroAsset || isVideoSource(data.status.heroAssetUrl) || Boolean(parseLaunchVideo({ url: data.status.heroAssetUrl }))
+			? ''
+			: data.status.heroAssetUrl,
+	);
 	const heroDesktopShot = $derived(`/waitlist/home-desktop-${data.theme}-${lang}.webp`);
 	const heroMobileShot = $derived(`/waitlist/home-mobile-${data.theme}-${lang}.webp`);
 	const date = $derived(launchDateLabel(data.status.launchDate, locale));

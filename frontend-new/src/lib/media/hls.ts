@@ -45,13 +45,24 @@ export function attachStreamVideo(el: HTMLVideoElement, options: StreamVideoOpti
 		if (autoplay) tryPlay(el, options.onReady);
 		return () => {
 			el.pause();
-			el.removeAttribute('src');
-			el.load();
+			if (el.hasAttribute('src')) {
+				el.removeAttribute('src');
+				el.load();
+			}
 		};
 	}
 
 	let cancelled = false;
 	let destroyHls: (() => void) | null = null;
+	let usedFallback = false;
+
+	const switchToFallback = () => {
+		if (usedFallback || !fallbackSrc) return false;
+		usedFallback = true;
+		el.src = fallbackSrc;
+		if (autoplay) tryPlay(el, options.onReady);
+		return true;
+	};
 
 	import('hls.js')
 		.then(({ default: Hls }) => {
@@ -81,6 +92,7 @@ export function attachStreamVideo(el: HTMLVideoElement, options: StreamVideoOpti
 					}
 					hls.destroy();
 					destroyHls = null;
+					if (switchToFallback()) return;
 					options.onError?.();
 				});
 				hls.loadSource(src);
@@ -92,11 +104,7 @@ export function attachStreamVideo(el: HTMLVideoElement, options: StreamVideoOpti
 				if (autoplay) tryPlay(el, options.onReady);
 				return;
 			}
-			if (fallbackSrc) {
-				el.src = fallbackSrc;
-				if (autoplay) tryPlay(el, options.onReady);
-				return;
-			}
+			if (switchToFallback()) return;
 			options.onError?.();
 		})
 		.catch(() => {
@@ -106,6 +114,7 @@ export function attachStreamVideo(el: HTMLVideoElement, options: StreamVideoOpti
 				if (autoplay) tryPlay(el, options.onReady);
 				return;
 			}
+			if (switchToFallback()) return;
 			options.onError?.();
 		});
 
@@ -114,7 +123,9 @@ export function attachStreamVideo(el: HTMLVideoElement, options: StreamVideoOpti
 		destroyHls?.();
 		destroyHls = null;
 		el.pause();
-		el.removeAttribute('src');
-		el.load();
+		if (el.hasAttribute('src')) {
+			el.removeAttribute('src');
+			el.load();
+		}
 	};
 }

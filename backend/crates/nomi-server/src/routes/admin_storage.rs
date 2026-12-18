@@ -105,6 +105,9 @@ pub fn guess_content_type(path: &str) -> &'static str {
         "ogg" => "audio/ogg",
         "webm" => "video/webm",
         "mp4" | "m4v" => "video/mp4",
+        "m4s" => "video/iso.segment",
+        "m3u8" => "application/vnd.apple.mpegurl",
+        "vtt" => "text/vtt; charset=utf-8",
         "mov" => "video/quicktime",
         "csv" => "text/csv; charset=utf-8",
         "woff2" => "font/woff2",
@@ -1321,6 +1324,9 @@ mod tests {
         assert_eq!(guess_content_type("index.html"), "text/html; charset=utf-8");
         assert_eq!(guess_content_type("photo.PNG"), "image/png");
         assert_eq!(guess_content_type("demo.mp4"), "video/mp4");
+        assert_eq!(guess_content_type("master.m3u8"), "application/vnd.apple.mpegurl");
+        assert_eq!(guess_content_type("seg_000.m4s"), "video/iso.segment");
+        assert_eq!(guess_content_type("captions.vtt"), "text/vtt; charset=utf-8");
         assert_eq!(guess_content_type("clip.mov"), "video/quicktime");
         assert_eq!(guess_content_type("bundle.zip"), "application/zip");
         assert_eq!(guess_content_type("unknown.bin"), "application/octet-stream");

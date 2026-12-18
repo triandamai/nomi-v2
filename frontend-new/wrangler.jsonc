@@ -36,7 +36,10 @@
 				"PUBLIC_APP_HOST": "app-staging.nomi.build",
 				"PUBLIC_LANDING_HOST": "staging.nomi.build",
 				"PUBLIC_ASSETS_HOST": "assets-staging.nomi.build",
-				"PUBLIC_WAITLIST_VIDEO_STAGE": "1"
+				"PUBLIC_WAITLIST_VIDEO_STAGE": "1",
+				"PUBLIC_WAITLIST_VIDEO_URL": "/waitlist/launch/master.m3u8",
+				"PUBLIC_WAITLIST_VIDEO_POSTER_URL": "/waitlist/launch-poster.webp",
+				"PUBLIC_WAITLIST_VIDEO_DURATION": "1:21"
 			}
 		},
 		"production": {
@@ -44,7 +47,11 @@
 			"vars": {
 				"PUBLIC_APP_HOST": "app.nomi.build",
 				"PUBLIC_LANDING_HOST": "nomi.build",
-				"PUBLIC_ASSETS_HOST": "assets.nomi.build"
+				"PUBLIC_ASSETS_HOST": "assets.nomi.build",
+				"PUBLIC_WAITLIST_VIDEO_STAGE": "1",
+				"PUBLIC_WAITLIST_VIDEO_URL": "/waitlist/launch/master.m3u8",
+				"PUBLIC_WAITLIST_VIDEO_POSTER_URL": "/waitlist/launch-poster.webp",
+				"PUBLIC_WAITLIST_VIDEO_DURATION": "1:21"
 			}
 		}
 	}
