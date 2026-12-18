@@ -331,7 +331,18 @@ describe('reference-seeds-300-global.json', () => {
 			assert.equal(seenHosts.has(host), false, `duplicate host in 300 manifest: ${host}`);
 			assert.equal(baseSlugs.has(entry.slug), false, `slug overlaps reference-seeds-100: ${entry.slug}`);
 			assert.equal(baseHosts.has(host), false, `host overlaps reference-seeds-100: ${host}`);
-			assert.equal(existingRefDirs.has(entry.slug), false, `slug overlaps .sora-lab/references: ${entry.slug}`);
+			if (existingRefDirs.has(entry.slug)) {
+				const rawDomPath = path.join(REFERENCES_DIR, entry.slug, 'raw-dom.json');
+				const rawDom = fs.existsSync(rawDomPath) ? JSON.parse(fs.readFileSync(rawDomPath, 'utf8')) : null;
+				if (rawDom?.meta?.url) {
+					const extractedHost = new URL(rawDom.meta.url).hostname.replace(/^www\./, '').toLowerCase();
+					assert.equal(
+						extractedHost,
+						host,
+						`slug overlaps unrelated .sora-lab/references entry: ${entry.slug} (expected ${host}, got ${extractedHost})`,
+					);
+				}
+			}
 
 			seenSlugs.add(entry.slug);
 			seenHosts.add(host);

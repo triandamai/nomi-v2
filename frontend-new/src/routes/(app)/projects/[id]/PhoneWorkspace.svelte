@@ -51,6 +51,9 @@
 	import UseDevice from '$lib/projects/UseDevice.svelte';
 	import { failedPublish, phoneTree, publishPill, settledLive, type PhoneSheet } from './phone';
 	import type { ToolSheet, Workspace } from './workspace.svelte';
+	import PreviewToolbar from './PreviewToolbar.svelte';
+	import DrawAnnotationOverlay from './DrawAnnotationOverlay.svelte';
+	import PreviewCommentsOverlay from './PreviewCommentsOverlay.svelte';
 	import type { PageData } from './$types';
 
 	// A project's workspace on a phone (Flow / Mobile Build: Sign in → live URL zM0xh, Workspace tools
@@ -185,6 +188,14 @@
 	// ── Preview ───────────────────────────────────────────────────────────────────────────────
 	let device = $state<Device>('phone');
 	let previewFrame = $state<HTMLIFrameElement | null>(null);
+	function syncToolbarMode() {
+		previewFrame?.contentWindow?.postMessage({ type: 'nomi:toolbar-mode', mode: ws.toolbarMode }, '*');
+	}
+	$effect(() => {
+		void ws.toolbarMode;
+		void previewFrame;
+		syncToolbarMode();
+	});
 	$effect(() => {
 		ws.device = device;
 	});
@@ -345,7 +356,7 @@
 			<PresenceStrip people={here} onopen={() => open('presence')} onfollow={ws.following ? undefined : () => follow(0)} />
 		{/if}
 		<div class={['min-h-0 flex-1 overflow-hidden', tab !== 'chat' ? 'hidden' : 'flex flex-col']}>
-			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
+			<ChatView {data} pane quote={ws.quote} onunquote={() => (ws.quote = null)} pendingAttachments={ws.pendingAttachments} onAttachmentsHandled={() => (ws.pendingAttachments = null)} onactivity={() => void ws.loadQueue()} onevent={ws.handleChatEvent} after={together} />
 		</div>
 		{#if tab === 'preview'}
 			<div class="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -363,16 +374,44 @@
 						{#if device === 'phone'}
 							<div class="relative min-h-0 flex-1 overflow-hidden">
 								{#key ws.reloads}
-									<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => (frameLoaded = true)}></iframe>
+									<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="h-full w-full bg-surface" onload={() => { frameLoaded = true; syncToolbarMode(); }}></iframe>
 								{/key}
 								{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
+								{#if ws.toolbarMode === 'draw'}
+									<DrawAnnotationOverlay
+										projectId={ws.project.id}
+										routePath={ws.currentPreviewPath}
+										viewport="mobile"
+										onSend={ws.sendDrawingToKoda}
+										onClose={() => ws.setToolbarMode('browse')}
+									/>
+								{/if}
+								{#if ws.toolbarMode === 'comment' || ws.selectedCommentId !== null}
+									<PreviewCommentsOverlay
+										comments={ws.comments}
+										routePath={ws.currentPreviewPath}
+										commentMode={ws.toolbarMode === 'comment'}
+										loading={ws.commentsLoading}
+										error={ws.commentsError}
+										pendingPin={ws.pendingPin}
+										selectedCommentId={ws.selectedCommentId}
+										onSelectComment={(id) => (ws.selectedCommentId = id)}
+										onPlacePin={(pin) => (ws.pendingPin = pin)}
+										onCancelPin={() => (ws.pendingPin = null)}
+										onCreateComment={ws.createComment}
+										onToggleStatus={ws.updateCommentStatus}
+										onDelete={ws.deleteComment}
+										onSendToKoda={ws.sendCommentToKoda}
+										onRetry={() => void ws.loadComments()}
+									/>
+								{/if}
 							</div>
 						{:else}
 							<div class="flex min-h-0 flex-1 flex-col items-center gap-3 overflow-y-auto px-4 pt-3 pb-24">
 								<div class="relative h-60 w-full shrink-0 rounded-md bg-bg p-3 outline -outline-offset-1 outline-border-strong">
 									<div bind:clientWidth={frameWidth} bind:clientHeight={frameHeight} class="relative h-full w-full overflow-hidden rounded-xs">
 										{#key ws.reloads}
-											<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => (frameLoaded = true)}></iframe>
+											<iframe bind:this={previewFrame} src={ws.frame} title={ws.project.name} class="origin-top-left bg-surface" style="width: 1440px; height: {frameHeight / scale}px; transform: scale({scale})" onload={() => { frameLoaded = true; syncToolbarMode(); }}></iframe>
 										{/key}
 										{#if !frameLoaded}<p class="absolute inset-x-0 top-6 text-center text-ui text-text-3" aria-live="polite">{m.pb_preview_loading()}</p>{/if}
 									</div>
@@ -395,9 +434,23 @@
 						{/if}
 					</div>
 				{/if}
-				<div class="absolute inset-x-4 bottom-4 pb-safe">
-					<PhoneAskBar onask={() => void toChat(true)} />
-				</div>
+				{#if ws.toolbarMode !== 'draw' && !ws.pendingPin && !ws.selectedCommentId}
+					<div class="absolute inset-x-4 bottom-4 z-30 flex flex-col gap-2 pb-safe">
+						{#if ws.frame}
+							<PreviewToolbar
+								mode={ws.toolbarMode}
+								openCommentsCount={ws.openCommentsCount}
+								enabled={tab === 'preview' && !sheet && !screen}
+								compact
+								onChange={(next) => {
+									if (next === 'draw' || next === 'comment') device = 'phone';
+									ws.setToolbarMode(next);
+								}}
+							/>
+						{/if}
+						<PhoneAskBar onask={() => void toChat(true)} />
+					</div>
+				{/if}
 			</div>
 		{/if}
 	{/if}

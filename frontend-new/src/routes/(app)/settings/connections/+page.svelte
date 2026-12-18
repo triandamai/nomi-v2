@@ -24,14 +24,15 @@
 	import PhoneFormScreen from '$lib/ds/settings/PhoneFormScreen.svelte';
 	import PhoneButton from '$lib/ds/mobile/PhoneButton.svelte';
 	import BottomSheet from '$lib/ds/overlays/BottomSheet.svelte';
+	import DesignToolsMcpSection from './DesignToolsMcpSection.svelte';
 
 	// Settings › Connections (App / Settings / Connections OBmgS): the apps the crew works in, as the
 	// backend connects them. Connected cards (what each holds and may do, who uses it, Manage to
 	// disconnect or, for Google, change what Tara may use) and the apps still to add. Google and
 	// GitHub go off to sign in and come back through /connections/*/callback; a GitHub token and a
-	// Hevy key are checked as they connect. Left out (AGENTS.md §9, BACKEND_TODO.md): the app
-	// catalog with its categories and search, MCP servers, per-service access levels and "Needs you".
-	let { data } = $props();
+	// Hevy key are checked as they connect. Design tools connect via remote MCP servers (OAuth 2.1
+	// or unauthenticated endpoints) in DesignToolsMcpSection.
+	let { data, form } = $props();
 
 	const PATH = '/settings/connections';
 	const ICONS: Record<AppId, Component<LucideProps>> = { google: Mail, github: GithubMark, hevy: Dumbbell };
@@ -80,13 +81,14 @@
 		await invalidate('app:connections');
 	}
 
-	// Back from Google or GitHub: say how it went, then take the word off the address.
+	// Back from Google, GitHub, or MCP OAuth: say how it went, then take the word off the address.
 	onMount(() => {
 		const params = page.url.searchParams;
-		const came = params.get('connected') as AppId | null;
+		const came = params.get('connected');
 		const error = params.get('error');
 		if (!came && !error) return;
-		if (came && NAMES[came]) toasts.show({ kind: 'success', title: m.connections_now_connected({ name: NAMES[came]() }) });
+		if (came === 'mcp') toasts.show({ kind: 'success', title: m.connections_now_connected({ name: 'Design tool' }) });
+		else if (came && NAMES[came as AppId]) toasts.show({ kind: 'success', title: m.connections_now_connected({ name: NAMES[came as AppId]() }) });
 		if (error) toasts.show({ kind: 'error', title: error === 'declined' ? m.connections_declined() : m.connections_failed() });
 		void goto(PATH, { replaceState: true, noScroll: true, keepFocus: true });
 	});
@@ -179,9 +181,16 @@
 			<PhoneBackBar label={m.nav_you()} href="/settings" />
 			<LargeTitle title={m.settings_connections()} />
 			<p class="-mt-1 px-5 pb-3.5 text-phone-sm text-text-3">{data.meta}</p>
-			<div class="flex flex-col gap-2 px-4 pb-8">
+			<div class="flex flex-col gap-4 px-4 pb-8">
 				<PhoneSettingsGroup label={m.phone_connections_apps()} rows={appRows} />
 				<p class="px-1 text-phone-sm leading-firm text-text-3">{m.connections_intro()}</p>
+				<DesignToolsMcpSection
+					servers={data.mcpServers}
+					recommended={data.mcpRecommended}
+					callable={data.mcpCallable}
+					theme={data.theme}
+					initialError={form?.app === 'mcp' ? form.message : null}
+				/>
 			</div>
 		{/if}
 	</div>
@@ -290,6 +299,14 @@
 				<p class="text-caption text-text-3">{m.connections_all_added()}</p>
 			{/if}
 		</section>
+
+		<DesignToolsMcpSection
+			servers={data.mcpServers}
+			recommended={data.mcpRecommended}
+			callable={data.mcpCallable}
+			theme={data.theme}
+			initialError={form?.app === 'mcp' ? form.message : null}
+		/>
 	</div>
 </div>
 

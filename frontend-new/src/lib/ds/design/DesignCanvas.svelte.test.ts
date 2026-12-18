@@ -370,4 +370,61 @@ describe('DesignCanvas', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('lists workspace brand kits in Swap palette popover and posts brand_kit_id', async () => {
+		await page.viewport(1280, 800);
+		const pen = JSON.stringify({
+			version: '1.0',
+			children: [
+				{ id: 'design-1', type: 'frame', name: 'Design 1', x: 0, y: 0, width: 1280, height: 900 },
+				{ id: 'design-2', type: 'frame', name: 'Design 2', x: 1360, y: 0, width: 1280, height: 900 },
+			],
+		});
+		const onrefresh = vi.fn(async () => {});
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.endsWith('/canvas.pen')) return new Response(pen, { status: 200 });
+			if (url === '/chat/s1/api/design/swap-palette') {
+				return new Response(
+					JSON.stringify({ version: 4, palette_id: 'brand-kit:kit-1', palette_name: 'Warung Kopi', updated_tokens: 6 }),
+					{ status: 201, headers: { 'content-type': 'application/json' } },
+				);
+			}
+			return new Response('', { status: 404 });
+		});
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			const penVersion: StudioPreview = { ...previews[1], version: 3, pages: [{ path: 'canvas.pen', title: 'Directions' }], elements: [], pen_files: ['canvas.pen'] };
+			const brandKits = [
+				{
+					id: 'kit-1',
+					name: 'Warung Kopi',
+					is_default: true,
+					palette: { bg: '#FAF7F2', surface: '#FFFFFF', ink: '#1C1917', muted: '#78716C', accent: '#B45309', border: '#E7E5E4' },
+				},
+			];
+			render(DesignCanvas, { sessionId: 's1', directions, previews: [penVersion], feedback: [], approval: null, onrefresh, brandKits });
+
+			await page.getByTestId('direction-card-1').click();
+			await page.getByTestId('swap-palette-trigger').click();
+			await expect.element(page.getByTestId('palette-swap-popover')).toBeVisible();
+			await expect.element(page.getByTestId('palette-brand-kit-kit-1')).toBeVisible();
+			await expect.element(page.getByTestId('palette-preset-obsidian-craft')).toBeVisible();
+			await page.getByTestId('palette-brand-kit-kit-1').click();
+
+			await vi.waitFor(() =>
+				expect(fetchSpy).toHaveBeenCalledWith(
+					'/chat/s1/api/design/swap-palette',
+					expect.objectContaining({
+						method: 'POST',
+						body: JSON.stringify({ version: 3, brand_kit_id: 'kit-1', screen_id: 'design-1' }),
+					}),
+				),
+			);
+			await vi.waitFor(() => expect(onrefresh).toHaveBeenCalled());
+			await expect.element(page.getByTestId('palette-applied-status')).toHaveTextContent('Applied Warung Kopi palette');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });
