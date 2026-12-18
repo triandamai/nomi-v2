@@ -180,9 +180,10 @@ h1 {
 	top: 44px;
 	width: 640px;
 	height: 576px;
+	padding-top: 6px;
 	border-radius: 18px 0 0 0;
 	overflow: hidden;
-	background: #FFFFFF;
+	background: #FAFAF9;
 	border: 1px solid rgba(20, 20, 18, 0.10);
 	border-right: 0;
 	border-bottom: 0;
@@ -195,7 +196,7 @@ h1 {
 	height: auto;
 	display: block;
 	margin-left: -206px;
-	margin-top: -12px;
+	margin-top: -10px;
 }
 </style></head><body>
 <div class="sheet-copy">
