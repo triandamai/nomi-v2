@@ -8,20 +8,13 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as acorn from 'acorn';
 import convert from 'ast-v8-to-istanbul';
+import v8Coverage from '@bcoe/v8-coverage';
 import libCoverage from 'istanbul-lib-coverage';
 
-const ROOT = process.cwd();
-const [v8DirArg, outputArg] = process.argv.slice(2);
-if (!v8DirArg || !outputArg) {
-	console.error('Usage: node scripts/e2e-coverage.mjs <v8-dir> <output-json>');
-	process.exit(1);
-}
+const { cloneScriptCov, mergeScriptCovs } = v8Coverage;
 
-const v8Dir = resolve(ROOT, v8DirArg);
-const outputPath = resolve(ROOT, outputArg);
-
-function isTrackedSource(absPath) {
-	const rel = relative(ROOT, absPath).replace(/\\/g, '/');
+function isTrackedSource(absPath, rootDir) {
+	const rel = relative(rootDir, absPath).replace(/\\/g, '/');
 	if (rel.startsWith('..') || rel.startsWith('/')) return false;
 	const included = /^src\/.*\.(ts|svelte)$/.test(rel) || /^ws-proxy\/.*\.js$/.test(rel) || rel === 'server.js';
 	if (!included) return false;
@@ -29,13 +22,13 @@ function isTrackedSource(absPath) {
 	return existsSync(absPath);
 }
 
-function resolveScriptPath(url, kind) {
+function resolveScriptPath(url, kind, rootDir) {
 	if (!url) return null;
 	if (kind === 'client') {
 		try {
 			const { pathname } = new URL(url);
 			if (!pathname.startsWith('/_app/immutable/')) return null;
-			const full = resolve(ROOT, 'build/client', pathname.slice(1));
+			const full = resolve(rootDir, 'build/client', pathname.slice(1));
 			return existsSync(full) ? full : null;
 		} catch {
 			return null;
@@ -43,16 +36,13 @@ function resolveScriptPath(url, kind) {
 	}
 	if (!url.startsWith('file://')) return null;
 	const full = fileURLToPath(url);
-	const rel = relative(ROOT, full).replace(/\\/g, '/');
+	const rel = relative(rootDir, full).replace(/\\/g, '/');
 	if (rel.startsWith('..') || rel.includes('node_modules')) return null;
 	if (!rel.startsWith('build/') && !rel.startsWith('ws-proxy/') && rel !== 'server.js') return null;
 	return existsSync(full) ? full : null;
 }
 
-/** @type {Map<string, { code: string, ast: any, sourceMap?: any } | null>} */
-const fileCache = new Map();
-
-function loadFile(filePath) {
+function loadFile(filePath, rootDir, fileCache) {
 	if (fileCache.has(filePath)) return fileCache.get(filePath);
 	try {
 		const code = readFileSync(filePath, 'utf8');
@@ -62,9 +52,9 @@ function loadFile(filePath) {
 		if (existsSync(mapPath)) {
 			const rawMap = JSON.parse(readFileSync(mapPath, 'utf8'));
 			// adapter-node copies .svelte-kit/output/{client,server} (1 level deeper) into build/.
-			const relFromRoot = relative(ROOT, filePath).replace(/\\/g, '/');
+			const relFromRoot = relative(rootDir, filePath).replace(/\\/g, '/');
 			const mapDir = relFromRoot.startsWith('build/client/') || relFromRoot.startsWith('build/server/')
-				? dirname(resolve(ROOT, '.svelte-kit/output', relFromRoot.slice('build/'.length)))
+				? dirname(resolve(rootDir, '.svelte-kit/output', relFromRoot.slice('build/'.length)))
 				: dirname(filePath);
 			if (Array.isArray(rawMap.sources)) {
 				rawMap.sources = rawMap.sources.map((src) => {
@@ -91,45 +81,106 @@ function listJsonFiles(dir) {
 		.map((name) => resolve(dir, name));
 }
 
-const merged = libCoverage.createCoverageMap({});
-let convertedCount = 0;
-
-for (const kind of ['client', 'server']) {
-	const jsonFiles = listJsonFiles(resolve(v8Dir, kind));
-	for (const file of jsonFiles) {
-		let parsed;
-		try {
-			parsed = JSON.parse(readFileSync(file, 'utf8'));
-		} catch {
-			continue;
-		}
-		const entries = Array.isArray(parsed?.result) ? parsed.result : [];
-		for (const entry of entries) {
-			const filePath = resolveScriptPath(entry.url, kind);
-			if (!filePath || !Array.isArray(entry.functions) || entry.functions.length === 0) continue;
-			const loaded = loadFile(filePath);
-			if (!loaded) continue;
-			try {
-				const converted = await convert({
-					code: loaded.code,
-					ast: loaded.ast,
-					sourceMap: loaded.sourceMap,
-					coverage: { url: pathToFileURL(filePath).href, functions: entry.functions },
-				});
-				for (const [sourcePath, data] of Object.entries(converted)) {
-					const absPath = sourcePath.startsWith('file://') ? fileURLToPath(sourcePath) : resolve(ROOT, sourcePath);
-					if (!isTrackedSource(absPath)) continue;
-					const normalized = { ...data, path: absPath };
-					merged.merge({ [absPath]: normalized });
-					convertedCount++;
-				}
-			} catch {
-				// Skip scripts that fail sourcemap/AST conversion without failing the run.
-			}
-		}
+function mergeConverted(converted, merged, rootDir) {
+	for (const [sourcePath, data] of Object.entries(converted)) {
+		const absPath = sourcePath.startsWith('file://') ? fileURLToPath(sourcePath) : resolve(rootDir, sourcePath);
+		if (!isTrackedSource(absPath, rootDir)) continue;
+		const normalized = { ...data, path: absPath };
+		merged.merge({ [absPath]: normalized });
 	}
 }
 
-mkdirSync(dirname(outputPath), { recursive: true });
-writeFileSync(outputPath, JSON.stringify(merged.toJSON()));
-console.log(`e2e-coverage: wrote ${merged.files().length} tracked files (${convertedCount} script conversions) to ${relative(ROOT, outputPath)}`);
+export async function convertV8Dir(v8Dir, outputPath, rootDir = process.cwd()) {
+	const resolvedV8Dir = resolve(rootDir, v8Dir);
+	const resolvedOutputPath = resolve(rootDir, outputPath);
+	/** @type {Map<string, { code: string, ast: any, sourceMap?: any } | null>} */
+	const fileCache = new Map();
+	/** @type {Map<string, { scriptId: string, url: string, functions: any[] }[]>} */
+	const byFile = new Map();
+	let rawEntries = 0;
+
+	for (const kind of ['client', 'server']) {
+		const jsonFiles = listJsonFiles(resolve(resolvedV8Dir, kind));
+		for (const file of jsonFiles) {
+			let parsed;
+			try {
+				parsed = JSON.parse(readFileSync(file, 'utf8'));
+			} catch {
+				continue;
+			}
+			const entries = Array.isArray(parsed?.result) ? parsed.result : [];
+			for (const entry of entries) {
+				const filePath = resolveScriptPath(entry.url, kind, rootDir);
+				if (!filePath || !Array.isArray(entry.functions) || entry.functions.length === 0) continue;
+				const functions = entry.functions
+					.filter((fn) => Array.isArray(fn?.ranges) && fn.ranges.length > 0)
+					.map((fn) => ({
+						functionName: fn.functionName ?? '',
+						ranges: fn.ranges,
+						isBlockCoverage: Boolean(fn.isBlockCoverage),
+					}));
+				if (functions.length === 0) continue;
+				const scriptUrl = pathToFileURL(filePath).href;
+				let list = byFile.get(filePath);
+				if (!list) {
+					list = [];
+					byFile.set(filePath, list);
+				}
+				list.push({ scriptId: '0', url: scriptUrl, functions });
+				rawEntries++;
+			}
+		}
+	}
+
+	const merged = libCoverage.createCoverageMap({});
+	let uniqueScripts = 0;
+
+	for (const [filePath, scriptCovs] of byFile.entries()) {
+		const loaded = loadFile(filePath, rootDir, fileCache);
+		if (!loaded) continue;
+		uniqueScripts++;
+		const scriptUrl = pathToFileURL(filePath).href;
+		try {
+			const mergedScript =
+				scriptCovs.length === 1
+					? scriptCovs[0]
+					: mergeScriptCovs(scriptCovs.map((cov) => cloneScriptCov(cov)));
+			const converted = await convert({
+				code: loaded.code,
+				ast: loaded.ast,
+				sourceMap: loaded.sourceMap,
+				coverage: { url: scriptUrl, functions: mergedScript.functions },
+			});
+			mergeConverted(converted, merged, rootDir);
+		} catch {
+			for (const cov of scriptCovs) {
+				try {
+					const converted = await convert({
+						code: loaded.code,
+						ast: loaded.ast,
+						sourceMap: loaded.sourceMap,
+						coverage: { url: scriptUrl, functions: cov.functions },
+					});
+					mergeConverted(converted, merged, rootDir);
+				} catch {
+					// Skip scripts that fail sourcemap/AST conversion without failing the run.
+				}
+			}
+		}
+	}
+
+	mkdirSync(dirname(resolvedOutputPath), { recursive: true });
+	writeFileSync(resolvedOutputPath, JSON.stringify(merged.toJSON()));
+	const trackedFiles = merged.files().length;
+	console.log(`e2e-coverage: wrote ${trackedFiles} tracked files (${uniqueScripts} unique scripts from ${rawEntries} raw entries) to ${relative(rootDir, resolvedOutputPath)}`);
+	return { trackedFiles, uniqueScripts, rawEntries };
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+	const [v8DirArg, outputArg] = process.argv.slice(2);
+	if (!v8DirArg || !outputArg) {
+		console.error('Usage: node scripts/e2e-coverage.mjs <v8-dir> <output-json>');
+		process.exit(1);
+	}
+	await convertV8Dir(v8DirArg, outputArg, process.cwd());
+}
