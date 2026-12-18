@@ -6,6 +6,7 @@ import { m } from '$lib/paraglide/messages';
 import { readApiError } from '$lib/server/apiError';
 import { callAuth, rememberMethod } from '$lib/server/authFlow';
 import { clearPendingSignIn, completeSignIn, getPendingSignIn, type Verification, type Verified } from '$lib/server/signIn';
+import { getAccess } from '$lib/server/platform';
 import type { Actions, PageServerLoad } from './$types';
 
 // Enter code: the emailed code finishes a sign-in or a new account. The sign-in waiting for it is
@@ -55,6 +56,8 @@ export const actions: Actions = {
 			const isNew = pending.isNew || is_new === true;
 			await completeSignIn(event, tokens, isNew);
 			rememberMethod(event.cookies, 'email');
+			const access = await getAccess(event);
+			if (access?.blocked) redirect(303, '/beta-closed');
 			// A new account names itself first (First run), then goes where it was going.
 			redirect(303, isNew ? withRedirect('/first-run', pending.redirectTo) : pending.redirectTo || '/');
 		}

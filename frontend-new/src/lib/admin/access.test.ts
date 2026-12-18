@@ -55,6 +55,7 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/configuration')).toBe('configuration');
 		expect(areaForPath('/admin/storage/public')).toBe('configuration');
 		expect(areaForPath('/admin/integrations/apps/1/web')).toBe('integrations');
+		expect(areaForPath('/admin/waitlist/referrals')).toBe('waitlist');
 		expect(areaForPath('/admin/usagelike')).toBeNull();
 		expect(areaForPath('/admin/nowhere')).toBeNull();
 	});
@@ -76,7 +77,7 @@ describe('pages and areas', () => {
 				(group) => group.pages.map((page) => page.area),
 			),
 		).toEqual(['dashboard', 'dashboard', 'dashboard', 'dashboard', 'user', 'notifications', 'plans', 'plans', 'plans', 'plans', 'models', 'models', 'models', 'tools', 'agents', 'agents', 'agents', 'projects', 'projects', 'projects', 'support', 'maintenance', 'integrations', 'configuration', 'configuration']);
-		expect(navGroups({ waitlist: 'view' }).flatMap((group) => group.pages.map((page) => page.href))).toEqual(['/admin/waitlist', '/admin/waitlist/people', '/admin/waitlist/email']);
+		expect(navGroups({ waitlist: 'view' }).flatMap((group) => group.pages.map((page) => page.href))).toEqual(['/admin/waitlist', '/admin/waitlist/people', '/admin/waitlist/referrals', '/admin/waitlist/email']);
 	});
 });
 

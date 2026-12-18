@@ -578,6 +578,12 @@
 		background-image: linear-gradient(to bottom, oklch(1 0 0 / 0.16), transparent 3px), var(--bk-grain);
 		clip-path: polygon(0 22%, 100% 0, 100% 100%, 0 100%);
 		box-shadow: inset 0 1px 0 oklch(1 0 0 / 0.2);
+		pointer-events: none;
+	}
+
+	.bk-leaf,
+	.bk-flap {
+		pointer-events: none;
 	}
 
 	.bk-leaf[data-away] {
@@ -595,6 +601,11 @@
 		background-color: var(--nv-surface);
 		background-image: linear-gradient(to right, oklch(0 0 0 / 0.07), transparent 8%), var(--bk-grain);
 		clip-path: var(--front-clip, none);
+		pointer-events: none;
+	}
+
+	.bk-face[data-shown] {
+		pointer-events: auto;
 	}
 
 	.bk-back {

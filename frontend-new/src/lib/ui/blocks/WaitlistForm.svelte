@@ -41,6 +41,7 @@
 		emailError?: string;
 		hidden?: Record<string, string>;
 		attach?: Attachment<HTMLFormElement>;
+		meta?: Snippet;
 		extra?: Snippet;
 	};
 
@@ -57,14 +58,21 @@
 		emailError,
 		hidden = {},
 		attach,
+		meta,
 		extra,
 	}: Props = $props();
 
 	const formId = $props.id();
 	const emailId = `${formId}-email`;
 	const noteId = `${formId}-note`;
+	const moreId = `${formId}-more`;
 	const busy = $derived(status === 'submitting');
 	const told = $derived(businessType !== '' || building !== '');
+	let moreOpen = $state(false);
+
+	$effect(() => {
+		if (told) moreOpen = true;
+	});
 </script>
 
 <div class="wf" data-variant={variant} data-align={align} aria-live="polite">
@@ -105,18 +113,35 @@
 					<span>{busy ? copy.submitting : copy.submit}</span>
 				</Button>
 			</div>
-			<span id={noteId} class="wf-note">{copy.note}</span>
-			{#if variant === 'full'}
-				<details class="wf-more" open={told}>
-					<summary class="wf-more-toggle">
+			<div class="wf-subbar" data-split={variant === 'full' ? '' : undefined}>
+				{#if variant === 'full'}
+					<button
+						type="button"
+						class="wf-more-btn"
+						aria-expanded={moreOpen}
+						aria-controls={moreId}
+						data-open={moreOpen ? '' : undefined}
+						onclick={() => (moreOpen = !moreOpen)}
+					>
 						<span class="wf-more-icon" aria-hidden="true"><Icon icon={Plus} size={13} /></span>
 						<span>{copy.moreLabel}</span>
-					</summary>
+					</button>
+				{/if}
+				<span id={noteId} class="wf-note">
+					{#if meta}
+						{@render meta()}
+					{:else}
+						{copy.note}
+					{/if}
+				</span>
+			</div>
+			{#if variant === 'full' && moreOpen}
+				<div id={moreId} class="wf-fields-card">
 					<div class="wf-fields">
 						<Select name="business_type" label={copy.typeLabel} options={copy.types} bind:value={businessType} />
 						<Input name="building" label={copy.buildingLabel} placeholder={copy.buildingPlaceholder} bind:value={building} />
 					</div>
-				</details>
+				</div>
 			{/if}
 			{#if extra}
 				{@render extra()}
@@ -181,48 +206,91 @@
 		font-size: 14.5px;
 	}
 
-	.wf-more-toggle {
-		display: inline-flex;
-		min-height: 44px;
+	.wf-subbar {
+		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 8px 16px;
+		margin-top: 2px;
+	}
+
+	.wf-subbar[data-split] {
+		justify-content: space-between;
+	}
+
+	.wf-more-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 32px;
+		padding: 0 12px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface);
 		color: var(--nv-text-2);
-		font-size: 13.5px;
+		font: inherit;
+		font-size: 12.5px;
 		font-weight: 500;
+		line-height: 1;
 		cursor: pointer;
-		list-style: none;
+		transition:
+			background-color var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) ease;
 	}
 
-	.wf-more-toggle::-webkit-details-marker {
-		display: none;
+	.wf-more-btn:hover {
+		border-color: var(--nv-border-strong);
+		background: var(--nv-surface-hover);
+		color: var(--nv-text);
 	}
 
-	.wf-more-toggle:hover {
+	.wf-more-btn:active {
+		transform: scale(0.98);
+	}
+
+	.wf-more-btn[data-open] {
+		border-color: var(--nv-border-strong);
+		background: var(--nv-surface-2);
 		color: var(--nv-text);
 	}
 
 	.wf-more-icon {
 		display: inline-flex;
 		flex-shrink: 0;
+		color: var(--nv-text-3);
 		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.wf-more[open] .wf-more-icon {
+	.wf-more-btn[data-open] .wf-more-icon {
+		color: var(--nv-text);
 		transform: rotate(45deg);
+	}
+
+	.wf-fields-card {
+		padding: 14px;
+		border: 1px solid var(--nv-border);
+		border-radius: var(--nv-r-lg);
+		background: var(--nv-surface);
+		animation: wf-arrive var(--nv-dur-base) var(--nv-ease-out);
 	}
 
 	.wf-fields {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		gap: 12px;
-		padding-block: 4px 6px;
 	}
 
 	.wf-note {
 		color: var(--nv-text-3);
 		font-size: 12.5px;
-		line-height: 1.45;
+		line-height: 1.5;
 		text-wrap: pretty;
+	}
+
+	.wf[data-align='center'] .wf-subbar {
+		justify-content: center;
 	}
 
 	.wf[data-align='center'] .wf-note {
@@ -314,15 +382,27 @@
 		.wf-row :global(.wf-submit) {
 			width: 100%;
 		}
+
+		.wf-subbar[data-split] {
+			flex-direction: column;
+			align-items: flex-start;
+			gap: 10px;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.wf-panel {
+		.wf-panel,
+		.wf-fields-card {
 			animation: none;
 		}
 
+		.wf-more-btn,
 		.wf-more-icon {
 			transition: none;
+		}
+
+		.wf-more-btn:active {
+			transform: none;
 		}
 	}
 </style>

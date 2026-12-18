@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, type Snippet } from 'svelte';
-	import Mascot from '$lib/ds/agents/Mascot.svelte';
 
 	export type PublicNavItem = {
 		label: string;
@@ -38,8 +37,24 @@
 	<header class="ps-bar" data-scrolled={scrolled ? '' : undefined}>
 		<div class="ps-bar-inner">
 			<a class="ps-home" href={homeHref} aria-label={homeLabel}>
-				<Mascot agent="nomi" size={20} live={false} />
-				<span class="ps-word">Nomi</span>
+				<img
+					class="ps-logo ps-logo-light"
+					src="/brand/nomi-logo-light.webp"
+					alt="Nomi"
+					width="78"
+					height="22"
+					decoding="sync"
+					fetchpriority="high"
+				/>
+				<img
+					class="ps-logo ps-logo-dark"
+					src="/brand/nomi-logo-dark.webp"
+					alt="Nomi"
+					width="78"
+					height="22"
+					decoding="sync"
+					fetchpriority="high"
+				/>
 			</a>
 			<nav class="ps-nav" aria-label={navLabel}>
 				{#each nav as item (item.href)}
@@ -134,10 +149,22 @@
 		text-decoration: none;
 	}
 
-	.ps-word {
-		font-size: 16px;
-		font-weight: 650;
-		letter-spacing: -0.015em;
+	.ps-logo {
+		display: block;
+		height: 22px;
+		width: auto;
+	}
+
+	.ps-logo-dark {
+		display: none;
+	}
+
+	:global([data-theme='dark']) .ps-logo-light {
+		display: none;
+	}
+
+	:global([data-theme='dark']) .ps-logo-dark {
+		display: block;
 	}
 
 	.ps-nav {
@@ -209,8 +236,8 @@
 	}
 
 	@media (max-width: 379px) {
-		.ps-word {
-			display: none;
+		.ps-logo {
+			height: 20px;
 		}
 	}
 </style>

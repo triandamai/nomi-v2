@@ -53,6 +53,7 @@ export type LaunchVideoInput = {
 export type LaunchVideoConfig = {
 	video: LaunchVideo | null;
 	showStage: boolean;
+	fromHeroAsset?: boolean;
 };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{11}$/;
@@ -256,4 +257,21 @@ export function launchVideoFromEnv(env: Record<string, string | undefined>): Lau
 		video,
 		showStage: Boolean(video) || isTruthyFlag(env.PUBLIC_WAITLIST_VIDEO_STAGE),
 	};
+}
+
+export function resolveLaunchVideo(env: Record<string, string | undefined>, heroAssetUrl?: string): LaunchVideoConfig {
+	const fromEnv = launchVideoFromEnv(env);
+	if (fromEnv.video) return fromEnv;
+	const heroVideo = parseLaunchVideo({
+		url: heroAssetUrl,
+		fallbackUrl: env.PUBLIC_WAITLIST_VIDEO_FALLBACK_URL,
+		posterUrl: env.PUBLIC_WAITLIST_VIDEO_POSTER_URL || '/waitlist/launch-poster.webp',
+		duration: env.PUBLIC_WAITLIST_VIDEO_DURATION,
+		captionIdUrl: env.PUBLIC_WAITLIST_VIDEO_CAPTION_ID_URL,
+		captionEnUrl: env.PUBLIC_WAITLIST_VIDEO_CAPTION_EN_URL,
+	});
+	if (heroVideo) {
+		return { video: heroVideo, showStage: true, fromHeroAsset: true };
+	}
+	return fromEnv;
 }

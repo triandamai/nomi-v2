@@ -16,11 +16,17 @@ As a UMKM owner, small business or small company that wants its own app or inter
 - Signed-out visitors to `/`, `/welcome` and `/register` land on `/waitlist` while the public beta is closed.
 - The page says what Nomi builds, for whom, and the launch date, before asking for anything.
 - On environments with the launch video enabled (`PUBLIC_WAITLIST_VIDEO_URL` or `PUBLIC_WAITLIST_VIDEO_STAGE=1`), the launch video stage sits right after "How it works" in the second `AuraStage`, and the build workspace screenshot moves to the bottom right before the closing waitlist CTA email.
-- The launch video uses a click-to-play poster facade so zero third-party requests, cookies, or browser storage entries are added on page load.
+- The launch video uses a click-to-play poster facade so zero third-party requests, cookies, or browser storage entries are added on page load, and streams adaptive HLS (`.m3u8`) or byte-range chunks instead of downloading full video files.
+- While waiting list mode is active (`beta === 'closed'`), all Sign-In links are hidden on the waitlist, manifesto, and legal site; signed-in non-staff beta users are strictly confined to `/beta-closed` (and project/account data export routes) with zero access to app pages or APIs.
+- Terms (`/terms` → `/legal/ketentuan`) and Privacy (`/privacy` → `/legal/privasi`) share `PublicShell`, the updated Light/Dark Nomi logo lockup, and zero Sign-In links during waitlist mode.
+- An accessible FAQ accordion (`#faq`) sits above the closing CTA and mirrors `FAQPage` JSON-LD structured data 1:1.
 - The public header hides the "Try the demo" (`/play`) link by default until `PUBLIC_SHOW_DEMO=1` is enabled for the demo announcement.
 - Joining needs only an email; business type and "what do you want to build" are optional.
 - Joining twice with the same email gives the same calm confirmation and never reveals whether the address was already on the list.
 - After joining, `/waitlist/joined` confirms the email, offers an .ics and Google Calendar link for launch day, and a way to fix a typo.
+- Opening `/?ref=CODE` or `/waitlist?ref=CODE` resolves the inviter's public display name (with zero cookies or storage added on passive visits), shows an invite pill above the hero title, and attributes the signup once confirmed.
+- Confirming email on `/waitlist/verify/[token]` opens the Nomi Crew Launch Quest & Top-10 Leaderboard Hub inside an `AuraStage` sheet: personal referral URL copy/share bar, inline display-name disclosure editor, 4-step Crew milestone track (`Confirmed → 1st invite → Top 10 · 2M+ → Top 3 · 10M+`), live next-rank coaching, Top-3 Crew Podium (`100M / 50M / 10M tokens`), and ranks `#4–#10` (`2M tokens` each, 174M total launch token pool).
+- Admins manage the referral leaderboard, anti-abuse IP flags, disqualify/reinstate actions, winners CSV export (`/admin/waitlist/referrals`), and CEO sender waves (`Trian Damai <trian@nomi.build>`) in `/admin/waitlist/email`.
 - When the list is closed, the form is replaced by a calm closed note; nothing is lost.
 - Page views, CTA clicks and submits are counted without storing an IP or email in the event.
 
@@ -48,7 +54,7 @@ As a UMKM owner, small business or small company that wants its own app or inter
 - `frontend-new/src/lib/ui/shells/PublicShell.svelte`
 - `frontend-new/src/lib/ui/blocks/WaitlistForm.svelte`
 - `frontend-new/src/lib/ui/primitives/Button.svelte`
-- Route-local: `AuraStage`, `ProductStage`, `LaunchVideoStage`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
+- Route-local: `AuraStage`, `ProductStage`, `LaunchVideoStage`, `WaitlistFaq`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
 
 ## Design system decisions
 - Ported from `$lib/ds`: none.

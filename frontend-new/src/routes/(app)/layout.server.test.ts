@@ -53,8 +53,10 @@ describe('the app’s front door', () => {
 	it('sends a signed-out visitor at the bare root to the waiting list while the public beta is closed', async () => {
 		platform.beta = 'closed';
 		expect(await thrown(() => visit('http://localhost/'))).toMatchObject({ status: 303, location: '/waitlist' });
+		expect(await thrown(() => visit('http://localhost/?ref=ALICE123'))).toMatchObject({ status: 303, location: '/waitlist?ref=ALICE123' });
 		Object.assign(publicEnv, { PUBLIC_LANDING_HOST: 'nomi.build', PUBLIC_APP_HOST: 'app.nomi.build' });
 		expect(await thrown(() => visit('https://app.nomi.build/'))).toMatchObject({ status: 303, location: 'https://nomi.build/' });
+		expect(await thrown(() => visit('https://app.nomi.build/?ref=ALICE123'))).toMatchObject({ status: 303, location: 'https://nomi.build/?ref=ALICE123' });
 		platform.beta = 'open';
 	});
 

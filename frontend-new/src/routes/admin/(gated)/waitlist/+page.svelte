@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { ArrowDownRight, ArrowUpRight, DoorClosed, Link2, MailWarning, Minus } from '@lucide/svelte';
+	import { ArrowDownRight, ArrowUpRight, DoorClosed, Link2, MailWarning, Minus, Trophy } from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
 	import { can } from '$lib/admin/access';
@@ -18,6 +18,8 @@
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import { attachStreamVideo, isVideoSource } from '$lib/media/hls';
+	import { formatLaunchTokens } from '$lib/waitlist/referrals';
 	import FunnelSteps from './_components/FunnelSteps.svelte';
 	import SourceList from './_components/SourceList.svelte';
 
@@ -33,6 +35,14 @@
 	const initialHeroAsset = () => (data.summary.ok ? (data.summary.data.settings.hero_asset_url ?? '') : '');
 	let open = $state(initiallyOpen());
 	let heroAssetUrl = $state(initialHeroAsset());
+	let heroPreviewVideoEl = $state<HTMLVideoElement | undefined>(undefined);
+
+	$effect(() => {
+		const url = heroAssetUrl.trim();
+		const el = heroPreviewVideoEl;
+		if (!el || !isVideoSource(url)) return;
+		return attachStreamVideo(el, { src: url, autoplay: false });
+	});
 	let confirmingMode = $state(false);
 	let modeBusy = $state(false);
 	let modeForm: HTMLFormElement | undefined = $state();
@@ -248,6 +258,44 @@
 			</div>
 		</section>
 
+		{#if data.referrals}
+			{@const refSummary = data.referrals.summary}
+			<section class="flex flex-col gap-4 rounded-md bg-bg p-5 outline -outline-offset-1 outline-border" aria-labelledby="wl-referrals">
+				<header class="flex flex-wrap items-center justify-between gap-2">
+					<div class="flex items-center gap-2">
+						<Trophy size={16} class="text-accent" aria-hidden="true" />
+						<h2 id="wl-referrals" class="text-ui font-medium text-text">{m.admin_waitlist_referrals_card_title()}</h2>
+					</div>
+					<a href="/admin/waitlist/referrals" class="text-caption font-medium text-accent underline-offset-2 hover:underline">
+						{m.admin_waitlist_referrals_card_action()}
+					</a>
+				</header>
+				<p class="-mt-2 text-caption text-text-3">{m.admin_waitlist_referrals_card_desc()}</p>
+				<div class="grid gap-3 sm:grid-cols-3">
+					<StatTile label={m.admin_waitlist_referrals_kpi_verified()} value={number(refSummary.verified_referred_signups)} />
+					<StatTile label={m.admin_waitlist_referrals_kpi_referrers()} value={number(refSummary.total_referrers)} />
+					<StatTile label={m.admin_waitlist_referrals_kpi_pool()} value={formatLaunchTokens(refSummary.total_prize_pool_tokens, language)} />
+				</div>
+				{#if data.referrals.entries.length > 0}
+					<div class="divide-y divide-border border-t border-border pt-2">
+						{#each data.referrals.entries.slice(0, 3) as winner (winner.id)}
+							<div class="flex flex-wrap items-center justify-between gap-2 py-2.5 text-caption">
+								<span class="flex min-w-0 items-center gap-2">
+									<span class="font-mono font-semibold text-accent">#{winner.rank ?? '—'}</span>
+									<span class="truncate font-medium text-text">{winner.display_name}</span>
+									<span class="truncate font-mono text-label text-text-3">{winner.email}</span>
+								</span>
+								<span class="flex items-center gap-3 font-mono tabular-nums">
+									<span class="text-text-2">{number(winner.verified_referrals)}</span>
+									<span class="font-semibold text-accent">{formatLaunchTokens(winner.reward_tokens, language)}</span>
+								</span>
+							</div>
+						{/each}
+					</div>
+				{/if}
+			</section>
+		{/if}
+
 		{#if data.beta.ok}
 			{@const beta = data.beta.data}
 			{@const waitlistActive = beta.beta === 'closed'}
@@ -337,8 +385,8 @@
 						</a>
 						{#if heroAssetUrl.trim()}
 							<div class="overflow-hidden rounded-md bg-surface-2 p-2 outline -outline-offset-1 outline-border">
-								{#if /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(heroAssetUrl.trim())}
-									<video src={heroAssetUrl.trim()} controls playsinline muted class="max-h-56 w-full rounded">
+								{#if isVideoSource(heroAssetUrl.trim())}
+									<video bind:this={heroPreviewVideoEl} controls controlslist="nodownload" playsinline muted preload="none" class="max-h-56 w-full rounded">
 										<track kind="captions" />
 									</video>
 								{:else}

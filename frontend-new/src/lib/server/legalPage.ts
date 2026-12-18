@@ -1,7 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { m } from '$lib/paraglide/messages';
 import { legalDate } from '$lib/legal/dates';
-import { isLegalSlug, legalHref, legalPdf, legalVersionHref, type LegalLang } from '$lib/legal/links';
+import { isLegalSlug, isWaitlistLegalSlug, legalHref, legalPdf, legalVersionHref, type LegalLang } from '$lib/legal/links';
 import type { ApiEvent } from './api';
 import { loadLegalDocument, loadLegalDocuments, renderLegal, type LegalDoc } from './legal';
 import { legalPdfName, renderLegalPdf } from './legalPdf';
@@ -11,19 +11,28 @@ import { legalPdfName, renderLegalPdf } from './legalPdf';
 // published version, and every published document for the column beside it.
 
 /** The document, or SvelteKit's 404 (nothing of it published) or 503 (the backend can't answer). */
-async function documentOrError(event: ApiEvent, slug: string, lang: LegalLang, version?: string): Promise<LegalDoc> {
-	if (!isLegalSlug(slug)) error(404, { message: m.legal_not_published({}, { locale: lang }) });
+async function documentOrError(
+	event: ApiEvent,
+	slug: string,
+	lang: LegalLang,
+	version?: string,
+	options: { waitlistOnly?: boolean } = {},
+): Promise<LegalDoc> {
+	if (!isLegalSlug(slug) || (options.waitlistOnly && !isWaitlistLegalSlug(slug))) {
+		error(404, { message: m.legal_not_published({}, { locale: lang }) });
+	}
 	const doc = await loadLegalDocument(event, slug, lang, version);
 	if (doc === 'missing') error(404, { message: m.legal_not_published({}, { locale: lang }) });
 	if (!doc) error(503, { message: m.legal_unavailable({}, { locale: lang }) });
 	return doc;
 }
 
-export async function loadLegalPage(event: ApiEvent, slug: string, lang: LegalLang, version?: string) {
-	const [doc, documents] = await Promise.all([documentOrError(event, slug, lang, version), loadLegalDocuments(event)]);
+export async function loadLegalPage(event: ApiEvent, slug: string, lang: LegalLang, version?: string, options: { waitlistOnly?: boolean } = {}) {
+	const [doc, documents] = await Promise.all([documentOrError(event, slug, lang, version, options), loadLegalDocuments(event)]);
 	const { html, toc } = await renderLegal(doc.body, doc.lang);
 	const current = doc.history.find((item) => !version || item.version !== version)?.version;
 	const older = Boolean(version) && doc.history[0]?.version !== doc.version;
+	const listedDocuments = options.waitlistOnly ? (documents ?? []).filter((item) => isWaitlistLegalSlug(item.slug)) : (documents ?? []);
 	return {
 		slug: doc.slug,
 		lang: doc.lang,
@@ -49,13 +58,19 @@ export async function loadLegalPage(event: ApiEvent, slug: string, lang: LegalLa
 			href: index === 0 ? legalHref(doc.slug, doc.lang) : legalVersionHref(doc.slug, item.version, doc.lang),
 			pdf: legalPdf(doc.slug, doc.lang, index === 0 ? undefined : item.version),
 		})),
-		documents: (documents ?? []).map((item) => ({ slug: item.slug, label: item.titles[doc.lang], href: legalHref(item.slug, doc.lang), current: item.slug === doc.slug })),
+		documents: listedDocuments.map((item) => ({ slug: item.slug, label: item.titles[doc.lang], href: legalHref(item.slug, doc.lang), current: item.slug === doc.slug })),
 	};
 }
 
 /** The document's PDF as a download named for it. */
-export async function legalPdfResponse(event: ApiEvent & { url: URL }, slug: string, lang: LegalLang, version?: string): Promise<Response> {
-	const doc = await documentOrError(event, slug, lang, version);
+export async function legalPdfResponse(
+	event: ApiEvent & { url: URL },
+	slug: string,
+	lang: LegalLang,
+	version?: string,
+	options: { waitlistOnly?: boolean } = {},
+): Promise<Response> {
+	const doc = await documentOrError(event, slug, lang, version, options);
 	const pdf = await renderLegalPdf(doc, event.url.origin);
 	return new Response(new Blob([pdf as Uint8Array<ArrayBuffer>]), {
 		headers: {

@@ -6,7 +6,6 @@
 <script lang="ts">
 	import { m } from '$lib/paraglide/messages';
 	import Button from '../actions/Button.svelte';
-	import Link from '../actions/Link.svelte';
 	import Dialog from '../overlays/Dialog.svelte';
 	import Prose from '../thread/Prose.svelte';
 
@@ -49,7 +48,6 @@
 	<div class="flex flex-col gap-2">
 		<p class="flex items-center gap-2 font-mono text-label text-text-3">
 			<span>{note.date}</span>
-			{#if note.url}<Link href={note.url} label={m.release_notes_on_github()} external quiet />{/if}
 		</p>
 		<Prose html={note.html} />
 	</div>

@@ -31,7 +31,22 @@
 	let widgetId: string | undefined = $state();
 	let lastReset = 0;
 
+	const SCRIPT_URL = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+
 	const api = () => (window as Window & { turnstile?: TurnstileApi }).turnstile;
+
+	function ensureTurnstileScript(onFailed: () => void) {
+		if (api()) return;
+		const existing = document.querySelector<HTMLScriptElement>('script[data-nomi-turnstile="1"]');
+		if (existing) return;
+		const script = document.createElement('script');
+		script.src = SCRIPT_URL;
+		script.async = true;
+		script.defer = true;
+		script.dataset.nomiTurnstile = '1';
+		script.onerror = onFailed;
+		document.head.appendChild(script);
+	}
 
 	$effect(() => {
 		if (resetKey > lastReset) {
@@ -45,6 +60,9 @@
 		if (!siteKey) return;
 		let cancelled = false;
 		let attempts = 0;
+		ensureTurnstileScript(() => {
+			if (!cancelled) onError?.();
+		});
 		const mountWidget = () => {
 			if (cancelled || !container) return;
 			const turnstile = api();

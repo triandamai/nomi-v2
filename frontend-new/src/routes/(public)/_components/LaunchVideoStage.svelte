@@ -4,6 +4,7 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import { attachStreamVideo } from '$lib/media/hls';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import type { LaunchVideo } from '$lib/waitlist/video';
 	import AuraStage from './AuraStage.svelte';
@@ -89,76 +90,13 @@
 
 		if (video.kind !== 'hls') return;
 
-		const el = videoEl;
-		const streamSrc = video.src;
-		const fallbackSrc = video.fallbackSrc;
-		let cancelled = false;
-		let destroyHls: (() => void) | null = null;
-
-		import('hls.js')
-			.then(({ default: Hls }) => {
-				if (cancelled) return;
-				if (Hls.isSupported()) {
-					const hls = new Hls({
-						enableWorker: true,
-						lowLatencyMode: false,
-						maxBufferLength: 12,
-						maxMaxBufferLength: 24,
-						backBufferLength: 30,
-						startLevel: -1,
-					});
-					let mediaRecovered = false;
-					destroyHls = () => hls.destroy();
-					hls.on(Hls.Events.MANIFEST_PARSED, () => {
-						if (cancelled) return;
-						handleReady();
-						tryPlay(el);
-					});
-					hls.on(Hls.Events.ERROR, (_event, data) => {
-						if (cancelled || !data.fatal) return;
-						if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
-							mediaRecovered = true;
-							hls.recoverMediaError();
-							return;
-						}
-						hls.destroy();
-						destroyHls = null;
-						handleError();
-					});
-					hls.loadSource(streamSrc);
-					hls.attachMedia(el);
-					return;
-				}
-				if (el.canPlayType('application/vnd.apple.mpegurl') !== '') {
-					el.src = streamSrc;
-					tryPlay(el);
-					return;
-				}
-				if (fallbackSrc) {
-					el.src = fallbackSrc;
-					tryPlay(el);
-					return;
-				}
-				handleError();
-			})
-			.catch(() => {
-				if (cancelled) return;
-				if (el.canPlayType('application/vnd.apple.mpegurl') !== '') {
-					el.src = streamSrc;
-					tryPlay(el);
-					return;
-				}
-				handleError();
-			});
-
-		return () => {
-			cancelled = true;
-			destroyHls?.();
-			destroyHls = null;
-			el.pause();
-			el.removeAttribute('src');
-			el.load();
-		};
+		return attachStreamVideo(videoEl, {
+			src: video.src,
+			fallbackSrc: video.fallbackSrc,
+			autoplay: true,
+			onReady: handleReady,
+			onError: handleError,
+		});
 	});
 </script>
 

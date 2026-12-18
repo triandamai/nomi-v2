@@ -13,7 +13,7 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ url, cookies, locals, fetch }) => {
 	const target = safeRedirect(url.searchParams.get('redirect_to'));
 	if (locals.accessToken) redirect(303, target);
-	const [status, google] = await Promise.all([getPlatformStatus(fetch), offerGoogle(fetch)]);
+	const [status, google] = await Promise.all([getPlatformStatus(fetch, { fresh: true }), offerGoogle(fetch)]);
 	if (status.beta === 'closed') redirect(303, '/waitlist?from=register');
 	return {
 		layout: 'split' as const,
@@ -34,6 +34,7 @@ export const load: PageServerLoad = async ({ url, cookies, locals, fetch }) => {
 
 export const actions: Actions = {
 	default: async (event) => {
+		if ((await getPlatformStatus(event.fetch, { fresh: true })).beta === 'closed') redirect(303, '/waitlist?from=register');
 		const data = await event.request.formData();
 		return startWithCode(event, String(data.get('email') ?? '').trim(), 'register');
 	},

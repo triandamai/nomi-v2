@@ -25,6 +25,23 @@
 	const canManage = $derived(can(data.access, 'waitlist', 'manage'));
 
 	const any = { value: '', label: m.admin_waitlist_any() };
+	const senderOptions = [
+		{ value: 'nomi', label: m.admin_waitlist_sender_nomi() },
+		{ value: 'ceo', label: m.admin_waitlist_sender_ceo() },
+	];
+	let senderValue = $state<'nomi' | 'ceo'>('nomi');
+	let subjectValue = $state('');
+	let bodyValue = $state('');
+	let actionLabelValue = $state('');
+	let actionUrlValue = $state('');
+
+	function loadCeoPreset() {
+		senderValue = 'ceo';
+		subjectValue = m.admin_waitlist_ceo_preset_subject();
+		bodyValue = m.admin_waitlist_ceo_preset_body();
+		actionLabelValue = m.admin_waitlist_ceo_preset_action();
+		actionUrlValue = '/manifesto';
+	}
 	const statusOptions = [
 		any,
 		...ENTRY_STATUSES.map((value) => ({
@@ -67,16 +84,20 @@
 <div class="flex flex-col gap-6">
 	{#if canWrite}
 		{#snippet footer()}
-			<Button label={m.admin_waitlist_save_draft()} variant="inverse" type="submit" />
+			<div class="flex flex-wrap items-center gap-2">
+				<Button label={m.admin_waitlist_load_ceo_preset()} variant="ghost" type="button" onclick={loadCeoPreset} />
+				<Button label={m.admin_waitlist_save_draft()} variant="inverse" type="submit" />
+			</div>
 		{/snippet}
 		<form method="POST" action="?/draft" use:enhance={keep}>
 			<FormSection title={m.admin_waitlist_compose()} description={m.admin_waitlist_compose_desc()} {footer}>
 				<div class="flex flex-col gap-4">
-					<TextField label={m.admin_waitlist_subject()} name="subject" placeholder="Nomi rilis 7 Feb 2027: kamu di urutan depan" autocomplete="off" />
-					<TextArea label={m.admin_waitlist_body()} name="body" rows={8} helper={m.admin_waitlist_body_helper()} placeholder="Sebentar lagi Nomi yang baru rilis. Kamu ada di daftar tunggu, jadi kamu yang pertama dapet akses." />
+					<Select label={m.admin_waitlist_sender()} name="sender" bind:value={senderValue} options={senderOptions} />
+					<TextField label={m.admin_waitlist_subject()} name="subject" bind:value={subjectValue} placeholder="Nomi rilis 7 Feb 2027: kamu di urutan depan" autocomplete="off" />
+					<TextArea label={m.admin_waitlist_body()} name="body" bind:value={bodyValue} rows={8} helper={m.admin_waitlist_body_helper()} placeholder="Sebentar lagi Nomi yang baru rilis. Kamu ada di daftar tunggu, jadi kamu yang pertama dapet akses." />
 					<div class="grid gap-4 sm:grid-cols-2">
-						<TextField label={m.admin_waitlist_action_label()} name="action_label" placeholder="Baca manifesto" autocomplete="off" />
-						<TextField label={m.admin_waitlist_action_url()} name="action_url" placeholder="/manifesto" helper={m.admin_waitlist_action_url_helper()} mono autocomplete="off" />
+						<TextField label={m.admin_waitlist_action_label()} name="action_label" bind:value={actionLabelValue} placeholder="Baca manifesto" autocomplete="off" />
+						<TextField label={m.admin_waitlist_action_url()} name="action_url" bind:value={actionUrlValue} placeholder="/manifesto" helper={m.admin_waitlist_action_url_helper()} mono autocomplete="off" />
 					</div>
 					<fieldset class="flex flex-col gap-3">
 						<legend class="mb-2 text-caption text-text-2">{m.admin_waitlist_audience()}</legend>
@@ -120,9 +141,14 @@
 								<Status kind={campaignKind[row.status]} label={campaignLabel[row.status]()} small />
 							</span>
 						{:else if column.key === 'subject'}
-							<span class="flex min-w-0 flex-col">
+							<span class="flex min-w-0 flex-col gap-0.5">
 								<span class="truncate text-text">{row.subject}</span>
-								<span class="font-mono text-label text-text-3">{dateTime(row.sent_at ?? row.created_at, language)}</span>
+								<span class="flex flex-wrap items-center gap-2 font-mono text-label text-text-3">
+									<span>{dateTime(row.sent_at ?? row.created_at, language)}</span>
+									{#if row.sender === 'ceo'}
+										<span class="rounded bg-accent-bg px-1.5 py-0.5 text-accent">{m.admin_waitlist_sender_badge_ceo()}</span>
+									{/if}
+								</span>
 							</span>
 						{:else if column.key === 'progress'}
 							<span class="font-mono text-caption tabular-nums">{m.admin_waitlist_progress({ sent: number(row.sent), queued: number(row.queued), failed: number(row.failed) })}</span>

@@ -1,6 +1,7 @@
 import { error } from '@sveltejs/kit';
 import { apiFetch } from '$lib/server/api';
 import { renderMarkdown } from '$lib/server/markdown';
+import { getPlatformStatus } from '$lib/server/platform';
 import { formatBytes, kindLabel, splitAttachments } from '$lib/chat/attachments';
 import { looksLikePhone } from '$lib/phone';
 import type { PageServerLoad } from './$types';
@@ -48,13 +49,18 @@ function fileIdFromApiUrl(url: string | null | undefined): string | null {
 export const load: PageServerLoad = async (event) => {
 	const token = event.params.token;
 	let response: Response;
+	let status: Awaited<ReturnType<typeof getPlatformStatus>>;
 	try {
-		response = await apiFetch(event, `/api/shared/${encodeURIComponent(token)}`, undefined, { signedOut: 'return' });
+		[response, status] = await Promise.all([
+			apiFetch(event, `/api/shared/${encodeURIComponent(token)}`, undefined, { signedOut: 'return' }),
+			getPlatformStatus(event.fetch),
+		]);
 	} catch {
 		error(503, { message: 'unreachable' });
 	}
-	if (response.status === 404) return { state: 'gone' as const };
-	if (response.status === 401) return { state: 'signin' as const };
+	const waitlistActive = status.beta === 'closed';
+	if (response.status === 404) return { state: 'gone' as const, waitlistActive };
+	if (response.status === 401) return { state: 'signin' as const, waitlistActive };
 	if (!response.ok) error(response.status >= 500 ? 503 : response.status, { message: 'shared_failed' });
 	const shared = (await response.json()) as SharedChat;
 	const filesOpen = Boolean(shared.files_open);
@@ -107,6 +113,7 @@ export const load: PageServerLoad = async (event) => {
 			: null;
 	return {
 		state: 'open' as const,
+		waitlistActive,
 		phone,
 		token,
 		chat: {

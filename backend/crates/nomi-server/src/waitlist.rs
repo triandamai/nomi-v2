@@ -5,14 +5,87 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_i18n::Locale;
-use nomi_mail::layout::{Action, BrandedEmail, Sender};
+use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, PersonalEmail, Sender};
 use nomi_mail::Mailer;
 
 pub const BUSINESS_TYPES: [&str; 5] = ["umkm", "small_business", "company", "freelancer", "other"];
 pub const EVENT_KINDS: [&str; 6] = ["view", "manifesto_view", "cta_click", "submit", "submit_error", "playground_click"];
 pub const ENTRY_STATUSES: [&str; 5] = ["pending", "waiting", "emailed", "joined", "unsubscribed"];
+pub const CAMPAIGN_SENDERS: [&str; 2] = ["nomi", "ceo"];
+pub const CEO_EMAIL_FROM: &str = "Trian Damai <trian@nomi.build>";
+pub const REWARD_FIRST_TOKENS: i64 = 100_000_000;
+pub const REWARD_SECOND_TOKENS: i64 = 50_000_000;
+pub const REWARD_THIRD_TOKENS: i64 = 10_000_000;
+pub const REWARD_TOP10_TOKENS: i64 = 2_000_000;
+pub const TOTAL_PRIZE_POOL_TOKENS: i64 = REWARD_FIRST_TOKENS + REWARD_SECOND_TOKENS + REWARD_THIRD_TOKENS + (7 * REWARD_TOP10_TOKENS);
+pub const MAX_CREDITED_REFERRALS_PER_IP: i64 = 2;
 pub const SUBMITS_PER_ADDRESS_PER_HOUR: i64 = 5;
 pub const SEND_ATTEMPTS: i32 = 3;
+
+pub fn reward_tokens_for_rank(rank: i64) -> i64 {
+    match rank {
+        1 => REWARD_FIRST_TOKENS,
+        2 => REWARD_SECOND_TOKENS,
+        3 => REWARD_THIRD_TOKENS,
+        4..=10 => REWARD_TOP10_TOKENS,
+        _ => 0,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PrizeTier {
+    pub rank_from: i64,
+    pub rank_to: i64,
+    pub tokens: i64,
+}
+
+pub fn prize_tiers() -> Vec<PrizeTier> {
+    vec![
+        PrizeTier { rank_from: 1, rank_to: 1, tokens: REWARD_FIRST_TOKENS },
+        PrizeTier { rank_from: 2, rank_to: 2, tokens: REWARD_SECOND_TOKENS },
+        PrizeTier { rank_from: 3, rank_to: 3, tokens: REWARD_THIRD_TOKENS },
+        PrizeTier { rank_from: 4, rank_to: 10, tokens: REWARD_TOP10_TOKENS },
+    ]
+}
+
+/// Canonicalizes an email for self-referral checks (lowercases, drops `+tag`, strips Gmail dots).
+pub fn canonical_email(raw: &str) -> String {
+    let trimmed = raw.trim().to_lowercase();
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return trimmed;
+    };
+    let base = local.split('+').next().unwrap_or(local);
+    let normalized_local = if domain == "gmail.com" || domain == "googlemail.com" {
+        base.replace('.', "")
+    } else {
+        base.to_string()
+    };
+    format!("{normalized_local}@{domain}")
+}
+
+/// Privacy-safe leaderboard display label: prefers user handle, then `First L.`, else masked email.
+pub fn public_display_name(display_name: &str, name: &str, email: &str) -> String {
+    let custom = display_name.trim();
+    if !custom.is_empty() {
+        return custom.to_string();
+    }
+    let person = name.trim();
+    if !person.is_empty() {
+        let mut parts = person.split_whitespace();
+        if let Some(first) = parts.next() {
+            return match parts.next().and_then(|last| last.chars().next()) {
+                Some(initial) => format!("{first} {initial}."),
+                None => first.to_string(),
+            };
+        }
+    }
+    let trimmed = email.trim();
+    let Some((local, domain)) = trimmed.split_once('@') else {
+        return "Builder".into();
+    };
+    let prefix: String = local.chars().take(if local.chars().count() > 2 { 2 } else { 1 }).collect();
+    format!("{prefix}***@{domain}")
+}
 
 const SHORT_TEXT: usize = 120;
 const LONG_TEXT: usize = 1_000;
@@ -92,6 +165,8 @@ pub struct Join {
     pub referrer_host: String,
     #[serde(default)]
     pub turnstile_token: String,
+    #[serde(default)]
+    pub ref_code: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -119,9 +194,21 @@ pub async fn join(pool: &PgPool, input: &Join, ip_hash: &str) -> Result<Joined, 
     let email = input.email.trim().to_lowercase();
     let business_type = if BUSINESS_TYPES.contains(&input.business_type.as_str()) { input.business_type.as_str() } else { "other" };
     let locale = if input.locale == "en" { "en" } else { "id" };
+    let ref_code = input.ref_code.trim().to_uppercase();
+    let referred_by_id: Option<Uuid> = if ref_code.is_empty() {
+        None
+    } else {
+        let referrer: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, email FROM waitlist_entries WHERE upper(referral_code) = $1 AND NOT referral_disqualified AND verified_at IS NOT NULL AND status <> 'unsubscribed'",
+        )
+            .bind(&ref_code)
+            .fetch_optional(pool)
+            .await?;
+        referrer.and_then(|(id, ref_email)| (canonical_email(&ref_email) != canonical_email(&email)).then_some(id))
+    };
     let row: Option<(Uuid, String)> = sqlx::query_as(
-        "INSERT INTO waitlist_entries (email, name, business_name, business_type, building, locale, utm_source, utm_medium, utm_campaign, referrer_host, ip_hash, status) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending') \
+        "INSERT INTO waitlist_entries (email, name, business_name, business_type, building, locale, utm_source, utm_medium, utm_campaign, referrer_host, ip_hash, referred_by_id, status) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'pending') \
          ON CONFLICT ((lower(email))) DO NOTHING RETURNING id, unsubscribe_token",
     )
     .bind(&email)
@@ -135,6 +222,7 @@ pub async fn join(pool: &PgPool, input: &Join, ip_hash: &str) -> Result<Joined, 
     .bind(clip(&input.utm_campaign, SHORT_TEXT))
     .bind(clip(&input.referrer_host, SHORT_TEXT))
     .bind(ip_hash)
+    .bind(referred_by_id)
     .fetch_optional(pool)
     .await?;
     if let Some((id, token)) = row {
@@ -150,7 +238,7 @@ pub async fn join(pool: &PgPool, input: &Join, ip_hash: &str) -> Result<Joined, 
     })
 }
 
-pub fn verification_email(to: &str, name: &str, verify_token: &str, unsubscribe_token: &str, locale: Locale, launch_date: NaiveDate) -> nomi_mail::Email {
+pub fn verification_email(to: &str, name: &str, verify_token: &str, _unsubscribe_token: &str, locale: Locale, launch_date: NaiveDate) -> nomi_mail::Email {
     let date = short_date(launch_date, locale);
     let app = crate::public_url::app_url();
     let action = app.as_deref().map(|app| Action {
@@ -166,7 +254,20 @@ pub fn verification_email(to: &str, name: &str, verify_token: &str, unsubscribe_
         locale.tf("waitlist.verify_launch", &[("date", &date)]),
         locale.t("waitlist.verify_ignore"),
     ];
-    branded(to, locale.t("waitlist.verify_subject"), title, paragraphs, action, locale, Some(unsubscribe_token), app.as_deref())
+    let email = BrandedEmail {
+        sender: Sender::nomi(),
+        to: to.to_string(),
+        preheader: paragraphs.first().map(|p| p.chars().take(120).collect()).unwrap_or_default(),
+        subject: locale.t("waitlist.verify_subject"),
+        title,
+        paragraphs,
+        highlight: None,
+        action,
+        notes: Vec::new(),
+        crew_label: locale.t("email.crew_label"),
+        footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
+    };
+    email.build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
 }
 
 pub fn spawn_verification(pool: PgPool, entry_id: Uuid) {
@@ -188,15 +289,163 @@ pub fn spawn_verification(pool: PgPool, entry_id: Uuid) {
     });
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, sqlx::FromRow)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PublicLeaderboardEntry {
+    pub rank: i64,
+    pub display_name: String,
+    pub verified_referrals: i64,
+    pub reward_tokens: i64,
+    pub is_you: bool,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct PublicLeaderboard {
+    pub total_participants: i64,
+    pub total_prize_pool_tokens: i64,
+    pub prize_tiers: Vec<PrizeTier>,
+    pub entries: Vec<PublicLeaderboardEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct ReferrerInfo {
+    pub valid: bool,
+    pub display_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct VerifiedEntry {
+    #[serde(skip_serializing)]
+    pub id: Uuid,
     pub email: String,
     pub status: String,
     pub already_verified: bool,
+    pub referral_code: String,
+    pub display_name: String,
+    pub verified_referrals: i64,
+    pub pending_referrals: i64,
+    pub rank: Option<i64>,
+    pub reward_tokens: i64,
+    pub disqualified: bool,
+    pub total_participants: i64,
+    pub prize_tiers: Vec<PrizeTier>,
+    pub leaderboard: Vec<PublicLeaderboardEntry>,
+}
+
+const RANKED_REFERRALS_CTE: &str = "WITH verified_children AS ( \
+    SELECT c.referred_by_id, c.verified_at, c.ip_hash, \
+           CASE WHEN c.ip_hash = '' THEN 1 \
+                ELSE ROW_NUMBER() OVER (PARTITION BY c.referred_by_id, c.ip_hash ORDER BY c.verified_at ASC, c.id ASC) \
+           END AS ip_seq \
+    FROM waitlist_entries c \
+    WHERE c.referred_by_id IS NOT NULL AND c.verified_at IS NOT NULL AND c.status <> 'unsubscribed' \
+), credited AS ( \
+    SELECT referred_by_id, \
+           COUNT(*) FILTER (WHERE ip_seq <= 2)::bigint AS verified_referrals, \
+           COUNT(*) FILTER (WHERE ip_seq > 2)::bigint AS same_ip_flagged_count, \
+           MAX(verified_at) FILTER (WHERE ip_seq <= 2) AS last_referral_at \
+    FROM verified_children \
+    GROUP BY referred_by_id \
+), pending_children AS ( \
+    SELECT referred_by_id, COUNT(*)::bigint AS pending_referrals \
+    FROM waitlist_entries \
+    WHERE referred_by_id IS NOT NULL AND verified_at IS NULL AND status = 'pending' \
+    GROUP BY referred_by_id \
+), ranked AS ( \
+    SELECT w.id, w.email, w.name, w.referral_display_name, w.referral_code, \
+           w.referral_disqualified, w.referral_disqualified_reason, w.created_at, \
+           COALESCE(cr.verified_referrals, 0)::bigint AS verified_referrals, \
+           COALESCE(pc.pending_referrals, 0)::bigint AS pending_referrals, \
+           COALESCE(cr.same_ip_flagged_count, 0)::bigint AS same_ip_flagged_count, \
+           cr.last_referral_at, \
+           CASE WHEN NOT w.referral_disqualified AND w.verified_at IS NOT NULL AND w.status <> 'unsubscribed' AND COALESCE(cr.verified_referrals, 0) > 0 THEN \
+               ROW_NUMBER() OVER ( \
+                   PARTITION BY (NOT w.referral_disqualified AND w.verified_at IS NOT NULL AND w.status <> 'unsubscribed' AND COALESCE(cr.verified_referrals, 0) > 0) \
+                   ORDER BY COALESCE(cr.verified_referrals, 0) DESC, cr.last_referral_at ASC NULLS LAST, w.created_at ASC, w.id ASC \
+               ) \
+           ELSE NULL END AS rank \
+    FROM waitlist_entries w \
+    LEFT JOIN credited cr ON cr.referred_by_id = w.id \
+    LEFT JOIN pending_children pc ON pc.referred_by_id = w.id \
+)";
+
+#[derive(sqlx::FromRow)]
+struct PublicRankRow {
+    id: Uuid,
+    rank: i64,
+    email: String,
+    name: String,
+    referral_display_name: String,
+    verified_referrals: i64,
+}
+
+pub async fn public_leaderboard(pool: &PgPool, viewer_id: Option<Uuid>) -> Result<PublicLeaderboard, sqlx::Error> {
+    let total_participants: i64 = sqlx::query_scalar("SELECT COUNT(*)::bigint FROM waitlist_entries WHERE verified_at IS NOT NULL AND status <> 'unsubscribed'")
+        .fetch_one(pool)
+        .await?;
+    let rows: Vec<PublicRankRow> = sqlx::query_as(&format!(
+        "{RANKED_REFERRALS_CTE} \
+         SELECT id, rank, email, name, referral_display_name, verified_referrals \
+         FROM ranked WHERE rank IS NOT NULL ORDER BY rank ASC LIMIT 10"
+    ))
+    .fetch_all(pool)
+    .await?;
+    let entries = rows
+        .into_iter()
+        .map(|row| PublicLeaderboardEntry {
+            rank: row.rank,
+            display_name: public_display_name(&row.referral_display_name, &row.name, &row.email),
+            verified_referrals: row.verified_referrals,
+            reward_tokens: reward_tokens_for_rank(row.rank),
+            is_you: viewer_id == Some(row.id),
+        })
+        .collect();
+    Ok(PublicLeaderboard { total_participants, total_prize_pool_tokens: TOTAL_PRIZE_POOL_TOKENS, prize_tiers: prize_tiers(), entries })
+}
+
+pub async fn lookup_referrer(pool: &PgPool, code: &str) -> Result<ReferrerInfo, sqlx::Error> {
+    let cleaned = code.trim().to_uppercase();
+    if cleaned.is_empty() {
+        return Ok(ReferrerInfo { valid: false, display_name: String::new() });
+    }
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "SELECT referral_display_name, name, email FROM waitlist_entries WHERE upper(referral_code) = $1 AND NOT referral_disqualified AND verified_at IS NOT NULL AND status <> 'unsubscribed'",
+    )
+    .bind(&cleaned)
+    .fetch_optional(pool)
+    .await?;
+    Ok(match row {
+        Some((display_name, name, email)) => ReferrerInfo { valid: true, display_name: public_display_name(&display_name, &name, &email) },
+        None => ReferrerInfo { valid: false, display_name: String::new() },
+    })
+}
+
+pub async fn update_display_name(pool: &PgPool, token: &str, raw_name: &str) -> Result<Option<String>, sqlx::Error> {
+    let cleaned: String = raw_name.trim().chars().filter(|c| !c.is_control()).take(32).collect();
+    let row: Option<(String, String, String)> = sqlx::query_as(
+        "UPDATE waitlist_entries SET referral_display_name = $2 WHERE verify_token = $1 AND verified_at IS NOT NULL RETURNING referral_display_name, name, email",
+    )
+    .bind(token.trim())
+    .bind(cleaned.trim())
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.map(|(display_name, name, email)| public_display_name(&display_name, &name, &email)))
+}
+
+#[derive(sqlx::FromRow)]
+struct VerifySummaryRow {
+    id: Uuid,
+    email: String,
+    name: String,
+    referral_display_name: String,
+    referral_code: String,
+    referral_disqualified: bool,
+    verified_referrals: i64,
+    pending_referrals: i64,
+    rank: Option<i64>,
 }
 
 pub async fn verify(pool: &PgPool, token: &str) -> Result<Option<VerifiedEntry>, sqlx::Error> {
-    sqlx::query_as(
+    let updated: Option<(Uuid, String, String, bool)> = sqlx::query_as(
         "WITH existing AS ( \
              SELECT id, verified_at IS NOT NULL AS already_verified \
              FROM waitlist_entries \
@@ -208,33 +457,110 @@ pub async fn verify(pool: &PgPool, token: &str) -> Result<Option<VerifiedEntry>,
                  verified_at = COALESCE(w.verified_at, now()) \
              FROM existing e \
              WHERE w.id = e.id \
-             RETURNING w.email, w.status, e.already_verified \
+             RETURNING w.id, w.email, w.status, e.already_verified \
          ) \
-         SELECT email, status, already_verified FROM updated",
+         SELECT id, email, status, already_verified FROM updated",
     )
     .bind(token)
     .fetch_optional(pool)
-    .await
-}
-
-pub fn welcome_email(to: &str, name: &str, token: &str, locale: Locale, launch_date: NaiveDate) -> nomi_mail::Email {
-    let date = short_date(launch_date, locale);
-    let app = crate::public_url::app_url();
-    let action = app.as_deref().map(|app| Action { label: locale.t("waitlist.welcome_action"), url: format!("{app}/manifesto") });
-    let title = match name.trim() {
-        "" => locale.t("waitlist.welcome_title"),
-        name => locale.tf("waitlist.welcome_title_named", &[("name", name)]),
+    .await?;
+    let Some((id, email, status, already_verified)) = updated else {
+        return Ok(None);
     };
-    let paragraphs = vec![
-        locale.t("waitlist.welcome_story"),
-        locale.tf("waitlist.welcome_launch", &[("date", &date)]),
-        locale.t("waitlist.welcome_manifesto"),
-    ];
-    branded(to, locale.t("waitlist.welcome_subject"), title, paragraphs, action, locale, Some(token), app.as_deref())
+    let me: VerifySummaryRow = sqlx::query_as(&format!(
+        "{RANKED_REFERRALS_CTE} \
+         SELECT id, email, name, referral_display_name, referral_code, referral_disqualified, verified_referrals, pending_referrals, rank \
+         FROM ranked WHERE id = $1"
+    ))
+    .bind(id)
+    .fetch_one(pool)
+    .await?;
+    let board = public_leaderboard(pool, Some(id)).await?;
+    let reward_tokens = me.rank.map(reward_tokens_for_rank).unwrap_or(0);
+    Ok(Some(VerifiedEntry {
+        id: me.id,
+        email,
+        status,
+        already_verified,
+        referral_code: me.referral_code,
+        display_name: public_display_name(&me.referral_display_name, &me.name, &me.email),
+        verified_referrals: me.verified_referrals,
+        pending_referrals: me.pending_referrals,
+        rank: me.rank,
+        reward_tokens,
+        disqualified: me.referral_disqualified,
+        total_participants: board.total_participants,
+        prize_tiers: board.prize_tiers,
+        leaderboard: board.entries,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn branded(to: &str, subject: String, title: String, paragraphs: Vec<String>, action: Option<Action>, locale: Locale, token: Option<&str>, app: Option<&str>) -> nomi_mail::Email {
+pub fn welcome_email(
+    to: &str,
+    name: &str,
+    unsubscribe_token: &str,
+    verify_token: &str,
+    referral_code: &str,
+    locale: Locale,
+    launch_date: NaiveDate,
+) -> nomi_mail::Email {
+    let date = short_date(launch_date, locale);
+    let app = crate::public_url::app_url();
+    let greeting = match name.trim() {
+        "" => locale.t("waitlist.wave_greeting"),
+        name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
+    };
+    let paragraphs = vec![
+        greeting,
+        locale.t("waitlist.welcome_story"),
+        locale.tf("waitlist.welcome_launch", &[("date", &date)]),
+        locale.t("waitlist.welcome_referral_body"),
+    ];
+    let mut links = Vec::new();
+    if let Some(app) = app.as_deref() {
+        links.push(Action {
+            label: locale.t("waitlist.welcome_action"),
+            url: format!("{app}/waitlist/verify/{verify_token}"),
+        });
+        links.push(Action {
+            label: locale.t("waitlist.welcome_referral_eyebrow"),
+            url: format!("{app}/?ref={referral_code}"),
+        });
+    }
+    let footer_links = app
+        .as_deref()
+        .map(|app| vec![Action { label: locale.t("email.unsubscribe"), url: format!("{app}/unsubscribe/{unsubscribe_token}") }])
+        .unwrap_or_default();
+    let mut email = PersonalEmail {
+        to: to.to_string(),
+        subject: locale.t("waitlist.welcome_subject"),
+        lang: locale.code().into(),
+        paragraphs,
+        links,
+        signoff: locale.t("waitlist.welcome_signoff"),
+        footer: locale.t("waitlist.reason"),
+        footer_links,
+    }
+    .build();
+    email.from = Some(CEO_EMAIL_FROM.into());
+    email.reply_to = Some(CEO_EMAIL_FROM.into());
+    email
+}
+
+#[allow(clippy::too_many_arguments)]
+fn branded(
+    to: &str,
+    subject: String,
+    title: String,
+    paragraphs: Vec<String>,
+    action: Option<Action>,
+    locale: Locale,
+    token: Option<&str>,
+    app: Option<&str>,
+    options: &EmailOptions,
+    from_ceo: bool,
+) -> nomi_mail::Email {
     let email = BrandedEmail {
         sender: Sender::nomi(),
         to: to.to_string(),
@@ -249,20 +575,31 @@ fn branded(to: &str, subject: String, title: String, paragraphs: Vec<String>, ac
         footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
     };
     let (links, one_click) = crate::unsubscribe::footer(app, locale, token);
-    let mut email = email.build_with_links(&links);
+    let mut email = email.build_with_options(&links, options);
     email.list_unsubscribe = one_click;
+    if from_ceo {
+        email.from = Some(CEO_EMAIL_FROM.into());
+        email.reply_to = Some(CEO_EMAIL_FROM.into());
+    }
     email
 }
 
 pub fn spawn_welcome(pool: PgPool, entry_id: Uuid) {
     tokio::spawn(async move {
-        let row: Result<Option<(String, String, String, String)>, _> =
-            sqlx::query_as("SELECT email, name, locale, unsubscribe_token FROM waitlist_entries WHERE id = $1").bind(entry_id).fetch_optional(&pool).await;
-        let Ok(Some((email, name, locale, token))) = row else { return };
+        let row: Result<Option<(String, String, String, String, String, String)>, _> = sqlx::query_as(
+            "SELECT email, name, locale, unsubscribe_token, verify_token, referral_code FROM waitlist_entries WHERE id = $1",
+        )
+        .bind(entry_id)
+        .fetch_optional(&pool)
+        .await;
+        let Ok(Some((email, name, locale, unsub_token, verify_token, referral_code))) = row else { return };
         let Ok(launch) = settings(&pool).await.map(|s| s.launch_date) else { return };
         let locale = Locale::from_code_or_default(Some(&locale));
-        if let Err(e) = crate::notifications::mailer().send(welcome_email(&email, &name, &token, locale, launch)).await {
-            tracing::warn!(error = %e, %entry_id, "couldn't send the waitlist welcome email");
+        if let Err(e) = crate::notifications::mailer()
+            .send(welcome_email(&email, &name, &unsub_token, &verify_token, &referral_code, locale, launch))
+            .await
+        {
+            tracing::warn!(error = %e, %entry_id, "couldn't send the waitlist CEO introduction email");
         }
     });
 }
@@ -656,6 +993,10 @@ pub async fn reach(pool: &PgPool, audience: &Filter) -> Result<i64, sqlx::Error>
     Ok(f.limit.map_or(matching, |n| n.min(matching)))
 }
 
+fn default_sender() -> String {
+    "nomi".into()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct Draft {
     pub subject: String,
@@ -664,6 +1005,8 @@ pub struct Draft {
     pub action_label: String,
     #[serde(default)]
     pub action_url: String,
+    #[serde(default = "default_sender")]
+    pub sender: String,
     #[serde(default)]
     pub audience: Filter,
 }
@@ -676,6 +1019,7 @@ pub struct Campaign {
     pub body: String,
     pub action_label: String,
     pub action_url: String,
+    pub sender: String,
     pub audience: sqlx::types::Json<Filter>,
     pub status: String,
     pub created_at: DateTime<Utc>,
@@ -686,7 +1030,7 @@ pub struct Campaign {
     pub unsubscribed: i64,
 }
 
-const CAMPAIGN_SQL: &str = "SELECT c.id, c.wave, c.subject, c.body, c.action_label, c.action_url, c.audience, c.status, c.created_at, c.sent_at, \
+const CAMPAIGN_SQL: &str = "SELECT c.id, c.wave, c.subject, c.body, c.action_label, c.action_url, c.sender, c.audience, c.status, c.created_at, c.sent_at, \
      count(o.id) FILTER (WHERE o.status = 'queued' AND NOT o.is_test) AS queued, \
      count(o.id) FILTER (WHERE o.status = 'sent' AND NOT o.is_test) AS sent, \
      count(o.id) FILTER (WHERE o.status = 'failed' AND NOT o.is_test) AS failed, \
@@ -723,14 +1067,16 @@ pub fn check_draft(draft: &Draft) -> Result<(), DraftProblem> {
 }
 
 pub async fn create_campaign(pool: &PgPool, by: Uuid, draft: &Draft) -> Result<Campaign, sqlx::Error> {
+    let sender = if draft.sender.trim() == "ceo" { "ceo" } else { "nomi" };
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO waitlist_campaigns (subject, body, action_label, action_url, audience, wave, created_by) \
-         VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(max(wave), 0) + 1 FROM waitlist_campaigns), $6) RETURNING id",
+        "INSERT INTO waitlist_campaigns (subject, body, action_label, action_url, sender, audience, wave, created_by) \
+         VALUES ($1, $2, $3, $4, $5, $6, (SELECT COALESCE(max(wave), 0) + 1 FROM waitlist_campaigns), $7) RETURNING id",
     )
     .bind(clip(&draft.subject, 200))
     .bind(clip(&draft.body, 10_000))
     .bind(clip(&draft.action_label, 60))
     .bind(clip(&draft.action_url, 500))
+    .bind(sender)
     .bind(sqlx::types::Json(draft.audience.cleaned()))
     .bind(by)
     .fetch_one(pool)
@@ -788,12 +1134,12 @@ pub async fn send_campaign(pool: &PgPool, id: Uuid) -> Result<Sent, sqlx::Error>
     Ok(Sent::Queued(queued))
 }
 
-type OutboxRow = (i64, Uuid, Option<Uuid>, String, i32, String, String, String, String, Option<String>, Option<String>, Option<String>);
+type OutboxRow = (i64, Uuid, Option<Uuid>, String, i32, String, String, String, String, String, Option<String>, Option<String>, Option<String>);
 
 pub async fn drain_outbox(pool: &PgPool, mailer: &dyn Mailer, batch: i64) -> Result<usize, sqlx::Error> {
     let mut tx = pool.begin().await?;
     let rows: Vec<OutboxRow> = sqlx::query_as(
-        "SELECT o.id, o.campaign_id, o.entry_id, o.to_email, o.attempts, c.subject, c.body, c.action_label, c.action_url, e.name, e.locale, e.unsubscribe_token \
+        "SELECT o.id, o.campaign_id, o.entry_id, o.to_email, o.attempts, c.subject, c.body, c.action_label, c.action_url, c.sender, e.name, e.locale, e.unsubscribe_token \
          FROM waitlist_outbox o JOIN waitlist_campaigns c ON c.id = o.campaign_id LEFT JOIN waitlist_entries e ON e.id = o.entry_id \
          WHERE o.status = 'queued' ORDER BY o.id LIMIT $1 FOR UPDATE OF o SKIP LOCKED",
     )
@@ -802,9 +1148,9 @@ pub async fn drain_outbox(pool: &PgPool, mailer: &dyn Mailer, batch: i64) -> Res
     .await?;
     let app = crate::public_url::app_url();
     let mut campaigns = Vec::new();
-    for (id, campaign_id, entry_id, to, attempts, subject, body, action_label, action_url, name, locale, token) in &rows {
+    for (id, campaign_id, entry_id, to, attempts, subject, body, action_label, action_url, sender, name, locale, token) in &rows {
         let locale = Locale::from_code_or_default(locale.as_deref());
-        let email = wave_email(to, subject, body, action_label, action_url, name.as_deref().unwrap_or(""), locale, token.as_deref(), app.as_deref());
+        let email = wave_email(to, subject, body, action_label, action_url, sender, name.as_deref().unwrap_or(""), locale, token.as_deref(), app.as_deref());
         let unsubscribed = match entry_id {
             Some(entry) => sqlx::query_scalar::<_, bool>("SELECT status = 'unsubscribed' FROM waitlist_entries WHERE id = $1").bind(entry).fetch_one(&mut *tx).await?,
             None => false,
@@ -848,7 +1194,18 @@ pub async fn drain_outbox(pool: &PgPool, mailer: &dyn Mailer, batch: i64) -> Res
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn wave_email(to: &str, subject: &str, body: &str, action_label: &str, action_url: &str, name: &str, locale: Locale, token: Option<&str>, app: Option<&str>) -> nomi_mail::Email {
+pub fn wave_email(
+    to: &str,
+    subject: &str,
+    body: &str,
+    action_label: &str,
+    action_url: &str,
+    sender: &str,
+    name: &str,
+    locale: Locale,
+    token: Option<&str>,
+    app: Option<&str>,
+) -> nomi_mail::Email {
     let greeting = match name.trim() {
         "" => locale.t("waitlist.wave_greeting"),
         name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
@@ -863,7 +1220,202 @@ pub fn wave_email(to: &str, subject: &str, body: &str, action_label: &str, actio
         (url, _) => Some(url.to_string()),
     };
     let action = url.filter(|_| !action_label.trim().is_empty()).map(|url| Action { label: action_label.trim().to_string(), url });
-    branded(to, subject.to_string(), subject.to_string(), paragraphs, action, locale, token, app)
+    let from_ceo = sender == "ceo";
+    if from_ceo {
+        let (footer_links, _) = crate::unsubscribe::footer(app, locale, token);
+        let unsub_only: Vec<Action> = footer_links.into_iter().take(usize::from(token.is_some())).collect();
+        let mut email = PersonalEmail {
+            to: to.to_string(),
+            subject: subject.to_string(),
+            lang: locale.code().into(),
+            paragraphs,
+            links: action.into_iter().collect(),
+            signoff: locale.t("waitlist.welcome_signoff"),
+            footer: locale.t("waitlist.reason"),
+            footer_links: unsub_only,
+        }
+        .build();
+        email.from = Some(CEO_EMAIL_FROM.into());
+        email.reply_to = Some(CEO_EMAIL_FROM.into());
+        return email;
+    }
+    let options = EmailOptions {
+        lang: Some(locale.code().into()),
+        ..Default::default()
+    };
+    branded(to, subject.to_string(), subject.to_string(), paragraphs, action, locale, token, app, &options, false)
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AdminReferralSummary {
+    pub total_referrers: i64,
+    pub total_referred_signups: i64,
+    pub verified_referred_signups: i64,
+    pub pending_referred_signups: i64,
+    pub referral_share_pct: f64,
+    pub total_prize_pool_tokens: i64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AdminReferralEntry {
+    pub id: Uuid,
+    pub rank: Option<i64>,
+    pub email: String,
+    pub name: String,
+    pub display_name: String,
+    pub referral_code: String,
+    pub verified_referrals: i64,
+    pub pending_referrals: i64,
+    pub same_ip_flagged_count: i64,
+    pub reward_tokens: i64,
+    pub disqualified: bool,
+    pub disqualified_reason: String,
+    pub created_at: DateTime<Utc>,
+    pub last_referral_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct AdminReferralsReport {
+    pub summary: AdminReferralSummary,
+    pub prize_tiers: Vec<PrizeTier>,
+    pub entries: Vec<AdminReferralEntry>,
+}
+
+#[derive(sqlx::FromRow)]
+struct AdminReferralRow {
+    id: Uuid,
+    rank: Option<i64>,
+    email: String,
+    name: String,
+    referral_display_name: String,
+    referral_code: String,
+    verified_referrals: i64,
+    pending_referrals: i64,
+    same_ip_flagged_count: i64,
+    referral_disqualified: bool,
+    referral_disqualified_reason: String,
+    created_at: DateTime<Utc>,
+    last_referral_at: Option<DateTime<Utc>>,
+}
+
+pub async fn admin_referrals(pool: &PgPool, q: Option<&str>, status_filter: Option<&str>, limit: i64) -> Result<AdminReferralsReport, sqlx::Error> {
+    let q_clean = q.map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    let filter_mode = match status_filter.map(str::trim) {
+        Some("eligible") => "eligible",
+        Some("disqualified") => "disqualified",
+        _ => "all",
+    };
+    let limit = limit.clamp(1, 500);
+    let (total_waitlist, total_referred, verified_referred, pending_referred, total_referrers): (i64, i64, i64, i64, i64) = sqlx::query_as(
+        "SELECT \
+            COUNT(*)::bigint, \
+            COUNT(*) FILTER (WHERE referred_by_id IS NOT NULL)::bigint, \
+            COUNT(*) FILTER (WHERE referred_by_id IS NOT NULL AND verified_at IS NOT NULL AND status <> 'unsubscribed')::bigint, \
+            COUNT(*) FILTER (WHERE referred_by_id IS NOT NULL AND verified_at IS NULL AND status = 'pending')::bigint, \
+            COUNT(DISTINCT referred_by_id) FILTER (WHERE referred_by_id IS NOT NULL AND verified_at IS NOT NULL AND status <> 'unsubscribed')::bigint \
+         FROM waitlist_entries",
+    )
+    .fetch_one(pool)
+    .await?;
+
+    let rows: Vec<AdminReferralRow> = sqlx::query_as(&format!(
+        "{RANKED_REFERRALS_CTE} \
+         SELECT id, rank, email, name, referral_display_name, referral_code, verified_referrals, pending_referrals, \
+                same_ip_flagged_count, referral_disqualified, referral_disqualified_reason, created_at, last_referral_at \
+         FROM ranked \
+         WHERE (verified_referrals > 0 OR pending_referrals > 0 OR referral_disqualified) \
+           AND ($1::text IS NULL OR email ILIKE '%' || $1 || '%' OR name ILIKE '%' || $1 || '%' OR referral_display_name ILIKE '%' || $1 || '%' OR referral_code ILIKE '%' || $1 || '%') \
+           AND ($2 = 'all' OR ($2 = 'eligible' AND NOT referral_disqualified) OR ($2 = 'disqualified' AND referral_disqualified)) \
+         ORDER BY (rank IS NULL) ASC, rank ASC, verified_referrals DESC, pending_referrals DESC, created_at ASC \
+         LIMIT $3"
+    ))
+    .bind(&q_clean)
+    .bind(filter_mode)
+    .bind(limit)
+    .fetch_all(pool)
+    .await?;
+
+    let entries = rows
+        .into_iter()
+        .map(|row| {
+            let display_name = public_display_name(&row.referral_display_name, &row.name, &row.email);
+            let reward_tokens = row.rank.map(reward_tokens_for_rank).unwrap_or(0);
+            AdminReferralEntry {
+                id: row.id,
+                rank: row.rank,
+                email: row.email,
+                name: row.name,
+                display_name,
+                referral_code: row.referral_code,
+                verified_referrals: row.verified_referrals,
+                pending_referrals: row.pending_referrals,
+                same_ip_flagged_count: row.same_ip_flagged_count,
+                reward_tokens,
+                disqualified: row.referral_disqualified,
+                disqualified_reason: row.referral_disqualified_reason,
+                created_at: row.created_at,
+                last_referral_at: row.last_referral_at,
+            }
+        })
+        .collect();
+
+    let referral_share_pct = if total_waitlist > 0 { (total_referred as f64 / total_waitlist as f64) * 100.0 } else { 0.0 };
+    Ok(AdminReferralsReport {
+        summary: AdminReferralSummary {
+            total_referrers,
+            total_referred_signups: total_referred,
+            verified_referred_signups: verified_referred,
+            pending_referred_signups: pending_referred,
+            referral_share_pct,
+            total_prize_pool_tokens: TOTAL_PRIZE_POOL_TOKENS,
+        },
+        prize_tiers: prize_tiers(),
+        entries,
+    })
+}
+
+pub async fn set_referral_eligibility(pool: &PgPool, id: Uuid, disqualified: bool, reason: &str) -> Result<bool, sqlx::Error> {
+    let reason = if disqualified { clip(reason, 200) } else { String::new() };
+    let done = sqlx::query(
+        "UPDATE waitlist_entries \
+         SET referral_disqualified = $2, \
+             referral_disqualified_reason = $3, \
+             referral_disqualified_at = CASE WHEN $2 THEN now() ELSE NULL END \
+         WHERE id = $1",
+    )
+    .bind(id)
+    .bind(disqualified)
+    .bind(reason)
+    .execute(pool)
+    .await?;
+    Ok(done.rows_affected() > 0)
+}
+
+pub fn referrals_to_csv(entries: &[AdminReferralEntry]) -> String {
+    let mut out = String::from("rank,email,display_name,referral_code,verified_referrals,pending_referrals,same_ip_flagged,reward_tokens,disqualified,disqualified_reason\n");
+    for e in entries {
+        let rank = e.rank.map(|r| r.to_string()).unwrap_or_default();
+        let verified = e.verified_referrals.to_string();
+        let pending = e.pending_referrals.to_string();
+        let flagged = e.same_ip_flagged_count.to_string();
+        let reward = e.reward_tokens.to_string();
+        let disq = if e.disqualified { "true" } else { "false" };
+        let row = [
+            rank.as_str(),
+            &e.email,
+            &e.display_name,
+            &e.referral_code,
+            &verified,
+            &pending,
+            &flagged,
+            &reward,
+            disq,
+            &e.disqualified_reason,
+        ];
+        out.push_str(&row.iter().map(|c| csv_cell(c)).collect::<Vec<_>>().join(","));
+        out.push('\n');
+    }
+    out
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -976,6 +1528,7 @@ mod tests {
             body: body.into(),
             action_label: "Buka".into(),
             action_url: url.into(),
+            sender: "nomi".into(),
             audience: Filter::default(),
         };
         assert_eq!(check_draft(&draft("", "isi", "")), Err(DraftProblem::NoSubject));
@@ -994,11 +1547,69 @@ mod tests {
 
     #[test]
     fn a_wave_greets_by_name_and_links_into_the_app() {
-        let email = wave_email("budi@kopisenja.id", "Kabar dari Nomi", "Paragraf satu.\n\nParagraf dua.", "Baca manifesto", "/manifesto", "Budi", Locale::Id, Some("tok"), Some("https://nomi.build"));
+        let email = wave_email("budi@kopisenja.id", "Kabar dari Nomi", "Paragraf satu.\n\nParagraf dua.", "Baca manifesto", "/manifesto", "nomi", "Budi", Locale::Id, Some("tok"), Some("https://nomi.build"));
         assert_eq!(email.subject, "Kabar dari Nomi");
         assert!(email.text.contains("Budi"));
         assert!(email.text.contains("Paragraf dua."));
         assert!(email.text.contains("https://nomi.build/manifesto"));
         assert_eq!(email.list_unsubscribe.as_deref(), Some("https://nomi.build/unsubscribe/tok/one-click"));
+        assert_eq!(email.from, None);
+
+        let ceo_email = wave_email("budi@kopisenja.id", "Kenalan dulu", "Halo semua.", "Baca manifesto", "/manifesto", "ceo", "Budi", Locale::Id, Some("tok"), Some("https://nomi.build"));
+        assert_eq!(ceo_email.from.as_deref(), Some(CEO_EMAIL_FROM));
+        assert_eq!(ceo_email.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
+        assert!(ceo_email.inline_images.is_empty(), "CEO launch/wave letters skip marketing attachments");
+        let ceo_html = ceo_email.html.as_deref().unwrap_or_default();
+        assert!(!ceo_html.contains("role=\"presentation\""));
+        assert!(ceo_html.contains("https://nomi.build/unsubscribe/tok"), "keeps UU PDP unsubscribe link in footer");
+        assert_eq!(ceo_email.list_unsubscribe, None, "personal founder launch letters omit bulk List-Unsubscribe header for Primary inbox");
+    }
+
+    #[test]
+    fn prize_tiers_and_canonical_email_match_launch_rules() {
+        assert_eq!(reward_tokens_for_rank(1), 100_000_000);
+        assert_eq!(reward_tokens_for_rank(2), 50_000_000);
+        assert_eq!(reward_tokens_for_rank(3), 10_000_000);
+        for rank in 4..=10 {
+            assert_eq!(reward_tokens_for_rank(rank), 2_000_000);
+        }
+        assert_eq!(reward_tokens_for_rank(11), 0);
+        assert_eq!(TOTAL_PRIZE_POOL_TOKENS, 174_000_000);
+        assert_eq!(canonical_email("B.udi+ref@gmail.com"), "budi@gmail.com");
+        assert_eq!(canonical_email("mario+test@alif.build"), "mario@alif.build");
+        assert_eq!(public_display_name("", "", "mario@alif.build"), "ma***@alif.build");
+        assert_eq!(public_display_name("", "Budi Santoso", "budi@kopi.id"), "Budi S.");
+        assert_eq!(public_display_name("Kopi Senja", "Budi", "budi@kopi.id"), "Kopi Senja");
+    }
+
+    #[test]
+    fn waitlist_emails_use_transactional_and_deliverable_defaults() {
+        let launch = NaiveDate::from_ymd_opt(2027, 2, 7).unwrap();
+        let verify = verification_email("budi@kopisenja.id", "Budi", "vtok", "utok", Locale::Id, launch);
+        assert_eq!(verify.list_unsubscribe, None, "transactional confirmation email should not carry bulk List-Unsubscribe");
+        assert_eq!(verify.inline_images.len(), 2, "carry only the official Light and Dark Nomi logo lockups");
+        let verify_html = verify.html.unwrap();
+        assert!(verify_html.contains(r#"<html lang="id">"#));
+        assert!(!verify_html.contains("opacity:0"));
+        assert!(!verify_html.contains("class=\"footer-links\""), "keep verification email single-link for Primary inbox");
+
+        let welcome_id = welcome_email("budi@kopisenja.id", "Budi", "utok", "vtok", "BUDI2027", Locale::Id, launch);
+        assert_eq!(welcome_id.from.as_deref(), Some(CEO_EMAIL_FROM));
+        assert_eq!(welcome_id.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
+        assert_eq!(welcome_id.list_unsubscribe, None, "1:1 founder intro omits bulk List-Unsubscribe so Gmail routes to Primary");
+        assert!(welcome_id.inline_images.is_empty(), "personal founder letter has zero attachments");
+        let welcome_html = welcome_id.html.unwrap();
+        assert!(welcome_html.contains(r#"<html lang="id">"#));
+        assert!(!welcome_html.contains("role=\"presentation\""), "personal founder letter avoids marketing table wrapper");
+        assert!(!welcome_html.contains("MENANGKAN HINGGA 100 JUTA TOKEN"));
+        assert!(!welcome_html.contains("SALAM DARI CEO"));
+        assert!(welcome_id.text.contains("100 juta token"));
+
+        let welcome_en = welcome_email("alice@kopisenja.id", "Alice", "utok", "vtok", "ALICE123", Locale::En, launch);
+        assert!(welcome_en.inline_images.is_empty());
+        assert_eq!(welcome_en.list_unsubscribe, None);
+        assert!(welcome_en.html.unwrap().contains(r#"<html lang="en">"#));
+        assert!(!welcome_en.text.contains("WIN UP TO 100M"));
+        assert!(welcome_en.text.contains("100M"));
     }
 }

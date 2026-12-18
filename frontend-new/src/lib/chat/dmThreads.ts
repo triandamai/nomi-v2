@@ -59,14 +59,25 @@ function readGroups(): GroupChatEntry[] {
 		if (!raw) return [];
 		const parsed = JSON.parse(raw) as unknown;
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(
-			(item): item is GroupChatEntry =>
-				Boolean(item) &&
-				typeof item === 'object' &&
-				typeof (item as GroupChatEntry).id === 'string' &&
-				Array.isArray((item as GroupChatEntry).agents) &&
-				typeof (item as GroupChatEntry).name === 'string',
-		);
+		const seen = new Set<string>();
+		const result: GroupChatEntry[] = [];
+		for (const item of parsed) {
+			if (
+				!item ||
+				typeof item !== 'object' ||
+				typeof (item as GroupChatEntry).id !== 'string' ||
+				!(item as GroupChatEntry).id ||
+				!Array.isArray((item as GroupChatEntry).agents) ||
+				typeof (item as GroupChatEntry).name !== 'string'
+			) {
+				continue;
+			}
+			const entry = item as GroupChatEntry;
+			if (seen.has(entry.id)) continue;
+			seen.add(entry.id);
+			result.push(entry);
+		}
+		return result;
 	} catch {
 		return [];
 	}

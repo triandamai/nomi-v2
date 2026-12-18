@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { fromAction } from 'svelte/attachments';
 	import { TriangleAlert } from '@lucide/svelte';
 	import { applyAction, enhance } from '$app/forms';
@@ -19,10 +19,12 @@
 		open: boolean;
 		closedMessage?: string;
 		email?: string;
+		refCode?: string;
 		building?: string;
 		problem?: JoinProblem | null;
 		turnstileSiteKey?: string;
 		theme?: 'light' | 'dark';
+		meta?: Snippet;
 	};
 
 	let {
@@ -32,10 +34,12 @@
 		open,
 		closedMessage = '',
 		email = '',
+		refCode = '',
 		building = $bindable(''),
 		problem = null,
 		turnstileSiteKey = '',
 		theme = 'light',
+		meta,
 	}: Props = $props();
 
 	let localProblem = $state<JoinProblem | null>(null);
@@ -182,11 +186,15 @@
 		};
 	};
 
-	const formHidden = $derived(turnstileSiteKey ? { ...hidden, turnstile_token: turnstileToken } : hidden);
+	const formHidden = $derived({
+		...hidden,
+		...(refCode ? { ref_code: refCode } : {}),
+		...(turnstileSiteKey ? { turnstile_token: turnstileToken } : {}),
+	});
 	const attach = fromAction(enhance, () => submit);
 </script>
 
-<WaitlistForm {variant} {align} {labelHidden} {status} {copy} {emailError} hidden={formHidden} {attach} action="/waitlist?/join" bind:email={emailValue} bind:businessType bind:building />
+<WaitlistForm {variant} {align} {labelHidden} {status} {copy} {emailError} hidden={formHidden} {attach} {meta} action="/waitlist?/join" bind:email={emailValue} bind:businessType bind:building />
 
 {#if turnstileSiteKey}
 	<Dialog

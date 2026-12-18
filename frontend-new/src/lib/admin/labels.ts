@@ -32,6 +32,7 @@ export const PAGE_LABELS: Record<PageKey, () => string> = {
 	publicStorage: m.admin_page_public_storage,
 	waitlist: m.admin_page_waitlist,
 	waitlistPeople: m.admin_page_waitlist_people,
+	waitlistReferrals: m.admin_page_waitlist_referrals,
 	waitlistEmail: m.admin_page_waitlist_email,
 };
 
