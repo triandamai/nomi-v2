@@ -720,6 +720,12 @@ mod tests {
         store.upload_multipart_part("public-assets/videos/cancel.mp4", &abort_id, 1, b"temp".to_vec()).await.unwrap();
         store.abort_multipart_upload("public-assets/videos/cancel.mp4", &abort_id).await.unwrap();
         assert!(!root.join(".multipart").join(&abort_id).exists());
+        store.abort_multipart_upload("public-assets/videos/cancel.mp4", &abort_id).await.unwrap();
+
+        assert!(store.upload_multipart_part("k", &abort_id, 0, b"x".to_vec()).await.is_err());
+        assert!(store.complete_multipart_upload("k", &abort_id, Vec::new()).await.is_err());
+        assert!(store.abort_multipart_upload("k", "../escape").await.is_err());
+        assert_eq!(store.get_bytes_range("public-assets/videos/demo.mp4", 8, 2).await.unwrap(), Some(Vec::new()));
 
         let _ = tokio::fs::remove_dir_all(root).await;
     }

@@ -239,3 +239,54 @@ async fn listing_a_prefix_in_the_bucket_pages_and_strips_project_prefix() {
     s3.fail("GET", "AccessDenied", 403);
     assert!(blob.list_prefix("projects/p1/", 10).await.is_err());
 }
+
+#[tokio::test]
+async fn s3_multipart_uploads_and_range_reads_round_trip() {
+    let s3 = FakeS3::start().await;
+    let store = build_project_store(Some(s3.config().await));
+
+    let upload_id = store.create_multipart_upload("public/videos/demo.mp4", "video/mp4").await.unwrap();
+    let p1 = store.upload_multipart_part("public/videos/demo.mp4", &upload_id, 1, b"hello ".to_vec()).await.unwrap();
+    let p2 = store.upload_multipart_part("public/videos/demo.mp4", &upload_id, 2, b"world!".to_vec()).await.unwrap();
+    store
+        .complete_multipart_upload("public/videos/demo.mp4", &upload_id, vec![p2, p1])
+        .await
+        .unwrap();
+
+    assert_eq!(store.head_size("public/videos/demo.mp4").await.unwrap(), Some(12));
+    assert_eq!(store.head_size("public/videos/missing.mp4").await.unwrap(), None);
+    assert_eq!(store.get_bytes("public/videos/demo.mp4").await.unwrap(), Some(b"hello world!".to_vec()));
+    assert_eq!(store.get_bytes_range("public/videos/demo.mp4", 6, 10).await.unwrap(), Some(b"world".to_vec()));
+    assert_eq!(store.get_bytes_range("public/videos/demo.mp4", 5, 2).await.unwrap(), Some(Vec::new()));
+    assert_eq!(store.get_bytes_range("public/videos/missing.mp4", 0, 5).await.unwrap(), None);
+
+    let abort_id = store.create_multipart_upload("public/videos/cancel.mp4", "video/mp4").await.unwrap();
+    store.upload_multipart_part("public/videos/cancel.mp4", &abort_id, 1, b"tmp".to_vec()).await.unwrap();
+    store.abort_multipart_upload("public/videos/cancel.mp4", &abort_id).await.unwrap();
+
+    s3.fail("HEAD", "AccessDenied", 403);
+    assert!(matches!(store.head_size("public/videos/demo.mp4").await, Err(ProjectStoreError::Blob(BlobError::S3(_)))));
+    s3.clear_failures();
+
+    s3.fail("GET", "AccessDenied", 403);
+    assert!(matches!(store.get_bytes_range("public/videos/demo.mp4", 0, 4).await, Err(ProjectStoreError::Blob(BlobError::S3(_)))));
+    s3.clear_failures();
+
+    s3.fail("POST", "AccessDenied", 403);
+    assert!(matches!(store.create_multipart_upload("public/videos/x.mp4", "video/mp4").await, Err(ProjectStoreError::Blob(BlobError::S3(_)))));
+    assert!(matches!(
+        store.complete_multipart_upload("public/videos/x.mp4", "up-1", vec![nomi_storage::UploadedPart { part_number: 1, etag: "\"e\"".into() }]).await,
+        Err(ProjectStoreError::Blob(BlobError::S3(_)))
+    ));
+    s3.clear_failures();
+
+    s3.fail("PUT", "AccessDenied", 403);
+    assert!(matches!(
+        store.upload_multipart_part("public/videos/x.mp4", "up-1", 1, b"x".to_vec()).await,
+        Err(ProjectStoreError::Blob(BlobError::S3(_)))
+    ));
+    s3.clear_failures();
+
+    s3.fail("DELETE", "NoSuchUpload", 404);
+    store.abort_multipart_upload("public/videos/x.mp4", "up-missing").await.unwrap();
+}

@@ -14,6 +14,7 @@ pub const BUCKET: &str = "nomi-test";
 #[derive(Default)]
 pub struct State {
     pub objects: BTreeMap<String, Vec<u8>>,
+    pub uploads: BTreeMap<String, (String, BTreeMap<i32, Vec<u8>>)>,
     /// `(method, code, status)`: every request with that method answers this S3 error.
     pub failures: Vec<(String, String, u16)>,
     /// List pages this many keys at a time.
@@ -66,6 +67,24 @@ impl Respond for Responder {
         let query: Vec<(String, String)> = request.url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
         let param = |name: &str| query.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
         match method.as_str() {
+            "HEAD" => match state.objects.get(&key) {
+                Some(body) => ResponseTemplate::new(200).insert_header("content-length", body.len().to_string()),
+                None => ResponseTemplate::new(404),
+            },
+            "PUT" if param("uploadId").is_some() && param("partNumber").is_some() => {
+                let upload_id = param("uploadId").unwrap();
+                let part_number: i32 = param("partNumber").unwrap().parse().unwrap_or(1);
+                let chunked = request
+                    .headers
+                    .get("content-encoding")
+                    .map(|v| v.to_str().unwrap_or("").contains("aws-chunked"))
+                    .unwrap_or(false)
+                    || request.headers.get("x-amz-decoded-content-length").is_some();
+                let body = if chunked { unchunk(&request.body) } else { request.body.clone() };
+                let entry = state.uploads.entry(upload_id).or_insert_with(|| (key.clone(), BTreeMap::new()));
+                entry.1.insert(part_number, body);
+                ResponseTemplate::new(200).insert_header("etag", format!("\"p-{part_number}\""))
+            }
             "PUT" => {
                 let chunked = request
                     .headers
@@ -97,12 +116,53 @@ impl Respond for Responder {
                 ))
             }
             "GET" => match state.objects.get(&key) {
-                Some(body) => ResponseTemplate::new(200).set_body_bytes(body.clone()),
+                Some(body) => {
+                    if let Some(range) = request.headers.get("range").and_then(|v| v.to_str().ok()).and_then(|s| s.strip_prefix("bytes=")) {
+                        if let Some((s, e)) = range.split_once('-') {
+                            let start = s.parse::<usize>().unwrap_or(0).min(body.len());
+                            let end = e.parse::<usize>().unwrap_or(body.len().saturating_sub(1)).min(body.len().saturating_sub(1));
+                            let slice = if start <= end && !body.is_empty() { body[start..=end].to_vec() } else { Vec::new() };
+                            return ResponseTemplate::new(206)
+                                .insert_header("content-range", format!("bytes {start}-{end}/{}", body.len()))
+                                .set_body_bytes(slice);
+                        }
+                    }
+                    ResponseTemplate::new(200).set_body_bytes(body.clone())
+                }
                 None => error("NoSuchKey", 404),
             },
+            "DELETE" if param("uploadId").is_some() => {
+                let upload_id = param("uploadId").unwrap();
+                state.uploads.remove(&upload_id);
+                ResponseTemplate::new(204)
+            }
             "DELETE" => {
                 state.objects.remove(&key);
                 ResponseTemplate::new(204)
+            }
+            "POST" if param("uploads").is_some() => {
+                let upload_id = format!("up-{}", state.uploads.len() + 1);
+                state.uploads.insert(upload_id.clone(), (key.clone(), BTreeMap::new()));
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/xml")
+                    .set_body_string(format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><InitiateMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>{BUCKET}</Bucket><Key>{key}</Key><UploadId>{upload_id}</UploadId></InitiateMultipartUploadResult>"
+                    ))
+            }
+            "POST" if param("uploadId").is_some() => {
+                let upload_id = param("uploadId").unwrap();
+                let mut assembled = Vec::new();
+                if let Some((_k, parts)) = state.uploads.remove(&upload_id) {
+                    for (_n, chunk) in parts {
+                        assembled.extend_from_slice(&chunk);
+                    }
+                }
+                state.objects.insert(key.clone(), assembled);
+                ResponseTemplate::new(200)
+                    .insert_header("content-type", "application/xml")
+                    .set_body_string(format!(
+                        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><CompleteMultipartUploadResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Bucket>{BUCKET}</Bucket><Key>{key}</Key><ETag>\"done\"</ETag></CompleteMultipartUploadResult>"
+                    ))
             }
             "POST" if param("delete").is_some() => {
                 let body = String::from_utf8_lossy(&request.body).to_string();

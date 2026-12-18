@@ -407,4 +407,34 @@ mod tests {
         let merged_keys: Vec<&str> = merged.iter().map(|i| i.key.as_str()).collect();
         assert_eq!(merged_keys, vec!["p1/legacy.html", "p1/new.html"]);
     }
+
+    #[tokio::test]
+    async fn project_store_multipart_and_range_reads_cover_disk_and_legacy() {
+        let store = ProjectStore::at(temp_root());
+        let upload_id = store.create_multipart_upload("public/demo.mp4", "video/mp4").await.unwrap();
+        let p1 = store.upload_multipart_part("public/demo.mp4", &upload_id, 1, b"abc".to_vec()).await.unwrap();
+        let p2 = store.upload_multipart_part("public/demo.mp4", &upload_id, 2, b"defg".to_vec()).await.unwrap();
+        store.complete_multipart_upload("public/demo.mp4", &upload_id, vec![p1, p2]).await.unwrap();
+
+        assert_eq!(store.head_size("public/demo.mp4").await.unwrap(), Some(7));
+        assert_eq!(store.head_size("public/missing.mp4").await.unwrap(), None);
+        assert_eq!(store.get_bytes_range("public/demo.mp4", 2, 5).await.unwrap(), Some(b"cdef".to_vec()));
+        assert_eq!(store.get_bytes_range("public/missing.mp4", 0, 3).await.unwrap(), None);
+
+        let abort_id = store.create_multipart_upload("public/cancel.mp4", "video/mp4").await.unwrap();
+        store.abort_multipart_upload("public/cancel.mp4", &abort_id).await.unwrap();
+
+        let legacy = temp_root();
+        tokio::fs::create_dir_all(legacy.join("public")).await.unwrap();
+        tokio::fs::write(legacy.join("public/old.bin"), b"0123456789").await.unwrap();
+        let with_legacy = ProjectStore {
+            inner: Arc::new(RwLock::new(ProjectStoreInner {
+                blob: BlobStore::Disk(temp_root()),
+                legacy_disk: Some(legacy),
+            })),
+        };
+        assert_eq!(with_legacy.head_size("public/old.bin").await.unwrap(), Some(10));
+        assert_eq!(with_legacy.head_size("public/none.bin").await.unwrap(), None);
+        assert_eq!(with_legacy.get_bytes_range("public/old.bin", 3, 6).await.unwrap(), Some(b"3456".to_vec()));
+    }
 }
