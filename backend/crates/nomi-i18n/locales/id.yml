@@ -287,7 +287,7 @@ export:
   ready_title: "Datamu sudah siap"
   ready_body: "Salinan data Nomi yang kamu minta sudah siap. Unduh dari Pengaturan › Ketentuan & privasi dalam 7 hari."
 waitlist:
-  verify_subject: "Konfirmasi email kamu untuk daftar tunggu Nomi"
+  verify_subject: "Konfirmasi email kamu di Nomi"
   verify_title: "Konfirmasi email kamu"
   verify_title_named: "Konfirmasi email kamu, %{name}"
   verify_intro: "Satu klik aja buat konfirmasi email dan ngunci tempat kamu di daftar tunggu Nomi."
@@ -307,6 +307,7 @@ waitlist:
   welcome_referral_eyebrow: "Bagikan ke teman"
   welcome_referral_body: "Kalau kamu mau ajak teman sesama pemilik usaha, kamu bisa pakai link pribadimu di bawah. Sepuluh pengajak teratas mendapat tambahan kuota token Nomi saat rilis (hingga 100 juta token untuk posisi pertama)."
   welcome_signoff: "Trian Damai, Founder & CEO"
+  team_signoff: "Tim Nomi"
   verify_header_tag: "Daftar tunggu"
   verify_eyebrow: "Konfirmasi email"
   wave_header_tag: "Kabar rilis"

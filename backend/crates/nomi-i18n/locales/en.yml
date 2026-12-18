@@ -287,7 +287,7 @@ export:
   ready_title: "Your data is ready"
   ready_body: "The copy of your Nomi data you asked for is ready. Download it from Settings › Terms & privacy within 7 days."
 waitlist:
-  verify_subject: "Confirm your email for the Nomi waiting list"
+  verify_subject: "Confirm your email for Nomi"
   verify_title: "Confirm your email"
   verify_title_named: "Confirm your email, %{name}"
   verify_intro: "One quick click to confirm your email and lock in your spot on the Nomi waiting list."
@@ -307,6 +307,7 @@ waitlist:
   welcome_referral_eyebrow: "Share with friends"
   welcome_referral_body: "If you'd like to invite fellow business owners, share your personal link below. The top 10 on the referral board receive extra Nomi launch credits on release day (up to 100M tokens for #1)."
   welcome_signoff: "Trian Damai, Founder & CEO"
+  team_signoff: "Nomi team"
   verify_header_tag: "Waiting list"
   verify_eyebrow: "Confirm email"
   wave_header_tag: "Launch update"

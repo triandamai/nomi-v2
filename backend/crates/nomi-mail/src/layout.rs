@@ -99,19 +99,28 @@ impl PersonalEmail {
             })
             .collect();
         let footer_links_html = footer_links(&self.footer_links);
+        let footer_trim = self.footer.trim();
+        let footer_html = if footer_trim.is_empty() && footer_links_html.is_empty() {
+            String::new()
+        } else if footer_trim.is_empty() {
+            format!(r#"<div style="margin:24px 0 0">{footer_links_html}</div>"#)
+        } else {
+            format!(
+                r#"<p style="margin:28px 0 0;font-family:{FONT_SANS};font-size:12px;line-height:1.5;color:{SOFT}">{footer}</p>{footer_links_html}"#,
+                footer = escape(footer_trim),
+            )
+        };
         let html = format!(
             r#"<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>{subject}</title></head>
 <body style="margin:0;padding:24px 16px;font-family:{FONT_SANS}">
 <div style="max-width:560px">
-{paragraphs}{body_links}<p style="margin:20px 0 0;font-family:{FONT_SANS};font-size:15px;line-height:1.6">&mdash; {signoff}</p>
-<p style="margin:28px 0 0;font-family:{FONT_SANS};font-size:12px;line-height:1.5;color:{SOFT}">{footer}</p>{footer_links_html}
+{paragraphs}{body_links}<p style="margin:20px 0 0;font-family:{FONT_SANS};font-size:15px;line-height:1.6">&mdash; {signoff}</p>{footer_html}
 </div>
 </body></html>"#,
             lang = escape(lang),
             subject = escape(&self.subject),
             signoff = escape(&self.signoff),
-            footer = escape(&self.footer),
         );
 
         let mut text = String::new();
@@ -124,9 +133,17 @@ impl PersonalEmail {
         if !self.links.is_empty() {
             text.push('\n');
         }
-        text.push_str(&format!("— {}\n\n{}\n", self.signoff, self.footer));
-        for l in &self.footer_links {
-            text.push_str(&format!("{}: {}\n", l.label, l.url));
+        text.push_str(&format!("— {}\n", self.signoff));
+        if !footer_trim.is_empty() {
+            text.push_str(&format!("\n{footer_trim}\n"));
+        }
+        if !self.footer_links.is_empty() {
+            if footer_trim.is_empty() {
+                text.push('\n');
+            }
+            for l in &self.footer_links {
+                text.push_str(&format!("{}: {}\n", l.label, l.url));
+            }
         }
 
         Email { to: self.to, subject: self.subject, text, html: Some(html), inline_images: Vec::new(), list_unsubscribe: None, from: None, reply_to: None }
@@ -398,6 +415,14 @@ impl BrandedEmail {
             )
         };
 
+        let company_line = if links.is_empty() {
+            String::new()
+        } else {
+            format!(
+                r#"<p style="margin:10px 0 0;font-family:{FONT_SANS};font-size:11.5px;line-height:1.5;color:{MUTED}" class="muted">PT Gak Kemahalan Gak Kemurahan &middot; Jakarta, Indonesia</p>"#
+            )
+        };
+
         let html = format!(
             r#"<!doctype html>
 <html lang="{lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
@@ -443,8 +468,7 @@ impl BrandedEmail {
 {button}
 <tr><td style="padding:0 32px 24px" class="px-mob">{notes}<p style="margin:12px 0 0;font-family:{FONT_SANS};font-size:14px;font-weight:600;color:{INK}" class="ink">&mdash; {signoff_html}</p></td></tr>
 <tr><td style="padding:20px 32px 24px;border-top:1px solid {RULE}" class="px-mob rule">
-<p style="margin:0;font-family:{FONT_SANS};font-size:12px;line-height:1.55;color:{SOFT}" class="soft">{footer}</p>{footer_links}
-<p style="margin:10px 0 0;font-family:{FONT_SANS};font-size:11.5px;line-height:1.5;color:{MUTED}" class="muted">PT Gak Kemahalan Gak Kemurahan &middot; Jakarta, Indonesia</p>
+<p style="margin:0;font-family:{FONT_SANS};font-size:12px;line-height:1.55;color:{SOFT}" class="soft">{footer}</p>{footer_links}{company_line}
 </td></tr>
 </table>
 </td></tr></table>
@@ -546,6 +570,7 @@ mod tests {
     fn no_links_leaves_the_footer_as_it_was() {
         let html = email(Sender::nomi()).html.unwrap();
         assert!(!html.contains("class=\"footer-links\""));
+        assert!(!html.contains("PT Gak Kemahalan Gak Kemurahan"), "transactional emails without links omit commercial address line");
     }
 
     #[test]
@@ -670,6 +695,21 @@ mod tests {
         assert!(html.contains(">Halaman daftar tunggu kamu</a>"), "long token links use readable label text");
         assert!(html.contains(">https://nomi.build/?ref=BUDI2027</a>"), "short share links stay visible for easy copying");
         assert!(e.text.contains("— Trian Damai, Founder & CEO"));
+
+        let clean = PersonalEmail {
+            to: "budi@kopisenja.id".into(),
+            subject: "Konfirmasi email".into(),
+            lang: "id".into(),
+            paragraphs: vec!["Halo Budi,".into()],
+            links: vec![Action { label: "Konfirmasi email".into(), url: long_url.into() }],
+            signoff: "Tim Nomi".into(),
+            footer: String::new(),
+            footer_links: Vec::new(),
+        }
+        .build();
+        let clean_html = clean.html.unwrap();
+        assert!(!clean_html.contains("font-size:12px"), "empty footer omits automated boilerplate");
+        assert!(clean.text.ends_with("— Tim Nomi\n"));
     }
 
     #[test]
