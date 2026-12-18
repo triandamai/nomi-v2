@@ -242,7 +242,7 @@ const VIDEO_PREVIEW_HTML = `<!doctype html>
 		<div data-composition-id="order-cta" data-composition-src="scenes/cta.html" data-start="8" data-duration="4" data-name="Order CTA" data-notes="Close with QR code and WhatsApp pre-order link."></div>
 		<div class="frame">
 			<h1>Warung Kopi Bu Siti</h1>
-			<p>12s promo reel · 1080p · 30 fps</p>
+			<p>12s promo reel · 1080p · 30&nbsp;fps</p>
 		</div>
 	</div>
 </body>
@@ -410,7 +410,7 @@ const buildProjects = new Map([
 					hostname: 'menu.kopikita.id',
 					primary: false,
 					status: 'pending',
-					records: [{ type: 'CNAME', host: 'menu', value: 'apps.nomi.build', found: false }],
+					records: [{ type: 'CNAME', name: 'menu', value: 'apps.nomi.build', found: false }],
 					checked_at: '2026-12-18T10:00:00Z',
 				},
 			],
@@ -426,7 +426,7 @@ const buildProjects = new Map([
 					rollback_of_version: null,
 					can_roll_back: false,
 					created_by: 'Mario Prasetyo',
-					started_by_agent: 'coding',
+					started_by_agent: 'koda',
 					created_at: '2026-12-18T09:49:00Z',
 					finished_at: '2026-12-18T09:50:00Z',
 					is_live: true,
@@ -460,7 +460,7 @@ const buildProjects = new Map([
 					rollback_of_version: null,
 					can_roll_back: false,
 					created_by: 'Mario Prasetyo',
-					started_by_agent: 'coding',
+					started_by_agent: 'koda',
 					created_at: '2026-12-16T09:00:00Z',
 					finished_at: '2026-12-16T09:01:00Z',
 					is_live: false,
@@ -1865,7 +1865,7 @@ const server = createServer((req, res) => {
 							hostname,
 							primary: false,
 							status: 'pending',
-							records: [{ type: 'CNAME', host: hostname.split('.')[0], value: 'apps.nomi.build', found: false }],
+							records: [{ type: 'CNAME', name: hostname.split('.')[0], value: 'apps.nomi.build', found: false }],
 							checked_at: new Date().toISOString(),
 						});
 						sendJson(res, 201, { hostname });

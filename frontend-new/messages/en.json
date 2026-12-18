@@ -2907,7 +2907,7 @@
 	"monitor_form_sends": "Form sends",
 	"monitor_form_share": "{share} of visits",
 	"monitor_uptime": "Uptime",
-	"monitor_uptime_for": "looked at for {time}",
+	"monitor_uptime_for": "over {time}",
 	"monitor_sources": "Where visits come from",
 	"monitor_sources_none": "Not measured yet: the site reports where its visits come from once it’s published again.",
 	"signin_create_title": "Sign in or create an account",

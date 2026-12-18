@@ -116,6 +116,10 @@
 		void stageReloadKey;
 		stageLoaded = false;
 		stageFailed = false;
+		const timer = setTimeout(() => {
+			stageLoaded = true;
+		}, 900);
+		return () => clearTimeout(timer);
 	});
 
 	const approvedVersion = $derived(approved ?? data.studio.approval?.version ?? null);
@@ -1221,8 +1225,7 @@
 		overflow: hidden;
 		border-radius: var(--nv-r-md);
 		background: var(--nv-surface);
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		border: 1px solid var(--nv-border-strong);
 		box-shadow: var(--nv-shadow-card);
 	}
 

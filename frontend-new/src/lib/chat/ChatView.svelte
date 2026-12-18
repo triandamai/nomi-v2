@@ -114,21 +114,33 @@
 
 	const themeCtx = getThemeContext();
 	let paneRootEl = $state<HTMLDivElement>();
+	let observedAncestorTheme = $state<'dark' | 'light' | null>(null);
 	const rawDataTheme = $derived((data as { theme?: string }).theme);
-	const ancestorTheme = $derived(paneRootEl?.parentElement?.closest<HTMLElement>('[data-theme]')?.dataset.theme);
 	const paneTheme = $derived<'dark' | 'light'>(
-		themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
-			? themeCtx.theme
-			: rawDataTheme === 'light' || rawDataTheme === 'dark'
-				? rawDataTheme
-				: ancestorTheme === 'light' || ancestorTheme === 'dark'
-					? ancestorTheme
+		observedAncestorTheme === 'light' || observedAncestorTheme === 'dark'
+			? observedAncestorTheme
+			: themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
+				? themeCtx.theme
+				: rawDataTheme === 'light' || rawDataTheme === 'dark'
+					? rawDataTheme
 					: browser && (document.documentElement.dataset.theme === 'light' || document.documentElement.dataset.theme === 'dark')
 						? (document.documentElement.dataset.theme as 'dark' | 'light')
 						: browser && window.matchMedia('(prefers-color-scheme: light)').matches
 							? 'light'
 							: 'dark',
 	);
+
+	$effect(() => {
+		if (!pane || !paneRootEl) return;
+		const ancestor = paneRootEl.parentElement?.closest<HTMLElement>('[data-nv-root][data-theme]');
+		if (!ancestor) return;
+		const observer = new MutationObserver(() => {
+			const next = ancestor.dataset.theme;
+			if (next === 'light' || next === 'dark') observedAncestorTheme = next;
+		});
+		observer.observe(ancestor, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => observer.disconnect();
+	});
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded

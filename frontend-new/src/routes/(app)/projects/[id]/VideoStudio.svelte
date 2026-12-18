@@ -127,6 +127,10 @@
 		void frameReloadKey;
 		frameLoaded = false;
 		frameFailed = false;
+		const timer = setTimeout(() => {
+			frameLoaded = true;
+		}, 900);
+		return () => clearTimeout(timer);
 	});
 
 	const aspect = $derived(shown && shown.height > 0 ? shown.width / shown.height : 16 / 9);
@@ -1317,8 +1321,7 @@
 		overflow: hidden;
 		border-radius: var(--nv-r-md);
 		background: var(--nv-surface-2);
-		outline: 1px solid var(--nv-img-outline);
-		outline-offset: -1px;
+		border: 1px solid var(--nv-border-strong);
 		box-shadow: var(--nv-shadow-card);
 	}
 

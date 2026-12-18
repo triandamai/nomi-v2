@@ -535,6 +535,9 @@
 
 	.ac-input::placeholder {
 		color: var(--nv-text-3);
+		text-overflow: ellipsis;
+		overflow: hidden;
+		white-space: nowrap;
 	}
 
 	.ac-input:placeholder-shown {

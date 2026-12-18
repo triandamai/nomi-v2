@@ -1432,7 +1432,7 @@
 				<ChatView
 					{data}
 					pane
-					placeholder={compactPlaceholder ? 'Ask Koda...' : undefined}
+					placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
 					quote={ws.quote}
 					onunquote={() => (ws.quote = null)}
 					onactivity={() => void ws.loadQueue()}
@@ -3035,7 +3035,7 @@
 							<ChatView
 								{data}
 								pane
-								placeholder={compactPlaceholder ? 'Ask Koda...' : undefined}
+								placeholder={compactPlaceholder || chatWidth <= 320 ? 'Ask Koda...' : undefined}
 								quote={ws.quote}
 								onunquote={() => (ws.quote = null)}
 								onactivity={() => void ws.loadQueue()}
@@ -5318,6 +5318,8 @@
 		gap: 14px;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		padding-bottom: 18px;
+		mask-image: linear-gradient(to bottom, oklch(0 0 0) 0, oklch(0 0 0) calc(100% - 20px), transparent 100%);
 	}
 
 	.ws-m-sheet-group {
@@ -5443,8 +5445,7 @@
 		}
 
 		.ws-title-btn {
-			max-width: 110px;
-			padding: 4px 4px;
+			display: none;
 		}
 	}
 

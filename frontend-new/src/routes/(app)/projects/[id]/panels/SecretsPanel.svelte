@@ -153,6 +153,7 @@
 						name="env-value"
 						type="password"
 						label={m.env_value()}
+						placeholder="Enter value"
 						bind:value={envValue}
 						autocomplete="off"
 						error={activeValueError}

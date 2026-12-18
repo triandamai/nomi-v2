@@ -56,11 +56,13 @@ async function closeActiveTool(page: Page) {
 }
 
 async function openTool(page: Page, label: string) {
-	await closeActiveTool(page);
 	const rail = page.getByRole('navigation', { name: 'Project tools' });
 	await expect(rail).toBeVisible();
-	const btn = rail.getByRole('button', { name: label, exact: true });
-	await btn.click();
+	const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const btn = rail.getByRole('button', { name: new RegExp(`^${escaped}(?:\\s+\\d+)?$`) });
+	if ((await btn.getAttribute('aria-pressed')) !== 'true') {
+		await btn.click();
+	}
 }
 
 test.describe('Build Flow E2E (Desktop 1280×800)', () => {
@@ -71,8 +73,8 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await page.goto('/');
 		await expect(page.getByRole('navigation', { name: 'Workspace navigation' })).toBeVisible();
 
-		await page.goto('/projects');
-		await expect(page.getByText('warung-kopi-menu')).toBeVisible();
+		await page.goto('/projects', { waitUntil: 'networkidle' });
+		await expect(page.getByRole('article', { name: 'warung-kopi-menu' })).toBeVisible();
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-apps.png');
 
@@ -80,12 +82,17 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await capture(page, 'desktop-light-apps.png');
 		await setTheme(context, page, 'dark');
 
-		const liveFilter = page.getByRole('button', { name: /Live/i }).first();
+		const liveFilter = page.getByRole('radio', { name: /^Live/i }).or(page.getByRole('button', { name: /Live/i })).first();
 		if (await liveFilter.isVisible()) {
 			await liveFilter.click();
-			await expect(page.getByText('warung-kopi-menu')).toBeVisible();
+			await expect(page.getByRole('article')).toHaveCount(2);
 		}
-		const allFilter = page.getByRole('button', { name: /All/i }).first();
+		const attentionFilter = page.getByRole('radio', { name: /^Needs attention/i }).first();
+		if (await attentionFilter.isVisible()) {
+			await attentionFilter.click();
+			await expect(page.getByRole('article', { name: 'warung-kopi-menu' })).toBeVisible();
+		}
+		const allFilter = page.getByRole('radio', { name: /^All/i }).or(page.getByRole('button', { name: /All/i })).first();
 		if (await allFilter.isVisible()) {
 			await allFilter.click();
 		}
@@ -93,7 +100,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		const searchBox = page.getByRole('searchbox', { name: /Search projects/i }).or(page.getByPlaceholder(/Search projects/i)).first();
 		if (await searchBox.isVisible()) {
 			await searchBox.fill('pitch');
-			await expect(page.getByText('warung-kopi-pitch')).toBeVisible();
+			await expect(page.getByRole('article', { name: 'warung-kopi-pitch' })).toBeVisible();
 			await searchBox.fill('');
 		}
 
@@ -114,15 +121,20 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		context,
 	}) => {
 		await signIn(context, 'dark');
-		await page.goto(`/projects/${WEB_PROJECT_ID}`);
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		await page.waitForTimeout(250);
 		await expect(page.getByRole('navigation', { name: 'Project tools' })).toBeVisible();
-		await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+		const chatRegion = page.getByRole('region', { name: 'Chat' });
+		const chatInput = chatRegion.getByRole('textbox', { name: 'Message' });
+		await expect(chatInput).toBeVisible();
 		await expectNoOverflow(page);
 
-		const chatInput = page.getByRole('textbox', { name: 'Message' });
-		await chatInput.fill('Add a morning coffee combo banner');
-		await chatInput.press('Enter');
-		await expect(page.getByText('Add a morning coffee combo banner')).toBeVisible();
+		await expect(async () => {
+			await chatInput.fill('Add a morning coffee combo banner');
+			await expect(chatRegion.getByRole('button', { name: 'Send' })).toBeEnabled({ timeout: 1_000 });
+		}).toPass();
+		await chatRegion.getByRole('button', { name: 'Send' }).click();
+		await expect(chatRegion.getByText('Add a morning coffee combo banner')).toBeVisible();
 
 		await setTheme(context, page, 'light');
 		await capture(page, 'desktop-light-workspace-preview.png');
@@ -171,7 +183,13 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		}
 
 		await openTool(page, 'Database');
-		await expect(page.getByRole('dialog', { name: 'Database' }).or(page.getByText('menu_items')).first()).toBeVisible();
+		await expect(
+			page
+				.getByRole('region', { name: 'Database' })
+				.or(page.getByRole('dialog', { name: 'Database' }))
+				.or(page.getByRole('button', { name: /menu_items/ }))
+				.first(),
+		).toBeVisible();
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-workspace-database.png');
 
@@ -184,15 +202,19 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await capture(page, 'desktop-dark-workspace-issues.png');
 
 		await openTool(page, 'Monitor');
-		await expect(page.getByRole('dialog', { name: 'Monitor' }).or(page.getByText('requests')).first()).toBeVisible();
+		await expect(page.getByRole('region', { name: 'Monitor' }).or(page.getByRole('dialog', { name: 'Monitor' })).first()).toBeVisible();
 		await capture(page, 'desktop-dark-workspace-monitor.png');
 
 		await openTool(page, 'Domain');
-		await expect(page.getByRole('dialog', { name: 'Domain' }).or(page.getByText('menu.kopikita.id')).first()).toBeVisible();
+		await expect(page.getByRole('region', { name: 'Domain' }).or(page.getByText('menu.kopikita.id')).first()).toBeVisible();
 		await capture(page, 'desktop-dark-workspace-domain.png');
 
-		await openTool(page, 'Settings');
-		await expect(page.getByRole('dialog', { name: 'Settings' }).or(page.getByText('QRIS_KEY')).first()).toBeVisible();
+		await openTool(page, 'Secrets');
+		await expect(page.getByRole('region', { name: 'Secrets' }).or(page.getByText('QRIS_KEY')).first()).toBeVisible();
+		await capture(page, 'desktop-dark-workspace-secrets.png');
+
+		await openTool(page, 'App Settings');
+		await expect(page.getByRole('region', { name: /Settings/i }).or(page.getByRole('heading', { name: /Settings/i })).first()).toBeVisible();
 		await capture(page, 'desktop-dark-workspace-settings.png');
 
 		const closeBtn = page.getByRole('button', { name: 'Close' }).first();
@@ -230,9 +252,10 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 	test('Deck Studio (BUILD-03), Video Studio (BUILD-04), and Standalone Sora Design (BUILD-02)', async ({ page, context }) => {
 		await signIn(context, 'dark');
 
-		await page.goto(`/projects/${DECK_PROJECT_ID}`);
+		await page.goto(`/projects/${DECK_PROJECT_ID}`, { waitUntil: 'networkidle' });
 		await expect(page.getByRole('heading', { level: 1, name: 'warung-kopi-pitch' })).toBeVisible();
 		await expect(page.getByRole('navigation', { name: 'Slides' })).toBeVisible();
+		await page.waitForTimeout(1100);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-deck.png');
 
@@ -240,10 +263,11 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await capture(page, 'desktop-light-deck.png');
 		await setTheme(context, page, 'dark');
 
-		await page.goto(`/projects/${VIDEO_PROJECT_ID}`);
+		await page.goto(`/projects/${VIDEO_PROJECT_ID}`, { waitUntil: 'networkidle' });
 		await expect(page.getByRole('heading', { level: 1, name: 'warung-kopi-reel' })).toBeVisible();
 		await expect(page.getByRole('navigation', { name: 'Scenes' })).toBeVisible();
 		await expect(page.getByRole('button', { name: 'Export MP4' })).toBeVisible();
+		await page.waitForTimeout(1100);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-video.png');
 
@@ -251,8 +275,9 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await capture(page, 'desktop-light-video.png');
 		await setTheme(context, page, 'dark');
 
-		await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`);
-		await expect(page.locator('[data-nv-root]')).toBeVisible();
+		await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		await expect(page.locator('.ds-page[data-nv-root]').first()).toBeVisible();
+		await page.waitForTimeout(400);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-sora-design.png');
 
@@ -273,7 +298,8 @@ test.describe('Build Flow E2E (Tablet 820×1180)', () => {
 		context,
 	}) => {
 		await signIn(context, 'dark');
-		await page.goto(`/projects/${WEB_PROJECT_ID}`);
+		await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+		await page.waitForTimeout(300);
 		await expectNoOverflow(page);
 		await capture(page, 'tablet-dark-workspace-rail.png');
 
@@ -303,7 +329,7 @@ test.describe('Build Flow E2E (Tablet 820×1180)', () => {
 		await expectNoOverflow(page);
 
 		await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`);
-		await expect(page.locator('[data-nv-root]')).toBeVisible();
+		await expect(page.locator('.ds-page[data-nv-root]').first()).toBeVisible();
 		await expectNoOverflow(page);
 		await capture(page, 'tablet-light-sora-design.png');
 	});
@@ -322,7 +348,8 @@ for (const width of [390, 320]) {
 			context,
 		}) => {
 			await signIn(context, width === 390 ? 'light' : 'dark');
-			await page.goto(`/projects/${WEB_PROJECT_ID}`);
+			await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+			await page.waitForTimeout(300);
 			await expectNoOverflow(page);
 			await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-workspace.png`);
 
@@ -330,12 +357,16 @@ for (const width of [390, 320]) {
 			await expect(switcher).toBeVisible();
 			const chatRadio = switcher.getByRole('radio', { name: /Chat/i });
 			const previewRadio = switcher.getByRole('radio', { name: /Preview/i });
-			await chatRadio.click();
-			await expect(chatRadio).toHaveAttribute('aria-checked', 'true');
+			await expect(async () => {
+				await chatRadio.click();
+				await expect(chatRadio).toHaveAttribute('aria-checked', 'true', { timeout: 1_000 });
+			}).toPass();
 			await expectNoOverflow(page);
 
-			await previewRadio.click();
-			await expect(previewRadio).toHaveAttribute('aria-checked', 'true');
+			await expect(async () => {
+				await previewRadio.click();
+				await expect(previewRadio).toHaveAttribute('aria-checked', 'true', { timeout: 1_000 });
+			}).toPass();
 			await expectNoOverflow(page);
 
 			const optionsBtn = page.getByRole('button', { name: 'Project options' }).first();
@@ -357,6 +388,7 @@ for (const width of [390, 320]) {
 				await expect(whatsapp).toBeVisible();
 				await expect(telegram).toBeVisible();
 				await expect(doneBtn).toBeVisible();
+				await page.waitForTimeout(400);
 
 				const waBox = await whatsapp.boundingBox();
 				const tgBox = await telegram.boundingBox();
@@ -384,7 +416,7 @@ for (const width of [390, 320]) {
 			}
 
 			await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`);
-			await expect(page.locator('[data-nv-root]')).toBeVisible();
+			await expect(page.locator('.ds-page[data-nv-root]').first()).toBeVisible();
 			await expectNoOverflow(page);
 			await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-sora-design.png`);
 		});
