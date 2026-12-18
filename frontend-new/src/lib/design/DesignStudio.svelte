@@ -1,12 +1,12 @@
 <script lang="ts">
 	import {
-		ArrowLeft,
 		ArrowRight,
 		ArrowUp,
 		BadgeCheck,
 		Check,
 		CheckCircle2,
 		ChevronDown,
+		ChevronLeft,
 		Download,
 		FileText,
 		Image,
@@ -98,6 +98,7 @@
 		approval: StudioApproval | null;
 		wanted?: string | null;
 		embedded?: boolean;
+		initialCompact?: boolean;
 		backHref?: string;
 		onBack?: () => void;
 		onrefresh?: () => Promise<void>;
@@ -115,6 +116,7 @@
 		approval: approvedBefore,
 		wanted = null,
 		embedded = false,
+		initialCompact = false,
 		backHref,
 		onBack,
 		onrefresh,
@@ -132,10 +134,10 @@
 	const POPOVER_WIDTH = 312;
 	const POPOVER_HEIGHT = 264;
 
-	const DEVICES: { device: Device; icon: typeof Monitor; label: string }[] = [
-		{ device: 'desktop', icon: Monitor, label: m.device_desktop() },
-		{ device: 'tablet', icon: Tablet, label: m.studio_device_tablet() },
-		{ device: 'phone', icon: Smartphone, label: m.device_phone() },
+	const DEVICES: { device: Device; icon: typeof Monitor; label: string; size: 15 | 13; rotated?: boolean }[] = [
+		{ device: 'desktop', icon: Monitor, label: m.device_desktop(), size: 15 },
+		{ device: 'tablet', icon: Tablet, label: m.studio_device_tablet(), size: 15, rotated: true },
+		{ device: 'phone', icon: Smartphone, label: m.device_phone(), size: 13 },
 	];
 
 	const KIND_LABELS: Record<StudioElementKind, string> = {
@@ -154,8 +156,9 @@
 	const apiBase = $derived(`/chat/${sessionId}/api/design`);
 	const resolvedBackHref = $derived(backHref ?? `/chat/${sessionId}`);
 
-	let isCompact = $state(false);
-	let isTablet = $state(false);
+	const initialIsCompact = () => initialCompact;
+	let isCompact = $state(initialIsCompact() || (typeof window !== 'undefined' && window.innerWidth <= 640));
+	let isTablet = $state(typeof window !== 'undefined' && window.innerWidth >= 641 && window.innerWidth <= 1023);
 	$effect(() => {
 		if (typeof window === 'undefined') return;
 		const mqCompact = window.matchMedia('(max-width: 640px)');
@@ -435,6 +438,7 @@
 	}
 
 	let fittedFor = $state<string | null>(null);
+	let framesFittedFor = $state<string | null>(null);
 	$effect(() => {
 		const modeTag = isSingleArtboard ? 's' : isTablet ? 't' : 'w';
 		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
@@ -445,6 +449,28 @@
 			return;
 		}
 		fitPen();
+	});
+
+	$effect(() => {
+		if (canvasEngine !== 'frames' || !current) return;
+		if (!isTablet) {
+			framesFittedFor = null;
+			return;
+		}
+		if (!viewportEl) return;
+		const key = `frames:${current.preview_token}:${device}:t`;
+		if (framesFittedFor === key) return;
+		const vw = viewportEl.clientWidth || stageWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
+		if (vw <= 0) return;
+		framesFittedFor = key;
+		const cs = typeof getComputedStyle === 'function' ? getComputedStyle(viewportEl) : null;
+		const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 48;
+		const innerW = Math.max(0, vw - padX);
+		const usable = Math.max(240, innerW - 16);
+		const nextZoom = clampZoom(Math.min(1, usable / canvasBoardWidth));
+		zoom = nextZoom;
+		panX = Math.max(0, (innerW - canvasBoardWidth * nextZoom) / 2);
+		panY = 0;
 	});
 
 	function fitFrameBounds(left: number, top: number, right: number, bottom: number, room: { w: number; h: number }) {
@@ -1195,7 +1221,9 @@
 						title={option.label}
 						onclick={() => (device = option.device)}
 					>
-						<Icon icon={option.icon} size={14} />
+						<span class="ds-device-icon" data-rotated={option.rotated ? 'true' : undefined}>
+							<Icon icon={option.icon} size={option.size} />
+						</span>
 					</button>
 				{/each}
 			</div>
@@ -1289,7 +1317,7 @@
 					class="ds-back-btn"
 					onclick={onBack}
 				>
-					<Icon icon={ArrowLeft} size={16} />
+					<Icon icon={ChevronLeft} size={18} />
 				</Button>
 			{/if}
 			<span class="ds-mascot-wrap" aria-hidden="true">
@@ -1366,7 +1394,7 @@
 						ariaLabel={m.studio_back()}
 						onclick={onBack}
 					>
-						<Icon icon={ArrowLeft} size={16} />
+						<Icon icon={ChevronLeft} size={18} />
 					</Button>
 					<h1 class="ds-rail-project-title">{current ? current.title : m.studio_title()}</h1>
 				</div>
@@ -1376,6 +1404,7 @@
 			</header>
 		{/if}
 
+		<div class="ds-rail-scroll-wrap">
 		<div class="ds-rail-scroll" bind:this={railScrollEl} data-nv-scroll>
 			<div class="ds-sora-identity">
 				<Mascot
@@ -1520,15 +1549,23 @@
 				/>
 			{/if}
 		</div>
+		</div>
 
 		<div class="ds-rail-footer">
 			{#if showDirectionPicker && selectedDirection}
 				<div class="ds-choice-stack" data-testid="direction-picker-bar">
 					{#if guidedStep === 1}
-						<div class="ds-choice-pills">
+						<div
+							class="ds-choice-pills"
+							data-step-layout={directionList.length === 3
+								? current && isPenPreview(current)
+									? '3-2'
+									: '3-1'
+								: '2x2'}
+						>
 							<button
 								type="button"
-								class="ds-choice-pill ds-choice-pill-primary"
+								class="ds-choice-pill ds-choice-pill-primary ds-choice-pill-dir"
 								data-testid="keep-direction-btn"
 								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 2)}
@@ -1539,7 +1576,7 @@
 								{#if dir.id !== effectiveDirectionId}
 									<button
 										type="button"
-										class="ds-choice-pill"
+										class="ds-choice-pill ds-choice-pill-dir"
 										disabled={hasCanvasError}
 										onclick={() => pickDirectionSlot(dir.id)}
 									>
@@ -1550,7 +1587,7 @@
 							{#if current && isPenPreview(current)}
 								<button
 									type="button"
-									class="ds-choice-pill"
+									class="ds-choice-pill ds-choice-pill-action"
 									data-testid="swap-palette-trigger"
 									disabled={swappingPalette || buildingDirection || hasCanvasError}
 									onclick={() => {
@@ -1564,7 +1601,7 @@
 							{/if}
 							<button
 								type="button"
-								class="ds-choice-pill"
+								class="ds-choice-pill ds-choice-pill-action"
 								data-testid="generate-more-directions"
 								disabled={sendingDirection || buildingDirection || swappingPalette}
 								onclick={generateThreeMore}
@@ -1574,10 +1611,10 @@
 							</button>
 						</div>
 					{:else if guidedStep === 2}
-						<div class="ds-choice-pills">
+						<div class="ds-choice-pills" data-step-layout="1-2">
 							<button
 								type="button"
-								class="ds-choice-pill ds-choice-pill-primary"
+								class="ds-choice-pill ds-choice-pill-primary ds-choice-pill-full"
 								data-testid="keep-colors-btn"
 								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 3)}
@@ -1586,7 +1623,7 @@
 							</button>
 							<button
 								type="button"
-								class="ds-choice-pill"
+								class="ds-choice-pill ds-choice-pill-action"
 								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 1)}
 							>
@@ -1594,7 +1631,7 @@
 							</button>
 							<button
 								type="button"
-								class="ds-choice-pill"
+								class="ds-choice-pill ds-choice-pill-action"
 								data-testid="generate-more-directions"
 								disabled={sendingDirection || buildingDirection || swappingPalette}
 								onclick={generateThreeMore}
@@ -1604,10 +1641,10 @@
 							</button>
 						</div>
 					{:else}
-						<div class="ds-choice-pills">
+						<div class="ds-choice-pills" data-step-layout="2">
 							<button
 								type="button"
-								class="ds-choice-pill"
+								class="ds-choice-pill ds-choice-pill-action"
 								data-testid="swap-palette-trigger"
 								disabled={hasCanvasError}
 								onclick={() => (guidedStep = 2)}
@@ -1617,7 +1654,7 @@
 							</button>
 							<button
 								type="button"
-								class="ds-choice-pill"
+								class="ds-choice-pill ds-choice-pill-action"
 								data-testid="generate-more-directions"
 								disabled={sendingDirection || buildingDirection || swappingPalette}
 								onclick={generateThreeMore}
@@ -1736,7 +1773,7 @@
 				{#if !embedded}
 					<div class="ds-empty-foot">
 						<Button variant="secondary" size="md" href={resolvedBackHref}>
-							<Icon icon={ArrowLeft} size={15} />
+							<Icon icon={ChevronLeft} size={16} />
 							<span>{m.studio_back()}</span>
 						</Button>
 					</div>
@@ -1902,6 +1939,7 @@
 							>
 								<div
 									class="ds-frames-plane"
+									data-single-artboard={isSingleArtboard ? 'true' : undefined}
 									style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
 									data-testid="spatial-canvas-plane"
 								>
@@ -1909,7 +1947,11 @@
 										<article
 											class="ds-artboard"
 											data-artboard-page={pageItem.path}
-											style:width={`${isSingleArtboard && stageWidth > 0 ? Math.max(260, stageWidth - 24) : canvasBoardWidth}px`}
+											style:width={isSingleArtboard
+												? stageWidth > 0
+													? `${Math.max(260, stageWidth - 24)}px`
+													: '100%'
+												: `${canvasBoardWidth}px`}
 										>
 											<span class="ds-artboard-label">{pageItem.title}</span>
 											{#key `${current.preview_token}/${pageItem.path}`}
@@ -1917,7 +1959,11 @@
 													bind:this={canvasFrames[pageItem.path]}
 													class="ds-artboard-frame"
 													data-inert={tool === 'move' ? 'true' : undefined}
-													style:width={`${isSingleArtboard && stageWidth > 0 ? Math.max(260, stageWidth - 24) : canvasBoardWidth}px`}
+													style:width={isSingleArtboard
+														? stageWidth > 0
+															? `${Math.max(260, stageWidth - 24)}px`
+															: '100%'
+														: `${canvasBoardWidth}px`}
 													src={previewUrl(current, pageItem.path)}
 													sandbox="allow-scripts"
 													referrerpolicy="no-referrer"
@@ -2304,6 +2350,24 @@
 		color: var(--nv-text);
 	}
 
+	.ds-rail-scroll-wrap {
+		position: relative;
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		flex-direction: column;
+	}
+
+	.ds-rail-scroll-wrap::after {
+		content: '';
+		position: absolute;
+		inset-inline: 0;
+		bottom: 0;
+		height: 24px;
+		pointer-events: none;
+		background: linear-gradient(to bottom, transparent, var(--nv-surface));
+	}
+
 	.ds-rail-scroll {
 		display: flex;
 		flex: 1;
@@ -2311,7 +2375,8 @@
 		flex-direction: column;
 		gap: 12px;
 		overflow-y: auto;
-		padding: 18px 16px 12px;
+		padding: 18px 16px 24px;
+		scroll-padding-bottom: 24px;
 	}
 
 	.ds-sora-identity {
@@ -2571,9 +2636,9 @@
 		min-height: 38px;
 		padding: 6px 12px;
 		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
+		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		color: var(--nv-text);
+		color: var(--nv-text-2);
 		font: 500 var(--nv-text-control) / 1.2 inherit;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -2592,9 +2657,10 @@
 	}
 
 	.ds-choice-pill-primary {
-		border-color: var(--nv-accent);
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
+		border-color: var(--nv-border-strong);
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		box-shadow: var(--nv-specular);
 		font-weight: 600;
 	}
 
@@ -2928,11 +2994,12 @@
 	}
 
 	.ds-top-trigger {
+		box-sizing: border-box;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: 5px;
-		height: 30px;
+		height: 32px;
 		padding-inline: 9px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
@@ -2964,8 +3031,10 @@
 	}
 
 	.ds-device-group {
+		box-sizing: border-box;
 		display: inline-flex;
 		align-items: center;
+		height: 32px;
 		gap: 2px;
 		padding: 2px;
 		border-radius: var(--nv-r-sm);
@@ -2979,7 +3048,7 @@
 		align-items: center;
 		justify-content: center;
 		width: 32px;
-		height: 28px;
+		height: 26px;
 		border-radius: var(--nv-r-xs);
 		border: 1px solid transparent;
 		background: transparent;
@@ -2990,10 +3059,20 @@
 		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
+	.ds-device-icon {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+	}
+
+	.ds-device-icon[data-rotated='true'] {
+		transform: rotate(90deg);
+	}
+
 	.ds-device-btn::after {
 		content: '';
 		position: absolute;
-		inset: -2px 0;
+		inset: -3px 0;
 	}
 
 	.ds-device-btn[aria-pressed='true'] {
@@ -3458,6 +3537,10 @@
 		transform-origin: top left;
 	}
 
+	.ds-frames-plane[data-single-artboard='true'] {
+		width: 100%;
+	}
+
 	.ds-artboard {
 		display: flex;
 		min-width: 0;
@@ -3702,7 +3785,11 @@
 
 		.ds-rail-scroll {
 			gap: 10px;
-			padding: 12px 16px 8px;
+			padding: 12px 16px 24px;
+		}
+
+		.ds-frames-viewport {
+			padding: 24px;
 		}
 
 		.ds-sora-identity {
@@ -3723,12 +3810,22 @@
 		}
 
 		.ds-top-trigger {
+			height: 38px;
 			min-height: 38px;
 		}
 
-		.ds-tool-btn,
-		.ds-fit-pill,
+		.ds-device-group {
+			height: 38px;
+		}
+
 		.ds-device-btn {
+			min-width: 34px;
+			height: 32px;
+			min-height: 32px;
+		}
+
+		.ds-tool-btn,
+		.ds-fit-pill {
 			min-width: 38px;
 			min-height: 38px;
 		}
@@ -3757,7 +3854,53 @@
 			margin-inline-start: -8px;
 		}
 
+		.ds-rail-footer {
+			gap: 6px;
+			padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px));
+		}
+
+		.ds-choice-stack {
+			gap: 6px;
+		}
+
+		.ds-choice-pills {
+			display: grid;
+			width: 100%;
+			grid-template-columns: repeat(6, minmax(0, 1fr));
+			gap: 6px;
+		}
+
+		.ds-choice-pill {
+			grid-column: span 3;
+			width: 100%;
+			min-width: 0;
+			justify-content: center;
+			padding: 6px 8px;
+			gap: 5px;
+			font-size: var(--nv-text-meta);
+			white-space: nowrap;
+		}
+
+		.ds-choice-pills[data-step-layout='3-2'] .ds-choice-pill-dir,
+		.ds-choice-pills[data-step-layout='3-1'] .ds-choice-pill-dir {
+			grid-column: span 2;
+		}
+
+		.ds-choice-pills[data-step-layout='3-1'] .ds-choice-pill-action,
+		.ds-choice-pills[data-step-layout='1-2'] .ds-choice-pill-full {
+			grid-column: 1 / -1;
+		}
+
+		.ds-composer-inner {
+			padding: 4px 4px 4px 12px;
+		}
+
+		.ds-frames-viewport {
+			padding: 12px;
+		}
+
 		.ds-top-trigger {
+			height: 44px;
 			min-height: 44px;
 			padding-inline: 9px;
 			border-radius: var(--nv-r-md);
@@ -3846,12 +3989,12 @@
 	@media (max-width: 440px) {
 		.ds-rail-scroll {
 			gap: 10px;
-			padding: 12px 12px 10px;
+			padding: 12px 12px 24px;
 		}
 
 		.ds-rail-footer {
-			gap: 8px;
-			padding: 10px 12px max(10px, env(safe-area-inset-bottom, 0px));
+			gap: 6px;
+			padding: 8px 10px max(8px, env(safe-area-inset-bottom, 0px));
 		}
 
 		.ds-choice-pills {
@@ -3859,8 +4002,8 @@
 		}
 
 		.ds-choice-pill {
-			padding: 6px 11px;
-			gap: 5px;
+			padding: 6px 6px;
+			gap: 4px;
 		}
 
 		.ds-top-approved-badge {
@@ -3892,7 +4035,7 @@
 		}
 
 		.ds-choice-pill {
-			padding: 6px 9px;
+			padding: 6px 4px;
 			gap: 4px;
 			font-size: var(--nv-text-meta);
 		}

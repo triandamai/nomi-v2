@@ -47,6 +47,7 @@
 		feedback={data.feedback}
 		approval={data.approval}
 		wanted={data.wanted}
+		initialCompact={data.phone}
 		{backHref}
 		onrefresh={() => invalidateAll()}
 	/>

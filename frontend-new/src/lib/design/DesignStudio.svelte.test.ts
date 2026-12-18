@@ -1248,4 +1248,192 @@ describe('DesignStudio (v4)', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('respects initialCompact on mobile HTML previews and fits the first artboard with compact viewport padding', async () => {
+		for (const [width, height, theme] of [
+			[390, 844, 'dark'],
+			[320, 568, 'light'],
+		] as const) {
+			await page.viewport(width, height);
+			render(DesignStudio, {
+				target: mountRoot(theme),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: htmlPreviews,
+					feedback: [],
+					approval: null,
+					initialCompact: true,
+				},
+			});
+
+			const switcher = document.querySelector('[data-testid="mobile-pane-switcher"]') as HTMLElement;
+			expect(switcher).not.toBeNull();
+			const viewport = document.querySelector('[data-testid="spatial-canvas-viewport"]') as HTMLElement;
+			expect(viewport).not.toBeNull();
+			expect(parseFloat(getComputedStyle(viewport).paddingLeft)).toBeLessThanOrEqual(16);
+			const artboard = document.querySelector('.ds-artboard') as HTMLElement;
+			expect(artboard).not.toBeNull();
+			const vpRect = viewport.getBoundingClientRect();
+			const boardRect = artboard.getBoundingClientRect();
+			expect(boardRect.left).toBeGreaterThanOrEqual(vpRect.left - 1);
+			expect(boardRect.right).toBeLessThanOrEqual(vpRect.right + 1);
+			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+			expect(document.querySelector('.ds-back-btn .lucide-chevron-left')).not.toBeNull();
+			expect(document.querySelector('.ds-back-btn .lucide-arrow-left')).toBeNull();
+		}
+	});
+
+	it('auto-fits HTML artboards on Tablet 820x1180, pads and fades the rail scroll body, aligns Export with device toggle, and differentiates device icons', async () => {
+		await page.viewport(820, 1180);
+		render(DesignStudio, {
+			target: mountRoot('dark'),
+			props: {
+				sessionId: 's1',
+				directions: threeDirections,
+				previews: htmlPreviews,
+				feedback: [],
+				approval: null,
+			},
+		});
+
+		await vi.waitFor(() => {
+			expect(page.getByTestId('canvas-zoom-label').element().textContent?.trim()).not.toBe('100%');
+		});
+
+		const zoomText = page.getByTestId('canvas-zoom-label').element().textContent?.trim() ?? '';
+		const zoomPct = parseInt(zoomText, 10);
+		expect(zoomPct).toBeGreaterThanOrEqual(50);
+		expect(zoomPct).toBeLessThanOrEqual(75);
+
+		const viewport = document.querySelector('[data-testid="spatial-canvas-viewport"]') as HTMLElement;
+		const firstBoard = document.querySelector('.ds-artboard[data-artboard-page="index.html"]') as HTMLElement;
+		expect(viewport).not.toBeNull();
+		expect(firstBoard).not.toBeNull();
+		const vpRect = viewport.getBoundingClientRect();
+		const boardRect = firstBoard.getBoundingClientRect();
+		expect(boardRect.left).toBeGreaterThanOrEqual(vpRect.left + 12);
+		expect(boardRect.right).toBeLessThanOrEqual(vpRect.right - 12);
+
+		const railScroll = document.querySelector('.ds-rail-scroll') as HTMLElement;
+		expect(railScroll).not.toBeNull();
+		expect(parseFloat(getComputedStyle(railScroll).paddingBottom)).toBeGreaterThanOrEqual(24);
+		const scrollWrap = railScroll.parentElement as HTMLElement;
+		const afterStyle = getComputedStyle(scrollWrap, '::after');
+		expect(afterStyle.content).not.toBe('none');
+		expect(afterStyle.backgroundImage).toContain('gradient');
+
+		const deviceGroup = document.querySelector('.ds-device-group') as HTMLElement;
+		const exportBtn = document.querySelector('button[aria-label="Export"]') as HTMLElement;
+		expect(deviceGroup).not.toBeNull();
+		expect(exportBtn).not.toBeNull();
+		expect(Math.abs(exportBtn.getBoundingClientRect().height - deviceGroup.getBoundingClientRect().height)).toBeLessThanOrEqual(0.5);
+
+		const tabletBtn = document.querySelector('button[aria-label="Tablet"]') as HTMLElement;
+		const phoneBtn = document.querySelector('button[aria-label="Phone"]') as HTMLElement;
+		expect(tabletBtn).not.toBeNull();
+		expect(phoneBtn).not.toBeNull();
+		const tabletIconWrap = tabletBtn.querySelector('.ds-device-icon') as HTMLElement;
+		const phoneIconSvg = phoneBtn.querySelector('svg') as SVGElement;
+		const tabletIconSvg = tabletBtn.querySelector('svg') as SVGElement;
+		expect(tabletIconWrap).not.toBeNull();
+		expect(getComputedStyle(tabletIconWrap).transform).not.toBe('none');
+		expect(Number(phoneIconSvg.getAttribute('width'))).toBeLessThan(Number(tabletIconSvg.getAttribute('width')));
+	});
+
+	it('uses ChevronLeft back icons and matches Export and device-toggle heights on Desktop 1280x800', async () => {
+		await page.viewport(1280, 800);
+		render(DesignStudio, {
+			target: mountRoot('light'),
+			props: {
+				sessionId: 's1',
+				directions: threeDirections,
+				previews: htmlPreviews,
+				feedback: [],
+				approval: null,
+			},
+		});
+
+		expect(document.querySelector('.ds-rail-top .lucide-chevron-left')).not.toBeNull();
+		expect(document.querySelector('.ds-rail-top .lucide-arrow-left')).toBeNull();
+		const deviceGroup = document.querySelector('.ds-device-group') as HTMLElement;
+		const exportBtn = document.querySelector('button[aria-label="Export"]') as HTMLElement;
+		expect(Math.abs(exportBtn.getBoundingClientRect().height - deviceGroup.getBoundingClientRect().height)).toBeLessThanOrEqual(0.5);
+	});
+
+	it('keeps mobile dock compact (<=28% height), balances Step 1 rows equally, and demotes Keep Design 1 below the emerald primary CTA', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			for (const [width, height, theme] of [
+				[390, 844, 'dark'],
+				[320, 568, 'light'],
+			] as const) {
+				await page.viewport(width, height);
+				const host = mountRoot(theme);
+				render(DesignStudio, {
+					target: host,
+					props: {
+						sessionId: 's1',
+						directions: threeDirections,
+						previews: [penVersion],
+						feedback: [],
+						approval: null,
+					},
+				});
+
+				await page.getByRole('radio', { name: 'Sora' }).click();
+				const footer = document.querySelector('.ds-rail-footer') as HTMLElement;
+				const pickerBar = document.querySelector('[data-testid="direction-picker-bar"]') as HTMLElement;
+				expect(footer).not.toBeNull();
+				expect(pickerBar).not.toBeNull();
+				if (width === 390) {
+					expect(footer.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.28 + 1);
+				} else {
+					expect(pickerBar.getBoundingClientRect().height).toBeLessThanOrEqual(height * 0.28 + 1);
+				}
+
+				const pills = document.querySelector('.ds-choice-pills') as HTMLElement;
+				const pillsRect = pills.getBoundingClientRect();
+				const buttons = Array.from(pills.querySelectorAll('button')) as HTMLElement[];
+				const rows = new Map<number, HTMLElement[]>();
+				for (const btn of buttons) {
+					const r = btn.getBoundingClientRect();
+					const key = Math.round(r.top / 10) * 10;
+					const list = rows.get(key) ?? [];
+					list.push(btn);
+					rows.set(key, list);
+				}
+				expect(rows.size).toBeLessThanOrEqual(2);
+				for (const rowBtns of rows.values()) {
+					const leftMost = Math.min(...rowBtns.map((b) => b.getBoundingClientRect().left));
+					const rightMost = Math.max(...rowBtns.map((b) => b.getBoundingClientRect().right));
+					expect(Math.abs(leftMost - pillsRect.left)).toBeLessThanOrEqual(2);
+					expect(Math.abs(rightMost - pillsRect.right)).toBeLessThanOrEqual(2);
+					const widths = rowBtns.map((b) => b.getBoundingClientRect().width);
+					for (const w of widths) {
+						expect(Math.abs(w - widths[0])).toBeLessThanOrEqual(2);
+					}
+					for (const b of rowBtns) {
+						expect(b.scrollWidth).toBeLessThanOrEqual(b.clientWidth + 1);
+					}
+				}
+
+				const keepBtn = document.querySelector('[data-testid="keep-direction-btn"]') as HTMLElement;
+				const primaryCta = document.querySelector('[data-testid="build-with-direction-cta"]') as HTMLElement;
+				const probe = document.createElement('span');
+				probe.style.borderColor = 'var(--nv-accent)';
+				probe.style.backgroundColor = 'var(--nv-accent-soft)';
+				host.append(probe);
+				const accentColor = getComputedStyle(probe).borderTopColor;
+				const accentSoft = getComputedStyle(probe).backgroundColor;
+				probe.remove();
+
+				expect(getComputedStyle(keepBtn).borderTopColor).not.toBe(accentColor);
+				expect(getComputedStyle(keepBtn).backgroundColor).not.toBe(accentSoft);
+				expect(getComputedStyle(primaryCta).backgroundColor).toBe(accentColor);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });
