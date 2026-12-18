@@ -297,4 +297,40 @@ mod tests {
         assert!(!report.passed);
         assert!(report.issues.iter().any(|i| i.rule == "eyebrow_spam"));
     }
+
+    #[test]
+    fn lints_nested_arrays_and_preserves_derived_traits() {
+        let pen = r##"{
+            "variables": {
+                "bg": { "value": "#FFFFFF" },
+                "tags": ["Lorem ipsum", "#8b5cf6"],
+                "nested": [42, true]
+            },
+            "children": [
+                {
+                    "type": "text",
+                    "content": "Overview",
+                    "fontSize": 16,
+                    "letterSpacing": 0.2
+                },
+                {
+                    "type": "text",
+                    "content": "SECTION",
+                    "fontSize": 11,
+                    "letterSpacing": 1.5
+                }
+            ]
+        }"##;
+        let report = lint_pen_files(&[("canvas.pen", pen)]);
+        assert!(!report.passed);
+        assert!(report.issues.iter().any(|i| i.rule == "placeholder_slop" && i.node_id.is_none()));
+        assert!(report.issues.iter().any(|i| i.rule == "ai_purple_cliche" && i.node_id.is_none()));
+        assert!(report.issues.iter().any(|i| i.rule == "eyebrow_spam" && i.node_id.is_none()));
+
+        let cloned_report = report.clone();
+        assert_eq!(report, cloned_report);
+        assert!(!format!("{report:?}").is_empty());
+        assert_eq!(report.issues[0], report.issues[0].clone());
+        assert!(!format!("{:?}", report.issues[0]).is_empty());
+    }
 }

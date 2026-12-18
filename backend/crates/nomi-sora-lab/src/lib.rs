@@ -1499,4 +1499,67 @@ mod tests {
             "patch --reference-mode should suppress Taste (surface neutrality), got: {patch_diags:?}"
         );
     }
+
+    #[tokio::test]
+    async fn covers_skill_reading_and_cli_error_branches() {
+        let tmp = tempdir().unwrap();
+
+        assert!(load_prompt_bundle(tmp.path(), "core").is_err());
+
+        let skill_dir = tmp
+            .path()
+            .join("backend/crates/nomi-agent-design/library/styles/custom-many");
+        let refs_dir = skill_dir.join("references");
+        std::fs::create_dir_all(&refs_dir).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\r\ntitle: Many Refs\r\n---\r\nMain Skill Body",
+        )
+        .unwrap();
+        for idx in 0..32 {
+            std::fs::write(refs_dir.join(format!("Ref-{idx:02}.md")), format!("Ref {idx}")).unwrap();
+        }
+
+        let many = read_skill(tmp.path(), "custom-many", None).unwrap();
+        assert!(many.contains("Main Skill Body"));
+        assert!(many.contains("Search all 32 references"));
+
+        let specific = read_skill(tmp.path(), "custom-many", Some("ref-05")).unwrap();
+        assert_eq!(specific, "Ref 5");
+
+        let missing_ref = read_skill(tmp.path(), "custom-many", Some("nope")).unwrap_err();
+        assert!(missing_ref.contains("has no reference"));
+
+        let broken_skill = tmp
+            .path()
+            .join("backend/crates/nomi-agent-design/library/styles/broken-skill");
+        std::fs::create_dir_all(&broken_skill).unwrap();
+        assert!(read_skill(tmp.path(), "broken-skill", None).is_err());
+
+        let search_out = read_skill(&workspace_root(), "taste-references", Some("search:dark")).unwrap();
+        assert!(!search_out.is_empty());
+
+        assert!(validate_directions_json("{bad json").is_err());
+        assert!(check_adherence("{bad json", &[]).is_err());
+        assert!(apply_reference_mode(&[("a.pen", "{bad json")], true).is_err());
+        assert!(validate_media("deck", &[]).is_err());
+
+        let empty_dir = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        assert!(collect_artifact_files_from_path(&empty_dir, Some("pen")).is_err());
+        assert!(collect_artifact_files_from_path(&tmp.path().join("missing"), None).is_err());
+
+        assert!(run_cli(&[]).await.is_err());
+        assert!(run_cli(&["unknown-cmd".into()]).await.is_err());
+        assert!(run_cli(&["prompt".into(), "--stage".into()]).await.is_err());
+        assert!(run_cli(&["skill".into()]).await.is_err());
+        assert!(run_cli(&["lessons".into()]).await.is_err());
+        assert!(run_cli(&["lessons".into(), "bogus".into()]).await.is_err());
+        assert!(run_cli(&["adherence".into(), "--package".into(), tmp.path().join("missing.json").to_string_lossy().into_owned(), "--sources".into()]).await.is_err());
+        assert!(run_cli(&["directions".into(), "--input".into(), tmp.path().join("missing.json").to_string_lossy().into_owned()]).await.is_err());
+        assert!(run_cli(&["patch".into(), "--input".into(), tmp.path().to_string_lossy().into_owned(), "--ops".into(), "not-json".into(), "--out".into(), tmp.path().to_string_lossy().into_owned()]).await.is_err());
+        assert!(default_worktree(&[]).is_ok());
+
+        let _ = target_slug("hello@world");
+    }
 }

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use nomi_agent_core::design_artifact::ArtifactFile;
 use nomi_agent_core::design_review::SourceFile;
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use crate::{
     browse_reference, check_adherence, load_prompt_bundle,
@@ -373,24 +373,36 @@ pub async fn handle_rpc_line(line: &str, worktree: &Path) -> Option<String> {
     Some(response)
 }
 
-/// Serves JSON-RPC 2.0 MCP requests over stdin/stdout.
-pub async fn serve_stdio(worktree: PathBuf) {
-    let stdin = BufReader::new(tokio::io::stdin());
-    let mut stdout = tokio::io::stdout();
-    let mut lines = stdin.lines();
+/// Serves JSON-RPC 2.0 MCP requests from `reader` and writes responses to `writer`.
+pub async fn serve_io<R, W>(reader: R, mut writer: W, worktree: PathBuf)
+where
+    R: AsyncBufRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let mut lines = reader.lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if let Some(reply) = handle_rpc_line(&line, &worktree).await {
-            if stdout.write_all(reply.as_bytes()).await.is_err() {
+            if writer.write_all(reply.as_bytes()).await.is_err() {
                 break;
             }
-            if stdout.write_all(b"\n").await.is_err() {
+            if writer.write_all(b"\n").await.is_err() {
                 break;
             }
-            if stdout.flush().await.is_err() {
+            if writer.flush().await.is_err() {
                 break;
             }
         }
     }
+}
+
+/// Serves JSON-RPC 2.0 MCP requests over stdin/stdout.
+pub async fn serve_stdio(worktree: PathBuf) {
+    serve_io(
+        BufReader::new(tokio::io::stdin()),
+        tokio::io::stdout(),
+        worktree,
+    )
+    .await;
 }
 
 #[cfg(test)]
@@ -778,5 +790,67 @@ mod tests {
             !ref_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
             "reference_mode: true should suppress Taste (surface neutrality), got: {ref_diags:?}"
         );
+    }
+
+    #[tokio::test]
+    async fn serve_io_and_rpc_error_paths() {
+        let root = workspace_root();
+        let input = concat!(
+            "\n",
+            "{invalid json}\n",
+            r#"{"jsonrpc":"2.0","id":1}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":2,"method":"initialize"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":3,"method":"unknown_method"}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{}}"#,
+            "\n",
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"unknown_tool"}}"#,
+            "\n",
+        );
+        let mut output = Vec::new();
+        serve_io(std::io::Cursor::new(input.as_bytes()), &mut output, root.clone()).await;
+        let out_str = String::from_utf8(output).unwrap();
+        let lines: Vec<Value> = out_str
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(lines.len(), 6);
+        assert_eq!(lines[0]["error"]["code"], -32700);
+        assert_eq!(lines[1]["error"]["code"], -32600);
+        assert_eq!(lines[2]["id"], 2);
+        assert_eq!(lines[3]["error"]["code"], -32601);
+        assert_eq!(lines[4]["error"]["code"], -32602);
+        assert_eq!(lines[5]["error"]["code"], -32602);
+
+        for (tool, args) in [
+            ("sora_read_skill", json!({})),
+            ("sora_browse_reference", json!({})),
+            ("sora_validate_directions", json!("not-an-object")),
+            ("sora_render_pen", json!({})),
+            ("sora_render_pen", json!({"files": [{}]})),
+            ("sora_render_pen", json!({"files": [{"path": "a.pen"}]})),
+            ("sora_patch_pen", json!({"files": [], "ops": "not-array"})),
+            ("sora_patch_pen", json!({"ops": []})),
+            ("sora_check_adherence", json!({})),
+            ("sora_check_adherence", json!({"sources": [{}]})),
+            ("sora_check_adherence", json!({"sources": [{"path": "a.ts"}]})),
+            ("sora_check_adherence", json!({"sources": [{"path": "a.ts", "content": ""}]})),
+            ("sora_validate_media", json!({"files": []})),
+            ("sora_validate_media", json!({"kind": "asset"})),
+        ] {
+            let call = json!({
+                "jsonrpc": "2.0",
+                "id": 99,
+                "method": "tools/call",
+                "params": { "name": tool, "arguments": args }
+            })
+            .to_string();
+            let resp: Value = serde_json::from_str(&handle_rpc_line(&call, &root).await.unwrap()).unwrap();
+            assert_eq!(resp["result"]["isError"], true, "expected isError=true for {tool} with {args}");
+        }
     }
 }

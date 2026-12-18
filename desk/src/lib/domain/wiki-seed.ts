@@ -243,7 +243,7 @@ Nomi retired hand-drawn \`.pen\` flow mockups so designers and design engineers 
 1. \`frontend-new/src/lib/ui/\` — OKLCH \`tokens.css\`, 15 primitives, 35 product blocks, and 6 responsive shells
 2. \`frontend-new/src/lib/ui/INDEX.md\` — Two-way CI-enforced component index (including when not to use each block)
 3. \`http://localhost:5175/flows\`, \`/ds\` & \`/redesign\` — Screenshot-captured Flow Book (\`.flow.json\` + Dark/Light WebP captures), interactive Design System Portal, and live app preview
-4. \`AGENTS.md\`, \`.claude/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the 50 bundled skills
+4. \`AGENTS.md\`, \`.claude/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the 51 bundled skills
 
 ## Zero-to-PR in five steps
 
@@ -451,7 +451,7 @@ A new page needs a user story: \`node scripts/new-user-story.mjs <DOMAIN> <slug>
 		position: 3,
 		body: `# Zero-Setup AI Agents & Bundled Skill Playbook
 
-Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires zero manual plugin setup. Root rules (\`AGENTS.md\` + \`CLAUDE.md\`), session hooks (\`.claude/hooks/session-start.sh\` + \`design-guard.sh\`), and all **50 bundled skills** (\`.claude/skills/\`, with 32 core skills symlinked into \`.agents/skills/\`) load automatically. Read \`/nomi-interface-craft\` before building a screen, form, transition or flow.
+Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires zero manual plugin setup. Root rules (\`AGENTS.md\` + \`CLAUDE.md\`), session hooks (\`.claude/hooks/session-start.sh\` + \`design-guard.sh\`), and all **51 bundled skills** (\`.claude/skills/\`, with 32 core skills symlinked into \`.agents/skills/\`) load automatically. Read \`/nomi-interface-craft\` before building a screen, form, transition or flow.
 
 ## How to use the bundled skills
 
@@ -459,7 +459,7 @@ Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires z
 - **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-interface-craft\` (judgment and v4 motion, form, flow, and showcase values), \`/nomi-design-taste\` (product-owner visual taste, surface cleanliness, mobile gesture feel, and OG craft), \`/nomi-ui-flows\` (repo-synced screenshot-captured \`.flow.json\` flows, arrows, and Dev Mode element inspector in \`/flows\`), \`/design-taste-frontend\` (Taste Skill 2.6 art direction & responsive check), \`/taste-copywriting\` (ordinary, precise UI & landing copy), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
 - **Motion, mobile craft & interaction polish:** \`/animate\`, \`/animation-performance\`, \`/animation-vocabulary\`, \`/apple-design\`, \`/ask-emil\`, \`/choreograph\`, \`/emil-design-eng\`, \`/gestures\`, \`/mobile-native\`, \`/micro-interactions\`, \`/web-animations\`, \`/interactive-showcases\`, \`/find-animation-opportunities\`, \`/fix-layout-shift\`, \`/improve-animations\`, \`/interrupt-ui\`, \`/learn-taste\`, \`/remove-animations\`, \`/review-animations\`.
 - **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA), \`/final-visual-gate\` (zero-tolerance final QA gate across Desktop, Tablet, Mobile, and 320px reflow).
-- **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/ui-review\` (render-first width & Event Timing critique), \`/better-interface\` (full ranked audit), \`/token-mapping\` (read-only audit mapping raw CSS values to design tokens), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
+- **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/ui-review\` (render-first width & Event Timing critique), \`/better-interface\` (full ranked audit), \`/token-mapping\` (read-only audit mapping raw CSS values to design tokens), \`/setup-design-system\` (resync project skill), \`/sora-train\` (isolated Sora local testing, blinded grading, and Keep-or-Revert evolution lab), \`/afk\`, \`/upskill\`.
 
 Before changing a page, read its user story in \`docs/ux/INDEX.md\`; a new page needs one (\`node scripts/new-user-story.mjs\`). \`uxFlowLint.test.ts\` fails the PR otherwise.
 

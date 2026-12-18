@@ -306,5 +306,18 @@ mod tests {
         let bad_path = dir.path().join("bad.json");
         std::fs::write(&bad_path, "not json").unwrap();
         assert!(render_seed_sql(&bad_path).is_err());
+
+        assert!(record_lesson(dir.path(), sample_entry("Keep 44px hit targets")).is_err());
+        assert!(render_seed_sql(dir.path()).is_err());
+
+        let entry = validate_and_sanitize_lesson(sample_entry("Keep 44px hit targets")).unwrap();
+        let cloned = entry.clone();
+        assert_eq!(entry, cloned);
+        assert!(!format!("{entry:?}").is_empty());
+
+        let store_path = dir.path().join("store.json");
+        let store = record_lesson(&store_path, entry).unwrap();
+        assert_eq!(store, store.clone());
+        assert!(!format!("{store:?}").is_empty());
     }
 }
