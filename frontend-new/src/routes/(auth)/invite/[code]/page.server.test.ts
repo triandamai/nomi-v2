@@ -23,15 +23,20 @@ const open = (answer: Parameters<typeof fakeBackend>[0], signedIn = true) => {
 };
 
 describe('an invite: the page', () => {
-	it('asks someone signed out to make an account or sign in first, without asking the backend', async () => {
-		const { api, run } = open(() => json(invite), false);
-		expect(await run()).toEqual({ code: 'Xk29', signedIn: false, invite: null, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
-		expect(api.calls).toEqual([]);
+	it('asks someone signed out to make an account or sign in first, without loading the invite', async () => {
+		const { api, run } = open(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' }), false);
+		expect(await run()).toEqual({ code: 'Xk29', signedIn: false, waitlistActive: false, invite: null, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
+		expect(api.calls.filter((call) => call.url.includes('/api/invites/'))).toEqual([]);
+	});
+
+	it('marks waitlistActive when signed out and waitlist mode is active', async () => {
+		const { run } = open(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' }), false);
+		expect(await run()).toMatchObject({ signedIn: false, waitlistActive: true });
 	});
 
 	it('shows what the invite is for and where it stands', async () => {
 		const { api, run } = open(() => json(invite));
-		expect(await run()).toEqual({ code: 'Xk29', signedIn: true, invite: { ...invite, email: 'a••@nomi.test' }, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
+		expect(await run()).toEqual({ code: 'Xk29', signedIn: true, waitlistActive: false, invite: { ...invite, email: 'a••@nomi.test' }, missing: false, failed: false, seo: { title: 'Invite · Nomi', robots: 'noindex' } });
 		expect(api.calls[0]).toMatchObject({ url: 'http://api.test/api/invites/Xk29', method: 'GET' });
 	});
 

@@ -39,7 +39,7 @@
 				{ href: `${data.home}#tanya`, label: m.landing_nav_faq({}, locale) },
 			]}
 			signIn={{ href: data.signIn, label: m.landing_sign_in({}, locale) }}
-			tryFree={{ href: data.register, label: m.landing_try_free({}, locale) }}
+			tryFree={data.waitlistActive ? { href: data.waitlist, label: m.waitlist_form_submit({}, locale) } : { href: data.register, label: m.landing_try_free({}, locale) }}
 		/>
 	</div>
 	<main class="flex-1">{@render children()}</main>

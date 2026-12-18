@@ -32,7 +32,7 @@
 </svelte:head>
 
 <div class="flex min-h-screen flex-col" data-landing data-theme="light">
-	<LandingNav home={m.landing_home()} homeHref={data.home} label={m.landing_nav_label()} links={[]} signIn={{ href: data.signIn, label: m.landing_sign_in() }} tryFree={{ href: data.register, label: m.landing_try_free() }} />
+	<LandingNav home={m.landing_home()} homeHref={data.home} label={m.landing_nav_label()} links={[]} signIn={{ href: data.signIn, label: m.landing_sign_in() }} tryFree={data.waitlistActive ? { href: data.waitlist, label: m.waitlist_form_submit() } : { href: data.register, label: m.landing_try_free() }} />
 	<main class="flex flex-1 justify-center px-4 pt-14 pb-18 sm:px-12 sm:pt-40 sm:pb-50">
 		<div class="flex w-full max-w-120 flex-col gap-4">
 			{#if outcome === 'done'}

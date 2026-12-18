@@ -24,7 +24,22 @@ describe('the legal hub', () => {
 		expect(await load(event as never)).toMatchObject({ lang: 'id', documents: null, seo: { robots: 'index' } });
 	});
 
-	it('links sign-in and sign-up to the app’s domain from the landing’s, as the landing page does', () => {
-		expect(layout.load({ url: new URL('https://nomi.build/legal') } as never)).toEqual({ home: '/', signIn: 'https://app.nomi.build/sign-in', register: 'https://app.nomi.build/register' });
+	it('links sign-in and sign-up to the app’s domain from the landing’s, as the landing page does', async () => {
+		const openFetch = fakeBackend(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' })).fetch;
+		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: openFetch } as never)).toEqual({
+			home: '/',
+			signIn: 'https://app.nomi.build/sign-in',
+			register: 'https://app.nomi.build/register',
+			waitlist: '/waitlist',
+			waitlistActive: false,
+		});
+		const closedFetch = fakeBackend(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' })).fetch;
+		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: closedFetch } as never)).toEqual({
+			home: '/',
+			signIn: 'https://app.nomi.build/sign-in',
+			register: 'https://app.nomi.build/register',
+			waitlist: '/',
+			waitlistActive: true,
+		});
 	});
 });

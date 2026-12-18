@@ -117,6 +117,11 @@ describe('sign in: the password', () => {
 		expect(event.jar.get('nm_last_sign_in')).toBe('email');
 	});
 
+	it('redirects to the waitlist when password login gets beta_closed', async () => {
+		const { run } = signIn({ email: 'new@example.com', password: 'pw' }, () => json({ error: 'beta_closed' }, 403));
+		expect(await thrown(run)).toMatchObject({ status: 303, location: '/waitlist?from=sign-in&email=new%40example.com' });
+	});
+
 	it('never sends someone to another site after signing in', async () => {
 		const { event, run } = signIn({ email: 'ana@gmail.com', password: 'pw' }, () => json({ verification }), 'http://localhost/sign-in?redirect_to=https%3A%2F%2Fevil.test');
 		await thrown(run);
@@ -158,6 +163,19 @@ describe('sign in: the page', () => {
 	it('keeps where the person is going and the email they came with', async () => {
 		expect(await page('http://localhost/sign-in?redirect_to=%2Finvite%2Fabc&email=ana%40example.com')).toMatchObject({ redirectTo: '/invite/abc', email: 'ana@example.com' });
 		expect(await page('http://localhost/sign-in?redirect_to=%2F%2Fevil.test')).toMatchObject({ redirectTo: null, email: '' });
+	});
+
+	it('reports whether waitlist mode is active', async () => {
+		expect(
+			await page('http://localhost/sign-in', (call) =>
+				call.url.endsWith('/api/waitlist/status') ? json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' }) : json({ available: false }),
+			),
+		).toMatchObject({ waitlistActive: false });
+		expect(
+			await page('http://localhost/sign-in', (call) =>
+				call.url.endsWith('/api/waitlist/status') ? json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' }) : json({ available: false }),
+			),
+		).toMatchObject({ waitlistActive: true });
 	});
 
 	it('sends someone already signed in on to where they were going', async () => {

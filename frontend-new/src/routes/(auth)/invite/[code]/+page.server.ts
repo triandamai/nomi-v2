@@ -4,6 +4,7 @@ import { m } from '$lib/paraglide/messages';
 import type { InviteProblem } from '$lib/auth/problems';
 import { apiFetch } from '$lib/server/api';
 import { readApiError } from '$lib/server/apiError';
+import { getPlatformStatus } from '$lib/server/platform';
 import type { Actions, PageServerLoad } from './$types';
 
 /** What `GET /api/invites/:code` says about an invite, for the person looking at it. */
@@ -26,10 +27,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const load: PageServerLoad = async (event) => {
 	const code = event.params.code;
-	const signedOut = { code, signedIn: false, invite: null, missing: false, failed: false, seo: { title: m.invite_page_title(), robots: 'noindex' as const } };
-	if (!event.locals.accessToken) return signedOut;
+	const signedOut = { code, signedIn: false, waitlistActive: false, invite: null, missing: false, failed: false, seo: { title: m.invite_page_title(), robots: 'noindex' as const } };
+	if (!event.locals.accessToken) return { ...signedOut, waitlistActive: (await getPlatformStatus(event.fetch)).beta === 'closed' };
 	const response = await apiFetch(event, `/api/invites/${encodeURIComponent(code)}`, undefined, { signedOut: 'return' }).catch(() => null);
-	if (response?.status === 401) return signedOut;
+	if (response?.status === 401) return { ...signedOut, waitlistActive: (await getPlatformStatus(event.fetch)).beta === 'closed' };
 	if (response?.status === 404) return { ...signedOut, signedIn: true, missing: true };
 	if (!response?.ok) return { ...signedOut, signedIn: true, failed: true };
 	const invite = (await response.json()) as InviteInfo;
