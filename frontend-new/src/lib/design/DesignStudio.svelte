@@ -2,19 +2,19 @@
 	import {
 		ArrowLeft,
 		ArrowRight,
+		ArrowUp,
 		BadgeCheck,
 		Check,
+		CheckCircle2,
 		ChevronDown,
 		Download,
 		FileText,
-		Hand,
 		Image,
 		Link2,
 		Maximize2,
 		MessageSquarePlus,
 		Monitor,
 		Moon,
-		MousePointer2,
 		Palette,
 		PanelRight,
 		RefreshCw,
@@ -34,12 +34,13 @@
 	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Card from '$lib/ui/primitives/Card.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
+	import Segmented from '$lib/ui/primitives/Segmented.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import Textarea from '$lib/ui/primitives/Textarea.svelte';
 	import Checkbox from '$lib/ui/primitives/Checkbox.svelte';
 	import Toast, { type ToastEntry } from '$lib/ui/primitives/Toast.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
-	import OpenPencilViewer, { type CanvasPin } from '$lib/design/OpenPencilViewer.svelte';
+	import OpenPencilViewer, { type CanvasDirectionSlot, type CanvasPin } from '$lib/design/OpenPencilViewer.svelte';
 	import { buildStudioSceneModel, type StudioHitResult } from '$lib/design/openPencilCanvas';
 	import { exportVersion, fileSize, saveFile, type ExportFormat } from '$lib/design/studioExport';
 	import { connectChat } from '$lib/chat/events';
@@ -126,7 +127,7 @@
 	const ENTRY_PAGE = 'index.html';
 	const FEEDBACK_CHARS = 2000;
 	const WHEEL_ZOOM_STEP = 0.1;
-	const FIT_TOP = 32;
+	const FIT_TOP = 44;
 	const POPOVER_MARGIN = 16;
 	const POPOVER_WIDTH = 312;
 	const POPOVER_HEIGHT = 264;
@@ -143,12 +144,6 @@
 		element: m.studio_kind_element(),
 	};
 
-	const TOOLS: { tool: CanvasTool; icon: typeof Monitor; label: string; key: string }[] = [
-		{ tool: 'move', icon: Hand, label: m.studio_tool_move(), key: 'H' },
-		{ tool: 'select', icon: MousePointer2, label: m.studio_tool_select(), key: 'V' },
-		{ tool: 'comment', icon: MessageSquarePlus, label: m.studio_tool_comment(), key: 'C' },
-	];
-
 	const EXPORT_KINDS = {
 		pdf: m.studio_export_kind_pdf,
 		pptx: m.studio_export_kind_pptx,
@@ -160,15 +155,44 @@
 	const resolvedBackHref = $derived(backHref ?? `/chat/${sessionId}`);
 
 	let isCompact = $state(false);
+	let isNarrow = $state(false);
 	$effect(() => {
 		if (typeof window === 'undefined') return;
-		const mq = window.matchMedia('(max-width: 640px)');
+		const mqCompact = window.matchMedia('(max-width: 640px)');
+		const mqNarrow = window.matchMedia('(max-width: 860px)');
 		const sync = () => {
-			isCompact = mq.matches;
+			isCompact = mqCompact.matches;
+			isNarrow = mqNarrow.matches;
 		};
 		sync();
-		mq.addEventListener('change', sync);
-		return () => mq.removeEventListener('change', sync);
+		mqCompact.addEventListener('change', sync);
+		mqNarrow.addEventListener('change', sync);
+		return () => {
+			mqCompact.removeEventListener('change', sync);
+			mqNarrow.removeEventListener('change', sync);
+		};
+	});
+
+	let mobilePane = $state<'canvas' | 'sora'>('canvas');
+	let guidedStep = $state<1 | 2 | 3>(1);
+	let composerText = $state('');
+	let composerSending = $state(false);
+	let composerError = $state('');
+	let sentNotes = $state<string[]>([]);
+	let railScrollEl = $state<HTMLElement | null>(null);
+	let stripRadioButtons = $state<Record<string, HTMLButtonElement | null>>({});
+
+	$effect(() => {
+		const step = guidedStep;
+		const notesLen = sentNotes.length;
+		const applied = paletteAppliedName;
+		if (!railScrollEl) return;
+		if (step > 1 || notesLen > 0 || applied) {
+			const el = railScrollEl;
+			queueMicrotask(() => {
+				el.scrollTop = el.scrollHeight;
+			});
+		}
 	});
 
 	let toastSeq = 0;
@@ -356,6 +380,12 @@
 		}),
 	);
 
+	const hasMultiTheme = $derived(
+		canvasEngine === 'openpencil' &&
+			openPencilModel.themes.some((t) => t.toLowerCase() === 'light') &&
+			openPencilModel.themes.some((t) => t.toLowerCase() === 'dark'),
+	);
+
 	const penNotice = $derived<{ kind: 'loading' } | { kind: 'failed'; reason: 'unreachable' | 'unreadable' } | null>(
 		!penLoad
 			? null
@@ -372,16 +402,20 @@
 		pen = null;
 	}
 
+	function cycleCanvasTheme() {
+		themeOverride = themeOverride === 'light' ? 'dark' : themeOverride === 'dark' ? null : 'light';
+	}
+
 	let fittedFor = $state<string | null>(null);
 	$effect(() => {
-		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}`;
+		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${isNarrow ? 'n' : 'w'}`;
 		if (canvasEngine !== 'openpencil' || !stageEl || fittedFor === key || openPencilModel.frames.length === 0) return;
 		fittedFor = key;
 		fitPen();
 	});
 
 	function fitFrameBounds(left: number, top: number, right: number, bottom: number, room: { w: number; h: number }) {
-		const nextZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h, bottom - top));
+		const nextZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h - FIT_TOP - 40, bottom - top));
 		zoom = nextZoom;
 		panX = (room.w - (right - left) * nextZoom) / 2 - left * nextZoom;
 		panY = Math.max(FIT_TOP, (room.h - (bottom - top) * nextZoom) / 2) - top * nextZoom;
@@ -391,7 +425,7 @@
 		const frames = openPencilModel.frames;
 		if (!stageEl || frames.length === 0) return;
 		const frame = frames[index] ?? frames[0];
-		const room = { w: stageEl.clientWidth || 1200, h: stageEl.clientHeight || 800 };
+		const room = { w: stageEl.clientWidth || 900, h: stageEl.clientHeight || 720 };
 		fitFrameBounds(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height, room);
 	}
 
@@ -402,9 +436,9 @@
 		const top = Math.min(...frames.map((f) => f.y));
 		const right = Math.max(...frames.map((f) => f.x + f.width));
 		const bottom = Math.max(...frames.map((f) => f.y + f.height));
-		const room = { w: stageEl.clientWidth || 1200, h: stageEl.clientHeight || 800 };
-		const allZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h, bottom - top));
-		if (frames.length > 1 && (right - left) * allZoom > room.w - 32) {
+		const room = { w: stageEl.clientWidth || 900, h: stageEl.clientHeight || 720 };
+		const allZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h - FIT_TOP - 40, bottom - top));
+		if (frames.length > 1 && ((right - left) * allZoom > room.w - 32 || (isCompact && allZoom < 0.45))) {
 			focusDirectionFrame(selectedDirectionIndex);
 			return;
 		}
@@ -684,8 +718,8 @@
 		}
 	}
 
-	async function sendDirectionMessage(text: string) {
-		if (!text || sendingDirection) return;
+	async function sendDirectionMessage(text: string): Promise<boolean> {
+		if (!text || sendingDirection) return false;
 		sendingDirection = true;
 		directionError = '';
 		directionSent = false;
@@ -697,14 +731,43 @@
 			});
 			if (!response.ok) {
 				directionError = m.studio_refine_failed();
-				return;
+				return false;
 			}
 			directionSent = true;
 			pushToast(m.studio_refine_sent(), 'info');
+			return true;
 		} catch {
 			directionError = m.studio_refine_failed();
+			return false;
 		} finally {
 			sendingDirection = false;
+		}
+	}
+
+	async function submitSoraNote(text: string) {
+		const trimmed = text.trim();
+		if (!trimmed || composerSending) return;
+		composerSending = true;
+		composerError = '';
+		const formatted = refineMessage(trimmed, feedback, (numbers) => m.studio_refine_default({ numbers }));
+		try {
+			const response = await fetch(`${apiBase}/refine`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ text: formatted ?? trimmed }),
+			});
+			if (!response.ok) {
+				composerError = m.studio_refine_failed();
+				return;
+			}
+			sentNotes = [...sentNotes, trimmed];
+			composerText = '';
+			directionSent = true;
+			pushToast(m.studio_refine_sent(), 'info');
+		} catch {
+			composerError = m.studio_refine_failed();
+		} finally {
+			composerSending = false;
 		}
 	}
 
@@ -714,6 +777,7 @@
 
 	let approvedHere = $state<StudioApproval | null>(null);
 	const approval = $derived(approvedHere ?? approvedBefore);
+	const isCurrentApproved = $derived(Boolean(current && approval?.version === current.version));
 	const waiting = $derived(feedback.filter((f) => f.status === 'open').length);
 	let confirming = $state(false);
 	let approving = $state(false);
@@ -759,6 +823,35 @@
 	);
 	const showDirectionSkeleton = $derived(Boolean(!current && directionList.length === 0 && soraActivity?.active));
 
+	const directionSlots = $derived<CanvasDirectionSlot[]>(
+		showDirectionPicker
+			? directionList.map((dir, idx) => ({ id: dir.id, slot: idx + 1, name: dir.name }))
+			: [],
+	);
+
+	const showCanvasInlineRadios = $derived(
+		showDirectionPicker &&
+			canvasEngine === 'openpencil' &&
+			!isNarrow &&
+			openPencilModel.frames.length >= directionList.length &&
+			!penNotice,
+	);
+
+	const showTopRadioStrip = $derived(
+		showDirectionPicker && !showCanvasInlineRadios && penNotice?.kind !== 'failed',
+	);
+
+	const stepTitle = $derived(
+		guidedStep === 1 ? 'Pick a direction' : guidedStep === 2 ? 'Choose your colors' : 'Ready to build',
+	);
+
+	function handleComposerKeydown(event: KeyboardEvent) {
+		if (event.key === 'Enter' && !event.shiftKey) {
+			event.preventDefault();
+			void submitSoraNote(composerText);
+		}
+	}
+
 	let buildingDirection = $state(false);
 	let buildDirectionError = $state('');
 	let sentToKodaSlot = $state<number | null>(null);
@@ -771,14 +864,15 @@
 			const frames = openPencilModel.frames;
 			const left = Math.min(...frames.map((f) => f.x));
 			const right = Math.max(...frames.map((f) => f.x + f.width));
-			const roomW = stageEl.clientWidth || 1200;
-			if ((right - left) * fitZoom(roomW, right - left) > roomW - 32) {
+			const roomW = stageEl.clientWidth || 900;
+			const allZoom = fitZoom(roomW, right - left);
+			if ((right - left) * allZoom > roomW - 32 || (isCompact && allZoom < 0.45)) {
 				focusDirectionFrame(idx);
 			}
 		}
 	}
 
-	function handleDirectionKeydown(event: KeyboardEvent, idx: number) {
+	function handleStripRadioKeydown(event: KeyboardEvent, idx: number) {
 		if (directionList.length < 2) return;
 		let nextIdx: number | null = null;
 		if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
@@ -788,7 +882,10 @@
 		}
 		if (nextIdx === null) return;
 		event.preventDefault();
-		pickDirectionSlot(directionList[nextIdx].id);
+		const nextDir = directionList[nextIdx];
+		if (!nextDir) return;
+		pickDirectionSlot(nextDir.id);
+		stripRadioButtons[nextDir.id]?.focus();
 	}
 
 	async function buildSelectedDirection() {
@@ -814,6 +911,7 @@
 			const outcome = (await response.json()) as StudioSelectAndBuildOutcome;
 			approvedHere = outcome.approval;
 			sentToKodaSlot = slotNumber;
+			guidedStep = 3;
 			confirming = false;
 			pushToast(m.studio_sent_to_koda({ number: String(slotNumber) }), 'ok');
 		} catch {
@@ -965,6 +1063,118 @@
 
 <svelte:window onmessage={heard} onkeydown={keydown} />
 
+{#snippet versionAndExportControls()}
+	{#if current}
+		{#if versions.length > 1}
+			<Popover bind:open={versionMenuOpen} align="end" ariaLabel={m.studio_versions()}>
+				{#snippet trigger()}
+					<button
+						type="button"
+						class="ds-top-trigger"
+						data-testid="version-picker-trigger"
+						aria-expanded={versionMenuOpen}
+						aria-haspopup="menu"
+						onclick={() => (versionMenuOpen = !versionMenuOpen)}
+					>
+						<span class="ds-tabular">v{current.version}</span>
+						<Icon icon={ChevronDown} size={13} />
+					</button>
+				{/snippet}
+				{#snippet content()}
+					<div class="ds-menu-list" role="menu" aria-label={m.studio_versions()}>
+						<span class="ds-menu-heading">{m.studio_versions()}</span>
+						{#each versions as item (item.version)}
+							<button
+								type="button"
+								role="menuitem"
+								class="ds-menu-item"
+								data-active={item.version === current.version ? 'true' : undefined}
+								onclick={() => openVersion(item.version)}
+							>
+								<span class="ds-menu-item-main">
+									<span class="ds-menu-item-title">{m.studio_version({ version: item.version })}</span>
+									<span class="ds-menu-item-sub">{item.title}</span>
+								</span>
+								<span class="ds-menu-item-tags">
+									{#if item.version === newest}
+										<Badge tone="neutral">{m.studio_latest()}</Badge>
+									{/if}
+									{#if approval?.version === item.version}
+										<Badge tone="accent">{m.studio_approved()}</Badge>
+									{/if}
+								</span>
+							</button>
+						{/each}
+					</div>
+				{/snippet}
+			</Popover>
+		{/if}
+
+		{#if canvasEngine === 'frames' && !isCompact}
+			<div class="ds-device-group" role="group" aria-label={m.studio_title()}>
+				{#each DEVICES as option (option.device)}
+					<button
+						type="button"
+						class="ds-device-btn"
+						aria-pressed={device === option.device}
+						aria-label={option.label}
+						title={option.label}
+						onclick={() => (device = option.device)}
+					>
+						<Icon icon={option.icon} size={14} />
+					</button>
+				{/each}
+			</div>
+		{/if}
+
+		<Popover
+			bind:open={exportMenuOpen}
+			align="end"
+			ariaLabel={m.studio_export_title({ version: String(current.version) })}
+		>
+			{#snippet trigger()}
+				<button
+					type="button"
+					class="ds-top-trigger"
+					aria-label={m.studio_export()}
+					aria-expanded={exportMenuOpen}
+					aria-haspopup="menu"
+					onclick={() => (exportMenuOpen = !exportMenuOpen)}
+				>
+					<Icon icon={Download} size={14} />
+					<span class="ds-export-label">{m.studio_export()}</span>
+					<span class="ds-export-caret" aria-hidden="true"><Icon icon={ChevronDown} size={13} /></span>
+				</button>
+			{/snippet}
+			{#snippet content()}
+				<div class="ds-menu-list" role="menu" aria-label={m.studio_export_title({ version: String(current.version) })}>
+					<span class="ds-menu-heading">{m.studio_export_title({ version: String(current.version) })}</span>
+					{#if isPenPreview(current)}
+						<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void runExport('png')}>
+							<span class="ds-menu-item-row">
+								<Icon icon={Image} size={15} />
+								<span>{m.studio_export_png()}</span>
+							</span>
+						</button>
+						<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void runExport('pdf')}>
+							<span class="ds-menu-item-row">
+								<Icon icon={FileText} size={15} />
+								<span>{m.studio_export_pdf()}</span>
+							</span>
+						</button>
+					{/if}
+					<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void copyStudioLink()}>
+						<span class="ds-menu-item-row">
+							<Icon icon={copiedLink ? Check : Link2} size={15} />
+							<span>{copiedLink ? m.copy_done() : m.workspace_copy_link()}</span>
+						</span>
+					</button>
+				</div>
+			{/snippet}
+		</Popover>
+	{/if}
+{/snippet}
+
 {#snippet pinForm()}
 	{#if selection}
 		<div class="ds-pin-head">
@@ -992,7 +1202,7 @@
 	{/if}
 {/snippet}
 
-<div class="ds-shell" data-embedded={embedded ? 'true' : undefined} data-testid="design-canvas">
+{#snippet topBarHeader()}
 	<TopBar surface="frosted">
 		{#snippet leading()}
 			{#if !embedded}
@@ -1013,7 +1223,7 @@
 					agent="sora"
 					size={20}
 					live
-					mood={soraActivity?.active ? 'thinking' : approval?.version === current?.version ? 'happy' : 'idle'}
+					mood={soraActivity?.active ? 'thinking' : isCurrentApproved ? 'happy' : 'idle'}
 				/>
 			</span>
 			<div class="ds-brand">
@@ -1024,7 +1234,16 @@
 				{/if}
 				{#if current}
 					<span class="ds-sub">
-						{activeDirection?.name ?? current.direction_id} · {m.studio_version({ version: current.version })}
+						{#if isCurrentApproved}
+							<span class="ds-sub-approved">
+								<Icon icon={BadgeCheck} size={12} />
+								<span>{m.studio_approved()}</span>
+							</span>
+							<span class="ds-sub-sep" aria-hidden="true">·</span>
+							<span>v{current.version}</span>
+						{:else}
+							{activeDirection?.name ?? current.direction_id} · {m.studio_version({ version: current.version })}
+						{/if}
 					</span>
 				{/if}
 			</div>
@@ -1032,119 +1251,14 @@
 
 		{#snippet trailing()}
 			{#if current}
-				{#if versions.length > 1}
-					<Popover bind:open={versionMenuOpen} align="end" ariaLabel={m.studio_versions()}>
-						{#snippet trigger()}
-							<button
-								type="button"
-								class="ds-top-trigger"
-								data-testid="version-picker-trigger"
-								aria-expanded={versionMenuOpen}
-								aria-haspopup="menu"
-								onclick={() => (versionMenuOpen = !versionMenuOpen)}
-							>
-								<span class="ds-tabular">v{current.version}</span>
-								<Icon icon={ChevronDown} size={14} />
-							</button>
-						{/snippet}
-						{#snippet content()}
-							<div class="ds-menu-list" role="menu" aria-label={m.studio_versions()}>
-								<span class="ds-menu-heading">{m.studio_versions()}</span>
-								{#each versions as item (item.version)}
-									<button
-										type="button"
-										role="menuitem"
-										class="ds-menu-item"
-										data-active={item.version === current.version ? 'true' : undefined}
-										onclick={() => openVersion(item.version)}
-									>
-										<span class="ds-menu-item-main">
-											<span class="ds-menu-item-title">{m.studio_version({ version: item.version })}</span>
-											<span class="ds-menu-item-sub">{item.title}</span>
-										</span>
-										<span class="ds-menu-item-tags">
-											{#if item.version === newest}
-												<Badge tone="neutral">{m.studio_latest()}</Badge>
-											{/if}
-											{#if approval?.version === item.version}
-												<Badge tone="accent">{m.studio_approved()}</Badge>
-											{/if}
-										</span>
-									</button>
-								{/each}
-							</div>
-						{/snippet}
-					</Popover>
-				{/if}
-
-				{#if canvasEngine === 'frames' && !isCompact}
-					<div class="ds-device-group" role="group" aria-label={m.studio_title()}>
-						{#each DEVICES as option (option.device)}
-							<button
-								type="button"
-								class="ds-device-btn"
-								aria-pressed={device === option.device}
-								aria-label={option.label}
-								title={option.label}
-								onclick={() => (device = option.device)}
-							>
-								<Icon icon={option.icon} size={14} />
-							</button>
-						{/each}
-					</div>
-				{/if}
-
-				<Popover
-					bind:open={exportMenuOpen}
-					align="end"
-					ariaLabel={m.studio_export_title({ version: String(current.version) })}
-				>
-					{#snippet trigger()}
-						<button
-							type="button"
-							class="ds-top-trigger"
-							aria-label={m.studio_export()}
-							aria-expanded={exportMenuOpen}
-							aria-haspopup="menu"
-							onclick={() => (exportMenuOpen = !exportMenuOpen)}
-						>
-							<Icon icon={Download} size={14} />
-							<span class="ds-export-label">{m.studio_export()}</span>
-							<Icon icon={ChevronDown} size={13} />
-						</button>
-					{/snippet}
-					{#snippet content()}
-						<div class="ds-menu-list" role="menu" aria-label={m.studio_export_title({ version: String(current.version) })}>
-							<span class="ds-menu-heading">{m.studio_export_title({ version: String(current.version) })}</span>
-							{#if isPenPreview(current)}
-								<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void runExport('png')}>
-									<span class="ds-menu-item-row">
-										<Icon icon={Image} size={15} />
-										<span>{m.studio_export_png()}</span>
-									</span>
-								</button>
-								<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void runExport('pdf')}>
-									<span class="ds-menu-item-row">
-										<Icon icon={FileText} size={15} />
-										<span>{m.studio_export_pdf()}</span>
-									</span>
-								</button>
-							{/if}
-							<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void copyStudioLink()}>
-								<span class="ds-menu-item-row">
-									<Icon icon={copiedLink ? Check : Link2} size={15} />
-									<span>{copiedLink ? m.copy_done() : m.workspace_copy_link()}</span>
-								</span>
-							</button>
-						</div>
-					{/snippet}
-				</Popover>
-
-				{#if approval?.version === current.version}
-					<Badge tone="accent">
-						<Icon icon={BadgeCheck} size={13} />
-						<span>{m.studio_approved()}</span>
-					</Badge>
+				{@render versionAndExportControls()}
+				{#if isCurrentApproved}
+					<span class="ds-top-approved-badge">
+						<Badge tone="accent">
+							<Icon icon={BadgeCheck} size={13} />
+							<span>{m.studio_approved()}</span>
+						</Badge>
+					</span>
 				{:else if !showDirectionPicker}
 					<Button
 						variant="primary"
@@ -1160,153 +1274,276 @@
 			{/if}
 		{/snippet}
 	</TopBar>
+{/snippet}
 
-	{#if directionSent || directionError}
-		<div class="ds-notice-strip">
-			{#if directionError}
-				<StateBanner kind="error" title={directionError} />
-			{:else}
-				<div class="ds-status-bar" role="status">
-					<span class="ds-status-copy">{m.studio_refine_sent()}</span>
+{#snippet guidedRail()}
+	<aside class="ds-rail" aria-label={m.studio_sora_panel()} data-testid="sora-guided-rail">
+		{#if !isNarrow}
+			<header class="ds-rail-top">
+				<div class="ds-rail-top-left">
+					<Button
+						variant="ghost"
+						size="sm"
+						iconOnly
+						href={onBack ? undefined : resolvedBackHref}
+						ariaLabel={m.studio_back()}
+						onclick={onBack}
+					>
+						<Icon icon={ArrowLeft} size={16} />
+					</Button>
+					<h1 class="ds-rail-project-title">{current ? current.title : m.studio_title()}</h1>
+				</div>
+				<div class="ds-rail-top-right">
+					{@render versionAndExportControls()}
+				</div>
+			</header>
+		{/if}
+
+		<div class="ds-rail-scroll" bind:this={railScrollEl} data-nv-scroll>
+			<div class="ds-sora-identity">
+				<Mascot
+					agent="sora"
+					size={32}
+					live
+					mood={soraActivity?.active || sendingDirection || swappingPalette ? 'thinking' : isCurrentApproved ? 'happy' : 'idle'}
+				/>
+				<span class="ds-sora-name">Sora</span>
+			</div>
+
+			{#if current && penNotice?.kind !== 'failed'}
+				<div class="ds-ready-card" role="status">
+					<span class="ds-ready-icon" aria-hidden="true">
+						<Icon icon={CheckCircle2} size={16} />
+					</span>
+					<div class="ds-ready-copy">
+						<span class="ds-ready-title">
+							{directionList.length >= 2 ? `Your ${directionList.length} directions are ready` : 'Your design preview is ready'}
+						</span>
+						<span class="ds-ready-sub">
+							{activeDirection?.name ?? current.title} · v{current.version}
+						</span>
+					</div>
+					{#if isCurrentApproved}
+						<Badge tone="accent">{m.studio_approved()}</Badge>
+					{/if}
+				</div>
+			{/if}
+
+			{#if showDirectionPicker && selectedDirection}
+				<p class="ds-sora-bubble">
+					Pick the direction that feels most like {current?.title ?? 'your app'}. Next you can try other colors, and once your app is built you can change any words or photos.
+				</p>
+
+				<div class="ds-user-bubble-row">
+					<span class="ds-user-bubble" data-testid="selected-direction-pill">
+						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })}
+					</span>
+				</div>
+
+				<section class="ds-step-card" aria-label={stepTitle} data-testid="guided-step-card">
+					<div class="ds-step-head">
+						<span class="ds-step-title">{stepTitle}</span>
+						<span class="ds-step-count">Step {guidedStep} of 3</span>
+					</div>
+					<div class="ds-step-segments" aria-hidden="true">
+						{#each [1, 2, 3] as stepNum (stepNum)}
+							<span class="ds-step-seg">
+								<span
+									class="ds-step-seg-fill"
+									style:transform={`scaleX(${guidedStep >= stepNum ? 1 : 0})`}
+								></span>
+							</span>
+						{/each}
+					</div>
+				</section>
+
+				<p class="ds-sora-bubble">
+					{#if guidedStep === 1}
+						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })} ({selectedDirection.name}) is highlighted on the canvas. Keep it to explore colors, or switch directions below.
+					{:else if guidedStep === 2}
+						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })} it is. Want to try other colors before Koda builds your app?
+					{:else}
+						{m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })} is ready. Send it to Koda to start building.
+					{/if}
+				</p>
+
+				{#if guidedStep === 2 && current && isPenPreview(current)}
+					<div
+						class="ds-palette-grid"
+						role="menu"
+						aria-label={m.studio_swap_palette_title()}
+						data-testid="palette-swap-popover"
+					>
+						{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
+							<button
+								type="button"
+								role="menuitem"
+								class="ds-palette-chip"
+								data-testid={`palette-preset-${preset.id}`}
+								disabled={swappingPalette || buildingDirection}
+								onclick={() => void applyPalettePreset(preset.id)}
+							>
+								<span class="ds-swatches" aria-hidden="true">
+									{#each preset.swatches as hex (hex)}
+										<span class="ds-swatch-lg" style:background-color={hex}></span>
+									{/each}
+								</span>
+								<span class="ds-palette-chip-name">{preset.name}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+			{/if}
+
+			{#each sentNotes as note, idx (`note-${idx}`)}
+				<div class="ds-user-bubble-row">
+					<span class="ds-user-bubble">{note}</span>
+				</div>
+			{/each}
+
+			{#if paletteAppliedName}
+				<p class="ds-palette-status" role="status" data-testid="palette-applied-status">
+					<Icon icon={BadgeCheck} size={14} />
+					<span>{m.studio_palette_applied({ name: paletteAppliedName })}</span>
+				</p>
+			{/if}
+
+			{#if directionSent}
+				<div class="ds-inline-status" role="status">
+					<span>{m.studio_refine_sent()}</span>
 					<Button variant="secondary" size="sm" onclick={() => void refresh()}>
 						<span>{m.studio_refine_refresh()}</span>
 					</Button>
 				</div>
 			{/if}
-		</div>
-	{/if}
 
-	{#if sentToKodaSlot !== null && approval?.version === current?.version}
-		<div class="ds-handoff-strip" role="status" data-testid="sent-to-koda-banner">
-			<div class="ds-handoff-copy">
-				<Mascot agent="koda" size={20} live mood="happy" />
-				<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
-			</div>
-			{#if !embedded}
-				<Button variant="secondary" size="sm" href={resolvedBackHref}>
-					<span>{m.studio_refine_chat()}</span>
-				</Button>
+			{#if sentToKodaSlot !== null && isCurrentApproved}
+				<div class="ds-handoff-card" role="status" data-testid="sent-to-koda-banner">
+					<div class="ds-handoff-copy">
+						<Mascot agent="koda" size={20} live mood="happy" />
+						<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
+					</div>
+					{#if !embedded}
+						<Button variant="secondary" size="sm" href={resolvedBackHref}>
+							<span>{m.studio_refine_chat()}</span>
+						</Button>
+					{/if}
+				</div>
+			{/if}
+
+			{#if buildDirectionError || swapPaletteError || directionError || composerError}
+				<StateBanner
+					kind="error"
+					title={buildDirectionError || swapPaletteError || directionError || composerError}
+				/>
 			{/if}
 		</div>
-	{/if}
 
-	{#if showDirectionPicker && selectedDirection}
-		<section
-			class="ds-picker"
-			aria-label={m.studio_direction_picker_label()}
-			data-testid="direction-picker-bar"
-		>
-			<div class="ds-picker-main">
-				<div
-					class="ds-direction-list"
-					role="radiogroup"
-					aria-label={m.studio_direction_picker_label()}
-					data-nv-scroll
-				>
-					{#each directionList as dir, idx (dir.id)}
-						{@const chosen = dir.id === effectiveDirectionId}
-						<button
-							type="button"
-							role="radio"
-							aria-checked={chosen}
-							tabindex={chosen ? 0 : -1}
-							data-testid={`direction-card-${idx + 1}`}
-							data-chosen={chosen ? 'true' : undefined}
-							class="ds-direction-card"
-							onclick={() => pickDirectionSlot(dir.id)}
-							onkeydown={(event) => handleDirectionKeydown(event, idx)}
-						>
-							<span class="ds-radio-dot" data-chosen={chosen ? 'true' : undefined} aria-hidden="true"></span>
-							<span class="ds-dir-copy">
-								<span class="ds-dir-head">
-									<span class="ds-dir-slot">{m.studio_direction_slot({ number: String(idx + 1) })}</span>
-									<span class="ds-dir-name">{dir.name}</span>
-								</span>
-								<span class="ds-dir-meta">
-									<span class="ds-swatches" aria-hidden="true">
-										{#each dir.palette.slice(0, 3) as swatch (`${swatch.name}-${swatch.hex}`)}
-											<span class="ds-swatch" style:background-color={swatch.hex}></span>
-										{/each}
-									</span>
-									<span class="ds-dir-font">{dir.typography.heading}</span>
-								</span>
-							</span>
-						</button>
-					{/each}
-				</div>
-
-				<div
-					class="ds-picker-actions"
-					data-count={current && isPenPreview(current) ? '3' : '2'}
-				>
-					{#if current && isPenPreview(current)}
-						<div class="ds-palette-wrap">
-							<Popover bind:open={paletteMenuOpen} align="end" ariaLabel={m.studio_swap_palette_title()}>
-								{#snippet trigger()}
+		<div class="ds-rail-footer">
+			{#if showDirectionPicker && selectedDirection}
+				<div class="ds-choice-stack" data-testid="direction-picker-bar">
+					{#if guidedStep === 1}
+						<div class="ds-choice-pills">
+							<button
+								type="button"
+								class="ds-choice-pill ds-choice-pill-primary"
+								data-testid="keep-direction-btn"
+								onclick={() => (guidedStep = 2)}
+							>
+								Keep {m.studio_direction_slot({ number: String(selectedDirectionIndex + 1) })}
+							</button>
+							{#each directionList as dir, idx (dir.id)}
+								{#if dir.id !== effectiveDirectionId}
 									<button
 										type="button"
-										class="ds-action-btn ds-action-secondary"
-										data-testid="swap-palette-trigger"
-										aria-expanded={paletteMenuOpen}
-										aria-haspopup="menu"
-										disabled={swappingPalette || buildingDirection}
-										onclick={() => {
-											paletteMenuOpen = !paletteMenuOpen;
-											swapPaletteError = '';
-										}}
+										class="ds-choice-pill"
+										onclick={() => pickDirectionSlot(dir.id)}
 									>
-										<Icon icon={Palette} size={15} />
-										<span>{swappingPalette ? m.studio_swapping_palette() : m.studio_swap_palette()}</span>
+										{m.studio_direction_slot({ number: String(idx + 1) })}
 									</button>
-								{/snippet}
-								{#snippet content()}
-									<div
-										class="ds-palette-menu"
-										data-testid="palette-swap-popover"
-										role="menu"
-										aria-label={m.studio_swap_palette_title()}
-									>
-										<span class="ds-menu-heading">{m.studio_swap_palette_title()}</span>
-										{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
-											<button
-												type="button"
-												role="menuitem"
-												class="ds-palette-item"
-												data-testid={`palette-preset-${preset.id}`}
-												disabled={swappingPalette}
-												onclick={() => void applyPalettePreset(preset.id)}
-											>
-												<span class="ds-palette-item-left">
-													<span class="ds-swatches" aria-hidden="true">
-														{#each preset.swatches as hex (hex)}
-															<span class="ds-swatch-lg" style:background-color={hex}></span>
-														{/each}
-													</span>
-													<span class="ds-palette-name">{preset.name}</span>
-												</span>
-												<Badge tone="neutral">{preset.mode === 'dark' ? 'Dark' : 'Light'}</Badge>
-											</button>
-										{/each}
-									</div>
-								{/snippet}
-							</Popover>
+								{/if}
+							{/each}
+							{#if current && isPenPreview(current)}
+								<button
+									type="button"
+									class="ds-choice-pill"
+									data-testid="swap-palette-trigger"
+									disabled={swappingPalette || buildingDirection}
+									onclick={() => {
+										swapPaletteError = '';
+										guidedStep = 2;
+									}}
+								>
+									<Icon icon={Palette} size={14} />
+									<span>{m.studio_swap_palette()}</span>
+								</button>
+							{/if}
+							<button
+								type="button"
+								class="ds-choice-pill"
+								data-testid="generate-more-directions"
+								disabled={sendingDirection || buildingDirection || swappingPalette}
+								onclick={generateThreeMore}
+							>
+								<Icon icon={RefreshCw} size={14} />
+								<span>{m.studio_generate_more()}</span>
+							</button>
+						</div>
+					{:else if guidedStep === 2}
+						<div class="ds-choice-pills">
+							<button
+								type="button"
+								class="ds-choice-pill ds-choice-pill-primary"
+								data-testid="keep-colors-btn"
+								onclick={() => (guidedStep = 3)}
+							>
+								Keep these colors
+							</button>
+							<button
+								type="button"
+								class="ds-choice-pill"
+								onclick={() => (guidedStep = 1)}
+							>
+								Back to directions
+							</button>
+							<button
+								type="button"
+								class="ds-choice-pill"
+								data-testid="generate-more-directions"
+								disabled={sendingDirection || buildingDirection || swappingPalette}
+								onclick={generateThreeMore}
+							>
+								<Icon icon={RefreshCw} size={14} />
+								<span>{m.studio_generate_more()}</span>
+							</button>
+						</div>
+					{:else}
+						<div class="ds-choice-pills">
+							<button
+								type="button"
+								class="ds-choice-pill"
+								data-testid="swap-palette-trigger"
+								onclick={() => (guidedStep = 2)}
+							>
+								<Icon icon={Palette} size={14} />
+								<span>Change colors</span>
+							</button>
+							<button
+								type="button"
+								class="ds-choice-pill"
+								data-testid="generate-more-directions"
+								disabled={sendingDirection || buildingDirection || swappingPalette}
+								onclick={generateThreeMore}
+							>
+								<Icon icon={RefreshCw} size={14} />
+								<span>{m.studio_generate_more()}</span>
+							</button>
 						</div>
 					{/if}
 
 					<button
 						type="button"
-						class="ds-action-btn ds-action-secondary"
-						data-testid="generate-more-directions"
-						disabled={sendingDirection || buildingDirection || swappingPalette}
-						onclick={generateThreeMore}
-					>
-						<Icon icon={RefreshCw} size={15} />
-						<span>{m.studio_generate_more()}</span>
-					</button>
-
-					<button
-						type="button"
-						class="ds-action-btn ds-action-primary"
+						class="ds-action-btn ds-action-primary ds-action-full"
 						data-testid="build-with-direction-cta"
 						disabled={buildingDirection || swappingPalette}
 						aria-busy={buildingDirection ? 'true' : undefined}
@@ -1322,50 +1559,87 @@
 						{/if}
 					</button>
 				</div>
-			</div>
-
-			{#if paletteAppliedName}
-				<p class="ds-palette-status" role="status" data-testid="palette-applied-status">
-					<Icon icon={BadgeCheck} size={14} />
-					<span>{m.studio_palette_applied({ name: paletteAppliedName })}</span>
-				</p>
+			{:else if current && !isCurrentApproved}
+				<Button
+					variant="primary"
+					size="lg"
+					width="full"
+					onclick={() => {
+						approveError = '';
+						confirming = true;
+					}}
+				>
+					<span>{m.studio_approve()}</span>
+				</Button>
 			{/if}
 
-			{#if buildDirectionError || swapPaletteError}
-				<div class="ds-picker-error">
-					<StateBanner kind="error" title={buildDirectionError || swapPaletteError} />
+			<form
+				class="ds-composer"
+				data-nv-composer
+				data-testid="sora-rail-composer"
+				onsubmit={(event) => {
+					event.preventDefault();
+					void submitSoraNote(composerText);
+				}}
+			>
+				<div class="ds-composer-inner" data-nv-composer-inner>
+					<textarea
+						bind:value={composerText}
+						rows={1}
+						maxlength={FEEDBACK_CHARS}
+						enterkeyhint="send"
+						class="ds-composer-input"
+						aria-label={m.studio_refine_title()}
+						placeholder="Tell Sora what you’d like…"
+						onkeydown={handleComposerKeydown}
+					></textarea>
+					<button
+						type="submit"
+						class="ds-composer-send"
+						aria-label={m.studio_message_sora()}
+						disabled={!composerText.trim() || composerSending || sendingDirection}
+						aria-busy={composerSending ? 'true' : undefined}
+					>
+						<Icon icon={ArrowUp} size={15} />
+					</button>
 				</div>
-			{/if}
-		</section>
-	{/if}
+			</form>
+		</div>
+	</aside>
+{/snippet}
 
+<div class="ds-shell" data-embedded={embedded ? 'true' : undefined} data-testid="design-canvas">
 	{#if showDirectionSkeleton}
+		{@render topBarHeader()}
 		<section class="ds-loading-stage" aria-busy="true" data-testid="directions-skeleton">
-			<div class="ds-loading-head">
-				<Mascot agent="sora" size={32} live mood="thinking" />
-				<p class="ds-loading-title" role="status">
-					{soraActivity?.label || m.studio_directions_loading()}
-				</p>
-			</div>
-			<div class="ds-skeleton-grid">
-				{#each [1, 2, 3] as slot (slot)}
-					<Card elevation="panel" padding="md">
-						<div class="ds-skel-card">
-							<div class="ds-skel-head">
-								<span class="ds-skel-slot">{m.studio_direction_slot({ number: String(slot) })}</span>
-								<Skeleton shape="line" width="68px" height="12px" />
+			<div class="ds-loading-inner">
+				<div class="ds-loading-head">
+					<Mascot agent="sora" size={32} live mood="thinking" />
+					<p class="ds-loading-title" role="status">
+						{soraActivity?.label || m.studio_directions_loading()}
+					</p>
+				</div>
+				<div class="ds-skeleton-grid">
+					{#each [1, 2, 3] as slot (slot)}
+						<Card elevation="panel" padding="md">
+							<div class="ds-skel-card">
+								<div class="ds-skel-head">
+									<span class="ds-skel-slot">{m.studio_direction_slot({ number: String(slot) })}</span>
+									<Skeleton shape="line" width="68px" height="12px" />
+								</div>
+								<div class="ds-skel-preview">
+									<Skeleton shape="card" height="184px" />
+								</div>
+								<Skeleton shape="line" width="78%" height="12px" />
+								<Skeleton shape="line" width="52%" height="12px" />
 							</div>
-							<div class="ds-skel-preview">
-								<Skeleton shape="card" height="184px" />
-							</div>
-							<Skeleton shape="line" width="78%" height="12px" />
-							<Skeleton shape="line" width="52%" height="12px" />
-						</div>
-					</Card>
-				{/each}
+						</Card>
+					{/each}
+				</div>
 			</div>
 		</section>
 	{:else if !current && directionList.length === 0 && !soraActivity?.active}
+		{@render topBarHeader()}
 		<section class="ds-empty-stage" data-testid="studio-empty">
 			<div class="ds-empty-card">
 				<Mascot agent="sora" size={32} live mood="idle" />
@@ -1382,215 +1656,380 @@
 			</div>
 		</section>
 	{:else}
-		<div class="ds-stage" bind:this={stageEl}>
-			{#if canvasEngine === 'openpencil'}
-				<OpenPencilViewer
-					model={openPencilModel}
-					{sessionId}
-					{tool}
-					bind:zoom
-					bind:panX
-					bind:panY
-					bind:inspectorOpen
-					{soraActivity}
-					pins={canvasPins}
-					selectedNodeId={selection?.id ?? null}
-					loading={penNotice?.kind === 'loading'}
-					errorTitle={penNotice?.kind === 'failed' ? m.studio_pen_failed_title() : undefined}
-					errorDetail={penNotice?.kind === 'failed'
-						? penNotice.reason === 'unreachable'
-							? m.studio_pen_unreachable()
-							: m.studio_pen_unreadable()
-						: undefined}
-					onretry={retryPen}
-					onhit={handleOpenPencilHit}
-					onemptyclick={clearSelection}
-					onpinclick={(pin) => {
-						const item = feedback.find((f) => f.number === pin.number);
-						if (item) showFeedback(item);
-					}}
-					onpickDirection={(dirId) => {
-						const dir = directionList.find((d) => d.id === dirId);
-						if (dir) useDirection(dir);
-					}}
+		{#if embedded || isNarrow}
+			{@render topBarHeader()}
+		{/if}
+
+		{#if !embedded && isNarrow}
+			<div class="ds-mobile-switcher" data-testid="mobile-pane-switcher">
+				<Segmented
+					options={[
+						{ value: 'canvas', label: 'Canvas' },
+						{ value: 'sora', label: 'Sora' },
+					]}
+					bind:value={mobilePane}
+					ariaLabel={m.studio_mode()}
+					size="md"
 				/>
-			{:else if current}
-				<div
-					bind:this={viewportEl}
-					class="ds-frames-viewport"
-					data-nv-dot-canvas
-					data-panning={tool === 'move' ? 'true' : undefined}
-					data-testid="spatial-canvas-viewport"
-				>
-					<div
-						class="ds-frames-plane"
-						style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
-						data-testid="spatial-canvas-plane"
-					>
-						{#each [...splitPages.systemPages, ...splitPages.flowPages] as pageItem (pageItem.path)}
-							<article class="ds-artboard" data-artboard-page={pageItem.path} style:width={`${canvasBoardWidth}px`}>
-								<span class="ds-artboard-label">{pageItem.title}</span>
-								{#key `${current.preview_token}/${pageItem.path}`}
-									<iframe
-										bind:this={canvasFrames[pageItem.path]}
-										class="ds-artboard-frame"
-										data-inert={tool === 'move' ? 'true' : undefined}
-										style:width={`${canvasBoardWidth}px`}
-										src={previewUrl(current, pageItem.path)}
-										sandbox="allow-scripts"
-										referrerpolicy="no-referrer"
-										title={m.studio_frame_title({ title: pageItem.title })}
-									></iframe>
-								{/key}
-							</article>
-						{/each}
-					</div>
-				</div>
-			{/if}
+			</div>
+		{/if}
 
-			{#if pinPopoverOpen && selection && current && !isCompact}
-				<aside
-					data-part="pin-popover"
-					data-testid="direct-pin-popover"
-					aria-label={m.studio_feedback_label()}
-					class="ds-pin-popover"
-					style:left={pinAt
-						? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.x + POPOVER_MARGIN, (stageEl?.clientWidth ?? 0) - POPOVER_WIDTH - POPOVER_MARGIN))}px`
-						: undefined}
-					style:top={pinAt
-						? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.y, (stageEl?.clientHeight ?? 0) - POPOVER_HEIGHT - POPOVER_MARGIN))}px`
-						: undefined}
-					style:right={pinAt ? 'auto' : undefined}
-				>
-					{@render pinForm()}
-				</aside>
-			{/if}
-
-			{#if waiting > 0}
-				<div
-					data-testid="revise-with-sora-bar"
-					class="ds-revise-bar"
-					role="region"
-					aria-label={m.studio_refine_title()}
-				>
-					<Mascot agent="sora" size={20} live mood={asking ? 'thinking' : 'idle'} />
-					<span class="ds-revise-count">{m.studio_revise_bar_count({ count: waiting })}</span>
-					{#if asked}
-						<span class="ds-revise-sent" role="status">{m.studio_refine_sent()}</span>
-						<Button variant="secondary" size="sm" onclick={() => void refresh()}>
-							<span>{m.studio_refine_refresh()}</span>
-						</Button>
-					{:else}
-						<Button variant="primary" size="sm" disabled={asking} loading={asking} onclick={() => void askSora()}>
-							<span>{m.studio_revise_cta()}</span>
-						</Button>
-					{/if}
-					{#if askError}
-						<span class="ds-revise-err" role="alert">{askError}</span>
-					{/if}
-				</div>
-			{/if}
-
-			<div class="ds-toolbar-wrap">
-				<div class="ds-toolbar" role="toolbar" aria-label={m.studio_tools()} data-nv-scroll>
-					{#each TOOLS as option (option.tool)}
-						<button
-							type="button"
-							class="ds-tool-btn"
-							data-active={tool === option.tool ? 'true' : undefined}
-							aria-pressed={tool === option.tool}
-							aria-label={`${option.label} (${option.key})`}
-							title={`${option.label} (${option.key})`}
-							onclick={() => pickTool(option.tool)}
-						>
-							<Icon icon={option.icon} size={16} />
-						</button>
-					{/each}
-
-					<span class="ds-tool-sep" aria-hidden="true"></span>
-
-					<button
-						type="button"
-						class="ds-tool-btn"
-						aria-label={m.studio_zoom_out()}
-						title={m.studio_zoom_out()}
-						onclick={zoomOut}
-					>
-						<Icon icon={ZoomOut} size={16} />
-					</button>
-					<button
-						type="button"
-						class="ds-zoom-btn"
-						data-testid="canvas-zoom-label"
-						aria-label={m.studio_zoom_fit()}
-						title={m.studio_zoom_fit()}
-						onclick={fitCanvas}
-					>
-						{zoomLabel(zoom)}
-					</button>
-					<button
-						type="button"
-						class="ds-tool-btn"
-						aria-label={m.studio_zoom_in()}
-						title={m.studio_zoom_in()}
-						onclick={zoomIn}
-					>
-						<Icon icon={ZoomIn} size={16} />
-					</button>
-					<button
-						type="button"
-						class="ds-tool-btn ds-fit-btn"
-						aria-label={m.studio_zoom_fit()}
-						title={m.studio_zoom_fit()}
-						onclick={fitCanvas}
-					>
-						<Icon icon={Maximize2} size={15} />
-					</button>
-
-					{#if canvasEngine === 'openpencil'}
-						{#if openPencilModel.themes.some((t) => t.toLowerCase() === 'light') && openPencilModel.themes.some((t) => t.toLowerCase() === 'dark')}
-							<span class="ds-tool-sep" aria-hidden="true"></span>
-							<button
-								type="button"
-								class="ds-tool-btn"
-								data-selected={themeOverride === 'light' ? 'true' : undefined}
-								data-testid="canvas-theme-light"
-								aria-pressed={themeOverride === 'light'}
-								aria-label={m.studio_theme_light()}
-								title={m.studio_theme_light()}
-								onclick={() => (themeOverride = themeOverride === 'light' ? null : 'light')}
-							>
-								<Icon icon={Sun} size={16} />
-							</button>
-							<button
-								type="button"
-								class="ds-tool-btn"
-								data-selected={themeOverride === 'dark' ? 'true' : undefined}
-								data-testid="canvas-theme-dark"
-								aria-pressed={themeOverride === 'dark'}
-								aria-label={m.studio_theme_dark()}
-								title={m.studio_theme_dark()}
-								onclick={() => (themeOverride = themeOverride === 'dark' ? null : 'dark')}
-							>
-								<Icon icon={Moon} size={16} />
-							</button>
-						{/if}
-
-						<span class="ds-tool-sep" aria-hidden="true"></span>
-						<button
-							type="button"
-							class="ds-tool-btn"
-							data-selected={inspectorOpen ? 'true' : undefined}
-							aria-pressed={inspectorOpen}
-							aria-label={m.studio_inspector()}
-							title={m.studio_inspector()}
-							onclick={() => (inspectorOpen = !inspectorOpen)}
-						>
-							<Icon icon={PanelRight} size={16} />
-						</button>
-					{/if}
+		{#if embedded && directionSent}
+			<div class="ds-notice-strip">
+				<div class="ds-status-bar" role="status">
+					<span class="ds-status-copy">{m.studio_refine_sent()}</span>
+					<Button variant="secondary" size="sm" onclick={() => void refresh()}>
+						<span>{m.studio_refine_refresh()}</span>
+					</Button>
 				</div>
 			</div>
+		{/if}
+
+		{#if embedded && sentToKodaSlot !== null && isCurrentApproved}
+			<div class="ds-handoff-strip" role="status" data-testid="sent-to-koda-banner">
+				<div class="ds-handoff-copy">
+					<Mascot agent="koda" size={20} live mood="happy" />
+					<span>{m.studio_sent_to_koda({ number: String(sentToKodaSlot) })}</span>
+				</div>
+			</div>
+		{/if}
+
+		<div class="ds-workspace" data-embedded={embedded ? 'true' : undefined}>
+			{#if embedded || !isNarrow || mobilePane === 'canvas'}
+				<section class="ds-canvas-pane" aria-label={m.studio_title()}>
+					{#if showTopRadioStrip}
+						<div class="ds-radio-strip-bar">
+							<div
+								class="ds-radio-strip"
+								role="radiogroup"
+								aria-label={m.studio_direction_picker_label()}
+								data-nv-scroll
+							>
+								{#each directionList as dir, idx (dir.id)}
+									{@const chosen = dir.id === effectiveDirectionId}
+									<button
+										bind:this={stripRadioButtons[dir.id]}
+										type="button"
+										role="radio"
+										aria-checked={chosen}
+										tabindex={chosen ? 0 : -1}
+										data-testid={`direction-card-${idx + 1}`}
+										data-chosen={chosen ? 'true' : undefined}
+										class="ds-radio-pill"
+										onclick={() => pickDirectionSlot(dir.id)}
+										onkeydown={(event) => handleStripRadioKeydown(event, idx)}
+									>
+										<span class="ds-radio-dot" data-chosen={chosen ? 'true' : undefined} aria-hidden="true"></span>
+										<span class="ds-radio-slot">{m.studio_direction_slot({ number: String(idx + 1) })}</span>
+										<span class="ds-radio-name">{dir.name}</span>
+									</button>
+								{/each}
+							</div>
+						</div>
+					{/if}
+
+					<div class="ds-stage" bind:this={stageEl}>
+						{#if canvasEngine === 'openpencil'}
+							<OpenPencilViewer
+								model={openPencilModel}
+								{sessionId}
+								{tool}
+								bind:zoom
+								bind:panX
+								bind:panY
+								bind:inspectorOpen
+								{soraActivity}
+								{themeOverride}
+								onThemeOverride={(next) => (themeOverride = next)}
+								{directionSlots}
+								selectedDirectionId={effectiveDirectionId}
+								showInlineRadios={showCanvasInlineRadios}
+								onSelectDirection={pickDirectionSlot}
+								pins={canvasPins}
+								selectedNodeId={selection?.id ?? null}
+								loading={penNotice?.kind === 'loading'}
+								errorTitle={penNotice?.kind === 'failed' ? m.studio_pen_failed_title() : undefined}
+								errorDetail={penNotice?.kind === 'failed'
+									? penNotice.reason === 'unreachable'
+										? m.studio_pen_unreachable()
+										: m.studio_pen_unreadable()
+									: undefined}
+								onretry={retryPen}
+								onhit={handleOpenPencilHit}
+								onemptyclick={clearSelection}
+								onpinclick={(pin) => {
+									const item = feedback.find((f) => f.number === pin.number);
+									if (item) showFeedback(item);
+								}}
+								onpickDirection={(dirId) => {
+									const dir = directionList.find((d) => d.id === dirId);
+									if (dir) useDirection(dir);
+								}}
+							/>
+						{:else if current}
+							<div
+								bind:this={viewportEl}
+								class="ds-frames-viewport"
+								data-nv-dot-canvas
+								data-panning={tool === 'move' ? 'true' : undefined}
+								data-testid="spatial-canvas-viewport"
+							>
+								<div
+									class="ds-frames-plane"
+									style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
+									data-testid="spatial-canvas-plane"
+								>
+									{#each [...splitPages.systemPages, ...splitPages.flowPages] as pageItem (pageItem.path)}
+										<article class="ds-artboard" data-artboard-page={pageItem.path} style:width={`${canvasBoardWidth}px`}>
+											<span class="ds-artboard-label">{pageItem.title}</span>
+											{#key `${current.preview_token}/${pageItem.path}`}
+												<iframe
+													bind:this={canvasFrames[pageItem.path]}
+													class="ds-artboard-frame"
+													data-inert={tool === 'move' ? 'true' : undefined}
+													style:width={`${canvasBoardWidth}px`}
+													src={previewUrl(current, pageItem.path)}
+													sandbox="allow-scripts"
+													referrerpolicy="no-referrer"
+													title={m.studio_frame_title({ title: pageItem.title })}
+												></iframe>
+											{/key}
+										</article>
+									{/each}
+								</div>
+							</div>
+						{/if}
+
+						{#if pinPopoverOpen && selection && current && !isCompact}
+							<aside
+								data-part="pin-popover"
+								data-testid="direct-pin-popover"
+								aria-label={m.studio_feedback_label()}
+								class="ds-pin-popover"
+								style:left={pinAt
+									? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.x + POPOVER_MARGIN, (stageEl?.clientWidth ?? 0) - POPOVER_WIDTH - POPOVER_MARGIN))}px`
+									: undefined}
+								style:top={pinAt
+									? `${Math.max(POPOVER_MARGIN, Math.min(pinAt.y, (stageEl?.clientHeight ?? 0) - POPOVER_HEIGHT - POPOVER_MARGIN))}px`
+									: undefined}
+								style:right={pinAt ? 'auto' : undefined}
+							>
+								{@render pinForm()}
+							</aside>
+						{/if}
+
+						{#if waiting > 0}
+							<div
+								data-testid="revise-with-sora-bar"
+								class="ds-revise-bar"
+								role="region"
+								aria-label={m.studio_refine_title()}
+							>
+								<Mascot agent="sora" size={20} live mood={asking ? 'thinking' : 'idle'} />
+								<span class="ds-revise-count">{m.studio_revise_bar_count({ count: waiting })}</span>
+								{#if asked}
+									<span class="ds-revise-sent" role="status">{m.studio_refine_sent()}</span>
+									<Button variant="secondary" size="sm" onclick={() => void refresh()}>
+										<span>{m.studio_refine_refresh()}</span>
+									</Button>
+								{:else}
+									<Button variant="primary" size="sm" disabled={asking} loading={asking} onclick={() => void askSora()}>
+										<span>{m.studio_revise_cta()}</span>
+									</Button>
+								{/if}
+								{#if askError}
+									<span class="ds-revise-err" role="alert">{askError}</span>
+								{/if}
+							</div>
+						{/if}
+
+						<div class="ds-toolbar-wrap">
+							<div class="ds-toolbar" role="toolbar" aria-label={m.studio_tools()}>
+								<button
+									type="button"
+									class="ds-tool-btn"
+									aria-label={m.studio_zoom_out()}
+									title={m.studio_zoom_out()}
+									onclick={zoomOut}
+								>
+									<Icon icon={ZoomOut} size={15} />
+								</button>
+								<span class="ds-zoom-label" data-testid="canvas-zoom-label">{zoomLabel(zoom)}</span>
+								<button
+									type="button"
+									class="ds-tool-btn"
+									aria-label={m.studio_zoom_in()}
+									title={m.studio_zoom_in()}
+									onclick={zoomIn}
+								>
+									<Icon icon={ZoomIn} size={15} />
+								</button>
+
+								<span class="ds-tool-sep" aria-hidden="true"></span>
+
+								<button
+									type="button"
+									class="ds-fit-pill"
+									aria-label={m.studio_zoom_fit()}
+									title={m.studio_zoom_fit()}
+									onclick={fitCanvas}
+								>
+									<Icon icon={Maximize2} size={14} />
+									<span class="ds-fit-text">{m.studio_zoom_fit()}</span>
+								</button>
+
+								<span class="ds-tool-sep" aria-hidden="true"></span>
+
+								<button
+									type="button"
+									class="ds-tool-btn"
+									data-active={tool === 'comment' ? 'true' : undefined}
+									aria-pressed={tool === 'comment'}
+									aria-label={`${m.studio_tool_comment()} (C)`}
+									title={`${m.studio_tool_comment()} (C)`}
+									onclick={() => pickTool(tool === 'comment' ? 'select' : 'comment')}
+								>
+									<Icon icon={MessageSquarePlus} size={15} />
+								</button>
+
+								{#if hasMultiTheme}
+									<button
+										type="button"
+										class="ds-tool-btn"
+										data-selected={themeOverride !== null ? 'true' : undefined}
+										data-testid="canvas-theme-toggle"
+										aria-pressed={themeOverride !== null}
+										aria-label={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
+										title={themeOverride === 'dark' ? m.studio_theme_dark() : m.studio_theme_light()}
+										onclick={cycleCanvasTheme}
+									>
+										<Icon icon={themeOverride === 'dark' ? Moon : Sun} size={15} />
+									</button>
+								{/if}
+
+								{#if canvasEngine === 'openpencil'}
+									<button
+										type="button"
+										class="ds-tool-btn"
+										data-selected={inspectorOpen ? 'true' : undefined}
+										aria-pressed={inspectorOpen}
+										aria-label={m.studio_inspector()}
+										title={m.studio_inspector()}
+										onclick={() => (inspectorOpen = !inspectorOpen)}
+									>
+										<Icon icon={PanelRight} size={15} />
+									</button>
+								{/if}
+							</div>
+						</div>
+					</div>
+
+					{#if embedded && showDirectionPicker && selectedDirection}
+						<div class="ds-embedded-bar" data-testid="direction-picker-bar">
+							<div
+								class="ds-embedded-actions"
+								data-count={current && isPenPreview(current) ? '3' : '2'}
+							>
+								{#if current && isPenPreview(current)}
+									<div class="ds-palette-wrap">
+										<Popover bind:open={paletteMenuOpen} align="end" ariaLabel={m.studio_swap_palette_title()}>
+											{#snippet trigger()}
+												<button
+													type="button"
+													class="ds-action-btn ds-action-secondary"
+													data-testid="swap-palette-trigger"
+													aria-expanded={paletteMenuOpen}
+													aria-haspopup="menu"
+													disabled={swappingPalette || buildingDirection}
+													onclick={() => {
+														paletteMenuOpen = !paletteMenuOpen;
+														swapPaletteError = '';
+													}}
+												>
+													<Icon icon={Palette} size={15} />
+													<span>{swappingPalette ? m.studio_swapping_palette() : m.studio_swap_palette()}</span>
+												</button>
+											{/snippet}
+											{#snippet content()}
+												<div
+													class="ds-palette-menu"
+													data-testid="palette-swap-popover"
+													role="menu"
+													aria-label={m.studio_swap_palette_title()}
+												>
+													<span class="ds-menu-heading">{m.studio_swap_palette_title()}</span>
+													{#each STUDIO_PALETTE_PRESETS as preset (preset.id)}
+														<button
+															type="button"
+															role="menuitem"
+															class="ds-palette-item"
+															data-testid={`palette-preset-${preset.id}`}
+															disabled={swappingPalette}
+															onclick={() => void applyPalettePreset(preset.id)}
+														>
+															<span class="ds-palette-item-left">
+																<span class="ds-swatches" aria-hidden="true">
+																	{#each preset.swatches as hex (hex)}
+																		<span class="ds-swatch-lg" style:background-color={hex}></span>
+																	{/each}
+																</span>
+																<span class="ds-palette-name">{preset.name}</span>
+															</span>
+															<Badge tone="neutral">{preset.mode === 'dark' ? 'Dark' : 'Light'}</Badge>
+														</button>
+													{/each}
+												</div>
+											{/snippet}
+										</Popover>
+									</div>
+								{/if}
+
+								<button
+									type="button"
+									class="ds-action-btn ds-action-secondary"
+									data-testid="generate-more-directions"
+									disabled={sendingDirection || buildingDirection || swappingPalette}
+									onclick={generateThreeMore}
+								>
+									<Icon icon={RefreshCw} size={15} />
+									<span>{m.studio_generate_more()}</span>
+								</button>
+
+								<button
+									type="button"
+									class="ds-action-btn ds-action-primary"
+									data-testid="build-with-direction-cta"
+									disabled={buildingDirection || swappingPalette}
+									aria-busy={buildingDirection ? 'true' : undefined}
+									onclick={() => void buildSelectedDirection()}
+								>
+									<span>
+										{buildingDirection
+											? m.studio_building_with_design()
+											: m.studio_build_with_design({ number: String(selectedDirectionIndex + 1) })}
+									</span>
+									{#if !buildingDirection}
+										<Icon icon={ArrowRight} size={15} />
+									{/if}
+								</button>
+							</div>
+							{#if paletteAppliedName}
+								<p class="ds-palette-status" role="status" data-testid="palette-applied-status">
+									<Icon icon={BadgeCheck} size={14} />
+									<span>{m.studio_palette_applied({ name: paletteAppliedName })}</span>
+								</p>
+							{/if}
+							{#if buildDirectionError || swapPaletteError || directionError}
+								<StateBanner kind="error" title={buildDirectionError || swapPaletteError || directionError} />
+							{/if}
+						</div>
+					{/if}
+				</section>
+			{/if}
+
+			{#if !embedded && (!isNarrow || mobilePane === 'sora')}
+				{@render guidedRail()}
+			{/if}
 		</div>
 	{/if}
 
@@ -1646,13 +2085,522 @@
 		color: var(--nv-text);
 	}
 
+	.ds-shell[data-embedded='true'] {
+		height: 100%;
+	}
+
 	.ds-shell > :global(.tb-bar) {
 		position: relative;
 		z-index: 40;
+		flex-shrink: 0;
 	}
 
-	.ds-shell[data-embedded='true'] {
+	.ds-workspace {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		width: 100%;
+		overflow: hidden;
+	}
+
+	.ds-canvas-pane {
+		position: relative;
+		z-index: 1;
+		display: flex;
+		flex: 1;
+		min-width: 0;
+		min-height: 0;
+		flex-direction: column;
+		overflow: hidden;
+		background: var(--nv-bg);
+	}
+
+	.ds-rail {
+		position: relative;
+		z-index: 20;
+		display: flex;
+		width: 364px;
+		flex-shrink: 0;
+		min-height: 0;
+		flex-direction: column;
+		border-left: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+	}
+
+	.ds-rail-top {
+		position: relative;
+		z-index: 40;
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		height: var(--nv-topbar-h);
+		padding-inline: 12px;
+		border-bottom: 1px solid var(--nv-border);
+		flex-shrink: 0;
+	}
+
+	.ds-rail-top-left,
+	.ds-rail-top-right {
+		display: flex;
+		min-width: 0;
+		align-items: center;
+		gap: 6px;
+	}
+
+	.ds-rail-top-left {
+		flex: 1;
+	}
+
+	.ds-rail-top-right {
+		flex-shrink: 0;
+	}
+
+	.ds-rail-project-title {
+		margin: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-rail-scroll {
+		display: flex;
+		flex: 1;
+		min-height: 0;
+		flex-direction: column;
+		gap: 12px;
+		overflow-y: auto;
+		padding: 18px 16px 12px;
+	}
+
+	.ds-sora-identity {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 4px;
+		padding-bottom: 4px;
+		text-align: center;
+	}
+
+	.ds-sora-name {
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-ready-card {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 10px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ds-ready-icon {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-accent-text);
+	}
+
+	.ds-ready-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 1px;
+	}
+
+	.ds-ready-title {
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-ready-sub {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.ds-sora-bubble {
+		margin: 0;
+		padding: 10px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		font-size: var(--nv-text-body);
+		line-height: 1.5;
+		color: var(--nv-text);
+		text-wrap: pretty;
+	}
+
+	.ds-user-bubble-row {
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	.ds-user-bubble {
+		max-width: 85%;
+		padding: 8px 13px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface-2);
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
+	.ds-step-card {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		padding: 11px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ds-step-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.ds-step-title {
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-step-count {
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.ds-step-segments {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 4px;
+		width: 100%;
+	}
+
+	.ds-step-seg {
+		position: relative;
+		height: 3.5px;
+		overflow: hidden;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-surface-2);
+	}
+
+	.ds-step-seg-fill {
+		display: block;
 		height: 100%;
+		width: 100%;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		transform-origin: left center;
+		transition: transform var(--nv-dur-menu) var(--nv-ease-out);
+	}
+
+	.ds-palette-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 6px;
+	}
+
+	.ds-palette-chip {
+		display: flex;
+		min-width: 0;
+		min-height: 40px;
+		align-items: center;
+		gap: 6px;
+		padding: 7px 8px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-bg);
+		color: var(--nv-text);
+		font: 500 var(--nv-text-meta) / 1.2 inherit;
+		text-align: left;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.ds-palette-chip:active:not(:disabled) {
+		transform: scale(0.97);
+	}
+
+	.ds-palette-chip:disabled {
+		opacity: 0.48;
+		cursor: not-allowed;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ds-palette-chip:hover:not(:disabled) {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-accent);
+		}
+	}
+
+	.ds-palette-chip-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ds-inline-status {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 8px 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+	}
+
+	.ds-handoff-card {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 10px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid color-mix(in oklab, var(--nv-accent) 32%, transparent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+	}
+
+	.ds-rail-footer {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px));
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		flex-shrink: 0;
+	}
+
+	.ds-choice-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.ds-choice-pills {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.ds-choice-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		min-height: 36px;
+		padding: 6px 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font: 500 var(--nv-text-control) / 1.2 inherit;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.ds-choice-pill:active:not(:disabled) {
+		transform: scale(0.97);
+	}
+
+	.ds-choice-pill:disabled {
+		opacity: 0.45;
+		cursor: not-allowed;
+	}
+
+	.ds-choice-pill-primary {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ds-choice-pill:hover:not(:disabled) {
+			background: var(--nv-surface-hover);
+		}
+	}
+
+	.ds-composer {
+		width: 100%;
+	}
+
+	.ds-composer-inner {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 8px 7px 14px;
+	}
+
+	.ds-composer-input {
+		flex: 1;
+		min-width: 0;
+		min-height: 24px;
+		max-height: 108px;
+		field-sizing: content;
+		resize: none;
+		padding: 5px 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text);
+		font: 400 var(--nv-text-body) / 1.4 inherit;
+		outline: none;
+	}
+
+	.ds-composer-input::placeholder {
+		color: var(--nv-text-3);
+	}
+
+	.ds-composer-send {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		border: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
+	}
+
+	.ds-composer-send:active:not(:disabled) {
+		transform: scale(0.95);
+	}
+
+	.ds-composer-send:disabled {
+		background: var(--nv-surface-2);
+		color: var(--nv-text-3);
+		cursor: not-allowed;
+	}
+
+	.ds-mobile-switcher {
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		flex-shrink: 0;
+	}
+
+	.ds-mobile-switcher :global(.nv-seg[data-size='md'] .nv-seg-opt) {
+		height: 38px;
+		min-height: 38px;
+		font-size: var(--nv-text-control);
+	}
+
+	.ds-radio-strip-bar {
+		padding: 8px 12px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		flex-shrink: 0;
+	}
+
+	.ds-radio-strip {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		overflow-x: auto;
+		touch-action: pan-x pan-y;
+	}
+
+	.ds-radio-pill {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+		min-height: 40px;
+		padding: 6px 12px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font: 500 var(--nv-text-control) / 1.2 inherit;
+		white-space: nowrap;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	.ds-radio-pill[data-chosen='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.ds-radio-dot {
+		display: inline-flex;
+		width: 15px;
+		height: 15px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-pill);
+		border: 1.5px solid var(--nv-input-border);
+		background: var(--nv-surface);
+	}
+
+	.ds-radio-dot[data-chosen='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent);
+	}
+
+	.ds-radio-dot[data-chosen='true']::after {
+		content: '';
+		width: 5px;
+		height: 5px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent-ink);
+	}
+
+	.ds-radio-slot {
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.ds-radio-name {
+		max-width: 14ch;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--nv-text-2);
 	}
 
 	.ds-mascot-wrap {
@@ -1682,6 +2630,10 @@
 	}
 
 	.ds-sub {
+		display: inline-flex;
+		align-items: center;
+		gap: 4px;
+		min-width: 0;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -1689,6 +2641,22 @@
 		font-variant-numeric: tabular-nums;
 		line-height: 1.25;
 		color: var(--nv-text-2);
+	}
+
+	.ds-sub-approved {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		font-weight: 600;
+		color: var(--nv-accent-text);
+	}
+
+	.ds-sub-sep {
+		color: var(--nv-text-3);
+	}
+
+	.ds-top-approved-badge {
+		display: inline-flex;
 	}
 
 	.ds-tabular {
@@ -1699,9 +2667,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 5px;
 		height: 30px;
-		padding-inline: 10px;
+		padding-inline: 9px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1725,6 +2693,10 @@
 			background: var(--nv-surface-hover);
 			border-color: var(--nv-border-strong);
 		}
+	}
+
+	.ds-export-caret {
+		display: inline-flex;
 	}
 
 	.ds-device-group {
@@ -1876,6 +2848,20 @@
 		font-weight: 500;
 	}
 
+	.ds-swatches {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 3px;
+	}
+
+	.ds-swatch-lg {
+		width: 10px;
+		height: 10px;
+		border-radius: var(--nv-r-pill);
+		border: 1px solid var(--nv-border-strong);
+	}
+
 	.ds-notice-strip,
 	.ds-handoff-strip {
 		padding: 10px 16px;
@@ -1910,172 +2896,23 @@
 		gap: 8px;
 	}
 
-	.ds-picker {
+	.ds-embedded-bar {
 		position: relative;
 		z-index: 30;
 		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 10px 16px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-	}
-
-	.ds-picker-main {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-	}
-
-	.ds-direction-list {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		align-items: stretch;
 		gap: 8px;
-		overflow-x: auto;
-		touch-action: pan-x pan-y;
-		padding-bottom: 2px;
-	}
-
-	.ds-direction-card {
-		display: inline-flex;
-		flex-shrink: 0;
-		align-items: center;
-		gap: 10px;
-		min-height: 48px;
-		padding: 8px 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface-2);
-		color: var(--nv-text-2);
-		text-align: left;
-		cursor: pointer;
-		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
-		transition:
-			background var(--nv-dur-fast) ease,
-			border-color var(--nv-dur-fast) ease,
-			color var(--nv-dur-fast) ease,
-			transform var(--nv-dur-fast) ease;
-	}
-
-	.ds-direction-card:active {
-		transform: scale(0.98);
-	}
-
-	.ds-direction-card[data-chosen='true'] {
-		background: var(--nv-accent-soft);
-		border-color: var(--nv-accent);
-		color: var(--nv-text);
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ds-direction-card:hover:not([data-chosen='true']) {
-			background: var(--nv-surface-hover);
-			border-color: var(--nv-border-strong);
-			color: var(--nv-text);
-		}
-	}
-
-	.ds-radio-dot {
-		position: relative;
-		display: inline-flex;
-		width: 16px;
-		height: 16px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: center;
-		border-radius: var(--nv-r-pill);
-		border: 1.5px solid var(--nv-input-border);
+		padding: 10px 16px;
+		border-top: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-	}
-
-	.ds-radio-dot[data-chosen='true'] {
-		border-color: var(--nv-accent);
-		background: var(--nv-accent);
-	}
-
-	.ds-radio-dot[data-chosen='true']::after {
-		content: '';
-		width: 6px;
-		height: 6px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent-ink);
-	}
-
-	.ds-dir-copy {
-		display: flex;
-		min-width: 0;
-		flex-direction: column;
-		gap: 3px;
-	}
-
-	.ds-dir-head {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: var(--nv-text-control);
-		line-height: 1.25;
-	}
-
-	.ds-dir-slot {
-		font-weight: 600;
-		color: var(--nv-text);
-		white-space: nowrap;
-	}
-
-	.ds-dir-name {
-		max-width: 16ch;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: var(--nv-text-2);
-	}
-
-	.ds-dir-meta {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		font-size: var(--nv-text-meta);
-		line-height: 1.2;
-		color: var(--nv-text-2);
-	}
-
-	.ds-swatches {
-		display: inline-flex;
-		align-items: center;
-		gap: 3px;
-	}
-
-	.ds-swatch {
-		width: 10px;
-		height: 10px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
-	}
-
-	.ds-swatch-lg {
-		width: 12px;
-		height: 12px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
-	}
-
-	.ds-dir-font {
-		max-width: 18ch;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.ds-picker-actions {
-		display: flex;
 		flex-shrink: 0;
+	}
+
+	.ds-embedded-actions {
+		display: flex;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 8px;
 	}
 
@@ -2088,9 +2925,9 @@
 		align-items: center;
 		justify-content: center;
 		gap: 6px;
-		min-height: 36px;
-		padding-inline: 12px;
-		border-radius: var(--nv-r-sm);
+		min-height: 38px;
+		padding-inline: 14px;
+		border-radius: var(--nv-r-md);
 		border: 1px solid transparent;
 		font: 600 var(--nv-text-control) / 1 inherit;
 		white-space: nowrap;
@@ -2107,6 +2944,11 @@
 
 	.ds-action-btn :global(svg) {
 		flex-shrink: 0;
+	}
+
+	.ds-action-full {
+		width: 100%;
+		min-height: 42px;
 	}
 
 	.ds-action-btn:active:not(:disabled) {
@@ -2128,7 +2970,6 @@
 	.ds-action-primary {
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
-		padding-inline: 14px;
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -2151,31 +2992,15 @@
 		color: var(--nv-accent-text);
 	}
 
-	.ds-picker-error {
-		width: 100%;
-	}
-
-	@container (max-width: 860px) {
-		.ds-picker-main {
-			flex-direction: column;
-			align-items: stretch;
-			gap: 10px;
-		}
-
-		.ds-picker-actions {
-			justify-content: flex-end;
-		}
-	}
-
 	@container (max-width: 480px) {
-		.ds-picker-actions[data-count='3'] {
+		.ds-embedded-actions[data-count='3'] {
 			display: grid;
 			width: 100%;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			gap: 8px;
 		}
 
-		.ds-picker-actions[data-count='2'] {
+		.ds-embedded-actions[data-count='2'] {
 			display: grid;
 			width: 100%;
 			grid-auto-flow: column;
@@ -2189,21 +3014,20 @@
 			width: 100%;
 		}
 
-		.ds-action-btn {
+		.ds-embedded-actions .ds-action-btn {
 			width: 100%;
 			min-height: 44px;
 			padding-inline: 10px;
-			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
 		}
 
-		.ds-picker-actions[data-count='3'] .ds-action-primary {
+		.ds-embedded-actions[data-count='3'] .ds-action-primary {
 			grid-column: 1 / -1;
 		}
 	}
 
 	@container (max-width: 340px) {
-		.ds-action-btn {
+		.ds-embedded-actions .ds-action-btn {
 			padding-inline: 6px;
 			gap: 5px;
 			font-size: var(--nv-text-meta);
@@ -2216,10 +3040,17 @@
 		min-height: 0;
 		flex-direction: column;
 		align-items: center;
-		justify-content: center;
-		gap: 20px;
 		overflow-y: auto;
 		padding: 24px 16px;
+	}
+
+	.ds-loading-inner {
+		display: flex;
+		width: 100%;
+		margin-block: auto;
+		flex-direction: column;
+		align-items: center;
+		gap: 20px;
 	}
 
 	.ds-loading-head {
@@ -2439,7 +3270,7 @@
 
 	.ds-revise-bar {
 		position: absolute;
-		bottom: calc(74px + env(safe-area-inset-bottom, 0px));
+		bottom: calc(68px + env(safe-area-inset-bottom, 0px));
 		left: 50%;
 		z-index: 24;
 		display: inline-flex;
@@ -2487,28 +3318,27 @@
 		max-width: 100%;
 		align-items: center;
 		gap: 2px;
-		overflow-x: auto;
 		padding: 4px;
-		border-radius: var(--nv-r-lg);
+		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-elevated);
 		box-shadow: var(--nv-shadow-float);
 		pointer-events: auto;
-		scrollbar-width: none;
-		touch-action: pan-x;
 	}
 
-	.ds-tool-btn {
+	.ds-tool-btn,
+	.ds-fit-pill {
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		width: 36px;
-		height: 36px;
-		border-radius: var(--nv-r-sm);
+		gap: 5px;
+		height: 32px;
+		border-radius: var(--nv-r-pill);
 		border: 1px solid transparent;
 		background: transparent;
 		color: var(--nv-text-2);
+		font: 500 var(--nv-text-meta) / 1 inherit;
 		cursor: pointer;
 		touch-action: manipulation;
 		user-select: none;
@@ -2516,7 +3346,16 @@
 		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.ds-tool-btn:active {
+	.ds-tool-btn {
+		width: 32px;
+	}
+
+	.ds-fit-pill {
+		padding-inline: 10px;
+	}
+
+	.ds-tool-btn:active,
+	.ds-fit-pill:active {
 		transform: scale(0.96);
 	}
 
@@ -2532,7 +3371,8 @@
 	}
 
 	@media (hover: hover) and (pointer: fine) {
-		.ds-tool-btn:hover:not([data-active='true']) {
+		.ds-tool-btn:hover:not([data-active='true']),
+		.ds-fit-pill:hover {
 			background: var(--nv-surface-hover);
 			color: var(--nv-text);
 		}
@@ -2540,41 +3380,21 @@
 
 	.ds-tool-sep {
 		width: 1px;
-		height: 22px;
+		height: 18px;
 		flex-shrink: 0;
-		margin-inline: 4px;
+		margin-inline: 3px;
 		background: var(--nv-border);
 	}
 
-	.ds-zoom-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		min-width: 42px;
-		height: 36px;
+	.ds-zoom-label {
+		min-width: 40px;
 		flex-shrink: 0;
-		padding-inline: 4px;
-		border: 0;
-		border-radius: var(--nv-r-sm);
-		background: transparent;
 		text-align: center;
 		font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 		font-size: var(--nv-text-meta);
 		font-weight: 500;
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-2);
-		cursor: pointer;
-		touch-action: manipulation;
-		user-select: none;
-		-webkit-user-select: none;
-		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
-	}
-
-	@media (hover: hover) and (pointer: fine) {
-		.ds-zoom-btn:hover {
-			background: var(--nv-surface-hover);
-			color: var(--nv-text);
-		}
 	}
 
 	.ds-dialog-copy {
@@ -2592,6 +3412,13 @@
 		gap: 8px;
 	}
 
+	@media (max-width: 860px) {
+		.ds-rail {
+			width: 100%;
+			border-left: 0;
+		}
+	}
+
 	@media (max-width: 768px) {
 		.ds-skeleton-grid {
 			grid-template-columns: minmax(0, 1fr);
@@ -2601,7 +3428,7 @@
 	@media (max-width: 640px) {
 		.ds-shell :global(.tb-bar) {
 			padding-inline: 12px;
-			gap: 8px;
+			gap: 6px;
 		}
 
 		.ds-shell :global(.ds-back-btn) {
@@ -2612,17 +3439,34 @@
 
 		.ds-top-trigger {
 			min-height: 44px;
-			padding-inline: 10px;
+			padding-inline: 9px;
 			border-radius: var(--nv-r-md);
 		}
 
 		.ds-menu-item,
-		.ds-palette-item {
+		.ds-palette-item,
+		.ds-palette-chip,
+		.ds-choice-pill,
+		.ds-radio-pill {
 			min-height: 44px;
 		}
 
-		.ds-picker {
-			padding: 10px 12px;
+		.ds-action-full {
+			min-height: 44px;
+		}
+
+		.ds-mobile-switcher :global(.nv-seg[data-size='md'] .nv-seg-opt) {
+			height: 44px;
+			min-height: 44px;
+		}
+
+		.ds-composer-input {
+			font-size: 16px;
+		}
+
+		.ds-composer-send {
+			width: 44px;
+			height: 44px;
 		}
 
 		.ds-toolbar {
@@ -2631,15 +3475,17 @@
 		}
 
 		.ds-tool-btn {
-			width: 39px;
+			width: 38px;
 			height: 44px;
-			border-radius: var(--nv-r-md);
 		}
 
-		.ds-zoom-btn {
-			min-width: 38px;
+		.ds-fit-pill {
 			height: 44px;
-			border-radius: var(--nv-r-md);
+			padding-inline: 10px;
+		}
+
+		.ds-zoom-label {
+			min-width: 36px;
 		}
 
 		.ds-tool-sep {
@@ -2664,27 +3510,59 @@
 		}
 
 		.ds-revise-bar {
-			bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+			bottom: calc(76px + env(safe-area-inset-bottom, 0px));
 		}
 	}
 
-	@media (max-width: 400px) {
-		.ds-export-label {
+	@media (max-width: 440px) {
+		.ds-rail-scroll {
+			gap: 10px;
+			padding: 12px 12px 10px;
+		}
+
+		.ds-rail-footer {
+			gap: 8px;
+			padding: 10px 12px max(10px, env(safe-area-inset-bottom, 0px));
+		}
+
+		.ds-choice-pills {
+			flex-wrap: nowrap;
+			overflow-x: auto;
+			scrollbar-width: none;
+		}
+
+		.ds-choice-pill {
+			flex-shrink: 0;
+			white-space: nowrap;
+		}
+
+		.ds-top-approved-badge {
 			display: none;
+		}
+
+		.ds-export-label,
+		.ds-export-caret {
+			display: none;
+		}
+
+		.ds-fit-text {
+			display: none;
+		}
+
+		.ds-fit-pill {
+			width: 38px;
+			padding-inline: 0;
 		}
 	}
 
 	@media (max-width: 360px) {
-		.ds-fit-btn {
-			display: none;
-		}
-
-		.ds-tool-btn {
+		.ds-tool-btn,
+		.ds-fit-pill {
 			width: 36px;
 		}
 
-		.ds-zoom-btn {
-			min-width: 36px;
+		.ds-zoom-label {
+			min-width: 34px;
 		}
 	}
 </style>

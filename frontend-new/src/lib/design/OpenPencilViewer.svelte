@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Check, Copy, Download, Palette, ShieldAlert, X } from '@lucide/svelte';
+	import { Check, Copy, Download, Moon, Palette, ShieldAlert, Sun, X } from '@lucide/svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
@@ -27,6 +27,12 @@
 		y: number;
 	};
 
+	export type CanvasDirectionSlot = {
+		id: string;
+		slot: number;
+		name: string;
+	};
+
 	type Props = {
 		model: StudioSceneModel;
 		sessionId?: string;
@@ -38,6 +44,12 @@
 		pins?: CanvasPin[];
 		inspectorOpen?: boolean;
 		soraActivity?: SoraCanvasActivity | null;
+		themeOverride?: string | null;
+		onThemeOverride?: (next: string | null) => void;
+		directionSlots?: CanvasDirectionSlot[];
+		selectedDirectionId?: string | null;
+		showInlineRadios?: boolean;
+		onSelectDirection?: (directionId: string) => void;
 		loading?: boolean;
 		errorTitle?: string;
 		errorDetail?: string;
@@ -59,6 +71,12 @@
 		pins = [],
 		inspectorOpen = $bindable(false),
 		soraActivity = null,
+		themeOverride = null,
+		onThemeOverride,
+		directionSlots = [],
+		selectedDirectionId = null,
+		showInlineRadios = false,
+		onSelectDirection,
 		loading = false,
 		errorTitle,
 		errorDetail,
@@ -71,7 +89,7 @@
 
 	const DRAG_THRESHOLD = 4;
 	const WHEEL_ZOOM_FACTOR = 1.1;
-	const FRAME_LABEL_GAP = 8;
+	const FRAME_LABEL_GAP = 10;
 
 	let canvasEl = $state<HTMLCanvasElement | null>(null);
 	let hostEl = $state<HTMLElement | null>(null);
@@ -84,6 +102,7 @@
 	let assetTick = $state(0);
 	let themeTick = $state(0);
 	let isCompact = $state(false);
+	let radioButtons = $state<Record<string, HTMLButtonElement | null>>({});
 	const imageCache = new Map<string, HTMLImageElement>();
 
 	const activePointers = new Map<number, { x: number; y: number }>();
@@ -102,11 +121,19 @@
 		pointerDown?.moved ? 'grabbing' : panning ? 'grab' : tool === 'comment' ? 'crosshair' : 'default',
 	);
 
+	const hasThemeToggle = $derived(
+		model.themes.some((t) => t.toLowerCase() === 'light') && model.themes.some((t) => t.toLowerCase() === 'dark'),
+	);
+
 	const inspectorTabs = $derived([
 		{ value: 'layers', label: m.studio_inspector_frames({ count: model.frames.length }) },
 		{ value: 'tokens', label: `${m.studio_openpencil_tokens()} (${model.variables.length})` },
 		{ value: 'lint', label: m.studio_inspector_checks({ count: model.lintIssues.length }) },
 	]);
+
+	const useFrameRadios = $derived(
+		showInlineRadios && directionSlots.length >= 2 && model.frames.length >= directionSlots.length,
+	);
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
@@ -208,6 +235,17 @@
 		return { x, y, worldX: (x - panX) / zoom, worldY: (y - panY) / zoom };
 	}
 
+	function directionForWorldPoint(worldX: number, worldY: number): CanvasDirectionSlot | null {
+		if (directionSlots.length < 2) return null;
+		for (let i = 0; i < model.frames.length; i += 1) {
+			const f = model.frames[i];
+			if (worldX >= f.x && worldX <= f.x + f.width && worldY >= f.y && worldY <= f.y + f.height) {
+				return directionSlots[i] ?? null;
+			}
+		}
+		return null;
+	}
+
 	function startPinch() {
 		const pts = [...activePointers.values()];
 		if (pts.length < 2) return;
@@ -307,6 +345,10 @@
 		if (wasDrag || panning) return;
 
 		const at = world(e);
+		if (tool === 'select' && onSelectDirection) {
+			const pickedSlot = directionForWorldPoint(at.worldX, at.worldY);
+			if (pickedSlot) onSelectDirection(pickedSlot.id);
+		}
 		const hit = hitTestStudioScene(model, at.worldX, at.worldY);
 		if (!hit) {
 			onemptyclick?.();
@@ -365,14 +407,39 @@
 		if (e.code === 'Space') spaceHeld = false;
 	}
 
-	const frameLabels = $derived(
-		model.frames.map((frame) => ({
-			id: frame.id,
-			title: frame.title,
-			left: panX + frame.x * zoom,
-			top: panY + frame.y * zoom - FRAME_LABEL_GAP,
-			width: frame.width * zoom,
-		})),
+	function handleRadioKeydown(event: KeyboardEvent, idx: number) {
+		if (directionSlots.length < 2) return;
+		let nextIdx: number | null = null;
+		if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+			nextIdx = (idx + 1) % directionSlots.length;
+		} else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+			nextIdx = (idx - 1 + directionSlots.length) % directionSlots.length;
+		}
+		if (nextIdx === null) return;
+		event.preventDefault();
+		const targetSlot = directionSlots[nextIdx];
+		if (!targetSlot) return;
+		onSelectDirection?.(targetSlot.id);
+		radioButtons[targetSlot.id]?.focus();
+	}
+
+	const frameDecorations = $derived(
+		model.frames.map((frame, idx) => {
+			const dirSlot = directionSlots[idx] ?? null;
+			const chosen = Boolean(dirSlot && selectedDirectionId === dirSlot.id);
+			return {
+				id: frame.id,
+				title: frame.title,
+				left: panX + frame.x * zoom,
+				top: panY + frame.y * zoom,
+				labelTop: panY + frame.y * zoom - FRAME_LABEL_GAP,
+				width: frame.width * zoom,
+				height: frame.height * zoom,
+				dirSlot,
+				chosen,
+				idx,
+			};
+		}),
 	);
 
 	const placedPins = $derived(
@@ -391,6 +458,26 @@
 
 	const soraCursor = $derived.by(() => {
 		if (!soraActivity?.active) return null;
+		const vw = size.w || 320;
+		const vh = size.h || 240;
+		const clampPos = (
+			rawX: number,
+			rawY: number,
+			label: string,
+			box: { left: number; top: number; width: number; height: number } | null,
+		) => {
+			const y = Math.max(8, Math.min(rawY, Math.max(8, vh - 46)));
+			const flipX = rawX > vw * 0.55;
+			if (flipX) {
+				const maxRightX = Math.max(8, vw - 26);
+				const x = Math.max(Math.min(maxRightX, 120), Math.min(rawX, maxRightX));
+				const maxWidth = Math.max(96, Math.min(vw - 16, x + 10));
+				return { x, y, flipX, maxWidth, label, box };
+			}
+			const x = Math.max(8, Math.min(rawX, Math.max(8, vw - 140)));
+			const maxWidth = Math.max(96, vw - x - 8);
+			return { x, y, flipX, maxWidth, label, box };
+		};
 		const bounds = soraActivity.targetId ? getStudioTargetBounds(model, null, soraActivity.targetId) : null;
 		if (bounds) {
 			const box = {
@@ -399,12 +486,7 @@
 				width: Math.max(24, bounds.width * zoom),
 				height: Math.max(24, bounds.height * zoom),
 			};
-			return {
-				x: box.left + box.width * 0.62,
-				y: box.top + box.height * 0.42,
-				label: soraActivity.label || 'Designing…',
-				box,
-			};
+			return clampPos(box.left + box.width * 0.62, box.top + box.height * 0.42, soraActivity.label || 'Designing…', box);
 		}
 		const step = soraActivity.tick + soraDrift;
 		const frame = model.frames[step % Math.max(1, model.frames.length)];
@@ -412,21 +494,14 @@
 		if (frame) {
 			const fx = frame.x + frame.width * (0.28 + 0.44 * (0.5 + 0.5 * Math.sin(phase)));
 			const fy = frame.y + frame.height * (0.22 + 0.48 * (0.5 + 0.5 * Math.cos(phase * 0.85)));
-			return {
-				x: panX + fx * zoom,
-				y: panY + fy * zoom,
-				label: soraActivity.label || 'Designing…',
-				box: null,
-			};
+			return clampPos(panX + fx * zoom, panY + fy * zoom, soraActivity.label || 'Designing…', null);
 		}
-		const vw = size.w || 640;
-		const vh = size.h || 420;
-		return {
-			x: vw * (0.35 + 0.3 * (0.5 + 0.5 * Math.sin(phase))),
-			y: vh * (0.32 + 0.28 * (0.5 + 0.5 * Math.cos(phase * 0.8))),
-			label: soraActivity.label || 'Designing…',
-			box: null,
-		};
+		return clampPos(
+			vw * (0.35 + 0.3 * (0.5 + 0.5 * Math.sin(phase))),
+			vh * (0.32 + 0.28 * (0.5 + 0.5 * Math.cos(phase * 0.8))),
+			soraActivity.label || 'Designing…',
+			null,
+		);
 	});
 
 	async function copySceneSvg() {
@@ -458,6 +533,28 @@
 <svelte:window onkeydown={keydown} onkeyup={keyup} onblur={() => (spaceHeld = false)} />
 
 {#snippet inspectorContent()}
+	{#if isCompact && hasThemeToggle && onThemeOverride}
+		<div class="op-theme-row">
+			<Button
+				variant={themeOverride === 'light' ? 'primary' : 'secondary'}
+				size="md"
+				width="full"
+				onclick={() => onThemeOverride(themeOverride === 'light' ? null : 'light')}
+			>
+				<Icon icon={Sun} size={15} />
+				<span>{m.studio_theme_light()}</span>
+			</Button>
+			<Button
+				variant={themeOverride === 'dark' ? 'primary' : 'secondary'}
+				size="md"
+				width="full"
+				onclick={() => onThemeOverride(themeOverride === 'dark' ? null : 'dark')}
+			>
+				<Icon icon={Moon} size={15} />
+				<span>{m.studio_theme_dark()}</span>
+			</Button>
+		</div>
+	{/if}
 	<div class="op-tabs" role="tablist" aria-label={m.studio_inspector()}>
 		{#each inspectorTabs as tab (tab.value)}
 			<button
@@ -533,15 +630,25 @@
 	></canvas>
 
 	<div class="op-overlay" aria-hidden="true">
-		{#each frameLabels as label (label.id)}
-			<span
-				class="op-frame-label"
-				style:left={`${label.left}px`}
-				style:top={`${label.top}px`}
-				style:max-width={`${Math.max(48, label.width)}px`}
-			>
-				{label.title}
-			</span>
+		{#each frameDecorations as item (item.id)}
+			<div
+				class="op-frame-ring"
+				data-chosen={item.chosen ? 'true' : undefined}
+				style:left={`${item.left}px`}
+				style:top={`${item.top}px`}
+				style:width={`${item.width}px`}
+				style:height={`${item.height}px`}
+			></div>
+			{#if !useFrameRadios}
+				<span
+					class="op-frame-label"
+					style:left={`${item.left}px`}
+					style:top={`${item.labelTop}px`}
+					style:max-width={`${Math.max(48, item.width)}px`}
+				>
+					{item.title}
+				</span>
+			{/if}
 		{/each}
 		{#if soraCursor?.box}
 			<div
@@ -555,7 +662,11 @@
 			<div
 				class="op-sora-cursor"
 				data-testid="sora-live-cursor"
-				style:transform={`translate3d(${soraCursor.x}px, ${soraCursor.y}px, 0)`}
+				data-flip-x={soraCursor.flipX ? 'true' : undefined}
+				style:max-width={`${Math.round(soraCursor.maxWidth)}px`}
+				style:transform={soraCursor.flipX
+					? `translate3d(${soraCursor.x}px, ${soraCursor.y}px, 0) translateX(calc(-100% + 18px))`
+					: `translate3d(${soraCursor.x}px, ${soraCursor.y}px, 0)`}
 			>
 				<svg class="op-sora-pointer" width="18" height="20" viewBox="0 0 18 20" fill="none">
 					<path
@@ -574,6 +685,37 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if useFrameRadios}
+		<div class="op-radio-layer" role="radiogroup" aria-label={m.studio_direction_picker_label()}>
+			{#each frameDecorations as item (item.id)}
+				{#if item.dirSlot}
+					{@const slot = item.dirSlot}
+					<button
+						bind:this={radioButtons[slot.id]}
+						type="button"
+						role="radio"
+						aria-checked={item.chosen}
+						tabindex={item.chosen ? 0 : -1}
+						data-testid={`direction-card-${slot.slot}`}
+						data-chosen={item.chosen ? 'true' : undefined}
+						class="op-frame-radio"
+						style:left={`${item.left}px`}
+						style:top={`${item.labelTop}px`}
+						style:max-width={`${Math.max(120, item.width)}px`}
+						onclick={() => onSelectDirection?.(slot.id)}
+						onkeydown={(event) => handleRadioKeydown(event, item.idx)}
+					>
+						<span class="op-radio-dot" data-chosen={item.chosen ? 'true' : undefined} aria-hidden="true"></span>
+						<span class="op-radio-slot">{m.studio_direction_slot({ number: String(slot.slot) })}</span>
+						{#if item.width >= 210}
+							<span class="op-radio-name">{slot.name}</span>
+						{/if}
+					</button>
+				{/if}
+			{/each}
+		</div>
+	{/if}
 
 	{#each placedPins as placed (placed.pin.number)}
 		<button
@@ -698,6 +840,19 @@
 		overflow: hidden;
 	}
 
+	.op-frame-ring {
+		position: absolute;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-img-outline);
+		box-shadow: var(--nv-shadow-card);
+		transition: border-color var(--nv-dur-fast) ease, box-shadow var(--nv-dur-fast) ease;
+	}
+
+	.op-frame-ring[data-chosen='true'] {
+		border: 2px solid var(--nv-accent);
+		box-shadow: 0 0 0 3px var(--nv-accent-soft), var(--nv-shadow-card);
+	}
+
 	.op-frame-label {
 		position: absolute;
 		transform: translateY(-100%);
@@ -710,9 +865,89 @@
 		color: var(--nv-text-2);
 	}
 
+	.op-radio-layer {
+		position: absolute;
+		inset: 0;
+		z-index: 6;
+		pointer-events: none;
+		overflow: hidden;
+	}
+
+	.op-frame-radio {
+		position: absolute;
+		display: inline-flex;
+		align-items: center;
+		gap: 7px;
+		min-height: 30px;
+		padding: 3px 8px 3px 4px;
+		transform: translateY(-100%);
+		border: 1px solid transparent;
+		border-radius: var(--nv-r-sm);
+		background: transparent;
+		color: var(--nv-text-2);
+		font: 500 var(--nv-text-control) / 1.2 inherit;
+		white-space: nowrap;
+		cursor: pointer;
+		pointer-events: auto;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
+	}
+
+	.op-frame-radio[data-chosen='true'] {
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.op-frame-radio:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.op-radio-dot {
+		display: inline-flex;
+		width: 16px;
+		height: 16px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-pill);
+		border: 1.5px solid var(--nv-input-border);
+		background: var(--nv-surface);
+		transition: border-color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
+	}
+
+	.op-radio-dot[data-chosen='true'] {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent);
+	}
+
+	.op-radio-dot[data-chosen='true']::after {
+		content: '';
+		width: 6px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent-ink);
+	}
+
+	.op-radio-slot {
+		flex-shrink: 0;
+	}
+
+	.op-radio-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		font-weight: 400;
+		color: var(--nv-text-3);
+	}
+
 	.op-pin {
 		position: absolute;
-		z-index: 5;
+		z-index: 7;
 		display: grid;
 		place-items: center;
 		min-width: 28px;
@@ -884,6 +1119,14 @@
 		gap: 8px;
 	}
 
+	.op-theme-row {
+		display: grid;
+		grid-auto-flow: column;
+		grid-auto-columns: minmax(0, 1fr);
+		gap: 8px;
+		padding-bottom: 4px;
+	}
+
 	.op-sheet-foot {
 		display: grid;
 		width: 100%;
@@ -976,8 +1219,13 @@
 		left: 0;
 		z-index: 15;
 		display: inline-flex;
+		max-width: calc(100% - 16px);
 		align-items: flex-start;
 		gap: 4px;
+	}
+
+	.op-sora-cursor[data-flip-x='true'] {
+		flex-direction: row-reverse;
 	}
 
 	.op-sora-pointer {
@@ -987,6 +1235,10 @@
 	.op-sora-pill {
 		margin-top: 12px;
 		display: inline-flex;
+		flex: 0 1 auto;
+		min-width: 0;
+		max-width: calc(100% - 22px);
+		overflow: hidden;
 		align-items: center;
 		gap: 6px;
 		padding: 4px 10px 4px 6px;
@@ -1000,12 +1252,14 @@
 	}
 
 	.op-sora-name {
+		flex-shrink: 0;
 		font-weight: 600;
 	}
 
 	.op-sora-label {
 		opacity: 0.92;
-		max-width: 180px;
+		min-width: 0;
+		max-width: min(160px, 42vw);
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}

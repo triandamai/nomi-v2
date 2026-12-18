@@ -388,10 +388,15 @@ describe('DesignStudio (v4)', () => {
 				props: { sessionId: 's1', directions: threeDirections, previews: htmlPreviews, feedback: [], approval: null },
 			});
 
-			await expect.element(page.getByTestId('spatial-canvas-viewport')).toBeVisible();
-			await expect.element(page.getByRole('button', { name: 'Select (V)' })).toHaveAttribute('aria-pressed', 'true');
+			const viewport = page.getByTestId('spatial-canvas-viewport');
+			await expect.element(viewport).toBeVisible();
+			expect(document.querySelector('[data-testid="spatial-canvas-viewport"]')?.getAttribute('data-panning')).toBeNull();
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'h' }));
-			await expect.element(page.getByRole('button', { name: 'Move (H)' })).toHaveAttribute('aria-pressed', 'true');
+			await expect.element(viewport).toHaveAttribute('data-panning', 'true');
+			window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v' }));
+			await vi.waitFor(() =>
+				expect(document.querySelector('[data-testid="spatial-canvas-viewport"]')?.getAttribute('data-panning')).toBeNull(),
+			);
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: '-' }));
 			await expect.element(page.getByTestId('canvas-zoom-label')).toHaveTextContent('75%');
 			window.dispatchEvent(new KeyboardEvent('keydown', { key: '+' }));
@@ -431,7 +436,7 @@ describe('DesignStudio (v4)', () => {
 		}
 	});
 
-	it('maintains >=44px touch targets and zero horizontal overflow on Mobile 390px and 320px in Dark & Light themes', async () => {
+	it('maintains >=44px touch targets and zero horizontal overflow on Mobile 390px and 320px across Canvas and Sora panes', async () => {
 		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
 			if (String(input).endsWith('/canvas.pen')) return new Response(threeFramePen, { status: 200 });
 			return new Response('', { status: 404 });
@@ -448,26 +453,45 @@ describe('DesignStudio (v4)', () => {
 					props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
 				});
 
-				await expect.element(page.getByTestId('direction-picker-bar')).toBeVisible();
+				await expect.element(page.getByTestId('mobile-pane-switcher')).toBeVisible();
 				expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
-				for (const testId of ['direction-card-1', 'swap-palette-trigger', 'generate-more-directions', 'build-with-direction-cta']) {
-					const el = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
-					expect(el).not.toBeNull();
-					const rect = el.getBoundingClientRect();
-					expect(rect.height).toBeGreaterThanOrEqual(44);
-				}
+				const canvasTab = document.querySelector('[data-testid="mobile-pane-switcher"] button[role="radio"]:first-child') as HTMLElement;
+				const soraTab = document.querySelector('[data-testid="mobile-pane-switcher"] button[role="radio"]:last-child') as HTMLElement;
+				expect(canvasTab.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				expect(soraTab.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+				const dir1 = document.querySelector('[data-testid="direction-card-1"]') as HTMLElement;
+				expect(dir1).not.toBeNull();
+				expect(dir1.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 
 				const zoomInBtn = document.querySelector('button[aria-label="Zoom in"]') as HTMLElement;
 				expect(zoomInBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 
+				await page.getByRole('radio', { name: 'Sora' }).click();
+				await expect.element(page.getByTestId('sora-guided-rail')).toBeVisible();
+				await expect.element(page.getByTestId('direction-picker-bar')).toBeVisible();
+				expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+				for (const testId of ['keep-direction-btn', 'swap-palette-trigger', 'generate-more-directions', 'build-with-direction-cta']) {
+					const el = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+					expect(el).not.toBeNull();
+					expect(el.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				}
+
+				const composerInput = document.querySelector('[data-testid="sora-rail-composer"] textarea') as HTMLTextAreaElement;
+				const composerSend = document.querySelector('[data-testid="sora-rail-composer"] button[type="submit"]') as HTMLElement;
+				expect(parseFloat(getComputedStyle(composerInput).fontSize)).toBeGreaterThanOrEqual(16);
+				expect(composerSend.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
 				await page.getByTestId('swap-palette-trigger').click();
-				const pop = document.querySelector('[data-testid="palette-swap-popover"]') as HTMLElement;
-				expect(pop).not.toBeNull();
-				const popRect = pop.getBoundingClientRect();
-				expect(popRect.left).toBeGreaterThanOrEqual(0);
-				expect(popRect.right).toBeLessThanOrEqual(window.innerWidth + 1);
-				expect(popRect.bottom).toBeLessThanOrEqual(window.innerHeight + 1);
+				const paletteGrid = document.querySelector('[data-testid="palette-swap-popover"]') as HTMLElement;
+				expect(paletteGrid).not.toBeNull();
+				const gridRect = paletteGrid.getBoundingClientRect();
+				expect(gridRect.left).toBeGreaterThanOrEqual(0);
+				expect(gridRect.right).toBeLessThanOrEqual(window.innerWidth + 1);
+				const firstChip = paletteGrid.querySelector('button') as HTMLElement;
+				expect(firstChip.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			}
 		} finally {
 			vi.unstubAllGlobals();
@@ -550,6 +574,221 @@ describe('DesignStudio (v4)', () => {
 			await expect.element(inspector).toHaveTextContent('Fraunces');
 			await page.getByRole('tab', { name: /Checks/i }).click();
 			await expect.element(page.getByRole('tab', { name: /Checks/i })).toHaveAttribute('aria-selected', 'true');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('keeps the mobile Loading header reachable inside scroll bounds at 390px and 320px', async () => {
+		for (const [width, height, theme] of [
+			[390, 844, 'light'],
+			[320, 568, 'dark'],
+		] as const) {
+			await page.viewport(width, height);
+			render(DesignStudio, {
+				target: mountRoot(theme),
+				props: {
+					sessionId: 's1',
+					directions: null,
+					previews: [],
+					feedback: [],
+					approval: null,
+					soraActivity: {
+						active: true,
+						label: 'Sora is crafting 3 visual directions…',
+						targetId: null,
+						tool: 'propose_directions',
+						tick: 1,
+					},
+				},
+			});
+
+			const stage = document.querySelector('[data-testid="directions-skeleton"]') as HTMLElement;
+			const head = stage.querySelector('.ds-loading-head') as HTMLElement;
+			expect(stage).not.toBeNull();
+			expect(head).not.toBeNull();
+			expect(head.getBoundingClientRect().top).toBeGreaterThanOrEqual(stage.getBoundingClientRect().top - 1);
+		}
+	});
+
+	it('fits all mobile toolbar buttons including Inspector without horizontal clipping on multi-theme .pen canvases', async () => {
+		const multiThemePen = JSON.stringify({
+			version: '1.0',
+			themes: { mode: ['light', 'dark'] },
+			children: [
+				{ id: 'design-1', type: 'frame', name: 'Design 1', x: 0, y: 0, width: 1280, height: 800 },
+				{ id: 'design-2', type: 'frame', name: 'Design 2', x: 1360, y: 0, width: 1280, height: 800 },
+			],
+		});
+		const fetchSpy = vi.fn(async () => new Response(multiThemePen, { status: 200 }));
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			for (const [width, height, theme] of [
+				[390, 844, 'light'],
+				[320, 568, 'dark'],
+			] as const) {
+				fetchSpy.mockClear();
+				await page.viewport(width, height);
+				render(DesignStudio, {
+					target: mountRoot(theme),
+					props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+				});
+
+				await vi.waitFor(() => expect(fetchSpy).toHaveBeenCalled());
+				await new Promise((r) => setTimeout(r, 80));
+				const toolbar = document.querySelector('[role="toolbar"]') as HTMLElement;
+				const inspectorBtn = toolbar.querySelector('button[aria-label="Layers and tokens"]') as HTMLElement;
+				expect(toolbar).not.toBeNull();
+				expect(inspectorBtn).not.toBeNull();
+				expect(toolbar.scrollWidth).toBeLessThanOrEqual(toolbar.clientWidth + 1);
+				expect(inspectorBtn.getBoundingClientRect().right).toBeLessThanOrEqual(toolbar.getBoundingClientRect().right + 1);
+				expect(inspectorBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('moves keyboard focus onto the newly selected direction card on ArrowRight/ArrowLeft', async () => {
+		await page.viewport(1280, 800);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+			});
+
+			const card1 = document.querySelector('[data-testid="direction-card-1"]') as HTMLButtonElement;
+			const card2 = document.querySelector('[data-testid="direction-card-2"]') as HTMLButtonElement;
+			card1.focus();
+			card1.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+
+			await expect.element(page.getByTestId('direction-card-2')).toHaveAttribute('aria-checked', 'true');
+			expect(document.activeElement).toBe(card2);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('keeps TopBar title readable (>=72px) when Approved and keeps Sora cursor pill inside 320px bounds', async () => {
+		await page.viewport(320, 568);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			render(DesignStudio, {
+				target: mountRoot('light'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [htmlPreviews[0], penVersion],
+					feedback: [],
+					approval: { version: 3, note: null, created_at: '2026-12-15T06:00:00Z' },
+					soraActivity: {
+						active: true,
+						label: 'Refining hero typography layout',
+						targetId: 'design-1',
+						tool: 'patch_preview',
+						tick: 2,
+					},
+				},
+			});
+
+			await expect.element(page.getByText(/Approved/).first()).toBeVisible();
+			const heading = document.querySelector('.ds-heading') as HTMLElement;
+			expect(heading).not.toBeNull();
+			expect(heading.getBoundingClientRect().width).toBeGreaterThanOrEqual(72);
+
+			const viewer = document.querySelector('.op-viewer') as HTMLElement;
+			const cursor = document.querySelector('[data-testid="sora-live-cursor"]') as HTMLElement;
+			expect(viewer).not.toBeNull();
+			expect(cursor).not.toBeNull();
+			const viewerRect = viewer.getBoundingClientRect();
+			const cursorRect = cursor.getBoundingClientRect();
+			expect(cursorRect.left).toBeGreaterThanOrEqual(viewerRect.left - 1);
+			expect(cursorRect.right).toBeLessThanOrEqual(viewerRect.right + 1);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('guides through the 3-step Sora rail and submits notes via the rail composer without losing drafts on error', async () => {
+		await page.viewport(1280, 800);
+		let failRefine = true;
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+			const url = String(input);
+			if (url.endsWith('/canvas.pen')) return new Response(threeFramePen, { status: 200 });
+			if (url === '/chat/s1/api/design/refine') {
+				if (failRefine) return new Response(JSON.stringify({ message: '503 · overloaded' }), { status: 503 });
+				return new Response(JSON.stringify({ ok: true }), { status: 200 });
+			}
+			return new Response('', { status: 404 });
+		});
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			render(DesignStudio, {
+				target: mountRoot('light'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+			});
+
+			await expect.element(page.getByTestId('sora-guided-rail')).toBeVisible();
+			await expect.element(page.getByTestId('guided-step-card')).toHaveTextContent('Step 1 of 3');
+			await expect.element(page.getByTestId('selected-direction-pill')).toHaveTextContent('Design 1');
+
+			await page.getByTestId('keep-direction-btn').click();
+			await expect.element(page.getByTestId('guided-step-card')).toHaveTextContent('Step 2 of 3');
+			await expect.element(page.getByTestId('palette-swap-popover')).toBeVisible();
+
+			await page.getByTestId('keep-colors-btn').click();
+			await expect.element(page.getByTestId('guided-step-card')).toHaveTextContent('Step 3 of 3');
+
+			const input = page.getByTestId('sora-rail-composer').getByPlaceholder('Tell Sora what you’d like…');
+			await input.fill('Make the coffee menu easier to scan');
+			await page.getByTestId('sora-rail-composer').getByRole('button', { name: 'Message Sora' }).click();
+
+			await expect.element(page.getByRole('alert')).toBeVisible();
+			expect(document.body.textContent).not.toContain('503');
+			await expect.element(input).toHaveValue('Make the coffee menu easier to scan');
+
+			failRefine = false;
+			await page.getByTestId('sora-rail-composer').getByRole('button', { name: 'Message Sora' }).click();
+			await expect.element(page.getByText('Make the coffee menu easier to scan')).toBeVisible();
+			await expect.element(input).toHaveValue('');
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('renders embedded mode without duplicating the Sora rail and adapts its bottom bar on narrow containers', async () => {
+		const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+			if (String(input).endsWith('/canvas.pen')) return new Response(threeFramePen, { status: 200 });
+			return new Response('', { status: 404 });
+		});
+		vi.stubGlobal('fetch', fetchSpy);
+		try {
+			await page.viewport(390, 844);
+			render(DesignStudio, {
+				target: mountRoot('dark'),
+				props: {
+					sessionId: 's1',
+					directions: threeDirections,
+					previews: [penVersion],
+					feedback: [],
+					approval: null,
+					embedded: true,
+				},
+			});
+
+			expect(document.querySelector('[data-testid="sora-guided-rail"]')).toBeNull();
+			await expect.element(page.getByTestId('direction-picker-bar')).toBeVisible();
+			expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+
+			for (const testId of ['swap-palette-trigger', 'generate-more-directions', 'build-with-direction-cta']) {
+				const el = document.querySelector(`[data-testid="${testId}"]`) as HTMLElement;
+				expect(el).not.toBeNull();
+				expect(el.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			}
+
+			await page.getByTestId('swap-palette-trigger').click();
+			await expect.element(page.getByTestId('palette-swap-popover')).toBeVisible();
 		} finally {
 			vi.unstubAllGlobals();
 		}
