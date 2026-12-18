@@ -282,15 +282,15 @@ export function resolvePublicAssetUrl(raw: string | undefined, assetsHost?: stri
 
 export function resolveLaunchVideo(env: Record<string, string | undefined>, heroAssetUrl?: string): LaunchVideoConfig {
 	const fromEnv = launchVideoFromEnv(env);
-	if (fromEnv.video) return fromEnv;
 	const resolvedHeroUrl = resolvePublicAssetUrl(heroAssetUrl, env.PUBLIC_ASSETS_HOST);
+	const inheritEnvExtras = !fromEnv.video;
 	const heroVideo = parseLaunchVideo({
 		url: resolvedHeroUrl,
-		fallbackUrl: env.PUBLIC_WAITLIST_VIDEO_FALLBACK_URL,
+		fallbackUrl: inheritEnvExtras ? env.PUBLIC_WAITLIST_VIDEO_FALLBACK_URL : undefined,
 		posterUrl: env.PUBLIC_WAITLIST_VIDEO_POSTER_URL || '/waitlist/launch-poster.webp',
-		duration: env.PUBLIC_WAITLIST_VIDEO_DURATION,
-		captionIdUrl: env.PUBLIC_WAITLIST_VIDEO_CAPTION_ID_URL,
-		captionEnUrl: env.PUBLIC_WAITLIST_VIDEO_CAPTION_EN_URL,
+		duration: inheritEnvExtras ? env.PUBLIC_WAITLIST_VIDEO_DURATION : undefined,
+		captionIdUrl: inheritEnvExtras ? env.PUBLIC_WAITLIST_VIDEO_CAPTION_ID_URL : undefined,
+		captionEnUrl: inheritEnvExtras ? env.PUBLIC_WAITLIST_VIDEO_CAPTION_EN_URL : undefined,
 	});
 	if (heroVideo) {
 		return { video: heroVideo, showStage: true, fromHeroAsset: true };

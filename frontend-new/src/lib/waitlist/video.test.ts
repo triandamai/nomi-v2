@@ -180,13 +180,38 @@ describe('resolveLaunchVideo', () => {
 		expect(resolvePublicAssetUrl('/public/assets/waitlist/demo.mp4')).toBe('/public/assets/waitlist/demo.mp4');
 	});
 
-	it('prefers PUBLIC_WAITLIST_VIDEO_URL over heroAssetUrl when both are set', () => {
+	it('prefers a video in Admin heroAssetUrl over PUBLIC_WAITLIST_VIDEO_URL without inheriting env duration or fallbackUrl', () => {
 		const resolved = resolveLaunchVideo(
-			{ PUBLIC_WAITLIST_VIDEO_URL: 'https://media.nomi.build/waitlist/launch/master.m3u8' },
+			{
+				PUBLIC_WAITLIST_VIDEO_URL: '/waitlist/launch/master.m3u8',
+				PUBLIC_WAITLIST_VIDEO_FALLBACK_URL: '/waitlist/launch-fallback.mp4',
+				PUBLIC_WAITLIST_VIDEO_DURATION: '1:21',
+			},
 			'https://assets.nomi.build/waitlist/other.mp4',
 		);
-		expect(resolved.fromHeroAsset).toBeUndefined();
-		expect(resolved.video?.kind).toBe('hls');
-		expect(resolved.video && 'src' in resolved.video ? resolved.video.src : '').toBe('https://media.nomi.build/waitlist/launch/master.m3u8');
+		expect(resolved.showStage).toBe(true);
+		expect(resolved.fromHeroAsset).toBe(true);
+		expect(resolved.video).toEqual({
+			kind: 'file',
+			src: '/public/assets/waitlist/other.mp4',
+			mime: 'video/mp4',
+			poster: '/waitlist/launch-poster.webp',
+			captions: [],
+		});
+	});
+
+	it('falls back to PUBLIC_WAITLIST_VIDEO_URL when heroAssetUrl is empty or a non-video image', () => {
+		const env = {
+			PUBLIC_WAITLIST_VIDEO_URL: '/waitlist/launch/master.m3u8',
+			PUBLIC_WAITLIST_VIDEO_DURATION: '1:21',
+		};
+		for (const heroAsset of [undefined, '', 'https://assets.nomi.build/waitlist/hero.webp']) {
+			const resolved = resolveLaunchVideo(env, heroAsset);
+			expect(resolved.showStage).toBe(true);
+			expect(resolved.fromHeroAsset).toBeUndefined();
+			expect(resolved.video?.kind).toBe('hls');
+			expect(resolved.video && 'src' in resolved.video ? resolved.video.src : '').toBe('/waitlist/launch/master.m3u8');
+			expect(resolved.video?.duration).toBe('1:21');
+		}
 	});
 });
