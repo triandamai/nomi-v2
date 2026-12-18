@@ -680,7 +680,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		];
 		setupFetch();
 		const baseFetch = fetchSpy.getMockImplementation()!;
-		fetchSpy.mockImplementation(async (input, init) => {
+		fetchSpy.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
 			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 			if (url.includes('/agent-status')) return new Response('null', { status: 200 });
 			return baseFetch(input, init);

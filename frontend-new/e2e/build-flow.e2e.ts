@@ -28,6 +28,15 @@ async function setTheme(context: BrowserContext, page: Page, theme: 'dark' | 'li
 	await page.waitForTimeout(120);
 }
 
+async function waitSettled(page: Page) {
+	await page.waitForLoadState('networkidle').catch(() => {});
+	const busy = page.locator('[aria-busy="true"]');
+	if ((await busy.count()) > 0) {
+		await expect(busy.first()).not.toBeVisible({ timeout: 3_000 }).catch(() => {});
+	}
+	await page.waitForTimeout(300);
+}
+
 async function capture(page: Page, name: string) {
 	const dir = process.env.SHOT_DIR;
 	if (!dir) return;
@@ -152,12 +161,14 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 
 		const designTab = viewSwitch.getByRole('tab', { name: 'Design' }).or(viewSwitch.getByRole('radio', { name: 'Design' })).first();
 		await designTab.click();
+		await waitSettled(page);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-workspace-design.png');
 
 		const codeTab = viewSwitch.getByRole('tab', { name: 'Code' }).or(viewSwitch.getByRole('radio', { name: 'Code' })).first();
 		await codeTab.click();
 		await expect(page.getByText('index.html').first()).toBeVisible();
+		await waitSettled(page);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-workspace-code.png');
 
@@ -178,6 +189,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		const consoleBtn = page.getByRole('button', { name: 'Toggle console' }).first();
 		if (await consoleBtn.isVisible().catch(() => false)) {
 			await consoleBtn.click();
+			await waitSettled(page);
 			await expectNoOverflow(page);
 			await capture(page, 'desktop-dark-workspace-console.png');
 		}
@@ -190,31 +202,38 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 				.or(page.getByRole('button', { name: /menu_items/ }))
 				.first(),
 		).toBeVisible();
+		await waitSettled(page);
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-workspace-database.png');
 
 		await openTool(page, 'Deployments');
 		await expect(page.getByRole('dialog', { name: 'Deployments' }).or(page.getByText('Deploy #3')).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-deployments.png');
 
 		await openTool(page, 'Issues');
 		await expect(page.getByRole('dialog', { name: 'Issues' }).or(page.getByText('Backlog')).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-issues.png');
 
 		await openTool(page, 'Monitor');
 		await expect(page.getByRole('region', { name: 'Monitor' }).or(page.getByRole('dialog', { name: 'Monitor' })).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-monitor.png');
 
 		await openTool(page, 'Domain');
 		await expect(page.getByRole('region', { name: 'Domain' }).or(page.getByText('menu.kopikita.id')).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-domain.png');
 
 		await openTool(page, 'Secrets');
 		await expect(page.getByRole('region', { name: 'Secrets' }).or(page.getByText('QRIS_KEY')).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-secrets.png');
 
 		await openTool(page, 'App Settings');
 		await expect(page.getByRole('region', { name: /Settings/i }).or(page.getByRole('heading', { name: /Settings/i })).first()).toBeVisible();
+		await waitSettled(page);
 		await capture(page, 'desktop-dark-workspace-settings.png');
 
 		const closeBtn = page.getByRole('button', { name: 'Close' }).first();
@@ -228,6 +247,7 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await expect(shareDialog).toBeVisible();
 		await expect(shareDialog.getByText('WhatsApp')).toBeVisible();
 		await expect(shareDialog.getByText('Telegram')).toBeVisible();
+		await page.waitForTimeout(250);
 		await capture(page, 'desktop-dark-share-dialog.png');
 		await shareDialog.getByRole('button', { name: 'Done' }).click();
 
@@ -235,13 +255,14 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await exportBtn.click();
 		const exportDialog = page.getByRole('dialog');
 		await expect(exportDialog).toBeVisible();
+		await page.waitForTimeout(250);
 		await capture(page, 'desktop-dark-export-dialog.png');
 		await page.keyboard.press('Escape');
 
 		const publishBtn = page.getByRole('button', { name: /Publish/i }).first();
 		if (await publishBtn.isVisible().catch(() => false)) {
 			await publishBtn.click();
-			await page.waitForTimeout(150);
+			await page.waitForTimeout(250);
 			await capture(page, 'desktop-dark-publish-dialog.png');
 			await page.keyboard.press('Escape');
 		}
@@ -316,11 +337,12 @@ test.describe('Build Flow E2E (Tablet 820×1180)', () => {
 			.first();
 		if (await sidebarToggle.isVisible().catch(() => false)) {
 			await sidebarToggle.click();
-			await page.waitForTimeout(180);
+			await page.waitForTimeout(250);
 			await setTheme(context, page, 'light');
 			await capture(page, 'tablet-light-workspace-sidebar.png');
 			await page.mouse.click(780, 400);
-			await page.waitForTimeout(180);
+			await page.waitForTimeout(250);
+			await capture(page, 'tablet-light-workspace-rail.png');
 		} else {
 			await setTheme(context, page, 'light');
 			await capture(page, 'tablet-light-workspace-rail.png');
@@ -328,8 +350,9 @@ test.describe('Build Flow E2E (Tablet 820×1180)', () => {
 
 		await expectNoOverflow(page);
 
-		await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`);
+		await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
 		await expect(page.locator('.ds-page[data-nv-root]').first()).toBeVisible();
+		await page.waitForTimeout(300);
 		await expectNoOverflow(page);
 		await capture(page, 'tablet-light-sora-design.png');
 	});
