@@ -14,6 +14,8 @@ const PRESIGNED_UPLOAD_TTL: Duration = Duration::from_secs(300);
 pub struct S3Config {
     pub(crate) client: Client,
     pub(crate) bucket: String,
+    region: String,
+    endpoint_url: Option<String>,
     public_url_base: String,
 }
 
@@ -69,20 +71,32 @@ pub async fn build_from(get: impl Fn(&str) -> Option<String>) -> Option<S3Config
 
     let credentials = Credentials::new(access_key, secret_key, None, None, "nomi-config");
     let sdk_config = aws_config::defaults(aws_config::BehaviorVersion::latest())
-        .region(Region::new(region))
+        .region(Region::new(region.clone()))
         .credentials_provider(credentials)
         .load()
         .await;
 
     let mut s3_builder = S3ConfigBuilder::from(&sdk_config);
-    if let Some(endpoint) = endpoint_url {
+    if let Some(endpoint) = endpoint_url.clone() {
         // S3-compatible services (Shipyard, R2, MinIO, ...) are usually addressed with
         // path-style URLs (host/bucket/key) rather than AWS's virtual-hosted-style
         // (bucket.host/key) — force it whenever a custom endpoint is in play.
         s3_builder = s3_builder.endpoint_url(endpoint).force_path_style(true);
     }
 
-    Some(S3Config { client: Client::from_conf(s3_builder.build()), bucket, public_url_base })
+    Some(S3Config {
+        client: Client::from_conf(s3_builder.build()),
+        bucket,
+        region,
+        endpoint_url,
+        public_url_base,
+    })
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectMeta {
+    pub size_bytes: u64,
+    pub content_type: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -97,6 +111,10 @@ pub enum PresignError {
 
 #[derive(Debug, thiserror::Error)]
 pub enum S3Error {
+    #[error("failed to list objects: {0}")]
+    List(#[from] aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::list_objects_v2::ListObjectsV2Error, aws_sdk_s3::config::http::HttpResponse>),
+    #[error("failed to stat object: {0}")]
+    Head(#[from] aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::head_object::HeadObjectError, aws_sdk_s3::config::http::HttpResponse>),
     #[error("failed to put object: {0}")]
     Put(#[from] aws_sdk_s3::error::SdkError<aws_sdk_s3::operation::put_object::PutObjectError, aws_sdk_s3::config::http::HttpResponse>),
     #[error("failed to get object: {0}")]
@@ -119,8 +137,28 @@ impl S3Config {
         &self.bucket
     }
 
+    pub fn region(&self) -> &str {
+        &self.region
+    }
+
+    pub fn endpoint_url(&self) -> Option<&str> {
+        self.endpoint_url.as_deref()
+    }
+
     pub fn public_url_base(&self) -> &str {
         &self.public_url_base
+    }
+
+    pub fn same_target(&self, other: &S3Config) -> bool {
+        if self.bucket != other.bucket {
+            return false;
+        }
+        let norm_ep = |ep: &Option<String>| ep.as_deref().map(|s| s.trim_end_matches('/').to_ascii_lowercase());
+        match (norm_ep(&self.endpoint_url), norm_ep(&other.endpoint_url)) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => self.region.eq_ignore_ascii_case(&other.region),
+            _ => false,
+        }
     }
 
     /// Tests the connection to the bucket by attempting a Put, Get, and Delete of a temporary probe key.
@@ -245,24 +283,107 @@ impl S3Config {
         format!("{}/{key}", self.public_url_base.trim_end_matches('/'))
     }
 
-    /// `Ok(None)` when the object doesn't exist (S3's `NoSuchKey`) — callers that want "not
-    /// found" to be a normal, expected outcome rather than an error path get that for free.
-    pub async fn get_object(&self, key: &str) -> Result<Option<String>, S3Error> {
+    /// Lists non-folder objects under `prefix`, paginated up to `max_keys` (or all objects if `None`).
+    pub async fn list_objects(&self, prefix: &str, max_keys: Option<usize>) -> Result<Vec<blob::StoredObject>, S3Error> {
+        if matches!(max_keys, Some(0)) {
+            return Ok(Vec::new());
+        }
+        let mut items = Vec::new();
+        let mut token: Option<String> = None;
+        loop {
+            let page_limit = match max_keys {
+                Some(limit) => {
+                    let remaining = limit.saturating_sub(items.len());
+                    if remaining == 0 {
+                        break;
+                    }
+                    remaining.min(1000) as i32
+                }
+                None => 1000,
+            };
+            let mut req = self.client.list_objects_v2().bucket(&self.bucket).max_keys(page_limit);
+            if !prefix.is_empty() {
+                req = req.prefix(prefix);
+            }
+            if let Some(tok) = token.take() {
+                req = req.continuation_token(tok);
+            }
+            let page = req.send().await.map_err(|err| {
+                tracing::error!(bucket = %self.bucket, %prefix, error = ?err, "S3Config list_objects failed");
+                S3Error::List(err)
+            })?;
+            for obj in page.contents() {
+                let Some(key) = obj.key() else { continue };
+                if key.ends_with('/') {
+                    continue;
+                }
+                items.push(blob::StoredObject {
+                    key: key.to_string(),
+                    size_bytes: obj.size().unwrap_or(0).max(0) as u64,
+                    last_modified_secs: obj.last_modified().map(|dt| dt.secs()),
+                });
+                if let Some(limit) = max_keys {
+                    if items.len() >= limit {
+                        return Ok(items);
+                    }
+                }
+            }
+            match page.next_continuation_token() {
+                Some(next) if page.is_truncated().unwrap_or(false) => token = Some(next.to_string()),
+                _ => return Ok(items),
+            }
+        }
+        Ok(items)
+    }
+
+    /// Reads object size and content type without downloading its body. `Ok(None)` on 404 / NotFound.
+    pub async fn head_object(&self, key: &str) -> Result<Option<ObjectMeta>, S3Error> {
+        let result = self.client.head_object().bucket(&self.bucket).key(key).send().await;
+        let output = match result {
+            Ok(output) => output,
+            Err(err) => {
+                if let aws_sdk_s3::error::SdkError::ServiceError(service_err) = &err {
+                    if service_err.err().is_not_found() || service_err.raw().status().as_u16() == 404 {
+                        return Ok(None);
+                    }
+                }
+                tracing::error!(bucket = %self.bucket, %key, error = ?err, "S3Config head_object failed");
+                return Err(S3Error::Head(err));
+            }
+        };
+        Ok(Some(ObjectMeta {
+            size_bytes: output.content_length().unwrap_or(0).max(0) as u64,
+            content_type: output.content_type().map(str::to_string),
+        }))
+    }
+
+    /// Reads raw bytes and optional `Content-Type` header. `Ok(None)` on 404 / `NoSuchKey`.
+    pub async fn get_object_bytes(&self, key: &str) -> Result<Option<(Vec<u8>, Option<String>)>, S3Error> {
         let result = self.client.get_object().bucket(&self.bucket).key(key).send().await;
         let output = match result {
             Ok(output) => output,
             Err(err) => {
                 if let aws_sdk_s3::error::SdkError::ServiceError(service_err) = &err {
-                    if service_err.err().is_no_such_key() {
+                    if service_err.err().is_no_such_key() || service_err.raw().status().as_u16() == 404 {
                         return Ok(None);
                     }
                 }
-                tracing::error!(bucket = %self.bucket, %key, error = ?err, "S3Config get_object failed");
+                tracing::error!(bucket = %self.bucket, %key, error = ?err, "S3Config get_object_bytes failed");
                 return Err(S3Error::Get(err));
             }
         };
+        let content_type = output.content_type().map(str::to_string);
         let bytes = output.body.collect().await?.into_bytes();
-        Ok(Some(String::from_utf8(bytes.to_vec())?))
+        Ok(Some((bytes.to_vec(), content_type)))
+    }
+
+    /// `Ok(None)` when the object doesn't exist (S3's `NoSuchKey`) — callers that want "not
+    /// found" to be a normal, expected outcome rather than an error path get that for free.
+    pub async fn get_object(&self, key: &str) -> Result<Option<String>, S3Error> {
+        let Some((bytes, _)) = self.get_object_bytes(key).await? else {
+            return Ok(None);
+        };
+        Ok(Some(String::from_utf8(bytes)?))
     }
 
     pub async fn delete_object(&self, key: &str) -> Result<(), S3Error> {
@@ -334,6 +455,48 @@ mod local_fs_tests {
         assert!(url.starts_with("https://s3.example.test/nomi-test/projects/publishes/1/2.zip?"));
         assert!(url.contains("X-Amz-Signature="));
         assert!(url.contains("X-Amz-Expires=900"));
+    }
+
+    #[tokio::test]
+    async fn s3_config_metadata_and_same_target_normalization() {
+        let make = |bucket: &str, region: &str, endpoint: Option<&str>, public_base: Option<&str>| {
+            let b = bucket.to_string();
+            let r = region.to_string();
+            let e = endpoint.map(str::to_string);
+            let p = public_base.map(str::to_string);
+            async move {
+                build_from(|field| match field {
+                    "bucket" => Some(b.clone()),
+                    "region" => Some(r.clone()),
+                    "access_key_id" => Some("AKIAIOSFODNN7EXAMPLE".to_string()),
+                    "secret_access_key" => Some("wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY".to_string()),
+                    "endpoint_url" => e.clone(),
+                    "public_url_base" => p.clone(),
+                    _ => None,
+                })
+                .await
+                .unwrap()
+            }
+        };
+
+        let a = make("my-bucket", "ap-southeast-1", Some("https://R2.EXAMPLE.COM/"), None).await;
+        let b = make("my-bucket", "ap-southeast-1", Some("r2.example.com"), Some("https://cdn.example.com/")).await;
+        let c = make("other-bucket", "ap-southeast-1", Some("https://r2.example.com"), None).await;
+        let d = make("my-bucket", "us-east-1", None, None).await;
+        let e = make("my-bucket", "eu-west-1", None, None).await;
+        let f = make("my-bucket", "us-east-1", None, Some("https://cdn2.example.com")).await;
+
+        assert_eq!(a.region(), "ap-southeast-1");
+        assert_eq!(a.endpoint_url(), Some("https://R2.EXAMPLE.COM"));
+        assert_eq!(b.endpoint_url(), Some("https://r2.example.com"));
+        assert_eq!(a.public_url_base(), "https://R2.EXAMPLE.COM/my-bucket");
+        assert_eq!(b.public_url_base(), "https://cdn.example.com/");
+
+        assert!(a.same_target(&b));
+        assert!(!a.same_target(&c));
+        assert!(!a.same_target(&d));
+        assert!(!d.same_target(&e));
+        assert!(d.same_target(&f));
     }
 
     fn tempfile_dir() -> std::path::PathBuf {
