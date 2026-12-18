@@ -5,8 +5,10 @@ vi.mock('$env/dynamic/private', () => ({ env: { API_URL: 'http://api.test' } }))
 
 const { load } = await import('./+page.server');
 
-const run = async (answer: Response, accessToken?: string) => {
-	const api = fakeBackend(() => answer);
+const run = async (answer: Response, accessToken?: string, beta: 'open' | 'closed' = 'open') => {
+	const api = fakeBackend((call) =>
+		call.url.endsWith('/api/waitlist/status') ? json({ open: true, closed_message: '', launch_date: '2027-02-07', beta }) : answer,
+	);
 	const result = await load(fakeEvent({ params: { token: 'tok' }, fetch: api.fetch, locals: { accessToken } }) as never);
 	return { api, result };
 };
@@ -86,10 +88,14 @@ describe('a shared link', () => {
 	});
 
 	it('says a link that isn’t there (expired, turned off or never made) isn’t available', async () => {
-		expect((await run(new Response('link not found', { status: 404 }))).result).toEqual({ state: 'gone' });
+		expect((await run(new Response('link not found', { status: 404 }))).result).toEqual({ state: 'gone', waitlistActive: false });
 	});
 
 	it('asks someone signed out to sign in when the link is for signed-in people only', async () => {
-		expect((await run(new Response('sign in to open this link', { status: 401 }))).result).toEqual({ state: 'signin' });
+		expect((await run(new Response('sign in to open this link', { status: 401 }))).result).toEqual({ state: 'signin', waitlistActive: false });
+	});
+
+	it('reports waitlistActive when waitlist mode is active', async () => {
+		expect((await run(new Response('link not found', { status: 404 }), undefined, 'closed')).result).toEqual({ state: 'gone', waitlistActive: true });
 	});
 });

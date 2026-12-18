@@ -2,8 +2,10 @@ import { redirect, type RequestEvent } from '@sveltejs/kit';
 import { googleErrorFrom, type Fields } from '$lib/auth/problems';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
+import { readApiError } from '$lib/server/apiError';
 import { alertFor, callAuth, emailProblem, offerGoogle, lastMethod, rememberMethod } from '$lib/server/authFlow';
 import { startFailure, startWithCode, toCode, type Method } from '$lib/server/codeStart';
+import { getPlatformStatus } from '$lib/server/platform';
 import { completeSignIn, safeRedirect, type TokenPair, type Verification } from '$lib/server/signIn';
 import { softwareApplication } from '$lib/seo/seo';
 import type { Actions, PageServerLoad } from './$types';
@@ -16,6 +18,7 @@ function goingTo(url: URL): string | null {
 export const load: PageServerLoad = async ({ url, cookies, locals, fetch }) => {
 	if (locals.accessToken) redirect(303, safeRedirect(url.searchParams.get('redirect_to')));
 	const passwordChanged = url.searchParams.get('reset') === '1';
+	const [google, status] = await Promise.all([offerGoogle(fetch), getPlatformStatus(fetch, { fresh: true })]);
 	return {
 		layout: 'split' as const,
 		seo: {
@@ -25,7 +28,8 @@ export const load: PageServerLoad = async ({ url, cookies, locals, fetch }) => {
 			structured: softwareApplication({ origin: url.origin, description: m.seo_register_description(), locale: getLocale() }),
 		},
 		method: (url.searchParams.get('with') === 'password' || passwordChanged ? 'password' : 'code') as Method,
-		google: await offerGoogle(fetch),
+		google,
+		waitlistActive: status.beta === 'closed',
 		googleError: googleErrorFrom(url.searchParams.get('google_error')),
 		lastUsed: lastMethod(cookies),
 		passwordChanged,
@@ -45,6 +49,7 @@ async function withPassword(event: RequestEvent, email: string, password: string
 	const response = await callAuth(event.fetch, '/api/auth/login', { email, password });
 	if (!response) return startFailure(503, email, 'password', {}, { kind: 'unreachable' });
 	if (response.status === 401) return startFailure(401, email, 'password', { password: 'wrong_credentials' });
+	if (response.status === 403 && (await readApiError(response.clone())).code === 'beta_closed') redirect(303, `/waitlist?from=sign-in&email=${encodeURIComponent(email)}`);
 	if (!response.ok) return startFailure(response.status, email, 'password', {}, await alertFor(response, 'sign_in_failed'));
 
 	const body = (await response.json()) as TokenPair | { verification: Verification };

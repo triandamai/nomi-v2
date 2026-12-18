@@ -62,17 +62,19 @@
 			? [
 					{ label: m.signin_use_code(), href: otherWay(email) },
 					{ label: m.signin_forgot(), href: '/forgot-password' },
-					{ label: m.signin_new(), href: withRedirect('/register', data.redirectTo) },
+					data.waitlistActive ? { label: m.signin_join_waitlist(), href: '/waitlist' } : { label: m.signin_new(), href: withRedirect('/register', data.redirectTo) },
 				]
-			: [],
+			: data.waitlistActive
+				? [{ label: m.signin_join_waitlist(), href: '/waitlist' }]
+				: [],
 	);
 </script>
 
 <AuthCard
 	{method}
 	copy={{
-		title: password ? m.signin_title() : m.signin_create_title(),
-		subtitle: password ? m.signin_sub() : m.signin_create_sub(),
+		title: password || data.waitlistActive ? m.signin_title() : m.signin_create_title(),
+		subtitle: password ? m.signin_sub() : data.waitlistActive ? m.signin_beta_sub() : m.signin_create_sub(),
 		email: m.auth_email(),
 		emailPlaceholder: m.auth_email_placeholder(),
 		password: m.auth_password(),

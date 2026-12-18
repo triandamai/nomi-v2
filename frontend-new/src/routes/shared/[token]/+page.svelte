@@ -169,8 +169,8 @@
 					<Icon icon={LogIn} size={14} />
 					<span>{m.shared_sign_in()}</span>
 				</Button>
-				<Button variant="primary" size="sm" href="/register">
-					<span>{m.shared_try()}</span>
+				<Button variant="primary" size="sm" href={data.waitlistActive ? '/waitlist' : '/register'}>
+					<span>{data.waitlistActive ? m.waitlist_form_submit() : m.shared_try()}</span>
 					<Icon icon={ArrowRight} size={14} />
 				</Button>
 			</div>
@@ -341,8 +341,8 @@
 								<span>{m.shared_sign_in()}</span>
 							</Button>
 						{/if}
-						<Button variant="primary" size="md" href="/register">
-							<span>{m.shared_try()}</span>
+						<Button variant="primary" size="md" href={data.waitlistActive ? '/waitlist' : '/register'}>
+							<span>{data.waitlistActive ? m.waitlist_form_submit() : m.shared_try()}</span>
 							<Icon icon={ArrowRight} size={14} />
 						</Button>
 					</div>
