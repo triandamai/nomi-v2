@@ -143,4 +143,24 @@ describe('dmThreads', () => {
 		expect(findDmRecentWithServer('Master Oda', recents, crew, groupIds)?.href).toBe('/chat/s-oda');
 		expect(findDmRecentWithServer('dana', recents, crew, groupIds)?.href).toBe('/chat/s-dana');
 	});
+
+	it('deduplicates duplicate group session IDs stored in localStorage so keyed each blocks never crash', () => {
+		localStorage.setItem(
+			'nomi:agent-groups:v1',
+			JSON.stringify([
+				{ id: 'dup-1', agents: ['dana', 'koda'], name: 'First' },
+				{ id: 'dup-1', agents: ['dana', 'koda'], name: 'Second' },
+				{ id: 'g-2', agents: ['sora', 'kala'], name: 'Other' },
+			]),
+		);
+		expect(getGroupChats().map((g) => [g.id, g.name])).toEqual([
+			['dup-1', 'First'],
+			['g-2', 'Other'],
+		]);
+		const recents = [
+			{ href: '/chat/dup-1', kind: 'chat' as const, title: 'Chat', when: 'now', agents: ['money', 'coding'] },
+			{ href: '/chat/g-2', kind: 'chat' as const, title: 'Other', when: 'now', agents: ['design', 'reminders'] },
+		];
+		expect(getMergedGroupChats(recents, []).map((g) => g.id)).toEqual(['dup-1', 'g-2']);
+	});
 });
