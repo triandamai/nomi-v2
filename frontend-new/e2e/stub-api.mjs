@@ -47,6 +47,764 @@ const LEGAL = {
 	},
 };
 
+const BUILD_ORG_ID = '11111111-1111-4111-8111-111111111111';
+const BUILD_ORG_SECOND_ID = '22222222-2222-4222-8222-222222222222';
+const WEB_PROJECT_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const WEB_SESSION_ID = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const DECK_PROJECT_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const DECK_SESSION_ID = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+const VIDEO_PROJECT_ID = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+const VIDEO_SESSION_ID = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+const WEB_DESIGN_TOKEN = '11'.repeat(32);
+const DECK_PREVIEW_TOKEN = 'ab'.repeat(32);
+const VIDEO_PREVIEW_TOKEN = 'cd'.repeat(32);
+
+const PROJECT_SLUG_ALIASES = new Map([
+	['warung-kopi-menu', WEB_PROJECT_ID],
+	['warung-kopi-pitch', DECK_PROJECT_ID],
+	['warung-kopi-reel', VIDEO_PROJECT_ID],
+]);
+
+let buildProjectOrgId = BUILD_ORG_ID;
+let createdSeq = 1;
+
+const buildOrgs = [
+	{
+		id: BUILD_ORG_ID,
+		name: 'Kopi Kita Studio',
+		role: 'owner',
+		members: 3,
+		projects: 3,
+		memberList: [
+			{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, role: 'owner', joined_at: '2026-10-01T08:00:00Z' },
+			{ user_id: 'u-2', name: 'Sari Wulandari', email: 'sari@kopikita.id', avatar_url: null, role: 'admin', joined_at: '2026-10-12T08:00:00Z' },
+			{ user_id: 'u-3', name: 'Budi Santoso', email: 'budi@kopikita.id', avatar_url: null, role: 'member', joined_at: '2026-11-05T08:00:00Z' },
+		],
+	},
+	{
+		id: BUILD_ORG_SECOND_ID,
+		name: 'Kedai Malam Team',
+		role: 'admin',
+		members: 4,
+		projects: 1,
+		memberList: [
+			{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, role: 'admin', joined_at: '2026-10-10T08:00:00Z' },
+			{ user_id: 'u-4', name: 'Dina Larasati', email: 'dina@kedaimlm.id', avatar_url: null, role: 'owner', joined_at: '2026-09-20T08:00:00Z' },
+		],
+	},
+];
+
+const WEB_INDEX_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Warung Kopi Bu Siti</title>
+	<style>
+		body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #1c1917; padding: 24px; }
+		header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+		.badge { background: #0f766e; color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+		.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+		.card { background: #fff; border: 1px solid #e7e5e4; border-radius: 12px; padding: 16px; }
+		.price { font-weight: 700; color: #0f766e; margin-top: 8px; }
+	</style>
+</head>
+<body>
+	<header>
+		<div>
+			<h1>Warung Kopi Bu Siti</h1>
+			<p>Daily menu and quick table order</p>
+		</div>
+		<span class="badge">Open now</span>
+	</header>
+	<main class="grid">
+		<article class="card"><h2>Es Kopi Susu Gula Aren</h2><p>House espresso, creamy milk, palm sugar.</p><p class="price">Rp 18.000</p></article>
+		<article class="card"><h2>Kopi Tubruk Robusta</h2><p>Slow-brewed Temanggung roast.</p><p class="price">Rp 12.000</p></article>
+		<article class="card"><h2>Pisang Goreng Madu</h2><p>Warm crispy banana with honey drizzle.</p><p class="price">Rp 15.000</p></article>
+	</main>
+</body>
+</html>`;
+
+const WEB_APP_SVELTE = `<script lang="ts">
+	const items = [
+		{ id: 1, name: 'Es Kopi Susu Gula Aren', price: 18000, available: true },
+		{ id: 2, name: 'Kopi Tubruk Robusta', price: 12000, available: true },
+		{ id: 3, name: 'Pisang Goreng Madu', price: 15000, available: true },
+	];
+</script>
+
+<main class="menu">
+	<h1>Warung Kopi Bu Siti</h1>
+	{#each items as item (item.id)}
+		<article>
+			<h2>{item.name}</h2>
+			<span>Rp {item.price.toLocaleString('id-ID')}</span>
+		</article>
+	{/each}
+</main>
+`;
+
+const WEB_PACKAGE_JSON = JSON.stringify(
+	{
+		name: 'warung-kopi-menu',
+		private: true,
+		version: '1.2.0',
+		type: 'module',
+		scripts: { dev: 'vite dev', build: 'vite build' },
+	},
+	null,
+	2,
+);
+
+const WEB_MENU_JSON = JSON.stringify(
+	[
+		{ id: 1, name: 'Es Kopi Susu Gula Aren', category: 'Coffee', price_idr: 18000, stock: 42 },
+		{ id: 2, name: 'Kopi Tubruk Robusta', category: 'Coffee', price_idr: 12000, stock: 68 },
+		{ id: 3, name: 'Pisang Goreng Madu', category: 'Snack', price_idr: 15000, stock: 24 },
+	],
+	null,
+	2,
+);
+
+const WEB_DESIGN_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Warung Kopi Design Preview</title>
+	<style>
+		body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #1c1917; padding: 32px; }
+		.hero { border-radius: 16px; padding: 32px; background: #1c1917; color: #faf7f2; }
+		.cta { display: inline-block; margin-top: 16px; padding: 10px 16px; border-radius: 999px; background: #10b981; color: #06281e; font-weight: 600; }
+	</style>
+</head>
+<body>
+	<section class="hero" data-nomi-id="hero-section">
+		<h1>Warm neighbourhood coffee counter</h1>
+		<p>Clear mobile menu built for morning queues and quick QRIS orders.</p>
+		<span class="cta">Order Es Kopi</span>
+	</section>
+</body>
+</html>`;
+
+const DECK_PREVIEW_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>Warung Kopi Pitch Deck</title>
+	<style>
+		body { margin: 0; font-family: system-ui, sans-serif; background: #111315; color: #f4f4f5; }
+		section.slide { display: none; min-height: 100vh; padding: 48px; box-sizing: border-box; }
+		section.slide.active { display: flex; flex-direction: column; justify-content: center; gap: 16px; }
+		.notes { display: none; }
+		h1 { margin: 0; font-size: 40px; }
+		p { margin: 0; color: #a1a1aa; font-size: 20px; }
+	</style>
+</head>
+<body>
+	<section class="slide active">
+		<h1>Warung Kopi Bu Siti</h1>
+		<p>Morning queue to repeat neighbourhood subscription</p>
+		<aside class="notes">Open with the 06:30 queue story and daily cup count.</aside>
+	</section>
+	<section class="slide">
+		<h1>Read from the queue</h1>
+		<p>Customers decide in 12 seconds using the mobile menu board.</p>
+		<aside class="notes">Point out how QRIS ordering shaved 90 seconds per cup.</aside>
+	</section>
+	<section class="slide">
+		<h1>Rp 18.000 a cup</h1>
+		<p>Healthy gross margin with direct WhatsApp pre-orders.</p>
+		<aside class="notes">Close with the expansion plan for two new kiosks.</aside>
+	</section>
+	<script>
+		const slides = Array.from(document.querySelectorAll('section.slide'));
+		const idx = Math.max(0, Math.min(slides.length - 1, (Number(new URLSearchParams(location.search).get('preview')) || 1) - 1));
+		slides.forEach((el, i) => el.classList.toggle('active', i === idx));
+	</script>
+</body>
+</html>`;
+
+const VIDEO_PREVIEW_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<title>Warung Kopi Promo Reel</title>
+	<style>
+		body { margin: 0; font-family: system-ui, sans-serif; background: #0f1115; color: #f4f4f5; display: grid; place-items: center; min-height: 100vh; }
+		.frame { text-align: center; padding: 32px; border: 1px solid #27272a; border-radius: 16px; }
+	</style>
+</head>
+<body>
+	<div id="root" data-composition-id="reel" data-duration="12" data-width="1080" data-height="1920" data-fps="30">
+		<div data-composition-id="opening-pour" data-composition-src="scenes/open.html" data-start="0" data-duration="4" data-name="Opening pour" data-notes="Steam rising off fresh espresso over palm sugar ice."></div>
+		<div data-composition-id="menu-highlights" data-composition-src="scenes/menu.html" data-start="4" data-duration="4" data-name="Menu highlights" data-notes="Quick cuts of Es Kopi Susu and Pisang Goreng Madu."></div>
+		<div data-composition-id="order-cta" data-composition-src="scenes/cta.html" data-start="8" data-duration="4" data-name="Order CTA" data-notes="Close with QR code and WhatsApp pre-order link."></div>
+		<div class="frame">
+			<h1>Warung Kopi Bu Siti</h1>
+			<p>12s promo reel · 1080p · 30 fps</p>
+		</div>
+	</div>
+</body>
+</html>`;
+
+function createWebProjectFiles() {
+	return new Map([
+		['index.html', { contentType: 'text/html; charset=utf-8', content: WEB_INDEX_HTML }],
+		['package.json', { contentType: 'application/json; charset=utf-8', content: WEB_PACKAGE_JSON }],
+		['src/App.svelte', { contentType: 'text/plain; charset=utf-8', content: WEB_APP_SVELTE }],
+		['menu/items.json', { contentType: 'application/json; charset=utf-8', content: WEB_MENU_JSON }],
+	]);
+}
+
+const buildSessions = new Map([
+	[
+		WEB_SESSION_ID,
+		{
+			id: WEB_SESSION_ID,
+			channel: 'web',
+			chat_type: 'project',
+			title: 'warung-kopi-menu',
+			updated_at: '2026-12-18T10:20:00Z',
+			project_id: WEB_PROJECT_ID,
+			pinned: false,
+			in_project_id: WEB_PROJECT_ID,
+			agent_active: false,
+			agents: ['coding', 'design'],
+			messages: [
+				{
+					id: 'msg-web-1',
+					sender: 'user',
+					content: 'Build a clean menu and daily order board for Warung Kopi Bu Siti.',
+					content_blocks: null,
+					created_at: '2026-12-18T09:00:00Z',
+					my_feedback: null,
+					agent_display_name: null,
+					memory_count: 0,
+				},
+				{
+					id: 'msg-web-2',
+					sender: 'assistant',
+					content: 'I built the Warung Kopi menu app with live pricing, daily stock, and a ready-to-publish preview.',
+					content_blocks: null,
+					created_at: '2026-12-18T09:01:00Z',
+					my_feedback: 'up',
+					agent_display_name: 'Koda',
+					memory_count: 1,
+				},
+			],
+			queue: [
+				{
+					job_id: 'job-q-1',
+					text: 'Add a promo banner for morning coffee bundle.',
+					author: 'Mario Prasetyo',
+					state: 'waiting',
+					created_at: '2026-12-18T10:18:00Z',
+				},
+			],
+		},
+	],
+	[
+		DECK_SESSION_ID,
+		{
+			id: DECK_SESSION_ID,
+			channel: 'web',
+			chat_type: 'project',
+			title: 'warung-kopi-pitch',
+			updated_at: '2026-12-18T09:45:00Z',
+			project_id: DECK_PROJECT_ID,
+			pinned: false,
+			in_project_id: DECK_PROJECT_ID,
+			agent_active: false,
+			agents: ['design'],
+			messages: [
+				{
+					id: 'msg-deck-1',
+					sender: 'assistant',
+					content: 'Your 3-slide pitch deck for Warung Kopi Bu Siti is ready to review.',
+					content_blocks: null,
+					created_at: '2026-12-18T09:44:00Z',
+					my_feedback: null,
+					agent_display_name: 'Sora',
+					memory_count: 0,
+				},
+			],
+			queue: [],
+		},
+	],
+	[
+		VIDEO_SESSION_ID,
+		{
+			id: VIDEO_SESSION_ID,
+			channel: 'web',
+			chat_type: 'project',
+			title: 'warung-kopi-reel',
+			updated_at: '2026-12-18T09:30:00Z',
+			project_id: VIDEO_PROJECT_ID,
+			pinned: false,
+			in_project_id: VIDEO_PROJECT_ID,
+			agent_active: false,
+			agents: ['design'],
+			messages: [
+				{
+					id: 'msg-video-1',
+					sender: 'assistant',
+					content: 'Your 12-second promo reel with 3 scenes is ready to preview.',
+					content_blocks: null,
+					created_at: '2026-12-18T09:29:00Z',
+					my_feedback: null,
+					agent_display_name: 'Sora',
+					memory_count: 0,
+				},
+			],
+			queue: [],
+		},
+	],
+]);
+
+const buildProjects = new Map([
+	[
+		WEB_PROJECT_ID,
+		{
+			id: WEB_PROJECT_ID,
+			name: 'warung-kopi-menu',
+			kind: 'web',
+			description: 'Daily coffee menu and QRIS ordering board for Warung Kopi Bu Siti.',
+			plan: '1. Menu catalog\n2. Daily stock table\n3. Publish to custom domain',
+			status: 'ready',
+			stack: 'static',
+			files_version: 3,
+			version: 3,
+			session_id: WEB_SESSION_ID,
+			org_id: BUILD_ORG_ID,
+			org_name: 'Kopi Kita Studio',
+			open_issues: 2,
+			backend: 'postgres',
+			created_at: '2026-12-16T08:00:00Z',
+			updated_at: '2026-12-18T10:20:00Z',
+			created_by: 'Mario Prasetyo',
+			deploy_url: 'https://warung-kopi-menu.apps.nomi.build',
+			subdomain: 'warung-kopi-menu',
+			deploys_count: 3,
+			last_deploy: { status: 'ok', at: '2026-12-18T09:50:00Z' },
+			live_status: 'up',
+			waiting_on_you: 1,
+			unpublished_changes: 2,
+			access: 'org',
+			showcase: { showcase: false, blurb: 'Fast mobile menu for neighbourhood coffee counters.', url: 'https://warung-kopi-menu.apps.nomi.build', can_edit: true },
+			seo: {
+				title: 'Warung Kopi Bu Siti — Daily Menu',
+				description: 'Fresh iced coffee and warm snacks ready to order.',
+				og_title: 'Warung Kopi Bu Siti',
+				og_description: 'Order directly from the morning counter.',
+				og_image_url: null,
+				twitter_card: 'summary_large_image',
+			},
+			files: createWebProjectFiles(),
+			secrets: [
+				{ name: 'QRIS_KEY', updated_at: '2026-12-18T09:00:00Z', updated_by_name: 'Mario Prasetyo' },
+				{ name: 'WHATSAPP_TOKEN', updated_at: '2026-12-17T14:20:00Z', updated_by_name: 'Sari Wulandari' },
+			],
+			ownDomains: [
+				{
+					hostname: 'menu.kopikita.id',
+					primary: false,
+					status: 'pending',
+					records: [{ type: 'CNAME', host: 'menu', value: 'apps.nomi.build', found: false }],
+					checked_at: '2026-12-18T10:00:00Z',
+				},
+			],
+			publishes: [
+				{
+					id: 'pub-3',
+					environment: 'production',
+					status: 'succeeded',
+					url: 'https://warung-kopi-menu.apps.nomi.build',
+					error: null,
+					version: 3,
+					rollback_of: null,
+					rollback_of_version: null,
+					can_roll_back: false,
+					created_by: 'Mario Prasetyo',
+					started_by_agent: 'coding',
+					created_at: '2026-12-18T09:49:00Z',
+					finished_at: '2026-12-18T09:50:00Z',
+					is_live: true,
+					failure: null,
+				},
+				{
+					id: 'pub-2',
+					environment: 'production',
+					status: 'succeeded',
+					url: 'https://warung-kopi-menu.apps.nomi.build',
+					error: null,
+					version: 2,
+					rollback_of: null,
+					rollback_of_version: null,
+					can_roll_back: true,
+					created_by: 'Sari Wulandari',
+					started_by_agent: null,
+					created_at: '2026-12-17T16:10:00Z',
+					finished_at: '2026-12-17T16:11:00Z',
+					is_live: false,
+					failure: null,
+				},
+				{
+					id: 'pub-1',
+					environment: 'production',
+					status: 'failed',
+					url: null,
+					error: 'Build could not complete. Check the log and try again.',
+					version: 1,
+					rollback_of: null,
+					rollback_of_version: null,
+					can_roll_back: false,
+					created_by: 'Mario Prasetyo',
+					started_by_agent: 'coding',
+					created_at: '2026-12-16T09:00:00Z',
+					finished_at: '2026-12-16T09:01:00Z',
+					is_live: false,
+					failure: { step: 'build', phase: 'compile', message: 'Missing asset reference', tail: ['vite build', 'asset check failed'], runtime_logs: [] },
+				},
+			],
+			requests: [
+				{
+					id: 'req-1',
+					requester_id: 'u-3',
+					requester_name: 'Budi Santoso',
+					status: 'open',
+					created_at: '2026-12-18T10:15:00Z',
+					resolved_at: null,
+					resolved_by: null,
+				},
+			],
+			members: [
+				{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, org_role: 'owner', project_role: 'admin', is_owner: true, added_at: '2026-12-16T08:00:00Z' },
+				{ user_id: 'u-2', name: 'Sari Wulandari', email: 'sari@kopikita.id', avatar_url: null, org_role: 'admin', project_role: 'member', is_owner: false, added_at: '2026-12-16T09:00:00Z' },
+				{ user_id: 'u-3', name: 'Budi Santoso', email: 'budi@kopikita.id', avatar_url: null, org_role: 'member', project_role: 'viewer', is_owner: false, added_at: '2026-12-17T10:00:00Z' },
+			],
+			tables: [
+				{ schema: 'public', name: 'menu_items', rows_estimate: 3, primary_key: ['id'] },
+				{ schema: 'public', name: 'orders', rows_estimate: 2, primary_key: ['id'] },
+			],
+			tableRows: {
+				'public.menu_items': {
+					columns: ['id', 'name', 'category', 'price_idr', 'stock'],
+					rows: [
+						[1, 'Es Kopi Susu Gula Aren', 'Coffee', 18000, 42],
+						[2, 'Kopi Tubruk Robusta', 'Coffee', 12000, 68],
+						[3, 'Pisang Goreng Madu', 'Snack', 15000, 24],
+					],
+				},
+				'public.orders': {
+					columns: ['id', 'customer', 'item_name', 'qty', 'total_idr'],
+					rows: [
+						[101, 'Rina', 'Es Kopi Susu Gula Aren', 2, 36000],
+						[102, 'Agus', 'Kopi Tubruk Robusta', 1, 12000],
+					],
+				},
+			},
+			board: {
+				columns: [
+					{
+						id: 'col-backlog',
+						name: 'Backlog',
+						position: 0,
+						fixed: 'backlog',
+						issues: [
+							{ number: 12, title: 'Add morning bundle discount badge', kind: 'enhancement', severity: 'low', status: 'open', column_id: 'col-backlog', position: 0, due_on: '2026-12-22', points: 2, crew_agent: 'coding', assigned_by_agent: 'nomi', crew_state: null, session_id: null },
+						],
+					},
+					{
+						id: 'col-ready',
+						name: 'Ready to dev',
+						position: 1,
+						fixed: 'ready',
+						issues: [
+							{ number: 11, title: 'Show sold-out label when stock hits zero', kind: 'bug', severity: 'medium', status: 'open', column_id: 'col-ready', position: 0, due_on: '2026-12-20', points: 1, crew_agent: 'coding', assigned_by_agent: 'nomi', crew_state: 'queued', session_id: WEB_SESSION_ID },
+						],
+					},
+					{
+						id: 'col-done',
+						name: 'Done',
+						position: 2,
+						fixed: 'done',
+						issues: [
+							{ number: 10, title: 'Render menu cards on mobile', kind: 'task', severity: 'medium', status: 'open', column_id: 'col-done', position: 0, due_on: null, points: 3, crew_agent: 'coding', assigned_by_agent: null, crew_state: 'done', session_id: WEB_SESSION_ID },
+						],
+					},
+					{ id: 'col-closed', name: 'Closed', position: 3, fixed: 'closed', issues: [] },
+				],
+			},
+			design: {
+				directions: {
+					version: 1,
+					brief_version: 1,
+					directions: [
+						{
+							id: 'warm-editorial',
+							name: 'Warm Editorial',
+							summary: 'Calm parchment surface with crisp espresso typography.',
+							rationale: 'Fits a neighbourhood morning coffee counter.',
+							trade_offs: ['Softer contrast for dark venues'],
+							palette: [
+								{ name: 'Cream', hex: '#FAF7F2' },
+								{ name: 'Espresso', hex: '#1C1917' },
+								{ name: 'Emerald', hex: '#10B981' },
+							],
+							typography: { heading: 'Plus Jakarta Sans', body: 'Inter' },
+							layout: 'Airy two-column menu grid',
+							recommended: true,
+						},
+						{
+							id: 'clean-swiss',
+							name: 'Clean Swiss',
+							summary: 'High-contrast menu board with bold price alignment.',
+							rationale: 'Easy to scan from a queue on small phones.',
+							trade_offs: ['Feels more clinical'],
+							palette: [
+								{ name: 'Paper', hex: '#FFFFFF' },
+								{ name: 'Ink', hex: '#09090B' },
+								{ name: 'Cobalt', hex: '#2563EB' },
+							],
+							typography: { heading: 'Inter', body: 'Inter' },
+							layout: 'Compact tabular rows',
+						},
+					],
+				},
+				previews: [
+					{
+						version: 1,
+						direction_id: 'warm-editorial',
+						title: 'Warung Kopi Menu',
+						kind: 'design',
+						pages: [{ path: 'index.html', title: 'Menu home' }],
+						elements: [{ id: 'hero-section', kind: 'section', label: 'Hero banner', pages: ['index.html'] }],
+						preview_token: WEB_DESIGN_TOKEN,
+						published_url: null,
+						created_at: '2026-12-18T09:10:00Z',
+					},
+				],
+				feedback: [],
+				approval: null,
+			},
+		},
+	],
+	[
+		DECK_PROJECT_ID,
+		{
+			id: DECK_PROJECT_ID,
+			name: 'warung-kopi-pitch',
+			kind: 'presentation',
+			description: 'Investor pitch deck for Warung Kopi Bu Siti kiosk expansion.',
+			plan: null,
+			status: 'ready',
+			stack: 'static',
+			files_version: 1,
+			version: 1,
+			session_id: DECK_SESSION_ID,
+			org_id: BUILD_ORG_ID,
+			org_name: 'Kopi Kita Studio',
+			open_issues: 0,
+			backend: 'none',
+			created_at: '2026-12-17T08:00:00Z',
+			updated_at: '2026-12-18T09:45:00Z',
+			created_by: 'Mario Prasetyo',
+			deploy_url: null,
+			subdomain: null,
+			deploys_count: 0,
+			last_deploy: null,
+			live_status: null,
+			waiting_on_you: 0,
+			unpublished_changes: 0,
+			access: 'org',
+			showcase: { showcase: false, blurb: null, url: null, can_edit: true },
+			seo: null,
+			files: new Map(),
+			secrets: [],
+			ownDomains: [],
+			publishes: [],
+			requests: [],
+			members: [
+				{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, org_role: 'owner', project_role: 'admin', is_owner: true, added_at: '2026-12-17T08:00:00Z' },
+			],
+			tables: [],
+			tableRows: {},
+			board: { columns: [] },
+			design: {
+				directions: null,
+				previews: [
+					{
+						version: 1,
+						direction_id: 'deck-v1',
+						title: 'Warung Kopi Pitch',
+						kind: 'deck',
+						pages: [{ path: 'index.html', title: 'Deck' }],
+						elements: [],
+						preview_token: DECK_PREVIEW_TOKEN,
+						published_url: null,
+						created_at: '2026-12-18T09:44:00Z',
+					},
+				],
+				feedback: [],
+				approval: null,
+			},
+		},
+	],
+	[
+		VIDEO_PROJECT_ID,
+		{
+			id: VIDEO_PROJECT_ID,
+			name: 'warung-kopi-reel',
+			kind: 'video',
+			description: '12-second promo reel for Instagram and WhatsApp status.',
+			plan: null,
+			status: 'ready',
+			stack: 'static',
+			files_version: 1,
+			version: 1,
+			session_id: VIDEO_SESSION_ID,
+			org_id: BUILD_ORG_ID,
+			org_name: 'Kopi Kita Studio',
+			open_issues: 0,
+			backend: 'none',
+			created_at: '2026-12-17T10:00:00Z',
+			updated_at: '2026-12-18T09:30:00Z',
+			created_by: 'Mario Prasetyo',
+			deploy_url: null,
+			subdomain: null,
+			deploys_count: 0,
+			last_deploy: null,
+			live_status: null,
+			waiting_on_you: 0,
+			unpublished_changes: 0,
+			access: 'org',
+			showcase: { showcase: false, blurb: null, url: null, can_edit: true },
+			seo: null,
+			files: new Map(),
+			secrets: [],
+			ownDomains: [],
+			publishes: [],
+			requests: [],
+			members: [
+				{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, org_role: 'owner', project_role: 'admin', is_owner: true, added_at: '2026-12-17T10:00:00Z' },
+			],
+			tables: [],
+			tableRows: {},
+			board: { columns: [] },
+			design: {
+				directions: null,
+				previews: [
+					{
+						version: 1,
+						direction_id: 'video-v1',
+						title: 'Warung Kopi Promo Reel',
+						kind: 'video',
+						pages: [{ path: 'index.html', title: 'Video' }],
+						elements: [],
+						preview_token: VIDEO_PREVIEW_TOKEN,
+						published_url: null,
+						created_at: '2026-12-18T09:29:00Z',
+					},
+				],
+				feedback: [],
+				approval: null,
+			},
+		},
+	],
+]);
+
+function readJsonBody(req, callback) {
+	let body = '';
+	req.on('data', (chunk) => (body += chunk));
+	req.on('end', () => {
+		try {
+			callback(body ? JSON.parse(body) : {});
+		} catch {
+			callback({});
+		}
+	});
+}
+
+function sendJson(res, status, payload) {
+	res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+}
+
+function resolveProject(rawId) {
+	const key = PROJECT_SLUG_ALIASES.get(rawId) ?? rawId;
+	return buildProjects.get(key) ?? null;
+}
+
+function projectSummary(project) {
+	return {
+		id: project.id,
+		session_id: project.session_id,
+		name: project.name,
+		kind: project.kind,
+		description: project.description,
+		status: project.status,
+		created_at: project.created_at,
+		updated_at: project.updated_at,
+		created_by: project.created_by,
+		open_issues: project.open_issues,
+		chats_count: 1,
+		deploys_count: project.deploys_count,
+		files_count: project.files.size,
+		deploy_url: project.deploy_url,
+		waiting_on_you: project.waiting_on_you,
+		last_deploy: project.last_deploy,
+		live_status: project.live_status,
+	};
+}
+
+function projectDetail(project) {
+	const files = Array.from(project.files.entries()).map(([path, entry]) => ({
+		path,
+		content_type: entry.contentType,
+		size_bytes: Buffer.byteLength(entry.content, 'utf8'),
+	}));
+	return {
+		id: project.id,
+		name: project.name,
+		kind: project.kind,
+		description: project.description,
+		plan: project.plan,
+		status: project.status,
+		stack: project.stack,
+		files_version: project.files_version,
+		version: project.version,
+		files,
+		session_id: project.session_id,
+		org_id: project.org_id,
+		org_name: project.org_name,
+		open_issues: project.open_issues,
+		backend: project.backend,
+		seo: project.seo ?? undefined,
+	};
+}
+
+function sessionSummary(session) {
+	const last = session.messages[session.messages.length - 1] ?? null;
+	return {
+		id: session.id,
+		channel: session.channel,
+		chat_type: session.chat_type,
+		title: session.title,
+		last_message: last ? { content: last.content, created_at: last.created_at, agent_type: last.sender === 'assistant' ? 'coding' : null } : null,
+		updated_at: session.updated_at,
+		project_id: session.project_id,
+		pinned: session.pinned,
+		in_project_id: session.in_project_id,
+		agent_active: session.agent_active,
+		agents: session.agents,
+	};
+}
+
+function createStubUuid(prefix) {
+	const tail = String(createdSeq++).padStart(12, '0');
+	return `${prefix}-0000-4000-8000-${tail}`;
+}
+
 const server = createServer((req, res) => {
 	if (req.method === 'POST' && req.url === '/api/auth/refresh') {
 		let body = '';
@@ -457,16 +1215,884 @@ const server = createServer((req, res) => {
 			});
 		}
 	}
+	const designPreviewMatch = /^\/api\/design\/preview\/([0-9a-f]{64})(?:\/(.*))?$/.exec(new URL(req.url ?? '/', 'http://stub').pathname);
+	if (designPreviewMatch) {
+		const [, token] = designPreviewMatch;
+		const html =
+			token === DECK_PREVIEW_TOKEN
+				? DECK_PREVIEW_HTML
+				: token === VIDEO_PREVIEW_TOKEN
+					? VIDEO_PREVIEW_HTML
+					: token === WEB_DESIGN_TOKEN
+						? WEB_DESIGN_HTML
+						: null;
+		if (!html) return res.writeHead(404).end('not found');
+		return res
+			.writeHead(200, {
+				'content-type': 'text/html; charset=utf-8',
+				'cache-control': 'no-store',
+				'x-content-type-options': 'nosniff',
+			})
+			.end(html);
+	}
+
+	if (authHeader === 'Bearer e2e-token') {
+		const parsed = new URL(req.url ?? '/', 'http://stub');
+		const pathname = parsed.pathname;
+
+		if (req.method === 'GET' && pathname === '/api/orgs') {
+			return sendJson(res, 200, {
+				orgs: buildOrgs.map(({ id, name, role, members, projects }) => ({ id, name, role, members, projects })),
+				project_org_id: buildProjectOrgId,
+			});
+		}
+		const orgDetailMatch = /^\/api\/orgs\/([^/]+)$/.exec(pathname);
+		if (req.method === 'GET' && orgDetailMatch) {
+			const org = buildOrgs.find((entry) => entry.id === decodeURIComponent(orgDetailMatch[1]));
+			if (!org) return res.writeHead(404).end();
+			return sendJson(res, 200, {
+				id: org.id,
+				name: org.name,
+				my_role: org.role,
+				me: 'u-1',
+				members: org.memberList,
+				invites: [],
+			});
+		}
+		if (req.method === 'PUT' && pathname === '/api/preferences/project-org') {
+			readJsonBody(req, (body) => {
+				if (body?.org_id) buildProjectOrgId = String(body.org_id);
+				sendJson(res, 200, { org_id: buildProjectOrgId });
+			});
+			return;
+		}
+		if (req.method === 'GET' && pathname === '/api/agents') {
+			return sendJson(res, 200, {
+				agents: [
+					{ agent_type: 'coding', name: 'Koda', role: 'Builder', is_dynamic: false, state: 'idle', status: 'Ready to build' },
+					{ agent_type: 'design', name: 'Sora', role: 'Designer', is_dynamic: false, state: 'idle', status: 'Ready to design' },
+					{ agent_type: 'money', name: 'Dana', role: 'Finance', is_dynamic: false, state: 'idle', status: 'Standing by' },
+				],
+			});
+		}
+		if (req.method === 'GET' && pathname === '/api/showcase') {
+			return sendJson(res, 200, [
+				{
+					id: 'showcase-1',
+					name: 'Kasir Kopi Kilat',
+					blurb: 'Quick mobile POS for neighbourhood coffee stalls.',
+					url: 'https://kasir-kopi.apps.nomi.build',
+					stack: 'static',
+					team: 'Kopi Kita Studio',
+					showcased_at: '2026-12-10T08:00:00Z',
+				},
+			]);
+		}
+
+		if ((req.method === 'GET' && pathname === '/api/sessions') || (req.method === 'GET' && pathname === '/api/chats')) {
+			return sendJson(res, 200, { sessions: Array.from(buildSessions.values()).map(sessionSummary) });
+		}
+		if (req.method === 'POST' && (pathname === '/api/sessions' || pathname === '/api/chats')) {
+			const sid = createStubUuid('22220000');
+			buildSessions.set(sid, {
+				id: sid,
+				channel: 'web',
+				chat_type: 'dm',
+				title: 'New chat',
+				updated_at: new Date().toISOString(),
+				project_id: null,
+				pinned: false,
+				in_project_id: null,
+				agent_active: false,
+				agents: ['coding'],
+				messages: [],
+				queue: [],
+			});
+			return sendJson(res, 201, { session_id: sid });
+		}
+		const sessionDesignActionMatch = /^\/api\/sessions\/([^/]+)\/design\/(feedback|approval|select-and-build|swap-palette|publish)$/.exec(pathname);
+		if (req.method === 'POST' && sessionDesignActionMatch) {
+			const session = buildSessions.get(decodeURIComponent(sessionDesignActionMatch[1]));
+			const action = sessionDesignActionMatch[2];
+			const project = session?.project_id ? buildProjects.get(session.project_id) : null;
+			if (!project) return res.writeHead(404).end();
+			readJsonBody(req, (body) => {
+				const now = new Date().toISOString();
+				if (action === 'feedback') {
+					const created = {
+						id: `fb-${project.design.feedback.length + 1}`,
+						number: project.design.feedback.length + 1,
+						version: Number(body.version ?? 1),
+						level: body.level ?? 'global',
+						page: body.page ?? null,
+						element_id: body.element_id ?? null,
+						body: String(body.body ?? ''),
+						pin: body.pin ?? null,
+						status: 'open',
+						resolved_in_version: null,
+						resolution: null,
+						created_at: now,
+						resolved_at: null,
+					};
+					project.design.feedback.push(created);
+					return sendJson(res, 201, created);
+				}
+				if (action === 'approval') {
+					project.design.approval = { version: Number(body.version ?? 1), note: body.note ?? null, created_at: now };
+					return sendJson(res, 200, project.design.approval);
+				}
+				if (action === 'select-and-build') {
+					const version = Number(body.version ?? 1);
+					project.design.approval = { version, note: body.note ?? null, created_at: now };
+					return sendJson(res, 200, {
+						approval: project.design.approval,
+						handoff_version: version,
+						direction_id: body.direction_id ?? 'warm-editorial',
+						delegated_to: 'coding',
+						project_id: project.id,
+					});
+				}
+				if (action === 'swap-palette') {
+					return sendJson(res, 200, {
+						version: Number(body.version ?? 1),
+						palette_id: body.palette_id ?? 'warm-editorial',
+						palette_name: 'Warm Editorial',
+						updated_tokens: 6,
+					});
+				}
+				return sendJson(res, 200, { version: Number(body.version ?? 1), published_url: null, publish_error: null });
+			});
+			return;
+		}
+		const sessionSubMatch = /^\/api\/sessions\/([^/]+)\/(design|messages|thinking|model|agent-status|queue)(?:\/(.*))?$/.exec(pathname);
+		if (sessionSubMatch) {
+			const sid = decodeURIComponent(sessionSubMatch[1]);
+			const section = sessionSubMatch[2];
+			const tail = sessionSubMatch[3] ?? '';
+			const session = buildSessions.get(sid);
+			if (!session) return res.writeHead(404).end();
+			if (section === 'design' && req.method === 'GET') {
+				const project = session.project_id ? buildProjects.get(session.project_id) : null;
+				if (!project) return sendJson(res, 200, { directions: null, previews: [], feedback: [], approval: null });
+				return sendJson(res, 200, project.design);
+			}
+			if (section === 'thinking') {
+				if (req.method === 'PUT') return res.writeHead(204).end();
+				return sendJson(res, 200, { level: 'medium' });
+			}
+			if (section === 'model') {
+				if (req.method === 'PUT') return sendJson(res, 200, { model: null });
+				return sendJson(res, 200, { model: null });
+			}
+			if (section === 'agent-status') {
+				return sendJson(res, 200, null);
+			}
+			if (section === 'queue') {
+				if (req.method === 'POST' && tail.endsWith('/first')) {
+					const jobId = decodeURIComponent(tail.slice(0, -'/first'.length));
+					const idx = session.queue.findIndex((item) => item.job_id === jobId);
+					if (idx > 0) {
+						const [picked] = session.queue.splice(idx, 1);
+						session.queue.unshift(picked);
+					}
+					return sendJson(res, 200, { asks: session.queue });
+				}
+				if (req.method === 'DELETE' && tail) {
+					const jobId = decodeURIComponent(tail);
+					session.queue = session.queue.filter((item) => item.job_id !== jobId);
+					return sendJson(res, 200, { asks: session.queue });
+				}
+				return sendJson(res, 200, { asks: session.queue });
+			}
+			if (section === 'messages') {
+				if (req.method === 'GET' && !tail) {
+					return sendJson(res, 200, { messages: session.messages, has_more: false });
+				}
+				if (req.method === 'GET' && tail) {
+					const found = session.messages.find((msg) => msg.id === decodeURIComponent(tail));
+					if (!found) return res.writeHead(404).end();
+					return sendJson(res, 200, found);
+				}
+				if (req.method === 'POST' && !tail) {
+					readJsonBody(req, (body) => {
+						const text = String(body.text ?? '').trim();
+						const now = new Date().toISOString();
+						const userMsg = {
+							id: `msg-${session.messages.length + 1}`,
+							sender: 'user',
+							content: text,
+							content_blocks: null,
+							created_at: now,
+							my_feedback: null,
+							agent_display_name: null,
+							memory_count: 0,
+						};
+						session.messages.push(userMsg);
+						session.updated_at = now;
+						const replyMsg = {
+							id: `msg-${session.messages.length + 1}`,
+							sender: 'assistant',
+							content: text.toLowerCase() === 'stop' ? 'Stopped the current build step.' : `Got it. Updated preview for: ${text}`,
+							content_blocks: null,
+							created_at: now,
+							my_feedback: null,
+							agent_display_name: 'Koda',
+							memory_count: 0,
+						};
+						session.messages.push(replyMsg);
+						return sendJson(res, 201, { user_message: userMsg, ...(text.toLowerCase() === 'stop' ? { supervisor_reply: replyMsg } : {}) });
+					});
+					return;
+				}
+			}
+		}
+		const sessionSingleMatch = /^\/api\/(?:sessions|chats)\/([^/]+)$/.exec(pathname);
+		if (sessionSingleMatch) {
+			const sid = decodeURIComponent(sessionSingleMatch[1]);
+			const session = buildSessions.get(sid);
+			if (!session) return res.writeHead(404).end();
+			if (req.method === 'GET') return sendJson(res, 200, sessionSummary(session));
+			if (req.method === 'PATCH') {
+				readJsonBody(req, (body) => {
+					if (typeof body.title === 'string') session.title = body.title.trim();
+					if (typeof body.pinned === 'boolean') session.pinned = body.pinned;
+					if ('in_project_id' in body) session.in_project_id = body.in_project_id ?? null;
+					sendJson(res, 200, { title: session.title, pinned: session.pinned, in_project_id: session.in_project_id });
+				});
+				return;
+			}
+			if (req.method === 'DELETE') {
+				buildSessions.delete(sid);
+				return res.writeHead(204).end();
+			}
+		}
+
+		if (pathname === '/api/projects' && req.method === 'GET') {
+			return sendJson(res, 200, {
+				org_id: buildProjectOrgId,
+				base_domain: 'apps.nomi.build',
+				projects: Array.from(buildProjects.values())
+					.filter((project) => project.org_id === buildProjectOrgId)
+					.map(projectSummary),
+			});
+		}
+		if (pathname === '/api/projects' && req.method === 'POST') {
+			readJsonBody(req, (body) => {
+				const projectId = createStubUuid('aaaaaaaa');
+				const sessionId = createStubUuid('bbbbbbbb');
+				const kind = body.kind === 'presentation' || body.kind === 'video' ? body.kind : 'web';
+				const org = buildOrgs.find((entry) => entry.id === (body.org_id ?? buildProjectOrgId)) ?? buildOrgs[0];
+				const now = new Date().toISOString();
+				const slugName = `new-${kind}-app-${createdSeq}`;
+				buildSessions.set(sessionId, {
+					id: sessionId,
+					channel: 'web',
+					chat_type: 'project',
+					title: slugName,
+					updated_at: now,
+					project_id: projectId,
+					pinned: false,
+					in_project_id: projectId,
+					agent_active: false,
+					agents: ['coding', 'design'],
+					messages: [],
+					queue: [],
+				});
+				buildProjects.set(projectId, {
+					id: projectId,
+					name: slugName,
+					kind,
+					description: 'New app started from Build Flow.',
+					plan: '1. Gather requirements\n2. Build preview',
+					status: 'ready',
+					stack: 'static',
+					files_version: 1,
+					version: 1,
+					session_id: sessionId,
+					org_id: org.id,
+					org_name: org.name,
+					open_issues: 0,
+					backend: 'none',
+					created_at: now,
+					updated_at: now,
+					created_by: 'Mario Prasetyo',
+					deploy_url: null,
+					subdomain: null,
+					deploys_count: 0,
+					last_deploy: null,
+					live_status: null,
+					waiting_on_you: 0,
+					unpublished_changes: 1,
+					access: 'org',
+					showcase: { showcase: false, blurb: null, url: null, can_edit: true },
+					seo: body.seo ?? null,
+					files: createWebProjectFiles(),
+					secrets: [],
+					ownDomains: [],
+					publishes: [],
+					requests: [],
+					members: [
+						{ user_id: 'u-1', name: 'Mario Prasetyo', email: 'mario@kopikita.id', avatar_url: null, org_role: 'owner', project_role: 'admin', is_owner: true, added_at: now },
+					],
+					tables: [],
+					tableRows: {},
+					board: { columns: [] },
+					design: {
+						directions: null,
+						previews: [
+							{
+								version: 1,
+								direction_id: kind === 'presentation' ? 'deck-v1' : kind === 'video' ? 'video-v1' : 'warm-editorial',
+								title: slugName,
+								kind: kind === 'presentation' ? 'deck' : kind === 'video' ? 'video' : 'design',
+								pages: [{ path: 'index.html', title: 'Home' }],
+								elements: [],
+								preview_token: kind === 'presentation' ? DECK_PREVIEW_TOKEN : kind === 'video' ? VIDEO_PREVIEW_TOKEN : WEB_DESIGN_TOKEN,
+								published_url: null,
+								created_at: now,
+							},
+						],
+						feedback: [],
+						approval: null,
+					},
+				});
+				sendJson(res, 201, { project_id: projectId, session_id: sessionId });
+			});
+			return;
+		}
+		const bySessionMatch = /^\/api\/projects\/by-session\/([^/]+)$/.exec(pathname);
+		if (req.method === 'GET' && bySessionMatch) {
+			const sid = decodeURIComponent(bySessionMatch[1]);
+			const found = Array.from(buildProjects.values()).find((project) => project.session_id === sid);
+			if (!found) return res.writeHead(404).end();
+			return sendJson(res, 200, { id: found.id });
+		}
+
+		const projectMatch = /^\/api\/projects\/([^/]+)(?:\/(.*))?$/.exec(pathname);
+		if (projectMatch) {
+			const rawId = decodeURIComponent(projectMatch[1]);
+			const rest = projectMatch[2] ?? '';
+			const project = resolveProject(rawId);
+			if (!project) return res.writeHead(404).end();
+
+			if (!rest) {
+				if (req.method === 'GET') return sendJson(res, 200, projectDetail(project));
+				if (req.method === 'PATCH') {
+					readJsonBody(req, (body) => {
+						if (typeof body.name === 'string' && body.name.trim()) project.name = body.name.trim();
+						project.updated_at = new Date().toISOString();
+						sendJson(res, 200, projectDetail(project));
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					buildProjects.delete(project.id);
+					return res.writeHead(204).end();
+				}
+			}
+
+			if (rest === 'duplicate' && req.method === 'POST') {
+				const copyId = createStubUuid('cccccccc');
+				const copySessionId = createStubUuid('dddddddd');
+				const now = new Date().toISOString();
+				buildSessions.set(copySessionId, {
+					id: copySessionId,
+					channel: 'web',
+					chat_type: 'project',
+					title: `${project.name}-copy`,
+					updated_at: now,
+					project_id: copyId,
+					pinned: false,
+					in_project_id: copyId,
+					agent_active: false,
+					agents: ['coding'],
+					messages: [],
+					queue: [],
+				});
+				buildProjects.set(copyId, {
+					...project,
+					id: copyId,
+					session_id: copySessionId,
+					name: `${project.name}-copy`,
+					created_at: now,
+					updated_at: now,
+					deploy_url: null,
+					deploys_count: 0,
+					files: new Map(project.files),
+				});
+				return sendJson(res, 201, { project_id: copyId, session_id: copySessionId });
+			}
+
+			if (rest === 'transfer/orgs' && req.method === 'GET') {
+				const q = (parsed.searchParams.get('q') ?? '').trim().toLowerCase();
+				const targets = buildOrgs
+					.filter((org) => org.id !== project.org_id && (!q || org.name.toLowerCase().includes(q)))
+					.map((org) => ({ id: org.id, name: org.name, is_personal: false, owner_name: 'Dina Larasati', my_role: org.role }));
+				return sendJson(res, 200, targets);
+			}
+			if (rest === 'transfer' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const target = buildOrgs.find((org) => org.id === body.target_org_id);
+					if (!target) return res.writeHead(404).end();
+					project.org_id = target.id;
+					project.org_name = target.name;
+					sendJson(res, 200, { ok: true });
+				});
+				return;
+			}
+			if (rest === 'move' && req.method === 'POST') {
+				return sendJson(res, 200, { ok: true });
+			}
+
+			if (rest === 'preview' || rest.startsWith('preview/')) {
+				const filePath = rest === 'preview' ? 'index.html' : decodeURIComponent(rest.slice('preview/'.length)) || 'index.html';
+				const entry = project.files.get(filePath) ?? project.files.get('index.html');
+				if (!entry) return res.writeHead(404).end('not found');
+				return res.writeHead(200, { 'content-type': entry.contentType }).end(entry.content);
+			}
+
+			if (rest.startsWith('files/')) {
+				const filePath = decodeURIComponent(rest.slice('files/'.length));
+				if (req.method === 'GET') {
+					const entry = project.files.get(filePath);
+					if (!entry) return res.writeHead(404).end('File not found');
+					return res.writeHead(200, { 'content-type': entry.contentType }).end(entry.content);
+				}
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const content = String(body.content ?? '');
+						const ext = filePath.split('.').pop()?.toLowerCase();
+						const contentType = ext === 'html' ? 'text/html; charset=utf-8' : ext === 'json' ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8';
+						project.files.set(filePath, { contentType, content });
+						project.files_version += 1;
+						project.unpublished_changes = (project.unpublished_changes ?? 0) + 1;
+						project.updated_at = new Date().toISOString();
+						sendJson(res, 200, { ok: true });
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					project.files.delete(filePath);
+					return res.writeHead(204).end();
+				}
+			}
+
+			if (rest === 'deploy' && req.method === 'GET') {
+				return sendJson(res, 200, {
+					available: true,
+					role: 'admin',
+					url: project.deploy_url,
+					publishes: project.publishes,
+					backend_setup: null,
+					unpublished_changes: project.unpublished_changes,
+				});
+			}
+			if (rest === 'deploy/publish' && req.method === 'POST') {
+				const nextVersion = project.publishes.reduce((max, row) => Math.max(max, row.version), 0) + 1;
+				const now = new Date().toISOString();
+				for (const row of project.publishes) row.is_live = false;
+				const url = `https://${project.subdomain ?? project.name}.apps.nomi.build`;
+				project.publishes.unshift({
+					id: `pub-${nextVersion}`,
+					environment: 'production',
+					status: 'succeeded',
+					url,
+					error: null,
+					version: nextVersion,
+					rollback_of: null,
+					rollback_of_version: null,
+					can_roll_back: false,
+					created_by: 'Mario Prasetyo',
+					started_by_agent: null,
+					created_at: now,
+					finished_at: now,
+					is_live: true,
+					failure: null,
+				});
+				project.deploy_url = url;
+				project.live_status = 'up';
+				project.deploys_count = project.publishes.filter((row) => row.status === 'succeeded').length;
+				project.unpublished_changes = 0;
+				return sendJson(res, 200, { ok: true });
+			}
+			const publishDetailMatch = /^deploy\/publishes\/([^/]+)(\/rollback)?$/.exec(rest);
+			if (publishDetailMatch) {
+				const pubId = decodeURIComponent(publishDetailMatch[1]);
+				const found = project.publishes.find((row) => row.id === pubId);
+				if (publishDetailMatch[2] === '/rollback' && req.method === 'POST') {
+					return sendJson(res, 200, { ok: true });
+				}
+				if (!found) return res.writeHead(404).end();
+				return sendJson(res, 200, found);
+			}
+			if (rest === 'deploy/environments/production' && req.method === 'DELETE') {
+				project.deploy_url = null;
+				project.live_status = null;
+				for (const row of project.publishes) row.is_live = false;
+				return res.writeHead(204).end();
+			}
+			if (rest === 'deploy/metrics' && req.method === 'GET') {
+				const range = parsed.searchParams.get('range') || '24h';
+				return sendJson(res, 200, {
+					range,
+					step: '1h',
+					buckets: [
+						{ at: '2026-12-18T08:00:00Z', visitors: 38, requests: 120, errors_5xx: 0, errors_4xx: 1, p50_ms: 18, p95_ms: 42 },
+						{ at: '2026-12-18T09:00:00Z', visitors: 62, requests: 210, errors_5xx: 1, errors_4xx: 2, p50_ms: 22, p95_ms: 54 },
+					],
+					totals: { visitors: 100, requests: 330, errors_5xx: 1, errors_4xx: 3, p50_ms: 20, p95_ms: 48 },
+					previous_totals: { visitors: 88, requests: 290, errors_5xx: 0, errors_4xx: 1, p50_ms: 19, p95_ms: 44 },
+					sources: [
+						{ name: 'Instagram', share: 0.62 },
+						{ name: 'WhatsApp', share: 0.38 },
+					],
+					form_sends: 14,
+					uptime: { share: 0.998, since: '2026-12-16T08:00:00Z' },
+					pageviews: 412,
+					unique_visitors: 100,
+					top_pages: [
+						{ path: '/', views: 260 },
+						{ path: '/menu', views: 152 },
+					],
+					client_error_count: 1,
+					client_errors: [{ message: 'Menu photo timed out', path: '/', count: 1, last_seen: '2026-12-18T09:15:00Z' }],
+					p95_load_ms: 340,
+				});
+			}
+			if (rest === 'deploy/usage' && req.method === 'GET') {
+				return sendJson(res, 200, {
+					containers: [
+						{
+							service: 'web',
+							container_id: 'c-warung-1',
+							stats: { cpu_percent: 4.2, memory_usage_bytes: 96 * 1024 * 1024, memory_limit_bytes: 512 * 1024 * 1024, memory_percent: 18.7, net_rx_bytes: 12 * 1024 * 1024, net_tx_bytes: 28 * 1024 * 1024 },
+						},
+					],
+				});
+			}
+			if (rest === 'deploy/logs' && req.method === 'GET') {
+				return sendJson(res, 200, {
+					lines: ['[web] server listening on :3000', '[web] GET / 200 14ms', '[web] GET /menu/items.json 200 6ms'],
+					note: null,
+				});
+			}
+			if (rest === 'deploy/requests') {
+				if (req.method === 'GET') return sendJson(res, 200, { requests: project.requests });
+				if (req.method === 'POST') {
+					project.requests.unshift({
+						id: `req-${project.requests.length + 1}`,
+						requester_id: 'u-2',
+						requester_name: 'Sari Wulandari',
+						status: 'open',
+						created_at: new Date().toISOString(),
+						resolved_at: null,
+						resolved_by: null,
+					});
+					return sendJson(res, 201, { ok: true });
+				}
+			}
+			const requestActionMatch = /^deploy\/requests\/([^/]+)$/.exec(rest);
+			if (requestActionMatch && req.method === 'POST') {
+				const reqId = decodeURIComponent(requestActionMatch[1]);
+				readJsonBody(req, (body) => {
+					const found = project.requests.find((row) => row.id === reqId);
+					if (found) found.status = body.action === 'approve' ? 'approved' : body.action === 'decline' ? 'declined' : 'cancelled';
+					sendJson(res, 200, { ok: true });
+				});
+				return;
+			}
+
+			if (rest === 'usage' && req.method === 'GET') {
+				return sendJson(res, 200, {
+					month: '2026-12',
+					current_month: '2026-12',
+					timezone: 'Asia/Jakarta',
+					counted_since: '2026-12-16T08:00:00Z',
+					tokens: 48200,
+					input_tokens: 31200,
+					output_tokens: 17000,
+					cached_input_tokens: 8400,
+					own_key_tokens: 0,
+					calls: 24,
+					spend_usd: 0.42,
+					by_model: [
+						{ admin_model_id: 'm-1', label: 'Gemini Flash', provider: 'google', model_id: 'gemini-flash', source: 'nomi', tokens: 48200, calls: 24, spend_usd: 0.42 },
+					],
+					by_person: [
+						{ user_id: 'u-1', name: 'Mario Prasetyo', tokens: 34200, calls: 18, spend_usd: 0.3 },
+						{ user_id: 'u-2', name: 'Sari Wulandari', tokens: 14000, calls: 6, spend_usd: 0.12 },
+					],
+					shows_people: true,
+					usd_to_idr: 16200,
+				});
+			}
+
+			if (rest === 'domain') {
+				if (req.method === 'GET') {
+					return sendJson(res, 200, {
+						hostname: project.subdomain ? `${project.subdomain}.apps.nomi.build` : null,
+						subdomain: project.subdomain,
+						url: project.deploy_url,
+						can_edit: true,
+						base_domain: 'apps.nomi.build',
+						pending_hostname: null,
+					});
+				}
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const name = String(body.subdomain ?? '').trim().toLowerCase();
+						if (name === 'taken') {
+							return sendJson(res, 409, { available: false, reason: 'taken', message: 'That address is already taken.', suggestions: ['warung-kopi-id', 'warung-kopi-menu-2'] });
+						}
+						project.subdomain = name;
+						project.deploy_url = `https://${name}.apps.nomi.build`;
+						sendJson(res, 200, { url: project.deploy_url });
+					});
+					return;
+				}
+			}
+			if (rest === 'domain/check' && req.method === 'GET') {
+				const sub = (parsed.searchParams.get('subdomain') ?? '').trim().toLowerCase();
+				const available = sub !== 'taken' && sub.length >= 3;
+				return sendJson(res, 200, available ? { available: true } : { available: false, reason: 'taken', message: 'Try a different name.', suggestions: [`${sub}-id`, `${sub}-app`] });
+			}
+			if (rest === 'domains') {
+				if (req.method === 'GET') return sendJson(res, 200, project.ownDomains);
+				if (req.method === 'POST') {
+					readJsonBody(req, (body) => {
+						const hostname = String(body.hostname ?? '').trim().toLowerCase();
+						project.ownDomains.push({
+							hostname,
+							primary: false,
+							status: 'pending',
+							records: [{ type: 'CNAME', host: hostname.split('.')[0], value: 'apps.nomi.build', found: false }],
+							checked_at: new Date().toISOString(),
+						});
+						sendJson(res, 201, { hostname });
+					});
+					return;
+				}
+			}
+			const ownDomainMatch = /^domains\/([^/]+)(?:\/(check|primary))?$/.exec(rest);
+			if (ownDomainMatch) {
+				const host = decodeURIComponent(ownDomainMatch[1]);
+				const action = ownDomainMatch[2];
+				const domain = project.ownDomains.find((item) => item.hostname === host);
+				if (req.method === 'DELETE') {
+					project.ownDomains = project.ownDomains.filter((item) => item.hostname !== host);
+					return res.writeHead(204).end();
+				}
+				if (domain && action === 'check' && req.method === 'POST') {
+					domain.status = 'verified';
+					domain.records = domain.records.map((rec) => ({ ...rec, found: true }));
+					domain.checked_at = new Date().toISOString();
+					return sendJson(res, 200, domain);
+				}
+				if (domain && action === 'primary' && req.method === 'PUT') {
+					for (const item of project.ownDomains) item.primary = item.hostname === host;
+					return sendJson(res, 200, { ok: true });
+				}
+			}
+
+			if (rest === 'seo' && req.method === 'PUT') {
+				readJsonBody(req, (body) => {
+					project.seo = {
+						title: body.title || null,
+						description: body.description || null,
+						og_title: body.og_title || null,
+						og_description: body.og_description || null,
+						og_image_url: body.og_image_url || null,
+						twitter_card: body.twitter_card === 'summary' ? 'summary' : 'summary_large_image',
+					};
+					sendJson(res, 200, project.seo);
+				});
+				return;
+			}
+
+			if (rest === 'database/tables' && req.method === 'GET') {
+				return sendJson(res, 200, project.tables);
+			}
+			if (rest === 'database/query' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					const sql = String(body.sql ?? '').toLowerCase();
+					const key = sql.includes('orders') ? 'public.orders' : 'public.menu_items';
+					const data = project.tableRows[key] ?? { columns: ['id'], rows: [] };
+					sendJson(res, 200, { columns: data.columns, rows: data.rows, truncated: false, rows_affected: null, took_ms: 4 });
+				});
+				return;
+			}
+			const dbRowMatch = /^database\/tables\/([^/]+)\/([^/]+)\/rows$/.exec(rest);
+			if (dbRowMatch && req.method === 'PATCH') {
+				readJsonBody(req, (body) => {
+					sendJson(res, 200, { row: { ...(body.key ?? {}), ...(body.changes ?? {}) } });
+				});
+				return;
+			}
+			if (rest === 'database/dump' && req.method === 'GET') {
+				return res
+					.writeHead(200, {
+						'content-type': 'application/sql; charset=utf-8',
+						'content-disposition': `attachment; filename="${project.name}.sql"`,
+					})
+					.end('-- Warung Kopi stub dump\nSELECT 1;\n');
+			}
+			if (rest === 'relay' && req.method === 'GET') {
+				return sendJson(res, 200, { backend: 'drizzle' });
+			}
+
+			if (rest === 'board' && req.method === 'GET') {
+				return sendJson(res, 200, project.board);
+			}
+			const issueMoveMatch = /^issues\/(\d+)\/(move|retry)$/.exec(rest);
+			if (issueMoveMatch && req.method === 'POST') {
+				const num = Number(issueMoveMatch[1]);
+				const action = issueMoveMatch[2];
+				readJsonBody(req, (body) => {
+					if (action === 'move') {
+						let moved = null;
+						for (const col of project.board.columns) {
+							const idx = col.issues.findIndex((item) => item.number === num);
+							if (idx >= 0) [moved] = col.issues.splice(idx, 1);
+						}
+						const targetCol = project.board.columns.find((col) => col.id === body.column_id);
+						if (moved && targetCol) {
+							moved.column_id = targetCol.id;
+							targetCol.issues.splice(Math.max(0, Number(body.index ?? 0)), 0, moved);
+						}
+					}
+					sendJson(res, 200, { ok: true });
+				});
+				return;
+			}
+
+			if (rest === 'members' && req.method === 'GET') {
+				return sendJson(res, 200, { access: project.access, my_role: 'admin', me: 'u-1', people: project.members });
+			}
+			if (rest === 'invites' && req.method === 'POST') {
+				readJsonBody(req, (body) => {
+					sendJson(res, 201, { added: false, path: `/invite/stub-${encodeURIComponent(body.email ?? 'guest')}`, expires_at: '2026-12-25T10:00:00Z' });
+				});
+				return;
+			}
+			const memberMatch = /^members\/([^/]+)$/.exec(rest);
+			if (memberMatch) {
+				const uid = decodeURIComponent(memberMatch[1]);
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						const person = project.members.find((item) => item.user_id === uid);
+						if (person) person.project_role = body.role;
+						sendJson(res, 200, { ok: true });
+					});
+					return;
+				}
+				if (req.method === 'DELETE') {
+					project.members = project.members.filter((item) => item.user_id !== uid);
+					return res.writeHead(204).end();
+				}
+			}
+			if (rest === 'access' && req.method === 'PUT') {
+				readJsonBody(req, (body) => {
+					if (body.access === 'org' || body.access === 'members') project.access = body.access;
+					sendJson(res, 200, { access: project.access });
+				});
+				return;
+			}
+
+			if (rest === 'secrets' && req.method === 'GET') {
+				return sendJson(res, 200, { secrets: project.secrets, can_edit: true });
+			}
+			const secretMatch = /^secrets\/([^/]+)$/.exec(rest);
+			if (secretMatch) {
+				const name = decodeURIComponent(secretMatch[1]).toUpperCase();
+				if (req.method === 'PUT') {
+					const existing = project.secrets.find((item) => item.name === name);
+					const now = new Date().toISOString();
+					if (existing) existing.updated_at = now;
+					else project.secrets.push({ name, updated_at: now, updated_by_name: 'Mario Prasetyo' });
+					return sendJson(res, 200, { ok: true });
+				}
+				if (req.method === 'DELETE') {
+					project.secrets = project.secrets.filter((item) => item.name !== name);
+					return res.writeHead(204).end();
+				}
+			}
+
+			if (rest === 'export' && req.method === 'GET') {
+				let bytes = 0;
+				for (const entry of project.files.values()) bytes += Buffer.byteLength(entry.content, 'utf8');
+				return sendJson(res, 200, {
+					name: project.name,
+					files: project.files.size,
+					bytes,
+					database: project.tables.length ? 'postgres' : 'none',
+					env: project.secrets.map((item) => item.name),
+				});
+			}
+			if (rest === 'export/zip' && req.method === 'GET') {
+				return res
+					.writeHead(200, {
+						'content-type': 'application/zip',
+						'content-disposition': `attachment; filename="${project.name}.zip"`,
+					})
+					.end(Buffer.from('PK\x05\x06' + '\x00'.repeat(18), 'binary'));
+			}
+			if (rest === 'export/github' && req.method === 'POST') {
+				return sendJson(res, 200, { ok: true });
+			}
+
+			if (rest === 'showcase') {
+				if (req.method === 'GET') return sendJson(res, 200, project.showcase);
+				if (req.method === 'PUT') {
+					readJsonBody(req, (body) => {
+						project.showcase.showcase = Boolean(body.showcase);
+						if ('blurb' in body) project.showcase.blurb = body.blurb ?? null;
+						sendJson(res, 200, project.showcase);
+					});
+					return;
+				}
+			}
+
+			if (rest === 'sandbox' && req.method === 'GET') {
+				return sendJson(res, 200, { runtime: 'browser', available: true, state: 'idle', phase: 'idle', preview_url: null, error: null, preview_ready: true });
+			}
+			if (rest === 'sandbox/logs' && req.method === 'GET') {
+				return sendJson(res, 200, { text: '[dev] ready on static preview\n[build] index.html compiled in 140ms\n', next_offset: 68 });
+			}
+			if (rest === 'runtime' && req.method === 'GET') {
+				return sendJson(res, 200, { ok: true });
+			}
+			if ((rest === 'sandbox/start' || rest === 'sandbox/stop') && req.method === 'POST') {
+				return sendJson(res, 200, { ok: true });
+			}
+			if (rest === 'presence' && req.method === 'GET') {
+				return sendJson(res, 200, {
+					me: 'u-1',
+					people: [
+						{ user_id: 'u-2', name: 'Sari Wulandari', avatar_url: null, view: 'preview', path: 'index.html' },
+					],
+				});
+			}
+		}
+	}
+
 	res.writeHead(404).end();
 });
 
 const wss = new WebSocketServer({ noServer: true });
 server.on('upgrade', (request, socket, head) => {
-	if (request.url !== '/api/me/activity/ws' || request.headers.authorization !== 'Bearer e2e-token') {
-		socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n');
+	const urlPath = (request.url ?? '').split('?')[0];
+	const authorized = request.headers.authorization === 'Bearer e2e-token';
+	if (urlPath === '/api/me/activity/ws' && authorized) {
+		wss.handleUpgrade(request, socket, head, (ws) => ws.send(JSON.stringify({ kind: 'Hello' })));
 		return;
 	}
-	wss.handleUpgrade(request, socket, head, (ws) => ws.send(JSON.stringify({ kind: 'Hello' })));
+	if ((/^\/api\/sessions\/[^/]+\/ws$/.test(urlPath) || /^\/api\/projects\/[^/]+\/ws$/.test(urlPath)) && authorized) {
+		wss.handleUpgrade(request, socket, head, (ws) => {
+			ws.on('message', () => {});
+		});
+		return;
+	}
+	socket.end('HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\n\r\n');
 });
 
 server.listen(port, '127.0.0.1', () => console.log(`stub API on http://127.0.0.1:${port}`));
