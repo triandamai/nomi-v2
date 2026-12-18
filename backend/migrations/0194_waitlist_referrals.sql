@@ -1,17 +1,3 @@
-CREATE OR REPLACE FUNCTION nomi_generate_referral_code() RETURNS TEXT LANGUAGE plpgsql VOLATILE AS $$
-DECLARE
-    alphabet CONSTANT TEXT := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    bytes BYTEA := gen_random_bytes(8);
-    result TEXT := '';
-    i INT;
-BEGIN
-    FOR i IN 0..7 LOOP
-        result := result || substr(alphabet, (get_byte(bytes, i) % length(alphabet)) + 1, 1);
-    END LOOP;
-    RETURN result;
-END;
-$$;
-
 ALTER TABLE waitlist_entries
     ADD COLUMN referral_code TEXT,
     ADD COLUMN referred_by_id UUID REFERENCES waitlist_entries(id) ON DELETE SET NULL,
@@ -23,11 +9,11 @@ ALTER TABLE waitlist_entries
     ADD COLUMN referral_reward_granted_at TIMESTAMPTZ;
 
 UPDATE waitlist_entries
-SET referral_code = nomi_generate_referral_code()
+SET referral_code = translate(upper(substr(md5(gen_random_uuid()::text), 1, 8)), '01OI', '2345')
 WHERE referral_code IS NULL;
 
 ALTER TABLE waitlist_entries
-    ALTER COLUMN referral_code SET DEFAULT nomi_generate_referral_code(),
+    ALTER COLUMN referral_code SET DEFAULT translate(upper(substr(md5(gen_random_uuid()::text), 1, 8)), '01OI', '2345'),
     ALTER COLUMN referral_code SET NOT NULL;
 
 CREATE UNIQUE INDEX waitlist_entries_referral_code_idx ON waitlist_entries (upper(referral_code));
