@@ -44,6 +44,7 @@
 					preload="none"
 					poster={desktop}
 					aria-label={alt}
+					onerror={() => (playing = false)}
 				>
 					<track kind="captions" />
 				</video>

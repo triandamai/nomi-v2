@@ -143,7 +143,7 @@ describe('LaunchVideoStage', () => {
 		await expect.poll(() => hlsMock.instances.length).toBe(1);
 		const videoEl = host.querySelector('video');
 		const hls = hlsMock.instances[0];
-		expect(videoEl?.getAttribute('preload')).toBe('none');
+		expect(videoEl?.getAttribute('preload')).toBe('auto');
 		expect(videoEl?.getAttribute('controlslist')).toBe('nodownload');
 		expect(hls.loadSource).toHaveBeenCalledWith(HLS_VIDEO.src);
 		expect(hls.attachMedia).toHaveBeenCalledWith(videoEl);
@@ -155,6 +155,26 @@ describe('LaunchVideoStage', () => {
 		expect(host.querySelector('[role="alert"] a')).toBeNull();
 		const alertText = host.querySelector('[role="alert"]')?.textContent ?? '';
 		expect(alertText).not.toMatch(/\b[45]\d{2}\b|ERR_|MEDIA_ERR/);
+		host.remove();
+	});
+
+	it('falls back to fallbackSrc once on fatal HLS error without showing error state', async () => {
+		await page.viewport(1280, 800);
+		const host = mountHost(1280, 'light');
+		await render(LaunchVideoStage, {
+			target: host,
+			props: { video: { ...HLS_VIDEO, fallbackSrc: 'https://assets.nomi.build/waitlist/launch.mp4' } },
+		});
+
+		await page.getByRole('button').click();
+		await expect.poll(() => hlsMock.instances.length).toBe(1);
+		const videoEl = host.querySelector('video');
+		const hls = hlsMock.instances[0];
+
+		hls.emit('hlsError', { type: 'networkError', fatal: true });
+
+		await expect.poll(() => videoEl?.getAttribute('src')).toBe('https://assets.nomi.build/waitlist/launch.mp4');
+		expect(host.querySelector('.vs-frame')?.getAttribute('data-state')).not.toBe('error');
 		host.remove();
 	});
 
@@ -171,7 +191,7 @@ describe('LaunchVideoStage', () => {
 		await expect.poll(() => host.querySelector('video')).not.toBeNull();
 
 		const videoEl = host.querySelector('video');
-		expect(videoEl?.getAttribute('preload')).toBe('none');
+		expect(videoEl?.getAttribute('preload')).toBe('auto');
 		expect(videoEl?.getAttribute('controlslist')).toBe('nodownload');
 
 		const sources = [...host.querySelectorAll('video source')].map((el) => ({
