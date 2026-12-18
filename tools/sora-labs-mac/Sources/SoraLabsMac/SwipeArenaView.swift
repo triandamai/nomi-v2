@@ -62,6 +62,7 @@ struct SwipeArenaView: View {
         }
         .background(NomiPalette.bg)
         .focusable()
+        .focusEffectDisabled()
         .focused($isFocused)
         .onKeyPress(.leftArrow) {
             handleKeyVote(.left)
