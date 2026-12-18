@@ -808,12 +808,17 @@
 
 	@container (max-width: 440px) {
 		.ac-pill {
-			padding: 6px 6px 6px 8px;
-			gap: 4px;
+			padding: 6px 5px 6px 6px;
+			gap: 2px;
 		}
 
 		.ac-input {
 			font-size: 16px;
+			padding: 7px 2px 7px 4px;
+		}
+
+		.ac-actions {
+			gap: 2px;
 		}
 
 		.ac-picker-wrap :global(.mp-trigger-name),
@@ -822,8 +827,30 @@
 		}
 
 		.ac-picker-wrap :global(.mp-trigger) {
-			padding-inline: 8px;
-			gap: 3px;
+			padding-inline: 6px;
+			gap: 2px;
+		}
+	}
+
+	@container (max-width: 340px) {
+		.ac-pill {
+			padding: 5px 4px 5px 5px;
+			gap: 2px;
+		}
+
+		.ac-input {
+			padding: 7px 2px 7px 3px;
+		}
+
+		.ac-wrap:not([data-phone='true']) .ac-icon-btn,
+		.ac-wrap:not([data-phone='true']) .ac-send-btn {
+			width: 30px;
+			height: 30px;
+		}
+
+		.ac-picker-wrap :global(.mp-trigger) {
+			padding-inline: 5px;
+			gap: 2px;
 		}
 	}
 

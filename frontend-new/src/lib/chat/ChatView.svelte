@@ -1877,6 +1877,7 @@
 	class="cv-root relative flex h-full w-full min-h-0 flex-1"
 	data-nv-root={pane ? '' : undefined}
 	data-theme={pane ? paneTheme : undefined}
+	data-pane={pane ? 'true' : undefined}
 	ondragenter={onStageDragEnter}
 	ondragover={onStageDragOver}
 	ondragleave={onStageDragLeave}
@@ -1946,12 +1947,12 @@
 		{onscroll}
 		class={[
 			'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-y-contain',
-			phone && !pane ? 'cv-v4-m-scroller' : phone ? 'px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10',
+			phone && !pane ? 'cv-v4-m-scroller' : phone ? 'cv-v4-m-pane-scroller px-4 pt-4' : pane ? 'px-5 pt-5' : 'px-4 pt-6 lg:px-12 lg:pt-10',
 		]}
 		data-has-banners={hasMobileTopBanners ? 'true' : undefined}
 	>
 		<!-- On a phone a short thread sits at the bottom, over the composer, as the pen draws it. -->
-		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? 'min-h-full justify-end gap-6 pb-5' : 'gap-8 pb-8']}>
+		<div class={['mx-auto flex w-full max-w-180 flex-col wrap-anywhere', phone ? (pane ? 'min-h-full justify-end gap-6 pb-6' : 'min-h-full justify-end gap-6 pb-5') : 'gap-8 pb-8']}>
 			{#if !phone}
 				{#if !online}
 					<div role="status" class="cv-v4-m-banner" data-tone="warn">
@@ -3041,6 +3042,11 @@
 		padding-top: 12px;
 	}
 
+	.cv-v4-m-pane-scroller {
+		padding-bottom: 24px;
+		scroll-padding-bottom: 24px;
+	}
+
 	.cv-v4-m-jump-btn {
 		position: relative;
 		display: inline-flex;
@@ -3792,16 +3798,53 @@
 		color: var(--nv-accent-ink);
 	}
 
+	.cv-root[data-theme='light'] :global(.ac-send-btn:not([data-ready='true'])),
+	:global([data-nv-root][data-theme='light']) .cv-root :global(.ac-send-btn:not([data-ready='true'])) {
+		background: var(--nv-surface-2);
+		border: 1px solid var(--nv-border-strong);
+		color: var(--nv-text-3);
+	}
+
+	.cv-root[data-theme='light'] :global(.ac-send-btn[data-ready='true']) {
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+	}
+
+	.cv-root[data-pane='true'] :global([data-nv-composer])::before {
+		inset: -1px;
+		filter: blur(6px);
+	}
+
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]) {
+		box-shadow: var(--nv-shadow-card);
+	}
+
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer])::before {
+		inset: 0;
+		filter: blur(4px);
+		opacity: 0;
+	}
+
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer]:focus-within)::before {
+		opacity: 0.28;
+	}
+
+	.cv-root[data-pane='true'][data-theme='light'] :global([data-nv-composer][data-active='true'])::before {
+		opacity: 0.34;
+	}
+
 	.cv-root :global(.ac-stop-btn svg) {
 		fill: currentColor;
 	}
 
-	.cv-root :global(.ac-pill) {
-		gap: 8px;
-	}
+	@container (min-width: 441px) {
+		.cv-root :global(.ac-pill) {
+			gap: 8px;
+		}
 
-	.cv-root :global(.ac-input) {
-		padding-inline-end: 10px;
+		.cv-root :global(.ac-input) {
+			padding-inline-end: 10px;
+		}
 	}
 
 	@media (max-width: 640px), (pointer: coarse) {

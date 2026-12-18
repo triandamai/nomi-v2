@@ -672,4 +672,141 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(deviceAnchor?.hasAttribute('data-sveltekit-reload')).toBe(true);
 		expect(container.textContent).not.toMatch(/\b[45]\d{2}\s*·|\bERR_[A-Z0-9_]+/);
 	});
+
+	it('keeps sidebar active state exact for Secrets/Team & Access, reacts to live data-theme mutations, and polishes tablet 820px and mobile 320px layout', async () => {
+		await page.viewport(1280, 800);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+		];
+		setupFetch();
+		const baseFetch = fetchSpy.getMockImplementation()!;
+		fetchSpy.mockImplementation(async (input, init) => {
+			const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+			if (url.includes('/agent-status')) return new Response('null', { status: 200 });
+			return baseFetch(input, init);
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+
+		const tools = page.getByRole('navigation', { name: 'Project tools' });
+		const secretsBtn = tools.getByRole('button', { name: /^Secrets/ });
+		const teamBtn = tools.getByRole('button', { name: /^Team & Access/ });
+		const settingsBtn = tools.getByRole('button', { name: /^App Settings/ });
+
+		await secretsBtn.click();
+		await expect.element(secretsBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+
+		await teamBtn.click();
+		await expect.element(teamBtn).toHaveAttribute('aria-pressed', 'true');
+		await expect.element(settingsBtn).toHaveAttribute('aria-pressed', 'false');
+
+		const rootEl = container.querySelector('[data-nv-root]') as HTMLElement;
+		const themeBtn = container.querySelector('button[aria-label="Switch to light theme"]') as HTMLButtonElement | null;
+		expect(themeBtn).not.toBeNull();
+		rootEl.setAttribute('data-theme', 'light');
+		await new Promise((r) => setTimeout(r, 30));
+		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to dark theme');
+		document.documentElement.setAttribute('data-theme', 'dark');
+		await new Promise((r) => setTimeout(r, 30));
+		expect(themeBtn?.getAttribute('aria-label')).toBe('Switch to light theme');
+		document.documentElement.removeAttribute('data-theme');
+
+		await page.viewport(820, 1180);
+		await new Promise((r) => setTimeout(r, 60));
+		const resizeHandle = page.getByRole('separator', { name: 'Resize chat' }).element() as HTMLElement;
+		expect(Number(resizeHandle.getAttribute('aria-valuenow'))).toBe(320);
+
+		const psStack = container.querySelector('.ws-bar-trail .ps-stack') as HTMLElement | null;
+		expect(psStack).not.toBeNull();
+		expect(parseFloat(getComputedStyle(psStack!).gap)).toBeGreaterThanOrEqual(8);
+
+		rootEl.setAttribute('data-theme', 'light');
+		await new Promise((r) => setTimeout(r, 40));
+
+		const chatRoot = container.querySelector('.cv-root') as HTMLElement;
+		expect(chatRoot.getAttribute('data-pane')).toBe('true');
+		expect(chatRoot.getAttribute('data-theme')).toBe('light');
+
+		const composerShell = container.querySelector('[data-nv-composer]') as HTMLElement;
+		const beforeStyle = getComputedStyle(composerShell, '::before');
+		expect(beforeStyle.filter).toBe('blur(4px)');
+
+		const sendBtn = container.querySelector('.ac-send-btn') as HTMLButtonElement;
+		expect(sendBtn.disabled).toBe(true);
+		const probe = document.createElement('div');
+		probe.style.background = 'var(--nv-surface-2)';
+		probe.style.color = 'var(--nv-text-3)';
+		rootEl.append(probe);
+		const expectedBg = getComputedStyle(probe).backgroundColor;
+		const expectedFg = getComputedStyle(probe).color;
+		probe.remove();
+		expect(getComputedStyle(sendBtn).backgroundColor).toBe(expectedBg);
+		expect(getComputedStyle(sendBtn).color).toBe(expectedFg);
+
+		const tabletInput = container.querySelector('textarea[aria-label="Message"]') as HTMLTextAreaElement;
+		expect(tabletInput.getAttribute('placeholder')).toBe('Ask Koda...');
+		const inputStyle = getComputedStyle(tabletInput);
+		const measureCtx = document.createElement('canvas').getContext('2d')!;
+		measureCtx.font = `${inputStyle.fontWeight} ${inputStyle.fontSize} ${inputStyle.fontFamily}`;
+		const textWidth = measureCtx.measureText('Ask Koda...').width;
+		const innerInputWidth =
+			tabletInput.getBoundingClientRect().width -
+			parseFloat(inputStyle.paddingLeft) -
+			parseFloat(inputStyle.paddingRight);
+		expect(innerInputWidth).toBeGreaterThanOrEqual(textWidth);
+
+		await page.viewport(320, 844);
+		const mobileRender = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					phone: true,
+					theme: 'dark',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+					database: true,
+				}),
+			},
+		});
+
+		const mToolBtn = mobileRender.container.querySelector('.ws-m-tool-btn') as HTMLElement;
+		const mPubBtn = mobileRender.container.querySelector('.ws-m-pub') as HTMLElement;
+		expect(mToolBtn).not.toBeNull();
+		expect(mPubBtn).not.toBeNull();
+		expect(Math.round(mToolBtn.getBoundingClientRect().height)).toBe(38);
+		expect(Math.round(mPubBtn.getBoundingClientRect().height)).toBe(38);
+
+		const mobileScroller = mobileRender.container.querySelector('.cv-v4-m-pane-scroller') as HTMLElement | null;
+		expect(mobileScroller).not.toBeNull();
+		expect(parseFloat(getComputedStyle(mobileScroller!).paddingBottom)).toBeGreaterThanOrEqual(24);
+
+		await page.getByRole('button', { name: 'Project options' }).click();
+		const sheetScroll = mobileRender.container.querySelector('.ws-m-sheet-scroll') as HTMLElement;
+		const sheetFoot = mobileRender.container.querySelector('.ws-m-sheet-foot') as HTMLElement;
+		const grids = Array.from(sheetScroll.querySelectorAll('.ws-m-tools-grid')) as HTMLElement[];
+		expect(grids.length).toBe(3);
+		for (const grid of grids) {
+			const tiles = Array.from(grid.querySelectorAll('.ws-m-tool-tile')) as HTMLElement[];
+			if (tiles.length % 2 === 1) {
+				const last = tiles.at(-1)!;
+				expect(Math.round(last.getBoundingClientRect().width)).toBe(Math.round(grid.getBoundingClientRect().width));
+			}
+			for (const tile of tiles) {
+				expect(tile.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+				expect(tile.getBoundingClientRect().height).toBeLessThanOrEqual(60);
+				expect(tile.getBoundingClientRect().bottom).toBeLessThanOrEqual(sheetFoot.getBoundingClientRect().top + 1);
+			}
+		}
+		expect(sheetScroll.querySelectorAll('.ws-m-tool-tile').length).toBe(11);
+		expect(getComputedStyle(sheetScroll).maskImage).toBe('none');
+	});
 });

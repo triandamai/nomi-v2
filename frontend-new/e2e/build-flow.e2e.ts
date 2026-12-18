@@ -382,22 +382,28 @@ for (const width of [390, 320]) {
 				await shareAction.click();
 				const shareDialog = page.getByRole('dialog');
 				await expect(shareDialog).toBeVisible();
-				const whatsapp = shareDialog.getByText('WhatsApp').first();
-				const telegram = shareDialog.getByText('Telegram').first();
+				const whatsapp = shareDialog.getByRole('link', { name: 'WhatsApp', exact: true });
+				const telegram = shareDialog.getByRole('link', { name: 'Telegram', exact: true });
+				const xLink = shareDialog.getByRole('link', { name: 'X', exact: true });
+				const mailLink = shareDialog.getByRole('link', { name: 'Mail', exact: true });
 				const doneBtn = shareDialog.getByRole('button', { name: 'Done' }).first();
 				await expect(whatsapp).toBeVisible();
 				await expect(telegram).toBeVisible();
+				await expect(xLink).toBeVisible();
+				await expect(mailLink).toBeVisible();
 				await expect(doneBtn).toBeVisible();
 				await page.waitForTimeout(400);
 
-				const waBox = await whatsapp.boundingBox();
-				const tgBox = await telegram.boundingBox();
 				const doneBox = await doneBtn.boundingBox();
-				if (waBox && tgBox && doneBox) {
-					expect(waBox.y + waBox.height).toBeLessThanOrEqual(doneBox.y + 4);
-					expect(tgBox.y + tgBox.height).toBeLessThanOrEqual(doneBox.y + 4);
-					expect(waBox.x).toBeGreaterThanOrEqual(0);
-					expect(tgBox.x + tgBox.width).toBeLessThanOrEqual(width + 2);
+				expect(doneBox).not.toBeNull();
+				for (const target of [whatsapp, telegram, xLink, mailLink]) {
+					const box = await target.boundingBox();
+					expect(box).not.toBeNull();
+					if (box && doneBox) {
+						expect(box.y + box.height).toBeLessThanOrEqual(doneBox.y + 4);
+						expect(box.x).toBeGreaterThanOrEqual(0);
+						expect(box.x + box.width).toBeLessThanOrEqual(width + 2);
+					}
 				}
 
 				await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-share-sheet.png`);
@@ -415,8 +421,13 @@ for (const width of [390, 320]) {
 				await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-code.png`);
 			}
 
-			await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`);
+			await page.goto(`/chat/${WEB_SESSION_ID}/design?project=${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
+			await page.waitForTimeout(300);
 			await expect(page.locator('.ds-page[data-nv-root]').first()).toBeVisible();
+			const soraSwitcher = page.getByTestId('mobile-pane-switcher');
+			await expect(soraSwitcher).toBeVisible();
+			await expect(soraSwitcher.getByRole('radio', { name: 'Canvas' })).toBeVisible();
+			await expect(soraSwitcher.getByRole('radio', { name: 'Sora' })).toBeVisible();
 			await expectNoOverflow(page);
 			await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-sora-design.png`);
 		});

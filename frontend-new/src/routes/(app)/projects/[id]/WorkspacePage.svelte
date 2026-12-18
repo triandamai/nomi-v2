@@ -129,9 +129,34 @@
 		return () => mq.removeEventListener('change', onChange);
 	});
 	const rawTheme = $derived(themeOverride ?? themeCtx?.theme ?? data.theme ?? 'system');
-	const theme = $derived<'dark' | 'light'>(
+	const resolvedPropTheme = $derived<'dark' | 'light'>(
 		rawTheme === 'light' || rawTheme === 'dark' ? rawTheme : systemLight ? 'light' : 'dark',
 	);
+	let wsRootEl = $state<HTMLDivElement>();
+	let observedTheme = $state<'dark' | 'light' | null>(null);
+	const theme = $derived<'dark' | 'light'>(observedTheme ?? resolvedPropTheme);
+	$effect(() => {
+		void resolvedPropTheme;
+		observedTheme = null;
+	});
+	$effect(() => {
+		if (typeof MutationObserver === 'undefined') return;
+		const root = wsRootEl;
+		const docEl = typeof document !== 'undefined' ? document.documentElement : null;
+		const onMutate = (records: MutationRecord[]) => {
+			for (const record of records) {
+				if (record.attributeName !== 'data-theme') continue;
+				const next = (record.target as HTMLElement).getAttribute('data-theme');
+				if ((next === 'dark' || next === 'light') && next !== theme) {
+					observedTheme = next;
+				}
+			}
+		};
+		const observer = new MutationObserver(onMutate);
+		if (root) observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+		if (docEl) observer.observe(docEl, { attributes: true, attributeFilter: ['data-theme'] });
+		return () => observer.disconnect();
+	});
 	setThemeContext({
 		get theme() {
 			return theme;
@@ -173,7 +198,7 @@
 		typeof window !== 'undefined' && window.innerWidth <= 1023 && window.innerWidth > 768,
 	);
 	let compactPlaceholder = $state(typeof window !== 'undefined' && window.innerWidth <= 380);
-	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 300 : 350);
+	let chatWidth = $state(typeof window !== 'undefined' && window.innerWidth < 1024 ? 320 : 350);
 	let tabletPane = $state<'leading' | 'trailing'>('leading');
 	let dropping = $state(false);
 	let consoleOpen = $state(false);
@@ -194,10 +219,10 @@
 			compactPlaceholder = mqCompact.matches;
 			if (narrow) {
 				railOpen = false;
-				if (chatWidth > 320) chatWidth = 300;
+				if (chatWidth > 320) chatWidth = 320;
 			} else {
 				railOpen = true;
-				if (chatWidth === 300) chatWidth = 350;
+				if (chatWidth === 320) chatWidth = 350;
 			}
 		};
 		sync();
@@ -535,7 +560,9 @@
 	}
 
 	function toggleWorkspaceTheme() {
-		themeCtx?.changeTheme(theme === 'dark' ? 'light' : 'dark');
+		const next = theme === 'dark' ? 'light' : 'dark';
+		observedTheme = next;
+		themeCtx?.changeTheme(next);
 	}
 
 	const presenceMembers = $derived<PresenceMember[]>([
@@ -740,8 +767,7 @@
 	);
 
 	function isToolActive(id: ToolSheet): boolean {
-		if (ws.sheet === id) return true;
-		return id === 'settings' && (ws.sheet === 'people' || ws.sheet === 'environment');
+		return ws.sheet === id;
 	}
 
 	function closeDesktopSheet() {
@@ -997,6 +1023,7 @@
 {/snippet}
 
 <div
+	bind:this={wsRootEl}
 	class="ws-root"
 	data-nv-root
 	data-theme={theme}
@@ -3953,6 +3980,14 @@
 		flex-shrink: 0;
 	}
 
+	.ws-bar-trail :global(.ps-trigger) {
+		padding: 2px 6px;
+	}
+
+	.ws-bar-trail :global(.ps-stack) {
+		gap: 8px;
+	}
+
 	.ws-tools-trigger {
 		display: none;
 		width: 32px;
@@ -5384,8 +5419,16 @@
 			margin-inline-start: -6px;
 		}
 
+		.ws-m-tool-btn,
+		.ws-m-pub,
+		.ws-m-pill {
+			height: 38px;
+			min-height: 38px;
+		}
+
 		.ws-m-tool-btn {
-			min-width: 36px;
+			width: 38px;
+			min-width: 38px;
 		}
 
 		.ws-m-pub {
@@ -5400,8 +5443,46 @@
 	}
 
 	@media (max-width: 340px) {
+		.ws-m-sheet {
+			padding: 8px 14px max(12px, env(safe-area-inset-bottom, 0px));
+			gap: 8px;
+		}
+
+		.ws-m-sheet-scroll {
+			gap: 8px;
+			padding-bottom: 6px;
+			mask-image: none;
+		}
+
+		.ws-m-sheet-group {
+			gap: 4px;
+		}
+
+		.ws-m-kicker {
+			margin-top: 2px;
+		}
+
 		.ws-m-tools-grid {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
+			gap: 6px;
+		}
+
+		.ws-m-tool-tile {
+			min-height: 52px;
+			padding: 6px 8px;
+			gap: 4px;
+		}
+
+		.ws-m-tool-tile:last-child:nth-child(odd) {
+			grid-column: 1 / -1;
+			flex-direction: row;
+			gap: 8px;
+		}
+
+		.ws-m-tool-tile:last-child:nth-child(odd) .ws-m-tile-pill {
+			top: 50%;
+			right: 10px;
+			transform: translateY(-50%);
 		}
 	}
 
