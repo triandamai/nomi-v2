@@ -36,8 +36,8 @@
 			class="as-logo as-logo-light"
 			src="/brand/nomi-logo-light.webp"
 			alt="Nomi"
-			width="99"
-			height="28"
+			width="78"
+			height="22"
 			decoding="sync"
 			fetchpriority="high"
 		/>
@@ -45,8 +45,8 @@
 			class="as-logo as-logo-dark"
 			src="/brand/nomi-logo-dark.webp"
 			alt="Nomi"
-			width="99"
-			height="28"
+			width="78"
+			height="22"
 			decoding="sync"
 			fetchpriority="high"
 		/>
@@ -325,7 +325,7 @@
 
 	.as-logo {
 		display: block;
-		height: 26px;
+		height: 22px;
 		width: auto;
 	}
 

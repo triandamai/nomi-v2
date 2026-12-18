@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, type Snippet } from 'svelte';
 	import { fromAction } from 'svelte/attachments';
 	import { TriangleAlert } from '@lucide/svelte';
 	import { applyAction, enhance } from '$app/forms';
@@ -23,6 +23,7 @@
 		problem?: JoinProblem | null;
 		turnstileSiteKey?: string;
 		theme?: 'light' | 'dark';
+		meta?: Snippet;
 	};
 
 	let {
@@ -36,6 +37,7 @@
 		problem = null,
 		turnstileSiteKey = '',
 		theme = 'light',
+		meta,
 	}: Props = $props();
 
 	let localProblem = $state<JoinProblem | null>(null);
@@ -186,7 +188,7 @@
 	const attach = fromAction(enhance, () => submit);
 </script>
 
-<WaitlistForm {variant} {align} {labelHidden} {status} {copy} {emailError} hidden={formHidden} {attach} action="/waitlist?/join" bind:email={emailValue} bind:businessType bind:building />
+<WaitlistForm {variant} {align} {labelHidden} {status} {copy} {emailError} hidden={formHidden} {attach} {meta} action="/waitlist?/join" bind:email={emailValue} bind:businessType bind:building />
 
 {#if turnstileSiteKey}
 	<Dialog

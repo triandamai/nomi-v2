@@ -64,13 +64,14 @@
 		<h1 id="wl-title" class="wl-h1">{m.waitlist_hero_title()}</h1>
 		<p class="wl-lead">{lead}</p>
 		<div class="wl-form">
-			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building />
-			<p class="wl-legal">
-				{m.waitlist_legal_note()}
-				<a class="wl-legal-link" href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
-				{m.waitlist_legal_and()}
-				<a class="wl-legal-link" href={legalHref('privasi', lang)}>{m.public_footer_privacy()}</a>.
-			</p>
+			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building>
+				{#snippet meta()}
+					{m.waitlist_legal_note()}
+					<a class="wl-legal-link" href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
+					{m.waitlist_legal_and()}
+					<a class="wl-legal-link" href={legalHref('privasi', lang)}>{m.public_footer_privacy()}</a>.
+				{/snippet}
+			</JoinForm>
 		</div>
 	</div>
 </section>
@@ -227,13 +228,6 @@
 	.wl-form {
 		width: 100%;
 		margin-top: 28px;
-	}
-
-	.wl-legal {
-		margin: 10px 0 0;
-		color: var(--nv-text-3);
-		font-size: 12.5px;
-		line-height: 1.5;
 	}
 
 	.wl-legal-link {

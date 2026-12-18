@@ -75,7 +75,7 @@ function ico(png, size) {
 
 const font = async (path) => (await readFile(`${root}node_modules/${path}`)).toString('base64');
 const geist = await font('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2');
-const ogLogo = (await readFile(`${root}static/brand/nomi-logo-light.png`)).toString('base64');
+const ogLogo = (await readFile(`${root}static/brand/nomi-logo-light.webp`)).toString('base64');
 const ogHomeShot = (await readFile(`${root}static/waitlist/home-desktop-light-en.webp`)).toString('base64');
 
 const CREW_STRIP = ['nomi', 'koda', 'dana', 'kala'];
@@ -201,7 +201,7 @@ h1 {
 </style></head><body>
 <div class="sheet-copy">
 	<div class="brand">
-		<img class="logo" src="data:image/png;base64,${ogLogo}" alt="Nomi" />
+		<img class="logo" src="data:image/webp;base64,${ogLogo}" alt="Nomi" />
 	</div>
 	<div class="hero">
 		<h1>Build the app<br>your business<br>needs.</h1>

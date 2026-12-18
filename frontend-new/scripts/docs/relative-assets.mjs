@@ -90,8 +90,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	gone.forEach((file) => rmSync(file));
 	console.log(`relative-assets: ${gone.length} unused font file(s) left out`);
 
-	const publicPageImages = ['waitlist', 'redesign'].flatMap((dir) => (existsSync(join(root, dir)) ? filesEnding(join(root, dir), '') : []));
-	const unused = publicPageImages.filter((file) => !named.includes(basename(file)));
+	const publicPageImages = ['waitlist', 'redesign', 'brand'].flatMap((dir) => (existsSync(join(root, dir)) ? filesEnding(join(root, dir), '') : []));
+	const unusedAppAssets = ['og-image.png', 'icon-192.png', 'icon-512.png']
+		.map((file) => join(root, file))
+		.filter((file) => existsSync(file));
+	const unused = [...publicPageImages, ...unusedAppAssets].filter((file) => !named.includes(basename(file)));
 	unused.forEach((file) => rmSync(file));
 	console.log(`relative-assets: ${unused.length} public-page image(s) left out`);
 }

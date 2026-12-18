@@ -4,9 +4,10 @@ import { absoluteUrl } from './seo';
 const APP_PAGES = ['/register', '/sign-in', '/play'];
 const APP_WAITLIST_PAGES = ['/play'];
 const LEGAL_SLUGS = ['privasi', 'ketentuan', 'penggunaan', 'pembayaran', 'cookie', 'ai', 'sub-pemroses', 'laporan', 'penyelenggara'];
+const WAITLIST_LEGAL_SLUGS = ['ketentuan', 'privasi'];
 const LEGAL_PAGES = new Set(['/legal', ...LEGAL_SLUGS.map((slug) => `/legal/${slug}`)]);
 const LANDING_PAGES = ['/', '/waitlist', '/manifesto', '/legal', ...LEGAL_SLUGS.map((slug) => `/legal/${slug}`)];
-const LANDING_WAITLIST_PAGES = ['/', '/manifesto', '/legal', ...LEGAL_SLUGS.map((slug) => `/legal/${slug}`)];
+const LANDING_WAITLIST_PAGES = ['/', '/manifesto', ...WAITLIST_LEGAL_SLUGS.map((slug) => `/legal/${slug}`)];
 
 type Host = 'landing' | 'app' | 'both';
 export type CrawlOptions = { waitlistActive?: boolean };

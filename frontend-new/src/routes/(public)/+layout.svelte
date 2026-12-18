@@ -68,9 +68,6 @@
 			<button type="button" class="pl-link" aria-label={m.public_language()} onclick={() => setLocale(otherLocale)}>
 				{otherLocale.toUpperCase()}
 			</button>
-			{#if !data.signedIn && page.url.pathname !== data.waitlistHome && !page.url.pathname.startsWith('/waitlist')}
-				<a class="pl-cta" href={`${data.waitlistHome}#join`}>{m.waitlist_form_submit()}</a>
-			{/if}
 		{/snippet}
 		{#snippet footer()}
 			<div class="pl-footer">
@@ -96,15 +93,17 @@
 		-webkit-font-smoothing: antialiased;
 	}
 
-	.pl-link,
-	.pl-cta {
+	.pl-link {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		min-width: 40px;
 		min-height: 36px;
 		padding-inline: 10px;
 		border: 0;
 		border-radius: var(--nv-r-md);
+		background: transparent;
+		color: var(--nv-text-2);
 		font: inherit;
 		font-size: 14px;
 		font-weight: 500;
@@ -117,12 +116,6 @@
 			transform var(--nv-dur-fast) ease;
 	}
 
-	.pl-link {
-		min-width: 40px;
-		background: transparent;
-		color: var(--nv-text-2);
-	}
-
 	.pl-theme {
 		min-width: 36px;
 		padding-inline: 8px;
@@ -133,20 +126,7 @@
 		color: var(--nv-text);
 	}
 
-	.pl-cta {
-		margin-inline-start: 8px;
-		padding-inline: 14px;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font-weight: 600;
-	}
-
-	.pl-cta:hover {
-		background: color-mix(in oklab, var(--nv-accent) 90%, black);
-	}
-
-	.pl-link:active,
-	.pl-cta:active {
+	.pl-link:active {
 		transform: scale(0.97);
 	}
 
@@ -178,15 +158,8 @@
 		text-underline-offset: 3px;
 	}
 
-	@media (max-width: 760px) {
-		.pl-cta {
-			display: none;
-		}
-	}
-
 	@media (prefers-reduced-motion: reduce) {
-		.pl-link:active,
-		.pl-cta:active {
+		.pl-link:active {
 			transform: none;
 		}
 	}

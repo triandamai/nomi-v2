@@ -41,8 +41,8 @@
 					class="ps-logo ps-logo-light"
 					src="/brand/nomi-logo-light.webp"
 					alt="Nomi"
-					width="99"
-					height="28"
+					width="78"
+					height="22"
 					decoding="sync"
 					fetchpriority="high"
 				/>
@@ -50,8 +50,8 @@
 					class="ps-logo ps-logo-dark"
 					src="/brand/nomi-logo-dark.webp"
 					alt="Nomi"
-					width="99"
-					height="28"
+					width="78"
+					height="22"
 					decoding="sync"
 					fetchpriority="high"
 				/>
@@ -151,7 +151,7 @@
 
 	.ps-logo {
 		display: block;
-		height: 28px;
+		height: 22px;
 		width: auto;
 	}
 
@@ -237,7 +237,7 @@
 
 	@media (max-width: 379px) {
 		.ps-logo {
-			height: 24px;
+			height: 20px;
 		}
 	}
 </style>

@@ -45,7 +45,7 @@ Concrete design judgments learned directly from iterative visual reviews across 
 
 - **Live animated mascots everywhere appropriate:** Use interactive live `<Mascot>` animations (`>= 20px`) rather than lifeless static marks on primary surfaces and onboarding/creation screens.
 - **Keep mascots intact when grouped:** When showing a small crew pill (e.g., 4 core mascots: `nomi`, `koda`, `dana`, `kala`), space them cleanly with transparent backgrounds (`gap: 6px`) — never put solid opaque white circles behind overlapping mascots that bite crescent cutouts out of their neighbors.
-- **Official Light & Dark Nomi lockups:** Always render `/brand/nomi-logo-light.webp` and `/brand/nomi-logo-dark.webp` with explicit `width`/`height` for `0.00 CLS`.
+- **Official Light & Dark Nomi lockups:** Always render `/brand/nomi-logo-light.webp` and `/brand/nomi-logo-dark.webp` at a restrained navbar height (`22px` desktop, `20px` on compact phones — optically balanced with `14px` nav links, never oversized) with explicit `width`/`height` for `0.00 CLS`.
 
 ---
 

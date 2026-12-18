@@ -56,6 +56,10 @@ describe('sitemap.xml', () => {
 		expect(landing).not.toContain('<loc>https://nomi.build/waitlist</loc>');
 		expect(landing).toContain('<loc>https://nomi.build/manifesto</loc>');
 		expect(landing).toContain('<loc>https://nomi.build/legal/ketentuan</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/legal/privasi</loc>');
+		expect(landing).not.toContain('<loc>https://nomi.build/legal</loc>');
+		expect(landing).not.toContain('/legal/cookie');
+		expect(landing).not.toContain('/legal/penggunaan');
 
 		const app = sitemapXml(new URL('https://app.nomi.build/sitemap.xml'), split, { waitlistActive: true });
 		expect(app).not.toContain('/sign-in');

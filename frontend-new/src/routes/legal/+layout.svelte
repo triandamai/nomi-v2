@@ -49,8 +49,6 @@
 	const nav = $derived([
 		{ label: m.public_nav_manifesto({}, locale), href: '/manifesto', current: false },
 	]);
-	const ctaHref = $derived(data.waitlistActive ? `${data.waitlist}#join` : data.register);
-	const ctaLabel = $derived(data.waitlistActive ? m.waitlist_form_submit({}, locale) : m.landing_try_free({}, locale));
 
 	function switchLanguage(next: string) {
 		const url = new URL(page.url);
@@ -85,9 +83,6 @@
 			>
 				{otherLang.toUpperCase()}
 			</button>
-			{#if !data.signedIn}
-				<a class="lg-cta" href={ctaHref}>{ctaLabel}</a>
-			{/if}
 		{/snippet}
 		{#snippet footer()}
 			<div class="lg-footer">
@@ -96,7 +91,9 @@
 					<a href="/manifesto">{m.public_nav_manifesto({}, locale)}</a>
 					<a href={legalHref('ketentuan', lang)}>{m.public_footer_terms({}, locale)}</a>
 					<a href={legalHref('privasi', lang)}>{m.public_footer_privacy({}, locale)}</a>
-					<a href={legalHubHref}>{m.legal_nav_all({}, locale)}</a>
+					{#if !data.waitlistActive}
+						<a href={legalHubHref}>{m.legal_nav_all({}, locale)}</a>
+					{/if}
 					{#if !data.signedIn && !data.waitlistActive}
 						<a href={data.signIn}>{m.public_sign_in({}, locale)}</a>
 					{/if}
@@ -114,15 +111,21 @@
 		-webkit-font-smoothing: antialiased;
 	}
 
-	.lg-link,
-	.lg-cta {
+	.lg-root :global(.ps-root) {
+		--ps-column: min(980px, 100% - 2 * var(--ps-gutter));
+	}
+
+	.lg-link {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
+		min-width: 40px;
 		min-height: 36px;
 		padding-inline: 10px;
 		border: 0;
 		border-radius: var(--nv-r-md);
+		background: transparent;
+		color: var(--nv-text-2);
 		font: inherit;
 		font-size: 14px;
 		font-weight: 500;
@@ -135,12 +138,6 @@
 			transform var(--nv-dur-fast) ease;
 	}
 
-	.lg-link {
-		min-width: 40px;
-		background: transparent;
-		color: var(--nv-text-2);
-	}
-
 	.lg-theme {
 		min-width: 36px;
 		padding-inline: 8px;
@@ -151,20 +148,7 @@
 		color: var(--nv-text);
 	}
 
-	.lg-cta {
-		margin-inline-start: 8px;
-		padding-inline: 14px;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		font-weight: 600;
-	}
-
-	.lg-cta:hover {
-		background: color-mix(in oklab, var(--nv-accent) 90%, black);
-	}
-
-	.lg-link:active,
-	.lg-cta:active {
+	.lg-link:active {
 		transform: scale(0.97);
 	}
 
@@ -196,15 +180,8 @@
 		text-underline-offset: 3px;
 	}
 
-	@media (max-width: 760px) {
-		.lg-cta {
-			display: none;
-		}
-	}
-
 	@media (prefers-reduced-motion: reduce) {
-		.lg-link:active,
-		.lg-cta:active {
+		.lg-link:active {
 			transform: none;
 		}
 	}
