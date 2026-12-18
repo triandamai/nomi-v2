@@ -136,7 +136,7 @@ pub async fn save_settings(
     .bind(status)
     .bind(clip(closed_message, 500))
     .bind(launch_date)
-    .bind(clip(hero_asset_url, 500))
+    .bind(clip(hero_asset_url, 2048))
     .bind(by)
     .fetch_one(pool)
     .await
@@ -245,29 +245,27 @@ pub fn verification_email(to: &str, name: &str, verify_token: &str, _unsubscribe
         label: locale.t("waitlist.verify_action"),
         url: format!("{app}/waitlist/verify/{verify_token}"),
     });
-    let title = match name.trim() {
-        "" => locale.t("waitlist.verify_title"),
-        name => locale.tf("waitlist.verify_title_named", &[("name", name)]),
+    let greeting = match name.trim() {
+        "" => locale.t("waitlist.wave_greeting"),
+        name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
     };
     let paragraphs = vec![
+        greeting,
         locale.t("waitlist.verify_intro"),
         locale.tf("waitlist.verify_launch", &[("date", &date)]),
         locale.t("waitlist.verify_ignore"),
     ];
-    let email = BrandedEmail {
-        sender: Sender::nomi(),
+    PersonalEmail {
         to: to.to_string(),
-        preheader: paragraphs.first().map(|p| p.chars().take(120).collect()).unwrap_or_default(),
         subject: locale.t("waitlist.verify_subject"),
-        title,
+        lang: locale.code().into(),
         paragraphs,
-        highlight: None,
-        action,
-        notes: Vec::new(),
-        crew_label: locale.t("email.crew_label"),
-        footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
-    };
-    email.build_with_options(&[], &EmailOptions { lang: Some(locale.code().into()), ..Default::default() })
+        links: action.into_iter().collect(),
+        signoff: locale.t("waitlist.team_signoff"),
+        footer: String::new(),
+        footer_links: Vec::new(),
+    }
+    .build()
 }
 
 pub fn spawn_verification(pool: PgPool, entry_id: Uuid) {
@@ -499,9 +497,9 @@ pub async fn verify(pool: &PgPool, token: &str) -> Result<Option<VerifiedEntry>,
 pub fn welcome_email(
     to: &str,
     name: &str,
-    unsubscribe_token: &str,
+    _unsubscribe_token: &str,
     verify_token: &str,
-    referral_code: &str,
+    _referral_code: &str,
     locale: Locale,
     launch_date: NaiveDate,
 ) -> nomi_mail::Email {
@@ -517,20 +515,14 @@ pub fn welcome_email(
         locale.tf("waitlist.welcome_launch", &[("date", &date)]),
         locale.t("waitlist.welcome_referral_body"),
     ];
-    let mut links = Vec::new();
-    if let Some(app) = app.as_deref() {
-        links.push(Action {
-            label: locale.t("waitlist.welcome_action"),
-            url: format!("{app}/waitlist/verify/{verify_token}"),
-        });
-        links.push(Action {
-            label: locale.t("waitlist.welcome_referral_eyebrow"),
-            url: format!("{app}/?ref={referral_code}"),
-        });
-    }
-    let footer_links = app
+    let links = app
         .as_deref()
-        .map(|app| vec![Action { label: locale.t("email.unsubscribe"), url: format!("{app}/unsubscribe/{unsubscribe_token}") }])
+        .map(|app| {
+            vec![Action {
+                label: locale.t("waitlist.welcome_action"),
+                url: format!("{app}/waitlist/verify/{verify_token}"),
+            }]
+        })
         .unwrap_or_default();
     let mut email = PersonalEmail {
         to: to.to_string(),
@@ -539,8 +531,8 @@ pub fn welcome_email(
         paragraphs,
         links,
         signoff: locale.t("waitlist.welcome_signoff"),
-        footer: locale.t("waitlist.reason"),
-        footer_links,
+        footer: String::new(),
+        footer_links: Vec::new(),
     }
     .build();
     email.from = Some(CEO_EMAIL_FROM.into());
@@ -1587,11 +1579,14 @@ mod tests {
         let launch = NaiveDate::from_ymd_opt(2027, 2, 7).unwrap();
         let verify = verification_email("budi@kopisenja.id", "Budi", "vtok", "utok", Locale::Id, launch);
         assert_eq!(verify.list_unsubscribe, None, "transactional confirmation email should not carry bulk List-Unsubscribe");
-        assert_eq!(verify.inline_images.len(), 2, "carry only the official Light and Dark Nomi logo lockups");
+        assert!(verify.inline_images.is_empty(), "verification email avoids binary attachments for Primary inbox");
         let verify_html = verify.html.unwrap();
         assert!(verify_html.contains(r#"<html lang="id">"#));
+        assert!(!verify_html.contains("role=\"presentation\""), "verification email uses clean 1:1 flow");
         assert!(!verify_html.contains("opacity:0"));
+        assert!(!verify_html.to_lowercase().contains("unsubscribe"));
         assert!(!verify_html.contains("class=\"footer-links\""), "keep verification email single-link for Primary inbox");
+        assert!(verify.text.contains("— Tim Nomi"));
 
         let welcome_id = welcome_email("budi@kopisenja.id", "Budi", "utok", "vtok", "BUDI2027", Locale::Id, launch);
         assert_eq!(welcome_id.from.as_deref(), Some(CEO_EMAIL_FROM));
@@ -1603,6 +1598,14 @@ mod tests {
         assert!(!welcome_html.contains("role=\"presentation\""), "personal founder letter avoids marketing table wrapper");
         assert!(!welcome_html.contains("MENANGKAN HINGGA 100 JUTA TOKEN"));
         assert!(!welcome_html.contains("SALAM DARI CEO"));
+        assert!(!welcome_html.to_lowercase().contains("unsubscribe"));
+        assert!(!welcome_html.to_lowercase().contains("berhenti berlangganan"));
+        assert!(welcome_html.matches("<a href=").count() <= 1, "keep welcome email to 1 link max");
+        assert_eq!(
+            verify_html.matches("<a href=").count(),
+            usize::from(crate::public_url::app_url().is_some()),
+            "keep verification email to 1 link max when APP_URL is configured"
+        );
         assert!(welcome_id.text.contains("100 juta token"));
 
         let welcome_en = welcome_email("alice@kopisenja.id", "Alice", "utok", "vtok", "ALICE123", Locale::En, launch);
