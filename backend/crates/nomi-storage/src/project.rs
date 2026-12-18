@@ -122,14 +122,7 @@ impl ProjectStore {
     }
 
     pub async fn put_bytes(&self, key: &str, bytes: Vec<u8>, content_type: &str) -> Result<(), ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         blob.put_bytes(&full_key, bytes, content_type).await?;
         Ok(())
     }
@@ -158,14 +151,7 @@ impl ProjectStore {
     }
 
     pub async fn get_bytes(&self, key: &str) -> Result<Option<Vec<u8>>, ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         if let Some(bytes) = blob.get_bytes(&full_key).await? {
             return Ok(Some(bytes));
         }
@@ -175,15 +161,17 @@ impl ProjectStore {
         }
     }
 
-    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+    fn resolve_target(&self, key: &str) -> (BlobStore, Option<PathBuf>, String) {
+        let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+        let full_key = match &inner.blob {
+            BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+            BlobStore::Disk(_) => key.to_string(),
         };
+        (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+    }
+
+    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         if let Some(size) = blob.head_size(&full_key).await? {
             return Ok(Some(size));
         }
@@ -199,14 +187,7 @@ impl ProjectStore {
     }
 
     pub async fn get_bytes_range(&self, key: &str, start: u64, end_inclusive: u64) -> Result<Option<Vec<u8>>, ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         if let Some(bytes) = blob.get_bytes_range(&full_key, start, end_inclusive).await? {
             return Ok(Some(bytes));
         }
@@ -217,14 +198,7 @@ impl ProjectStore {
     }
 
     pub async fn create_multipart_upload(&self, key: &str, content_type: &str) -> Result<String, ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         Ok(blob.create_multipart_upload(&full_key, content_type).await?)
     }
 
@@ -235,14 +209,7 @@ impl ProjectStore {
         part_number: i32,
         bytes: Vec<u8>,
     ) -> Result<UploadedPart, ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         Ok(blob.upload_multipart_part(&full_key, upload_id, part_number, bytes).await?)
     }
 
@@ -252,38 +219,17 @@ impl ProjectStore {
         upload_id: &str,
         parts: Vec<UploadedPart>,
     ) -> Result<(), ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         Ok(blob.complete_multipart_upload(&full_key, upload_id, parts).await?)
     }
 
     pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), ProjectStoreError> {
-        let (blob, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), full_key)
-        };
+        let (blob, _, full_key) = self.resolve_target(key);
         Ok(blob.abort_multipart_upload(&full_key, upload_id).await?)
     }
 
     pub async fn delete_object(&self, key: &str) -> Result<(), ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
-                BlobStore::Disk(_) => key.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(key);
         blob.delete(&full_key).await?;
         if let Some(root) = &legacy_disk {
             remove_if_exists(&root.join(key)).await?;
@@ -293,14 +239,7 @@ impl ProjectStore {
 
     /// Deletes everything under `prefix` (a whole project, keyed by its id).
     pub async fn delete_prefix(&self, prefix: &str) -> Result<(), ProjectStoreError> {
-        let (blob, legacy_disk, full_key) = {
-            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
-            let full_key = match &inner.blob {
-                BlobStore::S3(_) => format!("{S3_PREFIX}{prefix}"),
-                BlobStore::Disk(_) => prefix.to_string(),
-            };
-            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
-        };
+        let (blob, legacy_disk, full_key) = self.resolve_target(prefix);
         blob.delete_prefix(&full_key).await?;
         if let Some(root) = &legacy_disk {
             remove_dir_if_exists(&root.join(prefix)).await?;
