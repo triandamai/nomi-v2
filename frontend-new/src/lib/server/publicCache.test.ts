@@ -25,7 +25,7 @@ describe('publicCache', () => {
 		const opts = { key: 'maintenance', ttlMs: 30_000, fallback: 0, forceCache: true };
 
 		expect(await cachedPublic(opts, loader)).toBe(1);
-		invalidatePublicCache('maintenance');
+		await invalidatePublicCache('maintenance');
 		expect(await cachedPublic(opts, loader)).toBe(2);
 		expect(loader).toHaveBeenCalledTimes(2);
 	});
@@ -108,6 +108,50 @@ describe('publicCache', () => {
 		} finally {
 			vi.unstubAllGlobals();
 		}
+	});
+
+	it('sees cross-isolate invalidation of Cloudflare POP caches.default without waiting for TTL', async () => {
+		const store = new Map<string, Response>();
+		const fakeCaches = {
+			default: {
+				match: async (req: Request) => store.get(req.url)?.clone(),
+				put: async (req: Request, res: Response) => {
+					store.set(req.url, res.clone());
+				},
+				delete: async (req: Request) => store.delete(req.url),
+			},
+		};
+		vi.stubGlobal('caches', fakeCaches);
+		try {
+			let mode: 'open' | 'closed' = 'open';
+			const loader = vi.fn(async () => ({ ok: true as const, value: { beta: mode } }));
+			const opts = { key: 'platform-status', ttlMs: 30_000, fallback: { beta: 'open' as const }, forceCache: true };
+
+			expect(await cachedPublic(opts, loader)).toEqual({ beta: 'open' });
+			mode = 'closed';
+			// Simulate another isolate deleting the shared POP cache entry while this isolate's memory stays warm.
+			store.clear();
+			expect(await cachedPublic(opts, loader)).toEqual({ beta: 'closed' });
+			expect(loader).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('bypasses fresh TTL when fresh is true while keeping stale-if-error fallback', async () => {
+		let mode: 'open' | 'closed' = 'open';
+		let fail = false;
+		const loader = vi.fn(async () => (fail ? { ok: false as const } : { ok: true as const, value: { beta: mode } }));
+		const opts = { key: 'platform-status', ttlMs: 30_000, fallback: { beta: 'open' as const }, forceCache: true };
+
+		expect(await cachedPublic(opts, loader)).toEqual({ beta: 'open' });
+		mode = 'closed';
+		expect(await cachedPublic({ ...opts, fresh: true }, loader)).toEqual({ beta: 'closed' });
+		expect(await cachedPublic(opts, loader)).toEqual({ beta: 'closed' });
+
+		fail = true;
+		expect(await cachedPublic({ ...opts, fresh: true }, loader)).toEqual({ beta: 'closed' });
+		expect(loader).toHaveBeenCalledTimes(3);
 	});
 
 	it('attaches a timeout signal without overwriting an existing signal', () => {

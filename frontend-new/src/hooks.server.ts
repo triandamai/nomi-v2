@@ -46,10 +46,15 @@ const auth: Handle = async ({ event, resolve }) => {
 	return resolve(event);
 };
 
+const WAITLIST_LANDING_PATHS = new Set(['/welcome', '/waitlist']);
+
 const noStalePages: Handle = async ({ event, resolve }) => {
 	const response = await resolve(event);
 	if (response.headers.get('content-type')?.startsWith('text/html') && !response.headers.has('cache-control')) {
-		response.headers.set('cache-control', 'no-cache');
+		const isWaitlistLanding =
+			WAITLIST_LANDING_PATHS.has(event.url.pathname) ||
+			(!building && event.url.pathname === '/' && onLanding(event.url.hostname, domainsFrom(publicEnv)));
+		response.headers.set('cache-control', isWaitlistLanding ? 'no-store' : 'no-cache');
 	}
 	if (!building && isNonIndexableHost(event.url.hostname) && !response.headers.has('x-robots-tag')) {
 		response.headers.set('x-robots-tag', 'noindex, nofollow');
