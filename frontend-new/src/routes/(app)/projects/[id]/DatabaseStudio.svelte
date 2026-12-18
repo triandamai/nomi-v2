@@ -1,20 +1,33 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
-	import { Check, Copy, Database, Download, FolderOpen, KeyRound, Lock, Play, RefreshCw, Shield, SquareTerminal, Table2, Zap, type LucideProps } from '@lucide/svelte';
+	import { tick, type Component } from 'svelte';
+	import {
+		AlertTriangle,
+		Check,
+		Copy,
+		Database,
+		Download,
+		FolderOpen,
+		KeyRound,
+		Lock,
+		Play,
+		RefreshCw,
+		Shield,
+		SquareTerminal,
+		Table2,
+		Zap,
+		type LucideProps,
+	} from '@lucide/svelte';
 	import { m } from '$lib/paraglide/messages';
 	import type { QueryResult, RelayReady, RelayRule, RelaySetup } from '$lib/adapters/api';
 	import type { DatabaseView, RelayView } from '$lib/server/workspace';
 	import { cellText } from '$lib/projects/database';
-	import Button from '$lib/ds/actions/Button.svelte';
-	import IconButton from '$lib/ds/actions/IconButton.svelte';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
-	import Segmented from '$lib/ds/inputs/Segmented.svelte';
-	import EmptyState from '$lib/ds/lists/EmptyState.svelte';
-	import Notice from '$lib/ds/admin/Notice.svelte';
-	import TableChip from '$lib/ds/projects/TableChip.svelte';
-	import RowsGrid from '$lib/ds/projects/RowsGrid.svelte';
-	import SectionLabel from '$lib/ds/status/SectionLabel.svelte';
-	import Tag from '$lib/ds/status/Tag.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Segmented from '$lib/ui/primitives/Segmented.svelte';
+	import Badge from '$lib/ui/primitives/Badge.svelte';
+	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import { sanitizeUiError } from './panels/plainError';
 	import type { DatabaseSection } from './workspace.svelte';
 
 	type Props = {
@@ -47,6 +60,7 @@
 		onRunQuery: (overrideSql?: string) => void;
 		onOpenTableInQuery: (tableName: string) => void;
 		onOpenSecrets: () => void;
+		class?: string;
 	};
 
 	let {
@@ -79,11 +93,17 @@
 		onRunQuery,
 		onOpenTableInQuery,
 		onOpenSecrets,
+		class: className = '',
 	}: Props = $props();
 
 	let tableView = $state<'data' | 'schema'>('data');
 	let copiedField = $state<string | null>(null);
 	let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+	let editCell = $state<{ row: number; column: number } | null>(null);
+	let editDraft = $state('');
+	let cellSaving = $state(false);
+	let cellInput = $state<HTMLInputElement | null>(null);
 
 	const relayReady = $derived<RelayReady | null>(
 		relay && !('error' in relay) && relay.backend === 'relay' && !('setup' in relay) ? relay : null,
@@ -105,8 +125,17 @@
 	const missingSecrets = $derived(relayReady?.auth.missing_secrets ?? []);
 	const authMethods = $derived(relayReady?.auth.methods ?? []);
 
+	const lockedCols = $derived.by(() => {
+		if (!database || 'error' in database || !database.rows || !dbKey) return [] as number[];
+		return dbKey.map((name) => database.rows!.columns.indexOf(name));
+	});
+
 	$effect(() => {
 		if (!activeRelayTable && tableView === 'schema') tableView = 'data';
+	});
+
+	$effect(() => {
+		if (!editingRows) editCell = null;
 	});
 
 	$effect(() => {
@@ -160,14 +189,52 @@
 			onRunQuery();
 		}
 	}
+
+	function initialCellValue(raw: unknown[][], rowIdx: number, colIdx: number): string {
+		const val = raw[rowIdx]?.[colIdx];
+		if (val === null || val === undefined) return '';
+		return typeof val === 'object' ? JSON.stringify(val) : String(val);
+	}
+
+	async function startCellEdit(raw: unknown[][], rowIdx: number, colIdx: number) {
+		if (compact || !editingRows || !dbKey) return;
+		editCell = { row: rowIdx, column: colIdx };
+		editDraft = initialCellValue(raw, rowIdx, colIdx);
+		await tick();
+		cellInput?.select();
+	}
+
+	async function commitCellEdit() {
+		if (!editCell || cellSaving) return;
+		cellSaving = true;
+		const ok = await onSaveCell(editCell.row, editCell.column, editDraft);
+		cellSaving = false;
+		if (ok) editCell = null;
+	}
+
+	function handleCellKeydown(event: KeyboardEvent) {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			void commitCellEdit();
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			event.stopPropagation();
+			editCell = null;
+		}
+	}
+
+	function keyboardScroll(node: HTMLElement) {
+		node.tabIndex = 0;
+	}
 </script>
 
-<div class="flex min-h-0 flex-1 flex-col gap-3.5">
-	<div class="flex flex-wrap items-center justify-between gap-2">
-		<div class="flex flex-wrap items-center gap-2">
+<div class={`ds-root ${className}`.trim()} data-nv-database-studio="" data-compact={compact ? 'true' : undefined}>
+	<div class="ds-top">
+		<div class="ds-top-lead">
 			{#if published}
 				<Segmented
-					label={m.database_source()}
+					ariaLabel={m.database_source()}
+					size="sm"
 					options={[
 						{ value: 'development', label: m.database_development() },
 						{ value: 'production', label: m.database_production() },
@@ -177,103 +244,142 @@
 				/>
 			{/if}
 			{#if relay && !('error' in relay)}
-				<Tag kind={relay.backend === 'relay' ? 'go' : 'neutral'} label={relay.backend === 'relay' ? m.database_backend_relay() : m.database_backend_postgres()} />
+				<Badge tone={relay.backend === 'relay' ? 'accent' : 'neutral'} dot={relay.backend === 'relay'}>
+					{relay.backend === 'relay' ? m.database_backend_relay() : m.database_backend_postgres()}
+				</Badge>
 			{/if}
 		</div>
 		{#if canRead}
-			<IconButton icon={RefreshCw} label={m.database_refresh()} variant="outline" iconSize={14} disabled={dbLoading || relayLoading} onclick={onRefresh} />
+			<Button
+				variant="secondary"
+				size="sm"
+				iconOnly
+				ariaLabel={m.database_refresh()}
+				disabled={dbLoading || relayLoading}
+				onclick={onRefresh}
+			>
+				<Icon icon={RefreshCw} size={14} />
+			</Button>
 		{/if}
 	</div>
 
 	{#if relaySetup}
 		{#if relaySetup.state === 'failed'}
-			<div class="flex flex-col items-start gap-2">
-				<Notice kind="error" text={m.database_relay_failed()} detail={relaySetup.error ?? undefined} />
-				<Button variant="secondary" label={m.database_relay_retry()} loading={relayRetrying} onclick={onRetryRelay} />
-			</div>
-		{:else}
-			<Notice
-				kind="info"
-				text={relaySetup.state === 'creating' ? m.database_relay_creating() : m.database_relay_waking()}
-				detail={relaySetup.step ?? undefined}
+			<StateBanner
+				kind="error"
+				title={m.database_relay_failed()}
+				detail={sanitizeUiError(relaySetup.error, m.database_failed_body())}
+				actionLabel={m.database_relay_retry()}
+				onAction={onRetryRelay}
 			/>
+		{:else}
+			<div class="ds-status-card" role="status">
+				<span class="ds-status-dot" aria-hidden="true"></span>
+				<div class="ds-status-copy">
+					<span class="ds-status-title">
+						{relaySetup.state === 'creating' ? m.database_relay_creating() : m.database_relay_waking()}
+					</span>
+					{#if relaySetup.step}
+						<span class="ds-status-detail">{relaySetup.step}</span>
+					{/if}
+				</div>
+			</div>
 		{/if}
 	{/if}
 
 	{#if !canRead}
-		<EmptyState icon={Database} title={m.deploy_unavailable_title()} body={m.database_unavailable_body()} />
+		<StateBanner
+			kind="empty"
+			title={m.deploy_unavailable_title()}
+			detail={m.database_unavailable_body()}
+		/>
 	{:else}
-		<div class={['flex min-h-0 flex-1 flex-col gap-4', !compact && 'sm:flex-row sm:gap-4']}>
-			<nav
-				aria-label={m.database_nav_label()}
-				class={[
-					'flex shrink-0 gap-1 overflow-x-auto border-b border-border pb-2.5',
-					!compact && 'sm:w-44 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:pr-3 sm:pb-0',
-				]}
-			>
+		<div class="ds-layout" data-compact={compact ? 'true' : undefined}>
+			<nav class="ds-nav" aria-label={m.database_nav_label()} data-nv-scroll>
 				{#each navItems as item (item.id)}
 					{@const active = section === item.id}
 					<button
 						type="button"
+						class="ds-nav-btn"
+						data-active={active ? 'true' : undefined}
 						aria-current={active ? 'page' : undefined}
 						onclick={() => onSectionChange(item.id)}
-						class={[
-							'inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2.5 text-ui whitespace-nowrap outline-offset-1 transition-colors',
-							active ? 'bg-surface-2 font-medium text-text' : 'text-text-2 hover:bg-surface-2 hover:text-text',
-						]}
 					>
-						<span class={['inline-flex shrink-0', active ? 'text-text' : 'text-text-3']}>
+						<span class="ds-nav-icon" aria-hidden="true">
 							<Icon icon={item.icon} size={14} />
 						</span>
-						<span>{item.label}</span>
+						<span class="ds-nav-label">{item.label}</span>
 						{#if item.count !== undefined}
-							<span class={['ml-auto font-mono text-label tabular-nums', item.warn ? 'text-warning' : 'text-text-3']}>
-								{item.count}
-							</span>
+							<span class="ds-nav-count" data-warn={item.warn ? 'true' : undefined}>{item.count}</span>
 						{/if}
 					</button>
 				{/each}
 			</nav>
 
-			<div class="flex min-w-0 flex-1 flex-col gap-3.5">
+			<div class="ds-stage">
 				{#if section === 'tables'}
 					{#if !database && dbLoading}
-						<p role="status" class="text-ui text-text-3">{m.database_loading()}</p>
+						<div class="ds-loading" role="status" aria-label={m.database_loading()}>
+							<Skeleton shape="line" width="42%" height="14px" />
+							<Skeleton shape="card" height="148px" />
+						</div>
 					{:else if database && 'error' in database}
-						<EmptyState
-							icon={Database}
-							title={database.status === 404 ? m.database_none_title() : m.database_failed_title()}
-							body={database.error || m.database_failed_body()}
-						/>
+						{#if database.status === 404}
+							<StateBanner
+								kind="empty"
+								title={m.database_none_title()}
+								detail={m.database_empty_body()}
+							/>
+						{:else}
+							<StateBanner
+								kind="error"
+								title={m.database_failed_title()}
+								detail={sanitizeUiError(database.error, m.database_failed_body())}
+								actionLabel={m.database_relay_retry()}
+								onAction={onRefresh}
+							/>
+						{/if}
 					{:else if database && !database.tables.length}
-						<EmptyState icon={Database} title={m.database_empty_title()} body={m.database_empty_body()} />
+						<StateBanner
+							kind="empty"
+							title={m.database_empty_title()}
+							detail={m.database_empty_body()}
+						/>
 					{:else if database}
-						<div class="flex flex-wrap gap-2">
+						<div class="ds-chip-row" data-nv-scroll>
 							{#each database.tables as table (`${table.schema}.${table.name}`)}
-								<TableChip
-									name={table.name}
-									rows={rowsLabel(table.rows_estimate)}
-									selected={database.table?.name === table.name && database.table?.schema === table.schema}
+								{@const selected = database.table?.name === table.name && database.table?.schema === table.schema}
+								<button
+									type="button"
+									class="ds-table-chip"
+									data-selected={selected ? 'true' : undefined}
+									aria-pressed={selected}
 									onclick={() => onTableSelect(`${table.schema}.${table.name}`)}
-								/>
+								>
+									<span class="ds-table-chip-name">{table.name}</span>
+									<span class="ds-table-chip-rows">{rowsLabel(table.rows_estimate)}</span>
+								</button>
 							{/each}
 						</div>
 
 						{#if database.table}
-							<div class="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-								<div class="flex flex-wrap items-center gap-2">
-									<span class="font-mono text-ui font-medium text-text">{database.table.name}</span>
+							<div class="ds-table-bar">
+								<div class="ds-table-meta">
+									<span class="ds-mono-title">{database.table.name}</span>
 									{#if activeRelayTable}
-										<Tag kind={activeRelayTable.rls_enabled ? 'go' : 'no-go'} label={activeRelayTable.rls_enabled ? m.database_rls_on() : m.database_rls_off()} />
+										<Badge tone={activeRelayTable.rls_enabled ? 'accent' : 'danger'}>
+											{activeRelayTable.rls_enabled ? m.database_rls_on() : m.database_rls_off()}
+										</Badge>
 										{#if activeRealtime}
-											<Tag kind="go" label={m.database_realtime()} />
+											<Badge tone="accent" dot>{m.database_realtime()}</Badge>
 										{/if}
 									{/if}
 								</div>
-								<div class="flex flex-wrap items-center gap-2">
+								<div class="ds-table-controls">
 									{#if activeRelayTable}
 										<Segmented
-											label={m.database_view_mode()}
+											ariaLabel={m.database_view_mode()}
+											size="sm"
 											options={[
 												{ value: 'data', label: m.database_view_data() },
 												{ value: 'schema', label: m.database_view_schema() },
@@ -282,54 +388,77 @@
 											onchange={(value) => (tableView = value as 'data' | 'schema')}
 										/>
 									{/if}
-									<Button variant="ghost" iconStart={SquareTerminal} label={m.database_open_in_sql()} onclick={() => onOpenTableInQuery(database.table!.name)} />
+									<Button
+										variant="ghost"
+										size="sm"
+										onclick={() => onOpenTableInQuery(database.table!.name)}
+									>
+										<Icon icon={SquareTerminal} size={13} />
+										<span>{m.database_open_in_sql()}</span>
+									</Button>
 								</div>
 							</div>
 						{/if}
 
 						{#if tableView === 'schema' && activeRelayTable}
-							<div class="flex flex-col gap-3">
-								<SectionLabel label={m.database_columns_heading()} count={activeRelayTable.columns.length} />
-								<div class="overflow-x-auto rounded-sm outline -outline-offset-1 outline-border">
-									<table aria-label={m.database_columns_heading()} class="w-full border-collapse font-mono text-label">
+							<div class="ds-stack">
+								<div class="ds-sec-head">
+									<h3 class="ds-sec-title">{m.database_columns_heading()}</h3>
+									<Badge tone="neutral">{activeRelayTable.columns.length}</Badge>
+								</div>
+								<div
+									class="ds-table-wrap"
+									data-nv-scroll=""
+									role="region"
+									aria-label={m.database_columns_heading()}
+									use:keyboardScroll
+								>
+									<table class="ds-table">
 										<thead>
-											<tr class="h-8 bg-surface-2 text-text-3">
-												<th scope="col" class="px-3 text-left font-normal tracking-label whitespace-nowrap uppercase">{m.database_column_name()}</th>
-												<th scope="col" class="px-3 text-left font-normal tracking-label whitespace-nowrap uppercase">{m.database_column_type()}</th>
-												<th scope="col" class="px-3 text-left font-normal tracking-label whitespace-nowrap uppercase">{m.database_column_nullable()}</th>
+											<tr>
+												<th scope="col">{m.database_column_name()}</th>
+												<th scope="col">{m.database_column_type()}</th>
+												<th scope="col">{m.database_column_nullable()}</th>
 											</tr>
 										</thead>
 										<tbody>
 											{#each activeRelayTable.columns as col (col.name)}
-												<tr class="h-8 border-t border-border text-text">
-													<td class="px-3 whitespace-nowrap">{col.name}</td>
-													<td class="px-3 whitespace-nowrap text-text-2">{col.type}</td>
-													<td class="px-3 whitespace-nowrap text-text-3">{col.nullable ? m.database_nullable_yes() : m.database_nullable_no()}</td>
+												<tr>
+													<td class="ds-cell-strong">{col.name}</td>
+													<td class="ds-cell-muted">{col.type}</td>
+													<td class="ds-cell-subtle">
+														{col.nullable ? m.database_nullable_yes() : m.database_nullable_no()}
+													</td>
 												</tr>
 											{/each}
 										</tbody>
 									</table>
 								</div>
 
-								<SectionLabel label={m.database_policies_heading()} count={activeRelayTable.policies.length} />
+								<div class="ds-sec-head">
+									<h3 class="ds-sec-title">{m.database_policies_heading()}</h3>
+									<Badge tone="neutral">{activeRelayTable.policies.length}</Badge>
+								</div>
 								{#if activeRelayTable.policies.length === 0}
-									<p class="rounded-sm bg-surface-2 px-3 py-2.5 text-ui text-text-2">{m.database_policies_empty()}</p>
+									<p class="ds-note-box">{m.database_policies_empty()}</p>
 								{:else}
-									<div class="flex flex-col gap-2">
+									<div class="ds-card-list">
 										{#each activeRelayTable.policies as policy (policy.name)}
-											<div class="flex flex-col gap-1.5 rounded-sm border border-border bg-bg p-3">
-												<div class="flex flex-wrap items-center justify-between gap-2">
-													<span class="font-mono text-ui font-medium text-text">{policy.name}</span>
-													<Tag kind="neutral" label={policy.command} />
+											<div class="ds-item-card">
+												<div class="ds-item-head">
+													<span class="ds-mono-title">{policy.name}</span>
+													<Badge tone="neutral">{policy.command}</Badge>
 												</div>
 												{#if policy.using}
-													<p class="font-mono text-label break-all text-text-2">
-														<span class="text-text-3">{m.database_policy_using()}:</span> {policy.using}
+													<p class="ds-code-line">
+														<span class="ds-code-key">{m.database_policy_using()}:</span>
+														{policy.using}
 													</p>
 												{/if}
 												{#if policy.check}
-													<p class="font-mono text-label break-all text-text-2">
-														<span class="text-text-3">{m.database_policy_check()}:</span> {policy.check}
+													<p class="ds-code-line">
+														<span class="ds-code-key">{m.database_policy_check()}:</span>
+														{policy.check}
 													</p>
 												{/if}
 											</div>
@@ -341,55 +470,105 @@
 							{#if database.rows && database.table}
 								{@const columns = database.rows.columns}
 								{@const raw = database.rows.rows}
-								<RowsGrid
-									label={database.table.name}
-									{columns}
-									rows={raw.map((row) => row.map(cellText))}
-									edit={!compact && editingRows && dbKey
-										? {
-												locked: dbKey.map((name) => columns.indexOf(name)),
-												initial: (row, column) =>
-													raw[row][column] === null || raw[row][column] === undefined
-														? ''
-														: typeof raw[row][column] === 'object'
-															? JSON.stringify(raw[row][column])
-															: String(raw[row][column]),
-												onsave: onSaveCell,
-												cellLabel: (row, column) => m.database_edit_cell({ column: columns[column], row: row + 1 }),
-											}
-										: undefined}
-								/>
-								<p class="font-mono text-label text-text-3">
-									{database.rows.truncated ? m.database_showing_first({ count: database.rows.rows.length }) : rowsLabel(database.rows.rows.length)}
+								{@const canEdit = !compact && editingRows && Boolean(dbKey)}
+								<div
+									class="ds-table-wrap"
+									data-nv-scroll=""
+									role="region"
+									aria-label={database.table.name}
+									use:keyboardScroll
+								>
+									<table class="ds-table" aria-label={database.table.name}>
+										<thead>
+											<tr>
+												{#each columns as column (column)}
+													<th scope="col">{column}</th>
+												{/each}
+											</tr>
+										</thead>
+										<tbody>
+											{#each raw as row, rIdx (rIdx)}
+												<tr>
+													{#each row as rawCell, cIdx (cIdx)}
+														{@const formatted = cellText(rawCell)}
+														{#if canEdit && !lockedCols.includes(cIdx)}
+															<td class="ds-cell-editable">
+																{#if editCell?.row === rIdx && editCell.column === cIdx}
+																	<input
+																		bind:this={cellInput}
+																		bind:value={editDraft}
+																		aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
+																		disabled={cellSaving}
+																		onkeydown={handleCellKeydown}
+																		class="ds-cell-input"
+																	/>
+																{:else}
+																	<button
+																		type="button"
+																		aria-label={m.database_edit_cell({ column: columns[cIdx], row: rIdx + 1 })}
+																		onclick={() => void startCellEdit(raw, rIdx, cIdx)}
+																		class="ds-cell-btn"
+																	>
+																		{formatted}
+																	</button>
+																{/if}
+															</td>
+														{:else}
+															<td>{formatted}</td>
+														{/if}
+													{/each}
+												</tr>
+											{/each}
+										</tbody>
+									</table>
+								</div>
+								<p class="ds-meta-line">
+									{database.rows.truncated
+										? m.database_showing_first({ count: database.rows.rows.length })
+										: rowsLabel(database.rows.rows.length)}
 								</p>
 							{/if}
 
 							{#if !compact}
-								<p class="flex items-center gap-2.5 rounded-sm bg-surface-2 px-3 py-2.5 text-ui text-text-2">
-									<span class="inline-flex shrink-0"><Icon icon={Lock} size={14} /></span>
-									{editingRows && browsed
-										? m.database_editing_note({ table: browsed.table.name, database: source === 'production' ? m.database_production() : m.database_development() })
-										: browsed && !dbKey
-											? m.database_no_key()
-											: m.database_read_only_edit()}
+								<p class="ds-note-box">
+									<span class="ds-note-icon" aria-hidden="true"><Icon icon={Lock} size={14} /></span>
+									<span>
+										{editingRows && browsed
+											? m.database_editing_note({
+													table: browsed.table.name,
+													database: source === 'production' ? m.database_production() : m.database_development(),
+												})
+											: browsed && !dbKey
+												? m.database_no_key()
+												: m.database_read_only_edit()}
+									</span>
 								</p>
-								<div class="flex flex-wrap gap-2">
-									<Button variant="secondary" label={editingRows ? m.database_done_editing() : m.database_edit_rows()} disabled={!dbKey} onclick={onToggleEdit} />
-									<Button variant="secondary" iconStart={Download} label={m.database_download_dump()} href={`/projects/${projectId}/database/dump?source=${source}`} />
+								<div class="ds-actions" data-count="2">
+									<Button variant="secondary" size="sm" disabled={!dbKey} onclick={onToggleEdit}>
+										<span>{editingRows ? m.database_done_editing() : m.database_edit_rows()}</span>
+									</Button>
+									<Button
+										variant="secondary"
+										size="sm"
+										href={`/projects/${projectId}/database/dump?source=${source}`}
+									>
+										<Icon icon={Download} size={13} />
+										<span>{m.database_download_dump()}</span>
+									</Button>
 								</div>
 							{/if}
 						{/if}
 					{/if}
 				{:else if section === 'query'}
 					{#if tablesList.length > 0}
-						<div class="flex flex-col gap-1.5">
-							<SectionLabel label={m.database_query_quick_tables()} />
-							<div class="flex flex-wrap gap-1.5">
+						<div class="ds-stack-sm">
+							<h3 class="ds-sec-title">{m.database_query_quick_tables()}</h3>
+							<div class="ds-quick-row">
 								{#each tablesList as table (`${table.schema}.${table.name}`)}
 									<button
 										type="button"
+										class="ds-quick-chip"
 										onclick={() => onOpenTableInQuery(table.name)}
-										class="inline-flex h-7 cursor-pointer items-center rounded-sm border border-border px-2 font-mono text-label text-text-2 transition-colors hover:bg-surface-2 hover:text-text"
 									>
 										{table.name}
 									</button>
@@ -398,83 +577,130 @@
 						</div>
 					{/if}
 
-					<div class="flex flex-col gap-2">
+					<div class="ds-sql-card">
 						<textarea
 							aria-label={m.database_query_label()}
 							placeholder={m.database_query_placeholder()}
 							value={querySql}
-							oninput={(event) => onQuerySqlChange((event.currentTarget as HTMLTextAreaElement).value)}
+							oninput={(event) => onQuerySqlChange(event.currentTarget.value)}
 							onkeydown={handleQueryKeydown}
 							rows={compact ? 4 : 6}
 							spellcheck="false"
-							class="min-h-24 w-full resize-y rounded-sm border border-border-strong bg-bg p-3 font-mono text-label text-text outline-none focus:border-focus"
+							class="ds-sql-input"
 						></textarea>
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<div class="flex flex-wrap items-center gap-2.5">
+						<div class="ds-sql-foot">
+							<div class="ds-sql-meta">
+								<span class="ds-meta-line">{m.database_query_shortcut()}</span>
+								{#if queryResult}
+									<span class="ds-meta-line">
+										{m.database_query_took({ ms: queryResult.took_ms })}
+										{#if queryResult.rows_affected !== null}
+											· {m.database_query_affected({ count: queryResult.rows_affected })}
+										{/if}
+									</span>
+								{/if}
+							</div>
+							<div class="ds-sql-cta">
 								<Button
 									variant="primary"
-									iconStart={Play}
-									label={queryRunning ? m.database_query_running() : m.database_query_run()}
+									size="sm"
 									loading={queryRunning}
 									disabled={!querySql.trim()}
 									onclick={() => onRunQuery()}
-								/>
-								<span class="font-mono text-label text-text-3">{m.database_query_shortcut()}</span>
+								>
+									<Icon icon={Play} size={13} />
+									<span>{queryRunning ? m.database_query_running() : m.database_query_run()}</span>
+								</Button>
 							</div>
-							{#if queryResult}
-								<div class="flex flex-wrap items-center gap-2 font-mono text-label text-text-3 tabular-nums">
-									<span>{m.database_query_took({ ms: queryResult.took_ms })}</span>
-									{#if queryResult.rows_affected !== null}
-										<span>· {m.database_query_affected({ count: queryResult.rows_affected })}</span>
-									{/if}
-								</div>
-							{/if}
 						</div>
 					</div>
 
 					{#if queryError}
-						<Notice kind="error" text={m.database_query_failed()} detail={queryError} />
+						<StateBanner
+							kind="error"
+							title={m.database_query_failed()}
+							detail={sanitizeUiError(queryError, m.database_failed_body())}
+						/>
 					{/if}
 
 					{#if queryResult}
 						{#if queryResult.columns.length > 0}
-							<RowsGrid
-								label={m.database_tab_query()}
-								columns={queryResult.columns}
-								rows={queryResult.rows.map((row) => row.map(cellText))}
-							/>
-							<p class="font-mono text-label text-text-3">
-								{queryResult.truncated ? m.database_showing_first({ count: queryResult.rows.length }) : rowsLabel(queryResult.rows.length)}
+							<div
+								class="ds-table-wrap"
+								data-nv-scroll=""
+								role="region"
+								aria-label={m.database_tab_query()}
+								use:keyboardScroll
+							>
+								<table class="ds-table" aria-label={m.database_tab_query()}>
+									<thead>
+										<tr>
+											{#each queryResult.columns as column (column)}
+												<th scope="col">{column}</th>
+											{/each}
+										</tr>
+									</thead>
+									<tbody>
+										{#each queryResult.rows as row, rIdx (rIdx)}
+											<tr>
+												{#each row as cell, cIdx (cIdx)}
+													<td>{cellText(cell)}</td>
+												{/each}
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+							<p class="ds-meta-line">
+								{queryResult.truncated
+									? m.database_showing_first({ count: queryResult.rows.length })
+									: rowsLabel(queryResult.rows.length)}
 							</p>
 						{:else}
-							<p class="rounded-sm bg-surface-2 px-3 py-2.5 text-ui text-text-2">{m.database_query_empty_rows()}</p>
+							<p class="ds-note-box">{m.database_query_empty_rows()}</p>
 						{/if}
 					{/if}
 				{:else if section === 'files'}
 					{#if !relay && relayLoading}
-						<p role="status" class="text-ui text-text-3">{m.database_loading()}</p>
+						<div class="ds-loading" role="status" aria-label={m.database_loading()}>
+							<Skeleton shape="line" width="38%" height="14px" />
+							<Skeleton shape="card" height="96px" />
+						</div>
 					{:else if !relayReady}
-						<EmptyState icon={FolderOpen} title={m.database_files_empty_title()} body={m.database_files_drizzle_body()} />
+						<StateBanner
+							kind="empty"
+							title={m.database_files_empty_title()}
+							detail={m.database_files_drizzle_body()}
+						/>
 					{:else if !relayReady.buckets.length}
-						<EmptyState icon={FolderOpen} title={m.database_files_empty_title()} body={m.database_files_empty_body()} />
+						<StateBanner
+							kind="empty"
+							title={m.database_files_empty_title()}
+							detail={m.database_files_empty_body()}
+						/>
 					{:else}
-						<SectionLabel label={m.database_files_heading()} count={relayReady.buckets.length} />
-						<div class="flex flex-col gap-2">
+						<div class="ds-sec-head">
+							<h3 class="ds-sec-title">{m.database_files_heading()}</h3>
+							<Badge tone="neutral">{relayReady.buckets.length}</Badge>
+						</div>
+						<div class="ds-card-list">
 							{#each relayReady.buckets as bucket (bucket.name)}
-								<div class="flex flex-col gap-2 rounded-sm border border-border bg-bg p-3">
-									<div class="flex flex-wrap items-center justify-between gap-2">
-										<span class="font-mono text-ui font-medium text-text">{bucket.name}</span>
-										<Tag kind={bucket.public ? 'go' : 'neutral'} label={bucket.public ? m.database_bucket_public() : m.database_bucket_private()} />
+								<div class="ds-item-card">
+									<div class="ds-item-head">
+										<span class="ds-mono-title">{bucket.name}</span>
+										<Badge tone={bucket.public ? 'accent' : 'neutral'}>
+											{bucket.public ? m.database_bucket_public() : m.database_bucket_private()}
+										</Badge>
 									</div>
-									<div class="flex flex-wrap items-center gap-3 font-mono text-label text-text-2">
+									<div class="ds-meta-row">
 										<span>{m.database_bucket_read({ rule: ruleLabel(bucket.read) })}</span>
 										<span>{m.database_bucket_write({ rule: ruleLabel(bucket.write) })}</span>
 										<span>{m.database_bucket_max_size({ mb: bucket.max_size_mb })}</span>
 									</div>
 									{#if bucket.types.length > 0}
-										<div class="flex flex-wrap gap-1.5">
+										<div class="ds-tag-row">
 											{#each bucket.types as mime (mime)}
-												<span class="rounded-xs border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-label text-text-2">{mime}</span>
+												<span class="ds-mime-pill">{mime}</span>
 											{/each}
 										</div>
 									{/if}
@@ -484,25 +710,41 @@
 					{/if}
 				{:else if section === 'functions'}
 					{#if !relay && relayLoading}
-						<p role="status" class="text-ui text-text-3">{m.database_loading()}</p>
-					{:else if !relayReady}
-						<EmptyState icon={Zap} title={m.database_functions_empty_title()} body={m.database_functions_drizzle_body()} />
-					{:else if !relayReady.functions || !functionEntries.length}
-						<EmptyState icon={Zap} title={m.database_functions_empty_title()} body={m.database_functions_empty_body()} />
-					{:else}
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<SectionLabel label={m.database_functions_heading()} count={functionEntries.length} />
-							<Tag kind="neutral" label={m.database_functions_version({ version: relayReady.functions.version })} />
+						<div class="ds-loading" role="status" aria-label={m.database_loading()}>
+							<Skeleton shape="line" width="38%" height="14px" />
+							<Skeleton shape="card" height="96px" />
 						</div>
-						<div class="flex flex-col gap-2">
+					{:else if !relayReady}
+						<StateBanner
+							kind="empty"
+							title={m.database_functions_empty_title()}
+							detail={m.database_functions_drizzle_body()}
+						/>
+					{:else if !relayReady.functions || !functionEntries.length}
+						<StateBanner
+							kind="empty"
+							title={m.database_functions_empty_title()}
+							detail={m.database_functions_empty_body()}
+						/>
+					{:else}
+						<div class="ds-sec-head">
+							<div class="ds-sec-head-left">
+								<h3 class="ds-sec-title">{m.database_functions_heading()}</h3>
+								<Badge tone="neutral">{functionEntries.length}</Badge>
+							</div>
+							<Badge tone="neutral">{m.database_functions_version({ version: relayReady.functions.version })}</Badge>
+						</div>
+						<div class="ds-card-list">
 							{#each functionEntries as [name, cfg] (name)}
-								<div class="flex flex-col gap-1.5 rounded-sm border border-border bg-bg p-3">
-									<div class="flex flex-wrap items-center justify-between gap-2">
-										<span class="font-mono text-ui font-medium text-text">{name}</span>
-										<Tag kind={cfg.auth === 'public' ? 'go' : 'neutral'} label={cfg.auth === 'public' ? m.database_function_public() : m.database_function_auth()} />
+								<div class="ds-item-card">
+									<div class="ds-item-head">
+										<span class="ds-mono-title">{name}</span>
+										<Badge tone={cfg.auth === 'public' ? 'accent' : 'neutral'}>
+											{cfg.auth === 'public' ? m.database_function_public() : m.database_function_auth()}
+										</Badge>
 									</div>
-									<p class="font-mono text-label break-all text-text-3">/functions/{name}</p>
-									<div class="flex flex-wrap items-center gap-3 font-mono text-label text-text-2">
+									<p class="ds-code-line">/functions/{name}</p>
+									<div class="ds-meta-row">
 										<span>{m.database_function_timeout({ seconds: cfg.timeout })}</span>
 										{#if cfg.schedule}
 											<span>{m.database_function_schedule({ schedule: cfg.schedule })}</span>
@@ -514,39 +756,68 @@
 					{/if}
 				{:else if section === 'auth'}
 					{#if !relay && relayLoading}
-						<p role="status" class="text-ui text-text-3">{m.database_loading()}</p>
+						<div class="ds-loading" role="status" aria-label={m.database_loading()}>
+							<Skeleton shape="line" width="38%" height="14px" />
+							<Skeleton shape="card" height="110px" />
+						</div>
 					{:else if !relayReady}
-						<EmptyState icon={Shield} title={m.database_auth_empty_title()} body={m.database_auth_drizzle_body()} />
+						<StateBanner
+							kind="empty"
+							title={m.database_auth_empty_title()}
+							detail={m.database_auth_drizzle_body()}
+						/>
 					{:else}
 						{#if missingSecrets.length > 0}
-							<div class="flex flex-col items-start gap-2">
-								<Notice kind="warning" text={m.database_auth_missing_secrets({ names: missingSecrets.join(', ') })} />
-								<Button variant="secondary" iconStart={KeyRound} label={m.database_auth_open_secrets()} onclick={onOpenSecrets} />
+							<div class="ds-warn-card" role="status">
+								<div class="ds-warn-body">
+									<span class="ds-warn-icon" aria-hidden="true">
+										<Icon icon={AlertTriangle} size={15} />
+									</span>
+									<span class="ds-warn-text">
+										{m.database_auth_missing_secrets({ names: missingSecrets.join(', ') })}
+									</span>
+								</div>
+								<div class="ds-warn-foot">
+									<Button variant="secondary" size="sm" onclick={onOpenSecrets}>
+										<Icon icon={KeyRound} size={13} />
+										<span>{m.database_auth_open_secrets()}</span>
+									</Button>
+								</div>
 							</div>
 						{/if}
 
-						<div class="flex flex-col gap-2">
-							<SectionLabel label={m.database_auth_methods()} count={authMethods.length} />
+						<div class="ds-stack-sm">
+							<div class="ds-sec-head">
+								<h3 class="ds-sec-title">{m.database_auth_methods()}</h3>
+								<Badge tone="neutral">{authMethods.length}</Badge>
+							</div>
 							{#if authMethods.length === 0}
-								<EmptyState icon={Shield} title={m.database_auth_empty_title()} body={m.database_auth_empty_body()} />
+								<StateBanner
+									kind="empty"
+									title={m.database_auth_empty_title()}
+									detail={m.database_auth_empty_body()}
+								/>
 							{:else}
-								<div class="flex flex-wrap gap-1.5">
+								<div class="ds-tag-row">
 									{#each authMethods as method (method)}
-										<Tag kind="go" label={method} />
+										<Badge tone="accent">{method}</Badge>
 									{/each}
 								</div>
 							{/if}
 						</div>
 
 						{#if relayReady.auth.oidc?.length}
-							<div class="flex flex-col gap-2">
-								<SectionLabel label={m.database_auth_oidc()} count={relayReady.auth.oidc.length} />
-								<div class="flex flex-col gap-2">
+							<div class="ds-stack-sm">
+								<div class="ds-sec-head">
+									<h3 class="ds-sec-title">{m.database_auth_oidc()}</h3>
+									<Badge tone="neutral">{relayReady.auth.oidc.length}</Badge>
+								</div>
+								<div class="ds-card-list">
 									{#each relayReady.auth.oidc as provider (provider.id)}
-										<div class="flex flex-col gap-1 rounded-sm border border-border bg-bg p-3">
-											<span class="font-mono text-ui font-medium text-text">{provider.id}</span>
-											<span class="font-mono text-label break-all text-text-2">{provider.issuer}</span>
-											<span class="font-mono text-label break-all text-text-3">{provider.client_id}</span>
+										<div class="ds-item-card">
+											<span class="ds-mono-title">{provider.id}</span>
+											<span class="ds-code-line">{provider.issuer}</span>
+											<span class="ds-code-key">{provider.client_id}</span>
 										</div>
 									{/each}
 								</div>
@@ -554,55 +825,83 @@
 						{/if}
 
 						{#if relayReady.auth.session_ttl_days || relayReady.auth.smtp}
-							<div class="flex flex-wrap gap-3 font-mono text-label text-text-2">
+							<div class="ds-meta-row">
 								{#if relayReady.auth.session_ttl_days}
 									<span>{m.database_auth_session_ttl({ days: relayReady.auth.session_ttl_days })}</span>
 								{/if}
 								{#if relayReady.auth.smtp}
-									<span>{m.database_auth_smtp({ host: relayReady.auth.smtp.host, port: relayReady.auth.smtp.port })}</span>
+									<span>
+										{m.database_auth_smtp({
+											host: relayReady.auth.smtp.host,
+											port: relayReady.auth.smtp.port,
+										})}
+									</span>
 								{/if}
 							</div>
 						{/if}
 
 						{#if relayReady.auth.redirect_urls?.length}
-							<div class="flex flex-col gap-1.5">
-								<SectionLabel label={m.database_auth_redirects()} count={relayReady.auth.redirect_urls.length} />
-								<div class="flex flex-col gap-1 rounded-sm border border-border bg-bg p-2.5">
+							<div class="ds-stack-sm">
+								<div class="ds-sec-head">
+									<h3 class="ds-sec-title">{m.database_auth_redirects()}</h3>
+									<Badge tone="neutral">{relayReady.auth.redirect_urls.length}</Badge>
+								</div>
+								<div class="ds-item-card">
 									{#each relayReady.auth.redirect_urls as redirectUrl (redirectUrl)}
-										<span class="font-mono text-label break-all text-text-2">{redirectUrl}</span>
+										<span class="ds-code-line">{redirectUrl}</span>
 									{/each}
 								</div>
 							</div>
 						{/if}
 
-						<div class="flex flex-col gap-2 border-t border-border pt-3">
-							<SectionLabel label={m.database_connection_heading()} />
-							<div class="flex flex-col gap-2 rounded-sm border border-border bg-bg p-3">
-								<div class="flex items-center justify-between gap-2">
-									<div class="min-w-0 flex-1">
-										<p class="font-mono text-label text-text-3">{m.database_connection_url()}</p>
-										<p class="truncate font-mono text-label text-text">{relayReady.url}</p>
+						<div class="ds-stack-sm">
+							<h3 class="ds-sec-title">{m.database_connection_heading()}</h3>
+							<div class="ds-conn-card">
+								<div class="ds-conn-row">
+									<div class="ds-conn-copy">
+										<span class="ds-conn-label">{m.database_connection_url()}</span>
+										<span class="ds-conn-val">{relayReady.url}</span>
 									</div>
-									<IconButton
-										icon={copiedField === 'url' ? Check : Copy}
-										label={copiedField === 'url' ? m.database_copied() : m.database_copy()}
-										variant="ghost"
-										iconSize={14}
+									<button
+										type="button"
+										class="ds-copy-btn"
+										data-copy-field="url"
+										data-copied={copiedField === 'url' ? 'true' : undefined}
+										aria-label={copiedField === 'url' ? m.database_copied() : m.database_copy()}
 										onclick={() => void copyText('url', relayReady.url)}
-									/>
+									>
+										<span class="ds-copy-stack" aria-hidden="true">
+											<span class="ds-copy-glyph" data-shown={copiedField !== 'url' ? 'true' : undefined}>
+												<Icon icon={Copy} size={14} />
+											</span>
+											<span class="ds-copy-glyph" data-shown={copiedField === 'url' ? 'true' : undefined}>
+												<Icon icon={Check} size={14} />
+											</span>
+										</span>
+									</button>
 								</div>
-								<div class="flex items-center justify-between gap-2 border-t border-border pt-2">
-									<div class="min-w-0 flex-1">
-										<p class="font-mono text-label text-text-3">{m.database_connection_anon_key()}</p>
-										<p class="truncate font-mono text-label text-text">{relayReady.anon_key}</p>
+								<div class="ds-conn-row">
+									<div class="ds-conn-copy">
+										<span class="ds-conn-label">{m.database_connection_anon_key()}</span>
+										<span class="ds-conn-val">{relayReady.anon_key}</span>
 									</div>
-									<IconButton
-										icon={copiedField === 'key' ? Check : Copy}
-										label={copiedField === 'key' ? m.database_copied() : m.database_copy()}
-										variant="ghost"
-										iconSize={14}
+									<button
+										type="button"
+										class="ds-copy-btn"
+										data-copy-field="key"
+										data-copied={copiedField === 'key' ? 'true' : undefined}
+										aria-label={copiedField === 'key' ? m.database_copied() : m.database_copy()}
 										onclick={() => void copyText('key', relayReady.anon_key)}
-									/>
+									>
+										<span class="ds-copy-stack" aria-hidden="true">
+											<span class="ds-copy-glyph" data-shown={copiedField !== 'key' ? 'true' : undefined}>
+												<Icon icon={Copy} size={14} />
+											</span>
+											<span class="ds-copy-glyph" data-shown={copiedField === 'key' ? 'true' : undefined}>
+												<Icon icon={Check} size={14} />
+											</span>
+										</span>
+									</button>
 								</div>
 							</div>
 						</div>
@@ -612,3 +911,820 @@
 		</div>
 	{/if}
 </div>
+
+<style>
+	.ds-root {
+		container-type: inline-size;
+		display: flex;
+		width: 100%;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 14px;
+		color: var(--nv-text);
+	}
+
+	.ds-top {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+	}
+
+	.ds-top-lead {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ds-status-card {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 12px 14px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid color-mix(in oklab, var(--nv-info) 32%, transparent);
+		background: var(--nv-info-soft);
+	}
+
+	.ds-status-dot {
+		width: 8px;
+		height: 8px;
+		margin-top: 6px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-info);
+	}
+
+	.ds-status-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ds-status-title {
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-status-detail {
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+	}
+
+	.ds-layout {
+		display: flex;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		flex-direction: row;
+		gap: 16px;
+	}
+
+	.ds-layout[data-compact='true'] {
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.ds-nav {
+		display: flex;
+		width: 176px;
+		flex-shrink: 0;
+		flex-direction: column;
+		gap: 4px;
+		padding-inline-end: 12px;
+		border-inline-end: 1px solid var(--nv-border);
+	}
+
+	.ds-layout[data-compact='true'] .ds-nav {
+		width: 100%;
+		flex-direction: row;
+		overflow-x: auto;
+		overscroll-behavior: contain;
+		touch-action: pan-x pan-y;
+		padding-inline-end: 0;
+		padding-bottom: 10px;
+		border-inline-end: 0;
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.ds-nav-btn {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 36px;
+		padding: 0 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-2);
+		font-size: var(--nv-text-control);
+		font-weight: 500;
+		white-space: nowrap;
+		flex-shrink: 0;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ds-nav-btn:active {
+		transform: scale(0.97);
+	}
+
+	.ds-nav-btn[data-active='true'] {
+		background: var(--nv-accent-soft);
+		border-color: color-mix(in oklab, var(--nv-accent) 45%, transparent);
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.ds-nav-icon {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-text-3);
+	}
+
+	.ds-nav-btn[data-active='true'] .ds-nav-icon {
+		color: var(--nv-accent-text);
+	}
+
+	.ds-nav-label {
+		min-width: 0;
+	}
+
+	.ds-nav-count {
+		margin-inline-start: auto;
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.ds-nav-count[data-warn='true'] {
+		color: var(--nv-warn);
+	}
+
+	.ds-stage {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 12px;
+	}
+
+	.ds-loading {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+	}
+
+	.ds-stack {
+		display: flex;
+		flex-direction: column;
+		gap: 12px;
+		min-width: 0;
+	}
+
+	.ds-stack-sm {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ds-chip-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ds-table-chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 36px;
+		padding: 6px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: var(--nv-text-control);
+		cursor: pointer;
+		box-shadow: var(--nv-specular);
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ds-table-chip:active {
+		transform: scale(0.97);
+	}
+
+	.ds-table-chip[data-selected='true'] {
+		background: var(--nv-accent-soft);
+		border-color: var(--nv-accent);
+	}
+
+	.ds-table-chip-name {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-weight: 600;
+	}
+
+	.ds-table-chip-rows {
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.ds-table-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding-bottom: 10px;
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.ds-table-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ds-table-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ds-mono-title {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-body);
+		font-weight: 600;
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
+	.ds-sec-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.ds-sec-head-left {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		min-width: 0;
+	}
+
+	.ds-sec-title {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--nv-text-3);
+	}
+
+	.ds-table-wrap {
+		width: 100%;
+		max-width: 100%;
+		overflow-x: auto;
+		overscroll-behavior: contain;
+		touch-action: pan-x pan-y;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-table {
+		width: 100%;
+		border-collapse: collapse;
+		font-size: var(--nv-text-body);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ds-table th,
+	.ds-table td {
+		padding: 9px 12px;
+		text-align: start;
+		border-bottom: 1px solid var(--nv-border);
+		white-space: nowrap;
+	}
+
+	.ds-table th {
+		background: var(--nv-rail);
+		color: var(--nv-text-3);
+		font-size: var(--nv-text-meta);
+		font-weight: 600;
+	}
+
+	.ds-table tbody tr:last-child td {
+		border-bottom: 0;
+	}
+
+	.ds-cell-strong {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-weight: 600;
+		color: var(--nv-text);
+	}
+
+	.ds-cell-muted {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		color: var(--nv-text-2);
+	}
+
+	.ds-cell-subtle {
+		color: var(--nv-text-3);
+	}
+
+	.ds-cell-editable {
+		padding: 4px 6px;
+	}
+
+	.ds-cell-btn {
+		display: block;
+		width: 100%;
+		min-height: 28px;
+		max-width: 280px;
+		padding: 2px 8px;
+		border: 1px solid transparent;
+		border-radius: var(--nv-r-xs);
+		background: transparent;
+		color: var(--nv-text);
+		font: inherit;
+		text-align: start;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		cursor: text;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
+	}
+
+	.ds-cell-input {
+		width: 100%;
+		min-width: 96px;
+		min-height: 30px;
+		padding: 2px 8px;
+		border-radius: var(--nv-r-xs);
+		border: 1px solid var(--nv-accent);
+		background: var(--nv-bg);
+		color: var(--nv-text);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-body);
+		outline: none;
+		box-shadow: 0 0 0 3px var(--nv-accent-soft);
+	}
+
+	.ds-meta-line {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.ds-note-box {
+		display: flex;
+		align-items: flex-start;
+		gap: 8px;
+		margin: 0;
+		padding: 10px 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		font-size: var(--nv-text-meta);
+		line-height: 1.45;
+		color: var(--nv-text-2);
+	}
+
+	.ds-note-icon {
+		display: inline-flex;
+		margin-top: 2px;
+		flex-shrink: 0;
+		color: var(--nv-text-3);
+	}
+
+	.ds-actions {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+
+	.ds-quick-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.ds-quick-chip {
+		display: inline-flex;
+		align-items: center;
+		min-height: 30px;
+		padding: 0 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
+	}
+
+	.ds-sql-card {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-sql-input {
+		width: 100%;
+		min-height: 112px;
+		padding: 12px 14px;
+		border: 0;
+		background: var(--nv-bg);
+		color: var(--nv-text);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: 16px;
+		line-height: 1.5;
+		resize: vertical;
+		box-sizing: border-box;
+	}
+
+	.ds-sql-input:focus-visible {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -2px;
+	}
+
+	.ds-sql-foot {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 10px 14px;
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.ds-sql-meta {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px;
+		min-width: 0;
+	}
+
+	.ds-sql-cta {
+		display: flex;
+		justify-content: flex-end;
+	}
+
+	.ds-card-list {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+
+	.ds-item-card {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 12px 14px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-item-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+	}
+
+	.ds-meta-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 10px;
+		font-size: var(--nv-text-meta);
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-2);
+	}
+
+	.ds-tag-row {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+	}
+
+	.ds-mime-pill {
+		display: inline-flex;
+		align-items: center;
+		padding: 2px 8px;
+		border-radius: var(--nv-r-xs);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+	}
+
+	.ds-code-line {
+		margin: 0;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+		overflow-wrap: anywhere;
+	}
+
+	.ds-code-key {
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+		overflow-wrap: anywhere;
+	}
+
+	.ds-warn-card {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid color-mix(in oklab, var(--nv-warn) 38%, transparent);
+		background: var(--nv-warn-soft);
+	}
+
+	.ds-warn-body {
+		display: flex;
+		align-items: flex-start;
+		gap: 10px;
+		padding: 12px 14px;
+	}
+
+	.ds-warn-icon {
+		display: inline-flex;
+		margin-top: 2px;
+		flex-shrink: 0;
+		color: var(--nv-warn);
+	}
+
+	.ds-warn-text {
+		min-width: 0;
+		flex: 1;
+		font-size: var(--nv-text-body);
+		color: var(--nv-text);
+		overflow-wrap: anywhere;
+	}
+
+	.ds-warn-foot {
+		display: flex;
+		justify-content: flex-end;
+		padding: 10px 14px;
+		border-top: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.ds-conn-card {
+		display: flex;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.ds-conn-row {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 10px;
+		padding: 12px 14px;
+		border-bottom: 1px solid var(--nv-border);
+	}
+
+	.ds-conn-row:last-child {
+		border-bottom: 0;
+	}
+
+	.ds-conn-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ds-conn-label {
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+	}
+
+	.ds-conn-val {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text);
+	}
+
+	.ds-copy-btn {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 34px;
+		height: 34px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		color: var(--nv-text-2);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ds-copy-btn[data-copied='true'] {
+		border-color: var(--nv-accent);
+		color: var(--nv-accent-text);
+	}
+
+	.ds-copy-btn:active {
+		transform: scale(0.95);
+	}
+
+	.ds-copy-stack {
+		display: grid;
+		place-items: center;
+	}
+
+	.ds-copy-glyph {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		opacity: 0;
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
+	}
+
+	.ds-copy-glyph[data-shown='true'] {
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.ds-copy-glyph {
+			transform: scale(0.45);
+			filter: blur(3px);
+			transition:
+				opacity var(--nv-dur-base) var(--nv-ease-out),
+				transform var(--nv-dur-base) var(--nv-ease-out),
+				filter var(--nv-dur-base) var(--nv-ease-out);
+		}
+
+		.ds-copy-glyph[data-shown='true'] {
+			transform: scale(1);
+			filter: blur(0);
+		}
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ds-nav-btn:hover:not([data-active='true']) {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+
+		.ds-table-chip:hover:not([data-selected='true']),
+		.ds-quick-chip:hover,
+		.ds-copy-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+
+		.ds-cell-btn:hover {
+			background: var(--nv-surface-hover);
+		}
+	}
+
+	@container (max-width: 640px) {
+		.ds-layout {
+			flex-direction: column;
+			gap: 12px;
+		}
+
+		.ds-nav {
+			width: 100%;
+			flex-direction: row;
+			overflow-x: auto;
+			overscroll-behavior: contain;
+			touch-action: pan-x pan-y;
+			padding-inline-end: 0;
+			padding-bottom: 10px;
+			border-inline-end: 0;
+			border-bottom: 1px solid var(--nv-border);
+		}
+	}
+
+	@container (max-width: 440px) {
+		.ds-nav-btn {
+			min-height: 44px;
+			padding: 0 12px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.ds-table-chip,
+		.ds-quick-chip {
+			min-height: 44px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.ds-copy-btn {
+			width: 44px;
+			height: 44px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.ds-cell-input {
+			font-size: 16px;
+			min-height: 36px;
+		}
+
+		.ds-actions {
+			display: grid;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			gap: 8px;
+		}
+
+		.ds-sql-cta,
+		.ds-warn-foot {
+			display: grid;
+			grid-template-columns: minmax(0, 1fr);
+			width: 100%;
+		}
+
+		.ds-actions :global(.nv-btn),
+		.ds-sql-cta :global(.nv-btn),
+		.ds-warn-foot :global(.nv-btn),
+		.ds-table-controls :global(.nv-btn),
+		.ds-top :global(.nv-btn) {
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+
+		.ds-top :global(.nv-btn[data-icon-only='true']) {
+			width: 44px;
+		}
+
+		.ds-root :global(.nv-seg-opt) {
+			min-height: 38px;
+			height: auto;
+			font-size: var(--nv-text-control);
+		}
+	}
+</style>
