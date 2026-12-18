@@ -274,6 +274,7 @@ impl S3Config {
     }
 }
 
+pub use blob::UploadedPart;
 pub use project::{build_project_store, ProjectStore, ProjectStoreError};
 
 #[cfg(test)]

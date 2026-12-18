@@ -325,6 +325,35 @@ describe('Cloudflare worker proxy wrapper', () => {
 		expect(new Headers(calledInit.headers).get('range')).toBe('bytes=0-10');
 	});
 
+	it('streams /admin/storage/public/multipart/part with multipart upload headers', async () => {
+		const fetcher = vi.fn(async () => new Response(JSON.stringify({ part_number: 2, etag: '"e2"' }), { status: 200, headers: { 'content-type': 'application/json' } }));
+		const handler = createCloudflareHandler(fallback, { fetcher });
+		const res = await handler.fetch(
+			new Request('https://app.nomi.test/admin/storage/public/multipart/part', {
+				method: 'POST',
+				headers: {
+					origin: 'https://app.nomi.test',
+					cookie: 'access_token=tok123',
+					'content-type': 'application/octet-stream',
+					'x-upload-id': 'up-123',
+					'x-part-number': '2',
+					'x-asset-path': 'waitlist%2Fhero.mp4',
+				},
+				body: 'chunk-bytes',
+			}),
+			env,
+			{},
+		);
+		expect(res.status).toBe(200);
+		const [calledUrl, calledInit] = fetcher.mock.calls[0];
+		expect(String(calledUrl)).toBe('https://api.nomi.test/api/admin/storage/public/multipart/part');
+		const headers = new Headers(calledInit.headers);
+		expect(headers.get('authorization')).toBe('Bearer tok123');
+		expect(headers.get('x-upload-id')).toBe('up-123');
+		expect(headers.get('x-part-number')).toBe('2');
+		expect(headers.get('x-asset-path')).toBe('waitlist%2Fhero.mp4');
+	});
+
 	it('delegates normal requests to SvelteKit', async () => {
 		const handler = createCloudflareHandler(fallback);
 		const res = await handler.fetch(new Request('https://app.nomi.test/chat'), env, {});

@@ -13,6 +13,7 @@
 			"/attachments",
 			"/profile/avatar",
 			"/admin/storage/public/upload",
+			"/admin/storage/public/multipart/part",
 			"/public/assets/*",
 			"/hooks/sites/*",
 			"/unsubscribe/*/one-click",

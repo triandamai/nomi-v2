@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use crate::blob::{BlobError, BlobStore, StoredObject};
+use crate::blob::{BlobError, BlobStore, StoredObject, UploadedPart};
 use crate::{PresignError, S3Config};
 
 const S3_PREFIX: &str = "projects/";
@@ -173,6 +173,106 @@ impl ProjectStore {
             Some(root) => read_if_exists(&root.join(key)).await,
             None => Ok(None),
         }
+    }
+
+    pub async fn head_size(&self, key: &str) -> Result<Option<u64>, ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+        };
+        if let Some(size) = blob.head_size(&full_key).await? {
+            return Ok(Some(size));
+        }
+        match &legacy_disk {
+            Some(root) => match tokio::fs::metadata(root.join(key)).await {
+                Ok(meta) if meta.is_file() => Ok(Some(meta.len())),
+                Ok(_) => Ok(None),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(e) => Err(e.into()),
+            },
+            None => Ok(None),
+        }
+    }
+
+    pub async fn get_bytes_range(&self, key: &str, start: u64, end_inclusive: u64) -> Result<Option<Vec<u8>>, ProjectStoreError> {
+        let (blob, legacy_disk, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), inner.legacy_disk.clone(), full_key)
+        };
+        if let Some(bytes) = blob.get_bytes_range(&full_key, start, end_inclusive).await? {
+            return Ok(Some(bytes));
+        }
+        match &legacy_disk {
+            Some(root) => Ok(BlobStore::Disk(root.clone()).get_bytes_range(key, start, end_inclusive).await?),
+            None => Ok(None),
+        }
+    }
+
+    pub async fn create_multipart_upload(&self, key: &str, content_type: &str) -> Result<String, ProjectStoreError> {
+        let (blob, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), full_key)
+        };
+        Ok(blob.create_multipart_upload(&full_key, content_type).await?)
+    }
+
+    pub async fn upload_multipart_part(
+        &self,
+        key: &str,
+        upload_id: &str,
+        part_number: i32,
+        bytes: Vec<u8>,
+    ) -> Result<UploadedPart, ProjectStoreError> {
+        let (blob, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), full_key)
+        };
+        Ok(blob.upload_multipart_part(&full_key, upload_id, part_number, bytes).await?)
+    }
+
+    pub async fn complete_multipart_upload(
+        &self,
+        key: &str,
+        upload_id: &str,
+        parts: Vec<UploadedPart>,
+    ) -> Result<(), ProjectStoreError> {
+        let (blob, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), full_key)
+        };
+        Ok(blob.complete_multipart_upload(&full_key, upload_id, parts).await?)
+    }
+
+    pub async fn abort_multipart_upload(&self, key: &str, upload_id: &str) -> Result<(), ProjectStoreError> {
+        let (blob, full_key) = {
+            let inner = self.inner.read().unwrap_or_else(|e| e.into_inner());
+            let full_key = match &inner.blob {
+                BlobStore::S3(_) => format!("{S3_PREFIX}{key}"),
+                BlobStore::Disk(_) => key.to_string(),
+            };
+            (inner.blob.clone(), full_key)
+        };
+        Ok(blob.abort_multipart_upload(&full_key, upload_id).await?)
     }
 
     pub async fn delete_object(&self, key: &str) -> Result<(), ProjectStoreError> {

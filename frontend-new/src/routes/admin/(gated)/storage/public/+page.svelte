@@ -14,7 +14,7 @@
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
-	import { attachStreamVideo, isHlsSource, isVideoSource } from '$lib/media/hls';
+	import { attachStreamVideo, isVideoSource } from '$lib/media/hls';
 	import type { PublicStorageItem } from './+page.server';
 
 	let { data } = $props();
@@ -22,7 +22,9 @@
 	const language = getLocale();
 	const canManage = $derived(can(data.access, 'configuration', 'manage') || can(data.access, 'user', 'manage') || can(data.access, 'projects', 'manage') || can(data.access, 'waitlist', 'manage'));
 
-	const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+	const MAX_UPLOAD_BYTES = 500 * 1024 * 1024;
+	const MULTIPART_THRESHOLD_BYTES = 8 * 1024 * 1024;
+	const DEFAULT_PART_SIZE_BYTES = 8 * 1024 * 1024;
 
 	let folderInput = $state('');
 	let selectedFile = $state<File | null>(null);
@@ -32,6 +34,7 @@
 	let uploadTotal = $state(0);
 	let uploadPhase = $state<'uploading' | 'saving'>('uploading');
 	let activeXhr = $state<XMLHttpRequest | null>(null);
+	let uploadAborted = $state(false);
 	let uploadNotice = $state<{ kind: 'success' | 'error'; text: string } | null>(null);
 
 	const uploadPercent = $derived(uploadTotal > 0 ? Math.min(100, Math.round((uploadLoaded / uploadTotal) * 100)) : 0);
@@ -85,7 +88,7 @@
 		const item = previewItem;
 		const el = previewVideoEl;
 		if (!item || !el || !isVideo(item.content_type, item.path)) return;
-		const src = isHlsSource(item.path) ? `/public/assets/${item.path}` : fileProxyUrl(item.path);
+		const src = `/public/assets/${item.path}`;
 		return attachStreamVideo(el, { src, autoplay: false });
 	});
 
@@ -107,7 +110,124 @@
 	}
 
 	function cancelUpload() {
+		uploadAborted = true;
 		activeXhr?.abort();
+	}
+
+	function sendXhr<T>(url: string, headers: Record<string, string>, body: Blob, onProgress: (loaded: number) => void): Promise<T> {
+		return new Promise<T>((resolve, reject) => {
+			const xhr = new XMLHttpRequest();
+			activeXhr = xhr;
+			xhr.open('POST', url);
+			for (const [k, v] of Object.entries(headers)) {
+				xhr.setRequestHeader(k, v);
+			}
+			xhr.upload.onprogress = (progressEvent) => {
+				if (progressEvent.lengthComputable) {
+					onProgress(progressEvent.loaded);
+				}
+			};
+			xhr.onload = () => {
+				if (xhr.status >= 200 && xhr.status < 300) {
+					try {
+						resolve(JSON.parse(xhr.responseText) as T);
+					} catch {
+						reject(new Error('failed'));
+					}
+					return;
+				}
+				if (xhr.status === 401 || xhr.status === 403) {
+					reject(new Error('expired'));
+					return;
+				}
+				if (xhr.status === 413) {
+					reject(new Error('too_large'));
+					return;
+				}
+				reject(new Error('failed'));
+			};
+			xhr.onerror = () => reject(new Error('failed'));
+			xhr.onabort = () => reject(new Error('canceled'));
+			xhr.send(body);
+		});
+	}
+
+	async function uploadMultipart(file: File): Promise<PublicStorageItem> {
+		const initRes = await fetch('/admin/storage/public/multipart/init', {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				name: file.name,
+				folder: cleanFolder || undefined,
+				content_type: file.type || undefined,
+				size_bytes: file.size,
+			}),
+		});
+		if (!initRes.ok) {
+			if (initRes.status === 401 || initRes.status === 403) throw new Error('expired');
+			if (initRes.status === 413) throw new Error('too_large');
+			throw new Error('failed');
+		}
+		const init = (await initRes.json()) as {
+			upload_id: string;
+			path: string;
+			content_type: string;
+			part_size: number;
+		};
+		const partSize = init.part_size > 0 ? init.part_size : DEFAULT_PART_SIZE_BYTES;
+		const parts: { part_number: number; etag: string }[] = [];
+		let completedBytes = 0;
+
+		try {
+			let partNumber = 1;
+			for (let offset = 0; offset < file.size; offset += partSize) {
+				if (uploadAborted) throw new Error('canceled');
+				const slice = file.slice(offset, Math.min(offset + partSize, file.size));
+				const uploaded = await sendXhr<{ part_number: number; etag: string }>(
+					'/admin/storage/public/multipart/part',
+					{
+						'content-type': 'application/octet-stream',
+						'x-upload-id': encodeURIComponent(init.upload_id),
+						'x-part-number': String(partNumber),
+						'x-asset-path': encodeURIComponent(init.path),
+					},
+					slice,
+					(partLoaded) => {
+						uploadLoaded = Math.min(file.size, completedBytes + Math.min(partLoaded, slice.size));
+					},
+				);
+				parts.push(uploaded);
+				completedBytes += slice.size;
+				uploadLoaded = Math.min(file.size, completedBytes);
+				partNumber += 1;
+			}
+
+			if (uploadAborted) throw new Error('canceled');
+			uploadPhase = 'saving';
+			const completeRes = await fetch('/admin/storage/public/multipart/complete', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					upload_id: init.upload_id,
+					path: init.path,
+					content_type: init.content_type,
+					size_bytes: file.size,
+					parts,
+				}),
+			});
+			if (!completeRes.ok) {
+				if (completeRes.status === 401 || completeRes.status === 403) throw new Error('expired');
+				throw new Error('failed');
+			}
+			return (await completeRes.json()) as PublicStorageItem;
+		} catch (err) {
+			void fetch('/admin/storage/public/multipart/abort', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ upload_id: init.upload_id, path: init.path }),
+			}).catch(() => {});
+			throw err;
+		}
 	}
 
 	async function uploadAsset(event: SubmitEvent) {
@@ -119,54 +239,28 @@
 		}
 		const file = selectedFile;
 		uploading = true;
+		uploadAborted = false;
 		uploadLoaded = 0;
 		uploadTotal = file.size;
 		uploadPhase = 'uploading';
 		uploadNotice = null;
 		try {
-			const created = await new Promise<PublicStorageItem>((resolve, reject) => {
-				const xhr = new XMLHttpRequest();
-				activeXhr = xhr;
-				xhr.open('POST', '/admin/storage/public/upload');
-				xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
-				xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
-				if (cleanFolder) xhr.setRequestHeader('x-asset-folder', encodeURIComponent(cleanFolder));
-				xhr.upload.onprogress = (progressEvent) => {
-					if (progressEvent.lengthComputable) {
-						uploadLoaded = progressEvent.loaded;
-						uploadTotal = progressEvent.total;
-						if (progressEvent.loaded >= progressEvent.total) {
-							uploadPhase = 'saving';
-						}
-					}
-				};
-				xhr.upload.onload = () => {
-					uploadLoaded = uploadTotal;
-					uploadPhase = 'saving';
-				};
-				xhr.onload = () => {
-					if (xhr.status >= 200 && xhr.status < 300) {
-						try {
-							resolve(JSON.parse(xhr.responseText) as PublicStorageItem);
-						} catch {
-							reject(new Error('failed'));
-						}
-						return;
-					}
-					if (xhr.status === 401 || xhr.status === 403) {
-						reject(new Error('expired'));
-						return;
-					}
-					if (xhr.status === 413) {
-						reject(new Error('too_large'));
-						return;
-					}
-					reject(new Error('failed'));
-				};
-				xhr.onerror = () => reject(new Error('failed'));
-				xhr.onabort = () => reject(new Error('canceled'));
-				xhr.send(file);
-			});
+			const created =
+				file.size > MULTIPART_THRESHOLD_BYTES
+					? await uploadMultipart(file)
+					: await sendXhr<PublicStorageItem>(
+							'/admin/storage/public/upload',
+							{
+								'content-type': file.type || 'application/octet-stream',
+								'x-file-name': encodeURIComponent(file.name),
+								...(cleanFolder ? { 'x-asset-folder': encodeURIComponent(cleanFolder) } : {}),
+							},
+							file,
+							(loaded) => {
+								uploadLoaded = Math.min(file.size, loaded);
+								if (loaded >= file.size) uploadPhase = 'saving';
+							},
+						);
 			uploadNotice = { kind: 'success', text: m.admin_public_storage_upload_ok({ path: created.path }) };
 			selectedFile = null;
 			if (fileInputEl) fileInputEl.value = '';
@@ -184,6 +278,7 @@
 			uploadNotice = { kind: 'error', text };
 		} finally {
 			activeXhr = null;
+			uploadAborted = false;
 			uploading = false;
 			uploadLoaded = 0;
 			uploadTotal = 0;
