@@ -43,18 +43,18 @@ public enum LabConnectionState: Sendable, Equatable {
     public var statusLabel: String {
         switch self {
         case .idle:
-            return "Not Checked"
+            return "Checking…"
         case .checking:
-            return "Connecting…"
+            return "Checking…"
         case .connected(let health):
             if let count = health.referenceCount {
-                return "Connected · \(count) refs"
+                return "Connected · \(count) sites"
             }
             return "Connected"
         case .offline:
-            return "Daemon Offline"
+            return "Offline"
         case .offlinePreview:
-            return "Offline Preview"
+            return "Sample data"
         }
     }
 }
@@ -180,6 +180,99 @@ public final class LabAPIClient {
         return request
     }
 
+    public func resolveMediaURL(_ rawPath: String?) -> URL? {
+        guard let trimmed = rawPath?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        if let absolute = URL(string: trimmed),
+           let scheme = absolute.scheme?.lowercased(),
+           scheme == "http" || scheme == "https" {
+            return absolute
+        }
+        let pathPart: String
+        var queryItems: [URLQueryItem] = []
+        if let components = URLComponents(string: trimmed) {
+            pathPart = components.path
+            queryItems = components.queryItems ?? []
+        } else {
+            pathPart = trimmed
+        }
+        return try? buildURL(path: pathPart, queryItems: queryItems)
+    }
+
+    public func fetchImageData(for rawPath: String) async throws -> Data {
+        guard let targetURL = resolveMediaURL(rawPath) else {
+            throw LabAPIError.invalidInput("Invalid media path.")
+        }
+        let request: URLRequest
+        if let scheme = targetURL.scheme?.lowercased(),
+           (scheme == "http" || scheme == "https"),
+           rawPath.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("http") {
+            var direct = URLRequest(url: targetURL, timeoutInterval: 20)
+            direct.httpMethod = "GET"
+            direct.setValue("image/*", forHTTPHeaderField: "Accept")
+            let pin = lanPin.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pin.isEmpty {
+                direct.setValue(pin, forHTTPHeaderField: "X-Sora-Pin")
+            }
+            request = direct
+        } else {
+            let comps = URLComponents(string: rawPath.trimmingCharacters(in: .whitespacesAndNewlines))
+            var built = try makeRequest(
+                method: "GET",
+                path: comps?.path ?? rawPath,
+                queryItems: comps?.queryItems ?? [],
+                timeout: 20
+            )
+            built.setValue("image/*", forHTTPHeaderField: "Accept")
+            request = built
+        }
+
+        let (data, rawResponse) = try await loader(request)
+        guard let http = rawResponse as? HTTPURLResponse else {
+            throw LabAPIError.invalidResponse
+        }
+        guard (200...299).contains(http.statusCode) else {
+            throw LabAPIError.httpError(statusCode: http.statusCode, message: "Image unavailable")
+        }
+        return data
+    }
+
+    public func friendlyErrorMessage(for error: Error) -> String {
+        if let apiError = error as? LabAPIError {
+            switch apiError {
+            case .invalidServerURL:
+                return "Enter a valid local server address to connect."
+            case .invalidInput(let reason):
+                return reason
+            case .httpError(let statusCode, _):
+                switch statusCode {
+                case 401, 403:
+                    return "Check your LAN PIN and try again."
+                case 404:
+                    return "We couldn't find that item on the server."
+                case 408, 504:
+                    return "The request took too long. Please try again."
+                default:
+                    return "Something went wrong on the server. Please try again."
+                }
+            case .invalidResponse, .decodingFailed:
+                return "We received unexpected data from the server. Please refresh and try again."
+            }
+        }
+        if let urlError = error as? URLError {
+            switch urlError.code {
+            case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet:
+                return "Can't reach the local lab server right now."
+            case .timedOut:
+                return "The connection timed out. Please try again."
+            default:
+                return "Connection failed. Check that the local server is running."
+            }
+        }
+        return "Something went wrong. Please try again."
+    }
+
     @discardableResult
     public func fetchHealth() async -> HealthResponse? {
         connectionState = .checking
@@ -189,15 +282,22 @@ public final class LabAPIClient {
             connectionState = .connected(health)
             return health
         } catch {
-            let message = error.localizedDescription
+            let message = friendlyErrorMessage(for: error)
             connectionState = .offline(message)
             lastErrorMessage = message
             return nil
         }
     }
 
-    public func fetchDeck(mode: DeckMode, vertical: String? = nil) async throws -> DeckResponse {
+    public func fetchDeck(
+        mode: DeckMode,
+        subject: String? = nil,
+        vertical: String? = nil
+    ) async throws -> DeckResponse {
         var query = [URLQueryItem(name: "mode", value: mode.rawValue)]
+        if let subject, !subject.isEmpty, subject != "all" {
+            query.append(URLQueryItem(name: "subject", value: subject))
+        }
         if let vertical, !vertical.isEmpty {
             query.append(URLQueryItem(name: "vertical", value: vertical))
         }
@@ -272,6 +372,10 @@ public final class LabAPIClient {
         )
         let body = try encoder.encode(payload)
         return try await perform(method: "POST", path: "/api/verify", bodyData: body, timeout: 60)
+    }
+
+    public func fetchVerifications() async throws -> VerificationsListResponse {
+        try await perform(method: "GET", path: "/api/verifications")
     }
 
     public func fetchGenerations() async throws -> GenerationsResponse {

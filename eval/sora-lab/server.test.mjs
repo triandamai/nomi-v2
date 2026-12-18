@@ -562,4 +562,421 @@ describe('sora-lab HTTP daemon', () => {
 		assert.equal(verifyData.ok, true);
 		assert.equal(verifyData.result.score, 95);
 	});
+
+	it('exposes extended telemetry fields on GET /api/health', async () => {
+		const { url } = await startTestServer();
+		const res = await fetch(`${url}/api/health`);
+		assert.equal(res.status, 200);
+		const health = await res.json();
+		assert.equal(health.ok, true);
+		assert.equal(health.status, 'ok');
+		assert.equal(health.service, 'sora-lab-daemon');
+		assert.equal(health.requires_pin, false);
+		assert.equal(health.reference_count, 2);
+		assert.equal(health.vote_count, 0);
+		assert.equal(typeof health.corpus_count, 'number');
+		assert.deepEqual(health.generations, ['gen-000', 'gen-001']);
+		assert.equal(typeof health.uptime_seconds, 'number');
+		assert.ok(health.uptime_seconds >= 0);
+	});
+
+	it('supports POST /api/vote alias and normalizes duel/triage payloads for real expert-votes', async () => {
+		const { url, fixtures } = await startTestServer({ votesModule: null });
+
+		const duelRes = await fetch(`${url}/api/vote`, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				'x-expert-id': 'Elena',
+				'x-expert-role': 'design_lead',
+			},
+			body: JSON.stringify({
+				mode: 'duel',
+				pair_id: 'pair-APP-01-gen-000-gen-001',
+				scenario_id: 'APP-01',
+				left_id: 'gen-000:APP-01',
+				right_id: 'gen-001:APP-01',
+				decision: 'prefer_right',
+				tags: ['contrast'],
+				notes: 'Crisper hierarchy on right',
+			}),
+		});
+		assert.equal(duelRes.status, 201);
+		const duelData = await duelRes.json();
+		assert.equal(duelData.ok, true);
+		assert.ok(duelData.recorded_id);
+		assert.equal(duelData.total_votes, 1);
+		assert.equal(duelData.event.expert_id, 'elena');
+		assert.equal(duelData.event.expert_role, 'design_lead');
+		assert.equal(duelData.event.mode, 'pairwise');
+		assert.equal(duelData.event.verdict, 'right');
+		assert.equal(duelData.event.subject_type, 'sora_gen');
+		assert.equal(duelData.event.winner_id, 'gen-001:APP-01');
+		assert.equal(duelData.event.loser_id, 'gen-000:APP-01');
+		assert.deepEqual(duelData.event.reason_tags, ['contrast']);
+		assert.equal(duelData.event.comment, 'Crisper hierarchy on right');
+
+		const tieRes = await fetch(`${url}/api/votes`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				expert_id: 'elena',
+				mode: 'pairwise',
+				left_id: 'gen-000:APP-01',
+				right_id: 'gen-001:APP-01',
+				verdict: 'tie',
+			}),
+		});
+		assert.equal(tieRes.status, 201);
+		const tieData = await tieRes.json();
+		assert.equal(tieData.event.winner_id, 'gen-000:APP-01');
+		assert.equal(tieData.event.loser_id, 'gen-001:APP-01');
+		assert.equal(tieData.total_votes, 2);
+
+		const triageRes = await fetch(`${url}/api/vote`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				expert_id: 'elena',
+				mode: 'triage',
+				target_id: 'ref:stripe-com',
+				verdict: 'approve',
+				reason_tags: ['spacing_rhythm'],
+			}),
+		});
+		assert.equal(triageRes.status, 201);
+		const triageData = await triageRes.json();
+		assert.equal(triageData.event.mode, 'single_swipe');
+		assert.equal(triageData.event.subject_type, 'reference');
+		assert.equal(triageData.event.candidate_id, 'ref:stripe-com');
+		assert.equal(triageData.total_votes, 3);
+		assert.ok(fs.existsSync(path.join(fixtures.votesDir, 'elena.votes.jsonl')));
+	});
+
+	it('normalizes GET /api/deck aliases, card fields, vertical filter, and orders sora_gen before reference pairs', async () => {
+		const { url } = await startTestServer();
+
+		const duelAll = await fetch(`${url}/api/deck?mode=duel&subject=all`, {
+			headers: { 'x-expert-id': 'tester' },
+		}).then((r) => r.json());
+		assert.equal(duelAll.mode, 'pairwise');
+		assert.equal(duelAll.expert, 'tester');
+		assert.equal(duelAll.remaining, duelAll.total);
+		assert.ok(duelAll.pairs.length >= 2);
+		assert.equal(duelAll.pairs[0].subject_type, 'sora_gen');
+		assert.equal(duelAll.pairs[duelAll.pairs.length - 1].subject_type, 'reference');
+		const firstPair = duelAll.pairs[0];
+		assert.equal(firstPair.id, firstPair.pair_id);
+		assert.ok(firstPair.prompt);
+		assert.equal(firstPair.modality, 'design');
+		assert.equal(firstPair.left.generation_id, firstPair.left.generation);
+		assert.equal(firstPair.left.preview_image_url, firstPair.left.image_url);
+		assert.ok(Array.isArray(firstPair.left.tags));
+
+		const triageVert = await fetch(`${url}/api/deck?mode=triage&subject=reference&vertical=fintech`).then((r) => r.json());
+		assert.equal(triageVert.mode, 'single');
+		assert.equal(triageVert.remaining, 1);
+		assert.equal(triageVert.cards[0].slug, 'stripe-com');
+		assert.equal(triageVert.cards[0].preview_image_url, triageVert.cards[0].image_url);
+		assert.equal(triageVert.cards[0].generation_id, 'reference');
+	});
+
+	it('parses index.json entries wrapper, exposes verticals/tiers facets, and returns normalized_brand_system', async () => {
+		const { url, fixtures } = await startTestServer();
+		const entryDir = path.join(fixtures.referencesDir, 'api-client-workbench');
+		fs.mkdirSync(path.join(entryDir, 'crawl'), { recursive: true });
+		fs.writeFileSync(path.join(entryDir, 'crawl/hero.png'), PNG_1X1);
+		fs.writeFileSync(
+			path.join(entryDir, 'brand-system.json'),
+			JSON.stringify({
+				schema_version: 1,
+				overview: {
+					slug: 'api-client-workbench',
+					title: 'Api Client Workbench',
+					vertical: 'Developer Tools & IDEs',
+					archetype: 'bento-product',
+					mode: 'dark',
+					best_for: 'API development platforms',
+					captured_at: '2026-12-18T19:45:18.863Z',
+					url: 'https://api-workbench.example.com',
+				},
+				brand_identity: {
+					copy_tone: 'Concise technical utility',
+					executive_synthesis: 'Dark bento workbench',
+					style_classification: { primary: 'bento-product', forensic_evidence: '120 CSS vars' },
+				},
+				colours: {
+					baseline: { ground: '#17100a', surface: '#0e0704', ink: '#cdbfad', muted: '#8a8f98', accent: '#e0531f', mode: 'dark' },
+					insights: ['Ground to surface contrast discipline.'],
+				},
+				typography: {
+					highlights: { display_font: 'Inter', body_font: 'Inter', mono_font: 'JetBrains Mono' },
+					paragraphs: [{ tag: 'body', font_size: '16px', font_weight: '400', line_height: '24px' }],
+				},
+				surfaces: { texture_style: 'translucent-frosted-planes', highlights: ['Blur 6px header'] },
+				layout: { classification: 'bento-grid', grid: { max_columns: 6, container_max_width: '1280px' }, section_separation: 'hairline' },
+				elevation: { shadows: ['0 2px 10px rgba(0,0,0,0.4)'], borders: ['1px solid #222'] },
+				interactions: { buttons: [{ label: 'Start', hover_changes: ['backgroundColor'] }], links: { hover_feedback: 'shift' } },
+				structure: { dividers: ['1px solid #222'] },
+				motion_design: { global_patterns: [{ property: 'transform', duration: '0.12s', easing: 'ease-out' }], insights: ['40 transitions'] },
+				navigation: { top_navigation: { position: 'sticky', link_count: 6, has_primary_cta: true } },
+				icons: { count: 15, groups: { ui_icon: 9 } },
+				page_sections: [{ index: 1, tag: 'section', role: 'hero', heading: 'API Workbench', columns: 2 }],
+				media: { website_assets: { og_image: 'https://api-workbench.example.com/og.png', images: [] } },
+			}),
+		);
+		fs.writeFileSync(
+			path.join(fixtures.referencesDir, 'index.json'),
+			JSON.stringify({
+				version: 1,
+				entries: [
+					{
+						slug: 'api-client-workbench',
+						vertical: 'Developer Tools & IDEs',
+						mode: 'dark',
+						tier: 'A',
+						best_for: 'API development platforms',
+						tags: ['dark', 'bento-product'],
+						typography_ratios: { display_font: 'Inter', body_font: 'Inter' },
+					},
+					{
+						slug: 'stripe-com',
+						name: 'Stripe',
+						vertical: 'Fintech',
+						mode: 'light',
+						tier: 'gold',
+						url: 'https://stripe.com',
+					},
+				],
+			}),
+		);
+
+		const listRes = await fetch(`${url}/api/references?tier=A`);
+		assert.equal(listRes.status, 200);
+		const list = await listRes.json();
+		assert.equal(list.total, 1);
+		assert.ok(list.verticals.includes('Fintech'));
+		assert.ok(list.verticals.includes('Developer Tools & IDEs'));
+		assert.ok(list.tiers.includes('gold'));
+		assert.ok(list.tiers.includes('A'));
+		const item = list.references[0];
+		assert.equal(item.name, 'Api Client Workbench');
+		assert.equal(item.title, 'Api Client Workbench');
+		assert.equal(item.ground_hex, '#17100a');
+		assert.equal(item.surface_hex, '#0e0704');
+		assert.equal(item.accent_hex, '#e0531f');
+		assert.equal(item.ink_hex, '#cdbfad');
+		assert.equal(item.display_font, 'Inter');
+		assert.equal(item.body_font, 'Inter');
+		assert.equal(item.source_url, 'https://api-workbench.example.com');
+		assert.equal(item.preview_image_url, item.image_url);
+
+		const detail = await fetch(`${url}/api/references/api-client-workbench`).then((r) => r.json());
+		assert.ok(detail.normalized_brand_system);
+		const nbs = detail.normalized_brand_system;
+		assert.equal(nbs.slug, 'api-client-workbench');
+		assert.equal(nbs.source_url, 'https://api-workbench.example.com');
+		assert.equal(nbs.overview.title, 'Api Client Workbench');
+		assert.equal(nbs.overview.aesthetic_mode, 'dark');
+		assert.ok(nbs.colours.tokens.some((t) => t.role === 'ground' && t.hex === '#17100a'));
+		assert.equal(nbs.typography.display_font, 'Inter');
+		assert.equal(nbs.typography.mono_font, 'JetBrains Mono');
+		assert.equal(nbs.layout.container_max_width, '1280px');
+		assert.equal(nbs.page_sections.length, 1);
+		assert.equal(nbs.page_sections[0].name, 'API Workbench');
+		assert.equal(nbs.taste_card.ground_hex, '#17100a');
+		assert.equal(nbs.taste_card.accent_hex, '#e0531f');
+	});
+
+	it('normalizes verifications from raw taste_verify output and rejects local .pen paths on POST /api/verify', async () => {
+		const { url, fixtures } = await startTestServer({
+			runScript: async (_scriptPath, args) => {
+				assert.ok(args.includes('--mode'));
+				assert.ok(args.includes('inspired_layout'));
+				const outPath = path.join(fixtures.verificationsDir, 'ver-mode-1.json');
+				fs.writeFileSync(
+					outPath,
+					JSON.stringify({
+						mode: 'inspired_layout',
+						overall_aligned_pct: 84,
+						dimensions: {
+							colours: { aligned_pct: 90, tokens: [{ token: 'accent', role: 'accent', left: '#008E58', right: '#008E58', not_in_reference: false }] },
+							typography: { aligned_pct: 82, tokens: [{ token: 'scale', role: 'scale', left: 3.5, right: 2.8, not_in_reference: true }] },
+							layout: { aligned_pct: 92, tokens: [] },
+							surfaces: { aligned_pct: 70, tokens: [{ token: 'radius:999', role: 'radius', left: 0, right: 999, not_in_reference: true }] },
+							elevation: { aligned_pct: 55, tokens: [] },
+						},
+						visual_identity: [
+							{ category: 'Palette', region_hint: 'Global colors', summary: 'Aligned', forensic_rationale: 'Keep' },
+						],
+						fix_patch_prompt: 'Adjust border radius scale.',
+					}),
+				);
+				return { code: 0, stdout: '{}', stderr: '' };
+			},
+		});
+
+		fs.writeFileSync(
+			path.join(fixtures.verificationsDir, 'pickle-vs-nomi-clone.json'),
+			JSON.stringify({
+				mode: 'clone',
+				overall_aligned_pct: 62,
+				dimensions: {
+					colours: { aligned_pct: 40, tokens: [{ token: 'ink', role: 'ink', left: '#E9E4DA', right: '#5BE08F', not_in_reference: true }] },
+					typography: { aligned_pct: 89, tokens: [] },
+					layout: { aligned_pct: 100, tokens: [] },
+					surfaces: { aligned_pct: 65, tokens: [] },
+					elevation: { aligned_pct: 80, tokens: [] },
+				},
+				visual_identity: [
+					{ category: 'Palette', region_hint: 'Surfaces', summary: 'Drift', forensic_rationale: 'Update tokens' },
+				],
+				fix_patch_prompt: 'Align palette.',
+			}),
+		);
+
+		const list = await fetch(`${url}/api/verifications`).then((r) => r.json());
+		const pickle = list.verifications.find((v) => v.id === 'pickle-vs-nomi-clone');
+		assert.ok(pickle);
+		assert.equal(pickle.overall_aligned_percent, 62);
+		assert.equal(pickle.reference_name, 'Pickle');
+		assert.equal(pickle.reference_slug, 'playful-companion-dunes');
+		assert.equal(pickle.candidate_label, 'Nomi');
+		assert.equal(pickle.normalized_report.dimensions.length, 5);
+		assert.equal(pickle.normalized_report.dimensions[0].dimension, 'Colors');
+		assert.equal(pickle.normalized_report.dimensions[0].status, 'red');
+		assert.equal(pickle.normalized_report.dimensions[1].status, 'emerald');
+		assert.equal(pickle.normalized_report.dimensions[3].status, 'amber');
+		assert.equal(pickle.normalized_report.deviations.length, 1);
+		assert.equal(pickle.normalized_report.deviations[0].not_in_reference, true);
+		assert.equal(pickle.normalized_report.visual_identity[0].axis, 'Palette');
+
+		const penReject = await fetch(`${url}/api/verify`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ candidate_path: '/tmp/sample.pen', reference_slug: 'stripe-com' }),
+		});
+		assert.equal(penReject.status, 400);
+		const penErr = await penReject.json();
+		assert.equal(penErr.ok, false);
+		assert.match(penErr.error, /http/i);
+
+		const verifyOk = await fetch(`${url}/api/verify`, {
+			method: 'POST',
+			headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({
+				id: 'ver-mode-1',
+				candidate_path: 'http://127.0.0.1:4173',
+				reference_slug: 'stripe-com',
+				mode: 'inspired_layout',
+			}),
+		});
+		assert.equal(verifyOk.status, 200);
+		const verifyBody = await verifyOk.json();
+		assert.equal(verifyBody.overall_aligned_percent, 84);
+		assert.equal(verifyBody.normalized_report.mode, 'inspired_layout');
+		assert.equal(verifyBody.normalized_report.dimensions[4].status, 'red');
+	});
+
+	it('enriches /api/leaderboard rankings, coach_digest, disagreements, and /api/generations telemetry', async () => {
+		const { url, fixtures } = await startTestServer({ votesModule: null });
+
+		fs.writeFileSync(
+			path.join(fixtures.runsDir, 'gen-001/decision-input.json'),
+			JSON.stringify({
+				baseline: { trainMean: 17, holdoutMean: 21, zeroWeedRate: 1 },
+				candidate: { trainMean: 23.5, holdoutMean: 23.5, zeroWeedRate: 1, tokenRatio: 1.0025 },
+				blindSummary: {
+					resolvedVotes: [{ pairId: 'pair-01', scenarioId: 'APP-01', winner_id: 'gen-000:APP-01' }],
+				},
+			}),
+		);
+
+		const postVote = (body) =>
+			fetch(`${url}/api/votes`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify(body),
+			});
+		assert.equal(
+			(
+				await postVote({
+					expert_id: 'alice',
+					mode: 'pairwise',
+					scenario_id: 'APP-01',
+					left_id: 'gen-000:APP-01',
+					right_id: 'gen-001:APP-01',
+					verdict: 'right',
+					reason_tags: ['contrast', 'hierarchy'],
+				})
+			).status,
+			201,
+		);
+		assert.equal(
+			(
+				await postVote({
+					expert_id: 'bob',
+					mode: 'single_swipe',
+					target_id: 'ref:stripe-com',
+					verdict: 'reject',
+					reason_tags: ['contrast'],
+				})
+			).status,
+			201,
+		);
+
+		const lb = await fetch(`${url}/api/leaderboard`).then((r) => r.json());
+		const stripeRow = lb.rankings.find((r) => r.id === 'ref:stripe-com');
+		assert.ok(stripeRow);
+		assert.equal(stripeRow.name, 'Stripe');
+		assert.equal(stripeRow.vertical, 'fintech-saas');
+		const contrastCoach = lb.coach_digest.find((c) => c.tag === 'contrast');
+		assert.ok(contrastCoach);
+		assert.equal(contrastCoach.recommendation, contrastCoach.hint);
+		assert.ok(Math.abs(contrastCoach.share - 2 / 3) < 0.001);
+		assert.equal(lb.disagreements.length, 1);
+		assert.equal(lb.disagreements[0].item_a, 'gen-001:APP-01');
+		assert.equal(lb.disagreements[0].item_b, 'gen-000:APP-01');
+		assert.ok(lb.disagreements[0].id);
+		assert.ok(lb.disagreements[0].expert_split);
+		assert.deepEqual(lb.disagreements[0].top_reasons, ['contrast', 'hierarchy']);
+
+		const gens = await fetch(`${url}/api/generations`).then((r) => r.json());
+		const g0 = gens.generations.find((g) => g.id === 'gen-000');
+		const g1 = gens.generations.find((g) => g.id === 'gen-001');
+		assert.equal(g0.gen_id, 'gen-000');
+		assert.equal(g0.label, 'Baseline');
+		assert.equal(g0.status, 'baseline');
+		assert.equal(g1.gen_id, 'gen-001');
+		assert.equal(g1.label, 'Current');
+		assert.equal(g1.status, 'champion');
+		assert.equal(g1.train_mean, 23.5);
+		assert.equal(g1.holdout_mean, 23.5);
+		assert.equal(g1.train_delta, 6.5);
+		assert.equal(g1.holdout_delta, 2.5);
+		assert.equal(g1.pass1_diagnostics, 1);
+		assert.equal(g1.zero_weed_passed, true);
+		assert.equal(g1.token_ratio, 1.0025);
+		assert.ok(gens.gate_readiness);
+		assert.equal(gens.gate_readiness.recorded_votes, 2);
+		assert.equal(gens.gate_readiness.tier1_experts_active, 2);
+		assert.ok(Array.isArray(gens.gate_readiness.checks));
+		assert.ok(Array.isArray(gens.cli_helpers) && gens.cli_helpers.length > 0);
+	});
+
+	it('renders Nomi v4 Emerald Light/Dark theme without indigo in LAN Studio HTML', async () => {
+		const { url } = await startTestServer();
+		const html = await fetch(`${url}/`).then((r) => r.text());
+		assert.doesNotMatch(html, /#6366f1/i);
+		assert.match(html, /#008E58/i);
+		assert.match(html, /#3FCF95/i);
+		assert.match(html, /prefers-color-scheme:\s*light/i);
+		assert.match(html, /Compare A vs B/);
+		assert.match(html, /Review Library/);
+		assert.match(html, /Rankings/);
+		assert.match(html, /Pick A/);
+		assert.match(html, /Pick B/);
+		assert.match(html, /Pass/);
+		assert.match(html, /Keep/);
+	});
 });

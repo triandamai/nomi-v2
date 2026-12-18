@@ -37,6 +37,25 @@ public enum SoraFormatters {
         delta > 0 ? "+\(delta)" : "\(delta)"
     }
 
+    public static func plainTierLabel(_ tier: String) -> String {
+        switch tier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "s", "gold", "strong":
+            return "Top Pick"
+        case "a", "silver", "good":
+            return "Strong"
+        case "b", "standard", "related":
+            return "Good"
+        case "discovery":
+            return "Explore"
+        case "capture", "sora_gen":
+            return "Generated"
+        case let other where !other.isEmpty:
+            return other.replacingOccurrences(of: "_", with: " ").capitalized
+        default:
+            return "Good"
+        }
+    }
+
     public static func parseHexRGB(_ rawHex: String) -> (red: Double, green: Double, blue: Double)? {
         let trimmed = rawHex.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleaned = trimmed.hasPrefix("#") ? String(trimmed.dropFirst()) : trimmed

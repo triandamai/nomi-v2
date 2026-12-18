@@ -2,195 +2,267 @@ import AppKit
 import SoraLabsCore
 import SwiftUI
 
-private enum DragStampDirection: Equatable {
+private enum SwipeDirection: Equatable {
     case left
     case right
     case up
-
-    func label(for mode: DeckMode) -> String {
-        switch (mode, self) {
-        case (.duel, .left):
-            return "PREFER LEFT"
-        case (.duel, .right):
-            return "PREFER RIGHT"
-        case (.duel, .up):
-            return "SUPER LIKE"
-        case (.triage, .left):
-            return "REJECT"
-        case (.triage, .right):
-            return "APPROVE"
-        case (.triage, .up):
-            return "SUPER LIKE"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .left:
-            return StudioPalette.red
-        case .right:
-            return StudioPalette.emerald
-        case .up:
-            return StudioPalette.accent
-        }
-    }
 }
 
 struct SwipeArenaView: View {
     let client: LabAPIClient
+    var onOpenRankings: (() -> Void)? = nil
 
-    @State private var mode: DeckMode = .duel
+    @State private var deckMode: DeckMode = .duel
     @State private var pairs: [DeckPair] = []
     @State private var cards: [DeckCard] = []
     @State private var currentIndex: Int = 0
+    @State private var selectedVertical: String = "all"
+    @State private var discoveredVerticals: Set<String> = []
     @State private var selectedReasons: Set<VoteReasonTag> = []
     @State private var dragOffset: CGSize = .zero
-    @State private var activeThreshold: DragStampDirection?
+    @State private var isTransitioningCard: Bool = false
     @State private var isLoading: Bool = false
-    @State private var statusBanner: String?
-    @State private var showInspectorSheet: Bool = false
-    @State private var voteCountSession: Int = 0
-    @FocusState private var arenaFocused: Bool
+    @State private var loadError: String?
+    @State private var feedbackToast: FeedbackToast?
+    @State private var toastDismissTask: Task<Void, Never>?
+    @State private var showReasons: Bool = false
+    @State private var hoveredDuelSide: SwipeDirection?
+    @FocusState private var isFocused: Bool
 
-    private let horizontalThreshold: CGFloat = 120
-    private let verticalThreshold: CGFloat = -100
-    private let springPhysics = Animation.spring(response: 0.32, dampingFraction: 0.78)
+    private let dragRevealThreshold: CGFloat = 36
+    private let dragCommitThreshold: CGFloat = 110
+    private let springAnimation = Animation.spring(response: 0.30, dampingFraction: 0.80)
+
+    private struct FeedbackToast: Equatable {
+        let message: String
+        let tone: NomiPillTone
+    }
 
     var body: some View {
-        VStack(spacing: 16) {
-            arenaHeader
-            reasonTagBar
+        ScrollView {
+            VStack(spacing: 18) {
+                headerSection
+                controlsRow
 
-            ZStack {
-                if isLoading {
-                    ProgressView("Loading deck…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if mode == .duel {
-                    duelStage
-                } else {
-                    triageStage
+                if let loadError {
+                    errorBanner(loadError)
+                }
+
+                stageSection
+                    .frame(maxWidth: .infinity, minHeight: 480)
+
+                if remainingCount > 0 && !isLoading {
+                    actionDock
+                    reasonsDisclosureRow
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            actionFooter
+            .padding(24)
+            .frame(maxWidth: 1220)
+            .frame(maxWidth: .infinity)
         }
-        .padding(20)
-        .background(StudioPalette.canvas)
+        .background(NomiPalette.bg)
         .focusable()
-        .focused($arenaFocused)
+        .focused($isFocused)
         .onKeyPress(.leftArrow) {
-            triggerKeyboardVote(.left)
-            return .handled
+            handleKeyVote(.left)
         }
         .onKeyPress(.rightArrow) {
-            triggerKeyboardVote(.right)
-            return .handled
-        }
-        .onKeyPress(.upArrow) {
-            triggerKeyboardVote(.up)
-            return .handled
+            handleKeyVote(.right)
         }
         .onKeyPress(.downArrow) {
-            skipCurrent()
-            return .handled
+            handleKeyDown()
         }
-        .onKeyPress(.space) {
-            showInspectorSheet = true
-            return .handled
+        .onKeyPress(.upArrow) {
+            handleKeyUp()
         }
-        .sheet(isPresented: $showInspectorSheet) {
-            inspectorSheetContent
-        }
-        .task(id: mode) {
+        .task(id: deckTaskKey) {
             await loadDeck()
-            arenaFocused = true
+            isFocused = true
+        }
+        .onDisappear {
+            toastDismissTask?.cancel()
         }
     }
 
-    private var arenaHeader: some View {
-        HStack(spacing: 12) {
-            Picker("Arena Mode", selection: $mode) {
-                ForEach(DeckMode.allCases) { item in
-                    Text(item.title).tag(item)
+    private var deckTaskKey: String {
+        "\(deckMode.rawValue)|\(selectedVertical)|\(client.connectionState == .offlinePreview)"
+    }
+
+    private var headerSection: some View {
+        NomiSectionHeader(
+            title: "Vote on designs",
+            subtitle: "Compare generated screens side by side, or curate the reference library."
+        ) {
+            HStack(spacing: 8) {
+                if let feedbackToast {
+                    NomiPill(
+                        text: feedbackToast.message,
+                        icon: feedbackToast.tone == .danger ? "exclamationmark.circle" : "checkmark",
+                        tone: feedbackToast.tone
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
+
+                NomiPill(
+                    text: "\(remainingCount) left",
+                    tone: .neutral
+                )
+
+                Button {
+                    Task { await loadDeck() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .ghost, size: .compact))
+                .accessibilityLabel("Reload deck")
+                .help("Reload deck")
+
+                if let onOpenRankings {
+                    Button("See rankings") {
+                        onOpenRankings()
+                    }
+                    .buttonStyle(NomiButtonStyle(variant: .ghost, size: .compact))
                 }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 320)
-
-            Spacer()
-
-            if let statusBanner {
-                Text(statusBanner)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(StudioPalette.inkMuted)
-                    .transition(.opacity)
-            }
-
-            Label("\(remainingCount) left", systemImage: "square.stack.3d.up")
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .monospacedDigit()
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(StudioPalette.panel, in: Capsule())
-                .overlay(Capsule().strokeBorder(StudioPalette.hairline, lineWidth: 1))
-
-            Label("\(voteCountSession) voted", systemImage: "checkmark.circle")
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                .monospacedDigit()
-                .foregroundStyle(StudioPalette.emerald)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(StudioPalette.emerald.opacity(0.12), in: Capsule())
-
-            Button {
-                Task { await loadDeck() }
-            } label: {
-                Label("Reload", systemImage: "arrow.clockwise")
-            }
-            .buttonStyle(.bordered)
         }
     }
 
-    private var reasonTagBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                Text("Reason Tags:")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(StudioPalette.inkMuted)
+    private var controlsRow: some View {
+        HStack(spacing: 12) {
+            modeSwitcher
 
-                ForEach(VoteReasonTag.allCases) { tag in
-                    let isSelected = selectedReasons.contains(tag)
-                    Button {
-                        if isSelected {
-                            selectedReasons.remove(tag)
-                        } else {
-                            selectedReasons.insert(tag)
-                        }
-                    } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: isSelected ? "checkmark.circle.fill" : "tag")
-                                .font(.system(size: 11))
-                            Text(tag.rawValue)
-                                .font(.system(size: 11, weight: .medium, design: .monospaced))
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .foregroundStyle(isSelected ? StudioPalette.ink : StudioPalette.inkMuted)
+            if deckMode == .triage {
+                verticalFilterMenu
+            }
+
+            Spacer()
+        }
+    }
+
+    private var modeSwitcher: some View {
+        HStack(spacing: 3) {
+            ForEach(DeckMode.allCases) { mode in
+                let isSelected = deckMode == mode
+                Button {
+                    guard deckMode != mode else { return }
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        deckMode = mode
+                        selectedVertical = "all"
+                        dragOffset = .zero
+                        hoveredDuelSide = nil
+                    }
+                } label: {
+                    Text(mode.plainTitle)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? NomiPalette.text : NomiPalette.text2)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
                         .background(
-                            isSelected ? StudioPalette.accent.opacity(0.28) : StudioPalette.panel,
+                            isSelected ? NomiPalette.surface : .clear,
                             in: Capsule()
                         )
                         .overlay(
                             Capsule().strokeBorder(
-                                isSelected ? StudioPalette.accent : StudioPalette.hairline,
+                                isSelected ? NomiPalette.borderStrong : .clear,
                                 lineWidth: 1
                             )
                         )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(NomiPalette.surface2, in: Capsule())
+        .overlay(Capsule().strokeBorder(NomiPalette.border, lineWidth: 1))
+    }
+
+    private var verticalFilterMenu: some View {
+        Menu {
+            Button {
+                selectedVertical = "all"
+            } label: {
+                HStack {
+                    Text("All styles")
+                    if selectedVertical == "all" {
+                        Image(systemName: "checkmark")
                     }
-                    .buttonStyle(.plain)
                 }
             }
+
+            if !sortedVerticals.isEmpty {
+                Divider()
+                ForEach(sortedVerticals, id: \.self) { vertical in
+                    Button {
+                        selectedVertical = vertical
+                    } label: {
+                        HStack {
+                            Text(vertical)
+                            if selectedVertical == vertical {
+                                Image(systemName: "checkmark")
+                            }
+                        }
+                    }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(selectedVertical == "all" ? "All styles" : selectedVertical)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(NomiPalette.text)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(NomiPalette.text3)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(NomiPalette.surface, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                    .strokeBorder(NomiPalette.border, lineWidth: 1)
+            )
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+    }
+
+    private func errorBanner(_ message: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(NomiPalette.warn)
+            Text(message)
+                .font(.system(size: 13))
+                .foregroundStyle(NomiPalette.text)
+            Spacer()
+            Button("Try again") {
+                Task { await loadDeck() }
+            }
+            .buttonStyle(NomiButtonStyle(variant: .secondary, size: .compact))
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(NomiPalette.warnSoft, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                .strokeBorder(NomiPalette.warn.opacity(0.24), lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var stageSection: some View {
+        if isLoading {
+            VStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.regular)
+                Text(deckMode == .duel ? "Loading comparisons…" : "Loading reference library…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(NomiPalette.text2)
+            }
+            .frame(maxWidth: .infinity, minHeight: 440)
+        } else if deckMode == .duel {
+            duelStage
+        } else {
+            triageStage
         }
     }
 
@@ -198,346 +270,364 @@ struct SwipeArenaView: View {
     private var duelStage: some View {
         if let pair = currentPair {
             VStack(spacing: 14) {
-                if let prompt = pair.prompt, !prompt.isEmpty {
-                    HStack(spacing: 10) {
-                        if let scenarioId = pair.scenarioId {
-                            Text(scenarioId)
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(StudioPalette.accent.opacity(0.2), in: Capsule())
-                        }
-                        Text(prompt)
-                            .font(.system(size: 13))
-                            .foregroundStyle(StudioPalette.ink)
-                            .lineLimit(2)
-                        Spacer()
-                        Button {
-                            showInspectorSheet = true
-                        } label: {
-                            Label("Zoom Compare", systemImage: "arrow.up.left.and.arrow.down.right")
-                                .font(.system(size: 12))
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .studioCard(padding: 12)
+                if let prompt = pair.prompt?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty {
+                    Text(prompt)
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(NomiPalette.text)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .frame(maxWidth: 780)
+                        .padding(.bottom, 2)
                 }
 
-                ZStack {
-                    HStack(spacing: 16) {
-                        duelCandidatePane(card: pair.left, sideTitle: "LEFT", action: {
-                            commitDuelVote(pair: pair, direction: .left)
-                        })
-                        duelCandidatePane(card: pair.right, sideTitle: "RIGHT", action: {
-                            commitDuelVote(pair: pair, direction: .right)
-                        })
+                HStack(alignment: .top, spacing: 18) {
+                    duelOptionCard(
+                        card: pair.left,
+                        optionLabel: "Option A",
+                        side: .left
+                    ) {
+                        commitDuelVote(pair: pair, direction: .left)
                     }
 
-                    stampOverlay
+                    duelOptionCard(
+                        card: pair.right,
+                        optionLabel: "Option B",
+                        side: .right
+                    ) {
+                        commitDuelVote(pair: pair, direction: .right)
+                    }
                 }
-                .offset(dragOffset)
-                .rotationEffect(.degrees(Double(dragOffset.width) / 36.0))
-                .gesture(swipeDragGesture)
             }
         } else {
-            emptyDeckView(title: "All Duel Pairs Reviewed")
+            caughtUpEmptyState
         }
     }
 
-    private func duelCandidatePane(card: DeckCard, sideTitle: String, action: @escaping () -> Void) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(sideTitle)
-                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                    .foregroundStyle(StudioPalette.inkMuted)
-                Text(card.title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1)
-                Spacer()
-                if let diag = card.diagnosticsCount {
-                    Text("\(diag) diag")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(diag == 0 ? StudioPalette.emerald : StudioPalette.amber)
-                }
-                if let adherence = card.adherenceScore {
-                    Text("\(Int((adherence * 100).rounded()))%")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(StudioPalette.inkMuted)
+    private func duelOptionCard(
+        card: DeckCard,
+        optionLabel: String,
+        side: SwipeDirection,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = hoveredDuelSide == side
+        let meta = card.vertical ?? card.generationId
+
+        return Button(action: action) {
+            VStack(alignment: .leading, spacing: 12) {
+                NomiMediaFrame(
+                    client: client,
+                    imageURL: card.imageURL,
+                    imageBase64: card.imageBase64,
+                    title: card.title,
+                    subtitle: card.subtitle,
+                    groundHex: card.groundHex,
+                    accentHex: card.accentHex,
+                    mode: card.mode,
+                    height: 420,
+                    aspectFill: false
+                )
+
+                HStack(spacing: 8) {
+                    NomiPill(text: optionLabel, tone: isHovered ? .accent : .neutral)
+                    Text(card.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    if let meta, !meta.isEmpty {
+                        Text(meta)
+                            .font(.system(size: 12))
+                            .foregroundStyle(NomiPalette.text3)
+                            .lineLimit(1)
+                    }
                 }
             }
-
-            RenderPreviewCanvas(
-                title: card.title,
-                subtitle: card.subtitle,
-                imageURL: card.imageURL,
-                imageBase64: card.imageBase64,
-                groundHex: card.groundHex,
-                accentHex: card.accentHex,
-                mode: card.mode,
-                tags: card.tags,
-                height: 360
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .nomiCard(padding: 14, cornerRadius: NomiRadius.lg)
+            .overlay(
+                RoundedRectangle(cornerRadius: NomiRadius.lg, style: .continuous)
+                    .strokeBorder(
+                        isHovered ? NomiPalette.accent.opacity(0.55) : .clear,
+                        lineWidth: 1.5
+                    )
             )
             .contentShape(Rectangle())
-            .onTapGesture {
-                showInspectorSheet = true
-            }
-
-            HStack {
-                if let vertical = card.vertical {
-                    Text(vertical)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                }
-                Spacer()
-                Button("Choose \(sideTitle.capitalized)", action: action)
-                    .buttonStyle(.borderedProminent)
-                    .tint(sideTitle == "LEFT" ? StudioPalette.panel : StudioPalette.accent)
+        }
+        .buttonStyle(.plain)
+        .disabled(isTransitioningCard)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) {
+                hoveredDuelSide = hovering ? side : (hoveredDuelSide == side ? nil : hoveredDuelSide)
             }
         }
-        .studioCard(padding: 14)
     }
 
     @ViewBuilder
     private var triageStage: some View {
         if let card = currentTriageCard {
             ZStack {
-                VStack(alignment: .leading, spacing: 14) {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 8) {
-                                Text(card.title)
-                                    .font(.system(size: 18, weight: .semibold))
-                                if let tier = card.tier {
-                                    TierBadge(tier: tier)
-                                }
-                            }
-                            if let subtitle = card.subtitle {
-                                Text(subtitle)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(StudioPalette.inkMuted)
-                            }
-                        }
-                        Spacer()
-                        Button {
-                            showInspectorSheet = true
-                        } label: {
-                            Label("Inspect", systemImage: "magnifyingglass")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    RenderPreviewCanvas(
-                        title: card.title,
-                        subtitle: card.subtitle,
+                VStack(alignment: .leading, spacing: 12) {
+                    NomiMediaFrame(
+                        client: client,
                         imageURL: card.imageURL,
                         imageBase64: card.imageBase64,
+                        title: card.title,
+                        subtitle: card.subtitle,
                         groundHex: card.groundHex,
                         accentHex: card.accentHex,
                         mode: card.mode,
-                        tags: card.tags,
-                        height: 360
+                        height: 430,
+                        aspectFill: false
                     )
 
-                    if let prompt = card.prompt, !prompt.isEmpty {
-                        Text(prompt)
-                            .font(.system(size: 12))
-                            .foregroundStyle(StudioPalette.inkMuted)
+                    HStack(spacing: 10) {
+                        Text(card.title)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(NomiPalette.text)
+                            .lineLimit(1)
+
+                        if let vertical = card.vertical, !vertical.isEmpty {
+                            Text(vertical)
+                                .font(.system(size: 13))
+                                .foregroundStyle(NomiPalette.text2)
+                                .lineLimit(1)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if let mode = card.mode, !mode.isEmpty {
+                            NomiPill(text: mode.capitalized, tone: .neutral)
+                        }
+
+                        swatchDots(groundHex: card.groundHex, accentHex: card.accentHex)
                     }
                 }
-                .studioCard(padding: 18)
-                .frame(maxWidth: 680)
-
-                stampOverlay
+                .frame(maxWidth: 780)
+                .nomiCard(padding: 14, cornerRadius: NomiRadius.lg)
+                .overlay(alignment: dragStampAlignment) {
+                    if let stamp = dragOverlayStamp {
+                        NomiPill(
+                            text: stamp.label,
+                            icon: stamp.icon,
+                            tone: stamp.tone
+                        )
+                        .padding(24)
+                        .scaleEffect(1.06)
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                        .allowsHitTesting(false)
+                    }
+                }
+                .offset(x: dragOffset.width, y: dragOffset.height * 0.25)
+                .rotationEffect(.degrees(Double(dragOffset.width) / 38.0))
+                .gesture(triageDragGesture)
             }
-            .offset(dragOffset)
-            .rotationEffect(.degrees(Double(dragOffset.width) / 24.0))
-            .gesture(swipeDragGesture)
+            .frame(maxWidth: .infinity)
         } else {
-            emptyDeckView(title: "All Reference Cards Triaged")
+            caughtUpEmptyState
         }
     }
 
-    @ViewBuilder
-    private var stampOverlay: some View {
-        if let stamp = computedStampDirection {
-            let progress = stampStrength
-            Text(stamp.label(for: mode))
-                .font(.system(size: 26, weight: .black, design: .monospaced))
-                .tracking(2)
-                .padding(.horizontal, 20)
-                .padding(.vertical, 10)
-                .foregroundStyle(stamp.color)
-                .background(StudioPalette.canvas.opacity(0.85), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(stamp.color, lineWidth: 3)
-                )
-                .scaleEffect(0.88 + (0.14 * progress))
-                .opacity(Double(progress))
-                .allowsHitTesting(false)
+    private func swatchDots(groundHex: String?, accentHex: String?) -> some View {
+        HStack(spacing: 5) {
+            if let groundHex, SoraFormatters.parseHexRGB(groundHex) != nil {
+                Circle()
+                    .fill(Color(soraHex: groundHex))
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(NomiPalette.borderStrong, lineWidth: 1))
+            }
+            if let accentHex, SoraFormatters.parseHexRGB(accentHex) != nil {
+                Circle()
+                    .fill(Color(soraHex: accentHex))
+                    .frame(width: 12, height: 12)
+                    .overlay(Circle().strokeBorder(NomiPalette.borderStrong, lineWidth: 1))
+            }
         }
     }
 
-    private var actionFooter: some View {
-        HStack(spacing: 12) {
-            Button {
-                triggerKeyboardVote(.left)
-            } label: {
-                Label(mode == .duel ? "Prefer Left (←)" : "Reject (←)", systemImage: "xmark.circle")
-            }
-            .buttonStyle(.bordered)
-            .tint(StudioPalette.red)
-            .disabled(remainingCount == 0)
-
-            Button {
-                skipCurrent()
-            } label: {
-                Label("Skip / Tie (↓)", systemImage: "forward")
-            }
-            .buttonStyle(.bordered)
-            .disabled(remainingCount == 0)
-
-            Button {
-                triggerKeyboardVote(.up)
-            } label: {
-                Label("Super Like (↑)", systemImage: "star.fill")
-            }
-            .buttonStyle(.bordered)
-            .tint(StudioPalette.accent)
-            .disabled(remainingCount == 0)
-
-            Button {
-                triggerKeyboardVote(.right)
-            } label: {
-                Label(mode == .duel ? "Prefer Right (→)" : "Approve (→)", systemImage: "checkmark.circle.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .tint(StudioPalette.emerald)
-            .disabled(remainingCount == 0)
-
-            Spacer()
-
-            Button {
-                showInspectorSheet = true
-            } label: {
-                Label("Space · Full Inspector", systemImage: "viewfinder")
-            }
-            .buttonStyle(.bordered)
-            .disabled(remainingCount == 0)
+    private var dragOverlayStamp: (label: String, icon: String, tone: NomiPillTone)? {
+        if dragOffset.width > dragRevealThreshold {
+            return ("Keep", "checkmark", .accent)
         }
+        if dragOffset.width < -dragRevealThreshold {
+            return ("Pass", "xmark", .danger)
+        }
+        return nil
     }
 
-    @ViewBuilder
-    private var inspectorSheetContent: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text(mode == .duel ? "Zoomed Side-by-Side Compare" : "Reference Card Inspector")
-                    .font(.system(size: 18, weight: .semibold))
-                Spacer()
-                Button("Close") {
-                    showInspectorSheet = false
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-
-            if mode == .duel, let pair = currentPair {
-                if let prompt = pair.prompt {
-                    Text(prompt)
-                        .font(.system(size: 13))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                }
-                HStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("LEFT · \(pair.left.title)")
-                            .font(.system(size: 13, weight: .semibold))
-                        RenderPreviewCanvas(
-                            title: pair.left.title,
-                            subtitle: pair.left.subtitle,
-                            imageURL: pair.left.imageURL,
-                            imageBase64: pair.left.imageBase64,
-                            groundHex: pair.left.groundHex,
-                            accentHex: pair.left.accentHex,
-                            mode: pair.left.mode,
-                            tags: pair.left.tags,
-                            height: 460
-                        )
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("RIGHT · \(pair.right.title)")
-                            .font(.system(size: 13, weight: .semibold))
-                        RenderPreviewCanvas(
-                            title: pair.right.title,
-                            subtitle: pair.right.subtitle,
-                            imageURL: pair.right.imageURL,
-                            imageBase64: pair.right.imageBase64,
-                            groundHex: pair.right.groundHex,
-                            accentHex: pair.right.accentHex,
-                            mode: pair.right.mode,
-                            tags: pair.right.tags,
-                            height: 460
-                        )
-                    }
-                }
-            } else if let card = currentTriageCard {
-                RenderPreviewCanvas(
-                    title: card.title,
-                    subtitle: card.subtitle,
-                    imageURL: card.imageURL,
-                    imageBase64: card.imageBase64,
-                    groundHex: card.groundHex,
-                    accentHex: card.accentHex,
-                    mode: card.mode,
-                    tags: card.tags,
-                    height: 480
-                )
-            }
-        }
-        .padding(24)
-        .frame(minWidth: 960, minHeight: 620)
-        .background(StudioPalette.canvas)
+    private var dragStampAlignment: Alignment {
+        dragOffset.width >= 0 ? .topLeading : .topTrailing
     }
 
-    private func emptyDeckView(title: String) -> some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(StudioPalette.emerald)
-            Text(title)
-                .font(.system(size: 18, weight: .semibold))
-            Text("Reload to pull fresh pairs or switch arena modes.")
-                .font(.system(size: 13))
-                .foregroundStyle(StudioPalette.inkMuted)
-            Button("Reload Deck") {
-                Task { await loadDeck() }
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var swipeDragGesture: some Gesture {
-        DragGesture(minimumDistance: 6)
+    private var triageDragGesture: some Gesture {
+        DragGesture(minimumDistance: 8)
             .onChanged { value in
+                guard !isTransitioningCard else { return }
                 dragOffset = value.translation
-                let crossed = thresholdDirection(for: value.translation)
-                if let crossed, crossed != activeThreshold {
-                    activeThreshold = crossed
-                    NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-                } else if crossed == nil {
-                    activeThreshold = nil
-                }
             }
             .onEnded { value in
-                if let direction = thresholdDirection(for: value.translation) {
-                    performFlingAndCommit(direction)
+                guard !isTransitioningCard else { return }
+                if value.translation.width > dragCommitThreshold {
+                    performTriageTransition(.right)
+                } else if value.translation.width < -dragCommitThreshold {
+                    performTriageTransition(.left)
                 } else {
-                    withAnimation(springPhysics) {
+                    withAnimation(springAnimation) {
                         dragOffset = .zero
                     }
                 }
-                activeThreshold = nil
             }
+    }
+
+    private var actionDock: some View {
+        HStack(spacing: 10) {
+            if deckMode == .duel {
+                Button {
+                    triggerAction(.left)
+                } label: {
+                    dockButtonLabel(title: "Pick A", key: "←")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                .disabled(isTransitioningCard)
+
+                Button {
+                    recordTie()
+                } label: {
+                    dockButtonLabel(title: "Tie", key: "↓")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .ghost, size: .regular))
+                .disabled(isTransitioningCard)
+
+                Button {
+                    triggerAction(.right)
+                } label: {
+                    dockButtonLabel(title: "Pick B", key: "→")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .disabled(isTransitioningCard)
+            } else {
+                Button {
+                    triggerAction(.left)
+                } label: {
+                    dockButtonLabel(title: "Pass", key: "←")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
+                .disabled(isTransitioningCard)
+
+                Button {
+                    triggerAction(.right)
+                } label: {
+                    dockButtonLabel(title: "Keep", key: "→")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+                .disabled(isTransitioningCard)
+
+                Button {
+                    triggerAction(.up)
+                } label: {
+                    dockButtonLabel(title: "Top Pick", key: "↑")
+                }
+                .buttonStyle(NomiButtonStyle(variant: .subtleAccent, size: .regular))
+                .disabled(isTransitioningCard)
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private func dockButtonLabel(title: String, key: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+            Text(key)
+                .font(.system(size: 11, weight: .medium))
+                .opacity(0.68)
+                .monospacedDigit()
+        }
+    }
+
+    private var reasonsDisclosureRow: some View {
+        VStack(spacing: 8) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    showReasons.toggle()
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text("Reason (optional)")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(NomiPalette.text3)
+                    if !selectedReasons.isEmpty {
+                        Text("(\(selectedReasons.count))")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(NomiPalette.accentText)
+                            .monospacedDigit()
+                    }
+                    Image(systemName: showReasons ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text3)
+                }
+            }
+            .buttonStyle(.plain)
+
+            if showReasons {
+                HStack(spacing: 6) {
+                    ForEach(VoteReasonTag.allCases) { tag in
+                        let isSelected = selectedReasons.contains(tag)
+                        Button {
+                            if isSelected {
+                                selectedReasons.remove(tag)
+                            } else {
+                                selectedReasons.insert(tag)
+                            }
+                        } label: {
+                            Text(tag.plainLabel)
+                                .font(.system(size: 12, weight: .medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .foregroundStyle(isSelected ? NomiPalette.accentText : NomiPalette.text2)
+                                .background(
+                                    isSelected ? NomiPalette.accentSoft : NomiPalette.surface2,
+                                    in: Capsule()
+                                )
+                                .overlay(
+                                    Capsule().strokeBorder(
+                                        isSelected ? NomiPalette.accent.opacity(0.32) : NomiPalette.border,
+                                        lineWidth: 1
+                                    )
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+    }
+
+    private var caughtUpEmptyState: some View {
+        VStack(spacing: 12) {
+            NomiEmptyState(
+                icon: "checkmark.circle",
+                title: "All caught up",
+                message: deckMode == .duel
+                    ? "You've reviewed every side-by-side comparison in this deck."
+                    : "You've reviewed every reference site for this filter.",
+                actionTitle: "Reload deck",
+                action: {
+                    Task { await loadDeck() }
+                }
+            )
+            if let onOpenRankings {
+                Button("See rankings") {
+                    onOpenRankings()
+                }
+                .buttonStyle(NomiButtonStyle(variant: .ghost, size: .regular))
+            }
+        }
+        .frame(maxWidth: 560)
+        .frame(maxWidth: .infinity, minHeight: 380)
+    }
+
+    private var sortedVerticals: [String] {
+        discoveredVerticals.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
     }
 
     private var currentPair: DeckPair? {
@@ -551,7 +641,7 @@ struct SwipeArenaView: View {
     }
 
     private var remainingCount: Int {
-        switch mode {
+        switch deckMode {
         case .duel:
             return max(0, pairs.count - currentIndex)
         case .triage:
@@ -559,95 +649,89 @@ struct SwipeArenaView: View {
         }
     }
 
-    private var computedStampDirection: DragStampDirection? {
-        if dragOffset.height < -40 && abs(dragOffset.height) > abs(dragOffset.width) {
-            return .up
-        }
-        if dragOffset.width > 32 {
-            return .right
-        }
-        if dragOffset.width < -32 {
-            return .left
-        }
-        return nil
+    private func handleKeyVote(_ direction: SwipeDirection) -> KeyPress.Result {
+        guard remainingCount > 0, !isTransitioningCard else { return .ignored }
+        triggerAction(direction)
+        return .handled
     }
 
-    private var stampStrength: CGFloat {
-        guard let dir = computedStampDirection else { return 0 }
-        switch dir {
-        case .left, .right:
-            return min(1.0, abs(dragOffset.width) / horizontalThreshold)
-        case .up:
-            return min(1.0, abs(dragOffset.height) / abs(verticalThreshold))
+    private func handleKeyDown() -> KeyPress.Result {
+        guard remainingCount > 0, !isTransitioningCard else { return .ignored }
+        if deckMode == .duel {
+            recordTie()
+            return .handled
         }
+        return .ignored
     }
 
-    private func thresholdDirection(for translation: CGSize) -> DragStampDirection? {
-        if translation.height < verticalThreshold && abs(translation.height) > abs(translation.width) {
-            return .up
-        }
-        if translation.width > horizontalThreshold {
-            return .right
-        }
-        if translation.width < -horizontalThreshold {
-            return .left
-        }
-        return nil
+    private func handleKeyUp() -> KeyPress.Result {
+        guard remainingCount > 0, !isTransitioningCard, deckMode == .triage else { return .ignored }
+        triggerAction(.up)
+        return .handled
     }
 
-    private func triggerKeyboardVote(_ direction: DragStampDirection) {
-        guard remainingCount > 0 else { return }
+    private func triggerAction(_ direction: SwipeDirection) {
+        guard remainingCount > 0, !isTransitioningCard else { return }
         NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-        performFlingAndCommit(direction)
+        if deckMode == .duel, let pair = currentPair {
+            commitDuelVote(pair: pair, direction: direction)
+        } else if deckMode == .triage {
+            performTriageTransition(direction)
+        }
     }
 
-    private func performFlingAndCommit(_ direction: DragStampDirection) {
-        let flingTarget: CGSize
+    private func performTriageTransition(_ direction: SwipeDirection) {
+        guard let card = currentTriageCard, !isTransitioningCard else { return }
+        isTransitioningCard = true
+
+        let targetOffset: CGSize
         switch direction {
         case .left:
-            flingTarget = CGSize(width: -720, height: 40)
+            targetOffset = CGSize(width: -640, height: 30)
         case .right:
-            flingTarget = CGSize(width: 720, height: 40)
+            targetOffset = CGSize(width: 640, height: 30)
         case .up:
-            flingTarget = CGSize(width: 0, height: -540)
+            targetOffset = CGSize(width: 0, height: -420)
         }
 
-        withAnimation(springPhysics) {
-            dragOffset = flingTarget
+        withAnimation(springAnimation) {
+            dragOffset = targetOffset
         }
 
-        if mode == .duel, let pair = currentPair {
-            commitDuelVote(pair: pair, direction: direction)
-        } else if mode == .triage, let card = currentTriageCard {
-            commitTriageVote(card: card, direction: direction)
-        }
+        commitTriageVote(card: card, direction: direction)
 
         Task {
-            try? await Task.sleep(for: .milliseconds(160))
+            try? await Task.sleep(for: .milliseconds(170))
             dragOffset = .zero
             currentIndex += 1
+            isTransitioningCard = false
         }
     }
 
-    private func skipCurrent() {
-        guard remainingCount > 0 else { return }
-        if mode == .duel, let pair = currentPair {
-            let payload = VotePayload(
-                mode: mode.rawValue,
-                targetId: pair.id,
-                decision: .tie,
-                reasonTags: selectedReasons.map(\.rawValue),
-                expertId: client.expertId,
-                expertRole: client.expertRole
-            )
-            submitVoteAsync(payload, label: "Skipped (tie)")
-        } else {
-            statusBanner = "Skipped card"
-        }
+    private func recordTie() {
+        guard let pair = currentPair, !isTransitioningCard else { return }
+        isTransitioningCard = true
+        let subject = resolveSubjectType(for: pair.left.id)
+        let payload = VotePayload(
+            mode: deckMode.rawValue,
+            targetId: pair.id,
+            decision: .tie,
+            subjectType: subject,
+            leftId: pair.left.id,
+            rightId: pair.right.id,
+            reasonTags: selectedReasons.map(\.rawValue),
+            expertId: client.expertId,
+            expertRole: client.expertRole
+        )
+        submitVoteAsync(payload)
         currentIndex += 1
+        isTransitioningCard = false
     }
 
-    private func commitDuelVote(pair: DeckPair, direction: DragStampDirection) {
+    private func commitDuelVote(pair: DeckPair, direction: SwipeDirection) {
+        guard !isTransitioningCard else { return }
+        isTransitioningCard = true
+
         let decision: VoteDecision
         let winnerId: String?
         let loserId: String?
@@ -668,19 +752,25 @@ struct SwipeArenaView: View {
         }
 
         let payload = VotePayload(
-            mode: DeckMode.duel.rawValue,
+            mode: deckMode.rawValue,
             targetId: pair.id,
             decision: decision,
             winnerId: winnerId,
             loserId: loserId,
+            subjectType: resolveSubjectType(for: pair.left.id),
+            leftId: pair.left.id,
+            rightId: pair.right.id,
             reasonTags: selectedReasons.map(\.rawValue),
             expertId: client.expertId,
             expertRole: client.expertRole
         )
-        submitVoteAsync(payload, label: direction.label(for: .duel))
+        submitVoteAsync(payload)
+        hoveredDuelSide = nil
+        currentIndex += 1
+        isTransitioningCard = false
     }
 
-    private func commitTriageVote(card: DeckCard, direction: DragStampDirection) {
+    private func commitTriageVote(card: DeckCard, direction: SwipeDirection) {
         let decision: VoteDecision
         switch direction {
         case .left:
@@ -692,60 +782,106 @@ struct SwipeArenaView: View {
         }
 
         let payload = VotePayload(
-            mode: DeckMode.triage.rawValue,
+            mode: deckMode.rawValue,
             targetId: card.id,
             decision: decision,
             winnerId: direction == .left ? nil : card.id,
             loserId: direction == .left ? card.id : nil,
+            subjectType: resolveSubjectType(for: card.id),
             reasonTags: selectedReasons.map(\.rawValue),
             expertId: client.expertId,
             expertRole: client.expertRole
         )
-        submitVoteAsync(payload, label: direction.label(for: .triage))
+        submitVoteAsync(payload)
     }
 
-    private func submitVoteAsync(_ payload: VotePayload, label: String) {
-        voteCountSession += 1
+    private func resolveSubjectType(for itemId: String) -> String {
+        if deckMode == .triage || itemId.hasPrefix("ref:") {
+            return "reference"
+        }
+        return "sora_gen"
+    }
+
+    private func submitVoteAsync(_ payload: VotePayload) {
         selectedReasons.removeAll()
 
         if client.connectionState == .offlinePreview {
-            statusBanner = "Preview recorded: \(label)"
+            showToast("Saved (sample)", tone: .accent)
             return
         }
 
         Task {
             do {
                 _ = try await client.submitVote(payload)
-                statusBanner = "Recorded: \(label)"
+                showToast("Saved", tone: .accent)
             } catch {
-                statusBanner = "Vote failed: \(error.localizedDescription)"
+                showToast(client.friendlyErrorMessage(for: error), tone: .danger)
+            }
+        }
+    }
+
+    private func showToast(_ message: String, tone: NomiPillTone) {
+        toastDismissTask?.cancel()
+        withAnimation(.easeOut(duration: 0.16)) {
+            feedbackToast = FeedbackToast(message: message, tone: tone)
+        }
+        toastDismissTask = Task {
+            try? await Task.sleep(for: .milliseconds(1800))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.22)) {
+                feedbackToast = nil
             }
         }
     }
 
     private func loadDeck() async {
         isLoading = true
-        defer { isLoading = false }
+        loadError = nil
         currentIndex = 0
         dragOffset = .zero
+        hoveredDuelSide = nil
+        isTransitioningCard = false
+        defer { isLoading = false }
 
         if client.connectionState == .offlinePreview {
-            let fixture = mode == .duel ? SampleFixtures.duelDeck : SampleFixtures.triageDeck
-            pairs = fixture.pairs
-            cards = fixture.cards
-            statusBanner = "Preview deck loaded"
+            switch deckMode {
+            case .duel:
+                pairs = SampleFixtures.duelDeck.pairs
+                cards = []
+            case .triage:
+                let sampleCards = SampleFixtures.triageDeck.cards
+                recordVerticals(from: sampleCards)
+                if selectedVertical == "all" {
+                    cards = sampleCards
+                } else {
+                    cards = sampleCards.filter { $0.vertical == selectedVertical }
+                }
+                pairs = []
+            }
             return
         }
 
         do {
-            let deck = try await client.fetchDeck(mode: mode)
+            let verticalParam = (deckMode == .triage && selectedVertical != "all") ? selectedVertical : nil
+            let subjectParam = deckMode == .triage ? "reference" : "all"
+            let deck = try await client.fetchDeck(mode: deckMode, subject: subjectParam, vertical: verticalParam)
             pairs = deck.pairs
             cards = deck.cards
-            statusBanner = nil
+            if deckMode == .triage {
+                recordVerticals(from: deck.cards)
+            }
         } catch {
             pairs = []
             cards = []
-            statusBanner = error.localizedDescription
+            loadError = client.friendlyErrorMessage(for: error)
+        }
+    }
+
+    private func recordVerticals(from deckCards: [DeckCard]) {
+        for card in deckCards {
+            if let vertical = card.vertical?.trimmingCharacters(in: .whitespacesAndNewlines), !vertical.isEmpty {
+                discoveredVerticals.insert(vertical)
+            }
         }
     }
 }

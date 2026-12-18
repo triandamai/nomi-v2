@@ -534,15 +534,72 @@ function findReferenceHeroUrl(referencesDir, slug) {
 	return `/api/media/references/${rel}`;
 }
 
+const REFERENCE_FILENAME_ALIASES = {
+	tolan: {
+		defaultSlug: 'warm-companion-orb',
+		candidates: ['warm-companion-orb', 'orbital-companion-planet'],
+		name: 'Tolan',
+	},
+	pickle: {
+		defaultSlug: 'playful-companion-dunes',
+		candidates: ['playful-companion-dunes', 'playful-agent-mascot-home'],
+		name: 'Pickle',
+	},
+	linear: {
+		defaultSlug: 'obsidian-issue-tracker',
+		candidates: ['obsidian-issue-tracker'],
+		name: 'Linear',
+	},
+	stripe: {
+		defaultSlug: 'fintech-mesh-billing',
+		candidates: ['fintech-mesh-billing', 'light-weight-payment-infra'],
+		name: 'Stripe',
+	},
+	anthropic: {
+		defaultSlug: 'warm-editorial-ai',
+		candidates: ['warm-editorial-ai', 'ivory-serif-research'],
+		name: 'Anthropic',
+	},
+	nomi: {
+		defaultSlug: 'nomi-build',
+		candidates: ['nomi', 'nomi-build'],
+		name: 'Nomi',
+	},
+};
+
+const VERIFICATION_DIMENSION_LABELS = [
+	['colours', 'Colors'],
+	['typography', 'Typography'],
+	['layout', 'Layout'],
+	['surfaces', 'Surfaces'],
+	['elevation', 'Shadows'],
+];
+
+function prettifySlug(raw) {
+	const cleaned = String(raw || '')
+		.replace(/^ref:/, '')
+		.replace(/[:_/]+/g, '-')
+		.replace(/-+/g, '-')
+		.replace(/^-|-$/g, '');
+	if (!cleaned) return 'Item';
+	return cleaned
+		.split('-')
+		.filter(Boolean)
+		.map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+		.join(' ');
+}
+
 function scanReferences(referencesDir) {
 	const rawIndex = readJsonSafe(path.join(referencesDir, 'index.json'));
-	const indexEntries = Array.isArray(rawIndex)
-		? rawIndex
+	const indexEntries = Array.isArray(rawIndex?.entries)
+		? rawIndex.entries
 		: Array.isArray(rawIndex?.references)
 			? rawIndex.references
 			: Array.isArray(rawIndex?.items)
 				? rawIndex.items
-				: [];
+				: Array.isArray(rawIndex)
+					? rawIndex
+					: [];
 
 	const bySlug = new Map();
 	for (const entry of indexEntries) {
@@ -556,14 +613,7 @@ function scanReferences(referencesDir) {
 			.filter((d) => d.isDirectory() && !d.name.startsWith('.'));
 		for (const d of dirs) {
 			if (!bySlug.has(d.name)) {
-				const brand = readJsonSafe(path.join(referencesDir, d.name, 'brand-system.json'));
-				bySlug.set(d.name, {
-					slug: d.name,
-					name: brand?.name || d.name,
-					vertical: brand?.vertical || 'general',
-					tier: brand?.tier || 'standard',
-					url: brand?.url || '',
-				});
+				bySlug.set(d.name, { slug: d.name });
 			}
 		}
 	}
@@ -571,20 +621,66 @@ function scanReferences(referencesDir) {
 	const refs = [];
 	for (const [slug, meta] of bySlug.entries()) {
 		const heroUrl = findReferenceHeroUrl(referencesDir, slug);
+		const needsBrand =
+			(!meta.ground_hex ||
+				!meta.surface_hex ||
+				!meta.accent_hex ||
+				!meta.ink_hex ||
+				!meta.url ||
+				!meta.mode ||
+				(!meta.title && !meta.name) ||
+				(!meta.typography_ratios?.display_font && !meta.display_font) ||
+				(!meta.typography_ratios?.body_font && !meta.body_font));
+		const brand = needsBrand
+			? readJsonSafe(path.join(referencesDir, slug, 'brand-system.json'))
+			: null;
+		const resolvedName = meta.title || meta.name || brand?.overview?.title || brand?.name || prettifySlug(slug);
+		const resolvedUrl = meta.url || brand?.overview?.url || brand?.url || '';
+		const resolvedMode = meta.mode || brand?.overview?.mode || brand?.colours?.baseline?.mode || 'dark';
+		const resolvedVertical = meta.vertical || brand?.overview?.vertical || brand?.vertical || 'general';
+		const resolvedTier = meta.tier || brand?.tier || 'standard';
+		const resolvedBestFor = meta.best_for || meta.tagline || brand?.overview?.best_for || null;
+		const displayFont =
+			meta.typography_ratios?.display_font ||
+			meta.display_font ||
+			brand?.typography?.highlights?.display_font ||
+			null;
+		const bodyFont =
+			meta.typography_ratios?.body_font ||
+			meta.body_font ||
+			brand?.typography?.highlights?.body_font ||
+			null;
+		const groundHex = meta.ground_hex || brand?.colours?.baseline?.ground || null;
+		const surfaceHex = meta.surface_hex || brand?.colours?.baseline?.surface || null;
+		const accentHex = meta.accent_hex || brand?.colours?.baseline?.accent || null;
+		const inkHex = meta.ink_hex || brand?.colours?.baseline?.ink || null;
+
 		refs.push({
 			...meta,
 			slug,
 			id: `ref:${slug}`,
-			label: meta.name || meta.title || slug,
+			name: resolvedName,
+			label: resolvedName,
 			generation: 'reference',
 			subject_type: 'reference',
-			title: meta.name || meta.title || slug,
-			subtitle: meta.tagline || meta.vertical || meta.url || '',
-			vertical: meta.vertical || 'general',
-			tier: meta.tier || 'standard',
-			url: meta.url || '',
+			title: resolvedName,
+			subtitle: meta.tagline || resolvedBestFor || resolvedVertical || resolvedUrl || '',
+			vertical: resolvedVertical,
+			mode: resolvedMode,
+			tier: resolvedTier,
+			ground_hex: groundHex,
+			surface_hex: surfaceHex,
+			accent_hex: accentHex,
+			ink_hex: inkHex,
+			display_font: displayFont,
+			body_font: bodyFont,
+			best_for: resolvedBestFor,
+			url: resolvedUrl,
+			source_url: resolvedUrl,
 			image_url: heroUrl,
 			hero_image_url: heroUrl,
+			preview_image_url: heroUrl,
+			tags: Array.isArray(meta.tags) ? meta.tags : [],
 			diagnostics_count: 0,
 			score: null,
 		});
@@ -593,14 +689,442 @@ function scanReferences(referencesDir) {
 	return refs;
 }
 
+function normalizeBrandSystem(slug, meta, brandSystem, heroUrl) {
+	const bs = brandSystem && typeof brandSystem === 'object' ? brandSystem : {};
+	const overview = bs.overview || {};
+	const identity = bs.brand_identity || {};
+	const baseline = bs.colours?.baseline || bs.palette || {};
+	const typo = bs.typography || {};
+	const typoHighlights = typo.highlights || {};
+	const surfaces = bs.surfaces || {};
+	const layout = bs.layout || {};
+	const elevation = bs.elevation || {};
+	const interactions = bs.interactions || {};
+	const motion = bs.motion_design || {};
+	const nav = bs.navigation?.top_navigation || bs.navigation || {};
+	const icons = bs.icons || {};
+	const rawSections = Array.isArray(bs.page_sections) ? bs.page_sections : [];
+	const rawAssets = bs.media?.website_assets || {};
+
+	const colorTokens = [];
+	const roleMap = [
+		['ground', baseline.ground || meta?.ground_hex, 'Canvas background'],
+		['surface', baseline.surface || meta?.surface_hex, 'Elevated card surface'],
+		['ink', baseline.ink || meta?.ink_hex, 'Primary foreground text'],
+		['muted', baseline.muted, 'Secondary caption text'],
+		['accent', baseline.accent || meta?.accent_hex, 'Primary action accent'],
+	];
+	for (const [role, hex, evidence] of roleMap) {
+		if (typeof hex === 'string' && hex.trim()) {
+			colorTokens.push({
+				role,
+				hex: hex.trim(),
+				evidence,
+				contrast_note: role === 'ink' || role === 'muted' ? 'Verify WCAG AA against ground and surface.' : 'Measured baseline token.',
+			});
+		}
+	}
+
+	const scaleSteps = [];
+	for (const group of ['titles', 'paragraphs', 'labels']) {
+		const entries = Array.isArray(typo[group]) ? typo[group] : [];
+		if (entries[0]) {
+			const e = entries[0];
+			scaleSteps.push(`${group}: ${e.font_size || '16px'} / ${e.line_height || 'normal'} (${e.font_weight || '400'})`);
+		}
+	}
+
+	const motionPatterns = Array.isArray(motion.global_patterns) ? motion.global_patterns : [];
+	const findMotion = (prop) => {
+		const hit = motionPatterns.find((p) => String(p.property || '').toLowerCase().includes(prop));
+		return hit ? `${hit.duration || '160ms'} ${hit.easing || 'ease-out'}` : '';
+	};
+
+	const pageSections = rawSections.map((sec, idx) => ({
+		order: Number.isFinite(Number(sec.index)) ? Number(sec.index) : idx + 1,
+		name: sec.heading || prettifySlug(sec.role || sec.tag || `section-${idx + 1}`),
+		role: sec.role || sec.tag || 'section',
+		notes: [
+			sec.layout_mode ? `${sec.layout_mode}` : '',
+			sec.columns ? `${sec.columns} col` : '',
+			sec.bg_color ? `bg ${sec.bg_color}` : '',
+		]
+			.filter(Boolean)
+			.join(' · '),
+	}));
+
+	const websiteAssets = [];
+	if (rawAssets.og_image) {
+		websiteAssets.push({
+			kind: 'og_image',
+			label: 'Open Graph Preview',
+			url: rawAssets.og_image,
+			dimensions: '1200×630',
+			license_action: 'Reference only — do not ship verbatim.',
+		});
+	}
+	if (Array.isArray(rawAssets.images)) {
+		for (const img of rawAssets.images.slice(0, 8)) {
+			if (!img?.src) continue;
+			websiteAssets.push({
+				kind: 'image',
+				label: img.alt || path.basename(img.src.split('?')[0] || 'asset'),
+				url: img.src,
+				dimensions: img.width && img.height ? `${img.width}×${img.height}` : 'auto',
+				license_action: 'Replace with licensed or generated art.',
+			});
+		}
+	}
+
+	const title = overview.title || meta?.title || meta?.name || prettifySlug(slug);
+	const displayFont = typoHighlights.display_font || meta?.display_font || 'Inter';
+	const bodyFont = typoHighlights.body_font || meta?.body_font || displayFont;
+	const monoFont = typoHighlights.mono_font || meta?.typography_ratios?.mono_font || 'JetBrains Mono';
+	const borders = Array.isArray(elevation.borders) ? elevation.borders : [];
+	const shadows = Array.isArray(elevation.shadows) ? elevation.shadows : [];
+
+	return {
+		slug,
+		source_url: overview.url || meta?.source_url || meta?.url || '',
+		extracted_at: overview.captured_at || null,
+		confidence_tier: meta?.tier || 'standard',
+		hero_image_url: heroUrl || meta?.hero_image_url || null,
+		overview: {
+			title,
+			summary: identity.executive_synthesis || overview.best_for || meta?.best_for || '',
+			aesthetic_mode: overview.mode || meta?.mode || 'dark',
+			vertical: overview.vertical || meta?.vertical || 'general',
+			evidence_notes: [
+				identity.style_classification?.forensic_evidence,
+				...(Array.isArray(bs.colours?.insights) ? bs.colours.insights.slice(0, 2) : []),
+			].filter(Boolean),
+		},
+		brand_identity: {
+			brand_name: title,
+			voice_tone: identity.copy_tone || 'Clear, direct product voice',
+			visual_archetype: overview.archetype || identity.style_classification?.primary || 'editorial',
+			avoid_rules: [
+				'Avoid raw competitor brand names, logos, or copied copy.',
+				'Avoid unreferenced neon gradients or noisy drop shadows.',
+			],
+		},
+		colours: {
+			tokens: colorTokens,
+			ratio_rule: '60% ground · 30% surface/ink · 10% accent',
+		},
+		typography: {
+			display_font: displayFont,
+			body_font: bodyFont,
+			mono_font: monoFont,
+			open_license_swap: `${displayFont} / ${bodyFont} (or Geist / Inter / JetBrains Mono)`,
+			scale_steps: scaleSteps,
+		},
+		surfaces: {
+			radius_scale: interactions.button_group?.primary_radius ? [interactions.button_group.primary_radius, '12px', '8px'] : ['12px', '8px', '999px'],
+			border_style: borders[0] || '1px solid hairline',
+			material_notes: [
+				surfaces.texture_style || '',
+				...(Array.isArray(surfaces.highlights) ? surfaces.highlights : []),
+			]
+				.filter(Boolean)
+				.join(' · '),
+		},
+		layout: {
+			container_max_width: layout.grid?.container_max_width || '1280px',
+			grid_system: layout.classification || `${layout.grid?.max_columns || 12}-column grid`,
+			spacing_rhythm: layout.section_separation || '4px / 8px cadence',
+			column_proportions: layout.grid?.max_columns ? `Up to ${layout.grid.max_columns} columns` : 'Responsive single to multi-column',
+		},
+		elevation: {
+			shadow_strategy: shadows.length > 0 ? shadows[0] : 'Flat hairline layering',
+			layering_stack: shadows.slice(0, 4),
+		},
+		interactions: {
+			working_widgets: Array.isArray(interactions.buttons)
+				? interactions.buttons.slice(0, 6).map((b) => b.label).filter(Boolean)
+				: [],
+			static_media: bs.media?.logos?.header_logotype_svg ? ['header logo'] : [],
+			focus_style: interactions.links?.hover_feedback || 'Subtle surface and border shift',
+		},
+		structure: {
+			landmarks: pageSections.map((s) => s.role),
+			heading_hierarchy: Array.isArray(typo.titles) ? typo.titles.map((t) => `${t.tag || 'h1'} ${t.font_size || ''}`.trim()) : [],
+		},
+		motion_design: {
+			on_load: findMotion('opacity') || 'Subtle fade-in on mount',
+			hover: findMotion('background') || '120ms ease surface shift',
+			press: findMotion('transform') || '120ms ease subtle press',
+			scroll_reveal: Array.isArray(motion.insights) ? motion.insights[0] || '' : '',
+			easing_curve: motionPatterns[0]?.easing || 'ease-out',
+		},
+		navigation: {
+			pattern: nav.position || 'sticky',
+			items: nav.link_count ? [`${nav.link_count} nav links`] : [],
+			mobile_pattern: 'Responsive drawer / compact header',
+		},
+		icons: {
+			library: icons.count ? `${icons.count} inline vector icons` : 'Lucide / monoline SVG',
+			stroke_weight: '1.5px',
+			sizing_rule: '16px UI / 20px navigation',
+		},
+		page_sections: pageSections,
+		website_assets: websiteAssets,
+		taste_card: {
+			title,
+			ground_hex: baseline.ground || meta?.ground_hex || null,
+			surface_hex: baseline.surface || meta?.surface_hex || null,
+			ink_hex: baseline.ink || meta?.ink_hex || null,
+			accent_hex: baseline.accent || meta?.accent_hex || null,
+			numeric_rules: [
+				`mode: ${overview.mode || meta?.mode || 'dark'}`,
+				`container: ${layout.grid?.container_max_width || '1280px'}`,
+				`display: ${displayFont}`,
+				`body: ${bodyFont}`,
+			],
+		},
+	};
+}
+
+function scoreToStatus(pct) {
+	const value = Number(pct ?? 0);
+	if (value >= 85) return 'emerald';
+	if (value >= 60) return 'amber';
+	return 'red';
+}
+
+function resolveAliasToken(token, refsBySlug) {
+	const lower = String(token || '').toLowerCase();
+	const alias = REFERENCE_FILENAME_ALIASES[lower];
+	if (alias) {
+		for (const candidate of alias.candidates) {
+			if (refsBySlug.has(candidate)) {
+				const ref = refsBySlug.get(candidate);
+				return { slug: ref.slug, name: alias.name || ref.name, heroUrl: ref.hero_image_url || ref.image_url || null };
+			}
+		}
+		return { slug: alias.defaultSlug, name: alias.name, heroUrl: null };
+	}
+	if (refsBySlug.has(lower)) {
+		const ref = refsBySlug.get(lower);
+		return { slug: ref.slug, name: ref.name, heroUrl: ref.hero_image_url || ref.image_url || null };
+	}
+	for (const [slug, ref] of refsBySlug.entries()) {
+		if (lower && (slug.includes(lower) || String(ref.name || '').toLowerCase().includes(lower))) {
+			return { slug: ref.slug, name: ref.name, heroUrl: ref.hero_image_url || ref.image_url || null };
+		}
+	}
+	return { slug: lower || null, name: prettifySlug(token), heroUrl: null };
+}
+
+function normalizeVerification(data, id, fileName, refsBySlug) {
+	const stem = String(fileName || id || '').replace(/\.json$/i, '');
+	const vsMatch = /^(.+?)-vs-(.+?)(?:-(clone|inspired|inspired_layout))?$/i.exec(stem);
+
+	const rawRefToken = data.reference_slug || data.reference || (vsMatch ? vsMatch[1] : null);
+	const resolvedRef = rawRefToken ? resolveAliasToken(rawRefToken, refsBySlug) : { slug: null, name: 'Reference', heroUrl: null };
+	const referenceSlug = data.reference_slug || resolvedRef.slug;
+	const referenceName = data.reference_name || resolvedRef.name || prettifySlug(referenceSlug);
+	const referencePreviewUrl =
+		data.reference_preview_url ||
+		resolvedRef.heroUrl ||
+		(referenceSlug && refsBySlug.get(referenceSlug)?.hero_image_url) ||
+		null;
+
+	let candidateLabel = data.candidate_label || null;
+	let candidatePreviewUrl = data.candidate_preview_url || null;
+	if (vsMatch) {
+		const resolvedCand = resolveAliasToken(vsMatch[2], refsBySlug);
+		if (!candidateLabel) candidateLabel = resolvedCand.name;
+		if (!candidatePreviewUrl) candidatePreviewUrl = resolvedCand.heroUrl;
+	}
+	if (!candidateLabel) {
+		candidateLabel = data.url || prettifySlug(id);
+	}
+
+	const rawMode = String(data.mode || (vsMatch?.[3] || 'clone')).toLowerCase();
+	const mode = rawMode.includes('inspired') ? 'inspired_layout' : 'clone';
+	const overall = Number(data.overall_aligned_percent ?? data.overall_aligned_pct ?? data.score ?? 0);
+
+	const rawDims = data.dimensions;
+	let dimensions = [];
+	const deviations = Array.isArray(data.deviations) ? [...data.deviations] : [];
+	if (Array.isArray(rawDims)) {
+		dimensions = rawDims;
+	} else if (rawDims && typeof rawDims === 'object') {
+		for (const [key, label] of VERIFICATION_DIMENSION_LABELS) {
+			const dim = rawDims[key];
+			if (!dim || typeof dim !== 'object') continue;
+			const pct = Number(dim.aligned_pct ?? dim.aligned_percent ?? 0);
+			const tokens = Array.isArray(dim.tokens) ? dim.tokens : [];
+			const firstDrift = tokens.find((t) => t?.not_in_reference);
+			const sampleToken = firstDrift || tokens[0];
+			dimensions.push({
+				dimension: label,
+				aligned_percent: pct,
+				status: scoreToStatus(pct),
+				reference_value: sampleToken?.left !== undefined ? String(sampleToken.left) : null,
+				candidate_value: sampleToken?.right !== undefined ? String(sampleToken.right) : null,
+			});
+			if (!Array.isArray(data.deviations)) {
+				for (const tok of tokens) {
+					if (!tok?.not_in_reference) continue;
+					deviations.push({
+						category: label,
+						label: tok.token || tok.role || label,
+						detail: [
+							tok.left !== undefined ? `ref ${tok.left}` : '',
+							tok.right !== undefined ? `candidate ${tok.right}` : '',
+							tok.delta_e !== null && tok.delta_e !== undefined ? `dE ${tok.delta_e}` : '',
+						]
+							.filter(Boolean)
+							.join(' vs '),
+						not_in_reference: true,
+					});
+				}
+			}
+		}
+	}
+
+	const rawIdentity = Array.isArray(data.visual_identity) ? data.visual_identity : [];
+	const dimPctByAxis = {
+		palette: rawDims?.colours?.aligned_pct,
+		typography: rawDims?.typography?.aligned_pct,
+		components: rawDims?.surfaces?.aligned_pct,
+		layout: rawDims?.layout?.aligned_pct,
+		elevation: rawDims?.elevation?.aligned_pct,
+	};
+	const visualIdentity = rawIdentity.map((item) => {
+		if (!item || typeof item !== 'object') return item;
+		if (item.axis) return item;
+		const axis = item.category || 'General';
+		const dimScore = dimPctByAxis[String(axis).toLowerCase()];
+		return {
+			axis,
+			reference_observation: item.region_hint || '',
+			candidate_observation: item.summary || '',
+			aligned_percent: typeof dimScore === 'number' ? dimScore : overall,
+			verdict: item.forensic_rationale || 'Check',
+		};
+	});
+
+	const normalizedReport = {
+		id,
+		mode,
+		reference_name: referenceName,
+		reference_url: data.reference_url || (referenceSlug && refsBySlug.get(referenceSlug)?.source_url) || '',
+		candidate_label: candidateLabel,
+		overall_aligned_percent: overall,
+		dimensions,
+		deviations,
+		visual_identity: visualIdentity,
+		fix_patch_prompt: typeof data.fix_patch_prompt === 'string' ? data.fix_patch_prompt : '',
+	};
+
+	return {
+		...data,
+		id,
+		...(fileName ? { file: fileName } : {}),
+		overall_aligned_percent: overall,
+		reference_name: referenceName,
+		reference_slug: referenceSlug,
+		candidate_label: candidateLabel,
+		reference_preview_url: referencePreviewUrl,
+		candidate_preview_url: candidatePreviewUrl,
+		normalized_report: normalizedReport,
+	};
+}
+
+function normalizeVotePayload(req, body) {
+	const rawMode = body.mode;
+	let mode;
+	if (rawMode === 'duel' || rawMode === 'pairwise') mode = 'pairwise';
+	else if (rawMode === 'triage' || rawMode === 'single' || rawMode === 'single_swipe') mode = 'single_swipe';
+	else if (rawMode) mode = rawMode;
+
+	const rawVerdict = body.verdict || body.decision || body.winner;
+	let verdict = rawVerdict;
+	if (rawVerdict === 'prefer_left') verdict = 'left';
+	else if (rawVerdict === 'prefer_right') verdict = 'right';
+
+	const idHints = [body.target_id, body.candidate_id, body.winner_id, body.left_id, body.right_id]
+		.filter((v) => typeof v === 'string');
+	const subjectType = body.subject_type
+		? body.subject_type
+		: idHints.some((v) => v.startsWith('ref:'))
+			? 'reference'
+			: 'sora_gen';
+
+	let candidateId = body.candidate_id;
+	if (mode === 'single_swipe') {
+		candidateId = body.candidate_id || body.target_id || null;
+	}
+
+	let winnerId = body.winner_id || null;
+	let loserId = body.loser_id || null;
+	if (mode === 'pairwise') {
+		if (!winnerId || !loserId) {
+			if (verdict === 'right' && body.left_id && body.right_id) {
+				winnerId = winnerId || body.right_id;
+				loserId = loserId || body.left_id;
+			} else if (body.left_id && body.right_id) {
+				winnerId = winnerId || body.left_id;
+				loserId = loserId || body.right_id;
+			} else {
+				winnerId = winnerId || body.left_id || null;
+				loserId = loserId || body.right_id || null;
+			}
+		}
+	}
+
+	const reasonTags = Array.isArray(body.reason_tags)
+		? body.reason_tags
+		: Array.isArray(body.tags)
+			? body.tags
+			: [];
+	const comment = body.comment ?? body.notes ?? '';
+	const headerExpert = req.headers['x-expert-id'];
+	const headerRole = req.headers['x-expert-role'];
+	const expertId =
+		body.expert_id ||
+		(typeof headerExpert === 'string' && headerExpert.trim() ? headerExpert.trim() : 'expert');
+	const expertRole =
+		body.expert_role ||
+		(typeof headerRole === 'string' && headerRole.trim() ? headerRole.trim() : null);
+
+	return {
+		...body,
+		expert_id: expertId,
+		expert_role: expertRole,
+		...(mode ? { mode } : {}),
+		...(verdict !== undefined ? { verdict } : {}),
+		winner: body.winner !== undefined ? body.winner : verdict,
+		subject_type: subjectType,
+		...(mode === 'single_swipe' ? { candidate_id: candidateId } : {}),
+		...(mode === 'pairwise' ? { winner_id: winnerId, loser_id: loserId } : {}),
+		reason_tags: reasonTags,
+		tags: reasonTags,
+		comment,
+	};
+}
+
 function toSideCard(item, blindedLabel) {
 	return {
 		id: item.id,
 		label: blindedLabel || item.label,
 		generation: item.generation,
+		generation_id: item.generation,
+		slug: item.slug || null,
 		title: item.title,
 		subtitle: item.subtitle,
+		vertical: item.vertical || 'general',
+		tier: item.tier || 'standard',
+		mode: item.mode || 'dark',
+		ground_hex: item.ground_hex || null,
+		accent_hex: item.accent_hex || null,
+		tags: Array.isArray(item.tags) ? item.tags : [],
+		url: item.url || '',
 		image_url: item.image_url,
+		preview_image_url: item.image_url,
 		diagnostics_count: item.diagnostics_count ?? 0,
 		score: item.score ?? null,
 	};
@@ -614,6 +1138,7 @@ function extractVotedKeys(votes, expert) {
 		if (!v || v.expert_id !== expert) continue;
 		if (v.pair_id) pairKeys.add(v.pair_id);
 		if (v.target_id) itemIds.add(v.target_id);
+		if (v.candidate_id) itemIds.add(v.candidate_id);
 		if (v.left_id && v.right_id) {
 			pairKeys.add([v.left_id, v.right_id].sort().join('||'));
 		}
@@ -622,7 +1147,8 @@ function extractVotedKeys(votes, expert) {
 }
 
 function buildPairwiseDeck(soraItems, refItems, subject, voted) {
-	const pairs = [];
+	const soraPairs = [];
+	const refPairs = [];
 
 	if (subject === 'all' || subject === 'sora_gen') {
 		const byScenario = new Map();
@@ -643,11 +1169,15 @@ function buildPairwiseDeck(soraItems, refItems, subject, voted) {
 					const pairId = `pair-${scenarioId}-${sorted[i].generation}-${sorted[j].generation}`;
 					const unordered = [leftItem.id, rightItem.id].sort().join('||');
 					if (voted.pairKeys.has(pairId) || voted.pairKeys.has(unordered)) continue;
-					pairs.push({
+					const scenarioTitle = leftItem.scenario_title || scenarioId;
+					soraPairs.push({
+						id: pairId,
 						pair_id: pairId,
 						scenario_id: scenarioId,
 						subject_type: 'sora_gen',
-						scenario_title: leftItem.scenario_title || scenarioId,
+						scenario_title: scenarioTitle,
+						prompt: scenarioTitle,
+						modality: 'design',
 						left: toSideCard(leftItem, 'Candidate A'),
 						right: toSideCard(rightItem, 'Candidate B'),
 					});
@@ -665,18 +1195,24 @@ function buildPairwiseDeck(soraItems, refItems, subject, voted) {
 			const pairId = `pair-ref-${leftItem.slug}-vs-${rightItem.slug}`;
 			const unordered = [leftItem.id, rightItem.id].sort().join('||');
 			if (voted.pairKeys.has(pairId) || voted.pairKeys.has(unordered)) continue;
-			pairs.push({
+			const scenarioTitle = `${leftItem.title} vs ${rightItem.title}`;
+			refPairs.push({
+				id: pairId,
 				pair_id: pairId,
 				scenario_id: leftItem.vertical || 'reference',
 				subject_type: 'reference',
-				scenario_title: `${leftItem.title} vs ${rightItem.title}`,
+				scenario_title: scenarioTitle,
+				prompt: leftItem.scenario_title || scenarioTitle,
+				modality: 'design',
 				left: toSideCard(leftItem, 'Reference A'),
 				right: toSideCard(rightItem, 'Reference B'),
 			});
 		}
 	}
 
-	return shuffleInPlace(pairs);
+	shuffleInPlace(soraPairs);
+	shuffleInPlace(refPairs);
+	return [...soraPairs, ...refPairs];
 }
 
 function buildSingleDeck(soraItems, refItems, subject, voted) {
@@ -688,22 +1224,121 @@ function buildSingleDeck(soraItems, refItems, subject, voted) {
 	const cards = pool
 		.filter((item) => item.image_url && !voted.itemIds.has(item.id))
 		.map((item) => ({
-			id: item.id,
-			label: item.label,
-			generation: item.generation,
+			...toSideCard(item, item.label),
 			subject_type: item.subject_type,
 			scenario_id: item.scenario_id || item.slug,
-			title: item.title,
-			subtitle: item.subtitle,
-			image_url: item.image_url,
-			vertical: item.vertical,
-			tier: item.tier,
-			url: item.url,
-			diagnostics_count: item.diagnostics_count ?? 0,
-			score: item.score ?? null,
 		}));
 
 	return shuffleInPlace(cards);
+}
+
+function enrichGenerations(generations, votes) {
+	const enriched = [];
+	let prev = null;
+	const latestIdx = generations.length - 1;
+	for (let i = 0; i < generations.length; i++) {
+		const g = generations[i];
+		const d = g.decision_input || {};
+		const candidate = d.candidate || {};
+		const baseline = d.baseline || {};
+		const trainMean =
+			typeof candidate.trainMean === 'number'
+				? candidate.trainMean
+				: typeof d.trainMean === 'number'
+					? d.trainMean
+					: typeof baseline.trainMean === 'number'
+						? baseline.trainMean
+						: null;
+		const holdoutMean =
+			typeof candidate.holdoutMean === 'number'
+				? candidate.holdoutMean
+				: typeof d.holdoutMean === 'number'
+					? d.holdoutMean
+					: typeof baseline.holdoutMean === 'number'
+						? baseline.holdoutMean
+						: null;
+		const trainDelta =
+			typeof baseline.trainMean === 'number' && typeof candidate.trainMean === 'number'
+				? Number((candidate.trainMean - baseline.trainMean).toFixed(2))
+				: prev && typeof prev.train_mean === 'number' && typeof trainMean === 'number'
+					? Number((trainMean - prev.train_mean).toFixed(2))
+					: null;
+		const holdoutDelta =
+			typeof baseline.holdoutMean === 'number' && typeof candidate.holdoutMean === 'number'
+				? Number((candidate.holdoutMean - baseline.holdoutMean).toFixed(2))
+				: prev && typeof prev.holdout_mean === 'number' && typeof holdoutMean === 'number'
+					? Number((holdoutMean - prev.holdout_mean).toFixed(2))
+					: null;
+		const pass1Delta = prev ? g.total_pass1_diagnostics - prev.total_pass1_diagnostics : 0;
+		const zeroWeedVal = candidate.zeroWeedRate ?? baseline.zeroWeedRate;
+		const zeroWeedPassed = typeof zeroWeedVal === 'number' ? zeroWeedVal >= 1 : g.total_final_diagnostics === 0;
+		const tokenRatio = typeof candidate.tokenRatio === 'number' ? candidate.tokenRatio : 1;
+
+		let label;
+		if (g.id === 'gen-000') label = 'Baseline';
+		else if (g.id === 'gen-001') label = 'Current';
+		else label = prettifySlug(g.id);
+
+		let status = 'candidate';
+		if (i === 0) status = 'baseline';
+		else if (i === latestIdx) status = 'champion';
+
+		const row = {
+			...g,
+			gen_id: g.id,
+			label,
+			status,
+			train_mean: trainMean,
+			holdout_mean: holdoutMean,
+			train_delta: trainDelta,
+			holdout_delta: holdoutDelta,
+			pass1_diagnostics: g.total_pass1_diagnostics,
+			pass1_diagnostics_delta: pass1Delta,
+			zero_weed_passed: zeroWeedPassed,
+			token_ratio: tokenRatio,
+			notes: `${g.scenario_count} scenarios · ${g.total_final_diagnostics} final diagnostics`,
+		};
+		enriched.push(row);
+		prev = row;
+	}
+
+	const activeExperts = new Set(votes.map((v) => v?.expert_id).filter(Boolean)).size;
+	const minVotes = 3;
+	const recordedVotes = votes.length;
+	const latest = enriched[enriched.length - 1] || null;
+	const checks = [
+		{ name: 'Expert votes quorum', passed: recordedVotes >= minVotes, detail: `${recordedVotes} / ${minVotes} votes recorded` },
+		{ name: 'Zero weed regressions', passed: latest ? latest.zero_weed_passed : true, detail: latest ? (latest.zero_weed_passed ? 'Passed' : 'Needs fix') : 'Pending' },
+		{ name: 'Token budget ratio', passed: latest ? latest.token_ratio <= 1.1 : true, detail: latest ? `${latest.token_ratio}x` : '1.0x' },
+	];
+
+	return {
+		generations: enriched,
+		gate_readiness: {
+			ready: checks.every((c) => c.passed),
+			tier1_experts_active: activeExperts,
+			minimum_votes_required: minVotes,
+			recorded_votes: recordedVotes,
+			checks,
+		},
+		cli_helpers: [
+			{
+				title: 'Inspect Vote Leaderboard',
+				command: 'node eval/sora-lab/cli.mjs votes leaderboard',
+				description: 'Print Glicko-2 rankings and coach hints in the terminal.',
+			},
+			{
+				title: 'Run Promotion Gate',
+				command: 'node eval/sora-lab/cli.mjs decide --gen gen-001',
+				description: 'Evaluate Keep-or-Revert rules across train, holdout, and expert votes.',
+			},
+			{
+				title: 'Verify Website Against Reference',
+				command: 'node eval/sora-lab/cli.mjs verify --reference stripe --url http://127.0.0.1:4173',
+				description: 'Score color, type, layout, surface, and elevation parity.',
+			},
+		],
+	};
 }
 
 function loadLlmJudgeResults(runsDir) {
@@ -715,7 +1350,12 @@ function loadLlmJudgeResults(runsDir) {
 		const resolved = decision?.blindSummary?.resolvedVotes;
 		if (Array.isArray(resolved)) {
 			for (const r of resolved) {
-				results.push({ generation: entry.name, ...r });
+				results.push({
+					generation: entry.name,
+					...r,
+					...(r.scenario_id ? {} : r.scenarioId ? { scenario_id: r.scenarioId } : {}),
+					...(r.pair_id ? {} : r.pairId ? { pair_id: r.pairId } : {}),
+				});
 			}
 		}
 	}
@@ -828,16 +1468,32 @@ function renderStudioHtml() {
 <title>Sora Labs · LAN Studio</title>
 <style>
   :root {
-    --bg: #0b0d12;
-    --surface: #131722;
-    --surface-2: #191f2e;
-    --border: #252c3f;
-    --ink: #f3f4f6;
-    --muted: #9ca3af;
-    --accent: #6366f1;
-    --good: #22c55e;
-    --bad: #ef4444;
-    --warn: #f59e0b;
+    --bg: #0f0f11;
+    --surface: #18181b;
+    --surface-2: #222226;
+    --border: #2e2e34;
+    --ink: #f4f4f5;
+    --muted: #a1a1aa;
+    --accent: #3FCF95;
+    --accent-ink: #071912;
+    --good: #3FCF95;
+    --bad: #f87171;
+    --warn: #fbbf24;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f6f4;
+      --surface: #ffffff;
+      --surface-2: #f0f0ec;
+      --border: #dfdfd8;
+      --ink: #18181b;
+      --muted: #52525b;
+      --accent: #008E58;
+      --accent-ink: #ffffff;
+      --good: #008E58;
+      --bad: #dc2626;
+      --warn: #b45309;
+    }
   }
   * { box-sizing: border-box; }
   body {
@@ -883,9 +1539,9 @@ function renderStudioHtml() {
   }
   button { cursor: pointer; transition: border-color 140ms ease, background 140ms ease; }
   button:hover { border-color: var(--accent); }
-  button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
-  button.good { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
-  button.bad { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
+  button.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+  button.good { border-color: color-mix(in srgb, var(--good) 45%, transparent); color: var(--good); }
+  button.bad { border-color: color-mix(in srgb, var(--bad) 45%, transparent); color: var(--bad); }
   main { max-width: 1240px; margin: 0 auto; padding: 18px 16px 40px; }
   .toolbar {
     display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;
@@ -922,7 +1578,7 @@ function renderStudioHtml() {
     font-size: 12px; padding: 5px 10px; border-radius: 999px;
     background: var(--surface); border: 1px solid var(--border); color: var(--muted); cursor: pointer;
   }
-  .chip.on { background: rgba(99, 102, 241, 0.2); border-color: var(--accent); color: var(--ink); }
+  .chip.on { background: color-mix(in srgb, var(--accent) 16%, transparent); border-color: var(--accent); color: var(--ink); }
   .actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 12px; }
   .actions button { min-width: 120px; padding: 10px 14px; font-weight: 600; }
   .kbd { font-size: 11px; opacity: 0.7; margin-left: 6px; }
@@ -947,8 +1603,8 @@ function renderStudioHtml() {
     <span id="sseStatus" class="pill">Connecting…</span>
   </div>
   <div class="tabs">
-    <button id="tabSwipe" class="active" type="button">Swipe</button>
-    <button id="tabLeaderboard" type="button">Leaderboard</button>
+    <button id="tabSwipe" class="active" type="button">Vote</button>
+    <button id="tabLeaderboard" type="button">Rankings</button>
     <button id="tabGenerations" type="button">Generations</button>
   </div>
   <div class="controls">
@@ -962,8 +1618,8 @@ function renderStudioHtml() {
   <section id="viewSwipe">
     <div class="toolbar">
       <div class="controls">
-        <button id="modePairwise" class="active" type="button">Pairwise</button>
-        <button id="modeSingle" type="button">References &amp; Single</button>
+        <button id="modePairwise" class="active" type="button">Compare A vs B</button>
+        <button id="modeSingle" type="button">Review Library</button>
         <select id="subjectSelect" aria-label="Subject Filter">
           <option value="all">All Subjects</option>
           <option value="sora_gen">Sora Generations</option>
@@ -1121,10 +1777,10 @@ function renderStudioHtml() {
       stage.appendChild(grid);
 
       const btns = [
-        { label: 'Pick Left (A)', key: 'ArrowLeft', cls: 'good', winner: 'left' },
+        { label: 'Pick A', key: 'ArrowLeft', cls: 'good', winner: 'left' },
         { label: 'Tie', key: 'ArrowUp', cls: '', winner: 'tie' },
-        { label: 'Reject Both', key: 'ArrowDown', cls: 'bad', winner: 'reject_both' },
-        { label: 'Pick Right (B)', key: 'ArrowRight', cls: 'good', winner: 'right' }
+        { label: 'Skip Both', key: 'ArrowDown', cls: 'bad', winner: 'reject_both' },
+        { label: 'Pick B', key: 'ArrowRight', cls: 'good', winner: 'right' }
       ];
       for (const b of btns) {
         const btn = document.createElement('button');
@@ -1149,9 +1805,9 @@ function renderStudioHtml() {
       stage.appendChild(wrap);
 
       const btns = [
-        { label: 'Reject', key: 'ArrowLeft', cls: 'bad', winner: 'reject' },
+        { label: 'Pass', key: 'ArrowLeft', cls: 'bad', winner: 'reject' },
         { label: 'Skip', key: 'ArrowDown', cls: '', winner: 'skip' },
-        { label: 'Approve', key: 'ArrowRight', cls: 'good', winner: 'approve' }
+        { label: 'Keep', key: 'ArrowRight', cls: 'good', winner: 'approve' }
       ];
       for (const b of btns) {
         const btn = document.createElement('button');
@@ -1451,15 +2107,24 @@ export function createSoraLabsServer(options = {}) {
 		fs.createReadStream(resolved.filePath).pipe(res);
 	}
 
-	async function handleDeck(res, urlObj) {
-		const mode = urlObj.searchParams.get('mode') === 'single' ? 'single' : 'pairwise';
+	async function handleDeck(res, req, urlObj) {
+		const rawMode = (urlObj.searchParams.get('mode') || 'pairwise').toLowerCase();
+		const mode = rawMode === 'single' || rawMode === 'triage' ? 'single' : 'pairwise';
 		const subjectParam = urlObj.searchParams.get('subject') || 'all';
 		const subject = ['all', 'sora_gen', 'reference'].includes(subjectParam) ? subjectParam : 'all';
-		const expert = urlObj.searchParams.get('expert') || '';
+		const verticalFilter = (urlObj.searchParams.get('vertical') || '').trim().toLowerCase();
+		const headerExpert = req.headers['x-expert-id'];
+		const expert = urlObj.searchParams.get('expert') || (typeof headerExpert === 'string' ? headerExpert.trim() : '');
 
 		const corpusMap = loadCorpusMap(repoRoot);
 		const { soraItems } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
-		const refItems = scanReferences(referencesDir);
+		let refItems = scanReferences(referencesDir);
+		if (verticalFilter) {
+			refItems = refItems.filter((r) => {
+				const v = String(r.vertical || '').toLowerCase();
+				return v === verticalFilter || v.includes(verticalFilter);
+			});
+		}
 
 		let existingVotes = [];
 		if (expert) {
@@ -1474,42 +2139,88 @@ export function createSoraLabsServer(options = {}) {
 
 		if (mode === 'single') {
 			const cards = buildSingleDeck(soraItems, refItems, subject, voted);
-			sendJson(res, 200, { mode, subject, expert: expert || null, total: cards.length, cards });
+			sendJson(res, 200, { mode, subject, expert: expert || null, total: cards.length, remaining: cards.length, cards });
 			return;
 		}
 
 		const pairs = buildPairwiseDeck(soraItems, refItems, subject, voted);
-		sendJson(res, 200, { mode, subject, expert: expert || null, total: pairs.length, pairs });
+		sendJson(res, 200, { mode, subject, expert: expert || null, total: pairs.length, remaining: pairs.length, pairs });
 	}
 
 	async function handleVotesPost(req, res) {
 		const body = await readJsonBody(req);
+		const normalized = normalizeVotePayload(req, body);
 		const votesMod = await getVotesModule();
 		let event;
 		try {
-			event = await votesMod.recordVote(votesDir, body);
+			event = await votesMod.recordVote(votesDir, normalized);
 		} catch (err) {
 			sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : String(err) });
 			return;
 		}
 		const allVotes = await votesMod.loadAllVotes(votesDir);
 		const leaderboard = await votesMod.computeLeaderboard(allVotes, {});
-		broadcastEvent('vote_recorded', { event, total_votes: allVotes.length });
-		sendJson(res, 201, { ok: true, event, leaderboard });
+		const recordedId = event.event_id ?? event.vote_id ?? null;
+		broadcastEvent('vote_recorded', { event, recorded_id: recordedId, total_votes: allVotes.length });
+		sendJson(res, 201, { ok: true, recorded_id: recordedId, total_votes: allVotes.length, event, leaderboard });
 	}
 
 	async function handleLeaderboard(res) {
 		const votesMod = await getVotesModule();
 		const votes = await votesMod.loadAllVotes(votesDir);
 		const lb = await votesMod.computeLeaderboard(votes, {});
-		const coachDigest = await votesMod.buildRejectionCoachDigest(votes);
+		const rawCoach = await votesMod.buildRejectionCoachDigest(votes);
 		const llmResults = loadLlmJudgeResults(runsDir);
-		const disagreements = await votesMod.buildDisagreementSpotlight(votes, llmResults);
+		const rawDisagreements = await votesMod.buildDisagreementSpotlight(votes, llmResults);
+
+		const corpusMap = loadCorpusMap(repoRoot);
+		const { soraItems } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
+		const refItems = scanReferences(referencesDir);
+		const itemById = new Map();
+		for (const item of [...refItems, ...soraItems]) {
+			if (item?.id) itemById.set(item.id, item);
+		}
+
+		const rawRankings = Array.isArray(lb) ? lb : lb?.rankings ?? [];
+		const rankings = rawRankings.map((row) => {
+			const meta = itemById.get(row.id);
+			return {
+				...row,
+				name: row.name || meta?.name || meta?.title || prettifySlug(row.id),
+				vertical: row.vertical || meta?.vertical || 'general',
+			};
+		});
+
+		let coachDigest = rawCoach;
+		if (Array.isArray(rawCoach)) {
+			const totalRejectTags = rawCoach.reduce((sum, item) => sum + (Number(item?.count) || 0), 0);
+			coachDigest = rawCoach.map((item) => ({
+				...item,
+				share: totalRejectTags > 0 ? Number(((Number(item?.count) || 0) / totalRejectTags).toFixed(4)) : 0,
+				recommendation: item.hint,
+			}));
+		}
+
+		let disagreements = rawDisagreements;
+		if (Array.isArray(rawDisagreements)) {
+			disagreements = rawDisagreements.map((d, idx) => ({
+				...d,
+				id: d.id || `${d.scenario_id || 'item'}-${idx + 1}`,
+				item_a: d.expert_winner,
+				item_b: d.llm_winner,
+				expert_split: d.expert_votes?.counts
+					? Object.entries(d.expert_votes.counts)
+							.map(([k, v]) => `${prettifySlug(k)}: ${v}`)
+							.join(' vs ')
+					: `${d.expert_votes?.winner_votes ?? 0}/${d.expert_votes?.total ?? 0}`,
+				top_reasons: Array.isArray(d.reason_tags) ? d.reason_tags : [],
+			}));
+		}
 
 		sendJson(res, 200, {
 			total_votes: votes.length,
 			experts: lb?.experts ?? deriveExpertsFallback(votes),
-			rankings: Array.isArray(lb) ? lb : lb?.rankings ?? [],
+			rankings,
 			coach_digest: coachDigest,
 			disagreements,
 		});
@@ -1520,10 +2231,18 @@ export function createSoraLabsServer(options = {}) {
 		const tier = (urlObj.searchParams.get('tier') || '').trim().toLowerCase();
 		const vertical = (urlObj.searchParams.get('vertical') || '').trim().toLowerCase();
 
-		let refs = scanReferences(referencesDir);
+		const allRefs = scanReferences(referencesDir);
+		const verticals = [...new Set(allRefs.map((r) => String(r.vertical || '').trim()).filter(Boolean))].sort((a, b) =>
+			a.localeCompare(b),
+		);
+		const tiers = [...new Set(allRefs.map((r) => String(r.tier || '').trim()).filter(Boolean))].sort((a, b) =>
+			a.localeCompare(b),
+		);
+
+		let refs = allRefs;
 		if (q) {
 			refs = refs.filter((r) => {
-				const haystack = [r.slug, r.name, r.title, r.vertical, r.tagline, r.url, ...(r.tags || [])]
+				const haystack = [r.slug, r.name, r.title, r.vertical, r.tagline, r.url, r.best_for, ...(r.tags || [])]
 					.filter(Boolean)
 					.join(' ')
 					.toLowerCase();
@@ -1536,7 +2255,7 @@ export function createSoraLabsServer(options = {}) {
 		if (vertical) {
 			refs = refs.filter((r) => String(r.vertical || '').toLowerCase().includes(vertical));
 		}
-		sendJson(res, 200, { total: refs.length, references: refs });
+		sendJson(res, 200, { total: refs.length, verticals, tiers, references: refs });
 	}
 
 	function handleReferenceDetail(res, pathname) {
@@ -1567,10 +2286,28 @@ export function createSoraLabsServer(options = {}) {
 			const rel = path.relative(referencesDir, abs).split(path.sep).join('/');
 			return `/api/media/references/${rel}`;
 		});
-		sendJson(res, 200, { slug, metadata: meta, brand_system: brandSystem, taste_card: tasteCard, images });
+		const heroUrl = findReferenceHeroUrl(referencesDir, slug) || images[0] || null;
+		const normalizedBrandSystem = normalizeBrandSystem(slug, meta, brandSystem, heroUrl);
+		sendJson(res, 200, {
+			slug,
+			metadata: meta,
+			brand_system: brandSystem,
+			normalized_brand_system: normalizedBrandSystem,
+			taste_card: tasteCard,
+			images,
+		});
+	}
+
+	function buildRefsBySlugMap() {
+		const map = new Map();
+		for (const ref of scanReferences(referencesDir)) {
+			if (ref?.slug) map.set(ref.slug, ref);
+		}
+		return map;
 	}
 
 	function handleVerificationsList(res) {
+		const refsBySlug = buildRefsBySlugMap();
 		const list = [];
 		if (fs.existsSync(verificationsDir)) {
 			const files = fs
@@ -1580,7 +2317,7 @@ export function createSoraLabsServer(options = {}) {
 				const data = readJsonSafe(path.join(verificationsDir, file.name));
 				if (!data) continue;
 				const id = data.id || path.basename(file.name, '.json');
-				list.push({ ...data, id, file: file.name });
+				list.push(normalizeVerification(data, id, file.name, refsBySlug));
 			}
 		}
 		list.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
@@ -1610,7 +2347,9 @@ export function createSoraLabsServer(options = {}) {
 			sendJson(res, 404, { ok: false, error: `Verification "${id}" not found` });
 			return;
 		}
-		sendJson(res, 200, { id: data.id || id.replace(/\.json$/, ''), ...data });
+		const refsBySlug = buildRefsBySlugMap();
+		const cleanId = data.id || id.replace(/\.json$/, '');
+		sendJson(res, 200, normalizeVerification(data, cleanId, filename, refsBySlug));
 	}
 
 	async function handleExtract(req, res) {
@@ -1642,7 +2381,12 @@ export function createSoraLabsServer(options = {}) {
 
 	async function handleVerify(req, res) {
 		const body = await readJsonBody(req);
-		const check = validateExternalUrl(body.url, { allowLoopback: true });
+		const targetInput = body.url || body.candidate_path;
+		if (typeof targetInput === 'string' && /\.pen$/i.test(targetInput.trim()) && !/^https?:\/\//i.test(targetInput.trim())) {
+			sendJson(res, 400, { ok: false, error: 'Enter a valid http(s) URL to verify against a reference; local .pen paths are not supported by the daemon.' });
+			return;
+		}
+		const check = validateExternalUrl(targetInput, { allowLoopback: true });
 		if (!check.ok) {
 			sendJson(res, 400, { ok: false, error: check.error });
 			return;
@@ -1657,26 +2401,67 @@ export function createSoraLabsServer(options = {}) {
 			sendJson(res, 400, { ok: false, error: 'Invalid verification id' });
 			return;
 		}
+		const verifyMode = body.mode === 'inspired_layout' || body.mode === 'clone' ? body.mode : null;
 
 		fs.mkdirSync(verificationsDir, { recursive: true });
 		const verifyScript = path.join(repoRoot, 'scripts/taste_verify.mjs');
 		const args = ['--url', check.url, '--references-dir', referencesDir, '--out-dir', verificationsDir, '--id', verificationId];
 		if (refSlug) args.push('--reference', String(refSlug));
+		if (verifyMode) args.push('--mode', verifyMode);
 
 		const out = await runScript(verifyScript, args, { cwd: repoRoot });
-		const result = parseScriptJsonOutput(out.stdout);
+		const writtenPath = path.join(verificationsDir, `${verificationId}.json`);
+		const writtenData = readJsonSafe(writtenPath);
+		const result = writtenData || parseScriptJsonOutput(out.stdout);
+		const refsBySlug = buildRefsBySlugMap();
+		const normalized =
+			result && typeof result === 'object'
+				? normalizeVerification(
+						{ ...result, ...(refSlug && !result.reference_slug ? { reference_slug: String(refSlug) } : {}), ...(verifyMode && !result.mode ? { mode: verifyMode } : {}) },
+						verificationId,
+						writtenData ? `${verificationId}.json` : null,
+						refsBySlug,
+					)
+				: null;
+
 		broadcastEvent('verify_complete', { id: verificationId, url: check.url, reference_slug: refSlug, result });
-		sendJson(res, 200, { ok: true, id: verificationId, url: check.url, reference_slug: refSlug, result });
+		sendJson(res, 200, {
+			...(normalized || {}),
+			ok: true,
+			id: verificationId,
+			url: check.url,
+			reference_slug: normalized?.reference_slug ?? refSlug,
+			result,
+		});
 	}
 
 	async function handleApi(req, res, urlObj) {
 		const pathname = urlObj.pathname;
 
 		if (req.method === 'GET' && pathname === '/api/health') {
+			const corpusMap = loadCorpusMap(repoRoot);
+			const { generations } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
+			const references = scanReferences(referencesDir);
+			let voteCount = 0;
+			try {
+				const votesMod = await getVotesModule();
+				const votes = await votesMod.loadAllVotes(votesDir);
+				voteCount = Array.isArray(votes) ? votes.length : 0;
+			} catch {
+				voteCount = 0;
+			}
 			sendJson(res, 200, {
 				ok: true,
+				status: 'ok',
+				service: 'sora-lab-daemon',
 				version: SERVER_VERSION,
 				auth_required: Boolean(pin),
+				requires_pin: Boolean(pin),
+				reference_count: references.length,
+				vote_count: voteCount,
+				corpus_count: corpusMap.size,
+				generations: generations.map((g) => g.id),
+				uptime_seconds: Number(process.uptime().toFixed(2)),
 				repoRoot,
 				votesDir,
 				referencesDir,
@@ -1693,8 +2478,8 @@ export function createSoraLabsServer(options = {}) {
 
 		if (req.method === 'GET' && pathname === '/api/events') return handleEvents(req, res);
 		if (req.method === 'GET' && pathname.startsWith('/api/media/')) return handleMedia(res, pathname);
-		if (req.method === 'GET' && pathname === '/api/deck') return handleDeck(res, urlObj);
-		if (req.method === 'POST' && pathname === '/api/votes') return handleVotesPost(req, res);
+		if (req.method === 'GET' && pathname === '/api/deck') return handleDeck(res, req, urlObj);
+		if (req.method === 'POST' && (pathname === '/api/votes' || pathname === '/api/vote')) return handleVotesPost(req, res);
 		if (req.method === 'GET' && pathname === '/api/leaderboard') return handleLeaderboard(res);
 		if (req.method === 'GET' && pathname === '/api/references') return handleReferencesList(res, urlObj);
 		if (req.method === 'GET' && pathname.startsWith('/api/references/')) return handleReferenceDetail(res, pathname);
@@ -1703,7 +2488,16 @@ export function createSoraLabsServer(options = {}) {
 		if (req.method === 'GET' && pathname === '/api/generations') {
 			const corpusMap = loadCorpusMap(repoRoot);
 			const { generations, captureSummaries } = scanGenerationsAndItems(runsDir, captureDirs, corpusMap);
-			sendJson(res, 200, { generations, capture_dirs: captureSummaries });
+			let votes = [];
+			try {
+				const votesMod = await getVotesModule();
+				const loaded = await votesMod.loadAllVotes(votesDir);
+				votes = Array.isArray(loaded) ? loaded : [];
+			} catch {
+				votes = [];
+			}
+			const enriched = enrichGenerations(generations, votes);
+			sendJson(res, 200, { ...enriched, capture_dirs: captureSummaries });
 			return;
 		}
 		if (req.method === 'POST' && pathname === '/api/extract') return handleExtract(req, res);

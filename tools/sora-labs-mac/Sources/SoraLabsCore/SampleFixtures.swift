@@ -112,7 +112,7 @@ public enum SampleFixtures {
                 modality: "design",
                 tier: "strong",
                 groundHex: "#09090B",
-                accentHex: "#5E6AD2",
+                accentHex: "#3FCF95",
                 mode: "dark",
                 tags: ["hairline-grid", "keyboard-first", "tabular-mono"],
                 diagnosticsCount: 0,
@@ -283,7 +283,7 @@ public enum SampleFixtures {
                 confidence: 0.96,
                 groundHex: "#09090B",
                 surfaceHex: "#141418",
-                accentHex: "#5E6AD2",
+                accentHex: "#3FCF95",
                 inkHex: "#F4F4F5",
                 displayFont: "Inter Tight",
                 bodyFont: "Inter",
@@ -408,9 +408,9 @@ public enum SampleFixtures {
                 BrandColorToken(role: "--taste-surface", hex: "#141418", evidence: "Observed", contrastNote: "Elevated panel"),
                 BrandColorToken(role: "--taste-ink", hex: "#F4F4F5", evidence: "Observed", contrastNote: "17.4:1 on ground"),
                 BrandColorToken(role: "--taste-ink-soft", hex: "#9CA3AF", evidence: "Substituted", contrastNote: "7.2:1 WCAG AA"),
-                BrandColorToken(role: "--taste-accent", hex: "#5E6AD2", evidence: "Observed", contrastNote: "Single primary CTA")
+                BrandColorToken(role: "--taste-accent", hex: "#008E58", evidence: "Observed", contrastNote: "Single primary CTA")
             ],
-            ratioRule: "93% neutral dark surfaces / 5% hairline ink / 2% single indigo accent"
+            ratioRule: "93% neutral dark surfaces / 5% hairline ink / 2% single emerald accent"
         ),
         typography: BrandTypography(
             displayFont: "Inter Tight",
@@ -436,13 +436,13 @@ public enum SampleFixtures {
                 "Layer 1 · Ground #09090B",
                 "Layer 2 · Panel #141418 + 1px #FFFFFF14",
                 "Layer 3 · Popover .ultraThinMaterial + 1px #FFFFFF1F",
-                "Layer 4 · Primary CTA #FAFAFA / #5E6AD2"
+                "Layer 4 · Primary CTA #FAFAFA / #3FCF95"
             ]
         ),
         interactions: BrandInteractions(
             workingWidgets: ["Keyboard command palette", "Sortable issue list", "Filter pill bar"],
             staticMedia: ["Product workspace preview frame"],
-            focusStyle: "2px crisp #5E6AD2 outer ring with 2px offset"
+            focusStyle: "2px crisp #3FCF95 outer ring with 2px offset"
         ),
         structure: BrandStructure(
             landmarks: ["Top sticky translucent bar", "Hero asymmetric split", "Bento capability grid", "Footer 4-column index"],
@@ -502,8 +502,8 @@ public enum SampleFixtures {
                 dimension: "Palette & Contrast",
                 alignedPercent: 91,
                 status: "emerald",
-                referenceValue: "#09090B / #141418 / #5E6AD2",
-                candidateValue: "#0B0C10 / #15171E / #3B82F6"
+                referenceValue: "#09090B / #141418 / #3FCF95",
+                candidateValue: "#0B0C10 / #15171E / #008E58"
             ),
             VerificationDimensionScore(
                 dimension: "Typography & Scale",

@@ -426,4 +426,390 @@ struct ModelsTests {
         #expect(failedHealth == nil)
         #expect(offlineClient.connectionState.isOffline)
     }
+
+    @Test("Decodes HealthResponse from live server ok payload without status")
+    func decodesLiveHealthResponse() throws {
+        let json = """
+        {
+          "ok": true,
+          "version": "0.1.0",
+          "auth_required": false,
+          "reference_count": 101
+        }
+        """
+        let decoded = try JSONDecoder().decode(HealthResponse.self, from: Data(json.utf8))
+        #expect(decoded.status == "ok")
+        #expect(decoded.version == "0.1.0")
+        #expect(decoded.requiresPin == false)
+        #expect(decoded.referenceCount == 101)
+
+        let offlineJSON = """
+        { "ok": false, "version": "0.1.0" }
+        """
+        let offline = try JSONDecoder().decode(HealthResponse.self, from: Data(offlineJSON.utf8))
+        #expect(offline.status == "offline")
+    }
+
+    @Test("Decodes DeckResponse with pair_id, scenario_title, and relative media URLs")
+    func decodesLiveDeckAliases() throws {
+        let json = """
+        {
+          "mode": "pairwise",
+          "total": 1,
+          "pairs": [
+            {
+              "pair_id": "pair-APP-01-Gen-0-Gen-1",
+              "scenario_id": "APP-01",
+              "scenario_title": "Kopi Teduh POS",
+              "left": {
+                "id": "left-1",
+                "label": "Candidate A",
+                "generation": "Gen-0",
+                "image_url": "/api/media/runs/Gen-0/APP-01/render.png"
+              },
+              "right": {
+                "id": "right-1",
+                "title": "Candidate B",
+                "generation_id": "Gen-1",
+                "preview_image_url": "/api/media/references/x/crawl/hero.png"
+              }
+            }
+          ],
+          "cards": [
+            {
+              "id": "card-1",
+              "label": "Linear",
+              "hero_image_url": "/api/media/references/linear/crawl/hero.png"
+            }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(DeckResponse.self, from: Data(json.utf8))
+        #expect(decoded.pairs.count == 1)
+        #expect(decoded.pairs[0].id == "pair-APP-01-Gen-0-Gen-1")
+        #expect(decoded.pairs[0].prompt == "Kopi Teduh POS")
+        #expect(decoded.pairs[0].left.title == "Candidate A")
+        #expect(decoded.pairs[0].left.generationId == "Gen-0")
+        #expect(decoded.pairs[0].left.imageURL == "/api/media/runs/Gen-0/APP-01/render.png")
+        #expect(decoded.pairs[0].right.imageURL == "/api/media/references/x/crawl/hero.png")
+        #expect(decoded.cards[0].imageURL == "/api/media/references/linear/crawl/hero.png")
+    }
+
+    @Test("Decodes BrandSystemResponse from live server envelope and raw fallback")
+    func decodesBrandSystemEnvelope() throws {
+        let normalizedEnvelope = """
+        {
+          "slug": "stripe",
+          "metadata": {
+            "slug": "stripe",
+            "name": "Stripe",
+            "url": "https://stripe.com",
+            "tier": "strong",
+            "vertical": "Fintech & Commerce",
+            "preview_image_url": "/api/media/references/stripe/crawl/hero.png"
+          },
+          "normalized_brand_system": {
+            "slug": "stripe",
+            "source_url": "https://stripe.com",
+            "confidence_tier": "strong",
+            "hero_image_url": "/api/media/references/stripe/crawl/hero.png",
+            "overview": {
+              "title": "Stripe Design",
+              "summary": "Crisp fintech palette.",
+              "aesthetic_mode": "light",
+              "vertical": "Fintech & Commerce",
+              "evidence_notes": ["Observed"]
+            },
+            "colours": {
+              "tokens": [
+                { "role": "--ground", "hex": "#FFFFFF" }
+              ],
+              "ratio_rule": "95% neutral"
+            },
+            "taste_card": {
+              "title": "Stripe Card",
+              "ground_hex": "#FFFFFF",
+              "surface_hex": "#F6F9FC",
+              "ink_hex": "#0A2540",
+              "accent_hex": "#008E58",
+              "numeric_rules": ["8px grid"]
+            }
+          },
+          "brand_system": {
+            "source_url": "https://ignored.example"
+          },
+          "taste_card": "# Stripe\\nCrisp fintech",
+          "images": ["/api/media/references/stripe/crawl/hero.png"]
+        }
+        """
+        let decoded = try JSONDecoder().decode(BrandSystemResponse.self, from: Data(normalizedEnvelope.utf8))
+        #expect(decoded.slug == "stripe")
+        #expect(decoded.sourceURL == "https://stripe.com")
+        #expect(decoded.heroImageURL == "/api/media/references/stripe/crawl/hero.png")
+        #expect(decoded.overview.title == "Stripe Design")
+        #expect(decoded.colours.tokens.first?.hex == "#FFFFFF")
+        #expect(decoded.tasteCard.accentHex == "#008E58")
+
+        let rawEnvelope = """
+        {
+          "slug": "calm-ref",
+          "metadata": {
+            "name": "Calm Ref",
+            "url": "https://calm.example",
+            "tier": "good",
+            "mode": "dark",
+            "vertical": "SaaS",
+            "ground_hex": "#080A0C",
+            "accent_hex": "#3FCF95"
+          },
+          "brand_system": {
+            "colours": {
+              "tokens": [
+                { "role": "accent", "hex": "#3FCF95" }
+              ]
+            },
+            "typography": {
+              "display_font": "Inter Tight",
+              "body_font": "Inter"
+            }
+          },
+          "taste_card": "Raw markdown card",
+          "images": ["/api/media/references/calm-ref/crawl/hero.png"]
+        }
+        """
+        let rawDecoded = try JSONDecoder().decode(BrandSystemResponse.self, from: Data(rawEnvelope.utf8))
+        #expect(rawDecoded.slug == "calm-ref")
+        #expect(rawDecoded.sourceURL == "https://calm.example")
+        #expect(rawDecoded.heroImageURL == "/api/media/references/calm-ref/crawl/hero.png")
+        #expect(rawDecoded.overview.title == "Calm Ref")
+        #expect(rawDecoded.typography.displayFont == "Inter Tight")
+        #expect(rawDecoded.colours.tokens.first?.hex == "#3FCF95")
+    }
+
+    @Test("Decodes VerificationsListResponse and raw VerificationReport formats")
+    func decodesVerificationEnvelopesAndRaw() throws {
+        let json = """
+        {
+          "total": 2,
+          "verifications": [
+            {
+              "id": "ver-raw-1",
+              "mode": "inspired_layout",
+              "reference_name": "Obsidian",
+              "reference_url": "https://linear.app",
+              "candidate_label": "Candidate A",
+              "overall_aligned_pct": 82,
+              "dimensions": {
+                "palette": { "aligned_percent": 88, "reference_value": "#080A0C", "candidate_value": "#0D0F12" },
+                "typography": 76
+              },
+              "visual_identity": [
+                { "axis": "Restraint", "reference": "Calm", "candidate": "Clean", "aligned_pct": 84, "verdict": "Pass" }
+              ],
+              "fix_patch_prompt": "Tighten spacing."
+            },
+            {
+              "id": "ver-env-2",
+              "normalized_report": {
+                "id": "ver-env-2",
+                "mode": "clone",
+                "reference_name": "Stripe",
+                "candidate_label": "Candidate B",
+                "overall_aligned_percent": 91,
+                "dimensions": [
+                  { "dimension": "Palette", "aligned_percent": 91, "status": "emerald", "reference_value": "#FFF", "candidate_value": "#FFF" }
+                ],
+                "visual_identity": [],
+                "fix_patch_prompt": "Looks aligned."
+              }
+            }
+          ]
+        }
+        """
+        let list = try JSONDecoder().decode(VerificationsListResponse.self, from: Data(json.utf8))
+        #expect(list.total == 2)
+        #expect(list.verifications.count == 2)
+
+        let raw = list.verifications[0]
+        #expect(raw.id == "ver-raw-1")
+        #expect(raw.overallAlignedPercent == 82)
+        #expect(raw.dimensions.count == 2)
+        #expect(raw.visualIdentity.count == 1)
+        #expect(raw.visualIdentity[0].alignedPercent == 84)
+        #expect(raw.visualIdentity[0].referenceObservation == "Calm")
+
+        let env = list.verifications[1]
+        #expect(env.id == "ver-env-2")
+        #expect(env.mode == .clone)
+        #expect(env.overallAlignedPercent == 91)
+    }
+
+    @Test("Decodes resilient leaderboard, reference, generation, and vote optional fields")
+    func decodesResilientFallbacks() throws {
+        let lbJSON = """
+        {
+          "rankings": [
+            { "id": "gen-2" }
+          ],
+          "disagreements": [
+            {
+              "scenario_id": "APP-04",
+              "expert_winner": "Gen-2",
+              "llm_winner": "Gen-1",
+              "reason_tags": ["contrast"]
+            }
+          ],
+          "coach_digest": [
+            { "tag": "spacing_rhythm", "count": 4, "hint": "Increase padding" }
+          ]
+        }
+        """
+        let lb = try JSONDecoder().decode(LeaderboardResponse.self, from: Data(lbJSON.utf8))
+        #expect(lb.rankings[0].name == "gen-2")
+        #expect(lb.rankings[0].tier == "good")
+        #expect(lb.rankings[0].mu == 1500)
+        #expect(lb.rankings[0].phi == 350)
+        #expect(lb.disagreements[0].itemA == "Gen-2")
+        #expect(lb.disagreements[0].itemB == "Gen-1")
+        #expect(lb.disagreements[0].expertSplit == "Split")
+        #expect(lb.disagreements[0].topReasons == ["contrast"])
+        #expect(lb.coachDigest[0].recommendation == "Increase padding")
+        #expect(lb.coachDigest[0].share == 0.0)
+
+        let refJSON = """
+        {
+          "slug": "minimal-ref",
+          "title": "Minimal Ref",
+          "url": "https://minimal.example",
+          "hero_image_url": "/api/media/references/minimal-ref/crawl/hero.png"
+        }
+        """
+        let ref = try JSONDecoder().decode(ReferenceSummary.self, from: Data(refJSON.utf8))
+        #expect(ref.name == "Minimal Ref")
+        #expect(ref.sourceURL == "https://minimal.example")
+        #expect(ref.previewImageURL == "/api/media/references/minimal-ref/crawl/hero.png")
+        #expect(ref.accentHex != "#5E6AD2")
+
+        let genJSON = """
+        {
+          "generations": [
+            { "gen_id": "Gen-3" }
+          ]
+        }
+        """
+        let gens = try JSONDecoder().decode(GenerationsResponse.self, from: Data(genJSON.utf8))
+        #expect(gens.generations[0].genId == "Gen-3")
+        #expect(gens.cliHelpers.isEmpty)
+
+        let vote = VotePayload(
+            mode: "duel",
+            targetId: "pair-1",
+            decision: .preferLeft,
+            subjectType: "sora_gen",
+            leftId: "left-1",
+            rightId: "right-1",
+            expertId: "mario",
+            expertRole: "design_lead"
+        )
+        let voteObj = try JSONSerialization.jsonObject(with: JSONEncoder().encode(vote)) as? [String: Any]
+        #expect(voteObj?["subject_type"] as? String == "sora_gen")
+        #expect(voteObj?["left_id"] as? String == "left-1")
+        #expect(voteObj?["right_id"] as? String == "right-1")
+    }
+
+    @Test("Resolves relative media URLs, fetches image bytes, and strips raw errors")
+    @MainActor
+    func resolvesMediaAndFormatsFriendlyErrors() async throws {
+        actor Capture {
+            var request: URLRequest?
+            func set(_ req: URLRequest) { request = req }
+        }
+        let capture = Capture()
+        let sampleBytes = Data([0x89, 0x50, 0x4E, 0x47])
+
+        let client = LabAPIClient(
+            serverURL: "http://127.0.0.1:4310",
+            lanPin: "1234",
+            loader: { req in
+                await capture.set(req)
+                let url = req.url ?? URL(fileURLWithPath: "/")
+                guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                    throw LabAPIError.invalidResponse
+                }
+                if url.path == "/api/verifications" {
+                    return (Data("{\"total\":0,\"verifications\":[]}".utf8), response)
+                }
+                if url.path == "/api/deck" {
+                    return (Data("{\"mode\":\"duel\",\"pairs\":[]}".utf8), response)
+                }
+                return (sampleBytes, response)
+            }
+        )
+
+        #expect(
+            client.resolveMediaURL("/api/media/references/x/crawl/hero.png")?.absoluteString
+                == "http://127.0.0.1:4310/api/media/references/x/crawl/hero.png"
+        )
+        #expect(
+            client.resolveMediaURL("https://cdn.example.com/a.png")?.absoluteString
+                == "https://cdn.example.com/a.png"
+        )
+
+        let data = try await client.fetchImageData(for: "/api/media/references/x/crawl/hero.png")
+        #expect(data == sampleBytes)
+        let imageReq = await capture.request
+        #expect(imageReq?.value(forHTTPHeaderField: "X-Sora-Pin") == "1234")
+        #expect(imageReq?.value(forHTTPHeaderField: "Accept") == "image/*")
+
+        let deck = try await client.fetchDeck(mode: .duel, subject: "sora_gen", vertical: "SaaS")
+        #expect(deck.pairs.isEmpty)
+        let deckReq = await capture.request
+        #expect(deckReq?.url?.query?.contains("subject=sora_gen") == true)
+
+        let verifications = try await client.fetchVerifications()
+        #expect(verifications.total == 0)
+
+        let httpMsg = client.friendlyErrorMessage(for: LabAPIError.httpError(statusCode: 500, message: "boom"))
+        #expect(!httpMsg.contains("500"))
+        #expect(!httpMsg.contains("HTTP"))
+
+        let decodeMsg = client.friendlyErrorMessage(for: LabAPIError.decodingFailed("keyNotFound(CodingKeys.foo)"))
+        #expect(!decodeMsg.contains("CodingKey"))
+        #expect(!decodeMsg.contains("keyNotFound"))
+    }
+
+    @Test("Provides calm plain-English labels for modes, reasons, tiers, and status")
+    func plainEnglishLabels() {
+        #expect(DeckMode.duel.plainTitle == "Compare A vs B")
+        #expect(DeckMode.triage.plainTitle == "Review Library")
+
+        #expect(VoteReasonTag.typographyScale.plainLabel == "Type scale")
+        #expect(VoteReasonTag.spacingRhythm.plainLabel == "Spacing")
+        #expect(VoteReasonTag.colorSlop.plainLabel == "Colors")
+        #expect(VoteReasonTag.contrast.plainLabel == "Contrast")
+        #expect(VoteReasonTag.layoutOverflow.plainLabel == "Overflow")
+        #expect(VoteReasonTag.hierarchy.plainLabel == "Hierarchy")
+
+        #expect(VerificationMode.clone.plainLabel == "Match reference brand")
+        #expect(VerificationMode.inspiredLayout.plainLabel == "Keep Nomi brand")
+
+        #expect(SoraFormatters.plainTierLabel("s") == "Top Pick")
+        #expect(SoraFormatters.plainTierLabel("gold") == "Top Pick")
+        #expect(SoraFormatters.plainTierLabel("strong") == "Top Pick")
+        #expect(SoraFormatters.plainTierLabel("a") == "Strong")
+        #expect(SoraFormatters.plainTierLabel("silver") == "Strong")
+        #expect(SoraFormatters.plainTierLabel("good") == "Strong")
+        #expect(SoraFormatters.plainTierLabel("b") == "Good")
+        #expect(SoraFormatters.plainTierLabel("standard") == "Good")
+        #expect(SoraFormatters.plainTierLabel("related") == "Good")
+        #expect(SoraFormatters.plainTierLabel("discovery") == "Explore")
+        #expect(SoraFormatters.plainTierLabel("capture") == "Generated")
+        #expect(SoraFormatters.plainTierLabel("sora_gen") == "Generated")
+        #expect(SoraFormatters.plainTierLabel("experimental") == "Experimental")
+
+        #expect(LabConnectionState.checking.statusLabel == "Checking…")
+        #expect(LabConnectionState.connected(SampleFixtures.health).statusLabel == "Connected · 100 sites")
+        #expect(LabConnectionState.offline("timeout").statusLabel == "Offline")
+        #expect(LabConnectionState.offlinePreview.statusLabel == "Sample data")
+    }
 }

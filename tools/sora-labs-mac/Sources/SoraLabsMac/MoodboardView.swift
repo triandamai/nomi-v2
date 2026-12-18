@@ -6,67 +6,85 @@ struct MoodboardView: View {
 
     @State private var references: [ReferenceSummary] = []
     @State private var verticals: [String] = []
-    @State private var searchText: String = ""
-    @State private var selectedVertical: String = "all"
-    @State private var selectedTier: String = "all"
-    @State private var selectedMode: String = "all"
-    @State private var isLoading: Bool = false
+    @State private var searchText = ""
+    @State private var selectedVertical = "all"
+    @State private var selectedMode = "all"
+    @State private var isLoading = false
     @State private var errorMessage: String?
 
+    @State private var showExtractSheet = false
     @State private var selectedReference: ReferenceSummary?
     @State private var selectedDetail: BrandSystemResponse?
-    @State private var isLoadingDetail: Bool = false
+    @State private var isLoadingDetail = false
+    @State private var detailErrorMessage: String?
 
     private let columns = [
-        GridItem(.adaptive(minimum: 270, maximum: 360), spacing: 14)
+        GridItem(.adaptive(minimum: 290, maximum: 380), spacing: 16)
     ]
 
     var body: some View {
-        VStack(spacing: 14) {
-            filterHeader
+        VStack(alignment: .leading, spacing: 16) {
+            NomiSectionHeader(
+                title: "Reference library",
+                subtitle: "Browse extracted websites and inspect their design systems."
+            ) {
+                HStack(spacing: 8) {
+                    NomiPill(
+                        text: "\(filteredReferences.count) of \(references.count) sites",
+                        tone: .neutral
+                    )
+
+                    Button {
+                        Task { await loadReferences() }
+                    } label: {
+                        Label("Refresh", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(NomiButtonStyle(variant: .secondary, size: .compact))
+
+                    Button {
+                        showExtractSheet = true
+                    } label: {
+                        Label("Extract URL", systemImage: "plus")
+                    }
+                    .buttonStyle(NomiButtonStyle(variant: .primary, size: .compact))
+                }
+            }
+
+            filterBar
 
             if let errorMessage {
-                Text(errorMessage)
-                    .font(.system(size: 12))
-                    .foregroundStyle(StudioPalette.amber)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text(errorMessage)
+                        .font(.system(size: 12.5))
+                }
+                .foregroundStyle(NomiPalette.warn)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    NomiPalette.warnSoft,
+                    in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                )
             }
 
-            if isLoading {
-                ProgressView("Loading taste references…")
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if filteredReferences.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "square.grid.3x3.slash")
-                        .font(.system(size: 32))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                    Text("No references match your filters")
-                        .font(.system(size: 15, weight: .semibold))
-                    Button("Clear Filters") {
-                        searchText = ""
-                        selectedVertical = "all"
-                        selectedTier = "all"
-                        selectedMode = "all"
-                    }
-                    .buttonStyle(.bordered)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(filteredReferences) { ref in
-                            referenceCard(ref)
-                                .onTapGesture {
-                                    openDetail(for: ref)
-                                }
-                        }
-                    }
-                    .padding(.bottom, 20)
-                }
-            }
+            contentArea
         }
-        .padding(20)
-        .background(StudioPalette.canvas)
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(NomiPalette.bg)
+        .sheet(isPresented: $showExtractSheet) {
+            ExtractURLSheet(
+                client: client,
+                onExtracted: { _ in
+                    Task { await loadReferences() }
+                },
+                onDismiss: {
+                    showExtractSheet = false
+                }
+            )
+        }
         .sheet(item: $selectedReference) { ref in
             referenceDetailSheet(ref)
         }
@@ -75,258 +93,216 @@ struct MoodboardView: View {
         }
     }
 
-    private var filterHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("100-Reference Taste Moodboard")
-                        .font(.system(size: 20, weight: .semibold))
-                    Text("Filter curated product systems and aesthetic sheets by vertical, confidence tier, and ground mode.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                }
-                Spacer()
-                Text("\(filteredReferences.count) / \(references.count) refs")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .monospacedDigit()
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(StudioPalette.panel, in: Capsule())
-                    .overlay(Capsule().strokeBorder(StudioPalette.hairline, lineWidth: 1))
-
-                Button {
-                    Task { await loadReferences() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-            }
-
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(StudioPalette.inkMuted)
-                    TextField("Search name, font, hex, tag…", text: $searchText)
-                        .textFieldStyle(.plain)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(StudioPalette.panel, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(StudioPalette.hairline, lineWidth: 1))
-
-                Picker("Vertical", selection: $selectedVertical) {
-                    Text("All Verticals").tag("all")
-                    ForEach(verticals, id: \.self) { v in
-                        Text(v).tag(v)
-                    }
-                }
-                .frame(width: 210)
-
-                Picker("Tier", selection: $selectedTier) {
-                    Text("All Tiers").tag("all")
-                    ForEach(ConfidenceTier.allCases) { tier in
-                        Text(tier.rawValue.capitalized).tag(tier.rawValue)
-                    }
-                }
-                .frame(width: 140)
-
-                Picker("Mode", selection: $selectedMode) {
-                    Text("All Modes").tag("all")
-                    Text("Dark").tag("dark")
-                    Text("Light").tag("light")
-                }
-                .frame(width: 120)
-            }
-        }
-    }
-
-    private func referenceCard(_ ref: ReferenceSummary) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ZStack(alignment: .topTrailing) {
-                RenderPreviewCanvas(
-                    title: ref.name,
-                    subtitle: ref.vertical,
-                    imageURL: ref.previewImageURL,
-                    imageBase64: nil,
-                    groundHex: ref.groundHex,
-                    accentHex: ref.accentHex,
-                    mode: ref.mode,
-                    tags: ref.tags,
-                    height: 155
-                )
-
-                TierBadge(tier: ref.tier)
-                    .padding(10)
-            }
-
+    private var filterBar: some View {
+        HStack(spacing: 12) {
             HStack(spacing: 8) {
-                swatchChip(hex: ref.groundHex, label: "Ground")
-                if let surface = ref.surfaceHex {
-                    swatchChip(hex: surface, label: "Surface")
-                }
-                swatchChip(hex: ref.accentHex, label: "Accent")
-                Spacer()
-                if let confidence = ref.confidence {
-                    Text("\(Int((confidence * 100).rounded()))%")
-                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(StudioPalette.inkMuted)
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 13))
+                    .foregroundStyle(NomiPalette.text3)
+                TextField("Search websites, fonts, or styles…", text: $searchText)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .foregroundStyle(NomiPalette.text)
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(NomiPalette.text3)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                NomiPalette.surface,
+                in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                    .strokeBorder(NomiPalette.border, lineWidth: 1)
+            )
 
-            if let displayFont = ref.displayFont {
-                HStack(spacing: 6) {
-                    Image(systemName: "textformat")
-                        .font(.system(size: 11))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                    Text("\(displayFont)\(ref.bodyFont.map { " / \($0)" } ?? "")")
-                        .font(.system(size: 11, weight: .medium))
-                        .lineLimit(1)
+            Picker("Vertical", selection: $selectedVertical) {
+                Text("All categories").tag("all")
+                ForEach(verticals, id: \.self) { vertical in
+                    Text(vertical).tag(vertical)
                 }
             }
+            .labelsHidden()
+            .frame(width: 210)
 
-            if let bestFor = ref.bestFor {
-                Text(bestFor)
-                    .font(.system(size: 11))
-                    .foregroundStyle(StudioPalette.inkMuted)
-                    .lineLimit(2)
-            }
+            modeSegmentedToggle
         }
-        .studioCard(padding: 12)
-        .contentShape(Rectangle())
     }
 
-    private func swatchChip(hex: String, label: String) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 3)
-                .fill(Color(soraHex: hex))
-                .frame(width: 12, height: 12)
-                .overlay(RoundedRectangle(cornerRadius: 3).strokeBorder(StudioPalette.hairlineStrong, lineWidth: 1))
-            Text(hex)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundStyle(StudioPalette.inkMuted)
+    private var modeSegmentedToggle: some View {
+        HStack(spacing: 2) {
+            ForEach([("all", "All"), ("light", "Light"), ("dark", "Dark")], id: \.0) { value, label in
+                let isActive = selectedMode == value
+                Button {
+                    selectedMode = value
+                } label: {
+                    Text(label)
+                        .font(.system(size: 12, weight: isActive ? .semibold : .medium))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .foregroundStyle(isActive ? NomiPalette.text : NomiPalette.text2)
+                        .background(
+                            isActive ? NomiPalette.surface : Color.clear,
+                            in: RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                                .strokeBorder(isActive ? NomiPalette.border : Color.clear, lineWidth: 1)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
         }
-        .help(label)
+        .padding(3)
+        .background(
+            NomiPalette.surface2,
+            in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                .strokeBorder(NomiPalette.border, lineWidth: 1)
+        )
+    }
+
+    @ViewBuilder
+    private var contentArea: some View {
+        if isLoading && references.isEmpty {
+            VStack(spacing: 10) {
+                ProgressView()
+                Text("Loading reference sites…")
+                    .font(.system(size: 13))
+                    .foregroundStyle(NomiPalette.text2)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if filteredReferences.isEmpty {
+            let hasFilters = !searchText.isEmpty || selectedVertical != "all" || selectedMode != "all"
+            VStack {
+                NomiEmptyState(
+                    icon: hasFilters ? "magnifyingglass" : "square.grid.2x2",
+                    title: hasFilters ? "No matching websites" : "No reference websites yet",
+                    message: hasFilters
+                        ? "Try clearing your search or picking a different category or appearance."
+                        : "Add a website URL to extract its colors, typography, layout, and screenshot.",
+                    actionTitle: hasFilters ? "Clear filters" : "Extract URL",
+                    action: {
+                        if hasFilters {
+                            searchText = ""
+                            selectedVertical = "all"
+                            selectedMode = "all"
+                        } else {
+                            showExtractSheet = true
+                        }
+                    }
+                )
+                .frame(maxWidth: 460)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            ScrollView {
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(filteredReferences) { ref in
+                        ReferenceLibraryCard(client: client, reference: ref) {
+                            openDetail(for: ref)
+                        }
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+        }
     }
 
     @ViewBuilder
     private func referenceDetailSheet(_ ref: ReferenceSummary) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(ref.name)
-                            .font(.system(size: 20, weight: .semibold))
-                        TierBadge(tier: ref.tier)
-                    }
-                    Text("\(ref.vertical) · \(ref.slug)")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(StudioPalette.inkMuted)
-                }
-                Spacer()
-                Button("Close") {
-                    selectedReference = nil
-                }
-                .keyboardShortcut(.cancelAction)
-            }
-
+        Group {
             if isLoadingDetail {
-                ProgressView("Loading extracted brand system…")
-                    .frame(maxWidth: .infinity, minHeight: 260)
-            } else if let detail = selectedDetail {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        Text(detail.overview.summary)
-                            .font(.system(size: 13))
-
-                        HStack(spacing: 12) {
-                            ForEach(detail.colours.tokens) { token in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    RoundedRectangle(cornerRadius: 8)
-                                        .fill(Color(soraHex: token.hex))
-                                        .frame(width: 84, height: 42)
-                                        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(StudioPalette.hairlineStrong, lineWidth: 1))
-                                    Text(token.role)
-                                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                                    Text(token.hex)
-                                        .font(.system(size: 10, design: .monospaced))
-                                        .foregroundStyle(StudioPalette.inkMuted)
-                                }
-                            }
-                        }
-
-                        if !detail.brandIdentity.avoidRules.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Avoid Rules")
-                                    .font(.system(size: 13, weight: .semibold))
-                                ForEach(detail.brandIdentity.avoidRules, id: \.self) { rule in
-                                    Label(rule, systemImage: "nosign")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(StudioPalette.amber)
-                                }
-                            }
-                            .studioCard(padding: 12)
-                        }
-
-                        if !detail.tasteCard.numericRules.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Numeric Craft Rules")
-                                    .font(.system(size: 13, weight: .semibold))
-                                ForEach(detail.tasteCard.numericRules, id: \.self) { rule in
-                                    Label(rule, systemImage: "ruler")
-                                        .font(.system(size: 12, design: .monospaced))
-                                }
-                            }
-                            .studioCard(padding: 12)
-                        }
-                    }
-                }
-            } else {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(ref.bestFor ?? "No extended brand system file found for this reference.")
+                VStack(spacing: 12) {
+                    ProgressView()
+                    Text("Loading \(ref.name)…")
                         .font(.system(size: 13))
-                    HStack(spacing: 12) {
-                        swatchChip(hex: ref.groundHex, label: "Ground")
-                        swatchChip(hex: ref.accentHex, label: "Accent")
-                    }
+                        .foregroundStyle(NomiPalette.text2)
                 }
-                .studioCard()
+                .frame(width: 960, height: 640)
+                .background(NomiPalette.bg)
+            } else if let detail = selectedDetail {
+                BrandSystemInspectorView(
+                    system: detail,
+                    client: client,
+                    titleOverride: ref.name,
+                    onClose: {
+                        selectedReference = nil
+                    }
+                )
+                .frame(minWidth: 960, minHeight: 640)
+            } else {
+                VStack(spacing: 16) {
+                    HStack {
+                        Spacer()
+                        Button {
+                            selectedReference = nil
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 12, weight: .semibold))
+                        }
+                        .buttonStyle(NomiButtonStyle(variant: .ghost, size: .compact))
+                        .keyboardShortcut(.cancelAction)
+                    }
+                    NomiEmptyState(
+                        icon: "doc.text.magnifyingglass",
+                        title: ref.name,
+                        message: detailErrorMessage ?? (ref.bestFor ?? "Detailed design system notes aren't available for this site yet."),
+                        actionTitle: "Close",
+                        action: {
+                            selectedReference = nil
+                        }
+                    )
+                    .frame(maxWidth: 460)
+                    Spacer()
+                }
+                .padding(24)
+                .frame(width: 640, height: 420)
+                .background(NomiPalette.bg)
             }
         }
-        .padding(24)
-        .frame(minWidth: 720, minHeight: 460)
-        .background(StudioPalette.canvas)
     }
 
     private var filteredReferences: [ReferenceSummary] {
         references.filter { ref in
             let matchesVertical = selectedVertical == "all" || ref.vertical == selectedVertical
-            let matchesTier = selectedTier == "all" || ref.tier.lowercased() == selectedTier.lowercased()
             let matchesMode = selectedMode == "all" || ref.mode.lowercased() == selectedMode.lowercased()
-            let q = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            let matchesQuery: Bool
-            if q.isEmpty {
-                matchesQuery = true
-            } else {
-                let haystack = [
-                    ref.name,
-                    ref.slug,
-                    ref.vertical,
-                    ref.displayFont ?? "",
-                    ref.bodyFont ?? "",
-                    ref.bestFor ?? "",
-                    ref.groundHex,
-                    ref.accentHex
-                ] + ref.tags
-                matchesQuery = haystack.joined(separator: " ").lowercased().contains(q)
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            guard !query.isEmpty else {
+                return matchesVertical && matchesMode
             }
-            return matchesVertical && matchesTier && matchesMode && matchesQuery
+            let haystack = ([
+                ref.name,
+                ref.slug,
+                ref.vertical,
+                ref.mode,
+                ref.displayFont ?? "",
+                ref.bodyFont ?? "",
+                ref.bestFor ?? "",
+                ref.groundHex,
+                ref.accentHex
+            ] + ref.tags)
+                .joined(separator: " ")
+                .lowercased()
+            return matchesVertical && matchesMode && haystack.contains(query)
         }
     }
 
     private func openDetail(for ref: ReferenceSummary) {
         selectedReference = ref
         selectedDetail = nil
+        detailErrorMessage = nil
         isLoadingDetail = true
 
         Task {
@@ -335,8 +311,52 @@ struct MoodboardView: View {
                 selectedDetail = SampleFixtures.brandSystem
                 return
             }
-            selectedDetail = try? await client.fetchReferenceDetail(slug: ref.slug)
+            do {
+                selectedDetail = try await client.fetchReferenceDetail(slug: ref.slug)
+            } catch {
+                detailErrorMessage = client.friendlyErrorMessage(for: error)
+                selectedDetail = fallbackBrandSystem(for: ref)
+            }
         }
+    }
+
+    private func fallbackBrandSystem(for ref: ReferenceSummary) -> BrandSystemResponse {
+        var tokens: [BrandColorToken] = [
+            BrandColorToken(role: "Background", hex: ref.groundHex)
+        ]
+        if let surface = ref.surfaceHex, !surface.isEmpty {
+            tokens.append(BrandColorToken(role: "Surface", hex: surface))
+        }
+        if let ink = ref.inkHex, !ink.isEmpty {
+            tokens.append(BrandColorToken(role: "Text", hex: ink))
+        }
+        tokens.append(BrandColorToken(role: "Accent", hex: ref.accentHex))
+
+        return BrandSystemResponse(
+            slug: ref.slug,
+            sourceURL: ref.sourceURL ?? "",
+            confidenceTier: ref.tier,
+            heroImageURL: ref.previewImageURL,
+            overview: BrandOverview(
+                title: ref.name,
+                summary: ref.bestFor ?? "",
+                aestheticMode: ref.mode,
+                vertical: ref.vertical
+            ),
+            brandIdentity: BrandIdentity(brandName: ref.name),
+            colours: BrandColours(tokens: tokens),
+            typography: BrandTypography(
+                displayFont: ref.displayFont ?? "",
+                bodyFont: ref.bodyFont ?? ""
+            ),
+            tasteCard: TasteCardSummary(
+                title: ref.name,
+                groundHex: ref.groundHex,
+                surfaceHex: ref.surfaceHex ?? ref.groundHex,
+                inkHex: ref.inkHex ?? (ref.mode.lowercased() == "light" ? "#111827" : "#F3F4F6"),
+                accentHex: ref.accentHex
+            )
+        )
     }
 
     private func loadReferences() async {
@@ -354,12 +374,103 @@ struct MoodboardView: View {
         do {
             let response = try await client.fetchReferences()
             references = response.references
-            let allVerticals = response.verticals.isEmpty
+            let sourceVerticals = response.verticals.isEmpty
                 ? Array(Set(response.references.map(\.vertical)))
                 : response.verticals
-            verticals = allVerticals.sorted()
+            verticals = sourceVerticals.sorted()
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = client.friendlyErrorMessage(for: error)
         }
+    }
+}
+
+private struct ReferenceLibraryCard: View {
+    let client: LabAPIClient
+    let reference: ReferenceSummary
+    let onTap: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                NomiMediaFrame(
+                    client: client,
+                    imageURL: reference.previewImageURL,
+                    imageBase64: nil,
+                    title: reference.name,
+                    subtitle: reference.vertical,
+                    groundHex: reference.groundHex,
+                    accentHex: reference.accentHex,
+                    mode: reference.mode,
+                    height: 175,
+                    aspectFill: true
+                )
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .center, spacing: 8) {
+                        Text(reference.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(NomiPalette.text)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        NomiPill(
+                            text: plainModeLabel,
+                            tone: .neutral
+                        )
+                    }
+
+                    Text(reference.vertical)
+                        .font(.system(size: 12))
+                        .foregroundStyle(NomiPalette.text2)
+                        .lineLimit(1)
+                }
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        colorDot(reference.groundHex)
+                        if let surfaceHex = reference.surfaceHex, !surfaceHex.isEmpty {
+                            colorDot(surfaceHex)
+                        }
+                        colorDot(reference.accentHex)
+                    }
+
+                    if let displayFont = reference.displayFont, !displayFont.isEmpty {
+                        Text(displayFont)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(NomiPalette.text2)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 0)
+                }
+            }
+            .nomiCard(padding: 12, cornerRadius: NomiRadius.lg, elevated: isHovering)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .animation(.easeOut(duration: 0.14), value: isHovering)
+    }
+
+    private var plainModeLabel: String {
+        switch reference.mode.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "light":
+            return "Light"
+        case "dark":
+            return "Dark"
+        default:
+            return "Mixed"
+        }
+    }
+
+    private func colorDot(_ hex: String) -> some View {
+        Circle()
+            .fill(Color(soraHex: hex))
+            .frame(width: 12, height: 12)
+            .overlay(
+                Circle()
+                    .strokeBorder(NomiPalette.borderStrong, lineWidth: 1)
+            )
     }
 }

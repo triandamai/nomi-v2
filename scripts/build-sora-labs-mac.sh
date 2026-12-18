@@ -46,6 +46,13 @@ mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/SoraLabsMac"
 chmod +x "$MACOS_DIR/SoraLabsMac"
 
+for LOGO in nomi-logo-light.webp nomi-logo-dark.webp; do
+	SRC="$REPO_ROOT/frontend-new/static/brand/$LOGO"
+	if [[ -f "$SRC" ]]; then
+		cp "$SRC" "$RESOURCES_DIR/$LOGO"
+	fi
+done
+
 cat > "$CONTENTS_DIR/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

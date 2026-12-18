@@ -14,6 +14,7 @@ public struct HealthResponse: Codable, Sendable, Equatable {
 
     public enum CodingKeys: String, CodingKey {
         case status
+        case ok
         case service
         case version
         case uptimeSeconds = "uptime_seconds"
@@ -21,6 +22,7 @@ public struct HealthResponse: Codable, Sendable, Equatable {
         case referenceCount = "reference_count"
         case voteCount = "vote_count"
         case requiresPin = "requires_pin"
+        case authRequired = "auth_required"
         case generations
     }
 
@@ -45,6 +47,35 @@ public struct HealthResponse: Codable, Sendable, Equatable {
         self.requiresPin = requiresPin
         self.generations = generations
     }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedStatus = try container.decodeIfPresent(String.self, forKey: .status)
+        let ok = try container.decodeIfPresent(Bool.self, forKey: .ok)
+        self.status = decodedStatus ?? ((ok ?? false) ? "ok" : "offline")
+        self.service = try container.decodeIfPresent(String.self, forKey: .service)
+        self.version = try container.decodeIfPresent(String.self, forKey: .version)
+        self.uptimeSeconds = try container.decodeIfPresent(Double.self, forKey: .uptimeSeconds)
+        self.corpusCount = try container.decodeIfPresent(Int.self, forKey: .corpusCount)
+        self.referenceCount = try container.decodeIfPresent(Int.self, forKey: .referenceCount)
+        self.voteCount = try container.decodeIfPresent(Int.self, forKey: .voteCount)
+        self.requiresPin = try container.decodeIfPresent(Bool.self, forKey: .requiresPin)
+            ?? container.decodeIfPresent(Bool.self, forKey: .authRequired)
+        self.generations = try container.decodeIfPresent([String].self, forKey: .generations)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(status, forKey: .status)
+        try container.encodeIfPresent(service, forKey: .service)
+        try container.encodeIfPresent(version, forKey: .version)
+        try container.encodeIfPresent(uptimeSeconds, forKey: .uptimeSeconds)
+        try container.encodeIfPresent(corpusCount, forKey: .corpusCount)
+        try container.encodeIfPresent(referenceCount, forKey: .referenceCount)
+        try container.encodeIfPresent(voteCount, forKey: .voteCount)
+        try container.encodeIfPresent(requiresPin, forKey: .requiresPin)
+        try container.encodeIfPresent(generations, forKey: .generations)
+    }
 }
 
 /// Active swipe arena deck mode.
@@ -60,6 +91,15 @@ public enum DeckMode: String, Codable, Sendable, CaseIterable, Identifiable {
             return "Pairwise Gen Duel"
         case .triage:
             return "Reference Triage"
+        }
+    }
+
+    public var plainTitle: String {
+        switch self {
+        case .duel:
+            return "Compare A vs B"
+        case .triage:
+            return "Review Library"
         }
     }
 }
@@ -115,8 +155,10 @@ public struct DeckPair: Codable, Sendable, Equatable, Identifiable {
 
     public enum CodingKeys: String, CodingKey {
         case id
+        case pairId = "pair_id"
         case scenarioId = "scenario_id"
         case prompt
+        case scenarioTitle = "scenario_title"
         case modality
         case left
         case right
@@ -136,6 +178,29 @@ public struct DeckPair: Codable, Sendable, Equatable, Identifiable {
         self.modality = modality
         self.left = left
         self.right = right
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.left = try container.decode(DeckCard.self, forKey: .left)
+        self.right = try container.decode(DeckCard.self, forKey: .right)
+        let rawId = try container.decodeIfPresent(String.self, forKey: .id)
+            ?? container.decodeIfPresent(String.self, forKey: .pairId)
+        self.id = rawId ?? "pair-\(left.id)-\(right.id)"
+        self.scenarioId = try container.decodeIfPresent(String.self, forKey: .scenarioId)
+        self.prompt = try container.decodeIfPresent(String.self, forKey: .prompt)
+            ?? container.decodeIfPresent(String.self, forKey: .scenarioTitle)
+        self.modality = try container.decodeIfPresent(String.self, forKey: .modality)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encodeIfPresent(scenarioId, forKey: .scenarioId)
+        try container.encodeIfPresent(prompt, forKey: .prompt)
+        try container.encodeIfPresent(modality, forKey: .modality)
+        try container.encode(left, forKey: .left)
+        try container.encode(right, forKey: .right)
     }
 }
 
@@ -163,14 +228,18 @@ public struct DeckCard: Codable, Sendable, Equatable, Identifiable {
     public enum CodingKeys: String, CodingKey {
         case id
         case title
+        case label
         case subtitle
         case slug
         case scenarioId = "scenario_id"
         case generationId = "generation_id"
+        case generation
         case vertical
         case modality
         case tier
         case imageURL = "image_url"
+        case previewImageURL = "preview_image_url"
+        case heroImageURL = "hero_image_url"
         case imageBase64 = "image_base64"
         case prompt
         case groundHex = "ground_hex"
@@ -224,15 +293,20 @@ public struct DeckCard: Codable, Sendable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.id = try container.decode(String.self, forKey: .id)
-        self.title = try container.decode(String.self, forKey: .title)
+        self.title = try container.decodeIfPresent(String.self, forKey: .title)
+            ?? container.decodeIfPresent(String.self, forKey: .label)
+            ?? id
         self.subtitle = try container.decodeIfPresent(String.self, forKey: .subtitle)
         self.slug = try container.decodeIfPresent(String.self, forKey: .slug)
         self.scenarioId = try container.decodeIfPresent(String.self, forKey: .scenarioId)
         self.generationId = try container.decodeIfPresent(String.self, forKey: .generationId)
+            ?? container.decodeIfPresent(String.self, forKey: .generation)
         self.vertical = try container.decodeIfPresent(String.self, forKey: .vertical)
         self.modality = try container.decodeIfPresent(String.self, forKey: .modality)
         self.tier = try container.decodeIfPresent(String.self, forKey: .tier)
         self.imageURL = try container.decodeIfPresent(String.self, forKey: .imageURL)
+            ?? container.decodeIfPresent(String.self, forKey: .previewImageURL)
+            ?? container.decodeIfPresent(String.self, forKey: .heroImageURL)
         self.imageBase64 = try container.decodeIfPresent(String.self, forKey: .imageBase64)
         self.prompt = try container.decodeIfPresent(String.self, forKey: .prompt)
         self.groundHex = try container.decodeIfPresent(String.self, forKey: .groundHex)
@@ -241,6 +315,28 @@ public struct DeckCard: Codable, Sendable, Equatable, Identifiable {
         self.tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
         self.diagnosticsCount = try container.decodeIfPresent(Int.self, forKey: .diagnosticsCount)
         self.adherenceScore = try container.decodeIfPresent(Double.self, forKey: .adherenceScore)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(title, forKey: .title)
+        try container.encodeIfPresent(subtitle, forKey: .subtitle)
+        try container.encodeIfPresent(slug, forKey: .slug)
+        try container.encodeIfPresent(scenarioId, forKey: .scenarioId)
+        try container.encodeIfPresent(generationId, forKey: .generationId)
+        try container.encodeIfPresent(vertical, forKey: .vertical)
+        try container.encodeIfPresent(modality, forKey: .modality)
+        try container.encodeIfPresent(tier, forKey: .tier)
+        try container.encodeIfPresent(imageURL, forKey: .imageURL)
+        try container.encodeIfPresent(imageBase64, forKey: .imageBase64)
+        try container.encodeIfPresent(prompt, forKey: .prompt)
+        try container.encodeIfPresent(groundHex, forKey: .groundHex)
+        try container.encodeIfPresent(accentHex, forKey: .accentHex)
+        try container.encodeIfPresent(mode, forKey: .mode)
+        try container.encode(tags, forKey: .tags)
+        try container.encodeIfPresent(diagnosticsCount, forKey: .diagnosticsCount)
+        try container.encodeIfPresent(adherenceScore, forKey: .adherenceScore)
     }
 }
 
@@ -271,6 +367,23 @@ public enum VoteReasonTag: String, Codable, Sendable, CaseIterable, Identifiable
             return "Hierarchy"
         }
     }
+
+    public var plainLabel: String {
+        switch self {
+        case .typographyScale:
+            return "Type scale"
+        case .spacingRhythm:
+            return "Spacing"
+        case .colorSlop:
+            return "Colors"
+        case .contrast:
+            return "Contrast"
+        case .layoutOverflow:
+            return "Overflow"
+        case .hierarchy:
+            return "Hierarchy"
+        }
+    }
 }
 
 /// Supported swipe vote outcomes.
@@ -290,6 +403,9 @@ public struct VotePayload: Codable, Sendable, Equatable {
     public let decision: VoteDecision
     public let winnerId: String?
     public let loserId: String?
+    public let subjectType: String?
+    public let leftId: String?
+    public let rightId: String?
     public let reasonTags: [String]
     public let expertId: String
     public let expertRole: String
@@ -302,6 +418,9 @@ public struct VotePayload: Codable, Sendable, Equatable {
         case decision
         case winnerId = "winner_id"
         case loserId = "loser_id"
+        case subjectType = "subject_type"
+        case leftId = "left_id"
+        case rightId = "right_id"
         case reasonTags = "reason_tags"
         case expertId = "expert_id"
         case expertRole = "expert_role"
@@ -315,6 +434,9 @@ public struct VotePayload: Codable, Sendable, Equatable {
         decision: VoteDecision,
         winnerId: String? = nil,
         loserId: String? = nil,
+        subjectType: String? = nil,
+        leftId: String? = nil,
+        rightId: String? = nil,
         reasonTags: [String] = [],
         expertId: String,
         expertRole: String,
@@ -326,6 +448,9 @@ public struct VotePayload: Codable, Sendable, Equatable {
         self.decision = decision
         self.winnerId = winnerId
         self.loserId = loserId
+        self.subjectType = subjectType
+        self.leftId = leftId
+        self.rightId = rightId
         self.reasonTags = reasonTags
         self.expertId = expertId
         self.expertRole = expertRole
@@ -459,6 +584,23 @@ public struct LeaderboardRanking: Codable, Sendable, Equatable, Identifiable {
         self.winRate = winRate
         self.superLikes = superLikes
     }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = try container.decode(String.self, forKey: .id)
+        self.name = try container.decodeIfPresent(String.self, forKey: .name) ?? id
+        self.vertical = try container.decodeIfPresent(String.self, forKey: .vertical)
+        self.tier = try container.decodeIfPresent(String.self, forKey: .tier) ?? "good"
+        self.mu = try container.decodeIfPresent(Double.self, forKey: .mu) ?? 1500
+        self.phi = try container.decodeIfPresent(Double.self, forKey: .phi) ?? 350
+        self.sigma = try container.decodeIfPresent(Double.self, forKey: .sigma)
+        self.wins = try container.decodeIfPresent(Int.self, forKey: .wins) ?? 0
+        self.losses = try container.decodeIfPresent(Int.self, forKey: .losses) ?? 0
+        self.ties = try container.decodeIfPresent(Int.self, forKey: .ties)
+        self.matches = try container.decodeIfPresent(Int.self, forKey: .matches)
+        self.winRate = try container.decodeIfPresent(Double.self, forKey: .winRate) ?? 0
+        self.superLikes = try container.decodeIfPresent(Int.self, forKey: .superLikes)
+    }
 }
 
 /// Pairwise expert disagreement spotlight item.
@@ -476,10 +618,13 @@ public struct DisagreementItem: Codable, Sendable, Equatable, Identifiable {
         case id
         case itemA = "item_a"
         case itemB = "item_b"
+        case expertWinner = "expert_winner"
+        case llmWinner = "llm_winner"
         case scenarioId = "scenario_id"
         case expertSplit = "expert_split"
         case entropy
         case topReasons = "top_reasons"
+        case reasonTags = "reason_tags"
         case summary
     }
 
@@ -505,14 +650,36 @@ public struct DisagreementItem: Codable, Sendable, Equatable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try container.decode(String.self, forKey: .id)
-        self.itemA = try container.decode(String.self, forKey: .itemA)
-        self.itemB = try container.decode(String.self, forKey: .itemB)
-        self.scenarioId = try container.decodeIfPresent(String.self, forKey: .scenarioId)
-        self.expertSplit = try container.decode(String.self, forKey: .expertSplit)
+        let decodedItemA = try container.decodeIfPresent(String.self, forKey: .itemA)
+            ?? container.decodeIfPresent(String.self, forKey: .expertWinner)
+            ?? "Candidate A"
+        let decodedItemB = try container.decodeIfPresent(String.self, forKey: .itemB)
+            ?? container.decodeIfPresent(String.self, forKey: .llmWinner)
+            ?? "Candidate B"
+        let scenario = try container.decodeIfPresent(String.self, forKey: .scenarioId)
+        self.id = try container.decodeIfPresent(String.self, forKey: .id)
+            ?? "\(scenario ?? "pair")-\(decodedItemA)-\(decodedItemB)"
+        self.itemA = decodedItemA
+        self.itemB = decodedItemB
+        self.scenarioId = scenario
+        self.expertSplit = try container.decodeIfPresent(String.self, forKey: .expertSplit) ?? "Split"
         self.entropy = try container.decodeIfPresent(Double.self, forKey: .entropy)
-        self.topReasons = try container.decodeIfPresent([String].self, forKey: .topReasons) ?? []
+        self.topReasons = try container.decodeIfPresent([String].self, forKey: .topReasons)
+            ?? container.decodeIfPresent([String].self, forKey: .reasonTags)
+            ?? []
         self.summary = try container.decodeIfPresent(String.self, forKey: .summary)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(itemA, forKey: .itemA)
+        try container.encode(itemB, forKey: .itemB)
+        try container.encodeIfPresent(scenarioId, forKey: .scenarioId)
+        try container.encode(expertSplit, forKey: .expertSplit)
+        try container.encodeIfPresent(entropy, forKey: .entropy)
+        try container.encode(topReasons, forKey: .topReasons)
+        try container.encodeIfPresent(summary, forKey: .summary)
     }
 }
 
@@ -531,6 +698,7 @@ public struct CoachDigestItem: Codable, Sendable, Equatable, Identifiable {
         case share
         case targetGene = "target_gene"
         case recommendation
+        case hint
     }
 
     public init(
@@ -545,6 +713,26 @@ public struct CoachDigestItem: Codable, Sendable, Equatable, Identifiable {
         self.share = share
         self.targetGene = targetGene
         self.recommendation = recommendation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.tag = try container.decode(String.self, forKey: .tag)
+        self.count = try container.decodeIfPresent(Int.self, forKey: .count) ?? 0
+        self.share = try container.decodeIfPresent(Double.self, forKey: .share) ?? 0.0
+        self.targetGene = try container.decodeIfPresent(String.self, forKey: .targetGene)
+        self.recommendation = try container.decodeIfPresent(String.self, forKey: .recommendation)
+            ?? container.decodeIfPresent(String.self, forKey: .hint)
+            ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tag, forKey: .tag)
+        try container.encode(count, forKey: .count)
+        try container.encode(share, forKey: .share)
+        try container.encodeIfPresent(targetGene, forKey: .targetGene)
+        try container.encode(recommendation, forKey: .recommendation)
     }
 }
 
@@ -599,6 +787,7 @@ public struct ReferenceSummary: Codable, Sendable, Equatable, Identifiable {
     public enum CodingKeys: String, CodingKey {
         case slug
         case name
+        case title
         case vertical
         case mode
         case tier
@@ -611,7 +800,10 @@ public struct ReferenceSummary: Codable, Sendable, Equatable, Identifiable {
         case bodyFont = "body_font"
         case bestFor = "best_for"
         case sourceURL = "source_url"
+        case url
         case previewImageURL = "preview_image_url"
+        case heroImageURL = "hero_image_url"
+        case imageURL = "image_url"
         case tags
     }
 
@@ -654,21 +846,46 @@ public struct ReferenceSummary: Codable, Sendable, Equatable, Identifiable {
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.slug = try container.decode(String.self, forKey: .slug)
-        self.name = try container.decode(String.self, forKey: .name)
+        self.name = try container.decodeIfPresent(String.self, forKey: .name)
+            ?? container.decodeIfPresent(String.self, forKey: .title)
+            ?? slug
         self.vertical = try container.decodeIfPresent(String.self, forKey: .vertical) ?? "general"
         self.mode = try container.decodeIfPresent(String.self, forKey: .mode) ?? "dark"
         self.tier = try container.decodeIfPresent(String.self, forKey: .tier) ?? "related"
         self.confidence = try container.decodeIfPresent(Double.self, forKey: .confidence)
-        self.groundHex = try container.decodeIfPresent(String.self, forKey: .groundHex) ?? "#0B0C0F"
+        self.groundHex = try container.decodeIfPresent(String.self, forKey: .groundHex) ?? "#080A0C"
         self.surfaceHex = try container.decodeIfPresent(String.self, forKey: .surfaceHex)
-        self.accentHex = try container.decodeIfPresent(String.self, forKey: .accentHex) ?? "#3B82F6"
+        self.accentHex = try container.decodeIfPresent(String.self, forKey: .accentHex) ?? "#3FCF95"
         self.inkHex = try container.decodeIfPresent(String.self, forKey: .inkHex)
         self.displayFont = try container.decodeIfPresent(String.self, forKey: .displayFont)
         self.bodyFont = try container.decodeIfPresent(String.self, forKey: .bodyFont)
         self.bestFor = try container.decodeIfPresent(String.self, forKey: .bestFor)
         self.sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
+            ?? container.decodeIfPresent(String.self, forKey: .url)
         self.previewImageURL = try container.decodeIfPresent(String.self, forKey: .previewImageURL)
+            ?? container.decodeIfPresent(String.self, forKey: .heroImageURL)
+            ?? container.decodeIfPresent(String.self, forKey: .imageURL)
         self.tags = try container.decodeIfPresent([String].self, forKey: .tags) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(slug, forKey: .slug)
+        try container.encode(name, forKey: .name)
+        try container.encode(vertical, forKey: .vertical)
+        try container.encode(mode, forKey: .mode)
+        try container.encode(tier, forKey: .tier)
+        try container.encodeIfPresent(confidence, forKey: .confidence)
+        try container.encode(groundHex, forKey: .groundHex)
+        try container.encodeIfPresent(surfaceHex, forKey: .surfaceHex)
+        try container.encode(accentHex, forKey: .accentHex)
+        try container.encodeIfPresent(inkHex, forKey: .inkHex)
+        try container.encodeIfPresent(displayFont, forKey: .displayFont)
+        try container.encodeIfPresent(bodyFont, forKey: .bodyFont)
+        try container.encodeIfPresent(bestFor, forKey: .bestFor)
+        try container.encodeIfPresent(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(previewImageURL, forKey: .previewImageURL)
+        try container.encode(tags, forKey: .tags)
     }
 }
 
@@ -678,6 +895,7 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
     public let sourceURL: String
     public let extractedAt: String?
     public let confidenceTier: String?
+    public let heroImageURL: String?
     public let overview: BrandOverview
     public let brandIdentity: BrandIdentity
     public let colours: BrandColours
@@ -699,6 +917,7 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         case sourceURL = "source_url"
         case extractedAt = "extracted_at"
         case confidenceTier = "confidence_tier"
+        case heroImageURL = "hero_image_url"
         case overview
         case brandIdentity = "brand_identity"
         case colours
@@ -716,11 +935,92 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         case tasteCard = "taste_card"
     }
 
+    private enum EnvelopeKeys: String, CodingKey {
+        case slug
+        case metadata
+        case normalizedBrandSystem = "normalized_brand_system"
+        case brandSystem = "brand_system"
+        case images
+    }
+
+    private struct MetadataSnippet: Decodable {
+        let slug: String?
+        let name: String?
+        let title: String?
+        let url: String?
+        let sourceURL: String?
+        let tier: String?
+        let mode: String?
+        let vertical: String?
+        let groundHex: String?
+        let surfaceHex: String?
+        let inkHex: String?
+        let accentHex: String?
+        let previewImageURL: String?
+
+        enum CodingKeys: String, CodingKey {
+            case slug, name, title, url, tier, mode, vertical
+            case sourceURL = "source_url"
+            case groundHex = "ground_hex"
+            case surfaceHex = "surface_hex"
+            case inkHex = "ink_hex"
+            case accentHex = "accent_hex"
+            case previewImageURL = "preview_image_url"
+        }
+    }
+
+    private struct FlatBrandPayload: Decodable {
+        let slug: String?
+        let sourceURL: String?
+        let extractedAt: String?
+        let confidenceTier: String?
+        let heroImageURL: String?
+        let overview: BrandOverview?
+        let brandIdentity: BrandIdentity?
+        let colours: BrandColours?
+        let typography: BrandTypography?
+        let surfaces: BrandSurfaces?
+        let layout: BrandLayout?
+        let elevation: BrandElevation?
+        let interactions: BrandInteractions?
+        let structure: BrandStructure?
+        let motionDesign: BrandMotionDesign?
+        let navigation: BrandNavigation?
+        let icons: BrandIcons?
+        let pageSections: [PageSectionItem]?
+        let websiteAssets: [WebsiteAssetItem]?
+        let tasteCard: TasteCardSummary?
+
+        enum CodingKeys: String, CodingKey {
+            case slug
+            case sourceURL = "source_url"
+            case extractedAt = "extracted_at"
+            case confidenceTier = "confidence_tier"
+            case heroImageURL = "hero_image_url"
+            case overview
+            case brandIdentity = "brand_identity"
+            case colours
+            case typography
+            case surfaces
+            case layout
+            case elevation
+            case interactions
+            case structure
+            case motionDesign = "motion_design"
+            case navigation
+            case icons
+            case pageSections = "page_sections"
+            case websiteAssets = "website_assets"
+            case tasteCard = "taste_card"
+        }
+    }
+
     public init(
         slug: String? = nil,
         sourceURL: String,
         extractedAt: String? = nil,
         confidenceTier: String? = nil,
+        heroImageURL: String? = nil,
         overview: BrandOverview = BrandOverview(),
         brandIdentity: BrandIdentity = BrandIdentity(),
         colours: BrandColours = BrandColours(),
@@ -741,6 +1041,7 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         self.sourceURL = sourceURL
         self.extractedAt = extractedAt
         self.confidenceTier = confidenceTier
+        self.heroImageURL = heroImageURL
         self.overview = overview
         self.brandIdentity = brandIdentity
         self.colours = colours
@@ -756,6 +1057,91 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         self.pageSections = pageSections
         self.websiteAssets = websiteAssets
         self.tasteCard = tasteCard
+    }
+
+    public init(from decoder: Decoder) throws {
+        let env = try decoder.container(keyedBy: EnvelopeKeys.self)
+        let normalized = try? env.decodeIfPresent(FlatBrandPayload.self, forKey: .normalizedBrandSystem)
+        let raw = try? env.decodeIfPresent(FlatBrandPayload.self, forKey: .brandSystem)
+        let meta = try? env.decodeIfPresent(MetadataSnippet.self, forKey: .metadata)
+        let images = (try? env.decodeIfPresent([String].self, forKey: .images)) ?? []
+
+        let hasEnvelope = normalized != nil || raw != nil || meta != nil
+        let sourcePayload: FlatBrandPayload?
+        if hasEnvelope {
+            sourcePayload = normalized ?? raw
+        } else {
+            sourcePayload = try FlatBrandPayload(from: decoder)
+        }
+
+        let resolvedSlug = sourcePayload?.slug
+            ?? (try? env.decodeIfPresent(String.self, forKey: .slug))
+            ?? meta?.slug
+        let resolvedSourceURL = sourcePayload?.sourceURL
+            ?? meta?.sourceURL
+            ?? meta?.url
+            ?? ""
+        let resolvedHero = sourcePayload?.heroImageURL
+            ?? meta?.previewImageURL
+            ?? images.first
+        let fallbackTitle = meta?.name ?? meta?.title ?? resolvedSlug ?? ""
+        let resolvedOverview = sourcePayload?.overview ?? BrandOverview(
+            title: fallbackTitle,
+            aestheticMode: meta?.mode ?? "dark",
+            vertical: meta?.vertical ?? "general"
+        )
+        let resolvedTasteCard = sourcePayload?.tasteCard ?? TasteCardSummary(
+            title: fallbackTitle,
+            groundHex: meta?.groundHex ?? "#080A0C",
+            surfaceHex: meta?.surfaceHex ?? "#131519",
+            inkHex: meta?.inkHex ?? "#EEF0F3",
+            accentHex: meta?.accentHex ?? "#3FCF95"
+        )
+
+        self.slug = resolvedSlug
+        self.sourceURL = resolvedSourceURL
+        self.extractedAt = sourcePayload?.extractedAt
+        self.confidenceTier = sourcePayload?.confidenceTier ?? meta?.tier
+        self.heroImageURL = resolvedHero
+        self.overview = resolvedOverview
+        self.brandIdentity = sourcePayload?.brandIdentity ?? BrandIdentity()
+        self.colours = sourcePayload?.colours ?? BrandColours()
+        self.typography = sourcePayload?.typography ?? BrandTypography()
+        self.surfaces = sourcePayload?.surfaces ?? BrandSurfaces()
+        self.layout = sourcePayload?.layout ?? BrandLayout()
+        self.elevation = sourcePayload?.elevation ?? BrandElevation()
+        self.interactions = sourcePayload?.interactions ?? BrandInteractions()
+        self.structure = sourcePayload?.structure ?? BrandStructure()
+        self.motionDesign = sourcePayload?.motionDesign ?? BrandMotionDesign()
+        self.navigation = sourcePayload?.navigation ?? BrandNavigation()
+        self.icons = sourcePayload?.icons ?? BrandIcons()
+        self.pageSections = sourcePayload?.pageSections ?? []
+        self.websiteAssets = sourcePayload?.websiteAssets ?? []
+        self.tasteCard = resolvedTasteCard
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(slug, forKey: .slug)
+        try container.encode(sourceURL, forKey: .sourceURL)
+        try container.encodeIfPresent(extractedAt, forKey: .extractedAt)
+        try container.encodeIfPresent(confidenceTier, forKey: .confidenceTier)
+        try container.encodeIfPresent(heroImageURL, forKey: .heroImageURL)
+        try container.encode(overview, forKey: .overview)
+        try container.encode(brandIdentity, forKey: .brandIdentity)
+        try container.encode(colours, forKey: .colours)
+        try container.encode(typography, forKey: .typography)
+        try container.encode(surfaces, forKey: .surfaces)
+        try container.encode(layout, forKey: .layout)
+        try container.encode(elevation, forKey: .elevation)
+        try container.encode(interactions, forKey: .interactions)
+        try container.encode(structure, forKey: .structure)
+        try container.encode(motionDesign, forKey: .motionDesign)
+        try container.encode(navigation, forKey: .navigation)
+        try container.encode(icons, forKey: .icons)
+        try container.encode(pageSections, forKey: .pageSections)
+        try container.encode(websiteAssets, forKey: .websiteAssets)
+        try container.encode(tasteCard, forKey: .tasteCard)
     }
 }
 
@@ -787,6 +1173,15 @@ public struct BrandOverview: Codable, Sendable, Equatable {
         self.vertical = vertical
         self.evidenceNotes = evidenceNotes
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.summary = try c.decodeIfPresent(String.self, forKey: .summary) ?? ""
+        self.aestheticMode = try c.decodeIfPresent(String.self, forKey: .aestheticMode) ?? "dark"
+        self.vertical = try c.decodeIfPresent(String.self, forKey: .vertical) ?? "general"
+        self.evidenceNotes = try c.decodeIfPresent([String].self, forKey: .evidenceNotes) ?? []
+    }
 }
 
 public struct BrandIdentity: Codable, Sendable, Equatable {
@@ -812,6 +1207,14 @@ public struct BrandIdentity: Codable, Sendable, Equatable {
         self.voiceTone = voiceTone
         self.visualArchetype = visualArchetype
         self.avoidRules = avoidRules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.brandName = try c.decodeIfPresent(String.self, forKey: .brandName) ?? ""
+        self.voiceTone = try c.decodeIfPresent(String.self, forKey: .voiceTone) ?? ""
+        self.visualArchetype = try c.decodeIfPresent(String.self, forKey: .visualArchetype) ?? ""
+        self.avoidRules = try c.decodeIfPresent([String].self, forKey: .avoidRules) ?? []
     }
 }
 
@@ -850,6 +1253,12 @@ public struct BrandColours: Codable, Sendable, Equatable {
         self.tokens = tokens
         self.ratioRule = ratioRule
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.tokens = try c.decodeIfPresent([BrandColorToken].self, forKey: .tokens) ?? []
+        self.ratioRule = try c.decodeIfPresent(String.self, forKey: .ratioRule) ?? ""
+    }
 }
 
 public struct BrandTypography: Codable, Sendable, Equatable {
@@ -880,6 +1289,15 @@ public struct BrandTypography: Codable, Sendable, Equatable {
         self.openLicenseSwap = openLicenseSwap
         self.scaleSteps = scaleSteps
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.displayFont = try c.decodeIfPresent(String.self, forKey: .displayFont) ?? ""
+        self.bodyFont = try c.decodeIfPresent(String.self, forKey: .bodyFont) ?? ""
+        self.monoFont = try c.decodeIfPresent(String.self, forKey: .monoFont) ?? ""
+        self.openLicenseSwap = try c.decodeIfPresent(String.self, forKey: .openLicenseSwap)
+        self.scaleSteps = try c.decodeIfPresent([String].self, forKey: .scaleSteps) ?? []
+    }
 }
 
 public struct BrandSurfaces: Codable, Sendable, Equatable {
@@ -897,6 +1315,13 @@ public struct BrandSurfaces: Codable, Sendable, Equatable {
         self.radiusScale = radiusScale
         self.borderStyle = borderStyle
         self.materialNotes = materialNotes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.radiusScale = try c.decodeIfPresent([String].self, forKey: .radiusScale) ?? []
+        self.borderStyle = try c.decodeIfPresent(String.self, forKey: .borderStyle) ?? ""
+        self.materialNotes = try c.decodeIfPresent(String.self, forKey: .materialNotes) ?? ""
     }
 }
 
@@ -924,6 +1349,14 @@ public struct BrandLayout: Codable, Sendable, Equatable {
         self.spacingRhythm = spacingRhythm
         self.columnProportions = columnProportions
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.containerMaxWidth = try c.decodeIfPresent(String.self, forKey: .containerMaxWidth) ?? ""
+        self.gridSystem = try c.decodeIfPresent(String.self, forKey: .gridSystem) ?? ""
+        self.spacingRhythm = try c.decodeIfPresent(String.self, forKey: .spacingRhythm) ?? ""
+        self.columnProportions = try c.decodeIfPresent(String.self, forKey: .columnProportions) ?? ""
+    }
 }
 
 public struct BrandElevation: Codable, Sendable, Equatable {
@@ -938,6 +1371,12 @@ public struct BrandElevation: Codable, Sendable, Equatable {
     public init(shadowStrategy: String = "", layeringStack: [String] = []) {
         self.shadowStrategy = shadowStrategy
         self.layeringStack = layeringStack
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.shadowStrategy = try c.decodeIfPresent(String.self, forKey: .shadowStrategy) ?? ""
+        self.layeringStack = try c.decodeIfPresent([String].self, forKey: .layeringStack) ?? []
     }
 }
 
@@ -957,6 +1396,13 @@ public struct BrandInteractions: Codable, Sendable, Equatable {
         self.staticMedia = staticMedia
         self.focusStyle = focusStyle
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.workingWidgets = try c.decodeIfPresent([String].self, forKey: .workingWidgets) ?? []
+        self.staticMedia = try c.decodeIfPresent([String].self, forKey: .staticMedia) ?? []
+        self.focusStyle = try c.decodeIfPresent(String.self, forKey: .focusStyle) ?? ""
+    }
 }
 
 public struct BrandStructure: Codable, Sendable, Equatable {
@@ -971,6 +1417,12 @@ public struct BrandStructure: Codable, Sendable, Equatable {
     public init(landmarks: [String] = [], headingHierarchy: [String] = []) {
         self.landmarks = landmarks
         self.headingHierarchy = headingHierarchy
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.landmarks = try c.decodeIfPresent([String].self, forKey: .landmarks) ?? []
+        self.headingHierarchy = try c.decodeIfPresent([String].self, forKey: .headingHierarchy) ?? []
     }
 }
 
@@ -1002,6 +1454,15 @@ public struct BrandMotionDesign: Codable, Sendable, Equatable {
         self.scrollReveal = scrollReveal
         self.easingCurve = easingCurve
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.onLoad = try c.decodeIfPresent(String.self, forKey: .onLoad) ?? ""
+        self.hover = try c.decodeIfPresent(String.self, forKey: .hover) ?? ""
+        self.press = try c.decodeIfPresent(String.self, forKey: .press) ?? ""
+        self.scrollReveal = try c.decodeIfPresent(String.self, forKey: .scrollReveal) ?? ""
+        self.easingCurve = try c.decodeIfPresent(String.self, forKey: .easingCurve) ?? ""
+    }
 }
 
 public struct BrandNavigation: Codable, Sendable, Equatable {
@@ -1020,6 +1481,13 @@ public struct BrandNavigation: Codable, Sendable, Equatable {
         self.items = items
         self.mobilePattern = mobilePattern
     }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.pattern = try c.decodeIfPresent(String.self, forKey: .pattern) ?? ""
+        self.items = try c.decodeIfPresent([String].self, forKey: .items) ?? []
+        self.mobilePattern = try c.decodeIfPresent(String.self, forKey: .mobilePattern) ?? ""
+    }
 }
 
 public struct BrandIcons: Codable, Sendable, Equatable {
@@ -1037,6 +1505,13 @@ public struct BrandIcons: Codable, Sendable, Equatable {
         self.library = library
         self.strokeWeight = strokeWeight
         self.sizingRule = sizingRule
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.library = try c.decodeIfPresent(String.self, forKey: .library) ?? ""
+        self.strokeWeight = try c.decodeIfPresent(String.self, forKey: .strokeWeight) ?? ""
+        self.sizingRule = try c.decodeIfPresent(String.self, forKey: .sizingRule) ?? ""
     }
 }
 
@@ -1105,10 +1580,10 @@ public struct TasteCardSummary: Codable, Sendable, Equatable {
 
     public init(
         title: String = "",
-        groundHex: String = "#0B0C0F",
-        surfaceHex: String = "#14171F",
-        inkHex: String = "#F4F5F7",
-        accentHex: String = "#3B82F6",
+        groundHex: String = "#080A0C",
+        surfaceHex: String = "#131519",
+        inkHex: String = "#EEF0F3",
+        accentHex: String = "#3FCF95",
         numericRules: [String] = []
     ) {
         self.title = title
@@ -1117,6 +1592,16 @@ public struct TasteCardSummary: Codable, Sendable, Equatable {
         self.inkHex = inkHex
         self.accentHex = accentHex
         self.numericRules = numericRules
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        self.groundHex = try c.decodeIfPresent(String.self, forKey: .groundHex) ?? "#080A0C"
+        self.surfaceHex = try c.decodeIfPresent(String.self, forKey: .surfaceHex) ?? "#131519"
+        self.inkHex = try c.decodeIfPresent(String.self, forKey: .inkHex) ?? "#EEF0F3"
+        self.accentHex = try c.decodeIfPresent(String.self, forKey: .accentHex) ?? "#3FCF95"
+        self.numericRules = try c.decodeIfPresent([String].self, forKey: .numericRules) ?? []
     }
 }
 
@@ -1133,6 +1618,15 @@ public enum VerificationMode: String, Codable, Sendable, CaseIterable, Identifia
             return "Clone Fidelity"
         case .inspiredLayout:
             return "Inspired Layout"
+        }
+    }
+
+    public var plainLabel: String {
+        switch self {
+        case .clone:
+            return "Match reference brand"
+        case .inspiredLayout:
+            return "Keep Nomi brand"
         }
     }
 }
@@ -1205,7 +1699,10 @@ public struct VisualIdentityAxis: Codable, Sendable, Equatable, Identifiable {
         case axis
         case referenceObservation = "reference_observation"
         case candidateObservation = "candidate_observation"
+        case reference
+        case candidate
         case alignedPercent = "aligned_percent"
+        case alignedPct = "aligned_pct"
         case verdict
     }
 
@@ -1221,6 +1718,47 @@ public struct VisualIdentityAxis: Codable, Sendable, Equatable, Identifiable {
         self.candidateObservation = candidateObservation
         self.alignedPercent = alignedPercent
         self.verdict = verdict
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.axis = try c.decodeIfPresent(String.self, forKey: .axis) ?? "Visual"
+        self.referenceObservation = try c.decodeIfPresent(String.self, forKey: .referenceObservation)
+            ?? c.decodeIfPresent(String.self, forKey: .reference)
+            ?? ""
+        self.candidateObservation = try c.decodeIfPresent(String.self, forKey: .candidateObservation)
+            ?? c.decodeIfPresent(String.self, forKey: .candidate)
+            ?? ""
+        self.alignedPercent = try c.decodeIfPresent(Int.self, forKey: .alignedPercent)
+            ?? c.decodeIfPresent(Int.self, forKey: .alignedPct)
+            ?? 0
+        self.verdict = try c.decodeIfPresent(String.self, forKey: .verdict) ?? ""
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(axis, forKey: .axis)
+        try c.encode(referenceObservation, forKey: .referenceObservation)
+        try c.encode(candidateObservation, forKey: .candidateObservation)
+        try c.encode(alignedPercent, forKey: .alignedPercent)
+        try c.encode(verdict, forKey: .verdict)
+    }
+}
+
+public struct VerificationsListResponse: Codable, Sendable, Equatable {
+    public let total: Int
+    public let verifications: [VerificationReport]
+
+    public init(total: Int? = nil, verifications: [VerificationReport] = []) {
+        self.verifications = verifications
+        self.total = total ?? verifications.count
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let items = try c.decodeIfPresent([VerificationReport].self, forKey: .verifications) ?? []
+        self.verifications = items
+        self.total = try c.decodeIfPresent(Int.self, forKey: .total) ?? items.count
     }
 }
 
@@ -1246,12 +1784,112 @@ public struct VerificationReport: Codable, Sendable, Equatable {
         case referenceURL = "reference_url"
         case candidateLabel = "candidate_label"
         case overallAlignedPercent = "overall_aligned_percent"
+        case overallAlignedPct = "overall_aligned_pct"
         case dimensions
         case deviations
         case visualIdentity = "visual_identity"
         case fixPatchPrompt = "fix_patch_prompt"
         case referencePreviewURL = "reference_preview_url"
         case candidatePreviewURL = "candidate_preview_url"
+    }
+
+    private enum EnvelopeKeys: String, CodingKey {
+        case id
+        case normalizedReport = "normalized_report"
+    }
+
+    private struct RawDimensionValue: Decodable {
+        let alignedPercent: Int?
+        let alignedPct: Int?
+        let status: String?
+        let referenceValue: String?
+        let candidateValue: String?
+
+        enum CodingKeys: String, CodingKey {
+            case alignedPercent = "aligned_percent"
+            case alignedPct = "aligned_pct"
+            case status
+            case referenceValue = "reference_value"
+            case candidateValue = "candidate_value"
+        }
+    }
+
+    private struct DynamicKey: CodingKey {
+        var stringValue: String
+        var intValue: Int?
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { return nil }
+    }
+
+    private struct FlatReport: Decodable {
+        let id: String?
+        let mode: VerificationMode?
+        let referenceName: String?
+        let referenceURL: String?
+        let candidateLabel: String?
+        let overallAlignedPercent: Int?
+        let dimensions: [VerificationDimensionScore]
+        let deviations: [VerificationDeviation]
+        let visualIdentity: [VisualIdentityAxis]
+        let fixPatchPrompt: String?
+        let referencePreviewURL: String?
+        let candidatePreviewURL: String?
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.id = try c.decodeIfPresent(String.self, forKey: .id)
+            if let modeStr = try c.decodeIfPresent(String.self, forKey: .mode) {
+                self.mode = VerificationMode(rawValue: modeStr) ?? .inspiredLayout
+            } else {
+                self.mode = .inspiredLayout
+            }
+            self.referenceName = try c.decodeIfPresent(String.self, forKey: .referenceName)
+            self.referenceURL = try c.decodeIfPresent(String.self, forKey: .referenceURL)
+            self.candidateLabel = try c.decodeIfPresent(String.self, forKey: .candidateLabel)
+            self.overallAlignedPercent = try c.decodeIfPresent(Int.self, forKey: .overallAlignedPercent)
+                ?? c.decodeIfPresent(Int.self, forKey: .overallAlignedPct)
+            self.deviations = (try? c.decodeIfPresent([VerificationDeviation].self, forKey: .deviations)) ?? []
+            self.visualIdentity = (try? c.decodeIfPresent([VisualIdentityAxis].self, forKey: .visualIdentity)) ?? []
+            self.fixPatchPrompt = try c.decodeIfPresent(String.self, forKey: .fixPatchPrompt)
+            self.referencePreviewURL = try c.decodeIfPresent(String.self, forKey: .referencePreviewURL)
+            self.candidatePreviewURL = try c.decodeIfPresent(String.self, forKey: .candidatePreviewURL)
+
+            if let arrayDims = try? c.decodeIfPresent([VerificationDimensionScore].self, forKey: .dimensions) {
+                self.dimensions = arrayDims
+            } else if let dictContainer = try? c.nestedContainer(keyedBy: DynamicKey.self, forKey: .dimensions) {
+                var parsed: [VerificationDimensionScore] = []
+                for key in dictContainer.allKeys.sorted(by: { $0.stringValue < $1.stringValue }) {
+                    let label = key.stringValue.replacingOccurrences(of: "_", with: " ").capitalized
+                    if let pct = try? dictContainer.decode(Int.self, forKey: key) {
+                        let tone = AlignmentTone.forPercent(pct).rawValue
+                        parsed.append(
+                            VerificationDimensionScore(
+                                dimension: label,
+                                alignedPercent: pct,
+                                status: tone,
+                                referenceValue: "",
+                                candidateValue: ""
+                            )
+                        )
+                    } else if let obj = try? dictContainer.decode(RawDimensionValue.self, forKey: key) {
+                        let pct = obj.alignedPercent ?? obj.alignedPct ?? 0
+                        let tone = obj.status ?? AlignmentTone.forPercent(pct).rawValue
+                        parsed.append(
+                            VerificationDimensionScore(
+                                dimension: label,
+                                alignedPercent: pct,
+                                status: tone,
+                                referenceValue: obj.referenceValue ?? "",
+                                candidateValue: obj.candidateValue ?? ""
+                            )
+                        )
+                    }
+                }
+                self.dimensions = parsed
+            } else {
+                self.dimensions = []
+            }
+        }
     }
 
     public init(
@@ -1281,6 +1919,49 @@ public struct VerificationReport: Codable, Sendable, Equatable {
         self.referencePreviewURL = referencePreviewURL
         self.candidatePreviewURL = candidatePreviewURL
     }
+
+    public init(from decoder: Decoder) throws {
+        let env = try decoder.container(keyedBy: EnvelopeKeys.self)
+        let envelopeId = try? env.decodeIfPresent(String.self, forKey: .id)
+        let report: FlatReport
+        if let wrapped = try? env.decodeIfPresent(FlatReport.self, forKey: .normalizedReport) {
+            report = wrapped
+        } else {
+            report = try FlatReport(from: decoder)
+        }
+        let averagePercent = report.dimensions.isEmpty
+            ? 0
+            : report.dimensions.map(\.alignedPercent).reduce(0, +) / report.dimensions.count
+
+        self.id = report.id ?? envelopeId
+        self.mode = report.mode ?? .inspiredLayout
+        self.referenceName = report.referenceName ?? "Reference"
+        self.referenceURL = report.referenceURL
+        self.candidateLabel = report.candidateLabel ?? "Candidate"
+        self.overallAlignedPercent = report.overallAlignedPercent ?? averagePercent
+        self.dimensions = report.dimensions
+        self.deviations = report.deviations
+        self.visualIdentity = report.visualIdentity
+        self.fixPatchPrompt = report.fixPatchPrompt ?? ""
+        self.referencePreviewURL = report.referencePreviewURL
+        self.candidatePreviewURL = report.candidatePreviewURL
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encode(mode, forKey: .mode)
+        try c.encode(referenceName, forKey: .referenceName)
+        try c.encodeIfPresent(referenceURL, forKey: .referenceURL)
+        try c.encode(candidateLabel, forKey: .candidateLabel)
+        try c.encode(overallAlignedPercent, forKey: .overallAlignedPercent)
+        try c.encode(dimensions, forKey: .dimensions)
+        try c.encode(deviations, forKey: .deviations)
+        try c.encode(visualIdentity, forKey: .visualIdentity)
+        try c.encode(fixPatchPrompt, forKey: .fixPatchPrompt)
+        try c.encodeIfPresent(referencePreviewURL, forKey: .referencePreviewURL)
+        try c.encodeIfPresent(candidatePreviewURL, forKey: .candidatePreviewURL)
+    }
 }
 
 /// Evolution summary response returned by `/api/generations`.
@@ -1303,6 +1984,13 @@ public struct GenerationsResponse: Codable, Sendable, Equatable {
         self.generations = generations
         self.gateReadiness = gateReadiness
         self.cliHelpers = cliHelpers
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.generations = try c.decodeIfPresent([GenerationSummary].self, forKey: .generations) ?? []
+        self.gateReadiness = try c.decodeIfPresent(GateReadinessStatus.self, forKey: .gateReadiness) ?? GateReadinessStatus()
+        self.cliHelpers = try c.decodeIfPresent([CliHelperCommand].self, forKey: .cliHelpers) ?? []
     }
 }
 
@@ -1363,6 +2051,22 @@ public struct GenerationSummary: Codable, Sendable, Equatable, Identifiable {
         self.zeroWeedPassed = zeroWeedPassed
         self.tokenRatio = tokenRatio
         self.notes = notes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.genId = try c.decodeIfPresent(String.self, forKey: .genId) ?? "Gen-0"
+        self.label = try c.decodeIfPresent(String.self, forKey: .label) ?? genId
+        self.status = try c.decodeIfPresent(String.self, forKey: .status) ?? "baseline"
+        self.trainMean = try c.decodeIfPresent(Double.self, forKey: .trainMean) ?? 0
+        self.holdoutMean = try c.decodeIfPresent(Double.self, forKey: .holdoutMean) ?? 0
+        self.trainDelta = try c.decodeIfPresent(Double.self, forKey: .trainDelta)
+        self.holdoutDelta = try c.decodeIfPresent(Double.self, forKey: .holdoutDelta)
+        self.pass1Diagnostics = try c.decodeIfPresent(Int.self, forKey: .pass1Diagnostics) ?? 0
+        self.pass1DiagnosticsDelta = try c.decodeIfPresent(Int.self, forKey: .pass1DiagnosticsDelta)
+        self.zeroWeedPassed = try c.decodeIfPresent(Bool.self, forKey: .zeroWeedPassed) ?? true
+        self.tokenRatio = try c.decodeIfPresent(Double.self, forKey: .tokenRatio)
+        self.notes = try c.decodeIfPresent(String.self, forKey: .notes)
     }
 }
 
