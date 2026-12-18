@@ -1343,4 +1343,149 @@ mod tests {
         assert!(html.contains("Desktop &lt;1280&gt;"));
         assert!(html.contains("data:image/png;base64,"));
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn inspect_public_page_and_inspect_app_capture_audits_and_contact_sheet_over_mock_cdp() {
+        use base64::Engine as _;
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::json;
+        use std::os::unix::fs::PermissionsExt;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ws_url = format!("ws://{addr}/devtools/browser/inspect-mock");
+
+        let server = tokio::spawn(async move {
+            let fake_png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nMOCK");
+            for _ in 0..5 {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let png = fake_png.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                        return;
+                    };
+                    while let Some(Ok(Message::Text(text))) = ws.next().await {
+                        let req: Value = serde_json::from_str(&text).unwrap();
+                        let id = req["id"].as_u64().unwrap();
+                        let method = req["method"].as_str().unwrap_or("");
+                        let resp = match method {
+                            "Target.createTarget" => json!({ "id": id, "result": { "targetId": "t1" } }),
+                            "Target.attachToTarget" => json!({ "id": id, "result": { "sessionId": "s1" } }),
+                            "Page.enable" | "Fetch.enable" | "Emulation.setDeviceMetricsOverride" | "Emulation.setEmulatedMedia" => {
+                                json!({ "id": id, "result": {} })
+                            }
+                            "Page.navigate" => {
+                                let reply = json!({ "id": id, "result": { "frameId": "f1" } });
+                                let _ = ws.send(Message::Text(reply.to_string().into())).await;
+                                let loaded = json!({ "method": "Page.loadEventFired", "params": { "timestamp": 1 } });
+                                let _ = ws.send(Message::Text(loaded.to_string().into())).await;
+                                continue;
+                            }
+                            "Runtime.evaluate" => {
+                                let audit = json!({
+                                    "title": "Mock Studio",
+                                    "description": "Clean mock page",
+                                    "url": "https://example.com",
+                                    "palette_hexes": ["#FFFFFF", "#111827", "#008E58"],
+                                    "role_colors": {
+                                        "ground": "#FFFFFF",
+                                        "surface": "#F8FAFC",
+                                        "ink": "#111827",
+                                        "muted": "#64748B",
+                                        "accent": "#008E58"
+                                    },
+                                    "font_families": ["Inter"],
+                                    "google_fonts": ["Inter"],
+                                    "css_variables": ["--bg: #fff"],
+                                    "headings": ["Hello"],
+                                    "landmarks": ["main"],
+                                    "interactive_widgets": [],
+                                    "motion_cues": [],
+                                    "heading_body_ratio": 2.5,
+                                    "radii_px": [8.0],
+                                    "shadow_tokens": [],
+                                    "horizontal_overflow_px": 0.0,
+                                    "broken_images": [],
+                                    "design_id_boxes": [],
+                                    "bot_challenge_detected": false
+                                });
+                                json!({ "id": id, "result": { "result": { "value": audit } } })
+                            }
+                            "Page.captureScreenshot" => {
+                                json!({ "id": id, "result": { "data": png } })
+                            }
+                            _ => break,
+                        };
+                        if ws.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_chrome = tmp.path().join("fake-chrome.sh");
+        let body = format!("#!/bin/sh\necho \"DevTools listening on {ws_url}\" >&2\nsleep 30\n");
+        std::fs::write(&fake_chrome, body).unwrap();
+        std::fs::set_permissions(&fake_chrome, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let allow_all: UrlGuard = std::sync::Arc::new(|_| Box::pin(async { Ok(()) }));
+        let capture = inspect_public_page(&fake_chrome, tmp.path(), "https://example.com", allow_all.clone())
+            .await
+            .unwrap();
+        assert_eq!(capture.audit.title.as_deref(), Some("Mock Studio"));
+        assert_eq!(capture.audit.role_colors.accent.as_deref(), Some("#008E58"));
+        assert!(capture.screenshot_png.starts_with(b"\x89PNG"));
+
+        let app_out = inspect_app(
+            &fake_chrome,
+            tmp.path(),
+            AppInspectTarget::PublicUrl("https://example.com".into()),
+            &[],
+            allow_all.clone(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(app_out.desktop_audit.title.as_deref(), Some("Mock Studio"));
+        assert!(app_out.mobile_audit.is_some());
+        assert!(app_out.desktop_png.starts_with(b"\x89PNG"));
+        assert!(app_out.mobile_png.as_deref().unwrap().starts_with(b"\x89PNG"));
+        assert!(app_out.contact_sheet_png.starts_with(b"\x89PNG"));
+
+        let empty_dir = tmp.path().join("empty-static");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        let err = inspect_app(
+            &fake_chrome,
+            tmp.path(),
+            AppInspectTarget::StaticHtmlDir(empty_dir),
+            &[],
+            allow_all.clone(),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(matches!(err, RenderError::InvalidInput(_)));
+
+        let static_dir = tmp.path().join("valid-static");
+        std::fs::create_dir_all(&static_dir).unwrap();
+        std::fs::write(static_dir.join("index.html"), "<h1>Hi</h1>").unwrap();
+        let static_out = inspect_app(
+            &fake_chrome,
+            tmp.path(),
+            AppInspectTarget::StaticHtmlDir(static_dir),
+            &[(1280, 800)],
+            allow_all,
+        )
+        .await
+        .unwrap();
+        assert!(static_out.mobile_audit.is_none());
+        assert!(static_out.contact_sheet_png.starts_with(b"\x89PNG"));
+
+        server.abort();
+    }
 }

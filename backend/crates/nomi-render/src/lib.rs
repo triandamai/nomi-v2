@@ -935,5 +935,92 @@ mod tests {
         assert!(frozen.diagnostics.iter().any(|d| d.contains("Video motion")), "{:?}", frozen.diagnostics);
         assert!(frozen.diagnostics.iter().any(|d| d.contains("Video safe zone")), "{:?}", frozen.diagnostics);
     }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn renderer_inspect_methods_execute_over_mock_cdp_and_reject_empty_static_dir() {
+        use base64::Engine as _;
+        use futures_util::{SinkExt, StreamExt};
+        use serde_json::json;
+        use std::os::unix::fs::PermissionsExt;
+        use tokio_tungstenite::tungstenite::Message;
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ws_url = format!("ws://{addr}/devtools/browser/renderer-mock");
+
+        let server = tokio::spawn(async move {
+            let fake_png = base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\nMOCK");
+            for _ in 0..2 {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let png = fake_png.clone();
+                tokio::spawn(async move {
+                    let Ok(mut ws) = tokio_tungstenite::accept_async(stream).await else {
+                        return;
+                    };
+                    while let Some(Ok(Message::Text(text))) = ws.next().await {
+                        let req: serde_json::Value = serde_json::from_str(&text).unwrap();
+                        let id = req["id"].as_u64().unwrap();
+                        let method = req["method"].as_str().unwrap_or("");
+                        let resp = match method {
+                            "Target.createTarget" => json!({ "id": id, "result": { "targetId": "t1" } }),
+                            "Target.attachToTarget" => json!({ "id": id, "result": { "sessionId": "s1" } }),
+                            "Page.enable" | "Fetch.enable" | "Emulation.setDeviceMetricsOverride" | "Emulation.setEmulatedMedia" => {
+                                json!({ "id": id, "result": {} })
+                            }
+                            "Page.navigate" => {
+                                let reply = json!({ "id": id, "result": { "frameId": "f1" } });
+                                let _ = ws.send(Message::Text(reply.to_string().into())).await;
+                                let loaded = json!({ "method": "Page.loadEventFired", "params": { "timestamp": 1 } });
+                                let _ = ws.send(Message::Text(loaded.to_string().into())).await;
+                                continue;
+                            }
+                            "Runtime.evaluate" => json!({
+                                "id": id,
+                                "result": { "result": { "value": { "title": "Wrapper Mock", "url": "https://example.com" } } }
+                            }),
+                            "Page.captureScreenshot" => json!({ "id": id, "result": { "data": png } }),
+                            _ => break,
+                        };
+                        if ws.send(Message::Text(resp.to_string().into())).await.is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_chrome = tmp.path().join("fake-chrome.sh");
+        let body = format!("#!/bin/sh\necho \"DevTools listening on {ws_url}\" >&2\nsleep 30\n");
+        std::fs::write(&fake_chrome, body).unwrap();
+        std::fs::set_permissions(&fake_chrome, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let renderer = Renderer::new(RenderConfig {
+            chromium_path: Some(fake_chrome),
+            ffmpeg_path: None,
+            deck_timeout: Duration::from_secs(10),
+            video_timeout: Duration::from_secs(10),
+            max_concurrent_jobs: 1,
+        });
+        let guard: UrlGuard = Arc::new(|_| Box::pin(async { Ok(()) }));
+
+        let pub_out = renderer.inspect_public_page("https://example.com", guard.clone()).await.unwrap();
+        assert_eq!(pub_out.audit.title.as_deref(), Some("Wrapper Mock"));
+        assert!(pub_out.screenshot_png.starts_with(b"\x89PNG"));
+
+        let empty_dir = tmp.path().join("empty");
+        std::fs::create_dir_all(&empty_dir).unwrap();
+        let err_app = renderer
+            .inspect_app(AppInspectTarget::StaticHtmlDir(empty_dir), &[], guard)
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(err_app, RenderError::InvalidInput(_)), "{err_app}");
+
+        server.abort();
+    }
 }
 
