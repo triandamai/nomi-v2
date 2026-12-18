@@ -71,4 +71,12 @@ public enum SoraFormatters {
         let b = Double(value & 0xFF) / 255.0
         return (r, g, b)
     }
+
+    public static func isLightHex(_ rawHex: String) -> Bool {
+        guard let rgb = parseHexRGB(rawHex) else {
+            return false
+        }
+        let luminance = 0.2126 * rgb.red + 0.7152 * rgb.green + 0.0722 * rgb.blue
+        return luminance > 0.55
+    }
 }

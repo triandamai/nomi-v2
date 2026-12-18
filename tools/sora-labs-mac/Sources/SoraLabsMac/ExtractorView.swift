@@ -172,8 +172,9 @@ struct ExtractURLSheet: View {
             }
         }
         .padding(24)
-        .frame(minWidth: extracted == nil ? 680 : 1020, minHeight: extracted == nil ? 420 : 660)
+        .frame(width: extracted == nil ? 680 : 1040, height: extracted == nil ? 420 : 680)
         .background(NomiPalette.bg)
+        .clipped()
     }
 
     private func performExtract() async {
@@ -245,14 +246,17 @@ struct BrandSystemInspectorView: View {
 
             HStack(alignment: .top, spacing: 14) {
                 sectionRail
+                    .frame(maxHeight: .infinity)
                 inspectorPane
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                 tasteCardPreview
-                    .frame(width: 268)
+                    .frame(width: 276)
+                    .frame(maxHeight: .infinity)
             }
-            .frame(maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .padding(onClose != nil ? 22 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(onClose != nil ? NomiPalette.bg : Color.clear)
     }
 
@@ -263,6 +267,8 @@ struct BrandSystemInspectorView: View {
                     Text(displayTitle)
                         .font(.system(size: 19, weight: .semibold))
                         .foregroundStyle(NomiPalette.text)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     NomiPill(text: modeLabel, tone: .neutral)
                 }
                 if !system.sourceURL.isEmpty {
@@ -311,8 +317,8 @@ struct BrandSystemInspectorView: View {
                 }
             }
         }
-        .frame(width: 186)
         .nomiCard(padding: 10, cornerRadius: NomiRadius.lg)
+        .frame(width: 196)
     }
 
     private var inspectorPane: some View {
@@ -569,6 +575,9 @@ struct BrandSystemInspectorView: View {
         let surface = Color(soraHex: card.surfaceHex)
         let ink = Color(soraHex: card.inkHex)
         let accent = Color(soraHex: card.accentHex)
+        let buttonInk: Color = SoraFormatters.isLightHex(card.accentHex)
+            ? Color(red: 0.08, green: 0.09, blue: 0.12)
+            : Color.white
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 14) {
@@ -586,14 +595,16 @@ struct BrandSystemInspectorView: View {
                         Text("Surface sample")
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(ink)
-                        HStack(spacing: 8) {
-                            RoundedRectangle(cornerRadius: NomiRadius.xs, style: .continuous)
-                                .fill(accent)
-                                .frame(width: 68, height: 24)
-                            Text("Primary button")
-                                .font(.system(size: 11))
-                                .foregroundStyle(ink.opacity(0.75))
-                        }
+                        Text("Primary button")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(buttonInk)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(accent, in: RoundedRectangle(cornerRadius: NomiRadius.xs, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: NomiRadius.xs, style: .continuous)
+                                    .strokeBorder(ink.opacity(0.18), lineWidth: 1)
+                            )
                     }
                     .padding(12)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -638,17 +649,28 @@ struct BrandSystemInspectorView: View {
         return Button {
             copyHex(hex)
         } label: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(isCopied ? "Copied" : label)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(isCopied ? NomiPalette.accentText : NomiPalette.text3)
-                Text(hex)
-                    .font(.system(size: 11, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(NomiPalette.text)
+            HStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(Color(soraHex: hex))
+                    .frame(width: 16, height: 16)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .strokeBorder(NomiPalette.borderStrong, lineWidth: 1)
+                    )
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(isCopied ? "Copied" : label)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(isCopied ? NomiPalette.accentText : NomiPalette.text3)
+                    Text(hex)
+                        .font(.system(size: 11, weight: .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(NomiPalette.text)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 NomiPalette.surface,

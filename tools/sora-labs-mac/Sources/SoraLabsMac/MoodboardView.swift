@@ -230,8 +230,7 @@ struct MoodboardView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(NomiPalette.text2)
                 }
-                .frame(width: 960, height: 640)
-                .background(NomiPalette.bg)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let detail = selectedDetail {
                 BrandSystemInspectorView(
                     system: detail,
@@ -241,7 +240,7 @@ struct MoodboardView: View {
                         selectedReference = nil
                     }
                 )
-                .frame(minWidth: 960, minHeight: 640)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 VStack(spacing: 16) {
                     HStack {
@@ -255,6 +254,7 @@ struct MoodboardView: View {
                         .buttonStyle(NomiButtonStyle(variant: .ghost, size: .compact))
                         .keyboardShortcut(.cancelAction)
                     }
+                    Spacer()
                     NomiEmptyState(
                         icon: "doc.text.magnifyingglass",
                         title: ref.name,
@@ -268,10 +268,12 @@ struct MoodboardView: View {
                     Spacer()
                 }
                 .padding(24)
-                .frame(width: 640, height: 420)
-                .background(NomiPalette.bg)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(width: 1040, height: 680)
+        .background(NomiPalette.bg)
+        .clipped()
     }
 
     private var filteredReferences: [ReferenceSummary] {

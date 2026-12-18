@@ -788,6 +788,37 @@ describe('sora-lab HTTP daemon', () => {
 		assert.equal(nbs.taste_card.accent_hex, '#e0531f');
 	});
 
+	it('falls back to raw-dom.json meta.url for normalized_brand_system.source_url when omitted elsewhere', async () => {
+		const { url, fixtures } = await startTestServer();
+		const refDir = path.join(fixtures.referencesDir, 'anon-sample-ref');
+		fs.mkdirSync(path.join(refDir, 'crawl'), { recursive: true });
+		fs.writeFileSync(
+			path.join(refDir, 'brand-system.json'),
+			JSON.stringify({
+				overview: { title: 'Anon Sample Ref', mode: 'light', vertical: 'Retail' },
+				colours: { baseline: { bg: '#ffffff', surface: '#f5f5f4', ink: '#111827', accent: '#f3f4f5' } },
+			}),
+		);
+		fs.writeFileSync(
+			path.join(refDir, 'raw-dom.json'),
+			JSON.stringify({ meta: { url: 'https://example-retail.test/' } }),
+		);
+		fs.writeFileSync(path.join(refDir, 'taste-card.md'), '# Anon Sample Ref\n');
+		fs.writeFileSync(
+			path.join(fixtures.referencesDir, 'index.json'),
+			JSON.stringify({
+				version: 1,
+				count: 1,
+				entries: [
+					{ slug: 'anon-sample-ref', title: 'Anon Sample Ref', vertical: 'Retail', mode: 'light', tier: 'A' },
+				],
+			}),
+		);
+
+		const detail = await fetch(`${url}/api/references/anon-sample-ref`).then((r) => r.json());
+		assert.equal(detail.normalized_brand_system.source_url, 'https://example-retail.test/');
+	});
+
 	it('normalizes verifications from raw taste_verify output and rejects local .pen paths on POST /api/verify', async () => {
 		const { url, fixtures } = await startTestServer({
 			runScript: async (_scriptPath, args) => {

@@ -812,4 +812,16 @@ struct ModelsTests {
         #expect(LabConnectionState.offline("timeout").statusLabel == "Offline")
         #expect(LabConnectionState.offlinePreview.statusLabel == "Sample data")
     }
+
+    @Test("Classifies light vs dark hex fills for readable contrast")
+    func classifiesLightVsDarkHex() {
+        #expect(SoraFormatters.isLightHex("#FFFFFF") == true)
+        #expect(SoraFormatters.isLightHex("#F3F4F5") == true)
+        #expect(SoraFormatters.isLightHex("#E5E7EB") == true)
+        #expect(SoraFormatters.isLightHex("#000000") == false)
+        #expect(SoraFormatters.isLightHex("#111827") == false)
+        #expect(SoraFormatters.isLightHex("#059669") == false)
+        #expect(SoraFormatters.isLightHex("#2563EB") == false)
+        #expect(SoraFormatters.isLightHex("invalid") == false)
+    }
 }

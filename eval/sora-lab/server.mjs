@@ -2281,13 +2281,18 @@ export function createSoraLabsServer(options = {}) {
 			return;
 		}
 		const brandSystem = readJsonSafe(path.join(refDir, 'brand-system.json'));
+		const rawDom = readJsonSafe(path.join(refDir, 'raw-dom.json'));
 		const tasteCard = readTextSafe(path.join(refDir, 'taste-card.md'));
 		const images = listImagesRecursive(refDir, 2).map((abs) => {
 			const rel = path.relative(referencesDir, abs).split(path.sep).join('/');
 			return `/api/media/references/${rel}`;
 		});
 		const heroUrl = findReferenceHeroUrl(referencesDir, slug) || images[0] || null;
-		const normalizedBrandSystem = normalizeBrandSystem(slug, meta, brandSystem, heroUrl);
+		const enrichedMeta = {
+			...(meta || {}),
+			source_url: meta?.source_url || meta?.url || rawDom?.meta?.url || rawDom?.meta?.finalUrl || '',
+		};
+		const normalizedBrandSystem = normalizeBrandSystem(slug, enrichedMeta, brandSystem, heroUrl);
 		sendJson(res, 200, {
 			slug,
 			metadata: meta,
