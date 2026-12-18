@@ -789,5 +789,34 @@
 			width: 100%;
 			flex: 0 0 auto;
 		}
+
+		.tqt-q-row {
+			display: grid;
+			grid-template-columns: auto auto minmax(0, 1fr);
+			grid-template-areas:
+				'pos avatar end'
+				'copy copy copy';
+			align-items: center;
+			row-gap: 8px;
+			column-gap: 8px;
+		}
+
+		.tqt-q-pos {
+			grid-area: pos;
+		}
+
+		.tqt-avatar {
+			grid-area: avatar;
+		}
+
+		.tqt-q-end {
+			grid-area: end;
+			justify-self: end;
+		}
+
+		.tqt-q-copy {
+			grid-area: copy;
+			width: 100%;
+		}
 	}
 </style>

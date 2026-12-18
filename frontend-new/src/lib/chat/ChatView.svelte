@@ -77,15 +77,6 @@
 
 	type SentFileItem = { name: string; meta?: string; image?: string; onopen?: () => void };
 
-	const themeCtx = getThemeContext();
-	const paneTheme = $derived<'dark' | 'light'>(
-		themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
-			? themeCtx.theme
-			: browser && window.matchMedia('(prefers-color-scheme: light)').matches
-				? 'light'
-				: 'dark',
-	);
-
 	// A chat, as its page and a project's workspace show it.
 	// Flow / Chat — Ask → think → answer (ENb07), Message controls (Cf6GO), Like & dislike (HKYo1),
 	// Manage chat & long threads (J3ks0) and Errors & recovery (TpuRc): a chat, live. The thread
@@ -120,6 +111,24 @@
 		placeholder?: string;
 	};
 	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
+
+	const themeCtx = getThemeContext();
+	let paneRootEl = $state<HTMLDivElement>();
+	const rawDataTheme = $derived((data as { theme?: string }).theme);
+	const ancestorTheme = $derived(paneRootEl?.parentElement?.closest<HTMLElement>('[data-theme]')?.dataset.theme);
+	const paneTheme = $derived<'dark' | 'light'>(
+		themeCtx?.theme === 'light' || themeCtx?.theme === 'dark'
+			? themeCtx.theme
+			: rawDataTheme === 'light' || rawDataTheme === 'dark'
+				? rawDataTheme
+				: ancestorTheme === 'light' || ancestorTheme === 'dark'
+					? ancestorTheme
+					: browser && (document.documentElement.dataset.theme === 'light' || document.documentElement.dataset.theme === 'dark')
+						? (document.documentElement.dataset.theme as 'dark' | 'light')
+						: browser && window.matchMedia('(prefers-color-scheme: light)').matches
+							? 'light'
+							: 'dark',
+	);
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -1852,6 +1861,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+	bind:this={paneRootEl}
 	class="relative flex h-full w-full min-h-0 flex-1"
 	data-nv-root={pane ? '' : undefined}
 	data-theme={pane ? paneTheme : undefined}
@@ -3151,7 +3161,7 @@
 		}
 	}
 
-	@media (pointer: coarse) {
+	@media (pointer: coarse), (max-width: 640px) {
 		.cv-v4-quote-close {
 			min-width: 44px;
 			min-height: 44px;

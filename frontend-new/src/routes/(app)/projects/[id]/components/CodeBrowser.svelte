@@ -730,10 +730,24 @@
 				{:else if meta}
 					<span class="cb-meta">{meta}</span>
 				{/if}
+				{#if editable && onDelete && path && confirmDeletePath !== path}
+					<button
+						type="button"
+						class="cb-delete-icon"
+						aria-label={m.code_delete_file()}
+						title={m.code_delete_file()}
+						onclick={() => (confirmDeletePath = path)}
+					>
+						<Icon icon={Trash2} size={14} />
+					</button>
+				{/if}
 			</div>
 
-			<div class="cb-head-actions">
-				{#if path && !binary && effectiveState === 'populated'}
+			<div
+				class="cb-head-actions"
+				data-single-top={!(editing || (editable && !binary && content !== null && onSave)) ? 'true' : undefined}
+			>
+				{#if path && !binary && effectiveState === 'populated' && !editing}
 					<button
 						type="button"
 						class="cb-copy-btn"
@@ -779,33 +793,6 @@
 					{/if}
 				{/if}
 
-				{#if editable && onDelete && path}
-					{#if confirmDeletePath === path}
-						<Button
-							variant="danger"
-							size="sm"
-							loading={deletingPath === path}
-							onclick={() => void confirmDelete(path)}
-						>
-							<Icon icon={Trash2} size={13} />
-							<span>{m.code_delete_file()}</span>
-						</Button>
-						<Button variant="ghost" size="sm" onclick={() => (confirmDeletePath = null)}>
-							<span>{m.code_cancel()}</span>
-						</Button>
-					{:else}
-						<Button
-							variant="ghost"
-							size="sm"
-							iconOnly
-							ariaLabel={m.code_delete_file()}
-							onclick={() => (confirmDeletePath = path)}
-						>
-							<Icon icon={Trash2} size={13} />
-						</Button>
-					{/if}
-				{/if}
-
 				{#if path}
 					<Button variant="secondary" size="sm" class="cb-ask-btn" onclick={onAskFile}>
 						<Icon icon={MessageSquare} size={13} />
@@ -815,8 +802,28 @@
 			</div>
 		</header>
 
+		{#if editable && onDelete && path && confirmDeletePath === path}
+			<div class="cb-delete-bar" role="alert">
+				<span class="cb-delete-prompt">{m.code_delete_file()}?</span>
+				<div class="cb-delete-actions">
+					<Button variant="ghost" size="sm" onclick={() => (confirmDeletePath = null)}>
+						<span>{m.code_cancel()}</span>
+					</Button>
+					<Button
+						variant="danger"
+						size="sm"
+						loading={deletingPath === path}
+						onclick={() => void confirmDelete(path)}
+					>
+						<Icon icon={Trash2} size={13} />
+						<span>{m.code_delete_file()}</span>
+					</Button>
+				</div>
+			</div>
+		{/if}
+
 		<div class="cb-viewport">
-			{#if cursors.length > 0}
+			{#if cursors.length > 0 && !editing}
 				<div class="cb-cursors" data-peer-cursor-host="">
 					{#each cursors as cursor (cursor.id)}
 						<PeerCursor
@@ -894,6 +901,7 @@
 						bind:this={editorArea}
 						bind:value={draft}
 						aria-label={path}
+						wrap="off"
 						spellcheck="false"
 						autocapitalize="off"
 						autocomplete="off"
@@ -1621,8 +1629,8 @@
 		background: var(--nv-surface);
 		text-align: end;
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
-		line-height: 1.65;
+		font-size: 14px;
+		line-height: 24px;
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 		user-select: none;
@@ -1630,7 +1638,8 @@
 	}
 
 	.cb-editor-ln {
-		min-height: 22px;
+		height: 24px;
+		line-height: 24px;
 	}
 
 	.cb-editor-input {
@@ -1639,13 +1648,66 @@
 		flex: 1;
 		resize: none;
 		overflow: auto;
+		white-space: pre;
 		padding: 12px 14px;
 		border: 0;
 		background: var(--nv-bg);
 		color: var(--nv-text);
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 14px;
-		line-height: 1.65;
+		line-height: 24px;
+	}
+
+	.cb-delete-icon {
+		display: inline-flex;
+		width: 30px;
+		height: 30px;
+		margin-inline-start: auto;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border: 1px solid transparent;
+		border-radius: var(--nv-r-sm);
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cb-delete-icon:hover {
+			background: var(--nv-danger-soft);
+			color: var(--nv-danger);
+		}
+	}
+
+	.cb-delete-bar {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 8px 12px;
+		border-bottom: 1px solid color-mix(in oklab, var(--nv-danger) 35%, var(--nv-border));
+		background: var(--nv-danger-soft);
+	}
+
+	.cb-delete-prompt {
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		color: var(--nv-danger);
+	}
+
+	.cb-delete-actions {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
 	}
 
 	.cb-foot {
@@ -1697,8 +1759,15 @@
 	}
 
 	@media (pointer: coarse) {
-		.cb-editor-input {
+		.cb-editor-input,
+		.cb-editor-gutter {
 			font-size: 16px;
+			line-height: 26px;
+		}
+
+		.cb-editor-ln {
+			height: 26px;
+			line-height: 26px;
 		}
 	}
 
@@ -1819,10 +1888,39 @@
 			padding: 10px;
 		}
 
+		.cb-delete-icon {
+			width: 44px;
+			height: 44px;
+			border-radius: var(--nv-r-md);
+			border-color: var(--nv-border);
+			background: var(--nv-surface);
+		}
+
+		.cb-delete-bar {
+			flex-direction: column;
+			align-items: stretch;
+		}
+
+		.cb-delete-actions {
+			display: grid;
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+			width: 100%;
+		}
+
+		.cb-delete-actions :global(.nv-btn) {
+			min-height: 44px;
+			width: 100%;
+			border-radius: var(--nv-r-md);
+		}
+
 		.cb-head-actions {
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			width: 100%;
+		}
+
+		.cb-head-actions[data-single-top='true'] {
+			grid-template-columns: minmax(0, 1fr);
 		}
 
 		.cb-copy-btn,
@@ -1842,8 +1940,15 @@
 			grid-column: 1 / -1;
 		}
 
-		.cb-editor-input {
+		.cb-editor-input,
+		.cb-editor-gutter {
 			font-size: 16px;
+			line-height: 26px;
+		}
+
+		.cb-editor-ln {
+			height: 26px;
+			line-height: 26px;
 		}
 
 		.cb-selection-cta {

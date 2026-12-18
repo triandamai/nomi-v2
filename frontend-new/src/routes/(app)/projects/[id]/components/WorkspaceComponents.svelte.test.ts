@@ -7,6 +7,9 @@ import SplitPane from './SplitPane.svelte';
 import PreviewStage from './PreviewStage.svelte';
 import CodeBrowser, { FILE_DRAG_TYPE } from './CodeBrowser.svelte';
 import TurnQueueTray from './TurnQueueTray.svelte';
+import ChatView from '$lib/chat/ChatView.svelte';
+import type { ChatPageData } from '$lib/server/chatPage';
+import type { Shell } from '$lib/server/shell';
 
 const hosts: HTMLElement[] = [];
 
@@ -543,6 +546,10 @@ describe('TurnQueueTray', () => {
 			expect(builtLead).not.toBeNull();
 			expect(builtLead.getBoundingClientRect().width).toBeGreaterThanOrEqual(220);
 
+			const copyBox = host.querySelector('.tqt-q-copy') as HTMLElement;
+			expect(copyBox).not.toBeNull();
+			expect(copyBox.getBoundingClientRect().width).toBeGreaterThanOrEqual(200);
+
 			const askedBtn = page.getByRole('button', { name: 'Asked to publish' });
 			expect(askedBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
@@ -555,5 +562,157 @@ describe('TurnQueueTray', () => {
 			expect(onCancelRequest).toHaveBeenCalledWith('r-mine');
 			host.remove();
 		}
+	});
+});
+
+describe('Audit #44 regressions (CodeBrowser mobile edit & header, ChatView pane theme & quote dismiss)', () => {
+	it('places Delete on the title row at 390px, keeps 1:1 gutter line height without wrapping at 320px Edit, and hides PeerCursor while editing', async () => {
+		await page.viewport(390, 844);
+		const onSave = vi.fn(async () => true);
+		const onDelete = vi.fn(async () => true);
+		const host = inRoot(390, 780, 'dark');
+		await render(CodeBrowser, {
+			target: host,
+			props: {
+				tree: [{ name: 'App.svelte', depth: 0, kind: 'file', path: 'src/App.svelte', active: true }],
+				path: 'src/App.svelte',
+				meta: '4 lines',
+				lines: [
+					[{ text: 'const header = "Warung Kopi Kita Specialty Roasters & Bakery";', kind: 'string' }],
+					[{ text: 'const price = 18000;', kind: 'number' }],
+				],
+				editable: true,
+				content: 'const header = "Warung Kopi Kita Specialty Roasters & Bakery";\nconst price = 18000;\nconst open = true;\nconst tax = 0.1;',
+				cursors: [{ id: 'c1', name: 'Sari', x: 50, y: 40, unit: 'percent', tone: 'orange', active: true }],
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+				onSave,
+				onDelete,
+			},
+		});
+
+		const headId = host.querySelector('.cb-head-id') as HTMLElement;
+		const headActions = host.querySelector('.cb-head-actions') as HTMLElement;
+		const delBtn = headId.querySelector('button[aria-label="Delete file"]') as HTMLElement | null;
+		expect(delBtn).not.toBeNull();
+		expect(delBtn!.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(delBtn!.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+		expect(headActions.querySelector('button[aria-label="Delete file"]')).toBeNull();
+		expect(headActions.children.length).toBe(3);
+
+		host.remove();
+
+		await page.viewport(320, 568);
+		const editHost = inRoot(320, 568, 'dark');
+		await render(CodeBrowser, {
+			target: editHost,
+			props: {
+				tree: [{ name: 'App.svelte', depth: 0, kind: 'file', path: 'src/App.svelte', active: true }],
+				path: 'src/App.svelte',
+				meta: '4 lines',
+				lines: [
+					[{ text: 'const header = "Warung Kopi Kita Specialty Roasters & Bakery";', kind: 'string' }],
+					[{ text: 'const price = 18000;', kind: 'number' }],
+				],
+				editable: true,
+				content: 'const header = "Warung Kopi Kita Specialty Roasters & Bakery";\nconst price = 18000;\nconst open = true;\nconst tax = 0.1;',
+				cursors: [{ id: 'c1', name: 'Sari', x: 50, y: 40, unit: 'percent', tone: 'orange', active: true }],
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+				onSave,
+				onDelete,
+			},
+		});
+
+		expect(editHost.querySelector('[data-peer-cursor-host]')).not.toBeNull();
+		await userEvent.click(page.getByRole('button', { name: 'Edit' }));
+		await tick();
+
+		expect(editHost.querySelector('[data-peer-cursor-host]')).toBeNull();
+		const textarea = editHost.querySelector('.cb-editor-input') as HTMLTextAreaElement;
+		const firstLn = editHost.querySelector('.cb-editor-ln') as HTMLElement;
+		expect(textarea).not.toBeNull();
+		expect(firstLn).not.toBeNull();
+		const taStyle = getComputedStyle(textarea);
+		expect(taStyle.whiteSpace).toBe('pre');
+		expect(parseFloat(taStyle.fontSize)).toBeGreaterThanOrEqual(16);
+		expect(Math.abs(parseFloat(taStyle.lineHeight) - firstLn.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+		editHost.remove();
+	});
+
+	it('respects data.theme = "dark" in ChatView pane={true} mode and sizes mobile quote dismiss >=44px', async () => {
+		await page.viewport(390, 844);
+		const host = inRoot(390, 760, 'dark');
+		const mockData = {
+			title: 'Kopi Kita',
+			meta: 'Kopi Kita',
+			theme: 'dark',
+			chat: {
+				id: 'chat-pane-1',
+				title: 'Kopi Kita',
+				meta: 'Kopi Kita',
+				pinned: false,
+				inProjectId: 'proj-1',
+				chatType: null,
+				parentSessionId: null,
+				parentTitle: null,
+				externalRefId: null,
+				subSessionCount: 0,
+			},
+			subSessions: [],
+			messages: [
+				{
+					id: 'm1',
+					role: 'user',
+					content: 'Add WhatsApp button',
+					content_html: '<p>Add WhatsApp button</p>',
+					created_at: '2026-12-18T10:00:00Z',
+					author_name: 'Sari Wulandari',
+				},
+				{
+					id: 'm2',
+					role: 'assistant',
+					content: 'Added the WhatsApp button.',
+					content_html: '<p>Added the WhatsApp button.</p>',
+					created_at: '2026-12-18T10:00:10Z',
+					agent_display_name: 'Koda',
+				},
+			],
+			hasOlder: false,
+			projects: [],
+			thinking: 'medium',
+			models: { groups: [], selected: null },
+			model: null,
+			agentStatus: null,
+			genUiEnabled: false,
+			fromSupport: false,
+			crew: { rows: [] },
+			usage: null,
+		} as unknown as ChatPageData & Pick<Shell, 'crew' | 'usage'>;
+
+		await render(ChatView, {
+			target: host,
+			props: {
+				data: mockData,
+				pane: true,
+				quote: {
+					file: 'src/App.svelte',
+					range: 'L2–3',
+					snippet: 'const price = 18000;',
+					text: 'src/App.svelte:2-3',
+				},
+				onunquote: vi.fn(),
+			},
+		});
+
+		const chatRoot = host.querySelector('[data-nv-root]') as HTMLElement;
+		expect(chatRoot).not.toBeNull();
+		expect(chatRoot.getAttribute('data-theme')).toBe('dark');
+
+		const closeBtn = host.querySelector('button[aria-label="Remove quote"]') as HTMLElement;
+		expect(closeBtn).not.toBeNull();
+		const rect = closeBtn.getBoundingClientRect();
+		expect(rect.width).toBeGreaterThanOrEqual(44);
+		expect(rect.height).toBeGreaterThanOrEqual(44);
 	});
 });
