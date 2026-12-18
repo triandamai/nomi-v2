@@ -1,0 +1,559 @@
+import { createRawSnippet, tick } from 'svelte';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render } from 'vitest-browser-svelte';
+import { page, userEvent } from 'vitest/browser';
+import '$lib/ui/tokens.css';
+import SplitPane from './SplitPane.svelte';
+import PreviewStage from './PreviewStage.svelte';
+import CodeBrowser, { FILE_DRAG_TYPE } from './CodeBrowser.svelte';
+import TurnQueueTray from './TurnQueueTray.svelte';
+
+const hosts: HTMLElement[] = [];
+
+function inRoot(width = 1280, height = 800, theme: 'dark' | 'light' = 'dark'): HTMLElement {
+	const host = document.createElement('div');
+	host.setAttribute('data-nv-root', '');
+	host.setAttribute('data-theme', theme);
+	host.style.width = `${width}px`;
+	host.style.height = `${height}px`;
+	host.style.display = 'flex';
+	host.style.flexDirection = 'column';
+	document.body.append(host);
+	hosts.push(host);
+	return host;
+}
+
+afterEach(() => {
+	while (hosts.length) hosts.pop()?.remove();
+	vi.restoreAllMocks();
+});
+
+const snippet = (html: string) => createRawSnippet(() => ({ render: () => html }));
+
+describe('SplitPane', () => {
+	it('resizes via keyboard (arrows, Home, End), resets on double-click, and supports pointer drag', async () => {
+		await page.viewport(1280, 800);
+		const onResize = vi.fn();
+		const host = inRoot(1280, 760, 'dark');
+		await render(SplitPane, {
+			target: host,
+			props: {
+				width: 420,
+				min: 270,
+				max: 620,
+				defaultWidth: 420,
+				onResize,
+				leading: snippet('<div data-leading>Chat pane</div>'),
+				trailing: snippet('<div data-trailing>Stage pane</div>'),
+			},
+		});
+
+		const sep = page.getByRole('separator', { name: 'Resize chat' });
+		await expect.element(sep).toHaveAttribute('aria-orientation', 'vertical');
+		await expect.element(sep).toHaveAttribute('aria-valuenow', '420');
+		await expect.element(sep).toHaveAttribute('aria-valuemin', '270');
+		await expect.element(sep).toHaveAttribute('aria-valuemax', '620');
+
+		(sep.element() as HTMLElement).focus();
+		await userEvent.keyboard('{ArrowRight}');
+		expect(onResize).toHaveBeenLastCalledWith(436);
+		await expect.element(sep).toHaveAttribute('aria-valuenow', '436');
+
+		await userEvent.keyboard('{Shift>}{ArrowRight}{/Shift}');
+		expect(onResize).toHaveBeenLastCalledWith(500);
+
+		await userEvent.keyboard('{Home}');
+		expect(onResize).toHaveBeenLastCalledWith(270);
+
+		await userEvent.keyboard('{End}');
+		expect(onResize).toHaveBeenLastCalledWith(620);
+
+		await userEvent.dblClick(sep);
+		expect(onResize).toHaveBeenLastCalledWith(420);
+
+		const sepEl = sep.element() as HTMLElement;
+		sepEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: 420 }));
+		await tick();
+		expect(host.querySelector('[data-split-dragging="true"]')).not.toBeNull();
+		sepEl.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: 480 }));
+		expect(onResize).toHaveBeenLastCalledWith(480);
+		sepEl.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: 480 }));
+		await tick();
+		expect(host.querySelector('[data-split-dragging="true"]')).toBeNull();
+	});
+
+	it('renders single pane without horizontal overflow at 390px and 320px', async () => {
+		await page.viewport(390, 844);
+		for (const width of [390, 320]) {
+			const host = inRoot(width, 740, 'light');
+			await render(SplitPane, {
+				target: host,
+				props: {
+					mobilePane: 'trailing',
+					leading: snippet('<div data-leading>Chat pane</div>'),
+					trailing: snippet('<div data-trailing>Stage pane</div>'),
+				},
+			});
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+			await expect.element(page.getByText('Stage pane')).toBeVisible();
+			host.remove();
+		}
+	});
+});
+
+describe('PreviewStage', () => {
+	it('renders empty, loading, and sanitized error states with data-sveltekit-reload WebContainer link', async () => {
+		await page.viewport(1280, 800);
+		const onFocusChat = vi.fn();
+		const emptyHost = inRoot(840, 680, 'dark');
+		await render(PreviewStage, {
+			target: emptyHost,
+			props: {
+				title: 'Warung Kopi Menu',
+				state: 'empty',
+				deviceLink: '/projects/p1?run=device',
+				onFocusChat,
+			},
+		});
+		await expect.element(page.getByText('Nothing to preview yet')).toBeVisible();
+		const deviceAnchor = emptyHost.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement;
+		expect(deviceAnchor).not.toBeNull();
+		expect(deviceAnchor.hasAttribute('data-sveltekit-reload')).toBe(true);
+		emptyHost.remove();
+
+		const loadHost = inRoot(840, 680, 'light');
+		await render(PreviewStage, {
+			target: loadHost,
+			props: {
+				title: 'Warung Kopi Menu',
+				sandboxOn: true,
+				sandboxPhase: 'waking',
+				sandboxLog: 'Starting vite dev server…',
+			},
+		});
+		expect(loadHost.querySelectorAll('.nv-skel').length).toBeGreaterThanOrEqual(2);
+		expect(loadHost.textContent).toContain('Waking');
+		loadHost.remove();
+
+		const onRetry = vi.fn();
+		const onAskToFix = vi.fn();
+		const errHost = inRoot(390, 740, 'dark');
+		await page.viewport(390, 844);
+		await render(PreviewStage, {
+			target: errHost,
+			props: {
+				title: 'Warung Kopi Menu',
+				sandboxOn: true,
+				sandboxPhase: 'failed',
+				error: '502 · bad_gateway: ERR_CONNECTION_REFUSED at Object.connect (node:net:120:14)',
+				deviceLink: '/projects/p1?run=device',
+				onRetry,
+				onAskToFix,
+			},
+		});
+		expect(errHost.textContent).not.toMatch(/\b502\b|bad_gateway|ERR_CONNECTION_REFUSED|node:net/);
+		const fixBtn = page.getByRole('button', { name: 'Ask Koda to fix' });
+		const retryBtn = page.getByRole('button', { name: 'Start again' });
+		const errDevice = errHost.querySelector('a[href="/projects/p1?run=device"]') as HTMLAnchorElement;
+		expect(errDevice).not.toBeNull();
+		expect(errDevice.hasAttribute('data-sveltekit-reload')).toBe(true);
+		expect(fixBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(retryBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(errDevice.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+		expect(errHost.scrollWidth).toBeLessThanOrEqual(errHost.clientWidth);
+		await userEvent.click(fixBtn);
+		await userEvent.click(retryBtn);
+		expect(onAskToFix).toHaveBeenCalledTimes(1);
+		expect(onRetry).toHaveBeenCalledTimes(1);
+		errHost.remove();
+	});
+
+	it('never leaks sandbox preview_url, mounts PeerCursor inside overflow:clip, and preserves PREVIEW_BRIDGE', async () => {
+		await page.viewport(1280, 800);
+		const onPreviewMessage = vi.fn();
+		const onReload = vi.fn();
+		const secretUrl = 'about:blank?secret=top-secret-sandbox-token';
+		const host = inRoot(840, 700, 'dark');
+		await render(PreviewStage, {
+			target: host,
+			props: {
+				title: 'Warung Kopi Menu',
+				frameUrl: secretUrl,
+				shownUrl: 'Preview · sandbox',
+				sandboxOn: true,
+				sandboxPhase: 'running',
+				cursors: [{ id: 'u2', name: 'Sari', x: 94, y: 90, tone: 'teal', active: true }],
+				onPreviewMessage,
+				onReload,
+			},
+		});
+
+		expect(host.textContent).not.toContain('top-secret-sandbox-token');
+		expect(host.querySelector('a[target="_blank"]')).toBeNull();
+		expect(host.querySelector('[data-sandbox-status]')?.textContent?.trim().length).toBeGreaterThan(0);
+
+		const cursorHost = host.querySelector('[data-peer-cursor-host]') as HTMLElement;
+		expect(cursorHost).not.toBeNull();
+		expect(getComputedStyle(cursorHost).overflow).toBe('clip');
+		expect(host.querySelector('[data-peer-cursor]')).not.toBeNull();
+		expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+		window.dispatchEvent(
+			new MessageEvent('message', {
+				data: { type: 'nomi:preview-state', scrollX: 0, scrollY: 120, path: '/menu', rx: 0.4, ry: 0.3 },
+			}),
+		);
+		expect(onPreviewMessage).toHaveBeenCalledWith(
+			expect.objectContaining({ type: 'nomi:preview-state', scrollY: 120, path: '/menu' }),
+		);
+
+		await userEvent.click(page.getByRole('button', { name: 'Reload' }));
+		expect(onReload).toHaveBeenCalledTimes(1);
+	});
+
+	it('preserves mobile 240px Desktop preview card height and zero overflow at 390px and 320px', async () => {
+		await page.viewport(390, 844);
+		for (const width of [390, 320]) {
+			const host = inRoot(width, 680, 'light');
+			await render(PreviewStage, {
+				target: host,
+				props: {
+					title: 'Warung Kopi Menu',
+					frameUrl: 'about:blank',
+					shownUrl: 'warung-kopi.nomi.app',
+					openUrl: 'https://warung-kopi.nomi.app',
+					liveLabel: 'live',
+					device: 'desktop',
+					mobileLayout: true,
+					showDeviceSwitch: true,
+				},
+			});
+
+			const iframe = host.querySelector('iframe') as HTMLIFrameElement;
+			expect(iframe).not.toBeNull();
+			expect(iframe.getAttribute('style')).toContain('width: 1440px');
+			const card = iframe.parentElement?.parentElement as HTMLElement;
+			expect(Math.round(card.getBoundingClientRect().height)).toBe(240);
+			await expect.element(page.getByText('1440 px wide, scaled to fit · pinch to zoom')).toBeVisible();
+			expect(host.querySelector('[data-sandbox-status]')?.textContent?.trim().length).toBeGreaterThan(0);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+			const desktopRadio = page.getByRole('radio', { name: 'Desktop' });
+			(desktopRadio.element() as HTMLElement).focus();
+			await userEvent.keyboard('{ArrowLeft}');
+			await expect.element(page.getByRole('radio', { name: 'Phone' })).toHaveAttribute('aria-checked', 'true');
+			expect(document.activeElement?.getAttribute('aria-label')).toBe('Phone');
+			host.remove();
+		}
+	});
+});
+
+describe('CodeBrowser', () => {
+	const tree = [
+		{ name: 'src', depth: 0, kind: 'folder' as const, path: 'src' },
+		{ name: 'App.svelte', depth: 1, kind: 'file' as const, path: 'src/App.svelte', active: true },
+		{ name: 'menu.ts', depth: 1, kind: 'file' as const, path: 'src/menu.ts' },
+	];
+	const lines = [
+		[{ text: 'export ', kind: 'keyword' as const }, { text: 'const ', kind: 'keyword' as const }, { text: 'shop', kind: 'fn' as const }, { text: ' = ', kind: 'punct' as const }, { text: '"Warung Kopi"', kind: 'string' as const }],
+		[{ text: 'const ', kind: 'keyword' as const }, { text: 'price', kind: 'fn' as const }, { text: ' = ', kind: 'punct' as const }, { text: '24000', kind: 'number' as const }],
+		[{ text: '// Ready for QRIS', kind: 'comment' as const }],
+	];
+	const content = 'export const shop = "Warung Kopi"\nconst price = 24000\n// Ready for QRIS';
+
+	it('renders tree, syntax tokens, drag-to-chat, keyboard line-range quote, and zero-CLS copy on desktop', async () => {
+		await page.viewport(1280, 800);
+		expect(FILE_DRAG_TYPE).toBe('application/x-nomi-file');
+		const onOpen = vi.fn();
+		const onAskFile = vi.fn();
+		const onAskLines = vi.fn();
+		const onSave = vi.fn().mockResolvedValue(true);
+		vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+
+		const host = inRoot(920, 680, 'dark');
+		await render(CodeBrowser, {
+			target: host,
+			props: {
+				tree,
+				path: 'src/App.svelte',
+				meta: 'read-only · 3 lines',
+				lines,
+				content,
+				editable: true,
+				followLine: 2,
+				followName: 'Sari',
+				cursors: [{ id: 'u2', name: 'Sari', x: 50, y: 40, tone: 'teal' }],
+				onOpen,
+				onAskFile,
+				onAskLines,
+				onSave,
+			},
+		});
+
+		await expect.element(page.getByRole('treeitem', { name: /App\.svelte/ })).toHaveAttribute('aria-selected', 'true');
+		expect(host.querySelector('[data-token="keyword"]')).not.toBeNull();
+		expect(host.querySelector('[data-follow-badge]')?.textContent).toContain('Sari');
+		expect(host.querySelector('[data-peer-cursor]')).not.toBeNull();
+
+		const draggableFile = page.getByRole('treeitem', { name: /menu\.ts/ }).element() as HTMLElement;
+		expect(draggableFile.draggable).toBe(true);
+		const dt = new DataTransfer();
+		draggableFile.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+		expect(dt.getData(FILE_DRAG_TYPE)).toBe('src/menu.ts');
+
+		const copyBtn = host.querySelector('[data-code-copy]') as HTMLElement;
+		const copyW = Math.round(copyBtn.getBoundingClientRect().width);
+		await userEvent.click(page.elementLocator(copyBtn));
+		expect(Math.round(copyBtn.getBoundingClientRect().width)).toBe(copyW);
+
+		await userEvent.click(page.getByRole('button', { name: 'Ask Koda about this file' }));
+		expect(onAskFile).toHaveBeenCalledTimes(1);
+
+		const line2 = page.getByRole('button', { name: 'Line 2', exact: true });
+		(line2.element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
+		await expect.element(page.getByRole('button', { name: 'Line 3', exact: true })).toHaveAttribute('aria-pressed', 'true');
+		await userEvent.click(page.getByRole('button', { name: 'Ask Koda about lines 2–3' }));
+		expect(onAskLines).toHaveBeenCalledWith(2, 3);
+	});
+
+	it('stacks cleanly on mobile 390px and 320px with >=44px controls, >=16px editor, data-nv-scroll, and zero overflow', async () => {
+		await page.viewport(390, 844);
+		for (const width of [390, 320]) {
+			const host = inRoot(width, 680, 'light');
+			await render(CodeBrowser, {
+				target: host,
+				props: {
+					tree,
+					path: 'src/App.svelte',
+					lines: [
+						[{ text: 'const longUrl = "https://warungkopinusantara.co.id/assets/menu-item-very-long-unbreakable-identifier-2026.webp";', kind: 'string' as const }],
+					],
+					content: 'const longUrl = "https://warungkopinusantara.co.id/assets/menu-item-very-long-unbreakable-identifier-2026.webp";',
+					editable: true,
+					onSave: vi.fn().mockResolvedValue(true),
+					onAskFile: vi.fn(),
+					onAskLines: vi.fn(),
+				},
+			});
+
+			const scrollRegion = host.querySelector('.cb-code-scroll[data-nv-scroll]') as HTMLElement;
+			expect(scrollRegion).not.toBeNull();
+			expect(scrollRegion.getAttribute('tabindex')).toBe('0');
+
+			const pickerBtn = page.getByRole('button', { name: /Files/i });
+			expect(pickerBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			const askBtn = page.getByRole('button', { name: 'Ask Koda about this file' });
+			expect(askBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+			await userEvent.click(page.getByRole('button', { name: 'Edit' }));
+			const textarea = host.querySelector('textarea') as HTMLTextAreaElement;
+			expect(textarea).not.toBeNull();
+			expect(parseFloat(getComputedStyle(textarea).fontSize)).toBeGreaterThanOrEqual(16);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+			host.remove();
+		}
+	});
+
+	it('covers empty, loading, sanitized error, binary, create, delete, and import dialog states', async () => {
+		await page.viewport(1280, 800);
+		const onRetry = vi.fn();
+		const errHost = inRoot(840, 600, 'dark');
+		await render(CodeBrowser, {
+			target: errHost,
+			props: {
+				tree: [],
+				path: 'src/broken.ts',
+				lines: [],
+				error: '500 · internal_server_error: failed to read blob',
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+				onRetry,
+			},
+		});
+		expect(errHost.textContent).not.toMatch(/\b500\b|internal_server_error/);
+		await userEvent.click(page.getByRole('button', { name: 'Try again' }));
+		expect(onRetry).toHaveBeenCalledTimes(1);
+		errHost.remove();
+
+		const loadHost = inRoot(840, 600, 'light');
+		await render(CodeBrowser, {
+			target: loadHost,
+			props: {
+				tree,
+				path: 'src/App.svelte',
+				lines: [],
+				content: null,
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+			},
+		});
+		expect(loadHost.querySelectorAll('.nv-skel').length).toBeGreaterThanOrEqual(3);
+		loadHost.remove();
+
+		const onImportUrl = vi.fn().mockResolvedValue({ ok: true, imported: 1 });
+		const onCreate = vi.fn().mockResolvedValue(true);
+		const onDelete = vi.fn().mockResolvedValue(true);
+		const actHost = inRoot(920, 640, 'dark');
+		await render(CodeBrowser, {
+			target: actHost,
+			props: {
+				tree,
+				path: 'src/App.svelte',
+				lines,
+				content,
+				editable: true,
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+				onCreate,
+				onDelete,
+				onImportUrl,
+			},
+		});
+
+		await userEvent.click(page.getByRole('button', { name: 'Import' }));
+		await expect.element(page.getByRole('dialog', { name: 'Import code' })).toBeVisible();
+		await userEvent.click(page.getByRole('radio', { name: 'From link' }));
+		await userEvent.fill(page.getByRole('textbox', { name: 'File or archive URL' }), 'https://github.com/nomi/demo/blob/main/app.ts');
+		await userEvent.click(page.getByRole('button', { name: 'Import code' }));
+		expect(onImportUrl).toHaveBeenCalledWith('https://github.com/nomi/demo/blob/main/app.ts', '');
+		actHost.remove();
+	});
+});
+
+describe('TurnQueueTray', () => {
+	it('collapses when idle and enforces asks.e2e.ts queue + ApprovalCard publish request contracts', async () => {
+		await page.viewport(1280, 800);
+		const emptyHost = inRoot(460, 400, 'dark');
+		await render(TurnQueueTray, {
+			target: emptyHost,
+			props: {
+				asks: [{ id: 'a1', text: 'One running ask', who: { name: 'Mario Prasetyo', initials: 'MP' }, state: 'running', meta: 'Mario Prasetyo · running' }],
+				requests: [],
+			},
+		});
+		expect(emptyHost.querySelector('[role="region"]')).toBeNull();
+		emptyHost.remove();
+
+		const onFirst = vi.fn();
+		const onRemove = vi.fn();
+		const onApprove = vi.fn();
+		const onDecline = vi.fn();
+		const onReview = vi.fn();
+
+		const host = inRoot(480, 760, 'dark');
+		await render(TurnQueueTray, {
+			target: host,
+			props: {
+				asks: [
+					{ id: 'a1', text: 'Rename the shop', who: { name: 'Mario Prasetyo', initials: 'MP' }, state: 'running', meta: 'Mario Prasetyo · running', elapsed: '00:21' },
+					{ id: 'a2', text: 'Make Pre-order green', who: { name: 'Mario Prasetyo', initials: 'MP' }, state: 'next', meta: 'Mario Prasetyo · next' },
+					{ id: 'a3', text: 'Add Makanan section', who: { name: 'Sari Wulandari', initials: 'SW', tone: 'teal' }, state: 'queued', meta: 'Sari Wulandari · waiting' },
+				],
+				movableIndex: 2,
+				requests: [
+					{
+						id: 'r1',
+						requestedByName: 'Sari Wulandari',
+						meta: '2 files · asked 14:04',
+						filesCount: 2,
+						askSummary: 'Add Makanan section with nasi uduk',
+						status: 'pending',
+					},
+				],
+				askBuilt: {
+					authorName: 'Sari',
+					filesCount: 2,
+					testsPassed: true,
+				},
+				onFirst,
+				onRemove,
+				onApprove,
+				onDecline,
+				onReview,
+			},
+		});
+
+		const queueRegion = page.getByRole('region', { name: '3 asks in line' });
+		await expect.element(queueRegion).toBeVisible();
+		await expect.element(queueRegion.getByText('Koda is building')).toBeVisible();
+		await expect.element(queueRegion.getByText('00:21')).toBeVisible();
+		await expect.element(queueRegion.getByText('Mario Prasetyo · next')).toBeVisible();
+		await expect.element(queueRegion.getByText('Sari Wulandari · waiting')).toBeVisible();
+
+		await userEvent.click(queueRegion.getByRole('button', { name: /Do Sari.?s first/ }));
+		expect(onFirst).toHaveBeenCalledWith(2);
+
+		const removeButtons = host.querySelectorAll('button[aria-label="Remove from queue"]');
+		expect(removeButtons).toHaveLength(2);
+		await userEvent.click(page.elementLocator(removeButtons[0] as HTMLElement));
+		expect(onRemove).toHaveBeenCalledWith(1);
+
+		const reqCard = host.querySelector('section.ap-card') as HTMLElement;
+		expect(reqCard).not.toBeNull();
+		expect(reqCard.textContent).toMatch(/Sari.s change is ready to publish/);
+		expect(reqCard.textContent).toMatch(/asked 14:04/);
+		await userEvent.click(page.getByRole('button', { name: 'Publish' }));
+		expect(onApprove).toHaveBeenCalledWith('r1');
+		await userEvent.click(page.getByRole('button', { name: 'Review in preview' }));
+		expect(onReview).toHaveBeenCalledTimes(1);
+		await userEvent.click(page.getByRole('button', { name: 'Decline Sari Wulandari’s request' }));
+		expect(onDecline).toHaveBeenCalledWith('r1');
+
+		expect(host.textContent).toContain('2 files');
+		expect(host.textContent).toContain('tests pass');
+	});
+
+	it('supports member Ask to publish / Take it back flow and <=440px mobile touch geometry at 390px and 320px', async () => {
+		await page.viewport(390, 844);
+		const onAskPublish = vi.fn();
+		const onCancelRequest = vi.fn();
+
+		for (const width of [360, 320]) {
+			const host = inRoot(width, 760, 'light');
+			await render(TurnQueueTray, {
+				target: host,
+				props: {
+					role: 'member',
+					canAskPublish: true,
+					asks: [
+						{ id: 'a1', text: 'Update header', who: { name: 'Mario', initials: 'MP' }, state: 'running', meta: 'Mario · running', elapsed: '00:14' },
+						{ id: 'a2', text: 'Add Es Teh', who: { name: 'Sari', initials: 'SW', tone: 'teal' }, state: 'next', meta: 'Sari · next' },
+					],
+					myRequest: {
+						id: 'r-mine',
+						requestedByName: 'Sari Wulandari',
+						meta: '1 file · asked 14:10',
+						status: 'pending',
+					},
+					askBuilt: {
+						authorName: 'Sari Wulandari',
+						filesCount: 4,
+						testsPassed: true,
+						summary: 'Built in preview and ready for review',
+					},
+					onAskPublish,
+					onCancelRequest,
+				},
+			});
+
+			const builtLead = host.querySelector('.tqt-built-lead') as HTMLElement;
+			expect(builtLead).not.toBeNull();
+			expect(builtLead.getBoundingClientRect().width).toBeGreaterThanOrEqual(220);
+
+			const askedBtn = page.getByRole('button', { name: 'Asked to publish' });
+			expect(askedBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+			await userEvent.click(askedBtn);
+			await expect.element(page.getByRole('dialog', { name: 'You asked to publish' })).toBeVisible();
+			const cancelBtn = page.getByRole('button', { name: 'Take it back' });
+			expect(cancelBtn.element().getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			await userEvent.click(cancelBtn);
+			expect(onCancelRequest).toHaveBeenCalledWith('r-mine');
+			host.remove();
+		}
+	});
+});

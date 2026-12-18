@@ -1,0 +1,1062 @@
+<script lang="ts" module>
+	import type { PeerCursorTone, PeerCursorUnit } from '$lib/ui/blocks/PeerCursor.svelte';
+
+	export type PreviewStageState = 'auto' | 'empty' | 'loading' | 'error' | 'populated';
+	export type PreviewStageDevice = 'desktop' | 'phone';
+
+	export type PreviewStageCursor = {
+		id: string;
+		name: string;
+		x: number;
+		y: number;
+		unit?: PeerCursorUnit;
+		tone?: PeerCursorTone;
+		active?: boolean;
+	};
+
+	export type PreviewFollowSync = {
+		scrollX?: number;
+		scrollY?: number;
+		path?: string;
+		device?: PreviewStageDevice;
+	};
+</script>
+
+<script lang="ts">
+	import { ExternalLink, Laptop, Monitor, RotateCw, Smartphone, Sparkles } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
+	import Mascot from '$lib/ds/agents/Mascot.svelte';
+	import Badge from '$lib/ui/primitives/Badge.svelte';
+	import Button from '$lib/ui/primitives/Button.svelte';
+	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
+	import PeerCursor from '$lib/ui/blocks/PeerCursor.svelte';
+	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
+	import { latestLine, type SandboxPhase } from '$lib/projects/sandbox';
+
+	type StatusTone = 'neutral' | 'accent' | 'warn' | 'danger';
+
+	type Props = {
+		title: string;
+		frameUrl?: string | null;
+		shownUrl?: string;
+		openUrl?: string | null;
+		liveLabel?: string;
+		deployLabel?: string;
+		statusLabel?: string;
+		statusTone?: StatusTone;
+		sandboxOn?: boolean;
+		sandboxPhase?: SandboxPhase;
+		sandboxLog?: string;
+		error?: string | null;
+		state?: PreviewStageState;
+		device?: PreviewStageDevice;
+		mobileLayout?: boolean;
+		showAddressBar?: boolean;
+		showDeviceSwitch?: boolean;
+		reloadKey?: number;
+		deviceLink?: string | null;
+		cursors?: PreviewStageCursor[];
+		followSync?: PreviewFollowSync | null;
+		frame?: HTMLIFrameElement | null;
+		emptyTitle?: string;
+		emptyDetail?: string;
+		emptyActionLabel?: string;
+		onReload?: () => void;
+		onRetry?: () => void;
+		onAskToFix?: () => void;
+		onUseDevice?: () => void;
+		onFocusChat?: () => void;
+		onDeviceChange?: (device: PreviewStageDevice) => void;
+		onPointerTrack?: (coords: { rx: number; ry: number }) => void;
+		onPreviewMessage?: (data: unknown) => void;
+		class?: string;
+	};
+
+	let {
+		title,
+		frameUrl = null,
+		shownUrl,
+		openUrl = null,
+		liveLabel,
+		deployLabel,
+		statusLabel,
+		statusTone,
+		sandboxOn = false,
+		sandboxPhase = 'loading',
+		sandboxLog = '',
+		error = null,
+		state: stageState = 'auto',
+		device = $bindable<PreviewStageDevice>('desktop'),
+		mobileLayout = false,
+		showAddressBar = true,
+		showDeviceSwitch = false,
+		reloadKey = 0,
+		deviceLink = null,
+		cursors = [],
+		followSync = null,
+		frame = $bindable<HTMLIFrameElement | null>(null),
+		emptyTitle,
+		emptyDetail,
+		emptyActionLabel,
+		onReload,
+		onRetry,
+		onAskToFix,
+		onUseDevice,
+		onFocusChat,
+		onDeviceChange,
+		onPointerTrack,
+		onPreviewMessage,
+		class: className = '',
+	}: Props = $props();
+
+	let frameLoaded = $state(false);
+	let scaledWidth = $state(334);
+	let scaledHeight = $state(216);
+	let deviceRadios = $state<HTMLButtonElement[]>([]);
+
+	const desktopScale = $derived(Math.min(1, Math.max(0.15, scaledWidth / 1440)));
+
+	function safeExternalUrl(raw: string | null | undefined): string | null {
+		if (!raw) return null;
+		try {
+			const parsed = new URL(raw);
+			return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null;
+		} catch {
+			return null;
+		}
+	}
+
+	function sanitizeHumanError(raw: string | null | undefined, fallback: string): string {
+		if (!raw) return fallback;
+		const trimmed = raw.trim();
+		if (!trimmed) return fallback;
+		if (
+			/\b[45]\d{2}\b/.test(trimmed) ||
+			/\bERR_[A-Z0-9_]+\b/.test(trimmed) ||
+			/\b[a-z]+_[a-z_]+\b/.test(trimmed) ||
+			/\bat\s+\S+\s*\(/.test(trimmed) ||
+			/node:[a-z]+/i.test(trimmed)
+		) {
+			return fallback;
+		}
+		return trimmed;
+	}
+
+	const safeOpenUrl = $derived(safeExternalUrl(openUrl));
+
+	const effectiveState = $derived<Exclude<PreviewStageState, 'auto'>>(
+		stageState !== 'auto'
+			? stageState
+			: frameUrl
+				? 'populated'
+				: sandboxOn && (sandboxPhase === 'failed' || sandboxPhase === 'stopped')
+					? 'error'
+					: sandboxOn
+						? 'loading'
+						: error
+							? 'error'
+							: 'empty',
+	);
+
+	const resolvedStatus = $derived.by<{ label: string; tone: StatusTone }>(() => {
+		if (statusLabel) {
+			return { label: statusLabel, tone: statusTone ?? 'neutral' };
+		}
+		if (liveLabel) {
+			return { label: liveLabel, tone: 'accent' };
+		}
+		if (sandboxOn) {
+			if (sandboxPhase === 'running') return { label: 'Running', tone: 'accent' };
+			if (sandboxPhase === 'failed') return { label: 'Needs attention', tone: 'danger' };
+			if (sandboxPhase === 'stopped') return { label: 'Stopped', tone: 'neutral' };
+			if (sandboxPhase === 'building') return { label: 'Building…', tone: 'warn' };
+			if (sandboxPhase === 'waking') return { label: 'Waking up…', tone: 'warn' };
+			return { label: 'Starting…', tone: 'warn' };
+		}
+		if (effectiveState === 'error') return { label: 'Needs attention', tone: 'danger' };
+		if (effectiveState === 'loading') return { label: 'Starting…', tone: 'warn' };
+		if (effectiveState === 'populated') return { label: m.workspace_preview(), tone: 'neutral' };
+		return { label: 'Idle', tone: 'neutral' };
+	});
+
+	const resolvedShownUrl = $derived(
+		shownUrl ?? (sandboxOn ? m.workspace_preview_sandbox() : m.workspace_preview_files()),
+	);
+
+	const loadingHeading = $derived(
+		sandboxPhase === 'building'
+			? m.sandbox_building_title()
+			: sandboxPhase === 'starting'
+				? m.sandbox_starting_title()
+				: sandboxPhase === 'loading'
+					? m.sandbox_loading_title()
+					: m.sandbox_waking_title(),
+	);
+
+	const loadingDetail = $derived(
+		sandboxPhase === 'building'
+			? m.sandbox_building_body()
+			: sandboxPhase === 'starting'
+				? m.sandbox_starting_body()
+				: m.sandbox_waking_body(),
+	);
+
+	const progressLine = $derived(
+		sandboxPhase === 'waking' || sandboxPhase === 'starting' ? latestLine(sandboxLog) : null,
+	);
+
+	const errorHeading = $derived(
+		sandboxPhase === 'stopped' ? m.sandbox_stopped_title() : m.sandbox_failed_title(),
+	);
+
+	const errorDetail = $derived(
+		sanitizeHumanError(
+			error,
+			sandboxPhase === 'stopped' ? m.sandbox_stopped_body() : m.sandbox_failed_body(),
+		),
+	);
+
+	const deviceOptions: readonly { value: PreviewStageDevice; label: () => string; icon: typeof Smartphone }[] = [
+		{ value: 'phone', label: () => m.workspace_phone(), icon: Smartphone },
+		{ value: 'desktop', label: () => m.workspace_desktop(), icon: Monitor },
+	];
+
+	$effect(() => {
+		void frameUrl;
+		void reloadKey;
+		void device;
+		frameLoaded = false;
+	});
+
+	$effect(() => {
+		const sync = followSync;
+		const win = frame?.contentWindow;
+		if (!sync || !win) return;
+		win.postMessage(
+			{
+				type: 'nomi:preview-sync',
+				scrollX: sync.device === 'phone' ? 0 : (sync.scrollX ?? 0),
+				scrollY: sync.scrollY ?? 0,
+				path: sync.path ?? '/',
+			},
+			'*',
+		);
+	});
+
+	function handleWindowMessage(event: MessageEvent) {
+		const raw = event.data as { type?: unknown } | null;
+		if (!raw || typeof raw !== 'object' || raw.type !== 'nomi:preview-state') return;
+		onPreviewMessage?.(raw);
+	}
+
+	function selectDevice(next: PreviewStageDevice, focus = false) {
+		device = next;
+		onDeviceChange?.(next);
+		if (focus) {
+			const idx = deviceOptions.findIndex((item) => item.value === next);
+			deviceRadios[idx]?.focus();
+		}
+	}
+
+	function handleDeviceKeyDown(event: KeyboardEvent) {
+		if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+		event.preventDefault();
+		selectDevice(device === 'phone' ? 'desktop' : 'phone', true);
+	}
+
+	function pointerTrack(node: HTMLElement) {
+		const onMove = (event: PointerEvent) => {
+			if (!onPointerTrack) return;
+			const box = node.getBoundingClientRect();
+			const rx = Math.min(1, Math.max(0, (event.clientX - box.left) / Math.max(1, box.width)));
+			const ry = Math.min(1, Math.max(0, (event.clientY - box.top) / Math.max(1, box.height)));
+			onPointerTrack({ rx, ry });
+		};
+		node.addEventListener('pointermove', onMove);
+		return {
+			destroy() {
+				node.removeEventListener('pointermove', onMove);
+			},
+		};
+	}
+
+	function keyboardScroll(node: HTMLElement) {
+		node.tabIndex = 0;
+	}
+</script>
+
+<svelte:window onmessage={handleWindowMessage} />
+
+<div class={`pvs-root ${className}`.trim()} data-mobile-layout={mobileLayout ? 'true' : undefined}>
+	{#if showAddressBar}
+		<div class="pvs-bar">
+			<span class="pvs-status" data-sandbox-status="">
+				<Badge tone={resolvedStatus.tone} dot>{resolvedStatus.label}</Badge>
+			</span>
+
+			<div class="pvs-url-pill" title={resolvedShownUrl}>
+				<span class="pvs-url-text">{resolvedShownUrl}</span>
+				{#if deployLabel}
+					<span class="pvs-deploy">{deployLabel}</span>
+				{/if}
+			</div>
+
+			<div class="pvs-bar-actions">
+				{#if onReload || effectiveState === 'populated'}
+					<button
+						type="button"
+						class="pvs-icon-btn"
+						aria-label={m.workspace_reload()}
+						onclick={() => onReload?.()}
+					>
+						<Icon icon={RotateCw} size={15} />
+					</button>
+				{/if}
+
+				{#if safeOpenUrl}
+					<a
+						href={safeOpenUrl}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="pvs-icon-btn"
+						aria-label={m.workspace_open_tab()}
+					>
+						<Icon icon={ExternalLink} size={15} />
+					</a>
+				{/if}
+
+				{#if showDeviceSwitch}
+					<div
+						role="radiogroup"
+						aria-label={m.workspace_device()}
+						tabindex="-1"
+						class="pvs-device-group"
+						onkeydown={handleDeviceKeyDown}
+					>
+						{#each deviceOptions as option, idx (option.value)}
+							{@const checked = option.value === device}
+							<button
+								bind:this={deviceRadios[idx]}
+								type="button"
+								role="radio"
+								aria-checked={checked}
+								aria-label={option.label()}
+								tabindex={checked ? 0 : -1}
+								class="pvs-device-btn"
+								data-active={checked ? 'true' : undefined}
+								onclick={() => selectDevice(option.value)}
+							>
+								<Icon icon={option.icon} size={14} />
+							</button>
+						{/each}
+					</div>
+				{/if}
+			</div>
+		</div>
+	{/if}
+
+	<div class="pvs-stage" data-state={effectiveState} use:pointerTrack>
+		{#if cursors.length > 0}
+			<div class="pvs-cursors" data-peer-cursor-host="">
+				{#each cursors as cursor (cursor.id)}
+					<PeerCursor
+						name={cursor.name}
+						x={cursor.x}
+						y={cursor.y}
+						unit={cursor.unit ?? 'percent'}
+						tone={cursor.tone ?? 'teal'}
+						active={cursor.active ?? true}
+					/>
+				{/each}
+			</div>
+		{/if}
+
+		{#if effectiveState === 'populated' && frameUrl}
+			{#if mobileLayout && device === 'desktop'}
+				<div class="pvs-mobile-desktop-wrap">
+					<div class="pvs-desktop-card">
+						<div
+							bind:clientWidth={scaledWidth}
+							bind:clientHeight={scaledHeight}
+							class="pvs-desktop-card-inner"
+						>
+							{#key reloadKey}
+								<iframe
+									bind:this={frame}
+									src={frameUrl}
+									{title}
+									class="pvs-scaled-frame"
+									style={`width: 1440px; height: ${scaledHeight / desktopScale}px; transform: scale(${desktopScale})`}
+									onload={() => (frameLoaded = true)}
+								></iframe>
+							{/key}
+							{#if !frameLoaded}
+								<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
+							{/if}
+						</div>
+					</div>
+					<p class="pvs-desktop-note">{m.pb_desktop_note()}</p>
+				</div>
+			{:else if mobileLayout}
+				<div class="pvs-mobile-phone-wrap">
+					{#key reloadKey}
+						<iframe
+							bind:this={frame}
+							src={frameUrl}
+							{title}
+							class="pvs-full-frame"
+							onload={() => (frameLoaded = true)}
+						></iframe>
+					{/key}
+					{#if !frameLoaded}
+						<p class="pvs-frame-loading" aria-live="polite">{m.pb_preview_loading()}</p>
+					{/if}
+				</div>
+			{:else if device === 'phone'}
+				<div class="pvs-phone-stage">
+					<div class="pvs-phone-shell" data-phone-frame="">
+						<div class="pvs-phone-notch" aria-hidden="true">
+							<span class="pvs-phone-pill"></span>
+						</div>
+						{#key reloadKey}
+							<iframe
+								bind:this={frame}
+								src={frameUrl}
+								{title}
+								class="pvs-phone-iframe"
+								onload={() => (frameLoaded = true)}
+							></iframe>
+						{/key}
+					</div>
+				</div>
+			{:else}
+				<div class="pvs-desk-stage">
+					<div class="pvs-desk-frame">
+						{#key reloadKey}
+							<iframe
+								bind:this={frame}
+								src={frameUrl}
+								{title}
+								class="pvs-full-frame"
+								onload={() => (frameLoaded = true)}
+							></iframe>
+						{/key}
+					</div>
+				</div>
+			{/if}
+		{:else if effectiveState === 'loading'}
+			<div class="pvs-state-scroll" data-nv-scroll use:keyboardScroll>
+				<div class="pvs-state-card" role="status" aria-live="polite">
+					<div class="pvs-state-head">
+						<Mascot agent="koda" size={32} live mood="thinking" />
+						<div class="pvs-state-copy">
+							<h3 class="pvs-state-title">{loadingHeading}</h3>
+							<p class="pvs-state-detail">{loadingDetail}</p>
+						</div>
+					</div>
+					{#if progressLine}
+						<p class="pvs-progress-line">{progressLine}</p>
+					{/if}
+					<div class="pvs-skel-preview" aria-hidden="true">
+						<Skeleton shape="line" width="42%" height="14px" />
+						<div class="pvs-skel-grid">
+							<Skeleton shape="card" height="84px" />
+							<Skeleton shape="card" height="84px" />
+						</div>
+						<Skeleton shape="line" width="78%" height="12px" />
+					</div>
+				</div>
+			</div>
+		{:else if effectiveState === 'error'}
+			<div class="pvs-state-scroll" data-nv-scroll use:keyboardScroll>
+				<div class="pvs-state-card" data-state="error">
+					<StateBanner kind="error" title={errorHeading} detail={errorDetail} />
+					<div class="pvs-error-actions" data-count={(onAskToFix ? 1 : 0) + (onRetry ? 1 : 0)}>
+						{#if onRetry}
+							<Button variant="secondary" size="sm" onclick={onRetry}>
+								<Icon icon={RotateCw} size={13} />
+								<span>{m.sandbox_start_again()}</span>
+							</Button>
+						{/if}
+						{#if onAskToFix}
+							<Button variant="primary" size="sm" onclick={onAskToFix}>
+								<Icon icon={Sparkles} size={13} />
+								<span>{m.projects_action_fix()}</span>
+							</Button>
+						{/if}
+					</div>
+					{#if deviceLink}
+						<div class="pvs-device-fallback">
+							<a
+								href={deviceLink}
+								data-sveltekit-reload
+								class="pvs-device-link"
+								onclick={() => onUseDevice?.()}
+							>
+								<Icon icon={Laptop} size={15} />
+								<span>{m.device_use()}</span>
+							</a>
+							<p class="pvs-device-note">{m.device_use_note()}</p>
+						</div>
+					{/if}
+				</div>
+			</div>
+		{:else}
+			<div class="pvs-state-scroll" data-nv-scroll use:keyboardScroll>
+				<div class="pvs-state-card pvs-empty-card">
+					<Mascot agent="koda" size={32} live mood="idle" />
+					<h3 class="pvs-state-title">{emptyTitle ?? m.workspace_nothing_title()}</h3>
+					<p class="pvs-state-detail">{emptyDetail ?? m.workspace_nothing_body()}</p>
+					{#if onFocusChat}
+						<div class="pvs-empty-action">
+							<Button variant="primary" size="sm" onclick={onFocusChat}>
+								<span>{emptyActionLabel ?? m.workspace_chat()}</span>
+							</Button>
+						</div>
+					{/if}
+					{#if deviceLink}
+						<div class="pvs-device-fallback">
+							<a
+								href={deviceLink}
+								data-sveltekit-reload
+								class="pvs-device-link"
+								onclick={() => onUseDevice?.()}
+							>
+								<Icon icon={Laptop} size={15} />
+								<span>{m.device_use()}</span>
+							</a>
+							<p class="pvs-device-note">{m.device_use_note()}</p>
+						</div>
+					{/if}
+				</div>
+			</div>
+		{/if}
+	</div>
+</div>
+
+<style>
+	.pvs-root {
+		container-type: inline-size;
+		display: flex;
+		width: 100%;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		overflow: hidden;
+		background: var(--nv-rail);
+	}
+
+	.pvs-bar {
+		display: flex;
+		min-height: 44px;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 8px;
+		padding: 6px 12px;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+		min-width: 0;
+	}
+
+	.pvs-status {
+		display: inline-flex;
+		flex-shrink: 0;
+	}
+
+	.pvs-url-pill {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 8px;
+		min-height: 30px;
+		padding: 0 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+	}
+
+	.pvs-url-text {
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.pvs-deploy {
+		flex-shrink: 0;
+		font-variant-numeric: tabular-nums;
+		color: var(--nv-text-3);
+	}
+
+	.pvs-bar-actions {
+		display: inline-flex;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 4px;
+	}
+
+	.pvs-icon-btn {
+		position: relative;
+		display: inline-flex;
+		width: 32px;
+		height: 32px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text-2);
+		text-decoration: none;
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pvs-icon-btn:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pvs-icon-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	.pvs-device-group {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		padding: 3px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.pvs-device-btn {
+		position: relative;
+		display: inline-flex;
+		width: 28px;
+		height: 28px;
+		align-items: center;
+		justify-content: center;
+		border-radius: var(--nv-r-xs);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.pvs-device-btn::after {
+		position: absolute;
+		inset: -4px;
+		content: '';
+	}
+
+	.pvs-device-btn[data-active='true'] {
+		border-color: var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+	}
+
+	.pvs-stage {
+		position: relative;
+		display: flex;
+		min-width: 0;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		overflow: hidden;
+	}
+
+	.pvs-cursors {
+		position: absolute;
+		inset: 0;
+		z-index: 10;
+		overflow: clip;
+		pointer-events: none;
+	}
+
+	.pvs-desk-stage {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		padding: 16px;
+	}
+
+	.pvs-desk-frame {
+		display: flex;
+		width: 100%;
+		min-height: 0;
+		flex: 1;
+		overflow: hidden;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-card);
+	}
+
+	.pvs-phone-stage {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		align-items: flex-start;
+		justify-content: center;
+		overflow-y: auto;
+		padding: 20px 16px;
+	}
+
+	.pvs-phone-shell {
+		display: flex;
+		width: min(390px, 100%);
+		height: min(740px, 100%);
+		min-height: 520px;
+		flex-shrink: 0;
+		flex-direction: column;
+		overflow: hidden;
+		border-radius: 36px;
+		border: 6px solid var(--nv-surface-2);
+		outline: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.pvs-phone-notch {
+		display: flex;
+		height: 24px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-bottom: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.pvs-phone-pill {
+		width: 64px;
+		height: 6px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-border-strong);
+	}
+
+	.pvs-phone-iframe,
+	.pvs-full-frame {
+		width: 100%;
+		height: 100%;
+		min-height: 0;
+		flex: 1;
+		border: 0;
+		background: var(--nv-surface);
+	}
+
+	.pvs-mobile-phone-wrap {
+		position: relative;
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		width: 100%;
+		overflow: hidden;
+	}
+
+	.pvs-mobile-desktop-wrap {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		align-items: center;
+		gap: 12px;
+		overflow-y: auto;
+		padding: 12px 16px 80px;
+	}
+
+	.pvs-desktop-card {
+		position: relative;
+		box-sizing: border-box;
+		height: 240px;
+		width: 100%;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-bg);
+		padding: 12px;
+	}
+
+	.pvs-desktop-card-inner {
+		position: relative;
+		width: 100%;
+		height: 100%;
+		overflow: hidden;
+		border-radius: var(--nv-r-xs);
+		outline: 1px solid var(--nv-img-outline);
+		outline-offset: -1px;
+	}
+
+	.pvs-scaled-frame {
+		transform-origin: top left;
+		border: 0;
+		background: var(--nv-surface);
+	}
+
+	.pvs-desktop-note {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-3);
+		text-align: center;
+	}
+
+	.pvs-frame-loading {
+		position: absolute;
+		inset-inline: 0;
+		top: 24px;
+		margin: 0;
+		text-align: center;
+		font-size: var(--nv-text-control);
+		color: var(--nv-text-3);
+		pointer-events: none;
+	}
+
+	.pvs-state-scroll {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		overflow-y: auto;
+		padding: 20px 16px;
+	}
+
+	.pvs-state-card {
+		container-type: inline-size;
+		display: flex;
+		width: 100%;
+		max-width: 480px;
+		margin: auto;
+		flex-direction: column;
+		gap: 14px;
+		padding: 20px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-surface);
+		box-shadow: var(--nv-specular);
+	}
+
+	.pvs-empty-card {
+		align-items: center;
+		text-align: center;
+	}
+
+	.pvs-state-head {
+		display: flex;
+		align-items: flex-start;
+		gap: 12px;
+		min-width: 0;
+	}
+
+	.pvs-state-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 4px;
+	}
+
+	.pvs-state-title {
+		margin: 0;
+		font-size: var(--nv-text-title);
+		font-weight: 600;
+		line-height: 1.3;
+		letter-spacing: -0.01em;
+		color: var(--nv-text);
+		text-wrap: balance;
+	}
+
+	.pvs-state-detail {
+		margin: 0;
+		font-size: var(--nv-text-body);
+		line-height: 1.5;
+		color: var(--nv-text-2);
+		text-wrap: pretty;
+		overflow-wrap: anywhere;
+	}
+
+	.pvs-progress-line {
+		margin: 0;
+		padding: 8px 10px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+		font-size: var(--nv-text-meta);
+		color: var(--nv-text-2);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.pvs-skel-preview {
+		display: flex;
+		flex-direction: column;
+		gap: 10px;
+		padding: 12px;
+		border-radius: var(--nv-r-md);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.pvs-skel-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+
+	.pvs-error-actions {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: flex-end;
+		gap: 8px;
+	}
+
+	.pvs-empty-action {
+		display: flex;
+		justify-content: center;
+	}
+
+	.pvs-device-fallback {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 6px;
+		width: 100%;
+		padding-top: 10px;
+		border-top: 1px solid var(--nv-border);
+	}
+
+	.pvs-empty-card .pvs-device-fallback {
+		align-items: center;
+	}
+
+	.pvs-device-link {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: 7px;
+		min-height: 36px;
+		padding: 0 13px;
+		border-radius: var(--nv-r-sm);
+		border: 1px solid var(--nv-border-strong);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-size: var(--nv-text-control);
+		font-weight: 600;
+		text-decoration: none;
+		box-shadow: var(--nv-specular);
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pvs-device-link:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pvs-device-link:hover {
+			background: var(--nv-surface-hover);
+		}
+	}
+
+	.pvs-device-note {
+		margin: 0;
+		font-size: var(--nv-text-meta);
+		line-height: 1.45;
+		color: var(--nv-text-3);
+	}
+
+	@container (max-width: 440px) {
+		.pvs-bar {
+			flex-wrap: wrap;
+			padding: 6px 10px;
+			gap: 6px;
+		}
+
+		.pvs-url-pill {
+			order: 3;
+			flex-basis: 100%;
+			min-height: 36px;
+		}
+
+		.pvs-bar-actions {
+			margin-inline-start: auto;
+		}
+
+		.pvs-icon-btn {
+			width: 44px;
+			height: 44px;
+			border-radius: var(--nv-r-md);
+		}
+
+		.pvs-device-btn {
+			min-width: 44px;
+			min-height: 44px;
+			border-radius: var(--nv-r-sm);
+		}
+
+		.pvs-state-card {
+			padding: 16px;
+		}
+
+		.pvs-error-actions {
+			display: grid;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			width: 100%;
+		}
+
+		.pvs-error-actions :global(.nv-btn),
+		.pvs-empty-action :global(.nv-btn) {
+			min-width: 0;
+			width: 100%;
+			min-height: 44px;
+			padding-inline: 10px;
+			font-size: var(--nv-text-control);
+			border-radius: var(--nv-r-md);
+			white-space: normal;
+			line-height: 1.25;
+			text-align: center;
+		}
+
+		.pvs-empty-action {
+			width: 100%;
+		}
+
+		.pvs-device-link {
+			width: 100%;
+			min-height: 44px;
+			border-radius: var(--nv-r-md);
+		}
+	}
+</style>
