@@ -8,7 +8,8 @@ use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufRea
 use crate::{
     browse_reference, check_adherence, load_prompt_bundle,
     patch_pen_and_render_with_reference_mode, read_skill,
-    render_pen_to_dir_with_reference_mode, validate_directions_json, validate_media,
+    render_pen_to_dir_with_reference_mode, search_references, validate_directions_json,
+    validate_media, verify_design_specs,
 };
 
 fn rpc_result(id: Option<Value>, result: Value) -> String {
@@ -161,6 +162,36 @@ fn tool_definitions() -> Value {
                 },
                 "required": ["kind", "files"]
             }
+        },
+        {
+            "name": "sora_search_references",
+            "description": "Search the Local Taste Library references index and optionally render a 4x3 PNG contact sheet.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string" },
+                    "index_path": { "type": "string" },
+                    "tier": { "type": "string" },
+                    "vertical": { "type": "string" },
+                    "limit": { "type": "integer" },
+                    "contact_sheet_out": { "type": "string" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "sora_verify_design",
+            "description": "Verify candidate .pen or brand-system JSON against a reference brand-system spec across 5 axes.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "reference_json": { "type": "string" },
+                    "candidate_pen": { "description": ".pen JSON string, object, or files array" },
+                    "candidate_json": { "description": "brand-system JSON string or object" },
+                    "mode": { "type": "string", "description": "clone or inspired_layout" }
+                },
+                "required": ["reference_json"]
+            }
         }
     ])
 }
@@ -306,6 +337,56 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<S
             (None, _) => Err("kind is required".to_string()),
             (_, Err(e)) => Err(e),
         },
+        "sora_search_references" => match args.get("query").and_then(Value::as_str) {
+            Some(query) => {
+                let index_path = args
+                    .get("index_path")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        worktree.join("backend/crates/nomi-agent-design/library/styles/taste-references/references-index.json")
+                    });
+                let tier = args.get("tier").and_then(Value::as_str);
+                let vertical = args.get("vertical").and_then(Value::as_str);
+                let limit = args
+                    .get("limit")
+                    .and_then(Value::as_u64)
+                    .map(|n| n as usize)
+                    .unwrap_or(12);
+                let contact_sheet_out = args
+                    .get("contact_sheet_out")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from);
+                search_references(
+                    &index_path,
+                    query,
+                    tier,
+                    vertical,
+                    limit,
+                    contact_sheet_out.as_deref(),
+                )
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+            }
+            None => Err("query is required".to_string()),
+        },
+        "sora_verify_design" => {
+            let reference_json = args
+                .get("reference_json")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "reference_json is required".to_string());
+            let candidate_input = args
+                .get("candidate_pen")
+                .or_else(|| args.get("candidate_json"))
+                .ok_or_else(|| "candidate_pen or candidate_json is required".to_string());
+            match (reference_json, candidate_input) {
+                (Ok(ref_json), Ok(cand)) => {
+                    let mode = args.get("mode").and_then(Value::as_str).unwrap_or("clone");
+                    verify_design_specs(ref_json, cand, mode)
+                        .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                }
+                (Err(e), _) | (_, Err(e)) => Err(e),
+            }
+        }
         unknown => return Err(format!("unknown tool \"{unknown}\"")),
     };
     Ok(result)
@@ -470,6 +551,8 @@ mod tests {
             "sora_patch_pen",
             "sora_check_adherence",
             "sora_validate_media",
+            "sora_search_references",
+            "sora_verify_design",
         ] {
             assert!(names.contains(&expected), "missing tool {expected} in {names:?}");
         }
@@ -841,6 +924,9 @@ mod tests {
             ("sora_check_adherence", json!({"sources": [{"path": "a.ts", "content": ""}]})),
             ("sora_validate_media", json!({"files": []})),
             ("sora_validate_media", json!({"kind": "asset"})),
+            ("sora_search_references", json!({})),
+            ("sora_verify_design", json!({})),
+            ("sora_verify_design", json!({"reference_json": "{}"})),
         ] {
             let call = json!({
                 "jsonrpc": "2.0",
@@ -852,5 +938,57 @@ mod tests {
             let resp: Value = serde_json::from_str(&handle_rpc_line(&call, &root).await.unwrap()).unwrap();
             assert_eq!(resp["result"]["isError"], true, "expected isError=true for {tool} with {args}");
         }
+    }
+
+    #[tokio::test]
+    async fn handles_search_references_and_verify_design_tools() {
+        let root = workspace_root();
+        let tmp = tempdir().unwrap();
+
+        let index_path = tmp.path().join("index.json");
+        std::fs::write(
+            &index_path,
+            r#"[{"slug":"emerald-ledger","title":"Emerald Ledger","tier":"strong","vertical":"fintech"}]"#,
+        )
+        .unwrap();
+        let sheet_out = tmp.path().join("sheet.png");
+
+        let search_call = json!({
+            "jsonrpc": "2.0",
+            "id": 30,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": {
+                    "query": "emerald",
+                    "index_path": index_path.to_str().unwrap(),
+                    "tier": "strong",
+                    "vertical": "fintech",
+                    "limit": 5,
+                    "contact_sheet_out": sheet_out.to_str().unwrap()
+                }
+            }
+        })
+        .to_string();
+        let search_resp: Value = serde_json::from_str(&handle_rpc_line(&search_call, &root).await.unwrap()).unwrap();
+        assert_eq!(search_resp["result"]["isError"], false, "search_resp: {search_resp}");
+        assert!(sheet_out.is_file());
+
+        let verify_call = json!({
+            "jsonrpc": "2.0",
+            "id": 31,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_verify_design",
+                "arguments": {
+                    "reference_json": r##"{"colours":{"palette":[{"hex":"#FAF8F5","role":"ground"}]},"typography":{"fonts":[{"family":"Inter"}],"scaleRatio":2.0}}"##,
+                    "candidate_pen": sample_pen(),
+                    "mode": "inspired_layout"
+                }
+            }
+        })
+        .to_string();
+        let verify_resp: Value = serde_json::from_str(&handle_rpc_line(&verify_call, &root).await.unwrap()).unwrap();
+        assert_eq!(verify_resp["result"]["isError"], false, "verify_resp: {verify_resp}");
     }
 }

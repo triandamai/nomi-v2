@@ -365,9 +365,17 @@ export function unblindVotes(votes, revealKey) {
 }
 
 /**
- * Evaluates all 5 Keep-or-Revert promotion rules for a candidate generation.
+ * Evaluates all Keep-or-Revert promotion rules for a candidate generation, including optional Tier-1 expert gating.
  */
-export function evaluatePromotion({ baseline, candidate, blindSummary, staticGatesOk, budget }) {
+export function evaluatePromotion({
+	baseline,
+	candidate,
+	blindSummary,
+	staticGatesOk,
+	budget,
+	expertSummary,
+	minExpertVotes = 3,
+}) {
 	const reasons = [];
 
 	const rule1Static = staticGatesOk === true;
@@ -419,6 +427,41 @@ export function evaluatePromotion({ baseline, candidate, blindSummary, staticGat
 		reasons.push(`Rule 5 failed: tokenRatio (${candidate.tokenRatio}) > 1.10`);
 	}
 
+	const hasExpertSummary =
+		expertSummary !== null &&
+		expertSummary !== undefined &&
+		typeof expertSummary === 'object' &&
+		expertSummary.candidate &&
+		expertSummary.baseline &&
+		expertSummary.totalVotes !== undefined;
+
+	let rule6Experts = true;
+	let expertMuDelta = null;
+	let expertVotes = null;
+
+	if (hasExpertSummary) {
+		const minVotes = Number.isFinite(Number(minExpertVotes)) ? Number(minExpertVotes) : 3;
+		expertVotes = Number(expertSummary.totalVotes);
+		const candMu = Number(expertSummary.candidate.mu);
+		const baseMu = Number(expertSummary.baseline.mu);
+		expertMuDelta = roundMetric(candMu - baseMu);
+
+		const enoughVotes = Number.isFinite(expertVotes) && expertVotes >= minVotes;
+		const ratingOk = Number.isFinite(candMu) && Number.isFinite(baseMu) && candMu >= baseMu - EPS;
+		rule6Experts = enoughVotes && ratingOk;
+
+		if (!enoughVotes) {
+			reasons.push(
+				`Rule 6 failed: Tier-1 expert votes (${expertSummary.totalVotes}) < ${minVotes}`,
+			);
+		}
+		if (!ratingOk) {
+			reasons.push(
+				`Rule 6 failed: Tier-1 expert candidate mu (${candMu}) < baseline mu (${baseMu})`,
+			);
+		}
+	}
+
 	const passed = reasons.length === 0;
 	return {
 		decision: passed ? 'KEEP' : 'REVERT',
@@ -430,12 +473,14 @@ export function evaluatePromotion({ baseline, candidate, blindSummary, staticGat
 			trainOrBlindUplift: rule3Uplift,
 			holdoutNonRegression: rule4Holdout,
 			budgetAndTokens: rule5Budget,
+			...(hasExpertSummary ? { teamExperts: rule6Experts } : {}),
 		},
 		metrics: {
 			trainDelta: roundMetric(trainDelta),
 			holdoutDelta: roundMetric(holdoutDelta),
 			blindWinRate,
 			tokenRatio: candidate.tokenRatio,
+			...(hasExpertSummary ? { expertMuDelta, expertVotes } : {}),
 		},
 	};
 }

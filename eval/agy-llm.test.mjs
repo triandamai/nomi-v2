@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import {
 	checkAgyAuth,
@@ -388,7 +389,7 @@ describe('agy-llm --check-auth handling', () => {
 	});
 
 	it('exits non-zero cleanly with sign-in message when invoked with --check-auth and agy models fails', () => {
-		const scriptPath = resolve('eval/agy-llm.mjs');
+		const scriptPath = fileURLToPath(new URL('./agy-llm.mjs', import.meta.url));
 		const proc = spawnSync(process.execPath, [scriptPath, '--check-auth'], {
 			env: { ...process.env, AGY_BIN: '/usr/bin/false' },
 			encoding: 'utf8',

@@ -1,8 +1,16 @@
 #!/usr/bin/env node
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+	buildRejectionCoachDigest,
+	computeLeaderboard,
+	loadAllVotes,
+	recordVote,
+} from './expert-votes.mjs';
 import { buildBlindPairs, evaluatePromotion, measureBudget } from './gate.mjs';
+import { createSoraLabsServer } from './server.mjs';
 import { cleanupCandidateWorktree, createCandidateWorktree, diffCandidateWorktree } from './worktree.mjs';
 
 const THIS_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -16,12 +24,14 @@ function parseFlags(argv) {
 		if (token.startsWith('--')) {
 			const eqIdx = token.indexOf('=');
 			if (eqIdx !== -1) {
-				flags[token.slice(2, eqIdx)] = token.slice(eqIdx + 1);
+				const key = token.slice(2, eqIdx);
+				const val = token.slice(eqIdx + 1);
+				appendFlag(flags, key, val);
 			} else {
 				const key = token.slice(2);
 				const next = argv[i + 1];
 				if (next !== undefined && !next.startsWith('--')) {
-					flags[key] = next;
+					appendFlag(flags, key, next);
 					i += 1;
 				} else {
 					flags[key] = true;
@@ -32,6 +42,14 @@ function parseFlags(argv) {
 		}
 	}
 	return { positional, flags };
+}
+
+function appendFlag(flags, key, val) {
+	if (key === 'captures-dir' && flags[key] !== undefined && flags[key] !== true) {
+		flags[key] = Array.isArray(flags[key]) ? [...flags[key], val] : [flags[key], val];
+		return;
+	}
+	flags[key] = val;
 }
 
 function readJson(filePath) {
@@ -187,6 +205,255 @@ function cmdMcpConfig(flags) {
 	return 0;
 }
 
+function resolveVotesDir(flags) {
+	const root = flags.root ? path.resolve(String(flags.root)) : DEFAULT_REPO_ROOT;
+	return flags['votes-dir'] ? path.resolve(String(flags['votes-dir'])) : path.join(root, '.sora-lab/votes');
+}
+
+function parseReasonTagsFlag(raw, fallback) {
+	if (raw === undefined) return fallback;
+	if (Array.isArray(raw)) return raw;
+	const str = String(raw).trim();
+	if (!str) return [];
+	if (str.startsWith('[')) {
+		return JSON.parse(str);
+	}
+	return str.split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function cmdVotes(positional, flags) {
+	const action = positional[1];
+	const votesDir = resolveVotesDir(flags);
+
+	if (action === 'record') {
+		const base = flags.input ? readJson(String(flags.input)) : {};
+		const candidateId = flags['candidate-id'] ?? flags.candidate ?? base.candidate_id;
+		const voteInput = {
+			expert_id: flags['expert-id'] ?? flags.expert ?? base.expert_id,
+			expert_role: flags['expert-role'] ?? flags.role ?? base.expert_role,
+			mode: flags.mode ?? base.mode ?? (candidateId ? 'single_swipe' : 'pairwise'),
+			subject_type: flags['subject-type'] ?? flags.subject ?? base.subject_type,
+			scenario_id: flags['scenario-id'] ?? flags.scenario ?? base.scenario_id,
+			winner_id: flags['winner-id'] ?? flags.winner ?? base.winner_id,
+			loser_id: flags['loser-id'] ?? flags.loser ?? base.loser_id,
+			candidate_id: candidateId,
+			verdict: flags.verdict ?? base.verdict,
+			reason_tags: parseReasonTagsFlag(flags['reason-tags'] ?? flags.tags, base.reason_tags),
+			comment: flags.comment ?? base.comment,
+		};
+		const event = recordVote(votesDir, voteInput);
+		if (flags.json) {
+			console.log(JSON.stringify(event, null, 2));
+		} else {
+			console.log(`Recorded ${event.mode} vote (${event.verdict}) by ${event.expert_id} -> ${event.event_id}`);
+		}
+		return 0;
+	}
+
+	if (action === 'leaderboard') {
+		const votes = loadAllVotes(votesDir);
+		const rankings = computeLeaderboard(votes);
+		if (flags.json) {
+			console.log(JSON.stringify(rankings, null, 2));
+			return 0;
+		}
+		console.log(`Sora Taste Leaderboard (${rankings.length} subjects, ${votes.length} votes)`);
+		for (const row of rankings) {
+			console.log(
+				`- ${row.id} [${row.tier}] mu=${row.mu} phi=${row.phi} (${row.total_matches} matches, win_rate=${row.win_rate})`,
+			);
+		}
+		return 0;
+	}
+
+	if (action === 'coach') {
+		const votes = loadAllVotes(votesDir);
+		const digest = buildRejectionCoachDigest(votes);
+		if (flags.json) {
+			console.log(JSON.stringify(digest, null, 2));
+			return 0;
+		}
+		console.log(`Rejection Coach Digest (${digest.length} recurring tag(s))`);
+		for (const item of digest) {
+			console.log(`- ${item.tag} (${item.count}x, subjects: ${item.affected_subjects.join(', ')}): ${item.hint}`);
+		}
+		return 0;
+	}
+
+	throw new Error('Usage: votes <record|leaderboard|coach> [--votes-dir DIR] [--json]');
+}
+
+function parseCaptureDirsFlag(raw) {
+	if (!raw || raw === true) return [];
+	const values = Array.isArray(raw) ? raw : [raw];
+	const dirs = [];
+	for (const val of values) {
+		for (const part of String(val).split(',')) {
+			const trimmed = part.trim();
+			if (trimmed) dirs.push(trimmed);
+		}
+	}
+	return dirs;
+}
+
+/**
+ * Builds normalized server options from CLI flags for `createSoraLabsServer`.
+ */
+export function buildServerOptions(flags = {}) {
+	const root = flags.root
+		? path.resolve(String(flags.root))
+		: flags['repo-root']
+			? path.resolve(String(flags['repo-root']))
+			: DEFAULT_REPO_ROOT;
+
+	let port = 4310;
+	if (flags.port !== undefined) {
+		const parsed = Number(flags.port);
+		if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65535) {
+			throw new Error(`Invalid --port "${flags.port}"`);
+		}
+		port = parsed;
+	}
+
+	const host = flags.host && flags.host !== true
+		? String(flags.host)
+		: flags.lan
+			? '0.0.0.0'
+			: '127.0.0.1';
+
+	const pin = flags.pin && flags.pin !== true ? String(flags.pin) : null;
+	const captureDirs = parseCaptureDirsFlag(flags['captures-dir']);
+
+	const opts = {
+		repoRoot: root,
+		port,
+		host,
+		pin,
+		captureDirs,
+	};
+	if (flags['votes-dir'] && flags['votes-dir'] !== true) {
+		opts.votesDir = path.resolve(String(flags['votes-dir']));
+	}
+	if (flags['references-dir'] && flags['references-dir'] !== true) {
+		opts.referencesDir = path.resolve(String(flags['references-dir']));
+	}
+	if (flags['runs-dir'] && flags['runs-dir'] !== true) {
+		opts.runsDir = path.resolve(String(flags['runs-dir']));
+	}
+	return opts;
+}
+
+function cmdServer(flags) {
+	const opts = buildServerOptions(flags);
+	const daemon = createSoraLabsServer(opts);
+	return new Promise((resolve, reject) => {
+		const shutdown = async () => {
+			await daemon.close();
+			resolve(0);
+		};
+		process.once('SIGINT', shutdown);
+		process.once('SIGTERM', shutdown);
+
+		daemon.listen(opts.port, opts.host).then(({ port, host, url }) => {
+			console.log(`Sora Labs daemon listening on http://${host}:${port} (${url})`);
+			if (opts.pin) {
+				console.log('LAN PIN authentication enabled (Authorization: Bearer <pin> or x-sora-pin)');
+			}
+		}, reject);
+	});
+}
+
+function runNodeScript(scriptPath, args, cwd = DEFAULT_REPO_ROOT) {
+	return new Promise((resolve, reject) => {
+		const child = spawn(process.execPath, [scriptPath, ...args], {
+			cwd,
+			stdio: 'inherit',
+		});
+		child.on('error', reject);
+		child.on('close', (code) => resolve(code ?? 1));
+	});
+}
+
+/**
+ * Builds forwarded CLI argument lists for `extract` (crawl then synth).
+ */
+export function buildExtractArgs(flags = {}) {
+	if (!flags.url || flags.url === true || !flags.out || flags.out === true) {
+		throw new Error('extract requires --url <url> --out <dir> [--llm-url URL] [--offline]');
+	}
+	const outDir = path.resolve(String(flags.out));
+	const crawlArgs = ['--url', String(flags.url), '--out', outDir];
+	if (flags['allow-local']) crawlArgs.push('--allow-local');
+	if (flags['timeout-ms'] && flags['timeout-ms'] !== true) {
+		crawlArgs.push('--timeout-ms', String(flags['timeout-ms']));
+	}
+
+	const synthArgs = ['--raw', path.join(outDir, 'raw-dom.json'), '--out', outDir];
+	if (!flags.offline && flags['llm-url'] && flags['llm-url'] !== true) {
+		synthArgs.push('--llm-url', String(flags['llm-url']));
+	}
+	for (const key of ['slug', 'archetype', 'vertical', 'best-for']) {
+		if (flags[key] && flags[key] !== true) {
+			synthArgs.push(`--${key}`, String(flags[key]));
+		}
+	}
+	return { outDir, crawlArgs, synthArgs };
+}
+
+async function cmdExtract(flags) {
+	const { crawlArgs, synthArgs } = buildExtractArgs(flags);
+	const crawlScript = path.join(DEFAULT_REPO_ROOT, 'scripts/taste_extract_crawl.mjs');
+	const synthScript = path.join(DEFAULT_REPO_ROOT, 'scripts/taste_extract_synth.mjs');
+
+	const crawlCode = await runNodeScript(crawlScript, crawlArgs);
+	if (crawlCode !== 0) return crawlCode;
+	return runNodeScript(synthScript, synthArgs);
+}
+
+/**
+ * Builds forwarded CLI arguments for `verify` (`scripts/taste_verify.mjs`).
+ */
+export function buildVerifyArgs(flags = {}) {
+	if (!flags.reference || flags.reference === true || !flags.candidate || flags.candidate === true) {
+		throw new Error('verify requires --reference <path|url> --candidate <path|url> [--mode clone|inspired_layout] [--out FILE] [--llm-url URL]');
+	}
+	const args = ['--reference', String(flags.reference), '--candidate', String(flags.candidate)];
+	if (flags.mode && flags.mode !== true) args.push('--mode', String(flags.mode));
+	if (flags.out && flags.out !== true) args.push('--out', String(flags.out));
+	if (flags['llm-url'] && flags['llm-url'] !== true) args.push('--llm-url', String(flags['llm-url']));
+	if (flags['allow-local']) args.push('--allow-local');
+	return args;
+}
+
+function cmdVerify(flags) {
+	const args = buildVerifyArgs(flags);
+	const verifyScript = path.join(DEFAULT_REPO_ROOT, 'scripts/taste_verify.mjs');
+	return runNodeScript(verifyScript, args);
+}
+
+/**
+ * Builds forwarded CLI arguments for `seed-batch` (`scripts/taste_batch_extract.mjs`).
+ */
+export function buildSeedBatchArgs(flags = {}) {
+	const args = [];
+	if (flags['calibrate-5']) args.push('--calibrate-5');
+	if (flags['offline-synth']) args.push('--offline-synth');
+	if (flags.resume) args.push('--resume');
+	if (flags['allow-local']) args.push('--allow-local');
+	for (const key of ['limit', 'concurrency', 'out', 'seeds', 'llm-url', 'timeout-ms']) {
+		if (flags[key] && flags[key] !== true) {
+			args.push(`--${key}`, String(flags[key]));
+		}
+	}
+	return args;
+}
+
+function cmdSeedBatch(flags) {
+	const args = buildSeedBatchArgs(flags);
+	const batchScript = path.join(DEFAULT_REPO_ROOT, 'scripts/taste_batch_extract.mjs');
+	return runNodeScript(batchScript, args);
+}
+
 function printUsage() {
 	console.log(`Usage: node eval/sora-lab/cli.mjs <subcommand> [options]
 
@@ -196,7 +463,12 @@ Subcommands:
   blind-pack --baseline FILE --candidate FILE --out DIR [--seed N]
   decide --input FILE [--root DIR]
   worktree <create|diff|clean> <genId> [--root DIR]
-  mcp-config [--root DIR] [--json]`);
+  mcp-config [--root DIR] [--json]
+  votes <record|leaderboard|coach> [--votes-dir DIR] [--json]
+  server [--port N] [--host HOST] [--lan] [--pin PIN] [--captures-dir DIR] [--votes-dir DIR] [--references-dir DIR] [--runs-dir DIR]
+  extract --url URL --out DIR [--llm-url URL] [--offline]
+  verify --reference REF --candidate CAND [--mode MODE] [--out FILE] [--llm-url URL]
+  seed-batch [--calibrate-5] [--limit N] [--concurrency N] [--out DIR] [--offline-synth] [--resume]`);
 }
 
 export function runCli(argv) {
@@ -215,6 +487,16 @@ export function runCli(argv) {
 			return cmdWorktree(positional, flags);
 		case 'mcp-config':
 			return cmdMcpConfig(flags);
+		case 'votes':
+			return cmdVotes(positional, flags);
+		case 'server':
+			return cmdServer(flags);
+		case 'extract':
+			return cmdExtract(flags);
+		case 'verify':
+			return cmdVerify(flags);
+		case 'seed-batch':
+			return cmdSeedBatch(flags);
 		default:
 			printUsage();
 			return subcommand ? 1 : 0;
@@ -223,10 +505,15 @@ export function runCli(argv) {
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-	try {
-		process.exitCode = runCli(process.argv.slice(2));
-	} catch (err) {
-		console.error(err instanceof Error ? err.message : String(err));
-		process.exitCode = 1;
-	}
+	Promise.resolve()
+		.then(() => runCli(process.argv.slice(2)))
+		.then((code) => {
+			if (typeof code === 'number') {
+				process.exitCode = code;
+			}
+		})
+		.catch((err) => {
+			console.error(err instanceof Error ? err.message : String(err));
+			process.exitCode = 1;
+		});
 }

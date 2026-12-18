@@ -38,3 +38,6 @@ eval/results/
 
 # Isolated local Sora training & evolution lab (runs, PNGs, worktrees)
 .sora-lab/
+.sora-lab/references/
+.sora-lab/verifications/
+tools/sora-labs-mac/.build/

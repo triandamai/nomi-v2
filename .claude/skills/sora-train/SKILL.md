@@ -24,7 +24,21 @@ cargo build --manifest-path backend/Cargo.toml --bin sora-lab
 node eval/sora-lab/cli.mjs mcp-config
 ```
 
-Verify the MCP server is registered as `nomi-sora-lab` and benchmark scenarios match `docs/sora/visual-benchmark-pack.md` (`18` total scenarios; `6` `[FAST]` scenarios: `APP-01`, `APP-02`, `DECK-01`, `DECK-02`, `VID-01`, `ASSET-01`).
+Verify the MCP server is registered as `nomi-sora-lab` (`sora_search_references`, `sora_verify_design`, and core render/adherence tools) and benchmark scenarios match `docs/sora/visual-benchmark-pack.md` (`18` total scenarios; `6` `[FAST]` scenarios: `APP-01`, `APP-02`, `DECK-01`, `DECK-02`, `VID-01`, `ASSET-01`).
+
+### Sora Labs Daemon & `Sora Labs.app` (Team Swipe + Studio)
+
+For Tier-1 human swipe calibration, moodboard inspection, extraction, and verification UI (see `docs/sora/sora-labs-app.md`):
+
+```bash
+# Local daemon (or team LAN mode with PIN auth)
+node eval/sora-lab/server.mjs --port 4310
+node eval/sora-lab/server.mjs --port 4310 --lan --pin <PIN>
+
+# Build & open native macOS app
+bash scripts/build-sora-labs-mac.sh
+open "tools/sora-labs-mac/.build/Sora Labs.app"
+```
 
 ---
 
@@ -38,10 +52,11 @@ Spawn isolated Sora Actor workers across the selected split (`sora-fast` or `sor
 
 1. **Load scenario prompt & context:** `sora-lab prompt`
 2. **Read design skills & references:** `sora-lab skill` (curated library under `backend/crates/nomi-agent-design/library/`)
-3. **Inspect external references (when needed):** `sora-lab browse`
+3. **Inspect external references (when needed):** `sora-lab browse` or `sora_search_references` (4x3 PNG contact sheet over extracted Taste Library references)
 4. **Render preview PNGs + Taste diagnostics:** `sora-lab render`
-5. **Self-heal visual/layout defects:** `sora-lab patch` (up to bounded surgical patch passes, re-rendering PNGs after patching)
-6. **Verify adherence & deterministic contracts:** `sora-lab adherence` (Zero-Weed Floor, valid `.pen` JSON AST or `data-composition-id` video contract, zero `lorem ipsum` / `John Doe` slop)
+5. **Verify against reference specs (optional):** `sora_verify_design` or `node scripts/taste_verify.mjs --reference <ref> --candidate <cand> --mode clone|inspired_layout` (emits `fix_patch_prompt`)
+6. **Self-heal visual/layout defects:** `sora-lab patch` (up to bounded surgical patch passes, re-rendering PNGs after patching)
+7. **Verify adherence & deterministic contracts:** `sora-lab adherence` (Zero-Weed Floor, valid `.pen` JSON AST or `data-composition-id` video contract, zero `lorem ipsum` / `John Doe` slop)
 
 Never write outputs outside `.sora-lab/runs/<gen>/<scenario>/`, and never carry session state across scenarios.
 
@@ -62,6 +77,7 @@ Dispatch a **fresh judge subagent** with zero access to generation IDs, git diff
    - **4. Indonesian / Domain Authenticity** — Real local context (`Rp 249.000`, `26 Jul 2026`, authentic domain copy); zero placeholder slop.
    - **5. 2026 Modernity (Anti-Slop)** — Distinct studio POV; zero gradient-text clichés, glassmorphism blobs, neon glow, or generic template kits.
 3. Record scores without unblinding until Step 4.
+4. **Tier-1 Team Expert Swipe (`eval/sora-lab/expert-votes.mjs`):** Collect single-swipe (`approve`, `reject`, `super_like`) or pairwise votes in `Sora Labs.app` (`POST /api/votes`), inspect Glicko-2 rankings, Rejection-Tag Coach digests, and Disagreement Spotlight (`GET /api/leaderboard`) where human taste diverges from Tier-2 LLM verdicts.
 
 ### Step 3: Mutation Coach (Train Split Only)
 
@@ -126,17 +142,37 @@ Always tear down the ephemeral `nomi_sora_lab` stack and temporary containers af
 
 ---
 
+## 100-Seed Reference Extractor & Dual-Engine Verifier
+
+Build and query the open-font reference library from `eval/sora-lab/reference-seeds-100.json` (`100` primary + `30` reserve seeds):
+
+```bash
+# 5-seed calibration or full 100-seed 13-module crawl + synthesis + OKLab index
+node scripts/taste_batch_extract.mjs --calibrate-5 --offline-synth --resume
+node scripts/taste_batch_extract.mjs --concurrency 4 --resume
+
+# Verify a candidate (.pen, brand-system.json, or URL) in clone or inspired_layout mode
+node scripts/taste_verify.mjs --reference <ref> --candidate <cand> --mode inspired_layout
+```
+
+---
+
 ## Phase 4: Curated Global Craft Lessons
 
-When an evolution cycle uncovers a durable, cross-scenario craft rule (rather than a one-off prompt tweak), promote it into Sora's Global Craft RAG dataset (`backend/crates/nomi-agent-core/src/design_memory.rs`):
+When an evolution cycle or Team Expert Coach digest uncovers a durable, cross-scenario craft rule (rather than a one-off prompt tweak), promote it into Sora's Global Craft RAG dataset (`backend/crates/nomi-agent-core/src/design_memory.rs`):
 
 1. **Record the verified lesson:**
    ```bash
-   sora-lab lessons record ...
+   cargo run --manifest-path backend/Cargo.toml --bin sora-lab -- lessons record \
+     --store eval/sora-lab/curated-global-lessons.json \
+     --vertical <vertical> --modality <design|deck|video|asset> \
+     --kind <self_fix|direction_win|feedback_resolved|visual_qa_fix> \
+     --summary "<concise rule>"
    ```
-   This appends structured craft rules into `eval/sora-lab/curated-global-lessons.json`.
-2. **Generate seed / migration SQL:**
+   This appends sanitized, deduplicated craft rules into `eval/sora-lab/curated-global-lessons.json`.
+2. **Generate seed / migration SQL (`design_memory_lessons`):**
    ```bash
-   sora-lab lessons sql
+   cargo run --manifest-path backend/Cargo.toml --bin sora-lab -- lessons sql \
+     --store eval/sora-lab/curated-global-lessons.json
    ```
-3. **Verify retrieval:** Re-run `sora_benchmark_gate` and a blinded Mode 1 pass to confirm the injected `craft_lessons` improve output quality without blowing the prompt token budget.
+3. **Verify retrieval & budget:** Re-run `sora_benchmark_gate`, `node eval/sora-lab/cli.mjs budget`, and a blinded Mode 1 pass to confirm injected `craft_lessons` improve quality within budget.
