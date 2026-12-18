@@ -10,14 +10,65 @@
 
 	let { html, size = 'body', dimmed = false, class: className = '' }: Props = $props();
 
+	function wrapTables(raw: string): string {
+		if (!raw.toLowerCase().includes('<table')) return raw;
+		const tokenRe = /<\/?(?:table|pre)\b[^>]*>/gi;
+		let out = '';
+		let cursor = 0;
+		let tableDepth = 0;
+		let preDepth = 0;
+
+		for (const match of raw.matchAll(tokenRe)) {
+			const tag = match[0];
+			const start = match.index ?? 0;
+			const lower = tag.toLowerCase();
+			const isClosing = lower.startsWith('</');
+			const isPre = lower.startsWith('<pre') || lower.startsWith('</pre');
+			const isTable = lower.startsWith('<table') || lower.startsWith('</table');
+
+			if (isPre) {
+				if (tableDepth === 0) {
+					preDepth = isClosing ? Math.max(0, preDepth - 1) : preDepth + 1;
+				}
+				continue;
+			}
+
+			if (isTable && preDepth === 0) {
+				if (!isClosing) {
+					if (tableDepth === 0) {
+						out += raw.slice(cursor, start) + '<div class="nv-table-scroll" data-nv-scroll tabindex="0">';
+						cursor = start;
+					}
+					tableDepth += 1;
+				} else if (tableDepth > 0) {
+					tableDepth -= 1;
+					if (tableDepth === 0) {
+						const end = start + tag.length;
+						out += raw.slice(cursor, end) + '</div>';
+						cursor = end;
+					}
+				}
+			}
+		}
+
+		out += raw.slice(cursor);
+		if (tableDepth > 0) out += '</div>';
+		return out;
+	}
+
+	const renderedHtml = $derived(wrapTables(html));
+
 	let rootEl = $state<HTMLDivElement>();
 
 	$effect(() => {
-		void html;
+		void renderedHtml;
 		if (!rootEl) return;
-		for (const el of rootEl.querySelectorAll('pre, table')) {
+		for (const el of rootEl.querySelectorAll('pre')) {
 			el.setAttribute('data-nv-scroll', '');
 			if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+		}
+		for (const el of rootEl.querySelectorAll('table')) {
+			el.setAttribute('data-nv-scroll', '');
 		}
 	});
 </script>
@@ -28,7 +79,7 @@
 	data-size={size}
 	data-dimmed={dimmed ? 'true' : undefined}
 >
-	{@html html}
+	{@html renderedHtml}
 </div>
 
 <style>
@@ -53,7 +104,7 @@
 		opacity: 0.45;
 	}
 
-	.nv-prose :global(:where(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr) + :where(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6, hr)) {
+	.nv-prose :global(:where(p, ul, ol, blockquote, pre, table, .nv-table-scroll, h1, h2, h3, h4, h5, h6, hr) + :where(p, ul, ol, blockquote, pre, table, .nv-table-scroll, h1, h2, h3, h4, h5, h6, hr)) {
 		margin-top: 12px;
 	}
 
@@ -156,6 +207,7 @@
 	}
 
 	.nv-prose :global(pre) {
+		box-sizing: border-box;
 		margin: 0;
 		max-width: 100%;
 		overflow-x: auto;
@@ -173,16 +225,29 @@
 		box-shadow: var(--nv-specular);
 	}
 
+	.nv-prose :global(:where(p, ul, ol, blockquote, pre, table, .nv-table-scroll, h1, h2, h3, h4, h5, h6, hr) + pre) {
+		margin-top: 16px;
+	}
+
 	.nv-prose :global(pre.shiki span) {
 		color: light-dark(var(--shiki-light), var(--shiki-dark));
 	}
 
-	.nv-prose :global(table) {
-		display: block;
+	.nv-prose :global(.nv-table-scroll) {
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
 		max-width: 100%;
 		overflow-x: auto;
 		overscroll-behavior: contain;
 		touch-action: pan-x pan-y;
+		border-radius: var(--nv-r-sm);
+	}
+
+	.nv-prose :global(table) {
+		display: table;
+		width: 100%;
+		margin: 0;
 		border-collapse: collapse;
 		font-size: var(--nv-text-control);
 		font-variant-numeric: tabular-nums;
@@ -200,5 +265,15 @@
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		color: var(--nv-text);
+	}
+
+	.nv-prose :global(:is(th, td)[align='center' i]) {
+		text-align: center;
+	}
+
+	.nv-prose :global(:is(th, td)[align='right' i]),
+	.nv-prose :global(:is(th, td)[data-numeric]:not([data-numeric='false'])) {
+		text-align: end;
+		font-variant-numeric: tabular-nums;
 	}
 </style>
