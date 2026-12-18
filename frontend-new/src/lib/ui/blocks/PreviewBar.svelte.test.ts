@@ -140,4 +140,72 @@ describe('PreviewBar', () => {
 			host.remove();
 		}
 	});
+
+	it('keeps zero horizontal overflow at realistic split-stage widths (600px and 720px) with all controls and presence active', async () => {
+		await page.viewport(1280, 800);
+		for (const width of [600, 720]) {
+			const presence = createRawSnippet(() => ({
+				render: () =>
+					'<div style="display:inline-flex;align-items:center;gap:4px"><span>BS</span><span>MW</span><span>RP</span><span>DR</span><span>+2</span></div>',
+			}));
+			const host = inRoot(width, 'light');
+			await render(PreviewBar, {
+				target: host,
+				props: {
+					appName: 'Warung Kopi POS',
+					backHref: '/projects',
+					version: 'v4',
+					versions: [
+						{ id: 'v4', label: 'v4', summary: 'QRIS receipt', time: '14:04', current: true },
+					],
+					unpublishedChanges: 3,
+					consoleErrors: 2,
+					presence,
+					onVersion: vi.fn(),
+					onShare: vi.fn(),
+					onExport: vi.fn(),
+					onToggleConsole: vi.fn(),
+					onPublish: vi.fn(),
+				},
+			});
+
+			const shell = host.querySelector('.pb-shell') as HTMLElement;
+			const desk = host.querySelector('.pb-desk') as HTMLElement;
+			expect(desk.scrollWidth).toBeLessThanOrEqual(shell.clientWidth);
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+
+			const pubBtn = host.querySelector('.pb-desk .pb-publish') as HTMLElement;
+			expect(pubBtn.getBoundingClientRect().right).toBeLessThanOrEqual(
+				shell.getBoundingClientRect().right + 1,
+			);
+			host.remove();
+		}
+	});
+
+	it('renders an optional full-width banner slot below the bar while keeping desktop bar height <= 56px', async () => {
+		await page.viewport(1280, 800);
+		const presence = createRawSnippet(() => ({
+			render: () => '<span data-avatars-only>BS MW +2</span>',
+		}));
+		const banner = createRawSnippet(() => ({
+			render: () => '<div role="status" data-follow-banner>Following Mega Wijaya · Stop following</div>',
+		}));
+		const host = inRoot(1100, 'light');
+		await render(PreviewBar, {
+			target: host,
+			props: {
+				presence,
+				banner,
+				onPublish: vi.fn(),
+			},
+		});
+
+		const desk = host.querySelector('.pb-desk') as HTMLElement;
+		expect(desk.getBoundingClientRect().height).toBeLessThanOrEqual(56);
+		const bannerEl = host.querySelector('.pb-banner [data-follow-banner]') as HTMLElement;
+		expect(bannerEl).not.toBeNull();
+		expect(bannerEl.getBoundingClientRect().top).toBeGreaterThanOrEqual(
+			desk.getBoundingClientRect().bottom - 1,
+		);
+	});
 });

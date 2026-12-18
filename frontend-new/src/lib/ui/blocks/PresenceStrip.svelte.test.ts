@@ -105,4 +105,40 @@ describe('PresenceStrip', () => {
 			host.remove();
 		}
 	});
+
+	it('supports display="avatars" and display="banner" modes independently and fits wide initials like MW cleanly', async () => {
+		await page.viewport(1280, 800);
+		const wideMembers: PresenceMember[] = [
+			{ id: 'u1', name: 'Mega Wijaya', initials: 'MW', where: 'Code · checkout.svelte', tone: 'orange', online: true },
+			{ id: 'u2', name: 'Budi Santoso', initials: 'BS', where: 'Preview', tone: 'teal', online: true },
+		];
+
+		const avatarsHost = inRoot(360, 'light');
+		await render(PresenceStrip, {
+			target: avatarsHost,
+			props: { members: wideMembers, followingId: 'u1', display: 'avatars' },
+		});
+		expect(avatarsHost.querySelector('[data-presence-trigger]')).not.toBeNull();
+		expect(avatarsHost.querySelector('[data-follow-stop]')).toBeNull();
+		const mwAvatar = avatarsHost.querySelector('[data-presence-avatar]') as HTMLElement;
+		expect(mwAvatar.scrollWidth).toBeLessThanOrEqual(mwAvatar.clientWidth);
+		avatarsHost.remove();
+
+		const bannerHost = inRoot(640, 'light');
+		await render(PresenceStrip, {
+			target: bannerHost,
+			props: { members: wideMembers, followingId: 'u1', display: 'banner', onStopFollow: vi.fn() },
+		});
+		expect(bannerHost.querySelector('[data-presence-trigger]')).toBeNull();
+		expect(bannerHost.querySelector('[data-follow-stop]')).not.toBeNull();
+		bannerHost.remove();
+
+		const narrowDeskHost = inRoot(360, 'dark');
+		await render(PresenceStrip, {
+			target: narrowDeskHost,
+			props: { members: wideMembers },
+		});
+		const trigger = narrowDeskHost.querySelector('[data-presence-trigger]') as HTMLElement;
+		expect(trigger.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+	});
 });

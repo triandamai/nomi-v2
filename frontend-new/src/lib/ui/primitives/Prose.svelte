@@ -37,7 +37,7 @@
 		min-width: 0;
 		font-size: var(--nv-text-body);
 		line-height: 1.6;
-		color: var(--nv-text-2);
+		color: var(--nv-text);
 		overflow-wrap: anywhere;
 		user-select: text;
 		-webkit-user-select: text;
@@ -130,7 +130,7 @@
 		margin: 0;
 		border-inline-start: 2px solid var(--nv-border-strong);
 		padding-inline-start: 13px;
-		color: var(--nv-text-3);
+		color: var(--nv-text-2);
 	}
 
 	.nv-prose :global(hr) {

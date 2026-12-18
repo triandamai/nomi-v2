@@ -140,6 +140,10 @@
 		range = typed;
 		onRangeChange?.(typed);
 	}
+
+	function keyboardScroll(node: HTMLElement) {
+		node.tabIndex = 0;
+	}
 </script>
 
 <div class={`op-wrap ${className}`.trim()}>
@@ -176,7 +180,7 @@
 	{:else if kind === 'deployments'}
 		<div class="op-list">
 			{#each resolvedDeployments as item (item.id)}
-				<div class="op-row">
+				<div class="op-row" data-has-action={item.status === 'previous' ? 'true' : undefined}>
 					<span class="op-ver">{item.version}</span>
 					<div class="op-copy">
 						<span class="op-title">{item.title}</span>
@@ -215,6 +219,7 @@
 			data-nv-scroll=""
 			role="region"
 			aria-label={resolvedDatabase.caption ?? 'Data table'}
+			use:keyboardScroll
 		>
 			<table class="op-table">
 				<thead>
@@ -460,8 +465,20 @@
 			padding: 12px;
 		}
 
+		.op-ver {
+			grid-column: 1;
+			grid-row: 1;
+		}
+
+		.op-row:not([data-has-action='true']) .op-trail {
+			grid-column: 2;
+			grid-row: 1;
+			justify-content: flex-end;
+		}
+
 		.op-copy {
 			grid-column: 1 / -1;
+			grid-row: 2;
 		}
 
 		.op-title {
@@ -469,8 +486,9 @@
 			overflow-wrap: anywhere;
 		}
 
-		.op-trail {
+		.op-row[data-has-action='true'] .op-trail {
 			grid-column: 1 / -1;
+			grid-row: 3;
 			justify-content: stretch;
 		}
 

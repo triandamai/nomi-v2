@@ -121,12 +121,21 @@ describe('OpsPanel', () => {
 				props: {
 					kind: 'deployments',
 					deployments: [
-						{ id: 'd2', version: 'v2', title: 'Update QRIS dynamic checkout flow', meta: '14:04 · 2.1s', status: 'live' },
+						{ id: 'd3', version: 'v3', title: 'Update QRIS dynamic checkout flow', meta: '14:04 · 2.1s', status: 'live' },
+						{ id: 'd2', version: 'v2', title: 'Attempted custom tax export', meta: '13:10 · Stopped', status: 'failed' },
 						{ id: 'd1', version: 'v1', title: 'Initial storefront layout with catalog', meta: 'Yesterday · 3.0s', status: 'previous' },
 					],
 					onRollback: vi.fn(),
 				},
 			});
+			const rows = Array.from(depHost.querySelectorAll('.op-row')) as HTMLElement[];
+			for (const badgeRow of rows.slice(0, 2)) {
+				const verRect = (badgeRow.querySelector('.op-ver') as HTMLElement).getBoundingClientRect();
+				const badgeRect = (badgeRow.querySelector('.op-trail') as HTMLElement).getBoundingClientRect();
+				const copyRect = (badgeRow.querySelector('.op-copy') as HTMLElement).getBoundingClientRect();
+				expect(Math.abs(verRect.top - badgeRect.top)).toBeLessThanOrEqual(6);
+				expect(badgeRect.bottom).toBeLessThanOrEqual(copyRect.top + 2);
+			}
 			const rbBtn = depHost.querySelector('.op-btn') as HTMLElement;
 			expect(rbBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			expect(depHost.scrollWidth).toBeLessThanOrEqual(depHost.clientWidth);
@@ -146,6 +155,7 @@ describe('OpsPanel', () => {
 			});
 			const scrollWrap = dbHost.querySelector('[data-nv-scroll]') as HTMLElement;
 			expect(scrollWrap).not.toBeNull();
+			expect(scrollWrap.getAttribute('tabindex')).toBe('0');
 			expect(dbHost.scrollWidth).toBeLessThanOrEqual(dbHost.clientWidth);
 			dbHost.remove();
 		}

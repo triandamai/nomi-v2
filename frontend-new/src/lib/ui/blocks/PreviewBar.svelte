@@ -51,6 +51,7 @@
 		publishing?: boolean;
 		publishDisabled?: boolean;
 		presence?: Snippet;
+		banner?: Snippet;
 		onBack?: () => void;
 		onVersion?: (versionId: string) => void;
 		onShare?: () => void;
@@ -79,6 +80,7 @@
 		publishing = false,
 		publishDisabled = false,
 		presence,
+		banner,
 		onBack,
 		onVersion,
 		onShare,
@@ -359,6 +361,12 @@
 			</div>
 		{/if}
 	</div>
+
+	{#if banner}
+		<div class="pb-banner">
+			{@render banner()}
+		</div>
+	{/if}
 </div>
 
 <style>
@@ -374,29 +382,70 @@
 
 	.pb-desk {
 		display: flex;
+		flex-wrap: wrap;
 		min-height: var(--nv-topbar-h);
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding-inline: 12px;
+		gap: 8px 10px;
+		padding: 8px 12px;
 	}
 
 	.pb-mobile {
 		display: none;
 	}
 
+	.pb-banner {
+		width: 100%;
+		min-width: 0;
+		padding: 8px 12px;
+		border-top: 1px solid var(--nv-border);
+	}
+
 	.pb-left,
 	.pb-right {
 		display: flex;
+		flex-wrap: wrap;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
 		min-width: 0;
+		max-width: 100%;
+	}
+
+	.pb-right {
+		justify-content: flex-end;
+		margin-inline-start: auto;
 	}
 
 	.pb-presence {
 		display: inline-flex;
 		align-items: center;
 		flex-shrink: 0;
+		max-width: 100%;
+	}
+
+	.pb-presence :global(.ps-root) {
+		width: auto;
+		display: inline-flex;
+		flex-wrap: nowrap;
+		align-items: center;
+		gap: 6px;
+		container-type: normal;
+	}
+
+	.pb-presence :global(.ps-follow-wrap) {
+		width: auto;
+		max-width: 240px;
+		container-type: normal;
+	}
+
+	.pb-presence :global(.ps-follow) {
+		padding: 3px 8px;
+		gap: 6px;
+	}
+
+	.pb-presence :global(.ps-stop) {
+		min-height: 24px;
+		padding: 0 7px;
 	}
 
 	.pb-tabs,
@@ -411,6 +460,7 @@
 	}
 
 	.pb-tab {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		gap: 5px;
@@ -432,6 +482,12 @@
 			border-color var(--nv-dur-fast) ease;
 	}
 
+	.pb-tab::after {
+		position: absolute;
+		inset: -2px 0;
+		content: '';
+	}
+
 	.pb-tab[aria-selected='true'] {
 		border-color: var(--nv-border);
 		background: var(--nv-surface);
@@ -440,6 +496,7 @@
 	}
 
 	.pb-dev-btn {
+		position: relative;
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
@@ -456,6 +513,12 @@
 		transition:
 			background var(--nv-dur-fast) ease,
 			color var(--nv-dur-fast) ease;
+	}
+
+	.pb-dev-btn::after {
+		position: absolute;
+		inset: -2px;
+		content: '';
 	}
 
 	.pb-dev-btn[data-active='true'] {
@@ -855,6 +918,10 @@
 		.pb-m-presence {
 			width: 100%;
 			min-width: 0;
+		}
+
+		.pb-banner {
+			padding: 8px;
 		}
 	}
 

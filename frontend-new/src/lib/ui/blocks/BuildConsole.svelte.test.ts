@@ -104,7 +104,32 @@ describe('BuildConsole', () => {
 				expect(btn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
 			}
 
-			expect(host.querySelector('[data-nv-scroll]')).not.toBeNull();
+			const scrollBody = host.querySelector('[data-nv-scroll]') as HTMLElement;
+			expect(scrollBody).not.toBeNull();
+			expect(scrollBody.getAttribute('tabindex')).toBe('0');
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+			host.remove();
+		}
+	});
+
+	it('stretches a lone secondary action (Copy + Ask Koda to fix without Clear) full-width on mobile', async () => {
+		await page.viewport(390, 844);
+		for (const width of [360, 320]) {
+			const host = inRoot(width, 'dark');
+			await render(BuildConsole, {
+				target: host,
+				props: {
+					open: true,
+					lines: [{ time: '14:04:03', level: 'err', text: 'Cannot read totalAmount of undefined' }],
+					onCopy: vi.fn(),
+					onFix: vi.fn(),
+				},
+			});
+
+			const copyBtn = host.querySelector('.bc-copy') as HTMLElement;
+			const fixBtn = host.querySelector('.bc-fix') as HTMLElement;
+			expect(copyBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			expect(Math.abs(copyBtn.getBoundingClientRect().width - fixBtn.getBoundingClientRect().width)).toBeLessThanOrEqual(2);
 			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
 			host.remove();
 		}

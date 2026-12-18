@@ -5,6 +5,7 @@
 	import Popover from '../primitives/Popover.svelte';
 
 	export type PresenceTone = 'teal' | 'orange' | 'violet' | 'blue' | 'plain';
+	export type PresenceDisplay = 'all' | 'avatars' | 'banner';
 
 	export type PresenceMember = {
 		id: string;
@@ -20,6 +21,7 @@
 		members: PresenceMember[];
 		maxVisible?: number;
 		followingId?: string | null;
+		display?: PresenceDisplay;
 		ariaLabel?: string;
 		menuLabel?: string;
 		followLabel?: string;
@@ -36,6 +38,7 @@
 		members,
 		maxVisible = 4,
 		followingId = null,
+		display = 'all',
 		ariaLabel,
 		menuLabel = 'Who is here',
 		followLabel = 'Follow',
@@ -55,6 +58,8 @@
 	const followingMember = $derived(
 		followingId ? (members.find((m) => m.id === followingId) ?? null) : null,
 	);
+	const showAvatars = $derived(display !== 'banner');
+	const showBanner = $derived(display !== 'avatars' && Boolean(followingMember));
 	const resolvedAria = $derived(
 		ariaLabel ?? `${members.length} ${members.length === 1 ? 'person' : 'people'} here`,
 	);
@@ -70,119 +75,123 @@
 	}
 </script>
 
-<div class={`ps-root ${className}`.trim()}>
-	{#if members.length === 0}
-		{#if emptyLabel}
-			<span class="ps-empty">
-				<Icon icon={Users} size={13} />
-				<span>{emptyLabel}</span>
-			</span>
-		{/if}
-	{:else}
-		<Popover bind:open align="end" ariaLabel={menuLabel}>
-			{#snippet trigger()}
-				<button
-					type="button"
-					class="ps-trigger"
-					data-presence-trigger=""
-					aria-label={resolvedAria}
-					aria-haspopup="dialog"
-					aria-expanded={open}
-					onclick={() => (open = !open)}
-				>
-					<span class="ps-stack">
-						{#each visible as member (member.id)}
-							<span
-								class="ps-avatar"
-								data-presence-avatar=""
-								data-tone={member.tone ?? 'plain'}
-								title={member.name}
-							>
-								<span>{member.initials}</span>
-								{#if member.online}
-									<span class="ps-dot" aria-hidden="true"></span>
+{#if showAvatars || showBanner}
+	<div class={`ps-root ${className}`.trim()} data-display={display}>
+		{#if showAvatars}
+			{#if members.length === 0}
+				{#if emptyLabel}
+					<span class="ps-empty">
+						<Icon icon={Users} size={13} />
+						<span>{emptyLabel}</span>
+					</span>
+				{/if}
+			{:else}
+				<Popover bind:open align="end" ariaLabel={menuLabel}>
+					{#snippet trigger()}
+						<button
+							type="button"
+							class="ps-trigger"
+							data-presence-trigger=""
+							aria-label={resolvedAria}
+							aria-haspopup="dialog"
+							aria-expanded={open}
+							onclick={() => (open = !open)}
+						>
+							<span class="ps-stack">
+								{#each visible as member (member.id)}
+									<span
+										class="ps-avatar"
+										data-presence-avatar=""
+										data-tone={member.tone ?? 'plain'}
+										title={member.name}
+									>
+										<span>{member.initials}</span>
+										{#if member.online}
+											<span class="ps-dot" aria-hidden="true"></span>
+										{/if}
+									</span>
+								{/each}
+								{#if overflow > 0}
+									<span class="ps-more">+{overflow}</span>
 								{/if}
 							</span>
-						{/each}
-						{#if overflow > 0}
-							<span class="ps-more">+{overflow}</span>
-						{/if}
-					</span>
-				</button>
-			{/snippet}
+						</button>
+					{/snippet}
 
-			{#snippet content()}
-				<div class="ps-menu">
-					<div class="ps-menu-head">
-						<span class="ps-menu-title">{menuLabel}</span>
-						<span class="ps-menu-count">{members.length}</span>
-					</div>
-					<div class="ps-list">
-						{#each members as member (member.id)}
-							<div class="ps-row">
-								<span class="ps-avatar" data-tone={member.tone ?? 'plain'} aria-hidden="true">
-									<span>{member.initials}</span>
-									{#if member.online}
-										<span class="ps-dot"></span>
-									{/if}
-								</span>
-								<div class="ps-info">
-									<div class="ps-name-row">
-										<span class="ps-name">{member.name}</span>
-										{#if member.self}
-											<Badge tone="neutral">{youLabel}</Badge>
+					{#snippet content()}
+						<div class="ps-menu">
+							<div class="ps-menu-head">
+								<span class="ps-menu-title">{menuLabel}</span>
+								<span class="ps-menu-count">{members.length}</span>
+							</div>
+							<div class="ps-list">
+								{#each members as member (member.id)}
+									<div class="ps-row">
+										<span class="ps-avatar" data-tone={member.tone ?? 'plain'} aria-hidden="true">
+											<span>{member.initials}</span>
+											{#if member.online}
+												<span class="ps-dot"></span>
+											{/if}
+										</span>
+										<div class="ps-info">
+											<div class="ps-name-row">
+												<span class="ps-name">{member.name}</span>
+												{#if member.self}
+													<Badge tone="neutral">{youLabel}</Badge>
+												{/if}
+											</div>
+											{#if member.where}
+												<span class="ps-where">{member.where}</span>
+											{/if}
+										</div>
+										{#if !member.self}
+											{#if followingId === member.id}
+												<button type="button" class="ps-action" onclick={handleStop}>
+													{stopFollowingLabel}
+												</button>
+											{:else if onFollow}
+												<button type="button" class="ps-action" onclick={() => handleFollow(member.id)}>
+													{followLabel}
+												</button>
+											{/if}
 										{/if}
 									</div>
-									{#if member.where}
-										<span class="ps-where">{member.where}</span>
-									{/if}
-								</div>
-								{#if !member.self}
-									{#if followingId === member.id}
-										<button type="button" class="ps-action" onclick={handleStop}>
-											{stopFollowingLabel}
-										</button>
-									{:else if onFollow}
-										<button type="button" class="ps-action" onclick={() => handleFollow(member.id)}>
-											{followLabel}
-										</button>
-									{/if}
-								{/if}
+								{/each}
 							</div>
-						{/each}
-					</div>
-				</div>
-			{/snippet}
-		</Popover>
-	{/if}
+						</div>
+					{/snippet}
+				</Popover>
+			{/if}
+		{/if}
 
-	{#if followingMember}
-		<div class="ps-follow-wrap">
-			<div
-				class="ps-follow"
-				role="status"
-				data-tone={followingMember.tone ?? 'teal'}
-			>
-				<span class="ps-follow-copy">
-					<span class="ps-follow-ic" aria-hidden="true">
-						<Icon icon={Eye} size={14} />
-					</span>
-					<span class="ps-follow-text">
-						{followingLabel} {followingMember.name}{#if followingMember.where} · {followingMember.where}{/if}
-					</span>
-				</span>
-				<button
-					type="button"
-					class="ps-stop"
-					data-follow-stop=""
-					onclick={handleStop}
+		{#if showBanner && followingMember}
+			<div class="ps-follow-wrap">
+				<div
+					class="ps-follow"
+					role="status"
+					data-tone={followingMember.tone ?? 'teal'}
 				>
-					{stopFollowingLabel}
-				</button>
+					<span class="ps-follow-copy">
+						<span class="ps-follow-ic" aria-hidden="true">
+							<Icon icon={Eye} size={14} />
+						</span>
+						<span class="ps-follow-text">
+							{followingLabel} {followingMember.name}{#if followingMember.where} · {followingMember.where}{/if}
+						</span>
+					</span>
+					<button
+						type="button"
+						class="ps-stop"
+						data-follow-stop=""
+						onclick={handleStop}
+					>
+						{stopFollowingLabel}
+					</button>
+				</div>
 			</div>
-		</div>
-	{/if}
-</div>
+		{/if}
+	</div>
+{/if}
 
 <style>
 	.ps-root {
@@ -190,8 +199,16 @@
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 8px;
+		width: 100%;
 		min-width: 0;
 		max-width: 100%;
+		container-type: inline-size;
+	}
+
+	.ps-root[data-display='avatars'] {
+		display: inline-flex;
+		width: auto;
+		container-type: normal;
 	}
 
 	.ps-empty {
@@ -249,8 +266,8 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		width: 26px;
-		height: 26px;
+		width: 28px;
+		height: 28px;
 		flex-shrink: 0;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
@@ -258,6 +275,7 @@
 		color: var(--nv-text-2);
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
+		letter-spacing: -0.04em;
 		font-variant-numeric: tabular-nums;
 	}
 
@@ -287,8 +305,8 @@
 
 	.ps-dot {
 		position: absolute;
-		right: -1px;
-		bottom: -1px;
+		right: 0;
+		bottom: 0;
 		width: 7px;
 		height: 7px;
 		border-radius: var(--nv-r-pill);
@@ -300,8 +318,8 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		min-width: 26px;
-		height: 26px;
+		min-width: 28px;
+		height: 28px;
 		padding-inline: 6px;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface-2);
@@ -557,6 +575,11 @@
 	}
 
 	@container (max-width: 440px) {
+		.ps-trigger {
+			min-height: 44px;
+			padding: 4px 8px;
+		}
+
 		.ps-follow {
 			flex-direction: column;
 			align-items: stretch;

@@ -82,4 +82,44 @@ describe('PeerCursor', () => {
 		const layer = host.querySelector('[data-active="false"]') as HTMLElement;
 		expect(layer).not.toBeNull();
 	});
+
+	it('meets WCAG AA >= 4.5:1 text contrast on all four peer cursor tones in both dark and light modes', async () => {
+		await page.viewport(1280, 800);
+
+		const toSrgb = (color: string): [number, number, number] => {
+			const ctx = document.createElement('canvas').getContext('2d')!;
+			ctx.fillStyle = color;
+			ctx.fillRect(0, 0, 1, 1);
+			const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+			return [r / 255, g / 255, b / 255];
+		};
+
+		const relLum = ([r, g, b]: [number, number, number]) => {
+			const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+			return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+		};
+
+		const contrast = (fg: string, bg: string) => {
+			const l1 = relLum(toSrgb(fg));
+			const l2 = relLum(toSrgb(bg));
+			return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+		};
+
+		for (const theme of ['dark', 'light'] as const) {
+			for (const tone of ['teal', 'orange', 'violet', 'blue'] as const) {
+				const host = inStage(360, 160, theme);
+				await render(PeerCursor, {
+					target: host,
+					props: { name: 'Mega Wijaya', x: 40, y: 40, tone },
+				});
+				const pill = host.querySelector('.pcur-pill') as HTMLElement;
+				const styles = getComputedStyle(pill);
+				expect(
+					contrast(styles.color, styles.backgroundColor),
+					`${theme} ${tone} contrast`,
+				).toBeGreaterThanOrEqual(4.5);
+				host.remove();
+			}
+		}
+	});
 });

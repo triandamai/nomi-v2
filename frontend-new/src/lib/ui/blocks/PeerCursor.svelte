@@ -112,6 +112,28 @@
 		--pcur-ink: var(--nv-accent-ink);
 	}
 
+	:global([data-nv-root][data-theme='light']) .pcur-pointer[data-tone='teal'] {
+		--pcur-bg: var(--nv-accent-text);
+		--pcur-ink: var(--nv-accent-ink);
+	}
+
+	:global([data-nv-root][data-theme='light']) .pcur-pointer[data-tone='orange'] {
+		--pcur-bg: color-mix(in oklab, var(--nv-warn) 74%, var(--nv-text));
+		--pcur-ink: var(--nv-warn-badge-ink);
+	}
+
+	@media (prefers-color-scheme: light) {
+		:global([data-nv-root][data-theme='system']) .pcur-pointer[data-tone='teal'] {
+			--pcur-bg: var(--nv-accent-text);
+			--pcur-ink: var(--nv-accent-ink);
+		}
+
+		:global([data-nv-root][data-theme='system']) .pcur-pointer[data-tone='orange'] {
+			--pcur-bg: color-mix(in oklab, var(--nv-warn) 74%, var(--nv-text));
+			--pcur-ink: var(--nv-warn-badge-ink);
+		}
+	}
+
 	.pcur-arrow {
 		display: inline-flex;
 		color: var(--pcur-bg);

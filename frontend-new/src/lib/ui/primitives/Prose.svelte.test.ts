@@ -46,6 +46,9 @@ describe('Prose', () => {
 
 		const shikiSpan = host.querySelector('pre.shiki span') as HTMLElement;
 		expect(getComputedStyle(shikiSpan).color).toBe('rgb(121, 192, 255)');
+
+		const proseEl = host.querySelector('.nv-prose') as HTMLElement;
+		expect(getComputedStyle(proseEl).color).toBe(getComputedStyle(host).color);
 	});
 
 	it('switches shiki token color in light theme and respects dimmed and compact size variants', async () => {

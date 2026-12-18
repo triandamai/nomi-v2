@@ -67,6 +67,10 @@
 			copied = false;
 		}, 1600);
 	}
+
+	function keyboardScroll(node: HTMLElement) {
+		node.tabIndex = 0;
+	}
 </script>
 
 <div class={`bc-dock ${className}`.trim()}>
@@ -89,30 +93,34 @@
 
 		{#if (open && resolvedLines.length > 0 && (onCopy || onClear)) || (errCount > 0 && onFix)}
 			<div class="bc-actions">
-				{#if open && resolvedLines.length > 0 && onCopy}
-					<button
-						type="button"
-						class="bc-btn bc-copy"
-						data-copied={copied ? 'true' : undefined}
-						aria-label={copied ? copiedLabel : copyLabel}
-						onclick={handleCopy}
-					>
-						<span class="bc-swap-wrap" aria-hidden="true">
-							<span class="bc-swap-ic" data-shown={!copied ? 'true' : 'false'}>
-								<Icon icon={Copy} size={13} />
-							</span>
-							<span class="bc-swap-ic" data-shown={copied ? 'true' : 'false'}>
-								<Icon icon={Check} size={13} />
-							</span>
-						</span>
-						<span>{copyLabel}</span>
-					</button>
-				{/if}
-				{#if open && resolvedLines.length > 0 && onClear}
-					<button type="button" class="bc-btn" onclick={() => onClear?.()}>
-						<Icon icon={Trash2} size={13} />
-						<span>{clearLabel}</span>
-					</button>
+				{#if open && resolvedLines.length > 0 && (onCopy || onClear)}
+					<div class="bc-secondary">
+						{#if onCopy}
+							<button
+								type="button"
+								class="bc-btn bc-copy"
+								data-copied={copied ? 'true' : undefined}
+								aria-label={copied ? copiedLabel : copyLabel}
+								onclick={handleCopy}
+							>
+								<span class="bc-swap-wrap" aria-hidden="true">
+									<span class="bc-swap-ic" data-shown={!copied ? 'true' : 'false'}>
+										<Icon icon={Copy} size={13} />
+									</span>
+									<span class="bc-swap-ic" data-shown={copied ? 'true' : 'false'}>
+										<Icon icon={Check} size={13} />
+									</span>
+								</span>
+								<span>{copyLabel}</span>
+							</button>
+						{/if}
+						{#if onClear}
+							<button type="button" class="bc-btn" onclick={() => onClear?.()}>
+								<Icon icon={Trash2} size={13} />
+								<span>{clearLabel}</span>
+							</button>
+						{/if}
+					</div>
 				{/if}
 				{#if errCount > 0 && onFix}
 					<button type="button" class="bc-fix" onclick={() => onFix?.(errorLines)}>
@@ -125,7 +133,7 @@
 	</div>
 
 	{#if open}
-		<div class="bc-body" data-nv-scroll="" role="region" aria-label="Console output">
+		<div class="bc-body" data-nv-scroll="" role="region" aria-label="Console output" use:keyboardScroll>
 			{#if resolvedLines.length === 0}
 				<p class="bc-empty">{emptyLabel}</p>
 			{:else}
@@ -213,7 +221,8 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.bc-actions {
+	.bc-actions,
+	.bc-secondary {
 		display: flex;
 		align-items: center;
 		gap: 6px;
@@ -385,11 +394,20 @@
 		}
 
 		.bc-actions {
-			display: grid;
-			grid-template-columns: repeat(2, minmax(0, 1fr));
+			display: flex;
+			flex-direction: column;
+			align-items: stretch;
 			gap: 8px;
 			padding: 8px 10px 10px;
 			border-top: 1px solid var(--nv-border);
+		}
+
+		.bc-secondary {
+			display: grid;
+			width: 100%;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			gap: 8px;
 		}
 
 		.bc-btn,
@@ -399,11 +417,6 @@
 			width: 100%;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
-		}
-
-		.bc-actions > :only-child,
-		.bc-fix {
-			grid-column: 1 / -1;
 		}
 	}
 </style>
