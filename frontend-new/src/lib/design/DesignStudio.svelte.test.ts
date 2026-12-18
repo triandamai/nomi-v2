@@ -793,4 +793,102 @@ describe('DesignStudio (v4)', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('wraps mobile Sora quick-action pills with zero horizontal clipping at 390px and 320px across Step 1 and Step 2', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			for (const [width, height, theme] of [
+				[390, 844, 'dark'],
+				[320, 568, 'light'],
+			] as const) {
+				await page.viewport(width, height);
+				render(DesignStudio, {
+					target: mountRoot(theme),
+					props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+				});
+
+				await page.getByRole('radio', { name: 'Sora' }).click();
+				for (const step of [1, 2] as const) {
+					if (step === 2) await page.getByTestId('keep-direction-btn').click();
+					const pills = document.querySelector('.ds-choice-pills') as HTMLElement;
+					expect(pills).not.toBeNull();
+					expect(pills.scrollWidth).toBeLessThanOrEqual(pills.clientWidth + 1);
+					const pillsRect = pills.getBoundingClientRect();
+					for (const btn of Array.from(pills.querySelectorAll('button'))) {
+						const rect = btn.getBoundingClientRect();
+						expect(rect.left).toBeGreaterThanOrEqual(pillsRect.left - 1);
+						expect(rect.right).toBeLessThanOrEqual(pillsRect.right + 1);
+						expect(rect.height).toBeGreaterThanOrEqual(44);
+					}
+				}
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('fits all 3 Canvas direction radio pills with zero horizontal overflow at 390px, 320px, and embedded 440px', async () => {
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			for (const [width, height, embedded] of [
+				[390, 844, false],
+				[320, 568, false],
+				[440, 800, true],
+			] as const) {
+				await page.viewport(width, height);
+				render(DesignStudio, {
+					target: mountRoot('light'),
+					props: {
+						sessionId: 's1',
+						directions: threeDirections,
+						previews: [penVersion],
+						feedback: [],
+						approval: null,
+						embedded,
+					},
+				});
+
+				const strip = document.querySelector('.ds-radio-strip') as HTMLElement;
+				expect(strip).not.toBeNull();
+				expect(strip.scrollWidth).toBeLessThanOrEqual(strip.clientWidth + 1);
+				const stripRect = strip.getBoundingClientRect();
+				for (const slot of [1, 2, 3]) {
+					const btn = document.querySelector(`[data-testid="direction-card-${slot}"]`) as HTMLElement;
+					expect(btn).not.toBeNull();
+					const rect = btn.getBoundingClientRect();
+					expect(rect.left).toBeGreaterThanOrEqual(stripRect.left - 1);
+					expect(rect.right).toBeLessThanOrEqual(stripRect.right + 1);
+					expect(rect.height).toBeGreaterThanOrEqual(44);
+				}
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
+
+	it('displays full Step 2 palette chip names without truncation on 320px mobile', async () => {
+		await page.viewport(320, 568);
+		vi.stubGlobal('fetch', vi.fn(async () => new Response(threeFramePen, { status: 200 })));
+		try {
+			render(DesignStudio, {
+				target: mountRoot('light'),
+				props: { sessionId: 's1', directions: threeDirections, previews: [penVersion], feedback: [], approval: null },
+			});
+
+			await page.getByRole('radio', { name: 'Sora' }).click();
+			await page.getByTestId('keep-direction-btn').click();
+			await expect.element(page.getByTestId('palette-swap-popover')).toBeVisible();
+
+			const names = Array.from(document.querySelectorAll('.ds-palette-chip-name')) as HTMLElement[];
+			expect(names.length).toBeGreaterThanOrEqual(6);
+			for (const nameEl of names) {
+				expect(nameEl.scrollWidth).toBeLessThanOrEqual(nameEl.clientWidth + 1);
+			}
+			for (const chip of Array.from(document.querySelectorAll('.ds-palette-chip')) as HTMLElement[]) {
+				expect(chip.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+			}
+		} finally {
+			vi.unstubAllGlobals();
+		}
+	});
 });

@@ -2249,13 +2249,13 @@
 
 	.ds-user-bubble {
 		max-width: 85%;
-		padding: 8px 13px;
+		padding: 8px 14px;
 		border-radius: var(--nv-r-pill);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface-2);
+		border: 1px solid transparent;
+		background: var(--nv-text);
 		font-size: var(--nv-text-control);
 		font-weight: 600;
-		color: var(--nv-text);
+		color: var(--nv-bg);
 		overflow-wrap: anywhere;
 	}
 
@@ -2525,6 +2525,7 @@
 	}
 
 	.ds-radio-strip-bar {
+		container-type: inline-size;
 		padding: 8px 12px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -2535,6 +2536,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
+		padding-block: 2px;
 		overflow-x: auto;
 		touch-action: pan-x pan-y;
 	}
@@ -2556,6 +2558,7 @@
 		touch-action: manipulation;
 		user-select: none;
 		-webkit-user-select: none;
+		outline-offset: -2px;
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
@@ -2601,6 +2604,35 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		color: var(--nv-text-2);
+	}
+
+	@container (max-width: 480px) {
+		.ds-radio-strip {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+			gap: 6px;
+			padding-block: 0;
+			overflow: visible;
+		}
+
+		.ds-radio-pill {
+			width: 100%;
+			min-width: 0;
+			min-height: 44px;
+			justify-content: center;
+			gap: 5px;
+			padding: 6px 6px;
+			font-size: var(--nv-text-meta);
+		}
+
+		.ds-radio-dot {
+			width: 14px;
+			height: 14px;
+		}
+
+		.ds-radio-name {
+			display: none;
+		}
 	}
 
 	.ds-mascot-wrap {
@@ -3526,14 +3558,12 @@
 		}
 
 		.ds-choice-pills {
-			flex-wrap: nowrap;
-			overflow-x: auto;
-			scrollbar-width: none;
+			gap: 6px;
 		}
 
 		.ds-choice-pill {
-			flex-shrink: 0;
-			white-space: nowrap;
+			padding: 6px 11px;
+			gap: 5px;
 		}
 
 		.ds-top-approved-badge {
@@ -3556,6 +3586,20 @@
 	}
 
 	@media (max-width: 360px) {
+		.ds-palette-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+
+		.ds-choice-pills {
+			gap: 5px;
+		}
+
+		.ds-choice-pill {
+			padding: 6px 9px;
+			gap: 4px;
+			font-size: var(--nv-text-meta);
+		}
+
 		.ds-tool-btn,
 		.ds-fit-pill {
 			width: 36px;
