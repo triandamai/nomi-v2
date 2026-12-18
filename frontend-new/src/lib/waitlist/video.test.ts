@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launchVideoFromEnv, parseLaunchVideo, resolveLaunchVideo } from './video';
+import { launchVideoFromEnv, parseLaunchVideo, resolveLaunchVideo, resolvePublicAssetUrl } from './video';
 
 describe('parseLaunchVideo', () => {
 	it('parses an HLS .m3u8 stream on Cloudflare R2 with optional MP4 fallback, poster, duration, and captions', () => {
@@ -160,16 +160,24 @@ describe('launchVideoFromEnv', () => {
 });
 
 describe('resolveLaunchVideo', () => {
-	it('falls back to a streaming HLS video configured in Admin heroAssetUrl when env URL is unset', () => {
+	it('falls back to a streaming HLS video configured in Admin heroAssetUrl and rewrites public assets host to same-origin /public/assets/', () => {
 		const resolved = resolveLaunchVideo({}, 'https://assets.nomi.build/waitlist/launch/master.m3u8');
 		expect(resolved.showStage).toBe(true);
 		expect(resolved.fromHeroAsset).toBe(true);
 		expect(resolved.video).toEqual({
 			kind: 'hls',
-			src: 'https://assets.nomi.build/waitlist/launch/master.m3u8',
+			src: '/public/assets/waitlist/launch/master.m3u8',
 			poster: '/waitlist/launch-poster.webp',
 			captions: [],
 		});
+	});
+
+	it('rewrites assets.nomi.build, assets-staging.nomi.build, and custom PUBLIC_ASSETS_HOST URLs to /public/assets/', () => {
+		expect(resolvePublicAssetUrl('https://assets.nomi.build/waitlist/demo.mp4')).toBe('/public/assets/waitlist/demo.mp4');
+		expect(resolvePublicAssetUrl('https://assets-staging.nomi.build/waitlist/demo.mp4')).toBe('/public/assets/waitlist/demo.mp4');
+		expect(resolvePublicAssetUrl('https://cdn.example.test/videos/intro.mp4', 'cdn.example.test')).toBe('/public/assets/videos/intro.mp4');
+		expect(resolvePublicAssetUrl('https://media.other.com/launch.mp4')).toBe('https://media.other.com/launch.mp4');
+		expect(resolvePublicAssetUrl('/public/assets/waitlist/demo.mp4')).toBe('/public/assets/waitlist/demo.mp4');
 	});
 
 	it('prefers PUBLIC_WAITLIST_VIDEO_URL over heroAssetUrl when both are set', () => {

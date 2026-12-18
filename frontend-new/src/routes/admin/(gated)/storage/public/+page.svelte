@@ -22,11 +22,19 @@
 	const language = getLocale();
 	const canManage = $derived(can(data.access, 'configuration', 'manage') || can(data.access, 'user', 'manage') || can(data.access, 'projects', 'manage') || can(data.access, 'waitlist', 'manage'));
 
+	const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
 	let folderInput = $state('');
 	let selectedFile = $state<File | null>(null);
 	let fileInputEl = $state<HTMLInputElement | null>(null);
 	let uploading = $state(false);
+	let uploadLoaded = $state(0);
+	let uploadTotal = $state(0);
+	let uploadPhase = $state<'uploading' | 'saving'>('uploading');
+	let activeXhr = $state<XMLHttpRequest | null>(null);
 	let uploadNotice = $state<{ kind: 'success' | 'error'; text: string } | null>(null);
+
+	const uploadPercent = $derived(uploadTotal > 0 ? Math.min(100, Math.round((uploadLoaded / uploadTotal) * 100)) : 0);
 
 	let search = $state('');
 	let activeFolder = $state<string>('__all__');
@@ -77,7 +85,7 @@
 		const item = previewItem;
 		const el = previewVideoEl;
 		if (!item || !el || !isVideo(item.content_type, item.path)) return;
-		const src = isHlsSource(item.public_url) ? item.public_url : fileProxyUrl(item.path);
+		const src = isHlsSource(item.path) ? `/public/assets/${item.path}` : fileProxyUrl(item.path);
 		return attachStreamVideo(el, { src, autoplay: false });
 	});
 
@@ -93,39 +101,92 @@
 
 	function onFileChange(event: Event) {
 		const input = event.currentTarget as HTMLInputElement;
-		selectedFile = input.files?.[0] ?? null;
-		uploadNotice = null;
+		const file = input.files?.[0] ?? null;
+		selectedFile = file;
+		uploadNotice = file && file.size > MAX_UPLOAD_BYTES ? { kind: 'error', text: m.admin_public_storage_upload_too_large() } : null;
+	}
+
+	function cancelUpload() {
+		activeXhr?.abort();
 	}
 
 	async function uploadAsset(event: SubmitEvent) {
 		event.preventDefault();
 		if (!selectedFile || uploading) return;
+		if (selectedFile.size > MAX_UPLOAD_BYTES) {
+			uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_too_large() };
+			return;
+		}
+		const file = selectedFile;
 		uploading = true;
+		uploadLoaded = 0;
+		uploadTotal = file.size;
+		uploadPhase = 'uploading';
 		uploadNotice = null;
 		try {
-			const headers: Record<string, string> = {
-				'content-type': selectedFile.type || 'application/octet-stream',
-				'x-file-name': encodeURIComponent(selectedFile.name),
-			};
-			if (cleanFolder) headers['x-asset-folder'] = encodeURIComponent(cleanFolder);
-			const res = await fetch('/admin/storage/public/upload', {
-				method: 'POST',
-				headers,
-				body: selectedFile,
+			const created = await new Promise<PublicStorageItem>((resolve, reject) => {
+				const xhr = new XMLHttpRequest();
+				activeXhr = xhr;
+				xhr.open('POST', '/admin/storage/public/upload');
+				xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
+				xhr.setRequestHeader('x-file-name', encodeURIComponent(file.name));
+				if (cleanFolder) xhr.setRequestHeader('x-asset-folder', encodeURIComponent(cleanFolder));
+				xhr.upload.onprogress = (progressEvent) => {
+					if (progressEvent.lengthComputable) {
+						uploadLoaded = progressEvent.loaded;
+						uploadTotal = progressEvent.total;
+						if (progressEvent.loaded >= progressEvent.total) {
+							uploadPhase = 'saving';
+						}
+					}
+				};
+				xhr.upload.onload = () => {
+					uploadLoaded = uploadTotal;
+					uploadPhase = 'saving';
+				};
+				xhr.onload = () => {
+					if (xhr.status >= 200 && xhr.status < 300) {
+						try {
+							resolve(JSON.parse(xhr.responseText) as PublicStorageItem);
+						} catch {
+							reject(new Error('failed'));
+						}
+						return;
+					}
+					if (xhr.status === 401 || xhr.status === 403) {
+						reject(new Error('expired'));
+						return;
+					}
+					if (xhr.status === 413) {
+						reject(new Error('too_large'));
+						return;
+					}
+					reject(new Error('failed'));
+				};
+				xhr.onerror = () => reject(new Error('failed'));
+				xhr.onabort = () => reject(new Error('canceled'));
+				xhr.send(file);
 			});
-			if (!res.ok) {
-				uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_failed() };
-				return;
-			}
-			const created = (await res.json()) as PublicStorageItem;
 			uploadNotice = { kind: 'success', text: m.admin_public_storage_upload_ok({ path: created.path }) };
 			selectedFile = null;
 			if (fileInputEl) fileInputEl.value = '';
 			await invalidateAll();
-		} catch {
-			uploadNotice = { kind: 'error', text: m.admin_public_storage_upload_failed() };
+		} catch (err) {
+			const reason = err instanceof Error ? err.message : 'failed';
+			const text =
+				reason === 'canceled'
+					? m.admin_public_storage_upload_canceled()
+					: reason === 'too_large'
+						? m.admin_public_storage_upload_too_large()
+						: reason === 'expired'
+							? m.admin_public_storage_upload_session_expired()
+							: m.admin_public_storage_upload_failed();
+			uploadNotice = { kind: 'error', text };
 		} finally {
+			activeXhr = null;
 			uploading = false;
+			uploadLoaded = 0;
+			uploadTotal = 0;
 		}
 	}
 
@@ -175,12 +236,17 @@
 
 		{#if canManage}
 			{#snippet uploadFooter()}
-				<Button
-					label={uploading ? m.admin_public_storage_uploading() : m.admin_public_storage_upload_btn()}
-					variant="inverse"
-					type="submit"
-					disabled={!selectedFile || uploading}
-				/>
+				<div class="flex items-center gap-2">
+					{#if uploading}
+						<Button label={m.admin_public_storage_upload_cancel()} variant="ghost" type="button" onclick={cancelUpload} />
+					{/if}
+					<Button
+						label={uploading ? m.admin_public_storage_uploading() : m.admin_public_storage_upload_btn()}
+						variant="inverse"
+						type="submit"
+						disabled={!selectedFile || uploading || selectedFile.size > MAX_UPLOAD_BYTES}
+					/>
+				</div>
 			{/snippet}
 			<form onsubmit={uploadAsset}>
 				<FormSection title={m.admin_public_storage_upload_title()} description={m.admin_public_storage_upload_desc()} footer={uploadFooter}>
@@ -195,6 +261,7 @@
 							placeholder={m.admin_public_storage_folder_placeholder()}
 							helper={m.admin_public_storage_folder_helper()}
 							mono
+							disabled={uploading}
 							autocomplete="off"
 						/>
 						<div class="flex flex-col gap-1.5">
@@ -205,6 +272,7 @@
 									bind:this={fileInputEl}
 									type="file"
 									onchange={onFileChange}
+									disabled={uploading}
 									class="ps-file-input"
 								/>
 								{#if selectedFile}
@@ -216,6 +284,25 @@
 							<span class="text-label text-text-3">{m.admin_public_storage_target_url()}</span>
 							<span class="break-all font-mono text-caption text-text">{previewTargetUrl}</span>
 						</div>
+						{#if uploading}
+							<div class="flex flex-col gap-2 rounded-md bg-surface-2 px-3 py-2.5" role="status" aria-live="polite">
+								<div class="flex items-center justify-between gap-2 text-caption">
+									<span class="font-medium text-text">
+										{uploadPhase === 'saving'
+											? m.admin_public_storage_upload_saving()
+											: m.admin_public_storage_upload_progress({
+													percent: String(uploadPercent),
+													loaded: formatBytes(uploadLoaded),
+													total: formatBytes(uploadTotal),
+												})}
+									</span>
+									<span class="font-mono text-text-2 tabular-nums">{uploadPercent}%</span>
+								</div>
+								<div class="h-2 w-full overflow-hidden rounded-full bg-surface">
+									<div class="ps-progress-fill h-full rounded-full bg-accent" style="width: {uploadPercent}%"></div>
+								</div>
+							</div>
+						{/if}
 					</div>
 					{#if uploadNotice}
 						<Notice kind={uploadNotice.kind} text={uploadNotice.text} />
@@ -521,5 +608,9 @@
 		max-height: 62vh;
 		max-width: 100%;
 		border-radius: 0.5rem;
+	}
+
+	.ps-progress-fill {
+		transition: width 150ms ease-out;
 	}
 </style>

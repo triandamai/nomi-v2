@@ -28,7 +28,8 @@ const UPLOAD_ROUTES = {
 	'/admin/storage/public/upload': '/api/admin/storage/public',
 };
 
-const PASSED_UPLOAD_HEADERS = ['content-type', 'content-length', 'x-file-name', 'x-asset-folder', 'x-attachment-kind', 'x-transcript'];
+const PASSED_UPLOAD_HEADERS = ['content-type', 'x-file-name', 'x-asset-folder', 'x-attachment-kind', 'x-transcript'];
+const PUBLIC_ASSET_PATH_PREFIX = '/public/assets/';
 const REPORT_PATH = /^\/hooks\/sites\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/;
 const ONE_CLICK_PATH = /^\/unsubscribe\/([0-9a-f]{64})\/one-click$/;
 const VITE_PROBE_PATH = /^\/@(?:id|fs|vite)\//;
@@ -226,12 +227,21 @@ async function handleWebSocketProxy(request, url, upstreamPath, env, fetcher, Pa
  */
 async function handleUploadProxy(request, url, backendPath, env, fetcher) {
 	if (!isSameOrigin(request, url)) return new Response(null, { status: 403 });
-	const accessToken = readCookie(request.headers.get('cookie'), 'access_token');
+	const cookie = request.headers.get('cookie');
+	const apiUrl = resolveApiUrl(env);
+	const clientVersion = resolveClientVersion(env);
+	let accessToken = readCookie(cookie, 'access_token');
+	if (!accessToken) {
+		const refreshToken = readCookie(cookie, 'refresh_token');
+		if (refreshToken) {
+			accessToken = (await refreshAccessToken(refreshToken, apiUrl, clientVersion, fetcher)) ?? undefined;
+		}
+	}
 	if (!accessToken) return new Response(null, { status: 401 });
 
 	const headers = new Headers({
 		authorization: `Bearer ${accessToken}`,
-		'x-client-version': resolveClientVersion(env),
+		'x-client-version': clientVersion,
 	});
 	for (const name of PASSED_UPLOAD_HEADERS) {
 		const value = request.headers.get(name);
@@ -239,7 +249,7 @@ async function handleUploadProxy(request, url, backendPath, env, fetcher) {
 	}
 
 	try {
-		const upstream = await fetcher(new URL(backendPath, resolveApiUrl(env)), {
+		const upstream = await fetcher(new URL(backendPath, apiUrl), {
 			method: 'POST',
 			headers,
 			body: request.body,
@@ -329,12 +339,12 @@ const PUBLIC_ASSET_RES_HEADERS = [
  * @param {Record<string, unknown>} env
  * @param {typeof fetch} fetcher
  */
-async function handlePublicAssetProxy(request, url, env, fetcher) {
+async function handlePublicAssetProxy(request, assetPath, env, fetcher) {
 	if (request.method !== 'GET' && request.method !== 'HEAD') {
 		return new Response('Method Not Allowed', { status: 405, headers: { allow: 'GET, HEAD' } });
 	}
-	const assetPath = url.pathname.replace(/^\/+/, '');
-	if (!assetPath) {
+	const cleanPath = assetPath.replace(/^\/+/, '');
+	if (!cleanPath) {
 		return new Response('Not Found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
 	}
 	const headers = new Headers();
@@ -343,7 +353,7 @@ async function handlePublicAssetProxy(request, url, env, fetcher) {
 		if (value) headers.set(name, value);
 	}
 	try {
-		const upstream = await fetcher(new URL(`/api/public/assets/${assetPath}`, resolveApiUrl(env)), {
+		const upstream = await fetcher(new URL(`/api/public/assets/${cleanPath}`, resolveApiUrl(env)), {
 			method: request.method,
 			headers,
 		});
@@ -378,7 +388,11 @@ export function createCloudflareHandler(sveltekitWorker, deps = {}) {
 			const url = new URL(request.url);
 
 			if (url.hostname.toLowerCase() === resolveAssetsHost(env)) {
-				return handlePublicAssetProxy(request, url, env, fetcher);
+				return handlePublicAssetProxy(request, url.pathname, env, fetcher);
+			}
+
+			if (url.pathname.startsWith(PUBLIC_ASSET_PATH_PREFIX)) {
+				return handlePublicAssetProxy(request, url.pathname.slice(PUBLIC_ASSET_PATH_PREFIX.length), env, fetcher);
 			}
 
 			if (VITE_PROBE_PATH.test(url.pathname)) {
