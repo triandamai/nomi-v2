@@ -9,6 +9,10 @@
   },
   "scripts": {
     "test": "node --test eval.test.mjs",
+    "test:all": "node --test eval.test.mjs agy-llm.test.mjs sora-lab/evolution.test.mjs",
+    "agy-llm": "node agy-llm.mjs",
+    "agy-llm:check": "node agy-llm.mjs --check-auth",
+    "sora-lab": "node sora-lab/cli.mjs",
     "smoke:mock": "node cli.mjs --suite release-smoke --mode mock",
     "smoke:live": "node cli.mjs --suite release-smoke --mode live",
     "bench:sora": "node cli.mjs --suite sora-fast --mode live --replicates 3 --judge",

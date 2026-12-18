@@ -1,0 +1,782 @@
+use std::path::{Path, PathBuf};
+
+use nomi_agent_core::design_artifact::ArtifactFile;
+use nomi_agent_core::design_review::SourceFile;
+use serde_json::{json, Value};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+use crate::{
+    browse_reference, check_adherence, load_prompt_bundle,
+    patch_pen_and_render_with_reference_mode, read_skill,
+    render_pen_to_dir_with_reference_mode, validate_directions_json, validate_media,
+};
+
+fn rpc_result(id: Option<Value>, result: Value) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id.unwrap_or(Value::Null),
+        "result": result,
+    })
+    .to_string()
+}
+
+fn rpc_error(id: Option<Value>, code: i64, message: impl Into<String>) -> String {
+    json!({
+        "jsonrpc": "2.0",
+        "id": id.unwrap_or(Value::Null),
+        "error": {
+            "code": code,
+            "message": message.into(),
+        }
+    })
+    .to_string()
+}
+
+fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": "sora_get_prompt",
+            "description": "Load Sora's system prompt markdown from the candidate worktree.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "stage": { "type": "string", "description": "all, core, preview, change, handoff, or media" }
+                }
+            }
+        },
+        {
+            "name": "sora_read_skill",
+            "description": "Read a Sora design skill or reference from the candidate worktree (falling back to compiled library).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "topic": { "type": "string" },
+                    "reference": { "type": "string" }
+                },
+                "required": ["topic"]
+            }
+        },
+        {
+            "name": "sora_browse_reference",
+            "description": "Fetch and digest a public inspiration URL into observed visual tokens and landmarks.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "url": { "type": "string" }
+                },
+                "required": ["url"]
+            }
+        },
+        {
+            "name": "sora_validate_directions",
+            "description": "Validate proposed design directions JSON against DesignDirections::parse.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "directions": { "type": "object" },
+                    "json": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "sora_render_pen",
+            "description": "Render .pen files to PNGs and layout/taste diagnostics in out_dir.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "path": {"type": "string"}, "content": {"type": "string"} },
+                            "required": ["path", "content"]
+                        }
+                    },
+                    "out_dir": { "type": "string" },
+                    "target": { "type": "string" },
+                    "theme": { "type": "string" },
+                    "offline": { "type": "boolean" },
+                    "reference_mode": { "type": "boolean" }
+                },
+                "required": ["files"]
+            }
+        },
+        {
+            "name": "sora_patch_pen",
+            "description": "Apply surgical JSON patch ops to .pen files and render the updated screens.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "path": {"type": "string"}, "content": {"type": "string"} },
+                            "required": ["path", "content"]
+                        }
+                    },
+                    "ops": { "type": "array" },
+                    "out_dir": { "type": "string" },
+                    "offline": { "type": "boolean" },
+                    "reference_mode": { "type": "boolean" }
+                },
+                "required": ["files", "ops"]
+            }
+        },
+        {
+            "name": "sora_check_adherence",
+            "description": "Scan built frontend source files for adherence to an approved handoff package.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "package": { "type": "object" },
+                    "package_json": { "type": "string" },
+                    "sources": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "path": {"type": "string"}, "content": {"type": "string"} },
+                            "required": ["path", "content"]
+                        }
+                    }
+                },
+                "required": ["sources"]
+            }
+        },
+        {
+            "name": "sora_validate_media",
+            "description": "Validate deck, video, or asset files against Nomi runtime and Zero-Weed rules.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kind": { "type": "string" },
+                    "files": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": { "path": {"type": "string"}, "content": {"type": "string"} },
+                            "required": ["path", "content"]
+                        }
+                    }
+                },
+                "required": ["kind", "files"]
+            }
+        }
+    ])
+}
+
+fn parse_artifact_files(args: &Value) -> Result<Vec<ArtifactFile>, String> {
+    let arr = args
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "files array is required".to_string())?;
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let path = item
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("files[{idx}].path is required"))?;
+        let content = item
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("files[{idx}].content is required"))?;
+        out.push(ArtifactFile {
+            path: path.to_string(),
+            content: content.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+fn parse_source_files(args: &Value) -> Result<Vec<SourceFile>, String> {
+    let arr = args
+        .get("sources")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "sources array is required".to_string())?;
+    let mut out = Vec::with_capacity(arr.len());
+    for (idx, item) in arr.iter().enumerate() {
+        let path = item
+            .get("path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("sources[{idx}].path is required"))?;
+        let content = item
+            .get("content")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("sources[{idx}].content is required"))?;
+        out.push(SourceFile {
+            path: path.to_string(),
+            content: content.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<String, String>, String> {
+    let result = match name {
+        "sora_get_prompt" => {
+            let stage = args.get("stage").and_then(Value::as_str).unwrap_or("all");
+            load_prompt_bundle(worktree, stage)
+        }
+        "sora_read_skill" => {
+            let topic = args
+                .get("topic")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "topic is required".to_string());
+            match topic {
+                Ok(t) => {
+                    let reference = args.get("reference").and_then(Value::as_str);
+                    read_skill(worktree, t, reference)
+                }
+                Err(e) => Err(e),
+            }
+        }
+        "sora_browse_reference" => match args.get("url").and_then(Value::as_str) {
+            Some(url) => browse_reference(url)
+                .await
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string())),
+            None => Err("url is required".to_string()),
+        },
+        "sora_validate_directions" => {
+            let raw = if let Some(s) = args.get("json").and_then(Value::as_str) {
+                Ok(s.to_string())
+            } else if let Some(obj) = args.get("directions") {
+                Ok(json!({ "directions": obj }).to_string())
+            } else if args.get("directions").is_none() && args.is_object() {
+                Ok(args.to_string())
+            } else {
+                Err("directions or json is required".to_string())
+            };
+            raw.and_then(|r| validate_directions_json(&r))
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+        }
+        "sora_render_pen" => match parse_artifact_files(args) {
+            Ok(files) => {
+                let out_dir = args
+                    .get("out_dir")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("sora-lab-mcp-render"));
+                let target = args.get("target").and_then(Value::as_str);
+                let theme = args.get("theme").and_then(Value::as_str);
+                let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
+                let reference_mode = args.get("reference_mode").and_then(Value::as_bool).unwrap_or(false);
+                let refs: Vec<(&str, &str)> = files
+                    .iter()
+                    .map(|f| (f.path.as_str(), f.content.as_str()))
+                    .collect();
+                render_pen_to_dir_with_reference_mode(&refs, &out_dir, target, theme, offline, reference_mode)
+                    .await
+                    .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+            }
+            Err(e) => Err(e),
+        },
+        "sora_patch_pen" => match (parse_artifact_files(args), args.get("ops").and_then(Value::as_array)) {
+            (Ok(files), Some(ops)) => {
+                let out_dir = args
+                    .get("out_dir")
+                    .and_then(Value::as_str)
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| std::env::temp_dir().join("sora-lab-mcp-patch"));
+                let offline = args.get("offline").and_then(Value::as_bool).unwrap_or(true);
+                let reference_mode = args.get("reference_mode").and_then(Value::as_bool).unwrap_or(false);
+                patch_pen_and_render_with_reference_mode(&files, ops, &out_dir, offline, reference_mode)
+                    .await
+                    .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+            }
+            (Err(e), _) => Err(e),
+            (_, None) => Err("ops array is required".to_string()),
+        },
+        "sora_check_adherence" => match parse_source_files(args) {
+            Ok(sources) => {
+                let pkg = if let Some(s) = args.get("package_json").and_then(Value::as_str) {
+                    Ok(s.to_string())
+                } else if let Some(obj) = args.get("package") {
+                    Ok(obj.to_string())
+                } else {
+                    Err("package or package_json is required".to_string())
+                };
+                pkg.and_then(|p| check_adherence(&p, &sources))
+                    .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+            }
+            Err(e) => Err(e),
+        },
+        "sora_validate_media" => match (args.get("kind").and_then(Value::as_str), parse_artifact_files(args)) {
+            (Some(kind), Ok(files)) => validate_media(kind, &files)
+                .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string())),
+            (None, _) => Err("kind is required".to_string()),
+            (_, Err(e)) => Err(e),
+        },
+        unknown => return Err(format!("unknown tool \"{unknown}\"")),
+    };
+    Ok(result)
+}
+
+/// Processes one JSON-RPC 2.0 line for the Sora Lab MCP server.
+pub async fn handle_rpc_line(line: &str, worktree: &Path) -> Option<String> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let req: Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => return Some(rpc_error(None, -32700, "Parse error")),
+    };
+    let id = req.get("id").cloned();
+    let Some(method) = req.get("method").and_then(Value::as_str) else {
+        return id.map(|i| rpc_error(Some(i), -32600, "Invalid Request"));
+    };
+
+    if method == "notifications/initialized" || id.is_none() {
+        return None;
+    }
+
+    let response = match method {
+        "initialize" => rpc_result(
+            id,
+            json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": {
+                    "name": "nomi-sora-lab",
+                    "version": "0.1.0"
+                }
+            }),
+        ),
+        "ping" => rpc_result(id, json!({})),
+        "tools/list" => rpc_result(id, json!({ "tools": tool_definitions() })),
+        "tools/call" => {
+            let params = req.get("params").unwrap_or(&Value::Null);
+            let Some(name) = params.get("name").and_then(Value::as_str) else {
+                return Some(rpc_error(id, -32602, "params.name is required"));
+            };
+            let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match call_tool(name, &arguments, worktree).await {
+                Ok(Ok(text)) => rpc_result(
+                    id,
+                    json!({
+                        "content": [{ "type": "text", "text": text }],
+                        "isError": false
+                    }),
+                ),
+                Ok(Err(msg)) => rpc_result(
+                    id,
+                    json!({
+                        "content": [{ "type": "text", "text": msg }],
+                        "isError": true
+                    }),
+                ),
+                Err(unknown) => rpc_error(id, -32602, unknown),
+            }
+        }
+        other => rpc_error(id, -32601, format!("Method not found: {other}")),
+    };
+    Some(response)
+}
+
+/// Serves JSON-RPC 2.0 MCP requests over stdin/stdout.
+pub async fn serve_stdio(worktree: PathBuf) {
+    let stdin = BufReader::new(tokio::io::stdin());
+    let mut stdout = tokio::io::stdout();
+    let mut lines = stdin.lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if let Some(reply) = handle_rpc_line(&line, &worktree).await {
+            if stdout.write_all(reply.as_bytes()).await.is_err() {
+                break;
+            }
+            if stdout.write_all(b"\n").await.is_err() {
+                break;
+            }
+            if stdout.flush().await.is_err() {
+                break;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{json, Value};
+    use tempfile::tempdir;
+
+    fn workspace_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap()
+    }
+
+    fn sample_pen() -> &'static str {
+        r##"{
+            "variables": { "bg": { "value": "#FAF7F2" }, "ink": { "value": "#1C1917" } },
+            "children": [
+                {
+                    "id": "home",
+                    "type": "frame",
+                    "name": "Home",
+                    "width": 390,
+                    "height": 844,
+                    "fill": "$bg",
+                    "children": [
+                        { "id": "headline", "type": "text", "content": "Kopi Pagi", "fontSize": 24, "fill": "$ink" }
+                    ]
+                }
+            ]
+        }"##
+    }
+
+    #[tokio::test]
+    async fn handles_initialize_notifications_ping_and_tools_list() {
+        let root = workspace_root();
+
+        assert!(handle_rpc_line("   ", &root).await.is_none());
+
+        let init_req = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}).to_string();
+        let init_resp: Value = serde_json::from_str(&handle_rpc_line(&init_req, &root).await.unwrap()).unwrap();
+        assert_eq!(init_resp["id"], 1);
+        assert_eq!(init_resp["result"]["protocolVersion"], "2024-11-05");
+        assert_eq!(init_resp["result"]["serverInfo"]["name"], "nomi-sora-lab");
+        assert!(init_resp["result"]["capabilities"]["tools"].is_object());
+
+        let notif = json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string();
+        assert!(handle_rpc_line(&notif, &root).await.is_none());
+
+        let ping_req = json!({"jsonrpc":"2.0","id":2,"method":"ping"}).to_string();
+        let ping_resp: Value = serde_json::from_str(&handle_rpc_line(&ping_req, &root).await.unwrap()).unwrap();
+        assert_eq!(ping_resp["result"], json!({}));
+
+        let list_req = json!({"jsonrpc":"2.0","id":3,"method":"tools/list"}).to_string();
+        let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
+        let tools = list_resp["result"]["tools"].as_array().unwrap();
+        let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
+        for expected in [
+            "sora_get_prompt",
+            "sora_read_skill",
+            "sora_browse_reference",
+            "sora_validate_directions",
+            "sora_render_pen",
+            "sora_patch_pen",
+            "sora_check_adherence",
+            "sora_validate_media",
+        ] {
+            assert!(names.contains(&expected), "missing tool {expected} in {names:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn handles_tool_calls_and_errors() {
+        let root = workspace_root();
+        let out_dir = tempdir().unwrap();
+
+        let prompt_call = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "tools/call",
+            "params": { "name": "sora_get_prompt", "arguments": { "stage": "core" } }
+        })
+        .to_string();
+        let prompt_resp: Value = serde_json::from_str(&handle_rpc_line(&prompt_call, &root).await.unwrap()).unwrap();
+        assert_eq!(prompt_resp["result"]["isError"], false);
+        assert!(prompt_resp["result"]["content"][0]["text"].as_str().unwrap().contains("Sora"));
+
+        let skill_call = json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "tools/call",
+            "params": { "name": "sora_read_skill", "arguments": { "topic": "sora-critique" } }
+        })
+        .to_string();
+        let skill_resp: Value = serde_json::from_str(&handle_rpc_line(&skill_call, &root).await.unwrap()).unwrap();
+        assert_eq!(skill_resp["result"]["isError"], false);
+        assert!(!skill_resp["result"]["content"][0]["text"].as_str().unwrap().is_empty());
+
+        let render_call = json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_render_pen",
+                "arguments": {
+                    "files": [{"path": "canvas.pen", "content": sample_pen()}],
+                    "out_dir": out_dir.path().to_str().unwrap(),
+                    "offline": true
+                }
+            }
+        })
+        .to_string();
+        let render_resp: Value = serde_json::from_str(&handle_rpc_line(&render_call, &root).await.unwrap()).unwrap();
+        assert_eq!(render_resp["result"]["isError"], false, "render resp: {render_resp}");
+
+        let patch_call = json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_patch_pen",
+                "arguments": {
+                    "files": [{"path": "canvas.pen", "content": sample_pen()}],
+                    "ops": [{"op": "update", "id": "headline", "props": {"content": "Kopi Senja"}}],
+                    "out_dir": out_dir.path().to_str().unwrap(),
+                    "offline": true
+                }
+            }
+        })
+        .to_string();
+        let patch_resp: Value = serde_json::from_str(&handle_rpc_line(&patch_call, &root).await.unwrap()).unwrap();
+        assert_eq!(patch_resp["result"]["isError"], false);
+
+        let dir_call = json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_validate_directions",
+                "arguments": {
+                    "directions": [
+                        {
+                            "id": "warm-paper",
+                            "name": "Warm Paper",
+                            "summary": "Sunlit roastery",
+                            "rationale": "Fits coffee",
+                            "trade_offs": ["Light surface"],
+                            "palette": [{"name": "Paper", "hex": "#FAF7F2"}, {"name": "Ink", "hex": "#1C1917"}],
+                            "typography": {"heading": "Fraunces", "body": "Plus Jakarta Sans"},
+                            "layout": "Single column"
+                        },
+                        {
+                            "id": "slate-counter",
+                            "name": "Slate Counter",
+                            "summary": "Dark espresso board",
+                            "rationale": "Fast menu scan",
+                            "trade_offs": ["Dark surface"],
+                            "palette": [{"name": "Slate", "hex": "#111827"}, {"name": "Cream", "hex": "#F9FAFB"}],
+                            "typography": {"heading": "Space Grotesk", "body": "Inter"},
+                            "layout": "Two-column rail"
+                        }
+                    ]
+                }
+            }
+        })
+        .to_string();
+        let dir_resp: Value = serde_json::from_str(&handle_rpc_line(&dir_call, &root).await.unwrap()).unwrap();
+        assert_eq!(dir_resp["result"]["isError"], false);
+
+        let media_call = json!({
+            "jsonrpc": "2.0",
+            "id": 15,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_validate_media",
+                "arguments": {
+                    "kind": "asset",
+                    "files": [{"path": "canvas.pen", "content": sample_pen()}]
+                }
+            }
+        })
+        .to_string();
+        let media_resp: Value = serde_json::from_str(&handle_rpc_line(&media_call, &root).await.unwrap()).unwrap();
+        assert_eq!(media_resp["result"]["isError"], false);
+
+        let browse_err = json!({
+            "jsonrpc": "2.0",
+            "id": 16,
+            "method": "tools/call",
+            "params": { "name": "sora_browse_reference", "arguments": { "url": "http://127.0.0.1:8080" } }
+        })
+        .to_string();
+        let browse_resp: Value = serde_json::from_str(&handle_rpc_line(&browse_err, &root).await.unwrap()).unwrap();
+        assert_eq!(browse_resp["result"]["isError"], true);
+
+        let adh_ok = json!({
+            "jsonrpc": "2.0",
+            "id": 170,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_check_adherence",
+                "arguments": {
+                    "package": {
+                        "spec": {
+                            "design_system": {
+                                "colors": [
+                                    {"name": "Paper", "value": "#FAF7F2"},
+                                    {"name": "Ink", "value": "#1C1917"},
+                                    {"name": "Accent", "value": "#B45309"}
+                                ],
+                                "typography": [
+                                    {"role": "Heading", "font": "Fraunces"},
+                                    {"role": "Body", "font": "Plus Jakarta Sans"}
+                                ]
+                            },
+                            "sitemap": [{"path": "index.html", "title": "Home", "purpose": "Landing"}],
+                            "user_flows": [{"name": "Order", "steps": ["Open", "Order"]}],
+                            "pages": [{"path": "index.html", "purpose": "Home", "sections": ["hero"]}],
+                            "components": [{"id": "hero", "name": "Hero", "description": "Hero"}],
+                            "responsive": ["Single column under 720px"],
+                            "accessibility": ["Contrast >= 4.5:1"],
+                            "decisions": [{"decision": "Warm Paper", "reason": "Selected"}]
+                        },
+                        "artifact_version": 1,
+                        "direction_id": "warm-paper",
+                        "studio_link": "/chat/s1/design?version=1",
+                        "published_url": null,
+                        "brief_version": null,
+                        "brief": null,
+                        "feedback": []
+                    },
+                    "sources": [{
+                        "path": "src/app.css",
+                        "content": ":root { --color-paper: #FAF7F2; --color-ink: #1C1917; --color-accent: #B45309; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; }"
+                    }]
+                }
+            }
+        })
+        .to_string();
+        let adh_ok_resp: Value = serde_json::from_str(&handle_rpc_line(&adh_ok, &root).await.unwrap()).unwrap();
+        assert_eq!(adh_ok_resp["result"]["isError"], false);
+
+        let adh_err = json!({
+            "jsonrpc": "2.0",
+            "id": 17,
+            "method": "tools/call",
+            "params": { "name": "sora_check_adherence", "arguments": { "sources": [] } }
+        })
+        .to_string();
+        let adh_resp: Value = serde_json::from_str(&handle_rpc_line(&adh_err, &root).await.unwrap()).unwrap();
+        assert_eq!(adh_resp["result"]["isError"], true);
+
+        let missing_name = json!({
+            "jsonrpc": "2.0",
+            "id": 171,
+            "method": "tools/call",
+            "params": {}
+        })
+        .to_string();
+        let missing_name_resp: Value = serde_json::from_str(&handle_rpc_line(&missing_name, &root).await.unwrap()).unwrap();
+        assert_eq!(missing_name_resp["error"]["code"], -32602);
+
+        let invalid_req = json!({"jsonrpc": "2.0", "id": 172}).to_string();
+        let invalid_req_resp: Value = serde_json::from_str(&handle_rpc_line(&invalid_req, &root).await.unwrap()).unwrap();
+        assert_eq!(invalid_req_resp["error"]["code"], -32600);
+
+        let unknown_tool = json!({
+            "jsonrpc": "2.0",
+            "id": 18,
+            "method": "tools/call",
+            "params": { "name": "nonexistent_tool", "arguments": {} }
+        })
+        .to_string();
+        let unknown_tool_resp: Value = serde_json::from_str(&handle_rpc_line(&unknown_tool, &root).await.unwrap()).unwrap();
+        assert_eq!(unknown_tool_resp["error"]["code"], -32602);
+
+        let bad_method = json!({"jsonrpc":"2.0","id":19,"method":"unknown/method"}).to_string();
+        let bad_resp: Value = serde_json::from_str(&handle_rpc_line(&bad_method, &root).await.unwrap()).unwrap();
+        assert_eq!(bad_resp["error"]["code"], -32601);
+
+        let bad_json = handle_rpc_line("{broken", &root).await.unwrap();
+        let bad_json_val: Value = serde_json::from_str(&bad_json).unwrap();
+        assert_eq!(bad_json_val["error"]["code"], -32700);
+    }
+
+    #[tokio::test]
+    async fn sora_render_pen_supports_reference_mode_and_schema() {
+        let root = workspace_root();
+        let out_dir = tempdir().unwrap();
+
+        let list_req = json!({"jsonrpc":"2.0","id":20,"method":"tools/list"}).to_string();
+        let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
+        let tools = list_resp["result"]["tools"].as_array().unwrap();
+        let render_tool = tools.iter().find(|t| t["name"] == "sora_render_pen").unwrap();
+        assert_eq!(
+            render_tool["inputSchema"]["properties"]["reference_mode"]["type"],
+            "boolean"
+        );
+
+        let brand_pen = r##"{
+            "version": "1.0",
+            "themes": { "theme": ["dark"] },
+            "variables": { "bg": { "value": "#031323" }, "ink": { "value": "#FFFFFF" } },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "brand-hero",
+                    "name": "Brand Hero",
+                    "x": 0,
+                    "y": 0,
+                    "width": 390,
+                    "height": 400,
+                    "layout": "vertical",
+                    "padding": 24,
+                    "gap": 12,
+                    "theme": { "theme": "dark" },
+                    "fill": "$bg",
+                    "children": [
+                        { "type": "ellipse", "id": "dot-blue", "width": 16, "height": 16, "fill": "#4285F4" },
+                        { "type": "ellipse", "id": "dot-gold", "width": 16, "height": 16, "fill": "#FBBC05" },
+                        { "type": "text", "id": "hero-title", "content": "Brand Hero", "fontSize": 28, "fontWeight": 700, "fill": "$ink" }
+                    ]
+                }
+            ]
+        }"##;
+
+        let default_call = json!({
+            "jsonrpc": "2.0",
+            "id": 21,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_render_pen",
+                "arguments": {
+                    "files": [{"path": "brand.pen", "content": brand_pen}],
+                    "out_dir": out_dir.path().join("default").to_str().unwrap(),
+                    "offline": true
+                }
+            }
+        })
+        .to_string();
+        let default_resp: Value = serde_json::from_str(&handle_rpc_line(&default_call, &root).await.unwrap()).unwrap();
+        assert_eq!(default_resp["result"]["isError"], false);
+        let default_report: Value =
+            serde_json::from_str(default_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let default_diags: Vec<&str> = default_report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(default_diags.iter().any(|d| d.contains("Taste (neon)")));
+        assert!(default_diags.iter().any(|d| d.contains("Taste (surface neutrality)")));
+
+        let ref_call = json!({
+            "jsonrpc": "2.0",
+            "id": 22,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_render_pen",
+                "arguments": {
+                    "files": [{"path": "brand.pen", "content": brand_pen}],
+                    "out_dir": out_dir.path().join("ref").to_str().unwrap(),
+                    "offline": true,
+                    "reference_mode": true
+                }
+            }
+        })
+        .to_string();
+        let ref_resp: Value = serde_json::from_str(&handle_rpc_line(&ref_call, &root).await.unwrap()).unwrap();
+        assert_eq!(ref_resp["result"]["isError"], false);
+        let ref_report: Value =
+            serde_json::from_str(ref_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        let ref_diags: Vec<&str> = ref_report["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            !ref_diags.iter().any(|d| d.contains("Taste (neon)")),
+            "reference_mode: true should suppress Taste (neon), got: {ref_diags:?}"
+        );
+        assert!(
+            !ref_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "reference_mode: true should suppress Taste (surface neutrality), got: {ref_diags:?}"
+        );
+    }
+}

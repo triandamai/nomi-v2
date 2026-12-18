@@ -102,7 +102,7 @@ Nomi sounds like a capable partner sitting next to you: calm, specific, and dire
 ## Writing principles
 
 1. **Name the real action and target** — Write \`"Koda is building"\`, \`"deploy #2"\`, or \`"Reading bca-sep-2026.pdf · page 4 of 12"\`.
-2. **Sentence case everywhere** — Capitalize only the first word and proper nouns. Reserve uppercase solely for small mono section labels.
+2. **Sentence case everywhere** — Capitalize only the first word and proper nouns. Avoid uppercase mono labels.
 3. **Quote the real error and offer the next step** — Never swallow why an action failed or invent a cost when something breaks.
 4. **Use realistic Indonesian context** — \`Rp 249.000\`, \`26 Jul 2026\`, Budi Santoso, Siti Rahayu. Never leave unfinished drafts or Latin filler copy.
 
@@ -240,10 +240,10 @@ Nomi retired hand-drawn \`.pen\` flow mockups so designers and design engineers 
 
 ## Source of truth order
 
-1. \`frontend-new/src/lib/ui/\` — OKLCH \`tokens.css\`, 14 primitives, 21 product blocks, and 4 responsive shells
+1. \`frontend-new/src/lib/ui/\` — OKLCH \`tokens.css\`, 15 primitives, 35 product blocks, and 6 responsive shells
 2. \`frontend-new/src/lib/ui/INDEX.md\` — Two-way CI-enforced component index (including when not to use each block)
 3. \`http://localhost:5175/flows\`, \`/ds\` & \`/redesign\` — Screenshot-captured Flow Book (\`.flow.json\` + Dark/Light WebP captures), interactive Design System Portal, and live app preview
-4. \`AGENTS.md\`, \`.agents/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the bundled skills
+4. \`AGENTS.md\`, \`.claude/rules/screenshot-flows.md\` & \`docs/design-engineering-guide.md\` — Craft rules, zero-setup onboarding, and the 50 bundled skills
 
 ## Zero-to-PR in five steps
 
@@ -281,7 +281,7 @@ Nomi Design System v4 (\`frontend-new/src/lib/ui/\`, browsable live at \`/ds\`) 
 
 ## Core visual rules
 
-- **Obsidian / Alabaster OKLCH tokens (\`--nv-*\`):** Never raw hex in component styles and never pure \`#000\` or \`#FFF\`. All colors, surfaces, borders, and Aura layers come from \`src/lib/ui/tokens.css\`.
+- **Obsidian / Alabaster OKLCH tokens (\`--nv-*\`):** Never raw hex in component styles and never pure \`#000\` in Dark mode; Light \`--nv-surface\` is pure white (\`oklch(1 0 0)\`) with hairline borders so Aura frames stay crisp. All colors, surfaces, borders, and Aura layers come from \`src/lib/ui/tokens.css\`.
 - **Nomi Emerald primary CTAs:** Use \`--nv-accent\` (\`Button variant="primary"\`) for primary actions (\`+\`, \`Ask Nomi ↑\`, \`Publish\`) — never generic black primary buttons.
 - **Bare Mascots & real 16:9 thumbnails:** Render animated \`Mascot\`s bare (\`16 | 20 | 32 | 96\`) without avatar boxes. Community cards use crisp 16:9 imagery with \`1px\` translucent inset outlines (\`--nv-img-outline\`) and zero gradient overlays.
 - **macOS inset stage & 3-tier responsive shells:** Desktop (\`>= 1024px\`) uses a \`54px\` Spine + \`256px\` Context Rail + rounded \`14px\` inset stage; Tablet (\`768–1023px\`) collapses the rail into a drawer; Mobile (\`320–767px\`) goes full-bleed with sticky \`52px\` topbars, safe-area \`MobileTabBar\`, bottom sheets, and a \`Chat | Preview\` build switcher.
@@ -290,7 +290,7 @@ Nomi Design System v4 (\`frontend-new/src/lib/ui/\`, browsable live at \`/ds\`) 
 ## Honest & accessible interaction rules
 
 - **Borderless text-shimmer thinking:** Replace orb spinners and fake progress bars with \`ThinkingTimeline\` showing real tool calls, targets, and elapsed time (guarded by \`prefers-reduced-motion\`).
-- **Mobile-critical WCAG 2.2 AA:** \`2px\` \`:focus-visible\` ring (\`>= 3:1\`), \`40–48px\` mobile touch targets, \`>= 16px\` mobile inputs, \`OtpInput\` (\`type="text" inputmode="numeric"\`, paste-friendly), validate on submit (no disabled submit buttons), and persistent \`role="status"\` toast regions.
+- **Mobile-critical WCAG 2.2 AA:** \`2px\` \`:focus-visible\` ring (\`>= 3:1\`), \`>= 44px\` mobile touch targets, \`>= 16px\` mobile inputs, \`OtpInput\` (\`type="text" inputmode="numeric"\`, paste-friendly), validate on submit (no disabled submit buttons), and persistent \`role="status"\` toast regions.
 
 ## Not X, use Y
 
@@ -451,15 +451,15 @@ A new page needs a user story: \`node scripts/new-user-story.mjs <DOMAIN> <slug>
 		position: 3,
 		body: `# Zero-Setup AI Agents & Bundled Skill Playbook
 
-Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires zero manual plugin setup. Root rules (\`AGENTS.md\` + \`CLAUDE.md\`), session hooks (\`.claude/hooks/session-start.sh\` + \`design-guard.sh\`), and every **design & workflow skill** (\`.claude/skills/\` symlinked into \`.agents/skills/\`) loads automatically. Read \`/nomi-interface-craft\` before building a screen, form, transition or flow.
+Opening \`nomi-v2\` in **Antigravity, Claude Code, Cursor, or Codex** requires zero manual plugin setup. Root rules (\`AGENTS.md\` + \`CLAUDE.md\`), session hooks (\`.claude/hooks/session-start.sh\` + \`design-guard.sh\`), and all **50 bundled skills** (\`.claude/skills/\`, with 32 core skills symlinked into \`.agents/skills/\`) load automatically. Read \`/nomi-interface-craft\` before building a screen, form, transition or flow.
 
 ## How to use the bundled skills
 
-- **Explore & prototype:** \`/explain-interface\` (study a URL or screenshot), \`/variant\` (compare 3 UI directions), \`/build-design\` (convert a Figma frame or mockup into Nomi \`$lib/ui/\` tokens & components).
-- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-design-taste\` (product-owner visual taste, surface cleanliness, mobile gesture feel, and OG craft), \`/nomi-ui-flows\` (repo-synced screenshot-captured \`.flow.json\` flows, arrows, and Dev Mode element inspector in \`/flows\`), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
-- **Motion, mobile craft & interaction polish:** \`/animate\`, \`/animation-performance\`, \`/animation-vocabulary\`, \`/apple-design\`, \`/ask-emil\`, \`/choreograph\`, \`/emil-design-eng\`, \`/gestures\`, \`/mobile-native\`, \`/find-animation-opportunities\`, \`/fix-layout-shift\`, \`/improve-animations\`, \`/interrupt-ui\`, \`/learn-taste\`, \`/remove-animations\`, \`/review-animations\`.
+- **Explore & prototype:** \`/explain-interface\` (study a URL or screenshot), \`/reverse-engineer-website\` (URL-to-code REA-Web pipeline), \`/variant\` (compare 3 UI directions), \`/build-design\` (convert a Figma frame or mockup into Nomi \`$lib/ui/\` tokens & components), \`/design-to-code\` (screenshots, Figma, or URLs to responsive frontend code).
+- **Build & polish (auto-loaded or \`/skill-name\`):** \`/design-system\` (Nomi v4 rules, user stories and Rule 0; loads by itself for UI work), \`/nomi-interface-craft\` (judgment and v4 motion, form, flow, and showcase values), \`/nomi-design-taste\` (product-owner visual taste, surface cleanliness, mobile gesture feel, and OG craft), \`/nomi-ui-flows\` (repo-synced screenshot-captured \`.flow.json\` flows, arrows, and Dev Mode element inspector in \`/flows\`), \`/design-taste-frontend\` (Taste Skill 2.6 art direction & responsive check), \`/taste-copywriting\` (ordinary, precise UI & landing copy), \`/better-design-system\`, \`/better-layout\`, \`/better-ui\`, \`/better-colors\`, \`/better-typography\`, \`/better-motion\`, \`/better-writing\`, \`/bahasa-indonesia-plain\` (plain Indonesian UI copy).
+- **Motion, mobile craft & interaction polish:** \`/animate\`, \`/animation-performance\`, \`/animation-vocabulary\`, \`/apple-design\`, \`/ask-emil\`, \`/choreograph\`, \`/emil-design-eng\`, \`/gestures\`, \`/mobile-native\`, \`/micro-interactions\`, \`/web-animations\`, \`/interactive-showcases\`, \`/find-animation-opportunities\`, \`/fix-layout-shift\`, \`/improve-animations\`, \`/interrupt-ui\`, \`/learn-taste\`, \`/remove-animations\`, \`/review-animations\`.
 - **Stress-test states & mobile:** \`/state-machine\` (inspect Empty/Loading/Error/Populated side-by-side), \`/break\` (adversarial edge cases), \`/viewport-audit\` (\`320px\` to \`1440px\` sweep), \`/better-accessibility\` (WCAG 2.2 AA), \`/final-visual-gate\` (zero-tolerance final QA gate across Desktop, Tablet, Mobile, and 320px reflow).
-- **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/better-interface\` (full ranked audit), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
+- **Pre-PR review & automation:** \`/interface-review\` (diff-only check before pushing), \`/ui-review\` (render-first width & Event Timing critique), \`/better-interface\` (full ranked audit), \`/token-mapping\` (read-only audit mapping raw CSS values to design tokens), \`/setup-design-system\` (resync project skill), \`/afk\`, \`/upskill\`.
 
 Before changing a page, read its user story in \`docs/ux/INDEX.md\`; a new page needs one (\`node scripts/new-user-story.mjs\`). \`uxFlowLint.test.ts\` fails the PR otherwise.
 

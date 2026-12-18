@@ -35,3 +35,6 @@ backend/coverage.json
 
 # Isolated release eval & benchmark reports
 eval/results/
+
+# Isolated local Sora training & evolution lab (runs, PNGs, worktrees)
+.sora-lab/

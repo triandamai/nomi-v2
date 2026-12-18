@@ -2,7 +2,7 @@
 - **Category:** Design & Creative | **Archetype:** bold-color | **Mode:** light | **Fonts:** Inter
 - **Best For:** collaborative design tools, multiplayer editors, crisp geometric UI with playful color accents
 
-A confident black-and-white editorial frame interrupted by oversized, hand-cut pastel color blocks. The marketing canvas is rigorously monochrome — figmaSans variable type, pure white surfaces, pure black ink, pill-shaped CTAs — while each story section...
+A confident black-and-white editorial frame interrupted by oversized, hand-cut pastel color blocks. The marketing canvas is rigorously monochrome — variable grotesque type, pure white surfaces, pure black ink, pill-shaped CTAs — while each story section shifts to a flat tint.
 
 ## Measured Tokens (`:root`)
 ```css
@@ -34,13 +34,13 @@ A confident black-and-white editorial frame interrupted by oversized, hand-cut p
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** xs: `2px`, sm: `6px`, md: `8px`, lg: `24px`, xl: `32px`, pill: `50px`.
 - **Color-block sections** are the primary depth device. The change from white canvas to lime / lavender / cream is the section break.
-- **Sticky-note style component thumbnails** in FigJam — slightly off-axis pastel rectangles arranged like notes on a board — read as collage, not card-stack.
+- **Sticky-note style component thumbnails** — slightly off-axis pastel rectangles arranged like notes on a board — read as collage, not card-stack.
 - **Tokens (front matter)**: `{spacing.hair}` 1px · `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.md}` 16px · `{spacing.lg}` 24px · `{spacing.xl}` 32px ·...
 - Section interior padding: `{spacing.xxl}` (48px) on color-block sections.
 
 ## Do & Avoid
 - Reserve `{colors.primary}` for genuine primary CTAs and selected states (e.g., `pricing-tab-selected`). Don't use it as a decorative accent.
 - When introducing a story section, choose **one** color block from the `{colors.block-*}` family and let it span full content width with `{rounded.lg}` corners and `{spacing.xxl}`...
-- Keep type in `figmaSans` at variable weights — pick from 320, 330, 340, 480, 540, 700 to express hierarchy. Avoid intermediate weights outside this set.
-- Use `figmaMono` only for eyebrows and captions, always uppercase, with the documented positive letter-spacing.
+- Keep type in `Inter` at distinct weights (`400`, `500`, `700`) to express hierarchy cleanly without mid-weight clutter.
+- Reserve `JetBrains Mono` for data/metadata figures; avoid uppercase mono eyebrow chrome unless reconstructing an exact reference.
 - Compose every CTA as a pill (`{rounded.pill}`) and every icon button as a circle (`{rounded.full}`).

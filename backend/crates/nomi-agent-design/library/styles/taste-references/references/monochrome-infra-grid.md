@@ -2,7 +2,7 @@
 - **Category:** Cloud & Data Infra | **Archetype:** swiss-grid | **Mode:** dark | **Fonts:** Inter
 - **Best For:** infrastructure automation, security vaults, enterprise black-and-white technical systems
 
-An enterprise-infrastructure marketing canvas built around a near-black ground (#000000) and a system of per-product accent colors — Terraform purple, Vault yellow, Consul pink, Waypoint cyan, Vagrant blue — that act as identity tokens rather than...
+An enterprise-infrastructure marketing canvas built around a near-black ground (#000000) and a system of per-product accent colors — purple, yellow, pink, cyan, and blue — that act as identity tokens rather than global chrome.
 
 ## Measured Tokens (`:root`)
 ```css
@@ -34,14 +34,14 @@ An enterprise-infrastructure marketing canvas built around a near-black ground (
 
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** xs: `4px`, sm: `6px`, md: `8px`, lg: `12px`, xl: `16px`, xxl: `24px`.
-- **3D product visuals** — isometric purple cubes (Terraform), translucent yellow safes (Vault), and similar product-tinted illustrations sit in the right column of hero sections.
+- **3D product visuals** — isometric purple cubes, translucent yellow safes, and similar product-tinted illustrations sit in the right column of hero sections.
 - **1px translucent gray hairlines** are the dominant edge — borders are visible without competing.
 - **Base unit**: 8px (the primary increments are 4 / 8 / 12 / 16 / 24 / 32 / 48).
 - **Tokens (front matter)**: `{spacing.hair}` 1px · `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.md}` 16px · `{spacing.lg}` 24px · `{spacing.xl}` 32px ·...
 
 ## Do & Avoid
 - Reserve `{colors.canvas}` (black) and `{colors.surface-1}` (charcoal) as the system's two anchor surfaces. Every band of the page is one or the other.
-- When introducing a section about a specific this system product, use that product's `{colors.product-*}` token consistently — for the section pill, the CTA button, and (where...
-- Use `{rounded.md}` 8px on CTA buttons; this system brand reads as engineered, not consumer.
+- When introducing a section about a specific module, use that module's `{colors.product-*}` token consistently — for the section pill and primary action.
+- Use `{rounded.md}` 8px on CTA buttons; the system reads as engineered, not consumer.
 - Pair tight display line-heights (1.17–1.21) with relaxed body line-heights (1.50–1.71). The contrast IS the brand voice.
-- Use the eyebrow typography (`{typography.eyebrow}`, uppercase, 0.6px tracking) above every meaningful section.
+- Measured systems often pair compact labels (`0.6px` tracking) above sections; prefer sentence-case titles and whitespace unless exact reconstruction is requested.

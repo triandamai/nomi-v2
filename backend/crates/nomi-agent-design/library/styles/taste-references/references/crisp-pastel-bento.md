@@ -1,5 +1,5 @@
 # Taste Card: Crisp Pastel Bento
-- **Archetype:** bento-product | **Mode:** light | **Density:** balanced| **Vibe:** Sunlit Apple-adjacent commerce clarity with pastel stages, split-tone headings, and floating interactive UI miniatures
+- **Archetype:** bento-product | **Mode:** light | **Density:** balanced | **Vibe:** Sunlit hardware-minimal commerce clarity with pastel stages, split-tone headings, and floating interactive UI miniatures
 - **Best For:** E-commerce SaaS suites, conversion & checkout tooling, consumer fintech apps, multi-module product launches, clean B2B product showcases
 
 ## Measured Tokens (`:root`)

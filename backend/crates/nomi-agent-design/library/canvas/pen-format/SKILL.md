@@ -22,6 +22,7 @@ Read this before your first `save_preview` for `kind: design` or `kind: asset`. 
 }
 ```
 - Entry file is `canvas.pen`, written as **compact JSON with zero indentation** (no leading spaces; one short node per line so braces stay balanced and never corrupt a single giant line). Keep `save_preview` v1 lean (~8–16 KB: `themes`, `variables`, tiny compact design-system strip, and **only the 1 primary screen**), then append every additional screen (mobile, secondary views, extra carousel slides) one at a time via `patch_preview` (`op: "insert", parent_id: "root"`).
+- Optional top-level `"referenceMode": true` marks a faithful public URL recreation so Observed brand hexes are preserved without surface-neutrality or neon advisories.
 - Place top-level frames with non-overlapping `x`/`y` (`120px` gap between frames). Widths: `390` mobile, `768` tablet, `1280` or `1440` desktop. Height: fixed px or `"fit_content"`.
 
 ## Supported Nodes
@@ -44,8 +45,8 @@ Standard Lucide names also work on `icon_font`; unknown icon names still need a 
 - `gap`: number or `$token`.
 - `padding`: `16`, `[16, 24]` (v, h), or `[16, 24, 20, 24]` (t, r, b, l).
 - `justifyContent`: `"start"`, `"center"`, `"end"`, `"space-between"`.
-- `alignItems`: `"start"`, `"center"`, `"end"`, `"stretch"`, `"baseline"`. On **every button, pill, badge, or single-line horizontal row with fixed `height`**, ALWAYS set `"alignItems": "center"` (and `"justifyContent": "center"` on centered pills/buttons) so text never sticks to the top edge.
-- `width` / `height`: px number, `"fill_container"`, `"fit_content"`, `"fill_container(320)"`, `"fit_content(48)"`, or `$token`.
+- `alignItems`: `"start"`, `"center"`, `"end"`, `"stretch"`, `"baseline"`. On **every single-line horizontal row with fixed `height`**, set `"alignItems": "center"` so text never sticks to the top edge; on **every button, pill, or badge frame**, set `"layout": "horizontal"`, `"justifyContent": "center"`, and `"alignItems": "center"` paired with `"textAlign": "center"` and `"width": "fit_content"` on its label so text centers cleanly with zero left bias.
+- `width` / `height`: px number, `"fill_container"`, `"fit_content"`, `"fill_container(320)"`, `"fit_content(48)"`, or `$token`. Require `"height": "fit_content"` on KPI tiles and metric cards holding multi-line labels or subtitles (never brittle fixed heights like `72` that clip wrapped sublines).
 
 ## Paint, Borders & Shadows
 - `fill`:
@@ -60,13 +61,14 @@ Standard Lucide names also work on `icon_font`; unknown icon names still need a 
 
 ## Text
 - Set `"textGrowth": "fixed-width"` and explicit `width` (`"fill_container"` or px) on every paragraph so text wraps cleanly; add `textOverflow: "ellipsis" | "clip"` + `maxLines` to clamp titles; set `tabularNums: true` on prices, metrics, and counters.
+- On button, pill, and badge labels, set `"textAlign": "center"` and `"width": "fit_content"` (inside a `"layout": "horizontal"`, `"justifyContent": "center"`, `"alignItems": "center"` container) for zero left bias; pair multi-line KPI/metric containers with `"height": "fit_content"`.
 - `fontFamily`: Google Font name or `"$font-…"`.
 - `lineHeight`: `< 5` is a multiplier (`1.1` display, `1.5` body); `>= 5` is px.
 - `fill` sets the text color.
 
 ## Themes & Reusable Components
-- Set `"theme": { "theme": "light" }` or `"theme": { "theme": "dark" }` on every top-level frame and bind all surfaces/text/borders to `$color-*` tokens.
-- Keep one compact design system strip on the left with `"reusable": true` frames (`button-primary`, `menu-card`, `tx-row`, `kpi-tile`). Whenever a screen has **>= 3 repeated cards or rows**, define the template once (`"reusable": true`) and instantiate each item via compact `"type": "ref"` + `"descendants"` overrides — cuts `.pen` tokens and latency by ~40–50%:
+- Set `"theme": { "theme": "light" }` or `"theme": { "theme": "dark" }` on every top-level frame and bind all surfaces/text/borders to `$color-*` tokens. For faithful URL recreations, add top-level `"referenceMode": true` on the document root.
+- Keep one compact design system strip on the left with `"reusable": true` frames (`button-primary`, `menu-card`, `tx-row`, `kpi-tile`). When previewing a dark reusable component (dark row or card with light ink) inside a light Design System strip, wrap that preview in a dark container matching its real surface so Pass-1 WCAG contrast checks succeed cleanly. Whenever a screen has **>= 3 repeated cards or rows**, define the template once (`"reusable": true`) and instantiate each item via compact `"type": "ref"` + `"descendants"` overrides — cuts `.pen` tokens and latency by ~40–50%:
   ```json
   {"type":"ref","id":"card-2","ref":"menu-card","width":"fill_container","descendants":{"card-title":{"content":"Matcha Latte"},"card-price":{"content":"Rp 32.000"}}}
   ```

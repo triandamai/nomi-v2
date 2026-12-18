@@ -1,63 +1,69 @@
 ---
 name: sora-critique
-description: "Unified impact-ranked visual audit, Squint + 4-Check deslop gate, What-is-NOT-Slop restraint filter, hard Refuse list, and surgical patch_preview steering moves blending Impeccable, Taste Skill, Interface Design, Tactile Design, and DS v4 better-interface."
-license: "Apache-2.0 / MIT (adapted from pbakaus/impeccable, Leonxlnx/taste-skill, Dammyjay93/interface-design, kosta4a/tactile-design, and Nomi DS v4 better-interface)"
-source: "Nomi Design Library (impeccable, taste-skill, interface-design, tactile-design, and better-interface)"
+description: "Unified render-as-evidence visual audit blending Taste Skill 2.6.0 (image-text, tracking, covered hit-test, 320px reflow, peer comparison), REA-Web ui-review rubric, Impeccable, Tactile Design, What-is-NOT-Slop restraint filter, Hard Refuse list, and surgical patch_preview moves."
+license: "Apache-2.0 / MIT (adapted from Leonxlnx/taste-skill v2.6.0, Atharvsinh-codez/REA-Web, pbakaus/impeccable, Dammyjay93/interface-design, kosta4a/tactile-design, and Nomi DS v4 better-interface)"
+source: "Nomi Design Library (taste-skill 2.6.0, REA-Web ui-review, impeccable, interface-design, tactile-design, and better-interface)"
 ---
-# Sora Critique: Audit by Impact, Subtract Slop & Polish Surgically
+# Sora Critique: Render-as-Evidence Audit & Surgical Polish
 
-Read this alongside `sora-craft` and `pen-format` before saving v1, and apply it immediately when inspecting the inline rendered PNG returned by `save_preview` or `patch_preview` (or `screenshot_preview` on decks/videos). **Evidence, not vague adjectives. When a screen feels busy, remove before adding.**
+Read this alongside `sora-craft` and `pen-format` before saving v1, and apply it immediately when inspecting the inline rendered PNG returned by `save_preview` or `patch_preview` (or `screenshot_preview` on decks/videos). **The render is the evidence; source nodes or DOM only support it. When a screen feels busy, remove before adding.**
 
-## 0. Pass 0 — Squint & 4 Pre-Ship Checks (Compositional Slop First)
-Blur your eyes on the rendered PNG before reading a single token. Slop is compositional:
-- **Squint test:** Does ONE clear focal point lead immediately, are primary/secondary/muted tiers distinct without reading words, and does density breathe unevenly by zone instead of repeating identical boxes?
-- **Swap test:** If you swapped the font for Inter and the layout for a generic template, would anything feel different? Fix wherever swapping wouldn't matter.
-- **Signature test:** Can you point to 3–5 concrete elements carrying this product's visual signature (not just "the overall vibe")?
-- **Token test:** Do variable names and palette tones belong to this domain's world rather than generic `--surface-2` defaults?
+## 0. Render-as-Evidence & Pass 0 (Squint + Taste 2.6 Checks)
+Every finding MUST cite **four concrete items**: `(1) criterion or layer`, `(2) findable element/node location`, `(3) viewport width`, and `(4) measured evidence` in the rendered PNG or Rust diagnostics (e.g., `"Label sits 24px from its own field and 8px from the next row at 390px"`—never `"spacing feels tight"`). **Drop taste-only nitpicks** and hypotheticals unanchored to a real node or defect.
 
-## 1. Impact-Ranked Audit Order (Fix Foundational Failures Before Polish)
-Always inspect the rendered PNG and Rust diagnostics in this strict order so broken layout is never hidden behind cosmetic tweaks:
+Before inspecting details, run Pass 0 on the rendered PNG:
+- **Squint & quarter-size test:** Blur your eyes or inspect at quarter size (`25%`). Does ONE clear focal point lead immediately, do primary/secondary/muted tiers separate cleanly, and does scattered copy regroup cleanly into purposeful clusters rather than floating across orphan boxes?
+- **Peer comparison:** Compare the weakest rendered view or section against a matching `taste-references` card or top peer in the same trade. Fix the real gap (hierarchy, density, crop, or restraint), not surface decoration.
+- **Swap & signature check:** Can you name 3–5 concrete elements carrying this product's visual signature (typography, committed material palette, density, signature move) rather than generic defaults?
 
-1. **Broken Geometry, Missing Icons & Clipping (Highest Priority):**
-   - Are ANY icon boxes completely blank/empty because an unsupported icon name was used or forgotten?
-   - Does ANY text collide with a sibling line (e.g., wrapped banner title colliding into subtitle), overflow out of its card, or get touched/sliced by a bottom tab bar or raised center FAB?
-   - Are labels inside fixed-height buttons, filter pills, and badges vertically centered (`alignItems: "center"`), never stuck to the top edge? Do sibling controls/cards **match their neighbor** in height, radius, and padding?
-   - Is every generated `_images/...` photo visibly rendered (zero blank grey/white boxes)?
-2. **Accessibility, Contrast & Hit Areas:**
-   - Does every text/surface and icon/surface pair meet WCAG AA (`>= 4.5:1` body, `>= 3:1` large text, buttons, and icons on dark surfaces) against the **actual** color behind it (including dark swatches, dark buttons, photo scrims, and muted captions)?
-   - Are all mobile tap targets `>= 44x44px` and status indicators paired with an icon or text sign (never color alone)?
-3. **Layout, Alignment & UX States:**
-   - Do currency amounts/KPIs stay single-line (`width: "fit_content", textGrowth: "auto"`) and align cleanly along a right edge (`tabularNums: true`)? Do all sections share consistent left/right margins, with actions placed **above** the data they control?
-   - Are real user states handled cleanly (populated, empty with single CTA, error with recovery step, confirmation/receipt)?
-   - **Remove before adding:** stripping a redundant badge, border, eyebrow, or filler card is always a valid fix.
-4. **Copy, Typography & Rhythm:**
-   - Is copy concrete, plain, and verb-first in the user's language (zero lorem ipsum, zero AI filler)? Does display type clearly outrank body (`>= 2.2x`)?
-5. **Surface & Chrome Polish:**
-   - Concentric radii (`outer = inner + padding`), subtle `1px` photo outlines, eased multi-stop scrims over photos, optical icon padding, and clean parent-aware elevation vs. hairline separation.
+## 1. Impact-Ranked Audit Order (Fix Earliest Diverging Band First)
+Inspect the rendered PNG and diagnostics in strict priority order, fixing the **earliest diverging band** (first broken band in reading order or highest-impact foundational layer) before polishing later sections:
+
+1. **Broken Geometry, `covered` Hit-Tests, Missing Icons & Clipping (Blocking):**
+   - **`covered` hit-test check:** Does any floating FAB, sticky tab bar, badge, or sibling frame cover or overlap a clickable button, input, or text row?
+   - **Missing icons & `_images/`:** Are any icon boxes blank because an unsupported icon name was used, or any generated `_images/...` frames empty?
+   - **Collisions & centering:** Does any wrapped text collide into the line below, overflow its card, or get sliced by a bottom bar? Are labels inside fixed-height buttons/pills vertically centered (`alignItems: "center"`), and do sibling controls match height, radius, and padding?
+2. **`image-text`, Contrast, `320px` Reflow & Hit Areas (Blocking / Should-Fix):**
+   - **`image-text` check:** Does text over photography sit on an eased dark scrim (`>= 0.72` at text edge) or solid chip meeting WCAG AA (`>= 4.5:1` body, `>= 3:1` display/UI/icons) against the **actual** background behind it? Does photo lighting match the ground, and stay separate from illustration?
+   - **`320px` reflow & large-font check:** Does the mobile layout reflow cleanly down to `320px` and larger type without horizontal bleed, squashed `flex-shrink: 0` avatars, or overlapping columns?
+   - **Targets & non-color cues:** Are mobile tap targets `>= 44x44px` (`>= 8px` gap) and status colors paired with an icon, sign, or word?
+3. **`tracking`, Typography, Alignment & Dashboard Evidence (Should-Fix):**
+   - **`tracking` & clearance check:** Did wide headlines adjust container width and line breaks *before* tightening tracking? Do stacked lines clear accents and descenders without clipping? Is top-level nav near `16px` at native spacing?
+   - **Aligned numbers & live reconciliation:** Are prices/KPIs single-line (`tabularNums: true`) aligned along a clean right edge, with actions placed **above** the data they control, answers paired with evidence, and filtered totals reconciled?
+   - **Real states:** Are populated, empty (with single CTA), blocked/error (with what changed + smallest fix), and confirmation states legible? **Remove before adding.**
+4. **Copy, Claims & Surface Polish (Note / Polish):**
+   - **3-second opening & truth check:** Does the opening name the subject + one fact the photo cannot tell within 3 seconds, with 2–4 word verb+object buttons (`"Send"` sends), price/terms kept outside buttons, labeled demos/samples, and zero invented claims/timings/urgency?
+   - Concentric radii (`outer = inner + padding`), `1px` photo outlines, one-color icons, optical icon padding, and parent-aware step-shift elevation.
 
 ## 2. The Hard Refuse List (Eliminate Before Saving v1)
-- **NO eyebrows / kickers stacked over every heading** (`01 - FEATURED`, `OUR PHILOSOPHY`). Let the heading carry its own weight.
-- **NO border soup or nested cards:** never draw uniform 1px 4-sided borders around every quick action, service tile, KPI card, and table row. Use whitespace, tonal elevation, or single-edge hairlines (`{"bottom": 1}`).
-- **NO lazy 3-card icon grids** (`[icon] + [heading] + [2-line blurb]`) or decorative section numbers (`01`, `02`, `03`) on non-sequential content.
-- **NO grey-filled secondary buttons in light mode** (looks disabled), **NO solid red destructive triggers directly on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode size/padding/radius forks** (dark changes color & shadow only, never casts a lighter glow shadow).
-- **NO raw default frame names** like `"frame"` on visible design-system strips — give every board a clean title (`"Design System · Kanto"`).
-- **NO one-sided colored accent stripes** (`{"left": 3}`), gradient text fills, glowing neon buttons on dark screens, washed pastel/mint app chrome, geometric circle/polygon cutout masks approximating organic photo shapes, or emoji standing in for crisp Lucide icons.
+- **NO eyebrows / kickers** (`01 - FEATURED`, `OUR PHILOSOPHY`), **NO `01/02/03` decorative numbers**, **NO uppercase mono labels**, **NO routine arrows** tacked onto every button/link, **NO repeated giant brand names**, **NO invented monogram marks**, and **NO accent italics** in headlines.
+- **NO border soup or lazy 3-card icon trios:** Never wrap every tile, KPI, and row in 4-sided grey boxes (`use space or {"bottom": 1}`), and never repeat `[icon] + [heading] + [2-line blurb]` trios.
+- **NO preset purple, neon glow, or muddy cream chrome:** Pull color from real material or light, reserve cream strictly for visible surfaces, keep icons one-color, and use serif type only for supplied identity or explicit request.
+- **NO grey-filled secondary buttons in light mode**, **NO solid red destructive triggers on main pages** (reserve solid red for final dialog confirm), and **NO dark-mode padding/radius forks** (dark changes color & black shadow only, never lighter glow shadows).
+- **NO raw default frame names** (`"frame"`) on design-system strips, **NO one-sided accent stripes** (`{"left": 3}`), **NO gradient text fills**, **NO geometric cutouts** over organic photos, and **NO emoji** standing in for Lucide icons.
 
 ## 3. What Is NOT Slop (Restraint Filter — Do Not Flatten Intent)
-Never strip intentional distinctiveness back into boring defaults. If unsure whether a choice is slop or a motivated design decision, treat it as a decision:
+Never strip intentional distinctiveness back into generic templates. If unsure whether a choice is slop or a motivated design decision, treat it as a decision:
 - **Motivated bold choices:** a committed dark or warm-paper ground, a dramatic editorial display scale, or an asymmetric focal layout that fits the brief.
-- **Purposeful deviations:** a heavier focal card frame or custom radius where hierarchy genuinely calls for it.
+- **Purposeful deviations:** a heavier focal card frame, custom radius, or supplied brand serif where hierarchy genuinely calls for it.
 
 ## 4. Cognitive Load Gate
 - **One primary accent CTA per screen**; secondary actions quiet neutral/outline; destructive actions separated.
-- **`<= 5` top-level nav items** and **`<= 4` visible choices** per decision group.
-- **`35-45%` breathing room** on Persuade pages; clean rhythmic alignment on Operate screens; quiet `65-75ch` reading column on Read views.
+- **`<= 5` top-level nav items** and **`<= 4` visible choices** per decision group; dashboards start inside the task with no marketing section quota.
+- **`35-45%` breathing room** on Persuade pages; rhythmic alignment on Operate screens; quiet `45-75ch` reading column on Read views.
 
 ## 5. Surgical `patch_preview` Steering Moves
-- **Zero-busywork rule:** If the inline PNG from `save_preview` or `patch_preview` returns **0 diagnostics** AND passes Pass 0 + all 5 impact layers above, **present immediately** — do NOT invent unnecessary edits or call an extra `screenshot_preview`.
-- **Consolidate systemic fixes:** If flaws exist, fix **ALL** of them in **ONE surgical `patch_preview` call** (NEVER rewrite `canvas.pen` via `save_preview`), choosing the narrowest move:
-  - **`fix-layout`**: Resolve text collisions (`textGrowth: "fixed-width"`, `height: "fit_content"`), clipped bottom rows, wrapped currency amounts, missing icons, or unaligned columns.
-  - **`distill`**: Remove border soup, eyebrows, redundant badges, or dead chrome so the primary job breathes.
-  - **`polish`**: Align concentric radii, contrast, optical icon padding, or wire a missing `_images/` fill.
-  - **`bolder` / `quieter`**: Strengthen flat display-to-body contrast (`>= 2.2x`) OR strip excess accent fills back to neutral ink so only the primary CTA pops.
+- **Zero-busywork rule:** If the inline PNG from `save_preview` or `patch_preview` returns **0 diagnostics** AND passes Pass 0 + all audit layers above, **present immediately**—do NOT invent taste-only edits or call an extra `screenshot_preview`.
+- **Consolidate systemic fixes:** Fix the earliest diverging band and all remaining measured defects in **ONE surgical `patch_preview` call** (never rewrite `canvas.pen` via `save_preview`):
+  - **`fix-layout`**: Resolve `covered` hit-tests, `320px` reflow overflows, text collisions (`textGrowth: "fixed-width"`, `height: "fit_content"`), clipped bottom rows, wrapped currency amounts, missing icons, or unaligned columns.
+  - **`distill`**: Strip border soup, eyebrows, `01/02` chrome, uppercase mono labels, decorative badges, or card trios so the primary task breathes.
+  - **`polish`**: Fix `image-text` scrims/contrast, `tracking` width-first breaks, concentric radii, optical icon padding, one-color icons, or missing `_images/` fills.
+  - **`bolder` / `quieter`**: Strengthen flat display-to-body contrast (`>= 2.2x`) OR strip excess accent/glow back to neutral ink so only the primary CTA pops.
   - **`add screen`**: Append or replace a screen cleanly via `{"op": "insert", "parent_id": "root", "node": {...}}`.
+
+## 6. Bucket Sorting, Probes, Edge Cases & Verdict (`ui-review`)
+- **Sort findings into 4 buckets:** `blocking` (broken geometry, `covered` hit-test, missing data/icon, failing contrast, overflow), `should-fix` (alignment, tracking, hierarchy, missing edge state), `note` (minor polish), or `dismissed` (taste-only preference with one-line reason). Order write-data/checkout/action surfaces first.
+- **Fix-as-a-check statements:** Write every fix as a testable condition (`"Fix card-price at 320px so Rp 128.450.000 stays on 1 line with >= 8px gap"`), never vague advice (`"fix spacing"`). Frame inferred findings as the check that settles them; any inferred `blocking` item makes the verdict `no, pending <check>`.
+- **Input responsiveness vs. focus rings:** Never claim input responsiveness passes from a screenshot (requires a measured live probe, Event Timing `< 100ms`). Verify focus rings visually after real `Tab` presses (`:has(:focus-visible)` containers can hide outlines on child checks).
+- **Motion & edge-case sweep:** Inspect animated states halfway and in reverse (`prefers-reduced-motion: reduce` goes straight to the result). Check long Indonesian labels, `0` items/empty, loading, error, missing fields, and extreme Rupiah totals (`Rp 128.450.000`).
+- **Close with verdict + `Coverage:` line:** Ship line (`Ready to ship: yes | yes, with fixes | no | no, pending <check>`), then `Coverage:` naming frames/routes, widths (`320px`/`390px`/`1280px`/`1440px`), themes, and probes checked vs. unverified.

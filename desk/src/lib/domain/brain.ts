@@ -129,7 +129,7 @@ export const BRAIN_SECTIONS: BrainSectionMeta[] = [
 	{ id: 'playbook', label: 'Playbook', summary: 'Local dev boot, staging PR base, Desk releases, and code rules.' },
 	{ id: 'roadmap', label: 'Team & Roadmap', summary: 'Live portal roster, live GTM plan, shipped milestones, and open backlog.' },
 	{ id: 'onboarding', label: 'Onboarding', summary: 'Interactive Day 0 to Week 1 checklist by role.' },
-	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Zero-setup 40-skill bundle, copy-ready prompts, and llms.txt / JSON endpoints.' },
+	{ id: 'agents', label: 'Agent Fast-Boot', summary: 'Zero-setup 50-skill bundle, copy-ready prompts, and llms.txt / JSON endpoints.' },
 ];
 
 export const PRODUCT_OVERVIEW = {
@@ -352,7 +352,7 @@ export const WORKSPACES: WorkspaceDoc[] = [
 		deployTarget: 'Cloudflare Workers + Static Assets (nomi-web, nomi-gallery via staging.yml / release.yml)',
 		summary: 'Code-first Nomi Design System v4 ($lib/ui/ + /ds portal + /redesign full-app preview) alongside legacy $lib/ds surfaces and real-backend E2E.',
 		highlights: [
-			'Nomi DS v4 lives in src/lib/ui/ (OKLCH tokens, 14 primitives, 21 blocks, 4 shells, two-way INDEX.md) with live Desktop/Tablet/Mobile showcase at /ds.',
+			'Nomi DS v4 lives in src/lib/ui/ (OKLCH tokens, 15 primitives, 35 blocks, 6 shells, two-way INDEX.md) with live Desktop/Tablet/Mobile showcase at /ds.',
 			'Dual-adapter build: DEPLOY_TARGET=cloudflare (npm run build:cf) uses @sveltejs/adapter-cloudflare + Smart Placement and wraps the Worker with cloudflare/proxy.js (WebSocketPair relay, streaming uploads, site reports, one-click unsubscribe, quiet 404 on Vite scanner probes); default npm run build keeps server.js + adapter-node.',
 			'Non-blocking SSR across remote API: public status/config calls use src/lib/server/publicCache.ts (edge TTL + SWR + 1.5s timeout), apiFetch caps SSR GETs at 4s, and Home streams projects & models without blocking initial paint.',
 			'Gated by svelte-check, uiSystemLint.test.ts + ds lint, unit + cloudflare/proxy.test.js + Chromium component tests, Playwright E2E, and real-backend E2E.',
@@ -412,11 +412,11 @@ export const TURN_LIFECYCLE = [
 ];
 
 export const SOURCE_OF_TRUTH_ORDER = [
-	{ rank: '1', source: 'frontend-new/src/lib/ui/', role: 'Single source of truth for Nomi DS v4: OKLCH tokens.css, 14 primitives, 21 product blocks, and 4 responsive shells. Code wins over static mockups.' },
+	{ rank: '1', source: 'frontend-new/src/lib/ui/', role: 'Single source of truth for Nomi DS v4: OKLCH tokens.css, 15 primitives, 35 product blocks, and 6 responsive shells. Code wins over static mockups.' },
 	{ rank: '2', source: 'frontend-new/src/lib/ui/INDEX.md', role: 'Two-way CI-enforced component index listing every primitive, block, shell, and when not to use each one.' },
 	{ rank: '3', source: 'http://localhost:5175/flows, /ds & /redesign', role: 'Live Screenshot-Captured Flow Book (.flow.json + Dark/Light WebP screenshots via npm run flows:snap), interactive Design System Portal, and full redesigned app preview.' },
 	{ rank: '4', source: 'docs/ux/INDEX.md + docs/ux/flows/', role: 'One user story (.md + .flow.json + WebP captures, zero .pen files) per page: routes, happy path, five states, viewports, and the $lib/ui blocks used. Add one with node scripts/new-user-story.mjs.' },
-	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the pre-bundled design skills in .agents/skills/ and .claude/skills/.' },
+	{ rank: '5', source: 'AGENTS.md + docs/design-engineering-guide.md', role: 'Code-first craft rules, zero-to-PR designer playbook, and the 50 pre-bundled design skills in .claude/skills/ (32 core skills symlinked in .agents/skills/).' },
 ];
 
 export const UX_GATES = [
@@ -428,8 +428,8 @@ export const UX_GATES = [
 ];
 
 export const DESIGN_TOKENS: DesignTokenSwatch[] = [
-	{ token: 'bg / --nv-bg', cssVar: '--nm-bg', role: 'Obsidian / Alabaster canvas (never pure #000 or #FFF)', light: '#F6F6F4', dark: '#0A0A0B' },
-	{ token: 'surface / --nv-surface', cssVar: '--nm-surface', role: 'macOS inset stage, cards, inputs, headers', light: '#FCFCFB', dark: '#111113' },
+	{ token: 'bg / --nv-bg', cssVar: '--nm-bg', role: 'Obsidian / Alabaster canvas (never pure #000 in Dark mode)', light: '#F6F6F4', dark: '#0A0A0B' },
+	{ token: 'surface / --nv-surface', cssVar: '--nm-surface', role: 'macOS inset stage, cards, inputs, headers (Light --nv-surface is pure white oklch(1 0 0) for crisp Aura frames)', light: '#FFFFFF', dark: '#111113' },
 	{ token: 'surface-2 / --nv-surface-2', cssVar: '--nm-surface-2', role: 'Hover fills, active pills, subtle tracks', light: '#EDEDEA', dark: '#18181B' },
 	{ token: 'border / --nv-border', cssVar: '--nm-border', role: '1px structural dividers and inset image outlines', light: '#E4E4E0', dark: '#1F1F23' },
 	{ token: 'accent / --nv-accent', cssVar: '--nm-accent', role: 'Nomi Emerald primary CTAs & live states', light: '#1E9A58', dark: '#7BE3A4' },
@@ -438,7 +438,7 @@ export const DESIGN_TOKENS: DesignTokenSwatch[] = [
 ];
 
 export const DESIGN_RULES = {
-	character: 'Fast, minimal, modern agentic workspace for builders. Obsidian/Alabaster OKLCH neutrals carry hierarchy, Nomi emerald drives primary actions, and soft Nomi Aura anchors the hero.',
+	character: 'Fast, minimal, modern agentic workspace for builders. Obsidian/Alabaster OKLCH neutrals carry hierarchy, pure white Light --nv-surface anchors Aura frames, Nomi emerald drives primary actions, and zero-scrim slide drawers keep mobile fluid.',
 	typography: 'Geist for UI and prose; Geist Mono for paths, IDs, costs, timestamps, and kbd. Tabular numbers on counters. Mobile inputs >= 16px.',
 	mandatoryStates: ['Empty', 'Loading (borderless text-shimmer + tool target)', 'Error (plain cause + Retry)', 'Populated (real Indonesian data)', 'Mobile (390px + 320px reflow, 44px touch targets)'],
 	honestyRules: [
@@ -489,6 +489,11 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'emil-design-eng', group: 'craft', use: 'Design-engineering craft for press and hover states, popover origins, tooltip timing, and subtle tactile details.' },
 	{ name: 'gestures', group: 'craft', use: 'Build 1:1 interruptible drag, swipe, fling, and bottom-sheet interactions.' },
 	{ name: 'mobile-native', group: 'craft', use: 'Make a web app feel native on phones: hover media guards, tap highlights, dvh, input zoom, and safe areas.' },
+	{ name: 'design-taste-frontend', group: 'craft', use: 'Taste Skill 2.6: brief-specific art direction, distinctive landing, product, portfolio, and dashboard builds, plain language, and local responsive browser check.' },
+	{ name: 'taste-copywriting', group: 'craft', use: 'Write or edit website and interface copy in ordinary, precise language with 3-second hero clarity and action-named controls.' },
+	{ name: 'micro-interactions', group: 'craft', use: 'Add or match hover, press, focus-visible, toggle, copy, and input feedback with lightweight CSS transitions.' },
+	{ name: 'web-animations', group: 'craft', use: 'Add or match page-level load entrances, scroll reveals, staggers, marquees, and counters from measured motion specs.' },
+	{ name: 'interactive-showcases', group: 'craft', use: 'Build real, accessible DOM showcases (tabs, accordions, sliders, pricing toggles, code tabs, product demos) with keyboard support.' },
 	{ name: 'setup-design-system', group: 'workflow', use: 'Rewrite the design-system skill when it no longer matches the code.' },
 	{ name: 'interface-review', group: 'workflow', use: 'Review a branch or PR for the interface problems it introduced or regressed.' },
 	{ name: 'viewport-audit', group: 'workflow', use: 'Check every width from 320px to desktop, fix what breaks and save before/after screenshots.' },
@@ -503,6 +508,10 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'learn-taste', group: 'workflow', use: 'Distill repeatable visual and interaction taste heuristics from reviewed references.' },
 	{ name: 'remove-animations', group: 'workflow', use: 'Find and subtract unnecessary motion from high-frequency and functional surfaces.' },
 	{ name: 'review-animations', group: 'workflow', use: 'Critique motion diffs for timing, easing, interruption, and reduced-motion compliance.' },
+	{ name: 'design-to-code', group: 'workflow', use: 'Transform screenshots, Figma frames, mockups, or live URLs into responsive, accessible frontend code with visual-diff checks.' },
+	{ name: 'reverse-engineer-website', group: 'workflow', use: 'Rebuild a live public website from its URL: capture, probe motion and widgets, build with design-to-code, visually diff, and review.' },
+	{ name: 'ui-review', group: 'workflow', use: 'Render-first critique of a screen, flow, or build across widths and accessibility probes, ranked into blocking, should-fix, and note.' },
+	{ name: 'token-mapping', group: 'workflow', use: 'Read-only audit mapping hardcoded style values (hex, px, shadows) onto a project\'s existing design tokens.' },
 	{ name: 'upskill', group: 'workflow', use: 'Study past sessions and propose the skills, hooks and automations that would save the most time.' },
 	{ name: 'afk', group: 'workflow', use: 'Work through the project while you are away and leave a report with a local branch.' },
 ];
@@ -677,7 +686,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
 		phase: 'Day 1',
 		roles: ['product', 'engineer'],
 		title: 'Walk through /flows, /ds, /redesign, and the Design Engineering Playbook',
-		detail: 'Inspect live-captured user flows at http://localhost:5175/flows, browse all 14 primitives, 21 blocks, and 4 shells at /ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md and docs/ux/INDEX.md.',
+		detail: 'Inspect live-captured user flows at http://localhost:5175/flows, browse all 15 primitives, 35 blocks, and 6 shells at /ds, preview full Desktop/Tablet/Mobile flows at /redesign, and read docs/design-engineering-guide.md and docs/ux/INDEX.md.',
 	},
 	{
 		id: 'day1-gtm-cadence',
@@ -735,7 +744,7 @@ export const AGENT_HARNESS_STEPS = [
 	{
 		step: '3',
 		title: 'Use the pre-bundled skills & code-first gates',
-		detail: 'Opening the repo auto-loads AGENTS.md and every bundled skill (.agents/skills/ & .claude/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
+		detail: 'Opening the repo auto-loads AGENTS.md and all 50 bundled skills in .claude/skills/ (32 core skills symlinked into .agents/skills/). Read the page\'s story in docs/ux/INDEX.md, build UI from src/lib/ui/INDEX.md, pass uiSystemLint.test.ts + uxFlowLint.test.ts + svelte-check, keep zero code comments, and enforce zero AI attribution.',
 	},
 	{
 		step: '4',
@@ -782,7 +791,7 @@ Repo rules:
 		whenToUse: `Use for any UI, user story, or Design System PR in frontend-new/. The ${DESIGN_SKILLS.length} design skills load on clone.`,
 		prompt: `Role: Nomi Design Engineer (code-first).
 Read first: AGENTS.md, docs/ux/INDEX.md (user stories), frontend-new/src/lib/ui/INDEX.md, and docs/design-engineering-guide.md.
-Skills: the ${DESIGN_SKILLS.length} design skills (design-system, nomi-ui-flows, nomi-interface-craft and 19 interfaces.dev skills) are bundled in .agents/skills/ and .claude/skills/. Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
+Skills: the ${DESIGN_SKILLS.length} design skills (nomi-design-taste, final-visual-gate, design-system, nomi-interface-craft, nomi-ui-flows, bahasa-indonesia-plain, 19 Interfaces.dev, 16 Emil Kowalski, 2 Taste Skill 2.6, and 7 REA-Web) are bundled in .claude/skills/ (32 core skills symlinked in .agents/skills/). Read .claude/skills/nomi-interface-craft/SKILL.md and .claude/skills/nomi-ui-flows/SKILL.md before building a screen, form, transition or flow.
 
 Track the work on Portal:
 - Call nomi_start_task before writing code and use the branch it returns. Put "Closes KAN-<n>" in the PR body and call nomi_link_pr right after opening the PR. No MCP client: scripts/nomi-task.sh.

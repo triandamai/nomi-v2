@@ -2,7 +2,7 @@
 - **Category:** AI & Agents | **Archetype:** dark-technical | **Mode:** light | **Fonts:** JetBrains Mono
 - **Best For:** CLI coding tools, developer terminal apps, ultra-minimal dark documentation
 
-|
+A light-ground developer CLI landing page built around a single monospace family and one dark terminal frame.
 
 ## Measured Tokens (`:root`)
 ```css
@@ -33,7 +33,7 @@
 
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** none: `0px`, sm: `4px`, full: `9999px`.
-- **ASCII block-pixel wordmark** — this system brand name rendered as a 5-row block of monospaced character cells, used in the primary nav and as the centerpiece of the hero TUI mockup.
+- **ASCII block-pixel wordmark** — a 5-row block of monospaced character cells rendered in the primary nav and as the centerpiece of the hero TUI mockup.
 - **Hero TUI mockup** — full-bleed `{colors.surface-dark}` rectangle containing a faux terminal interface: ASCII wordmark, a `tui-prompt-row` showing a Build command line, and `tab switch...
 - **Base unit:** 8px (with finer 1/2/4px steps available for tight inline gaps).
 - **Tokens (front matter):** `{spacing.xxs}` (1px) · `{spacing.xs}` (4px) · `{spacing.sm}` (8px) · `{spacing.md}` (12px) · `{spacing.lg}` (16px) · `{spacing.xl}` (24px) · `{spacing.xxl}`...
@@ -43,4 +43,4 @@
 - Keep `{colors.canvas}` (`#fdfcfc`) as the only body background. Don't introduce gray section bands.
 - Use ASCII bracket markers (`[+]`, `[-]`, `[x]`, `+`, `−`) as bullets, toggles, and section glyphs. They are the brand's only iconography.
 - Anchor the dark `{component.hero-tui-mockup}` exactly once per landing page as the hero centerpiece. Never use the dark surface for body content.
-- Reserve `{colors.accent}` (accent Blue) and the rest of the semantic this system for in-TUI states; marketing chrome stays monochrome.
+- Reserve `{colors.accent}` (accent Blue) and semantic status tones for in-TUI states; marketing chrome stays monochrome.

@@ -1,0 +1,1502 @@
+pub mod lessons;
+pub mod mcp;
+pub mod taste_lint;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use nomi_agent_core::design_artifact::{ArtifactFile, DesignArtifact};
+use nomi_agent_core::design_directions::DesignDirections;
+use nomi_agent_core::design_handoff::Package;
+use nomi_agent_core::design_images;
+use nomi_agent_core::design_review::{Review, SourceFile};
+use nomi_agent_core::video_runtime;
+use nomi_agent_design::adherence::scan_build_adherence;
+use nomi_agent_design::fonts::{extract_font_families, FontCache};
+use nomi_agent_design::library::{read_design_skill, MAX_SKILL_BYTES};
+use nomi_agent_design::reference_browser::browse_public_reference;
+use nomi_agent_design::render::render_pen_screenshot_with_assets;
+use nomi_agent_design::tools::apply_pen_patch;
+use serde_json::{json, Value};
+
+use crate::lessons::{record_lesson, render_seed_sql, LessonEntry};
+use crate::taste_lint::lint_pen_files;
+
+fn strip_frontmatter(text: &str) -> &str {
+    if let Some(rest) = text.strip_prefix("---\n") {
+        if let Some(end) = rest.find("\n---\n") {
+            return rest[end + "\n---\n".len()..].trim();
+        }
+    }
+    if let Some(rest) = text.strip_prefix("---\r\n") {
+        if let Some(end) = rest.find("\r\n---\r\n") {
+            return rest[end + "\r\n---\r\n".len()..].trim();
+        }
+    }
+    text.trim()
+}
+
+/// Loads Sora's prompt markdown from `worktree/backend/crates/nomi-soul/seed/agents/design*.md`.
+pub fn load_prompt_bundle(worktree: &Path, stage: &str) -> Result<String, String> {
+    let stage_norm = stage.trim().to_ascii_lowercase();
+    let files: &[&str] = match stage_norm.as_str() {
+        "core" => &["design.md"],
+        "preview" => &["design-preview-rules.md"],
+        "change" => &["design-change-rules.md"],
+        "handoff" => &["design-handoff-rules.md"],
+        "media" => &["design-media-rules.md"],
+        "all" | "" => &[
+            "design.md",
+            "design-preview-rules.md",
+            "design-change-rules.md",
+            "design-handoff-rules.md",
+            "design-media-rules.md",
+        ],
+        other => {
+            return Err(format!(
+                "unknown prompt stage \"{other}\" (use all, core, preview, change, handoff, or media)"
+            ))
+        }
+    };
+
+    let agents_dir = worktree.join("backend/crates/nomi-soul/seed/agents");
+    let mut parts = Vec::with_capacity(files.len());
+    for file in files {
+        let path = agents_dir.join(file);
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        parts.push(strip_frontmatter(&raw).to_string());
+    }
+    Ok(parts.join("\n\n"))
+}
+
+fn find_worktree_skill_dir(worktree: &Path, skill_name: &str) -> Option<PathBuf> {
+    let lib_dir = worktree.join("backend/crates/nomi-agent-design/library");
+    let areas = std::fs::read_dir(&lib_dir).ok()?;
+    for area in areas.flatten() {
+        let area_path = area.path();
+        if !area_path.is_dir() {
+            continue;
+        }
+        let candidate = area_path.join(skill_name);
+        if candidate.join("SKILL.md").is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+fn list_reference_stems(skill_dir: &Path) -> Vec<String> {
+    let refs_dir = skill_dir.join("references");
+    let Ok(entries) = std::fs::read_dir(refs_dir) else {
+        return Vec::new();
+    };
+    let mut stems: Vec<String> = entries
+        .flatten()
+        .filter_map(|e| {
+            let p = e.path();
+            if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("md") {
+                p.file_stem()
+                    .and_then(|s| s.to_str())
+                    .map(|s| s.to_ascii_lowercase())
+            } else {
+                None
+            }
+        })
+        .collect();
+    stems.sort();
+    stems
+}
+
+fn read_worktree_skill(skill_dir: &Path, topic: &str, reference: Option<&str>) -> Result<String, String> {
+    let stems = list_reference_stems(skill_dir);
+    if let Some(wanted) = reference.map(|r| r.trim().to_ascii_lowercase()).filter(|r| !r.is_empty()) {
+        let refs_dir = skill_dir.join("references");
+        let matched = std::fs::read_dir(&refs_dir).ok().and_then(|entries| {
+            entries.flatten().find_map(|e| {
+                let p = e.path();
+                let stem = p.file_stem().and_then(|s| s.to_str())?;
+                if p.is_file()
+                    && p.extension().and_then(|s| s.to_str()) == Some("md")
+                    && stem.eq_ignore_ascii_case(&wanted)
+                {
+                    Some(p)
+                } else {
+                    None
+                }
+            })
+        });
+        let Some(ref_path) = matched else {
+            return Err(format!(
+                "{topic} has no reference \"{wanted}\": it has {}",
+                stems.join(", ")
+            ));
+        };
+        let text = std::fs::read_to_string(&ref_path)
+            .map_err(|e| format!("failed to read {}: {e}", ref_path.display()))?;
+        return Ok(text.chars().take(MAX_SKILL_BYTES).collect());
+    }
+
+    let skill_text = std::fs::read_to_string(skill_dir.join("SKILL.md"))
+        .map_err(|e| format!("failed to read SKILL.md for {topic}: {e}"))?;
+    let body = strip_frontmatter(&skill_text);
+    let out = if stems.is_empty() {
+        body.to_string()
+    } else if stems.len() > 30 {
+        format!(
+            "{body}\n\nSearch all {} references with read_design_skill(topic: \"search:<vertical mood>\") or read one directly with reference: \"<slug>\".",
+            stems.len()
+        )
+    } else {
+        format!(
+            "{body}\n\nMore in this skill (read_design_skill with reference): {}",
+            stems.join(", ")
+        )
+    };
+    Ok(out.chars().take(MAX_SKILL_BYTES).collect())
+}
+
+/// Reads a skill from the candidate `worktree` library first, falling back to compiled skills.
+pub fn read_skill(worktree: &Path, topic: &str, reference: Option<&str>) -> Result<String, String> {
+    let topic_norm = topic.trim().to_ascii_lowercase();
+    let ref_norm = reference.map(|r| r.trim().to_string()).filter(|r| !r.is_empty());
+
+    let delegates_to_compiled = topic_norm.is_empty()
+        || topic_norm == "index"
+        || topic_norm.starts_with("index:")
+        || topic_norm.starts_with("search:")
+        || ref_norm
+            .as_deref()
+            .is_some_and(|r| r.to_ascii_lowercase().starts_with("search:"));
+
+    if !delegates_to_compiled {
+        if let Some(skill_dir) = find_worktree_skill_dir(worktree, &topic_norm) {
+            return read_worktree_skill(&skill_dir, &topic_norm, ref_norm.as_deref());
+        }
+    }
+
+    read_design_skill(&json!({
+        "topic": topic,
+        "reference": ref_norm,
+    }))
+}
+
+/// Validates proposed design directions JSON against `DesignDirections::parse`.
+pub fn validate_directions_json(raw_json: &str) -> Result<Value, String> {
+    let val: Value =
+        serde_json::from_str(raw_json).map_err(|e| format!("invalid directions JSON: {e}"))?;
+    let parsed = DesignDirections::parse(&val)?;
+    Ok(json!({
+        "valid": true,
+        "count": parsed.directions.len(),
+        "directions": parsed.directions,
+        "markdown": parsed.to_markdown(1),
+    }))
+}
+
+/// Fetches and digests a public reference URL using `browse_public_reference`.
+pub async fn browse_reference(url: &str) -> Result<Value, String> {
+    let digest = browse_public_reference(url).await?;
+    let markdown = digest.to_markdown();
+    Ok(json!({
+        "digest": digest,
+        "markdown": markdown,
+    }))
+}
+
+fn target_slug(raw: &str) -> String {
+    let slug: String = raw
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "target".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn load_images_from_dir(images_dir: &Path, images: &mut HashMap<String, String>) {
+    let Ok(entries) = std::fs::read_dir(images_dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let key = format!("{}{name}", design_images::PREFIX);
+        if images.contains_key(&key) {
+            continue;
+        }
+        if let Ok(bytes) = std::fs::read(&path) {
+            let mime = design_images::content_type(name);
+            let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+            images.insert(key, format!("data:{mime};base64,{encoded}"));
+        }
+    }
+}
+
+fn collect_images(files: &[(&str, &str)], extra_dirs: &[PathBuf]) -> HashMap<String, String> {
+    let mut images = HashMap::new();
+    for (path, content) in files {
+        if path.starts_with(design_images::PREFIX) {
+            if content.starts_with("data:") {
+                images.insert((*path).to_string(), (*content).to_string());
+            } else {
+                let name = path.trim_start_matches(design_images::PREFIX);
+                let mime = design_images::content_type(name);
+                let encoded = base64::engine::general_purpose::STANDARD.encode(content.as_bytes());
+                images.insert((*path).to_string(), format!("data:{mime};base64,{encoded}"));
+            }
+        }
+        let p = Path::new(path);
+        if let Some(parent) = p.parent().filter(|d| !d.as_os_str().is_empty()) {
+            let candidate = parent.join("_images");
+            if candidate.is_dir() {
+                load_images_from_dir(&candidate, &mut images);
+            }
+        }
+    }
+    for dir in extra_dirs {
+        let candidate = dir.join("_images");
+        if candidate.is_dir() {
+            load_images_from_dir(&candidate, &mut images);
+        }
+    }
+    images
+}
+
+fn apply_reference_mode(files: &[(&str, &str)], reference_mode: bool) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::with_capacity(files.len());
+    for &(path, content) in files {
+        if reference_mode && path.ends_with(".pen") {
+            let mut val: Value = serde_json::from_str(content)
+                .map_err(|e| format!("{path} is not valid JSON: {e}"))?;
+            if let Some(obj) = val.as_object_mut() {
+                obj.insert("referenceMode".to_string(), Value::Bool(true));
+            }
+            let updated = serde_json::to_string(&val)
+                .map_err(|e| format!("failed to serialize {path}: {e}"))?;
+            out.push((path.to_string(), updated));
+        } else {
+            out.push((path.to_string(), content.to_string()));
+        }
+    }
+    Ok(out)
+}
+
+async fn render_pen_with_search_dirs(
+    files: &[(&str, &str)],
+    out_dir: &Path,
+    target: Option<&str>,
+    theme: Option<&str>,
+    offline: bool,
+    reference_mode: bool,
+    extra_dirs: &[PathBuf],
+) -> Result<Value, String> {
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create output dir {}: {e}", out_dir.display()))?;
+
+    let prepared = apply_reference_mode(files, reference_mode)?;
+    let prepared_refs: Vec<(&str, &str)> = prepared
+        .iter()
+        .map(|(p, c)| (p.as_str(), c.as_str()))
+        .collect();
+
+    let images = collect_images(&prepared_refs, extra_dirs);
+    let fontdb = if offline {
+        FontCache::global().current_db()
+    } else {
+        let families = extract_font_families(&prepared_refs);
+        FontCache::global().ensure_loaded(&families).await
+    };
+
+    let primary = render_pen_screenshot_with_assets(&prepared_refs, target, theme, &images, fontdb.clone())?;
+    let mut rendered_files = Vec::new();
+
+    let requested = target
+        .map(str::trim)
+        .filter(|t| !t.is_empty() && !t.eq_ignore_ascii_case("all"));
+
+    let primary_name = match requested {
+        None => "overview.png".to_string(),
+        Some(q) => format!("{}.png", target_slug(q)),
+    };
+    let primary_bytes = base64::engine::general_purpose::STANDARD
+        .decode(&primary.png_base64)
+        .map_err(|e| format!("failed to decode overview PNG: {e}"))?;
+    let primary_path = out_dir.join(&primary_name);
+    std::fs::write(&primary_path, primary_bytes)
+        .map_err(|e| format!("failed to write {}: {e}", primary_path.display()))?;
+    rendered_files.push(primary_name);
+
+    if requested.is_none() {
+        for screen in &primary.screens {
+            let shot = render_pen_screenshot_with_assets(
+                &prepared_refs,
+                Some(&screen.id),
+                theme,
+                &images,
+                fontdb.clone(),
+            )?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(&shot.png_base64)
+                .map_err(|e| format!("failed to decode screen PNG {}: {e}", screen.id))?;
+            let filename = format!("screen-{}.png", target_slug(&screen.id));
+            let path = out_dir.join(&filename);
+            std::fs::write(&path, bytes)
+                .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
+            rendered_files.push(filename);
+        }
+    }
+
+    let taste_lint = lint_pen_files(&prepared_refs);
+    let screens: Vec<Value> = primary
+        .screens
+        .iter()
+        .map(|s| {
+            json!({
+                "id": s.id,
+                "name": s.name,
+                "width": s.width,
+                "height": s.height,
+                "theme": s.theme,
+            })
+        })
+        .collect();
+    let elements: Vec<Value> = primary
+        .elements
+        .iter()
+        .map(|e| {
+            json!({
+                "id": e.id,
+                "kind": e.kind,
+                "x": e.x,
+                "y": e.y,
+                "width": e.width,
+                "height": e.height,
+            })
+        })
+        .collect();
+
+    let report = json!({
+        "target_label": primary.target_label,
+        "target_kind": primary.target_kind,
+        "theme": primary.theme,
+        "offline": offline,
+        "reference_mode": reference_mode,
+        "width": primary.width,
+        "height": primary.height,
+        "screens": screens,
+        "elements": elements,
+        "diagnostics": primary.diagnostics,
+        "taste_lint": taste_lint,
+        "rendered_files": rendered_files,
+    });
+
+    let report_path = out_dir.join("render-report.json");
+    let report_json = serde_json::to_string_pretty(&report)
+        .map_err(|e| format!("failed to serialize render report: {e}"))?;
+    std::fs::write(&report_path, report_json)
+        .map_err(|e| format!("failed to write {}: {e}", report_path.display()))?;
+
+    Ok(report)
+}
+
+/// Renders `.pen` files to overview + per-screen PNGs and `render-report.json` in `out_dir`.
+pub async fn render_pen_to_dir(
+    files: &[(&str, &str)],
+    out_dir: &Path,
+    target: Option<&str>,
+    theme: Option<&str>,
+    offline: bool,
+) -> Result<Value, String> {
+    render_pen_to_dir_with_reference_mode(files, out_dir, target, theme, offline, false).await
+}
+
+/// Renders `.pen` files to `out_dir` with optional reference-mode palette preservation.
+pub async fn render_pen_to_dir_with_reference_mode(
+    files: &[(&str, &str)],
+    out_dir: &Path,
+    target: Option<&str>,
+    theme: Option<&str>,
+    offline: bool,
+    reference_mode: bool,
+) -> Result<Value, String> {
+    let extra_dirs = out_dir
+        .parent()
+        .map(|p| vec![p.to_path_buf()])
+        .unwrap_or_default();
+    render_pen_with_search_dirs(files, out_dir, target, theme, offline, reference_mode, &extra_dirs).await
+}
+
+/// Applies surgical JSON patch ops to `.pen` files and renders the updated result to `out_dir`.
+pub async fn patch_pen_and_render(
+    files: &[ArtifactFile],
+    ops: &[Value],
+    out_dir: &Path,
+    offline: bool,
+) -> Result<Value, String> {
+    patch_pen_and_render_with_reference_mode(files, ops, out_dir, offline, false).await
+}
+
+/// Applies surgical JSON patch ops to `.pen` files and renders the updated result with optional reference mode.
+pub async fn patch_pen_and_render_with_reference_mode(
+    files: &[ArtifactFile],
+    ops: &[Value],
+    out_dir: &Path,
+    offline: bool,
+    reference_mode: bool,
+) -> Result<Value, String> {
+    let updated = apply_pen_patch(files, ops)?;
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("failed to create {}: {e}", out_dir.display()))?;
+
+    let mut written = Vec::new();
+    for file in &updated {
+        let rel = Path::new(&file.path)
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("canvas.pen");
+        let dest = out_dir.join(rel);
+        std::fs::write(&dest, &file.content)
+            .map_err(|e| format!("failed to write {}: {e}", dest.display()))?;
+        written.push(rel.to_string());
+    }
+
+    let refs: Vec<(&str, &str)> = updated
+        .iter()
+        .map(|f| (f.path.as_str(), f.content.as_str()))
+        .collect();
+    let render = render_pen_to_dir_with_reference_mode(&refs, out_dir, None, None, offline, reference_mode).await?;
+    Ok(json!({
+        "patched_files": written,
+        "render": render,
+    }))
+}
+
+/// Runs deterministic adherence scanning on built frontend source files against a handoff package.
+pub fn check_adherence(package_json: &str, sources: &[SourceFile]) -> Result<Value, String> {
+    let package: Package = serde_json::from_str(package_json)
+        .map_err(|e| format!("invalid handoff package JSON: {e}"))?;
+    let report = scan_build_adherence(&package, sources);
+    let review = Review::of(&package, sources);
+    Ok(json!({
+        "passed": report.passed(),
+        "adherence": report,
+        "markdown": report.to_markdown(),
+        "review": review,
+    }))
+}
+
+/// Validates deck, video, or asset artifact files against runtime and Zero-Weed rules.
+pub fn validate_media(kind: &str, files: &[ArtifactFile]) -> Result<Value, String> {
+    let kind_norm = kind.trim().to_ascii_lowercase();
+    if !matches!(kind_norm.as_str(), "deck" | "video" | "asset") {
+        return Err(format!(
+            "validate_media kind must be deck, video, or asset, got \"{kind}\""
+        ));
+    }
+
+    let file_values: Vec<Value> = files
+        .iter()
+        .map(|f| json!({ "path": f.path, "content": f.content }))
+        .collect();
+    DesignArtifact::parse(&json!({
+        "direction_id": "lab-check",
+        "kind": kind_norm,
+        "title": "Lab Media Check",
+        "files": file_values,
+    }))?;
+
+    let mut errors = Vec::new();
+    let entry_html = files
+        .iter()
+        .find(|f| f.path == "index.html")
+        .map(|f| f.content.as_str());
+
+    match kind_norm.as_str() {
+        "deck" => {
+            let html = entry_html.ok_or_else(|| "deck requires index.html".to_string())?;
+            let lower = html.to_ascii_lowercase();
+            if !lower.contains("_runtime/html-ppt/") {
+                errors.push("deck index.html must link _runtime/html-ppt/ runtime or themes".to_string());
+            }
+            if !html.contains("data-design-id") {
+                errors.push("deck slides must carry data-design-id attributes".to_string());
+            }
+            for weed in ["backdrop-filter", "text-fill-color", "fx-runtime.js", "__timelines"] {
+                if lower.contains(weed) {
+                    errors.push(format!("deck contains banned Zero-Weed pattern: {weed}"));
+                }
+            }
+        }
+        "video" => {
+            let html = entry_html.ok_or_else(|| "video requires index.html".to_string())?;
+            let lower = html.to_ascii_lowercase();
+            if !video_runtime::is_composition(html) {
+                errors.push("video index.html must include data-composition-id and data-duration".to_string());
+            }
+            for attr in ["data-start", "data-width", "data-height"] {
+                if !lower.contains(attr) {
+                    errors.push(format!("video composition missing {attr} attribute"));
+                }
+            }
+            let has_seek_or_runtime = lower.contains("_runtime/video/nomi-video.js")
+                || lower.contains("_runtime/video/runtime.js")
+                || html.contains("window.__nomiSeek");
+            if !has_seek_or_runtime {
+                errors.push("video must link _runtime/video/nomi-video.js or expose window.__nomiSeek".to_string());
+            }
+            for weed in ["gsap", "npx hyperframes", "@hyperframes", "__timelines", "data-composition-src"] {
+                if lower.contains(weed) {
+                    errors.push(format!("video contains banned Zero-Weed pattern: {weed}"));
+                }
+            }
+            let bundled = video_runtime::bundle(files);
+            if !bundled.iter().any(|f| f.path == "_runtime/video/nomi-video.js") {
+                errors.push("video runtime bundle missing _runtime/video/nomi-video.js".to_string());
+            }
+        }
+        "asset" => {
+            let refs: Vec<(&str, &str)> = files
+                .iter()
+                .map(|f| (f.path.as_str(), f.content.as_str()))
+                .collect();
+            let lint = lint_pen_files(&refs);
+            if !lint.passed {
+                for issue in lint.issues {
+                    errors.push(format!("{}: {}", issue.rule, issue.detail));
+                }
+            }
+            if let Some(html) = entry_html {
+                let lower = html.to_ascii_lowercase();
+                for weed in ["gsap", "fx-runtime.js"] {
+                    if lower.contains(weed) {
+                        errors.push(format!("asset contains banned pattern: {weed}"));
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
+
+    Ok(json!({
+        "valid": true,
+        "kind": kind_norm,
+        "files_checked": files.len(),
+    }))
+}
+
+fn collect_artifact_files_from_path(input: &Path, filter_ext: Option<&str>) -> Result<(Vec<ArtifactFile>, Vec<PathBuf>), String> {
+    if input.is_file() {
+        let name = input
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("canvas.pen")
+            .to_string();
+        let content = std::fs::read_to_string(input)
+            .map_err(|e| format!("failed to read {}: {e}", input.display()))?;
+        let extra = input
+            .parent()
+            .map(|p| vec![p.to_path_buf()])
+            .unwrap_or_default();
+        return Ok((vec![ArtifactFile { path: name, content }], extra));
+    }
+    if input.is_dir() {
+        let mut files = Vec::new();
+        collect_dir_files(input, input, filter_ext, &mut files)?;
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        if files.is_empty() {
+            return Err(format!("no matching files found in {}", input.display()));
+        }
+        return Ok((files, vec![input.to_path_buf()]));
+    }
+    Err(format!("input path does not exist: {}", input.display()))
+}
+
+fn collect_dir_files(
+    root: &Path,
+    dir: &Path,
+    filter_ext: Option<&str>,
+    out: &mut Vec<ArtifactFile>,
+) -> Result<(), String> {
+    let entries = std::fs::read_dir(dir)
+        .map_err(|e| format!("failed to read directory {}: {e}", dir.display()))?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
+        if name.starts_with('.') || name == "_images" || name == "node_modules" {
+            continue;
+        }
+        if path.is_dir() {
+            collect_dir_files(root, &path, filter_ext, out)?;
+        } else if path.is_file() {
+            if let Some(ext) = filter_ext {
+                if path.extension().and_then(|s| s.to_str()) != Some(ext) {
+                    continue;
+                }
+            }
+            if let Ok(content) = std::fs::read_to_string(&path) {
+                let rel = path
+                    .strip_prefix(root)
+                    .unwrap_or(&path)
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                out.push(ArtifactFile { path: rel, content });
+            }
+        }
+    }
+    Ok(())
+}
+
+fn flag_value(args: &[String], flag: &str) -> Result<Option<String>, String> {
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let val = args
+                .get(i + 1)
+                .ok_or_else(|| format!("missing value for {flag}"))?;
+            return Ok(Some(val.clone()));
+        }
+        i += 1;
+    }
+    Ok(None)
+}
+
+fn required_flag(args: &[String], flag: &str) -> Result<String, String> {
+    flag_value(args, flag)?.ok_or_else(|| format!("missing required flag {flag}"))
+}
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag)
+}
+
+fn default_worktree(args: &[String]) -> Result<PathBuf, String> {
+    match flag_value(args, "--worktree")? {
+        Some(dir) => Ok(PathBuf::from(dir)),
+        None => std::env::current_dir().map_err(|e| format!("failed to get cwd: {e}")),
+    }
+}
+
+fn multi_flag_values(args: &[String], flag: &str) -> Result<Vec<String>, String> {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            let mut j = i + 1;
+            while j < args.len() && !args[j].starts_with("--") {
+                out.push(args[j].clone());
+                j += 1;
+            }
+            if out.is_empty() {
+                return Err(format!("missing value(s) for {flag}"));
+            }
+            return Ok(out);
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+fn format_json(val: &Value) -> Result<String, String> {
+    serde_json::to_string_pretty(val).map_err(|e| format!("failed to serialize JSON: {e}"))
+}
+
+/// Dispatches CLI commands for `sora-lab`.
+pub async fn run_cli(args: &[String]) -> Result<String, String> {
+    let Some((cmd, rest)) = args.split_first() else {
+        return Err("usage: sora-lab <prompt|skill|browse|directions|render|patch|adherence|validate-media|lessons|mcp> [flags]".to_string());
+    };
+
+    match cmd.as_str() {
+        "prompt" => {
+            let worktree = default_worktree(rest)?;
+            let stage = flag_value(rest, "--stage")?.unwrap_or_else(|| "all".to_string());
+            load_prompt_bundle(&worktree, &stage)
+        }
+        "skill" => {
+            let worktree = default_worktree(rest)?;
+            let topic = required_flag(rest, "--topic")?;
+            let reference = flag_value(rest, "--reference")?;
+            read_skill(&worktree, &topic, reference.as_deref())
+        }
+        "browse" => {
+            let url = required_flag(rest, "--url")?;
+            let val = browse_reference(&url).await?;
+            let json = format_json(&val)?;
+            if let Some(out_path) = flag_value(rest, "--out")? {
+                std::fs::write(&out_path, &json)
+                    .map_err(|e| format!("failed to write {out_path}: {e}"))?;
+            }
+            Ok(json)
+        }
+        "directions" => {
+            let input = required_flag(rest, "--input")?;
+            let raw = std::fs::read_to_string(&input)
+                .map_err(|e| format!("failed to read {input}: {e}"))?;
+            let val = validate_directions_json(&raw)?;
+            format_json(&val)
+        }
+        "render" => {
+            let input = required_flag(rest, "--input")?;
+            let out = required_flag(rest, "--out")?;
+            let target = flag_value(rest, "--target")?;
+            let theme = flag_value(rest, "--theme")?;
+            let offline = has_flag(rest, "--offline");
+            let reference_mode = has_flag(rest, "--reference-mode");
+            let (files, extra_dirs) = collect_artifact_files_from_path(Path::new(&input), Some("pen"))?;
+            let refs: Vec<(&str, &str)> = files
+                .iter()
+                .map(|f| (f.path.as_str(), f.content.as_str()))
+                .collect();
+            let val = render_pen_with_search_dirs(
+                &refs,
+                Path::new(&out),
+                target.as_deref(),
+                theme.as_deref(),
+                offline,
+                reference_mode,
+                &extra_dirs,
+            )
+            .await?;
+            format_json(&val)
+        }
+        "patch" => {
+            let input = required_flag(rest, "--input")?;
+            let ops_arg = required_flag(rest, "--ops")?;
+            let out = required_flag(rest, "--out")?;
+            let offline = has_flag(rest, "--offline");
+            let reference_mode = has_flag(rest, "--reference-mode");
+            let (files, _) = collect_artifact_files_from_path(Path::new(&input), Some("pen"))?;
+            let ops_raw = if Path::new(&ops_arg).is_file() {
+                std::fs::read_to_string(&ops_arg)
+                    .map_err(|e| format!("failed to read {ops_arg}: {e}"))?
+            } else {
+                ops_arg
+            };
+            let ops: Vec<Value> = serde_json::from_str(&ops_raw)
+                .map_err(|e| format!("invalid ops JSON array: {e}"))?;
+            let val = patch_pen_and_render_with_reference_mode(&files, &ops, Path::new(&out), offline, reference_mode).await?;
+            format_json(&val)
+        }
+        "adherence" => {
+            let package_path = required_flag(rest, "--package")?;
+            let source_paths = multi_flag_values(rest, "--sources")?;
+            if source_paths.is_empty() {
+                return Err("missing required flag --sources".to_string());
+            }
+            let package_json = std::fs::read_to_string(&package_path)
+                .map_err(|e| format!("failed to read {package_path}: {e}"))?;
+            let mut sources = Vec::new();
+            for p in source_paths {
+                let path = Path::new(&p);
+                if path.is_dir() {
+                    let (found, _) = collect_artifact_files_from_path(path, None)?;
+                    for f in found {
+                        sources.push(SourceFile {
+                            path: f.path,
+                            content: f.content,
+                        });
+                    }
+                } else {
+                    let content = std::fs::read_to_string(path)
+                        .map_err(|e| format!("failed to read {p}: {e}"))?;
+                    sources.push(SourceFile { path: p, content });
+                }
+            }
+            let val = check_adherence(&package_json, &sources)?;
+            format_json(&val)
+        }
+        "validate-media" => {
+            let kind = required_flag(rest, "--kind")?;
+            let input = required_flag(rest, "--input")?;
+            let (files, _) = collect_artifact_files_from_path(Path::new(&input), None)?;
+            let val = validate_media(&kind, &files)?;
+            format_json(&val)
+        }
+        "lessons" => {
+            let Some((sub, sub_rest)) = rest.split_first() else {
+                return Err("usage: sora-lab lessons <record|sql> ...".to_string());
+            };
+            match sub.as_str() {
+                "record" => {
+                    let store = required_flag(sub_rest, "--store")?;
+                    let vertical = required_flag(sub_rest, "--vertical")?;
+                    let modality = required_flag(sub_rest, "--modality")?;
+                    let lesson_kind = required_flag(sub_rest, "--kind")?;
+                    let summary = required_flag(sub_rest, "--summary")?;
+                    let generation = flag_value(sub_rest, "--generation")?.unwrap_or_default();
+                    let entry = LessonEntry {
+                        id: flag_value(sub_rest, "--id")?.unwrap_or_default(),
+                        vertical,
+                        modality,
+                        lesson_kind,
+                        summary,
+                        generation,
+                        created_at: String::new(),
+                    };
+                    let updated = record_lesson(Path::new(&store), entry)?;
+                    format_json(&json!(updated))
+                }
+                "sql" => {
+                    let store = required_flag(sub_rest, "--store")?;
+                    let sql = render_seed_sql(Path::new(&store))?;
+                    if let Some(out_path) = flag_value(sub_rest, "--out")? {
+                        std::fs::write(&out_path, &sql)
+                            .map_err(|e| format!("failed to write {out_path}: {e}"))?;
+                    }
+                    Ok(sql)
+                }
+                other => Err(format!("unknown lessons subcommand \"{other}\"")),
+            }
+        }
+        "mcp" => {
+            let worktree = default_worktree(rest)?;
+            mcp::serve_stdio(worktree).await;
+            Ok(String::new())
+        }
+        other => Err(format!("unknown command \"{other}\"")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use tempfile::tempdir;
+
+    fn workspace_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../../..")
+            .canonicalize()
+            .unwrap()
+    }
+
+    fn sample_pen() -> &'static str {
+        r##"{
+            "variables": {
+                "bg": { "value": "#FAF7F2" },
+                "ink": { "value": "#1C1917" },
+                "accent": { "value": "#B45309" }
+            },
+            "children": [
+                {
+                    "id": "home",
+                    "type": "frame",
+                    "name": "Home",
+                    "width": 390,
+                    "height": 844,
+                    "fill": "$bg",
+                    "children": [
+                        { "id": "headline", "type": "text", "content": "Kopi Pagi", "fontSize": 28, "fill": "$ink" }
+                    ]
+                },
+                {
+                    "id": "menu",
+                    "type": "frame",
+                    "name": "Menu",
+                    "width": 390,
+                    "height": 844,
+                    "fill": "$bg",
+                    "children": [
+                        { "id": "item", "type": "text", "content": "Espresso", "fontSize": 18, "fill": "$ink" }
+                    ]
+                }
+            ]
+        }"##
+    }
+
+    fn sample_directions_json() -> String {
+        json!({
+            "directions": [
+                {
+                    "id": "warm-paper",
+                    "name": "Warm Paper",
+                    "summary": "Sunlit roastery ledger on cream stock.",
+                    "rationale": "Fits artisan coffee hospitality.",
+                    "trade_offs": ["Low-contrast photos need crisp framing"],
+                    "palette": [
+                        {"name": "Paper", "hex": "#FAF7F2"},
+                        {"name": "Ink", "hex": "#1C1917"}
+                    ],
+                    "typography": {"heading": "Fraunces", "body": "Plus Jakarta Sans"},
+                    "layout": "Single editorial column with sticky order bar",
+                    "recommended": true
+                },
+                {
+                    "id": "slate-counter",
+                    "name": "Slate Counter",
+                    "summary": "High-contrast espresso bar board.",
+                    "rationale": "Fast scanability at counter distance.",
+                    "trade_offs": ["Dark surface needs bright accent"],
+                    "palette": [
+                        {"name": "Slate", "hex": "#111827"},
+                        {"name": "Cream", "hex": "#F9FAFB"}
+                    ],
+                    "typography": {"heading": "Space Grotesk", "body": "Inter"},
+                    "layout": "Two-column menu rail and ticket summary"
+                }
+            ]
+        })
+        .to_string()
+    }
+
+    fn sample_package_json() -> String {
+        json!({
+            "spec": {
+                "design_system": {
+                    "colors": [
+                        {"name": "Paper", "value": "#FAF7F2"},
+                        {"name": "Ink", "value": "#1C1917"},
+                        {"name": "Accent", "value": "#B45309"}
+                    ],
+                    "typography": [
+                        {"role": "Heading", "font": "Fraunces"},
+                        {"role": "Body", "font": "Plus Jakarta Sans"}
+                    ]
+                },
+                "sitemap": [{"path": "index.html", "title": "Home", "purpose": "Landing"}],
+                "user_flows": [{"name": "Order", "steps": ["Open", "Order"]}],
+                "pages": [{"path": "index.html", "purpose": "Home", "sections": ["hero"]}],
+                "components": [{"id": "hero", "name": "Hero", "description": "Hero"}],
+                "responsive": ["Single column under 720px"],
+                "accessibility": ["Contrast >= 4.5:1"],
+                "decisions": [{"decision": "Warm Paper", "reason": "Selected"}]
+            },
+            "artifact_version": 1,
+            "direction_id": "warm-paper",
+            "studio_link": "/chat/s1/design?version=1",
+            "published_url": null,
+            "brief_version": null,
+            "brief": null,
+            "feedback": []
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn loads_prompt_bundles_by_stage_and_rejects_unknown_stage() {
+        let root = workspace_root();
+        let core = load_prompt_bundle(&root, "core").unwrap();
+        assert!(core.contains("Sora"));
+        assert!(!core.starts_with("---\n"));
+
+        let all = load_prompt_bundle(&root, "all").unwrap();
+        assert!(all.contains("Sora"));
+        assert!(all.contains("Decks, videos and assets"));
+
+        assert!(load_prompt_bundle(&root, "preview").is_ok());
+        assert!(load_prompt_bundle(&root, "change").is_ok());
+        assert!(load_prompt_bundle(&root, "handoff").is_ok());
+        assert!(load_prompt_bundle(&root, "media").is_ok());
+        assert!(load_prompt_bundle(&root, "bogus").is_err());
+    }
+
+    #[test]
+    fn reads_skills_with_worktree_override_and_compiled_fallback() {
+        let root = workspace_root();
+        let compiled_index = read_skill(&root, "index", None).unwrap();
+        assert!(compiled_index.contains("areas"));
+
+        let search = read_skill(&root, "search:fintech", None).unwrap();
+        assert!(search.contains("read_design_skill"));
+
+        let fake_wt = tempdir().unwrap();
+        let skill_dir = fake_wt
+            .path()
+            .join("backend/crates/nomi-agent-design/library/taste/sora-critique");
+        std::fs::create_dir_all(skill_dir.join("references")).unwrap();
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: sora-critique\ndescription: Custom override\nlicense: MIT\nsource: test\n---\n# Override Critique\n\nHot-reloaded body.",
+        )
+        .unwrap();
+        std::fs::write(skill_dir.join("references/checklist.md"), "# Checklist\n\nItem 1").unwrap();
+
+        let body = read_skill(fake_wt.path(), "sora-critique", None).unwrap();
+        assert!(body.starts_with("# Override Critique"));
+        assert!(body.contains("checklist"));
+
+        let ref_body = read_skill(fake_wt.path(), "sora-critique", Some("checklist")).unwrap();
+        assert_eq!(ref_body, "# Checklist\n\nItem 1");
+        assert!(read_skill(fake_wt.path(), "sora-critique", Some("missing")).is_err());
+
+        let fallback = read_skill(fake_wt.path(), "pen-format", None).unwrap();
+        assert!(fallback.contains("The Canvas Format (.pen)"));
+    }
+
+    #[test]
+    fn validates_directions_and_checks_adherence() {
+        let dir_ok = validate_directions_json(&sample_directions_json()).unwrap();
+        assert_eq!(dir_ok["count"], 2);
+        assert!(validate_directions_json("{}").is_err());
+        assert!(validate_directions_json("not json").is_err());
+
+        let pkg_json = sample_package_json();
+        let clean = vec![SourceFile {
+            path: "src/app.css".into(),
+            content: ":root { --color-paper: #FAF7F2; --color-ink: #1C1917; --color-accent: #B45309; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; }".into(),
+        }];
+        let adh = check_adherence(&pkg_json, &clean).unwrap();
+        assert_eq!(adh["passed"], true);
+        assert!(check_adherence("bad json", &clean).is_err());
+    }
+
+    #[tokio::test]
+    async fn browse_reference_rejects_private_or_invalid_urls() {
+        assert!(browse_reference("http://127.0.0.1:8080/secret").await.is_err());
+        assert!(browse_reference("not a url").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn renders_pen_to_dir_with_target_and_patches_offline() {
+        let out = tempdir().unwrap();
+        let report = render_pen_to_dir(&[("canvas.pen", sample_pen())], out.path(), None, Some("light"), true)
+            .await
+            .unwrap();
+        assert!(out.path().join("overview.png").is_file());
+        assert!(out.path().join("screen-home.png").is_file());
+        assert!(out.path().join("screen-menu.png").is_file());
+        assert!(out.path().join("render-report.json").is_file());
+        assert_eq!(report["screens"].as_array().unwrap().len(), 2);
+
+        let target_out = tempdir().unwrap();
+        let target_report = render_pen_to_dir(
+            &[("canvas.pen", sample_pen())],
+            target_out.path(),
+            Some("home"),
+            Some("dark"),
+            true,
+        )
+        .await
+        .unwrap();
+        assert!(target_out.path().join("home.png").is_file());
+        assert_eq!(target_report["rendered_files"], json!(["home.png"]));
+
+        let patch_out = tempdir().unwrap();
+        let files = vec![ArtifactFile {
+            path: "canvas.pen".into(),
+            content: sample_pen().to_string(),
+        }];
+        let ops = vec![json!({"op": "update", "id": "headline", "props": {"content": "Kopi Sore"}})];
+        let patched = patch_pen_and_render(&files, &ops, patch_out.path(), true).await.unwrap();
+        assert!(patch_out.path().join("overview.png").is_file());
+        assert!(patch_out.path().join("canvas.pen").is_file());
+        let saved_pen = std::fs::read_to_string(patch_out.path().join("canvas.pen")).unwrap();
+        assert!(saved_pen.contains("Kopi Sore"));
+        assert!(patched["render"]["screens"].is_array());
+    }
+
+    #[tokio::test]
+    async fn renders_pen_autoloading_sibling_images_dir() {
+        let dir = tempdir().unwrap();
+        let img_dir = dir.path().join("_images");
+        std::fs::create_dir_all(&img_dir).unwrap();
+        // 1x1 transparent PNG bytes
+        let png_1x1 = base64::engine::general_purpose::STANDARD
+            .decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=")
+            .unwrap();
+        std::fs::write(img_dir.join("hero.png"), png_1x1).unwrap();
+
+        let pen_path = dir.path().join("canvas.pen");
+        let pen = r##"{
+            "variables": { "bg": { "value": "#FAF7F2" } },
+            "children": [
+                {
+                    "id": "home",
+                    "type": "frame",
+                    "name": "Home",
+                    "width": 390,
+                    "height": 400,
+                    "fill": "$bg",
+                    "children": [
+                        { "id": "photo", "type": "rectangle", "width": 200, "height": 150, "fill": { "type": "image", "url": "_images/hero.png" } }
+                    ]
+                }
+            ]
+        }"##;
+        std::fs::write(&pen_path, pen).unwrap();
+        let out_dir = dir.path().join("out");
+        let out = run_cli(&[
+            "render".into(),
+            "--input".into(),
+            pen_path.to_string_lossy().into_owned(),
+            "--out".into(),
+            out_dir.to_string_lossy().into_owned(),
+            "--offline".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(out.contains("overview.png"));
+        assert!(out_dir.join("overview.png").is_file());
+    }
+
+    #[test]
+    fn validates_media_for_deck_video_and_asset() {
+        let deck_ok = vec![ArtifactFile {
+            path: "index.html".into(),
+            content: "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"><link rel=\"stylesheet\" href=\"_runtime/html-ppt/themes/editorial-serif.css\"></head><body><div class=\"deck\"><section class=\"slide\" data-design-id=\"cover\">Hi</section></div><script src=\"_runtime/html-ppt/runtime.js\"></script></body></html>".into(),
+        }];
+        assert!(validate_media("deck", &deck_ok).is_ok());
+
+        let deck_bad = vec![ArtifactFile {
+            path: "index.html".into(),
+            content: "<html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body><div class=\"deck\"><section class=\"slide\">Hi</section></div><script src=\"fx-runtime.js\"></script></body></html>".into(),
+        }];
+        assert!(validate_media("deck", &deck_bad).is_err());
+
+        let video_ok = vec![ArtifactFile {
+            path: "index.html".into(),
+            content: "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"><link rel=\"stylesheet\" href=\"_runtime/video/nomi-video.css\"></head><body><div data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"4\">Hi</div><script src=\"_runtime/video/nomi-video.js\"></script></body></html>".into(),
+        }];
+        assert!(validate_media("video", &video_ok).is_ok());
+
+        let video_gsap = vec![ArtifactFile {
+            path: "index.html".into(),
+            content: "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"></head><body><div data-composition-id=\"main\" data-start=\"0\" data-width=\"1080\" data-height=\"1920\" data-duration=\"4\"></div><script>gsap.to('.x', {})</script></body></html>".into(),
+        }];
+        assert!(validate_media("video", &video_gsap).is_err());
+
+        let asset_ok = vec![ArtifactFile {
+            path: "canvas.pen".into(),
+            content: sample_pen().to_string(),
+        }];
+        assert!(validate_media("asset", &asset_ok).is_ok());
+
+        let asset_bad = vec![ArtifactFile {
+            path: "canvas.pen".into(),
+            content: r##"{ "children": [{ "id": "s", "type": "text", "content": "Lorem ipsum" }] }"##.into(),
+        }];
+        assert!(validate_media("asset", &asset_bad).is_err());
+        assert!(validate_media("podcast", &asset_ok).is_err());
+    }
+
+    #[tokio::test]
+    async fn run_cli_dispatches_all_subcommands_and_error_cases() {
+        let root = workspace_root();
+        let tmp = tempdir().unwrap();
+
+        let prompt_out = run_cli(&[
+            "prompt".into(),
+            "--worktree".into(),
+            root.to_string_lossy().into_owned(),
+            "--stage".into(),
+            "core".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(prompt_out.contains("Sora"));
+
+        let skill_out = run_cli(&[
+            "skill".into(),
+            "--worktree".into(),
+            root.to_string_lossy().into_owned(),
+            "--topic".into(),
+            "sora-critique".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(!skill_out.is_empty());
+
+        let dir_file = tmp.path().join("dirs.json");
+        std::fs::write(&dir_file, sample_directions_json()).unwrap();
+        let dir_out = run_cli(&["directions".into(), "--input".into(), dir_file.to_string_lossy().into_owned()])
+            .await
+            .unwrap();
+        assert!(dir_out.contains("warm-paper"));
+
+        let pen_file = tmp.path().join("canvas.pen");
+        std::fs::write(&pen_file, sample_pen()).unwrap();
+        let render_out_dir = tmp.path().join("render-out");
+        let render_out = run_cli(&[
+            "render".into(),
+            "--input".into(),
+            pen_file.to_string_lossy().into_owned(),
+            "--out".into(),
+            render_out_dir.to_string_lossy().into_owned(),
+            "--offline".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(render_out.contains("overview.png"));
+
+        let patch_out_dir = tmp.path().join("patch-out");
+        let ops_file = tmp.path().join("ops.json");
+        std::fs::write(&ops_file, r#"[{"op":"update","id":"headline","props":{"content":"Kopi Malam"}}]"#).unwrap();
+        let patch_out = run_cli(&[
+            "patch".into(),
+            "--input".into(),
+            pen_file.to_string_lossy().into_owned(),
+            "--ops".into(),
+            ops_file.to_string_lossy().into_owned(),
+            "--out".into(),
+            patch_out_dir.to_string_lossy().into_owned(),
+            "--offline".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(patch_out.contains("patched_files"));
+
+        let pkg_file = tmp.path().join("package.json");
+        std::fs::write(&pkg_file, sample_package_json()).unwrap();
+        let css_file = tmp.path().join("app.css");
+        std::fs::write(
+            &css_file,
+            ":root { --color-paper: #FAF7F2; --color-ink: #1C1917; --color-accent: #B45309; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; }",
+        )
+        .unwrap();
+        let adh_out = run_cli(&[
+            "adherence".into(),
+            "--package".into(),
+            pkg_file.to_string_lossy().into_owned(),
+            "--sources".into(),
+            css_file.to_string_lossy().into_owned(),
+        ])
+        .await
+        .unwrap();
+        assert!(adh_out.contains("\"passed\": true"));
+
+        let deck_file = tmp.path().join("index.html");
+        std::fs::write(
+            &deck_file,
+            "<!doctype html><html><head><meta name=\"viewport\" content=\"width=device-width\"><link rel=\"stylesheet\" href=\"_runtime/html-ppt/themes/editorial-serif.css\"></head><body><div class=\"deck\"><section class=\"slide\" data-design-id=\"cover\">Hi</section></div></body></html>",
+        )
+        .unwrap();
+        let media_out = run_cli(&[
+            "validate-media".into(),
+            "--kind".into(),
+            "deck".into(),
+            "--input".into(),
+            deck_file.to_string_lossy().into_owned(),
+        ])
+        .await
+        .unwrap();
+        assert!(media_out.contains("\"valid\": true"));
+
+        let store_file = tmp.path().join("lessons.json");
+        let rec_out = run_cli(&[
+            "lessons".into(),
+            "record".into(),
+            "--store".into(),
+            store_file.to_string_lossy().into_owned(),
+            "--vertical".into(),
+            "fnb".into(),
+            "--modality".into(),
+            "design".into(),
+            "--kind".into(),
+            "self_fix".into(),
+            "--summary".into(),
+            "Keep CTA labels concise".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(rec_out.contains("Keep CTA labels concise"));
+
+        let sql_out_file = tmp.path().join("seed.sql");
+        let sql_out = run_cli(&[
+            "lessons".into(),
+            "sql".into(),
+            "--store".into(),
+            store_file.to_string_lossy().into_owned(),
+            "--out".into(),
+            sql_out_file.to_string_lossy().into_owned(),
+        ])
+        .await
+        .unwrap();
+        assert!(sql_out.contains("INSERT INTO design_memory_lessons"));
+        assert!(sql_out_file.is_file());
+
+        assert!(run_cli(&[]).await.is_err());
+        assert!(run_cli(&["unknown".into()]).await.is_err());
+        assert!(run_cli(&["lessons".into()]).await.is_err());
+        assert!(run_cli(&["lessons".into(), "bogus".into()]).await.is_err());
+        assert!(run_cli(&["browse".into(), "--url".into(), "http://127.0.0.1".into()]).await.is_err());
+        assert!(run_cli(&["skill".into()]).await.is_err());
+
+        let dir_render_out = tmp.path().join("dir-render-out");
+        let pen_dir = tmp.path().join("pen-dir");
+        std::fs::create_dir_all(&pen_dir).unwrap();
+        std::fs::write(pen_dir.join("canvas.pen"), sample_pen()).unwrap();
+        let dir_render = run_cli(&[
+            "render".into(),
+            "--input".into(),
+            pen_dir.to_string_lossy().into_owned(),
+            "--out".into(),
+            dir_render_out.to_string_lossy().into_owned(),
+            "--offline".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(dir_render.contains("overview.png"));
+
+        let inline_patch_out = tmp.path().join("inline-patch-out");
+        let inline_patch = run_cli(&[
+            "patch".into(),
+            "--input".into(),
+            pen_file.to_string_lossy().into_owned(),
+            "--ops".into(),
+            r#"[{"op":"update","id":"headline","props":{"content":"Kopi Subuh"}}]"#.into(),
+            "--out".into(),
+            inline_patch_out.to_string_lossy().into_owned(),
+            "--offline".into(),
+        ])
+        .await
+        .unwrap();
+        assert!(inline_patch.contains("patched_files"));
+
+        let src_dir = tmp.path().join("src-dir");
+        std::fs::create_dir_all(&src_dir).unwrap();
+        std::fs::write(
+            src_dir.join("app.css"),
+            ":root { --color-paper: #FAF7F2; --color-ink: #1C1917; --color-accent: #B45309; font-family: 'Fraunces', 'Plus Jakarta Sans', sans-serif; }",
+        )
+        .unwrap();
+        let adh_dir_out = run_cli(&[
+            "adherence".into(),
+            "--package".into(),
+            pkg_file.to_string_lossy().into_owned(),
+            "--sources".into(),
+            src_dir.to_string_lossy().into_owned(),
+        ])
+        .await
+        .unwrap();
+        assert!(adh_dir_out.contains("\"passed\": true"));
+    }
+
+    #[tokio::test]
+    async fn cli_render_and_patch_support_reference_mode_flag() {
+        let tmp = tempdir().unwrap();
+        let pen_file = tmp.path().join("brand.pen");
+        let brand_pen = r##"{
+            "version": "1.0",
+            "themes": { "theme": ["dark"] },
+            "variables": { "bg": { "value": "#031323" }, "ink": { "value": "#FFFFFF" } },
+            "children": [
+                {
+                    "type": "frame",
+                    "id": "brand-hero",
+                    "name": "Brand Hero",
+                    "x": 0,
+                    "y": 0,
+                    "width": 390,
+                    "height": 400,
+                    "layout": "vertical",
+                    "padding": 24,
+                    "gap": 12,
+                    "theme": { "theme": "dark" },
+                    "fill": "$bg",
+                    "children": [
+                        { "type": "ellipse", "id": "dot-blue", "width": 16, "height": 16, "fill": "#4285F4" },
+                        { "type": "ellipse", "id": "dot-gold", "width": 16, "height": 16, "fill": "#FBBC05" },
+                        { "type": "text", "id": "hero-title", "content": "Brand Hero", "fontSize": 28, "fontWeight": 700, "fill": "$ink" }
+                    ]
+                }
+            ]
+        }"##;
+        std::fs::write(&pen_file, brand_pen).unwrap();
+
+        let default_out = tmp.path().join("default-render");
+        let default_json: Value = serde_json::from_str(
+            &run_cli(&[
+                "render".into(),
+                "--input".into(),
+                pen_file.to_string_lossy().into_owned(),
+                "--out".into(),
+                default_out.to_string_lossy().into_owned(),
+                "--offline".into(),
+            ])
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let default_diags: Vec<&str> = default_json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            default_diags.iter().any(|d| d.contains("Taste (neon)")),
+            "expected Taste (neon) without --reference-mode, got: {default_diags:?}"
+        );
+        assert!(
+            default_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "expected Taste (surface neutrality) without --reference-mode, got: {default_diags:?}"
+        );
+
+        let ref_out = tmp.path().join("ref-render");
+        let ref_json: Value = serde_json::from_str(
+            &run_cli(&[
+                "render".into(),
+                "--input".into(),
+                pen_file.to_string_lossy().into_owned(),
+                "--out".into(),
+                ref_out.to_string_lossy().into_owned(),
+                "--offline".into(),
+                "--reference-mode".into(),
+            ])
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let ref_diags: Vec<&str> = ref_json["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            !ref_diags.iter().any(|d| d.contains("Taste (neon)")),
+            "--reference-mode should suppress Taste (neon), got: {ref_diags:?}"
+        );
+        assert!(
+            !ref_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "--reference-mode should suppress Taste (surface neutrality), got: {ref_diags:?}"
+        );
+
+        let patch_out = tmp.path().join("ref-patch");
+        let patch_json: Value = serde_json::from_str(
+            &run_cli(&[
+                "patch".into(),
+                "--input".into(),
+                pen_file.to_string_lossy().into_owned(),
+                "--ops".into(),
+                r#"[{"op":"update","id":"hero-title","props":{"content":"Updated Brand"}}]"#.into(),
+                "--out".into(),
+                patch_out.to_string_lossy().into_owned(),
+                "--offline".into(),
+                "--reference-mode".into(),
+            ])
+            .await
+            .unwrap(),
+        )
+        .unwrap();
+        let patch_diags: Vec<&str> = patch_json["render"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(Value::as_str)
+            .collect();
+        assert!(
+            !patch_diags.iter().any(|d| d.contains("Taste (neon)")),
+            "patch --reference-mode should suppress Taste (neon), got: {patch_diags:?}"
+        );
+        assert!(
+            !patch_diags.iter().any(|d| d.contains("Taste (surface neutrality)")),
+            "patch --reference-mode should suppress Taste (surface neutrality), got: {patch_diags:?}"
+        );
+    }
+}

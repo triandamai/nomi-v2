@@ -41,4 +41,4 @@ An analysis of this design language — a graph-paper marketing site that frames
 - Pair it with `button-secondary` (or `button-secondary-dark` on black), a translucent grey slab with a 1px `{colors.hairline}` border.
 - Frame content in `grid-frame` cells that share 1px `{colors.hairline-soft}` borders instead of spacing cards apart.
 - Set statistics in `{typography.stat-md}` or `{typography.stat-lg}` mono numerals coloured `{colors.primary}`.
-- Put an uppercase `eyebrow-label` with a green block this system above section headlines.
+- The reference used uppercase labels with a small green accent square; prefer sentence-case headings and whitespace unless reconstructing an exact reference.

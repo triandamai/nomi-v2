@@ -32,8 +32,8 @@ Key traits: `1080x1440`, crisp warm off-white `#F4EFE6`, oversized `104px` tight
           "justifyContent": "space-between",
           "stroke": { "align": "inside", "thickness": { "bottom": 2 }, "fill": "#111111" },
           "children": [
-            { "type": "text", "id": "meta-ed", "content": "EDITION 04 · JAKARTA", "fontFamily": "IBM Plex Mono", "fontSize": 20, "fontWeight": 600, "fill": "#111111" },
-            { "type": "text", "id": "meta-free", "content": "FREE RSVP · LIMITED 80 SEATS", "fontFamily": "IBM Plex Mono", "fontSize": 20, "fontWeight": 600, "fill": "#C81E1E" }
+            { "type": "text", "id": "meta-ed", "content": "Edisi 4 · Jakarta", "fontFamily": "Plus Jakarta Sans", "fontSize": 20, "fontWeight": 600, "fill": "#111111" },
+            { "type": "text", "id": "meta-free", "content": "Free RSVP · 80 kursi", "fontFamily": "Plus Jakarta Sans", "fontSize": 20, "fontWeight": 600, "fill": "#C81E1E" }
           ]
         },
         { "type": "text", "id": "poster-h1", "content": "Jakarta Design & Builders Night.", "width": "fill_container", "textGrowth": "fixed-width", "fontFamily": "Space Grotesk", "fontSize": 104, "fontWeight": 700, "lineHeight": 0.98, "letterSpacing": -3.0, "fill": "#111111" }
