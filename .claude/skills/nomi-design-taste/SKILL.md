@@ -5,7 +5,9 @@ description: Nomi's product-owner design taste, layout judgment, mobile gesture 
 
 # Nomi Design Taste & Visual Craft
 
-Concrete design judgments learned directly from iterative visual reviews across Nomi Home, Chat, Crew creation, Mobile navigation, Waitlist, Manifesto, Legal, and OG/brand assets. Apply alongside `DESIGN.md`, `nomi-interface-craft`, and `final-visual-gate`.
+Concrete design judgments learned directly from iterative visual reviews across Nomi Home, Chat, Crew creation, Mobile navigation, Waitlist, Referrals, Manifesto, Legal, and OG/brand assets.
+
+**Mandatory workflow rule:** Whenever designing, exploring, restyling, or changing any UI in Nomi, ALWAYS read and apply the repo's design skills first (`nomi-design-taste`, `nomi-interface-craft`, `better-layout`, `better-ui`, `better-writing`, `better-typography`, `bahasa-indonesia-plain`, and `final-visual-gate`). Never improvise ad-hoc layouts or generic dashboard clutter outside Nomi's brand language.
 
 ---
 
@@ -18,9 +20,13 @@ Concrete design judgments learned directly from iterative visual reviews across 
 
 ---
 
-## 2. Minimalism & Anti-Duplication
+## 2. Minimalism, Anti-Slop & User Perspective
 
 - **Subtract until only the core job remains:** If a screen or card feels crowded, remove secondary copy, extra pills, redundant URLs, or decorative layers before shrinking fonts.
+- **Zero technical or dashboard clutter on consumer pages:** Keep public editorial pages (`/waitlist`, `/waitlist/verify`, `/manifesto`, `/legal`) on ONE unified `--ps-column` (`680px`) flush with the navbar and footer. Never dump multi-KPI SaaS dashboard cards, monospace URLs/stats, unexplained segmented bars (`Momentum`), stacked badge clusters, or gaming/crypto jargon (`verified invites`, `4/4`, `174M tokens pool`) onto everyday business users. Use warm, plain human language (`friends`, `Want free tokens at launch?`).
+- **Design from the user's real perspective — never assume opt-in:** On confirmation pages (such as email verification), complete the user's primary goal calmly first (`Email confirmed. You're on the waitlist.` + quiet next links like `Read the manifesto` and `Add to calendar`). Introduce secondary programs (like referral campaigns) clearly below using warm inviting copy (`Want free tokens at launch?`) — never assume the user already joined, never print awkward labels like `"Optional ·"`, and separate sections with generous whitespace rather than horizontal divider lines (`better-layout`).
+- **Honest counts & complete lists:** If a section is titled "Top 10", always render all 10 places (`#1`–`#3` spotlight cards + `#4`–`#10` ranked rows, showing calm `Open spot` rows for unfilled places) — never silently stop at 8.
+- **Minimal spotlight cards + compact mobile adaptation:** Top-3 cards show only the essentials (mascot avatar + docked rank badge, builder name, friend count, launch reward — no internal dividers, no progress bars, no redundant tier chips). On mobile (`<= 560px`), collapse 3-column spotlight cards into sleek single-row horizontal cards instead of stacking tall vertical boxes.
 - **Never duplicate the same input across steps:** In multi-step flows (such as New Crew), Step 1 collects the job/goal and Step 2 collects identity (name, avatar shape, color) — never ask for the job again on Step 2.
 - **Never duplicate controls on one screen:** If Search is already in the top header, never place a second Search input inside the mobile side drawer.
 - **Stick to recognizable native UX patterns:** Prefer familiar iOS, macOS, Linear, Lovable, and Replit interaction patterns. Never invent unfamiliar custom indicators or quirky layouts when a standard pattern reads instantly.
@@ -34,6 +40,7 @@ Concrete design judgments learned directly from iterative visual reviews across 
 - **Cross-screen parity is non-negotiable:** Identical controls across routes (Home vs Chat headers/sidebars, Waitlist vs Manifesto vs Legal navbars) must have identical sizing, spacing, font scale, and nav items.
 - **Show all picker options clearly:** Avatar/shape pickers should render mascots large and completely visible — never squeezed or vertically sliced by arbitrary scroll heights.
 - **Readable list & card typography:** Never ship cramped, tiny text lists on mobile or desktop. Use comfortable body sizing (`>= 14–16px`), clear title-to-preview hierarchy, and symmetrical left/right padding inside every card and drawer.
+- **Keep wrapped inline controls flush:** When optically offsetting borderless inline links/buttons (`margin-inline-start: -8px`) to align text with the column edge, put the negative margin on the flex row container — never only on `:first-child` — so wrapped lines on `320px` screens stay flush too.
 - **Inspect edge seams at 100% zoom:**
   - Never leave a double-border artifact when framing a screenshot inside a rounded card (crop cleanly past the screenshot's outer rail).
   - Never let inner controls (`Personal`, `Search ⌘K`) graze or touch the top edge of a card frame — preserve balanced inset breathing room (`>= 10–14px`).
