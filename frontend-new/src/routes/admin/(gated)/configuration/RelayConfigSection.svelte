@@ -154,7 +154,7 @@
 
 		{#if status}
 			<div class="flex flex-col gap-3 border-t border-border pt-4">
-				<div class="flex flex-wrap items-start justify-between gap-3 rounded-sm border border-border bg-surface p-3.5">
+				<div class="flex flex-col gap-3 rounded-sm border border-border bg-surface p-3.5 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-1 flex-col gap-1">
 						<div class="flex flex-wrap items-center gap-2">
 							<span class="text-ui font-medium text-text">{m.admin_cfg_relay_dev_title()}</span>

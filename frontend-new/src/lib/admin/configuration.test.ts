@@ -2,15 +2,23 @@ import { describe, expect, it } from 'vitest';
 import type { ConfigField } from './api';
 import {
 	BUILD_RUNNER_KINDS,
+	CONFIG_GROUP_KEYS,
+	SECTION_NAME,
 	TESTABLE,
 	buildRunnerEnabled,
 	buildRunnerLabel,
 	computeBuildRunnerOrder,
 	fieldLabel,
+	groupConfigSections,
+	groupLabel,
 	partitionSandboxFields,
 	sandboxProviderEnabled,
 	sandboxProviderLabel,
+	sectionHref,
 	sectionLabel,
+	sectionNameFromSlug,
+	sectionSlug,
+	summarizeSection,
 } from './configuration';
 
 const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField => ({
@@ -116,5 +124,63 @@ describe('hosting and build runner configuration helpers', () => {
 		expect(buildRunnerEnabled(map, 'nirvana')).toBe(true);
 		expect(buildRunnerEnabled(map, 'shipyard')).toBe(true);
 		expect(computeBuildRunnerOrder('shipyard', { boat: false, nirvana: true, shipyard: true })).toEqual(['shipyard', 'nirvana']);
+	});
+});
+
+describe('configuration routing, grouping, and summaries', () => {
+	it('maps section names to canonical kebab-case slugs and URLs and back', () => {
+		expect(SECTION_NAME.test('agent_loop')).toBe(true);
+		expect(sectionSlug('agent_loop')).toBe('agent-loop');
+		expect(sectionSlug('smtp')).toBe('smtp');
+		expect(sectionHref('build_runner')).toBe('/admin/configuration/build-runner');
+
+		expect(sectionNameFromSlug('agent-loop')).toBe('agent_loop');
+		expect(sectionNameFromSlug('agent_loop')).toBe('agent_loop');
+		expect(sectionNameFromSlug('build-runner')).toBe('build_runner');
+		expect(sectionNameFromSlug('smtp')).toBe('smtp');
+
+		expect(sectionNameFromSlug('')).toBeNull();
+		expect(sectionNameFromSlug('../users')).toBeNull();
+		expect(sectionNameFromSlug('Agent-loop')).toBeNull();
+		expect(sectionNameFromSlug('-lead')).toBeNull();
+		expect(sectionNameFromSlug('trail-')).toBeNull();
+		expect(sectionNameFromSlug('double--dash')).toBeNull();
+		expect(sectionNameFromSlug('a'.repeat(33))).toBeNull();
+	});
+
+	it('groups known sections in canonical order and places unknown ones under other', () => {
+		expect(CONFIG_GROUP_KEYS).toEqual(['core', 'auth', 'runtime', 'features', 'payments', 'other']);
+		expect(groupLabel('core')).toBe('Core & storage');
+		expect(groupLabel('runtime')).toBe('Runtime & hosting');
+		expect(groupLabel('other')).toBe('Other');
+
+		const grouped = groupConfigSections([
+			{ name: 'billing' },
+			{ name: 'future_beta' },
+			{ name: 'smtp' },
+			{ name: 'storage' },
+			{ name: 'relay' },
+			{ name: 'future_alpha' },
+		]);
+		expect(grouped).toEqual([
+			{ key: 'core', sections: [{ name: 'storage' }, { name: 'smtp' }] },
+			{ key: 'runtime', sections: [{ name: 'relay' }] },
+			{ key: 'payments', sections: [{ name: 'billing' }] },
+			{ key: 'other', sections: [{ name: 'future_beta' }, { name: 'future_alpha' }] },
+		]);
+	});
+
+	it('summarizes saved, environment, and configured counts per section', () => {
+		expect(
+			summarizeSection({
+				name: 'storage',
+				fields: [
+					field('bucket', { source: 'saved', set: true, value: 'nomi' }),
+					field('region', { source: 'environment', set: true, value: 'ap-southeast-1' }),
+					field('secret_access_key', { kind: 'secret', source: 'saved', set: true }),
+					field('endpoint_url', { source: 'none', set: false }),
+				],
+			}),
+		).toEqual({ total: 4, saved: 2, env: 1, configured: 3 });
 	});
 });

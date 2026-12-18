@@ -21,7 +21,7 @@
 
 <section aria-labelledby="{id}-title" class={['flex w-full min-w-0 flex-col rounded-md bg-bg outline -outline-offset-1', danger ? 'outline-danger-border' : 'outline-border']}>
 	<div class="flex flex-col gap-4 p-5">
-		<div class="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+		<div class="flex flex-col gap-x-4 gap-y-2 sm:flex-row sm:items-start sm:justify-between">
 			<div class="flex min-w-0 flex-1 flex-col gap-1">
 				<h2 id="{id}-title" class={['text-ui font-medium', danger ? 'text-danger' : 'text-text']}>{title}</h2>
 				{#if description}<p class="max-w-160 text-caption text-text-2">{description}</p>{/if}
