@@ -4,12 +4,14 @@
 	import { getLocale } from '$lib/paraglide/runtime';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
 	import type { CrewId } from '$lib/ds/agents/crew';
+	import { legalHref, legalLang } from '$lib/legal/links';
 	import { daysUntil, launchDateLabel } from '$lib/waitlist/launch';
 	import { trackHere } from '$lib/waitlist/track';
 	import CrewLineup from '../_components/CrewLineup.svelte';
 	import JoinForm from '../_components/JoinForm.svelte';
 	import LaunchVideoStage from '../_components/LaunchVideoStage.svelte';
 	import ProductStage from '../_components/ProductStage.svelte';
+	import WaitlistFaq from '../_components/WaitlistFaq.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -24,6 +26,10 @@
 	const initialEmail = $derived(form && 'values' in form && form.values ? form.values.email : data.email);
 
 	const locale = getLocale();
+	const lang = legalLang(locale);
+	const heroAssetUrl = $derived(data.launchVideo.fromHeroAsset ? '' : data.status.heroAssetUrl);
+	const heroDesktopShot = $derived(`/waitlist/home-desktop-${data.theme}-${lang}.webp`);
+	const heroMobileShot = $derived(`/waitlist/home-mobile-${data.theme}-${lang}.webp`);
 	const date = $derived(launchDateLabel(data.status.launchDate, locale));
 	const days = $derived(daysUntil(data.status.launchDate, new Date(data.now)));
 	const lead = $derived(
@@ -39,6 +45,13 @@
 	onMount(() => trackHere('view'));
 </script>
 
+<svelte:head>
+	{#if !heroAssetUrl.trim()}
+		<link rel="preload" as="image" href={heroDesktopShot} media="(min-width: 641px)" fetchpriority="high" />
+		<link rel="preload" as="image" href={heroMobileShot} media="(max-width: 640px)" fetchpriority="high" />
+	{/if}
+</svelte:head>
+
 <section class="wl-hero" id="join" aria-labelledby="wl-title">
 	<div class="wl-col">
 		<div class="wl-mark">
@@ -52,12 +65,18 @@
 		<p class="wl-lead">{lead}</p>
 		<div class="wl-form">
 			<JoinForm labelHidden open={data.status.open} closedMessage={data.status.closedMessage} email={initialEmail} {problem} turnstileSiteKey={data.turnstileSiteKey} theme={data.theme} bind:building />
+			<p class="wl-legal">
+				{m.waitlist_legal_note()}
+				<a class="wl-legal-link" href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
+				{m.waitlist_legal_and()}
+				<a class="wl-legal-link" href={legalHref('privasi', lang)}>{m.public_footer_privacy()}</a>.
+			</p>
 		</div>
 	</div>
 </section>
 
 <div class="wl-stage wl-stage-first">
-	<ProductStage view="home" theme={data.theme} alt={m.waitlist_shot_home()} assetUrl={data.status.heroAssetUrl} priority />
+	<ProductStage view="home" theme={data.theme} alt={m.waitlist_shot_home()} assetUrl={heroAssetUrl} priority />
 </div>
 
 <article class="wl-letter" aria-labelledby="wl-crew-title">
@@ -94,14 +113,6 @@
 	<h2 class="wl-h2">{m.public_launch({ date })}</h2>
 	<p class="wl-p">{m.waitlist_launch_text()}</p>
 
-	<h2 class="wl-h2">{m.waitlist_beta_title()}</h2>
-	<p class="wl-p">
-		{m.waitlist_beta_text()}
-		{#if !data.signedIn}
-			<a class="wl-link" href={data.signIn}>{m.waitlist_beta_link()}</a>
-		{/if}
-	</p>
-
 	<p class="wl-p wl-manifesto">
 		{m.waitlist_manifesto_line()}
 		<a class="wl-link" href="/manifesto" onclick={() => trackHere('cta_click')}>{m.waitlist_manifesto_link()}</a>
@@ -113,6 +124,8 @@
 		<ProductStage view="build" theme={data.theme} alt={m.waitlist_shot_build()} />
 	</div>
 {/if}
+
+<WaitlistFaq {date} />
 
 <section class="wl-letter wl-end" aria-label={m.waitlist_form_submit()}>
 	<p class="wl-signoff">{m.waitlist_signoff({ date })}</p>
@@ -214,6 +227,23 @@
 	.wl-form {
 		width: 100%;
 		margin-top: 28px;
+	}
+
+	.wl-legal {
+		margin: 10px 0 0;
+		color: var(--nv-text-3);
+		font-size: 12.5px;
+		line-height: 1.5;
+	}
+
+	.wl-legal-link {
+		color: var(--nv-text-2);
+		text-decoration: underline;
+		text-underline-offset: 2px;
+	}
+
+	.wl-legal-link:hover {
+		color: var(--nv-text);
 	}
 
 	.wl-stage {

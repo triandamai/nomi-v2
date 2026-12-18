@@ -18,6 +18,7 @@
 	import Button from '$lib/ds/actions/Button.svelte';
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
+	import { attachStreamVideo, isVideoSource } from '$lib/media/hls';
 	import FunnelSteps from './_components/FunnelSteps.svelte';
 	import SourceList from './_components/SourceList.svelte';
 
@@ -33,6 +34,14 @@
 	const initialHeroAsset = () => (data.summary.ok ? (data.summary.data.settings.hero_asset_url ?? '') : '');
 	let open = $state(initiallyOpen());
 	let heroAssetUrl = $state(initialHeroAsset());
+	let heroPreviewVideoEl = $state<HTMLVideoElement | undefined>(undefined);
+
+	$effect(() => {
+		const url = heroAssetUrl.trim();
+		const el = heroPreviewVideoEl;
+		if (!el || !isVideoSource(url)) return;
+		return attachStreamVideo(el, { src: url, autoplay: false });
+	});
 	let confirmingMode = $state(false);
 	let modeBusy = $state(false);
 	let modeForm: HTMLFormElement | undefined = $state();
@@ -337,8 +346,8 @@
 						</a>
 						{#if heroAssetUrl.trim()}
 							<div class="overflow-hidden rounded-md bg-surface-2 p-2 outline -outline-offset-1 outline-border">
-								{#if /\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(heroAssetUrl.trim())}
-									<video src={heroAssetUrl.trim()} controls playsinline muted class="max-h-56 w-full rounded">
+								{#if isVideoSource(heroAssetUrl.trim())}
+									<video bind:this={heroPreviewVideoEl} controls controlslist="nodownload" playsinline muted preload="none" class="max-h-56 w-full rounded">
 										<track kind="captions" />
 									</video>
 								{:else}

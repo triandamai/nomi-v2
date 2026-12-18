@@ -32,8 +32,24 @@
 
 {#snippet home()}
 	<a class="as-home" href={homeHref} aria-label={homeLabel}>
-		<Mascot agent="nomi" size={20} live={false} />
-		<span aria-hidden="true">Nomi</span>
+		<img
+			class="as-logo as-logo-light"
+			src="/brand/nomi-logo-light.webp"
+			alt="Nomi"
+			width="99"
+			height="28"
+			decoding="sync"
+			fetchpriority="high"
+		/>
+		<img
+			class="as-logo as-logo-dark"
+			src="/brand/nomi-logo-dark.webp"
+			alt="Nomi"
+			width="99"
+			height="28"
+			decoding="sync"
+			fetchpriority="high"
+		/>
 	</a>
 {/snippet}
 
@@ -303,11 +319,26 @@
 		min-height: 44px;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 8px;
 		color: var(--nv-text);
-		font-size: 14px;
-		font-weight: 600;
 		text-decoration: none;
+	}
+
+	.as-logo {
+		display: block;
+		height: 26px;
+		width: auto;
+	}
+
+	.as-logo-dark {
+		display: none;
+	}
+
+	:global([data-theme='dark']) .as-logo-light {
+		display: none;
+	}
+
+	:global([data-theme='dark']) .as-logo-dark {
+		display: block;
 	}
 
 	.as-top {

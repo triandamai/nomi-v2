@@ -3,6 +3,7 @@ import type { GoogleError } from '$lib/auth/problems';
 import { withRedirect } from '$lib/auth/redirects';
 import { callAuth, GOOGLE_RETURN_COOKIE, googleErrorFor, rememberMethod } from '$lib/server/authFlow';
 import { nativeReturn } from '$lib/server/googleNative';
+import { getAccess } from '$lib/server/platform';
 import { completeSignIn, safeRedirect } from '$lib/server/signIn';
 import type { RequestHandler } from './$types';
 
@@ -35,5 +36,7 @@ export const GET: RequestHandler = async (event) => {
 	if (result.linked || !result.access_token || !result.refresh_token) redirect(303, '/settings/general?google=linked');
 	await completeSignIn(event, { access_token: result.access_token, refresh_token: result.refresh_token, restored: result.restored === true }, result.is_new);
 	rememberMethod(cookies, 'google');
+	const access = await getAccess(event);
+	if (access?.blocked) redirect(303, '/beta-closed');
 	redirect(303, result.is_new ? withRedirect('/first-run', returnTo) : returnTo);
 };

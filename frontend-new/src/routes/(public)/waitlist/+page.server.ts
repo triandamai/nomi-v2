@@ -1,32 +1,53 @@
 import { fail, redirect } from '@sveltejs/kit';
 import { env } from '$env/dynamic/public';
+import { domainsFrom } from '$lib/domains';
 import { m } from '$lib/paraglide/messages';
 import { getLocale } from '$lib/paraglide/runtime';
 import { apiUrl } from '$lib/server/api';
 import { readApiError } from '$lib/server/apiError';
 import { getPlatformStatus } from '$lib/server/platform';
 import { organizationAndApp, type PageSeo } from '$lib/seo/seo';
+import { waitlistFaqItems } from '$lib/waitlist/faq';
 import { JOINED_COOKIE, joinedCookie, type JoinProblem } from '$lib/waitlist/join';
-import { launchVideoFromEnv } from '$lib/waitlist/video';
+import { launchDateLabel } from '$lib/waitlist/launch';
+import { resolveLaunchVideo } from '$lib/waitlist/video';
 import type { Actions, PageServerLoad } from './$types';
 
 const FROM_AUTH = new Set(['sign-in', 'register']);
 
 export const load: PageServerLoad = async ({ fetch, url }) => {
 	const status = await getPlatformStatus(fetch);
+	const domains = domainsFrom(env);
+	const locale = getLocale();
 	const description = m.waitlist_description();
+	const launchVideo = resolveLaunchVideo(env, status.heroAssetUrl);
+	const date = launchDateLabel(status.launchDate, locale);
+	const faq = waitlistFaqItems(date).map(({ question, answer }) => ({ question, answer }));
+	const video = launchVideo.video;
+	const videoSchema = video
+		? {
+				name: m.waitlist_video_title(),
+				description: m.waitlist_video_subtitle(),
+				thumbnailUrl: video.poster ?? '/waitlist/launch-poster.webp',
+				contentUrl: video.kind === 'hls' || video.kind === 'file' ? video.src : undefined,
+				embedUrl: video.kind === 'youtube' || video.kind === 'iframe' ? video.embedUrl : undefined,
+				duration: video.duration,
+			}
+		: undefined;
+	const canonicalPath = status.beta === 'closed' && (!domains.landing || url.hostname === domains.landing) ? '/' : undefined;
 	const seo: PageSeo = {
 		title: m.waitlist_title(),
 		description,
 		robots: 'index',
-		structured: organizationAndApp({ origin: url.origin, description, locale: getLocale() }),
+		...(canonicalPath ? { canonicalPath } : {}),
+		structured: organizationAndApp({ origin: url.origin, description, locale, faq, video: videoSchema }),
 	};
 	return {
 		status,
 		fromAuth: FROM_AUTH.has(url.searchParams.get('from') ?? ''),
 		email: (url.searchParams.get('email') ?? '').slice(0, 254),
 		now: Date.now(),
-		launchVideo: launchVideoFromEnv(env),
+		launchVideo,
 		seo,
 	};
 };

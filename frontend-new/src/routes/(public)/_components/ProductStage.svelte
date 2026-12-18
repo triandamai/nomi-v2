@@ -1,5 +1,8 @@
 <script lang="ts">
+	import { Play } from '@lucide/svelte';
+	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
+	import { attachStreamVideo, isVideoSource } from '$lib/media/hls';
 	import AuraStage from './AuraStage.svelte';
 
 	type Props = {
@@ -18,34 +21,62 @@
 	const desktop = $derived(`/waitlist/${view}-desktop-${theme}-${locale}.webp`);
 	const mobile = $derived(`/waitlist/${view}-mobile-${theme}-${locale}.webp`);
 	const customUrl = $derived(assetUrl.trim());
-	const isVideo = $derived(/\.(mp4|webm|mov|m4v|ogg)(\?|#|$)/i.test(customUrl));
+	const isVideo = $derived(isVideoSource(customUrl));
+
+	let playing = $state(false);
+	let videoEl = $state<HTMLVideoElement | undefined>(undefined);
+
+	$effect(() => {
+		if (!playing || !videoEl || !isVideo || !customUrl) return;
+		return attachStreamVideo(videoEl, { src: customUrl, autoplay: true });
+	});
 </script>
 
 <AuraStage flush>
-	{#if customUrl}
+	{#if customUrl && isVideo}
 		<div class="st-window">
-			{#if isVideo}
+			{#if playing}
 				<video
-					src={customUrl}
-					autoplay
-					muted
-					loop
-					playsinline
+					bind:this={videoEl}
 					controls
-					preload="metadata"
+					controlslist="nodownload"
+					playsinline
+					preload="none"
+					poster={desktop}
 					aria-label={alt}
 				>
 					<track kind="captions" />
 				</video>
 			{:else}
-				<img
-					src={customUrl}
-					{alt}
-					loading={priority ? 'eager' : 'lazy'}
-					fetchpriority={priority ? 'high' : 'auto'}
-					decoding="async"
-				/>
+				<button type="button" class="st-play-facade" aria-label={m.waitlist_video_play()} onclick={() => (playing = true)}>
+					<picture class="st-poster">
+						<source media="(max-width: 640px)" srcset={mobile} width="390" height="844" />
+						<img
+							src={desktop}
+							width="1440"
+							height={HEIGHTS[view]}
+							{alt}
+							loading={priority ? 'eager' : 'lazy'}
+							fetchpriority={priority ? 'high' : 'auto'}
+							decoding="async"
+						/>
+					</picture>
+					<span class="st-play-pill" aria-hidden="true">
+						<Play size={18} fill="currentColor" strokeWidth={1.75} />
+						<span>{m.waitlist_video_play()}</span>
+					</span>
+				</button>
 			{/if}
+		</div>
+	{:else if customUrl}
+		<div class="st-window">
+			<img
+				src={customUrl}
+				{alt}
+				loading={priority ? 'eager' : 'lazy'}
+				fetchpriority={priority ? 'high' : 'auto'}
+				decoding="async"
+			/>
 		</div>
 	{:else}
 		<picture class="st-window">
@@ -76,6 +107,38 @@
 		border-radius: var(--nv-r-lg);
 		background: var(--nv-surface);
 		box-shadow: var(--nv-panel-shadow), var(--nv-shadow-float);
+	}
+
+	.st-play-facade {
+		position: relative;
+		display: block;
+		width: 100%;
+		padding: 0;
+		border: 0;
+		background: transparent;
+		cursor: pointer;
+	}
+
+	.st-poster {
+		display: block;
+	}
+
+	.st-play-pill {
+		position: absolute;
+		top: 50%;
+		left: 50%;
+		transform: translate(-50%, -50%);
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		min-height: 46px;
+		padding: 0 18px;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-accent);
+		color: var(--nv-accent-ink);
+		font-size: 14px;
+		font-weight: 600;
+		box-shadow: var(--nv-shadow-float);
 	}
 
 	@media (max-width: 640px) {

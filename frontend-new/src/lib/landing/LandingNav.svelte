@@ -6,7 +6,7 @@
 	// buttons are the marketing system's (Label/Button), not the app's.
 	// Waitlist and FAQ ("Tanya-tanya") wait for their sections, so they aren't linked yet.
 	type Link = { href: string; label: string };
-	type Props = { home: string; homeHref: string; label: string; links: Link[]; signIn: Link; tryFree: Link };
+	type Props = { home: string; homeHref: string; label: string; links: Link[]; signIn?: Link; tryFree: Link };
 	let { home, homeHref, label, links, signIn, tryFree }: Props = $props();
 </script>
 
@@ -16,7 +16,7 @@
 		{#each links as link (link.href)}<a href={link.href}>{link.label}</a>{/each}
 	</nav>
 	<div class="actions">
-		<a class="button ghost" href={signIn.href}>{signIn.label}</a>
+		{#if signIn}<a class="button ghost" href={signIn.href}>{signIn.label}</a>{/if}
 		<a class="button primary" href={tryFree.href}>{tryFree.label}</a>
 	</div>
 </header>

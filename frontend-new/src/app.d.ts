@@ -13,6 +13,8 @@ declare global {
 			accessToken?: string;
 			/** The one sign-in renewal this request makes, shared by all its calls. */
 			refreshing?: Promise<string | null>;
+			/** Request-scoped platform access check, avoiding duplicate /api/platform/access calls. */
+			access?: Promise<import('$lib/server/platform').Access | null>;
 		}
 		interface PageState {
 			search?: boolean;

@@ -16,7 +16,10 @@ As a UMKM owner, small business or small company that wants its own app or inter
 - Signed-out visitors to `/`, `/welcome` and `/register` land on `/waitlist` while the public beta is closed.
 - The page says what Nomi builds, for whom, and the launch date, before asking for anything.
 - On environments with the launch video enabled (`PUBLIC_WAITLIST_VIDEO_URL` or `PUBLIC_WAITLIST_VIDEO_STAGE=1`), the launch video stage sits right after "How it works" in the second `AuraStage`, and the build workspace screenshot moves to the bottom right before the closing waitlist CTA email.
-- The launch video uses a click-to-play poster facade so zero third-party requests, cookies, or browser storage entries are added on page load.
+- The launch video uses a click-to-play poster facade so zero third-party requests, cookies, or browser storage entries are added on page load, and streams adaptive HLS (`.m3u8`) or byte-range chunks instead of downloading full video files.
+- While waiting list mode is active (`beta === 'closed'`), all Sign-In links are hidden on the waitlist, manifesto, and legal site; signed-in non-staff beta users are strictly confined to `/beta-closed` (and project/account data export routes) with zero access to app pages or APIs.
+- Terms (`/terms` → `/legal/ketentuan`) and Privacy (`/privacy` → `/legal/privasi`) share `PublicShell`, the updated Light/Dark Nomi logo lockup, and zero Sign-In links during waitlist mode.
+- An accessible FAQ accordion (`#faq`) sits above the closing CTA and mirrors `FAQPage` JSON-LD structured data 1:1.
 - The public header hides the "Try the demo" (`/play`) link by default until `PUBLIC_SHOW_DEMO=1` is enabled for the demo announcement.
 - Joining needs only an email; business type and "what do you want to build" are optional.
 - Joining twice with the same email gives the same calm confirmation and never reveals whether the address was already on the list.
@@ -48,7 +51,7 @@ As a UMKM owner, small business or small company that wants its own app or inter
 - `frontend-new/src/lib/ui/shells/PublicShell.svelte`
 - `frontend-new/src/lib/ui/blocks/WaitlistForm.svelte`
 - `frontend-new/src/lib/ui/primitives/Button.svelte`
-- Route-local: `AuraStage`, `ProductStage`, `LaunchVideoStage`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
+- Route-local: `AuraStage`, `ProductStage`, `LaunchVideoStage`, `WaitlistFaq`, `CrewLineup`, `JoinForm`, `LaunchBadge` in `(public)/_components/`
 
 ## Design system decisions
 - Ported from `$lib/ds`: none.

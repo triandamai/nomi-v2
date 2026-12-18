@@ -5,7 +5,7 @@ import { getLocale } from '$lib/paraglide/runtime';
 import { readApiError } from '$lib/server/apiError';
 import { alertFor, callAuth, emailProblem, offerGoogle, lastMethod, rememberMethod } from '$lib/server/authFlow';
 import { startFailure, startWithCode, toCode, type Method } from '$lib/server/codeStart';
-import { getPlatformStatus } from '$lib/server/platform';
+import { getAccess, getPlatformStatus } from '$lib/server/platform';
 import { completeSignIn, safeRedirect, type TokenPair, type Verification } from '$lib/server/signIn';
 import { softwareApplication } from '$lib/seo/seo';
 import type { Actions, PageServerLoad } from './$types';
@@ -19,17 +19,18 @@ export const load: PageServerLoad = async ({ url, cookies, locals, fetch }) => {
 	if (locals.accessToken) redirect(303, safeRedirect(url.searchParams.get('redirect_to')));
 	const passwordChanged = url.searchParams.get('reset') === '1';
 	const [google, status] = await Promise.all([offerGoogle(fetch), getPlatformStatus(fetch, { fresh: true })]);
+	const waitlistActive = status.beta === 'closed';
 	return {
 		layout: 'split' as const,
 		seo: {
 			title: m.seo_signin_title(),
 			description: m.seo_signin_description(),
-			robots: 'index' as const,
-			structured: softwareApplication({ origin: url.origin, description: m.seo_register_description(), locale: getLocale() }),
+			robots: (waitlistActive ? 'noindex' : 'index') as 'index' | 'noindex',
+			structured: waitlistActive ? undefined : softwareApplication({ origin: url.origin, description: m.seo_register_description(), locale: getLocale() }),
 		},
 		method: (url.searchParams.get('with') === 'password' || passwordChanged ? 'password' : 'code') as Method,
 		google,
-		waitlistActive: status.beta === 'closed',
+		waitlistActive,
 		googleError: googleErrorFrom(url.searchParams.get('google_error')),
 		lastUsed: lastMethod(cookies),
 		passwordChanged,
@@ -56,6 +57,8 @@ async function withPassword(event: RequestEvent, email: string, password: string
 	if ('verification' in body) toCode(event, body.verification, 'sign-in');
 	await completeSignIn(event, body, false);
 	rememberMethod(event.cookies, 'email');
+	const access = await getAccess(event);
+	if (access?.blocked) redirect(303, '/beta-closed');
 	redirect(303, safeRedirect(event.url.searchParams.get('redirect_to')));
 }
 

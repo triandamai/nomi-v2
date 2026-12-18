@@ -14,6 +14,12 @@ test('a visitor at the front door gets the waiting list while the public beta is
 	await expect(page).toHaveURL('/waitlist');
 	await expect(page.getByRole('heading', { level: 1, name: 'Aplikasi buat usahamu, dibikin bareng Kru Nomi.' })).toBeVisible();
 	await expect(page.getByRole('link', { name: /Coba demo|Try the demo/i })).toHaveCount(0);
+	await expect(page.locator('a[href*="/sign-in"]')).toHaveCount(0);
+	const faq = page.locator('#faq');
+	await expect(faq).toBeVisible();
+	await expect(faq.locator('details')).toHaveCount(5);
+	await faq.locator('summary').first().click();
+	await expect(faq.locator('details').first()).toHaveAttribute('open', '');
 	const hero = page.locator('.wl-hero');
 	await expect(hero.getByText(/Nomi rilis 7 Feb 2027/)).toBeVisible();
 	await hero.getByLabel('Email').fill('sari@mailinator.com');
@@ -99,8 +105,20 @@ test('the manifesto is a book you open, read page by page, and close with the wa
 	await expect(page.getByRole('button', { name: 'Halaman berikutnya' })).toBeDisabled();
 	await expect(page.getByRole('heading', { level: 2, name: 'Mau ikut dari hari pertama?' })).toBeVisible();
 	expect(await focusable()).toBe(true);
-	await email.fill('budi@warungkopi.id');
+	await email.click();
+	await page.keyboard.type('budi@warungkopi.id');
+	await expect(email).toHaveValue('budi@warungkopi.id');
 
 	await page.getByRole('button', { name: 'Halaman sebelumnya' }).click();
 	await expect(page.getByText('Halaman 7–8 dari 10')).toBeVisible();
+});
+
+test('terms and privacy routes land on legal pages with PublicShell and no sign-in link while waitlist is active', async ({ page }) => {
+	await page.goto('/terms', { waitUntil: 'networkidle' });
+	await expect(page).toHaveURL('/legal/ketentuan');
+	await expect(page.locator('a[href*="/sign-in"]')).toHaveCount(0);
+
+	await page.goto('/privacy?lang=en', { waitUntil: 'networkidle' });
+	await expect(page).toHaveURL('/legal/privasi?lang=en');
+	await expect(page.locator('a[href*="/sign-in"]')).toHaveCount(0);
 });

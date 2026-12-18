@@ -14,6 +14,7 @@
 	import Status from '$lib/ds/status/Status.svelte';
 	import LoadFailed from '$lib/admin/ui/LoadFailed.svelte';
 	import { toasts } from '$lib/ds/overlays/toasts.svelte';
+	import { attachStreamVideo, isHlsSource, isVideoSource } from '$lib/media/hls';
 	import type { PublicStorageItem } from './+page.server';
 
 	let { data } = $props();
@@ -66,9 +67,19 @@
 		return ct.startsWith('image/');
 	}
 
-	function isVideo(ct: string): boolean {
-		return ct.startsWith('video/');
+	let previewVideoEl = $state<HTMLVideoElement | undefined>(undefined);
+
+	function isVideo(ct: string, path = ''): boolean {
+		return ct.startsWith('video/') || ct === 'application/vnd.apple.mpegurl' || ct === 'application/x-mpegurl' || isVideoSource(path);
 	}
+
+	$effect(() => {
+		const item = previewItem;
+		const el = previewVideoEl;
+		if (!item || !el || !isVideo(item.content_type, item.path)) return;
+		const src = isHlsSource(item.public_url) ? item.public_url : fileProxyUrl(item.path);
+		return attachStreamVideo(el, { src, autoplay: false });
+	});
 
 	function isAudio(ct: string): boolean {
 		return ct.startsWith('audio/');
@@ -361,8 +372,8 @@
 			<div class="ps-modal-body">
 				{#if isImage(previewItem.content_type)}
 					<img src={fileProxyUrl(previewItem.path)} alt={previewItem.name} class="ps-modal-media" />
-				{:else if isVideo(previewItem.content_type)}
-					<video src={fileProxyUrl(previewItem.path)} controls playsinline class="ps-modal-media">
+				{:else if isVideo(previewItem.content_type, previewItem.path)}
+					<video bind:this={previewVideoEl} controls controlslist="nodownload" playsinline preload="none" class="ps-modal-media">
 						<track kind="captions" />
 					</video>
 				{:else if isAudio(previewItem.content_type)}

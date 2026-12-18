@@ -53,12 +53,6 @@
 	]);
 </script>
 
-<svelte:head>
-	{#if data.turnstileSiteKey && (page.url.pathname === '/' || page.url.pathname === '/waitlist' || page.url.pathname === '/manifesto')}
-		<script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit" async defer></script>
-	{/if}
-</svelte:head>
-
 <div class="pl-root" data-nv-root data-theme={theme}>
 	<PublicShell homeHref={data.waitlistHome} homeLabel={m.public_home()} navLabel={m.public_nav_label()} {nav}>
 		{#snippet trailing()}
@@ -85,7 +79,7 @@
 					<a href="/manifesto">{m.public_nav_manifesto()}</a>
 					<a href={legalHref('ketentuan', lang)}>{m.public_footer_terms()}</a>
 					<a href={legalHref('privasi', lang)}>{m.public_footer_privacy()}</a>
-					{#if !data.signedIn}
+					{#if !data.signedIn && !data.waitlistActive}
 						<a href={data.signIn}>{m.public_sign_in()}</a>
 					{/if}
 				</nav>

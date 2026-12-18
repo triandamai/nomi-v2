@@ -26,20 +26,26 @@ describe('the legal hub', () => {
 
 	it('links sign-in and sign-up to the app’s domain from the landing’s, as the landing page does', async () => {
 		const openFetch = fakeBackend(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'open' })).fetch;
-		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: openFetch } as never)).toEqual({
+		const lightCookies = { get: () => undefined };
+		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: openFetch, cookies: lightCookies, locals: { accessToken: null } } as never)).toEqual({
 			home: '/',
 			signIn: 'https://app.nomi.build/sign-in',
 			register: 'https://app.nomi.build/register',
 			waitlist: '/waitlist',
 			waitlistActive: false,
+			theme: 'light',
+			signedIn: false,
 		});
 		const closedFetch = fakeBackend(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' })).fetch;
-		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: closedFetch } as never)).toEqual({
+		const darkCookies = { get: () => 'dark' };
+		expect(await layout.load({ url: new URL('https://nomi.build/legal'), fetch: closedFetch, cookies: darkCookies, locals: { accessToken: 'tok' } } as never)).toEqual({
 			home: '/',
 			signIn: 'https://app.nomi.build/sign-in',
 			register: 'https://app.nomi.build/register',
 			waitlist: '/',
 			waitlistActive: true,
+			theme: 'dark',
+			signedIn: true,
 		});
 	});
 });

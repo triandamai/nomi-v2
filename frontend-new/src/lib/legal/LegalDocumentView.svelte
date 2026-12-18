@@ -65,8 +65,8 @@
 
 <svelte:window onscroll={follow} />
 
-<div class="legal-doc flex justify-center gap-14 px-4 pt-6 pb-10 md:px-12 md:pt-24 md:pb-40">
-	<aside class="toc sticky top-6 hidden w-58 shrink-0 self-start pt-1.5 lg:block">
+<div class="legal-doc flex justify-center gap-14 px-4 pt-6 pb-10 md:px-12 md:pt-16 md:pb-32">
+	<aside class="toc sticky top-20 hidden w-58 shrink-0 self-start pt-1.5 lg:block">
 		<PageToc label={m.legal_on_page({}, locale)} links={sections} active={active ?? sections[0]?.href} />
 	</aside>
 
@@ -151,7 +151,7 @@
 		<OperatorCard {lang} />
 	</article>
 
-	<aside class="docs sticky top-6 hidden w-58 shrink-0 self-start pt-1.5 xl:block">
+	<aside class="docs sticky top-20 hidden w-58 shrink-0 self-start pt-1.5 xl:block">
 		<PageToc label={m.legal_documents({}, locale)} links={documents} active={documents.find((doc) => doc.current)?.href} />
 	</aside>
 </div>
