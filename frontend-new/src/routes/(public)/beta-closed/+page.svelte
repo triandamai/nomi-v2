@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { ArrowRight, Download, FolderGit2, LogOut } from '@lucide/svelte';
+	import { onMount } from 'svelte';
+	import { invalidateAll } from '$app/navigation';
+	import { ArrowRight, Download, FolderGit2, LogOut, RefreshCw } from '@lucide/svelte';
 	import { enhance } from '$app/forms';
 	import { m } from '$lib/paraglide/messages';
 	import { getLocale } from '$lib/paraglide/runtime';
@@ -14,10 +16,30 @@
 	let { data, form }: PageProps = $props();
 
 	let requesting = $state(false);
+	let checking = $state(false);
 
 	const count = (value: number) => value.toLocaleString(getLocale() === 'en' ? 'en-GB' : 'id-ID');
 	const story = $derived(data.story ? m.beta_closed_story({ builders: count(data.story.builders), apps: count(data.story.apps_built), chats: count(data.story.chats) }) : m.beta_closed_story_short());
 	const exportState = $derived(form?.requested ? 'preparing' : data.dataExport.kind);
+
+	async function checkExportStatus() {
+		if (checking) return;
+		checking = true;
+		try {
+			await invalidateAll();
+		} finally {
+			checking = false;
+		}
+	}
+
+	onMount(() => {
+		const timer = setInterval(() => {
+			if (exportState === 'preparing' && document.visibilityState === 'visible') {
+				void checkExportStatus();
+			}
+		}, 4000);
+		return () => clearInterval(timer);
+	});
 </script>
 
 <svelte:head>
@@ -63,7 +85,12 @@
 					{#each data.projects as project (project.id)}
 						<li class="bc-row">
 							<span class="bc-row-icon" aria-hidden="true"><Icon icon={FolderGit2} size={16} /></span>
-							<span class="bc-row-name">{project.name}</span>
+							<span class="bc-row-info">
+								<span class="bc-row-name">{project.name}</span>
+								{#if project.workspace}
+									<span class="bc-row-ws">{project.workspace}</span>
+								{/if}
+							</span>
 							<a class="bc-row-action" href={`/projects/${encodeURIComponent(project.id)}/export`} download aria-label={m.beta_closed_project_download_label({ name: project.name })}>
 								<Icon icon={Download} size={14} />
 								<span>{m.beta_closed_project_download()}</span>
@@ -82,7 +109,13 @@
 						<span>{m.beta_closed_data_ready({ size: fileSize(data.dataExport.sizeBytes) })}</span>
 					</a>
 				{:else if exportState === 'preparing'}
-					<p class="bc-status" role="status">{m.beta_closed_data_preparing()}</p>
+					<div class="bc-preparing" role="status">
+						<p class="bc-status">{m.beta_closed_data_preparing()}</p>
+						<Button variant="secondary" size="sm" type="button" disabled={checking} onclick={checkExportStatus}>
+							<Icon icon={RefreshCw} size={13} />
+							<span>{m.beta_closed_data_check()}</span>
+						</Button>
+					</div>
 				{:else}
 					{#if exportState === 'failed' || form?.requested === false}
 						<p class="bc-status" data-tone="error" role="alert">{m.beta_closed_data_failed()}</p>
@@ -257,13 +290,32 @@
 		color: var(--nv-text-3);
 	}
 
-	.bc-row-name {
+	.bc-row-info {
+		display: flex;
 		flex: 1;
 		min-width: 0;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.bc-row-name {
 		font-size: 15px;
 		font-weight: 500;
 		line-height: 1.4;
 		overflow-wrap: anywhere;
+	}
+
+	.bc-row-ws {
+		color: var(--nv-text-3);
+		font-size: 12.5px;
+		line-height: 1.3;
+	}
+
+	.bc-preparing {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 14px;
 	}
 
 	.bc-row-action,

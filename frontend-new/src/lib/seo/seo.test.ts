@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { FACE_EYES, shapePath } from '$lib/ds/agents/shapes';
-import { SHARE_IMAGE, THEME_COLOR, absoluteUrl, jsonLd, pageMeta, shareMeta, softwareApplication } from './seo';
+import { SHARE_IMAGE, THEME_COLOR, absoluteUrl, isoDuration, jsonLd, organizationAndApp, pageMeta, shareMeta, softwareApplication } from './seo';
 
 const file = (path: string) => new URL(`../../../${path}`, import.meta.url);
 const text = (path: string) => readFileSync(file(path), 'utf8');
@@ -130,6 +130,51 @@ describe('page meta', () => {
 			url: 'https://app.nomi.build/',
 			inLanguage: 'id',
 			offers: { '@type': 'Offer', price: '0', priceCurrency: 'IDR' },
+		});
+	});
+
+	it('supports canonicalPath overrides, alternates, FAQPage, and VideoObject structured data', () => {
+		const meta = pageMeta({
+			...base,
+			origin: 'https://nomi.build',
+			pathname: '/waitlist',
+			seo: {
+				title: 'Nomi',
+				description: 'Satu chat.',
+				robots: 'index',
+				canonicalPath: '/',
+				alternates: [
+					{ hreflang: 'id', href: 'https://nomi.build/' },
+					{ hreflang: 'x-default', href: 'https://nomi.build/' },
+				],
+			},
+		});
+		expect(meta.canonical).toBe('https://nomi.build/');
+		expect(meta.tags).toContainEqual({ property: 'og:url', content: 'https://nomi.build/' });
+		expect(meta.alternates).toHaveLength(2);
+		expect(isoDuration('1:21')).toBe('PT1M21S');
+		expect(isoDuration('0:45')).toBe('PT45S');
+
+		const graph = organizationAndApp({
+			origin: 'https://nomi.build',
+			description: 'Satu chat.',
+			locale: 'id',
+			faq: [{ question: 'Apa itu Nomi?', answer: 'Kru AI.' }],
+			video: {
+				name: 'Film rilis Nomi',
+				description: 'Lihat Nomi bekerja.',
+				thumbnailUrl: '/waitlist/launch-poster.webp',
+				contentUrl: 'https://assets.nomi.build/waitlist/launch/master.m3u8',
+				duration: '1:21',
+			},
+		})['@graph'] as Array<Record<string, unknown>>;
+
+		expect(graph.some((node) => node['@type'] === 'WebSite')).toBe(true);
+		expect(graph.some((node) => node['@type'] === 'FAQPage')).toBe(true);
+		expect(graph.find((node) => node['@type'] === 'VideoObject')).toMatchObject({
+			duration: 'PT1M21S',
+			thumbnailUrl: ['https://nomi.build/waitlist/launch-poster.webp'],
+			contentUrl: 'https://assets.nomi.build/waitlist/launch/master.m3u8',
 		});
 	});
 });

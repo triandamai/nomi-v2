@@ -21,13 +21,16 @@ export const load: LayoutServerLoad = async ({ locals, cookies, fetch, url, requ
 	// A visitor at the bare front door gets the landing page (as nomi.build's old app does); anyone
 	// signed out going somewhere in particular (a deep link, an email's /?from=…) signs in first.
 	if (!locals.accessToken) {
-		if (here !== '/') {
+		const isReferralRoot = url.pathname === '/' && url.searchParams.has('ref');
+		if (here !== '/' && !isReferralRoot) {
 			if (await getMaintenance(fetch)) redirect(307, '/maintenance');
 			redirect(303, signIn);
 		}
 		const [maintenance, status] = await Promise.all([getMaintenance(fetch), getPlatformStatus(fetch, { fresh: true })]);
 		if (maintenance) redirect(307, '/maintenance');
-		redirect(303, status.beta === 'closed' ? landingUrl(url, domainsFrom(env), '/waitlist') : '/welcome');
+		const waitlistTarget = landingUrl(url, domainsFrom(env), '/waitlist');
+		const target = status.beta === 'closed' || isReferralRoot ? `${waitlistTarget}${isReferralRoot ? url.search : ''}` : '/welcome';
+		redirect(303, target);
 	}
 
 	try {

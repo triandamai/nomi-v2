@@ -40,12 +40,18 @@ export async function getPlatformStatus(fetchFn: typeof fetch, options?: { fresh
 }
 
 export async function getAccess(event: ApiEvent): Promise<Access | null> {
-	try {
-		const response = await apiFetch(event, '/api/platform/access', undefined, { signedOut: 'return' });
-		if (!response.ok) return null;
-		const body = (await response.json()) as { beta: 'open' | 'closed'; blocked: boolean; playground?: boolean; launch_date: string; story: BetaStory | null };
-		return { beta: body.beta, blocked: body.blocked, playground: body.playground ?? false, launchDate: body.launch_date, story: body.story };
-	} catch {
-		return null;
-	}
+	const locals = event.locals as App.Locals | undefined;
+	if (locals?.access) return locals.access;
+	const pending = (async (): Promise<Access | null> => {
+		try {
+			const response = await apiFetch(event, '/api/platform/access', undefined, { signedOut: 'return' });
+			if (!response.ok) return null;
+			const body = (await response.json()) as { beta: 'open' | 'closed'; blocked: boolean; playground?: boolean; launch_date: string; story: BetaStory | null };
+			return { beta: body.beta, blocked: body.blocked, playground: body.playground ?? false, launchDate: body.launch_date, story: body.story };
+		} catch {
+			return null;
+		}
+	})();
+	if (locals) locals.access = pending;
+	return pending;
 }

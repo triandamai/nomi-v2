@@ -109,6 +109,8 @@ export type EntryPage = { entries: Entry[]; total: number; page: number; per_pag
 
 export type Audience = { q?: string; status?: string; source?: string; business_type?: string; limit?: number };
 
+export type CampaignSender = 'nomi' | 'ceo';
+
 export type Campaign = {
 	id: string;
 	wave: number;
@@ -116,6 +118,7 @@ export type Campaign = {
 	body: string;
 	action_label: string;
 	action_url: string;
+	sender?: CampaignSender;
 	audience: Audience;
 	status: 'draft' | 'sending' | 'sent';
 	created_at: string;
@@ -124,6 +127,38 @@ export type Campaign = {
 	sent: number;
 	failed: number;
 	unsubscribed: number;
+};
+
+export type AdminReferralSummary = {
+	total_referrers: number;
+	total_referred_signups: number;
+	verified_referred_signups: number;
+	pending_referred_signups: number;
+	referral_share_pct: number;
+	total_prize_pool_tokens: number;
+};
+
+export type AdminReferralEntry = {
+	id: string;
+	rank: number | null;
+	email: string;
+	name: string;
+	display_name: string;
+	referral_code: string;
+	verified_referrals: number;
+	pending_referrals: number;
+	same_ip_flagged_count: number;
+	reward_tokens: number;
+	disqualified: boolean;
+	disqualified_reason: string;
+	created_at: string;
+	last_referral_at: string | null;
+};
+
+export type AdminReferralsReport = {
+	summary: AdminReferralSummary;
+	prize_tiers: { rank_from: number; rank_to: number; tokens: number }[];
+	entries: AdminReferralEntry[];
 };
 
 export type BetaAdmin = BetaState & { beta_users: number; already_on_list: number; staff: number };

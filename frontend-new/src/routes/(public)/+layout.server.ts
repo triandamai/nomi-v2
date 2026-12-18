@@ -18,6 +18,7 @@ export const load: LayoutServerLoad = async ({ cookies, fetch, locals, url }) =>
 		signIn: appHref('/sign-in', url, domains),
 		play: demoEnabled(env.PUBLIC_SHOW_DEMO) ? appHref('/play', url, domains) : null,
 		waitlistHome: waitlistHome(url.hostname, domains, status.beta),
+		waitlistActive: status.beta === 'closed',
 		turnstileSiteKey: (env.PUBLIC_TURNSTILE_SITE_KEY ?? '').trim(),
 	};
 };

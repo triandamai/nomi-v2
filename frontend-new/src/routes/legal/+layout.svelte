@@ -1,22 +1,53 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import '$lib/ui/tokens.css';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { page } from '$app/state';
+	import { Moon, Sun } from '@lucide/svelte';
+	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import { m } from '$lib/paraglide/messages';
-	import LandingNav from '$lib/landing/LandingNav.svelte';
-	import LandingFooter from '$lib/landing/LandingFooter.svelte';
-	import { legalLang } from '$lib/legal/links';
-	import { legalFooterColumns } from '$lib/legal/footer';
+	import { legalHref, legalLang } from '$lib/legal/links';
+	import { applyTheme } from '$lib/theme';
+	import PublicShell from '$lib/ui/shells/PublicShell.svelte';
 
-	// The legal pages wear the landing page's own nav and footer (docs/ux/work/legal: "follow the
-	// current style landing page"), in the document's language, and follow the person's theme: the
-	// landing's colours (`--lp-*`) are pointed at the app's tokens here, so both themes work.
-	// The footer's languages switch the document's language (`?lang=`), the binding one being Indonesian.
 	let { data, children } = $props();
+
+	let themeOverride = $state<'light' | 'dark' | null>(null);
+	const theme = $derived(themeOverride ?? data.theme);
+
+	$effect(() => {
+		if (themeOverride && data.theme === themeOverride) themeOverride = null;
+	});
+
+	async function toggleTheme() {
+		const prev = theme;
+		const next: 'light' | 'dark' = prev === 'dark' ? 'light' : 'dark';
+		themeOverride = next;
+		applyTheme(next);
+		try {
+			const res = await fetch('/waitlist/theme', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ theme: next }),
+			});
+			if (res.ok) {
+				await invalidateAll();
+				return;
+			}
+		} catch {
+			themeOverride = prev === data.theme ? null : prev;
+			applyTheme(prev);
+			return;
+		}
+		themeOverride = prev === data.theme ? null : prev;
+		applyTheme(prev);
+	}
+
 	const lang = $derived(legalLang(page.url.searchParams.get('lang')));
 	const locale = $derived({ locale: lang });
-	const languages = $derived([
-		{ locale: 'id', label: m.legal_lang_id({}, locale), current: lang === 'id' },
-		{ locale: 'en', label: m.legal_lang_en({}, locale), current: lang === 'en' },
+	const otherLang = $derived(lang === 'en' ? 'id' : 'en');
+	const legalHubHref = $derived(lang === 'en' ? '/legal?lang=en' : '/legal');
+	const nav = $derived([
+		{ label: m.public_nav_manifesto({}, locale), href: '/manifesto', current: false },
 	]);
 
 	function switchLanguage(next: string) {
@@ -27,54 +58,138 @@
 	}
 </script>
 
-<div class="legal-site flex min-h-screen flex-col bg-bg text-text">
-	<div class="chrome">
-		<LandingNav
-			home={m.landing_home({}, locale)}
-			homeHref={data.home}
-			label={m.landing_nav_label({}, locale)}
-			links={[
-				{ href: `${data.home}#cara-kerja`, label: m.landing_nav_how({}, locale) },
-				{ href: `${data.home}#kru`, label: m.landing_nav_crew({}, locale) },
-				{ href: `${data.home}#tanya`, label: m.landing_nav_faq({}, locale) },
-			]}
-			signIn={{ href: data.signIn, label: m.landing_sign_in({}, locale) }}
-			tryFree={data.waitlistActive ? { href: data.waitlist, label: m.waitlist_form_submit({}, locale) } : { href: data.register, label: m.landing_try_free({}, locale) }}
-		/>
-	</div>
-	<main class="flex-1">{@render children()}</main>
-	<div class="chrome border-t border-border md:border-t-0">
-		<LandingFooter
-			home={m.landing_home({}, locale)}
-			homeHref={data.home}
-			navLabel={m.landing_footer_nav({}, locale)}
-			tagline={m.landing_footer_tagline({}, locale)}
-			columns={legalFooterColumns(data.home, lang)}
-			legal={m.landing_footer_legal({ year: String(new Date().getFullYear()) }, locale)}
-			languageLabel={m.landing_footer_language({}, locale)}
-			{languages}
-			onlanguage={switchLanguage}
-		/>
-	</div>
+<div class="lg-root" data-nv-root data-theme={theme}>
+	<PublicShell
+		homeHref={data.home}
+		homeLabel={m.public_home({}, locale)}
+		navLabel={m.public_nav_label({}, locale)}
+		{nav}
+	>
+		{#snippet trailing()}
+			<button
+				type="button"
+				class="lg-link lg-theme"
+				aria-label={theme === 'dark' ? m.home_nav_theme_light({}, locale) : m.home_nav_theme_dark({}, locale)}
+				aria-pressed={theme === 'dark'}
+				onclick={toggleTheme}
+			>
+				<Icon icon={theme === 'dark' ? Sun : Moon} size={16} />
+			</button>
+			<button
+				type="button"
+				class="lg-link"
+				aria-label={m.public_language({}, locale)}
+				onclick={() => switchLanguage(otherLang)}
+			>
+				{otherLang.toUpperCase()}
+			</button>
+		{/snippet}
+		{#snippet footer()}
+			<div class="lg-footer">
+				<span>{m.public_footer_line({}, locale)}</span>
+				<nav class="lg-footer-links" aria-label={m.public_nav_label({}, locale)}>
+					<a href="/manifesto">{m.public_nav_manifesto({}, locale)}</a>
+					<a href={legalHref('ketentuan', lang)}>{m.public_footer_terms({}, locale)}</a>
+					<a href={legalHref('privasi', lang)}>{m.public_footer_privacy({}, locale)}</a>
+					{#if !data.waitlistActive}
+						<a href={legalHubHref}>{m.legal_nav_all({}, locale)}</a>
+					{/if}
+					{#if !data.signedIn && !data.waitlistActive}
+						<a href={data.signIn}>{m.public_sign_in({}, locale)}</a>
+					{/if}
+				</nav>
+			</div>
+		{/snippet}
+		{@render children()}
+	</PublicShell>
 </div>
 
 <style>
-	/* The landing's colours (landing.css, Figma's variables) as the app's tokens, so its nav and
-	   footer follow the theme like the rest of these pages. */
-	.legal-site {
-		--lp-text: var(--nm-text);
-		--lp-text-2: var(--nm-text-2);
-		--lp-text-3: var(--nm-text-3);
-		--lp-bg-muted: var(--nm-surface-2);
-		--lp-border-subtle: var(--nm-border);
-		--lp-primary: var(--nm-text);
-		--lp-primary-fg: var(--nm-bg);
-		--lp-focus: var(--nm-focus);
-		--lp-radius-sm: var(--nm-radius-sm);
+	.lg-root {
+		min-height: 100svh;
+		font-family: var(--nm-sans);
+		-webkit-font-smoothing: antialiased;
+	}
+
+	.lg-root :global(.ps-root) {
+		--ps-column: min(980px, 100% - 2 * var(--ps-gutter));
+	}
+
+	.lg-link {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 40px;
+		min-height: 36px;
+		padding-inline: 10px;
+		border: 0;
+		border-radius: var(--nv-r-md);
+		background: transparent;
+		color: var(--nv-text-2);
+		font: inherit;
+		font-size: 14px;
+		font-weight: 500;
+		text-decoration: none;
+		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			background-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) ease;
+	}
+
+	.lg-theme {
+		min-width: 36px;
+		padding-inline: 8px;
+	}
+
+	.lg-link:hover {
+		background: var(--nv-surface-hover);
+		color: var(--nv-text);
+	}
+
+	.lg-link:active {
+		transform: scale(0.97);
+	}
+
+	.lg-footer {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 12px 24px;
+	}
+
+	.lg-footer-links {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px 18px;
+	}
+
+	.lg-footer-links a {
+		display: inline-flex;
+		min-height: 32px;
+		align-items: center;
+		color: var(--nv-text-2);
+		text-decoration: none;
+	}
+
+	.lg-footer-links a:hover {
+		color: var(--nv-text);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.lg-link:active {
+			transform: none;
+		}
 	}
 
 	@media print {
-		.chrome {
+		.lg-root :global(.ps-bar),
+		.lg-root :global(.ps-footer),
+		.lg-root :global(.ps-aura) {
 			display: none;
 		}
 	}

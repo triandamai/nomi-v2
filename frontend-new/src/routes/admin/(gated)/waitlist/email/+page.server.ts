@@ -19,6 +19,7 @@ export const actions: Actions = {
 			body: field(form, 'body'),
 			action_label: field(form, 'action_label'),
 			action_url: field(form, 'action_url'),
+			sender: field(form, 'sender') === 'ceo' ? 'ceo' : 'nomi',
 			audience: audienceFrom(form),
 		};
 		if (!draft.subject) return refuse('draft', m.admin_waitlist_subject_required());

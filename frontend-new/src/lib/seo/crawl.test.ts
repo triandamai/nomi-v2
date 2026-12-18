@@ -46,6 +46,24 @@ describe('sitemap.xml', () => {
 		expect(landing).toContain('<loc>https://nomi.build/manifesto</loc>');
 		expect(landing).toContain('<loc>https://nomi.build/legal/privasi</loc>');
 		expect(landing).not.toContain('sign-in');
+		expect(landing).toContain('hreflang="en" href="https://nomi.build/legal/privasi?lang=en"');
 		expect(landing.startsWith('<?xml version="1.0" encoding="UTF-8"?>')).toBe(true);
+	});
+
+	it('deduplicates /waitlist on landing and hides /sign-in & /register on app when waitlist mode is active', () => {
+		const landing = sitemapXml(new URL('https://nomi.build/sitemap.xml'), split, { waitlistActive: true });
+		expect(landing).toContain('<loc>https://nomi.build/</loc>');
+		expect(landing).not.toContain('<loc>https://nomi.build/waitlist</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/manifesto</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/legal/ketentuan</loc>');
+		expect(landing).toContain('<loc>https://nomi.build/legal/privasi</loc>');
+		expect(landing).not.toContain('<loc>https://nomi.build/legal</loc>');
+		expect(landing).not.toContain('/legal/cookie');
+		expect(landing).not.toContain('/legal/penggunaan');
+
+		const app = sitemapXml(new URL('https://app.nomi.build/sitemap.xml'), split, { waitlistActive: true });
+		expect(app).not.toContain('/sign-in');
+		expect(app).not.toContain('/register');
+		expect(app).toContain('<loc>https://app.nomi.build/play</loc>');
 	});
 });

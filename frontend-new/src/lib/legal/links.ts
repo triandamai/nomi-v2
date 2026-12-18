@@ -5,6 +5,10 @@
 export const LEGAL_SLUGS = ['privasi', 'ketentuan', 'penggunaan', 'pembayaran', 'cookie', 'ai', 'sub-pemroses', 'laporan', 'penyelenggara'] as const;
 export type KnownLegalSlug = (typeof LEGAL_SLUGS)[number];
 
+/** During waitlist launch, only Terms of Service and Privacy Policy are displayed publicly. */
+export const WAITLIST_LEGAL_SLUGS = ['ketentuan', 'privasi'] as const;
+export const isWaitlistLegalSlug = (slug: string): boolean => slug === 'ketentuan' || slug === 'privasi';
+
 /** Indonesian is the binding version; English is a translation. */
 export const LEGAL_LANGS = ['id', 'en'] as const;
 export type LegalLang = (typeof LEGAL_LANGS)[number];

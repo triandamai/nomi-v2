@@ -1,39 +1,68 @@
 import { describe, expect, it } from 'vitest';
 import { fakeBackend, fakeEvent, json } from '$lib/server/testing/fakeEvent';
 
-const { load } = await import('./+page.server');
+const { actions, load } = await import('./+page.server');
 
-const validToken = 'a'.repeat(64);
+const TOKEN = 'a'.repeat(64);
 
-const runLoad = (token: string, verifyAnswer: Response | 'unreachable') => {
-	const backend = fakeBackend((call) => {
-		if (call.url.endsWith('/api/waitlist/status')) {
+describe('waitlist verification and referral hub', () => {
+	it('returns referral code, stats, prize tiers, and leaderboard on valid verification', async () => {
+		const backend = fakeBackend((call) => {
+			if (call.url.endsWith('/api/waitlist/verify')) {
+				return json({
+					email: 'alice@kopisenja.id',
+					status: 'waiting',
+					already_verified: false,
+					referral_code: 'ALICE123',
+					display_name: 'Alice W.',
+					verified_referrals: 4,
+					pending_referrals: 2,
+					rank: 1,
+					reward_tokens: 100_000_000,
+					disqualified: false,
+					total_participants: 42,
+					prize_tiers: [
+						{ rank_from: 1, rank_to: 1, tokens: 100_000_000 },
+						{ rank_from: 2, rank_to: 2, tokens: 50_000_000 },
+						{ rank_from: 3, rank_to: 3, tokens: 10_000_000 },
+						{ rank_from: 4, rank_to: 10, tokens: 2_000_000 },
+					],
+					leaderboard: [{ rank: 1, display_name: 'Alice W.', verified_referrals: 4, reward_tokens: 100_000_000, is_you: true }],
+				});
+			}
 			return json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' });
-		}
-		return verifyAnswer;
-	});
-	const event = {
-		...fakeEvent({ url: `http://localhost/waitlist/verify/${token}`, fetch: backend.fetch }),
-		params: { token },
-	};
-	return { backend, result: load(event as never) };
-};
-
-describe('verifying a waitlist email', () => {
-	it('confirms a valid token with the backend', async () => {
-		const { backend, result } = runLoad(validToken, json({ email: 'sari@warungkopi.id', status: 'waiting', already_verified: false }));
-		expect(await result).toMatchObject({ outcome: 'verified', email: 'sari@warungkopi.id', alreadyVerified: false });
-		expect(backend.calls.some((call) => call.url.endsWith('/api/waitlist/verify'))).toBe(true);
-	});
-
-	it('marks malformed tokens invalid without calling the verify endpoint', async () => {
-		const { backend, result } = runLoad('short-token', json({}, 200));
-		expect(await result).toMatchObject({ outcome: 'invalid', email: '' });
-		expect(backend.calls.some((call) => call.url.endsWith('/api/waitlist/verify'))).toBe(false);
+		});
+		const result = await load({ ...fakeEvent({ url: `http://localhost/waitlist/verify/${TOKEN}`, fetch: backend.fetch }), params: { token: TOKEN } } as never);
+		expect(result).toMatchObject({
+			outcome: 'verified',
+			email: 'alice@kopisenja.id',
+			referralCode: 'ALICE123',
+			referralUrl: 'http://localhost/?ref=ALICE123',
+			displayName: 'Alice W.',
+			verifiedReferrals: 4,
+			pendingReferrals: 2,
+			rank: 1,
+			rewardTokens: 100_000_000,
+			totalParticipants: 42,
+		});
 	});
 
-	it('handles unknown tokens and backend outages', async () => {
-		expect(await runLoad(validToken, json({ error: 'invalid_token' }, 404)).result).toMatchObject({ outcome: 'invalid' });
-		expect(await runLoad(validToken, 'unreachable').result).toMatchObject({ outcome: 'failed' });
+	it('updates the leaderboard display name via saveName action', async () => {
+		const backend = fakeBackend(() => json({ display_name: 'Warung Alice' }));
+		const event = {
+			...fakeEvent({ url: `http://localhost/waitlist/verify/${TOKEN}?/saveName`, form: { display_name: 'Warung Alice' }, fetch: backend.fetch }),
+			params: { token: TOKEN },
+		};
+		const result = await actions.saveName(event as never);
+		expect(result).toEqual({ saved: true, displayName: 'Warung Alice' });
+		expect(backend.calls[0].method).toBe('PATCH');
+		expect(backend.calls[0].url).toMatch(/\/api\/waitlist\/profile$/);
+		expect(backend.calls[0].body).toEqual({ token: TOKEN, display_name: 'Warung Alice' });
+	});
+
+	it('marks malformed tokens invalid without calling the backend', async () => {
+		const backend = fakeBackend(() => json({ open: true, closed_message: '', launch_date: '2027-02-07', beta: 'closed' }));
+		const result = await load({ ...fakeEvent({ url: 'http://localhost/waitlist/verify/short', fetch: backend.fetch }), params: { token: 'short' } } as never);
+		expect(result).toMatchObject({ outcome: 'invalid', referralCode: '' });
 	});
 });

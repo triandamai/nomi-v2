@@ -75,45 +75,155 @@ function ico(png, size) {
 
 const font = async (path) => (await readFile(`${root}node_modules/${path}`)).toString('base64');
 const geist = await font('@fontsource-variable/geist/files/geist-latin-wght-normal.woff2');
+const ogLogo = (await readFile(`${root}static/brand/nomi-logo-light.webp`)).toString('base64');
+const ogHomeShot = (await readFile(`${root}static/waitlist/home-desktop-light-en.webp`)).toString('base64');
 
-// The crew around Nomi: [agent, centre x, centre y, size, tilt in degrees], in the image's pixels.
-const CLUSTER = [
-	['koda', 640, 120, 96, -8],
-	['dana', 1090, 110, 104, 10],
-	['kala', 1120, 300, 84, -6],
-	['rena', 1080, 500, 100, 8],
-	['tara', 910, 565, 84, -10],
-	['maya', 700, 545, 92, 6],
-	['raga', 600, 400, 72, -4],
-	['sora', 760, 70, 72, 12],
-	['iris', 960, 60, 64, -12],
-	['supervisor', 575, 545, 56, 0],
-	['personality', 575, 255, 60, 14],
-	['nomi', 870, 310, 300, 0],
-];
+const CREW_STRIP = ['nomi', 'koda', 'dana', 'kala'];
 
 const svgBox = (agent, size, extra = '') => `<svg width="${size}" height="${size}" viewBox="0 0 ${SHAPE_VIEW} ${SHAPE_VIEW}" ${extra}>${mascot(agent, { id: `${agent}-${size}` })}</svg>`;
 
 const ogHtml = `<!doctype html><html><head><style>
 @font-face { font-family: Geist; src: url(data:font/woff2;base64,${geist}) format('woff2'); font-weight: 100 900; }
 * { margin: 0; box-sizing: border-box; }
-body { width: ${OG.width}px; height: ${OG.height}px; background: ${PAGE}; font-family: Geist, sans-serif; position: relative; overflow: hidden; }
-.copy { position: absolute; left: 80px; top: 0; bottom: 0; width: 470px; display: flex; flex-direction: column; justify-content: center; gap: 28px; }
-h1 { font-size: 128px; font-weight: 800; letter-spacing: -0.05em; line-height: 0.9; color: ${INK}; }
-p { font-size: 40px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.2; color: ${INK_2}; }
-.m { position: absolute; }
+body {
+	width: ${OG.width}px;
+	height: ${OG.height}px;
+	padding: 14px;
+	display: flex;
+	gap: 14px;
+	background: #FFFFFF;
+	font-family: Geist, sans-serif;
+	overflow: hidden;
+	color: ${INK};
+	-webkit-font-smoothing: antialiased;
+}
+.sheet-copy {
+	width: 502px;
+	flex-shrink: 0;
+	border-radius: 18px;
+	border: 1px solid rgba(20, 20, 18, 0.09);
+	background: #FFFFFF;
+	padding: 46px 44px 42px;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+}
+.brand {
+	display: flex;
+	align-items: center;
+}
+.logo {
+	height: 44px;
+	width: auto;
+	display: block;
+}
+.hero {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+}
+h1 {
+	font-size: 52px;
+	font-weight: 650;
+	letter-spacing: -0.042em;
+	line-height: 1.06;
+	color: #111210;
+}
+.foot {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+}
+.crew-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 7px 12px;
+	border-radius: 999px;
+	background: #FFFFFF;
+	border: 1px solid rgba(20, 20, 18, 0.09);
+}
+.crew-item {
+	display: inline-flex;
+	width: 24px;
+	height: 24px;
+	align-items: center;
+	justify-content: center;
+}
+.domain {
+	font-size: 16px;
+	font-weight: 600;
+	letter-spacing: -0.015em;
+	color: #16A34A;
+}
+.sheet-preview {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	border-radius: 18px;
+	border: 1px solid rgba(20, 20, 18, 0.09);
+	background: #FFFFFF;
+}
+.aura {
+	position: absolute;
+	inset: 0;
+	background:
+		radial-gradient(560px 400px at 78% 10%, rgba(52, 211, 153, 0.32), transparent 68%),
+		radial-gradient(500px 380px at 96% 84%, rgba(56, 189, 248, 0.26), transparent 65%),
+		radial-gradient(460px 360px at 14% 94%, rgba(251, 191, 36, 0.22), transparent 68%),
+		radial-gradient(420px 320px at 18% 10%, rgba(167, 139, 250, 0.20), transparent 66%);
+}
+.window {
+	position: absolute;
+	left: 48px;
+	top: 44px;
+	width: 640px;
+	height: 576px;
+	padding-top: 6px;
+	border-radius: 18px 0 0 0;
+	overflow: hidden;
+	background: #FAFAF9;
+	border: 1px solid rgba(20, 20, 18, 0.10);
+	border-right: 0;
+	border-bottom: 0;
+	box-shadow:
+		-12px 20px 56px rgba(15, 23, 20, 0.11),
+		-2px 4px 14px rgba(15, 23, 20, 0.05);
+}
+.window img {
+	width: 920px;
+	height: auto;
+	display: block;
+	margin-left: -206px;
+	margin-top: -10px;
+}
 </style></head><body>
-<div class="copy"><h1>nomi</h1><p>You talk.<br>Nomi’s crew gets it done.</p></div>
-${CLUSTER.map(([agent, x, y, size, tilt]) => `<div class="m" style="left:${x - size / 2}px;top:${y - size / 2}px;transform:rotate(${tilt}deg)">${svgBox(agent, size)}</div>`).join('\n')}
+<div class="sheet-copy">
+	<div class="brand">
+		<img class="logo" src="data:image/webp;base64,${ogLogo}" alt="Nomi" />
+	</div>
+	<div class="hero">
+		<h1>Build the app<br>your business<br>needs.</h1>
+	</div>
+	<div class="foot">
+		<div class="crew-pill">
+			${CREW_STRIP.map((agent) => `<span class="crew-item">${svgBox(agent, 22)}</span>`).join('')}
+		</div>
+	</div>
+</div>
+<div class="sheet-preview">
+	<div class="aura"></div>
+	<div class="window">
+		<img src="data:image/webp;base64,${ogHomeShot}" alt="Nomi home workspace" />
+	</div>
+</div>
 </body></html>`;
 
 const tile = (size) => `<!doctype html><html><head><style>* { margin: 0; } body { width: ${size}px; height: ${size}px; background: ${PAGE}; display: grid; place-items: center; }</style></head>
 <body>${svgBox('nomi', Math.round(size * TILE_FILL))}</body></html>`;
 const bare = (size) => `<!doctype html><html><head><style>* { margin: 0; } body { background: transparent; }</style></head>
 <body><svg width="${size}" height="${size}" viewBox="${FAVICON_VIEW}">${mascot('nomi')}</svg></body></html>`;
-
-const missing = CREW.map((member) => member.id).filter((id) => !CLUSTER.some(([agent]) => agent === id));
-if (missing.length) throw new Error(`The preview image leaves out ${missing.join(', ')}`);
 
 await mkdir(`${root}static`, { recursive: true });
 await writeFile(out('favicon.svg'), favicon);
@@ -135,4 +245,4 @@ for (const [file, size] of Object.entries(ICON_SIZES)) {
 }
 await shoot(ogHtml, OG.width, OG.height, 'og-image.png');
 await browser.close();
-console.log(`static/: favicon.svg, favicon.ico, ${Object.keys(ICON_SIZES).join(', ')}, og-image.png (${missing.length ? '' : `${CREW.length} crew`})`);
+console.log(`static/: favicon.svg, favicon.ico, ${Object.keys(ICON_SIZES).join(', ')}, og-image.png (${CREW_STRIP.length} crew)`);

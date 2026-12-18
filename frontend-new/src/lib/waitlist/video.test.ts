@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { launchVideoFromEnv, parseLaunchVideo } from './video';
+import { launchVideoFromEnv, parseLaunchVideo, resolveLaunchVideo } from './video';
 
 describe('parseLaunchVideo', () => {
 	it('parses an HLS .m3u8 stream on Cloudflare R2 with optional MP4 fallback, poster, duration, and captions', () => {
@@ -156,5 +156,29 @@ describe('launchVideoFromEnv', () => {
 		expect(resolved.showStage).toBe(true);
 		expect(resolved.video?.kind).toBe('hls');
 		expect(resolved.video?.duration).toBe('1:45');
+	});
+});
+
+describe('resolveLaunchVideo', () => {
+	it('falls back to a streaming HLS video configured in Admin heroAssetUrl when env URL is unset', () => {
+		const resolved = resolveLaunchVideo({}, 'https://assets.nomi.build/waitlist/launch/master.m3u8');
+		expect(resolved.showStage).toBe(true);
+		expect(resolved.fromHeroAsset).toBe(true);
+		expect(resolved.video).toEqual({
+			kind: 'hls',
+			src: 'https://assets.nomi.build/waitlist/launch/master.m3u8',
+			poster: '/waitlist/launch-poster.webp',
+			captions: [],
+		});
+	});
+
+	it('prefers PUBLIC_WAITLIST_VIDEO_URL over heroAssetUrl when both are set', () => {
+		const resolved = resolveLaunchVideo(
+			{ PUBLIC_WAITLIST_VIDEO_URL: 'https://media.nomi.build/waitlist/launch/master.m3u8' },
+			'https://assets.nomi.build/waitlist/other.mp4',
+		);
+		expect(resolved.fromHeroAsset).toBeUndefined();
+		expect(resolved.video?.kind).toBe('hls');
+		expect(resolved.video && 'src' in resolved.video ? resolved.video.src : '').toBe('https://media.nomi.build/waitlist/launch/master.m3u8');
 	});
 });

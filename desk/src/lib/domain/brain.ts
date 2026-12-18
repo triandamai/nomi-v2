@@ -467,6 +467,7 @@ export const DESIGN_SKILLS: DesignSkillDoc[] = [
 	{ name: 'design-system', group: 'nomi', use: 'Nomi DS v4 structure, user stories, Rule 0 and the "not X, use Y" rules. Loads for any UI work in frontend-new or desk.' },
 	{ name: 'nomi-ui-flows', group: 'nomi', use: 'Screenshot-captured .flow.json schema, npm run flows:snap Dark & Light WebP capture workflow, connected flow arrows, and /flows verification (zero .pen in docs/ux/flows/).' },
 	{ name: 'nomi-interface-craft', group: 'nomi', use: 'Judgment and v4 values learned from the Interfaces magazine: when to animate, motion tokens, multi-step flows, sheets, gates, forms and the hand-off checklist.' },
+	{ name: 'nomi-design-taste', group: 'nomi', use: 'Product-owner design taste distilled from visual reviews: pure-white aura surfaces, zero shadow/scrim slide drawers, Crew terminology, optical centering, and minimalist OG/card craft.' },
 	{ name: 'final-visual-gate', group: 'nomi', use: 'Zero-tolerance final visual, alignment, overflow, and interactive QA gate across Desktop, Tablet, Mobile, and 320px reflow in Light and Dark modes.' },
 	{ name: 'build-design', group: 'nomi', use: 'Turn a Figma frame or a design image into UI built from $lib/ui tokens and components.' },
 	{ name: 'better-interface', group: 'craft', use: 'One ranked review of a screen or flow across accessibility, layout, writing, type, colour, UI and motion.' },
