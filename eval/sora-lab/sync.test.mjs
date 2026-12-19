@@ -558,6 +558,131 @@ describe('pushToPortal', () => {
 		assert.equal(summary.errors.length, 1);
 		assert.equal(summary.errors[0].slug, 'alpha');
 	});
+
+	it('propagates v2 real brand_name, schema_version, and spec_sha256 and re-uploads when brand-system.json changes with same hero', async () => {
+		const root = makeTempDir();
+		const referencesDir = path.join(root, 'references');
+		fs.mkdirSync(referencesDir, { recursive: true });
+
+		const heroBytes = Buffer.concat([PNG_1X1, Buffer.from('stable-hero')]);
+		const heroSha = sha256Hex(heroBytes);
+
+		const linearDir = path.join(referencesDir, 'linear-app');
+		fs.mkdirSync(path.join(linearDir, 'crawl'), { recursive: true });
+		fs.writeFileSync(path.join(linearDir, 'crawl', 'hero.png'), heroBytes);
+		const linearSpec = {
+			schema_version: 2,
+			profile: { brand_name: 'Linear' },
+			overview: { title: 'Linear — Plan and build products', brand_name: 'Linear Fallback', mode: 'dark', vertical: 'saas' },
+			colours: { baseline: { ground: '#08090a', surface: '#121316', ink: '#f7f8f8', accent: '#5e6ad2' } },
+			typography: { highlights: { display_font: 'Inter Display', body_font: 'Inter' } },
+		};
+		const linearSpecText = JSON.stringify(linearSpec);
+		fs.writeFileSync(path.join(linearDir, 'brand-system.json'), linearSpecText);
+		const linearSpecSha = sha256Hex(linearSpecText);
+
+		const overviewDir = path.join(referencesDir, 'overview-brand');
+		fs.mkdirSync(path.join(overviewDir, 'crawl'), { recursive: true });
+		fs.writeFileSync(path.join(overviewDir, 'crawl', 'hero.png'), heroBytes);
+		const overviewSpec = {
+			schema_version: 2,
+			overview: { brand_name: 'Raycast', title: 'Raycast Marketing', mode: 'dark', vertical: 'devtool' },
+			colours: { baseline: { ground: '#07080a', surface: '#111216', ink: '#ffffff', accent: '#ff6363' } },
+		};
+		const overviewSpecText = JSON.stringify(overviewSpec);
+		fs.writeFileSync(path.join(overviewDir, 'brand-system.json'), overviewSpecText);
+		const overviewSpecSha = sha256Hex(overviewSpecText);
+
+		const compressFn = (p) => {
+			const bytes = fs.readFileSync(p);
+			return { bytes, mime: 'image/webp', sha256: sha256Hex(bytes), compressed: true };
+		};
+
+		const uploadedInitial = [];
+		const first = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			referencesDir,
+			compressFn,
+			fetchImpl: async (url, init = {}) => {
+				if (url.endsWith('/manifest')) {
+					return createJsonResponse(200, { references: {}, tournament_id: null, vote_count: 0 });
+				}
+				const ref = JSON.parse(init.body).reference;
+				uploadedInitial.push(ref);
+				return createJsonResponse(200, { ok: true, slug: ref.slug, hero_sha256: ref.hero_sha256 });
+			},
+		});
+
+		assert.equal(first.references_uploaded, 2);
+		const linearPayload = uploadedInitial.find((r) => r.slug === 'linear-app');
+		assert.equal(linearPayload.name, 'Linear');
+		assert.equal(linearPayload.title, 'Linear');
+		assert.equal(linearPayload.schema_version, 2);
+		assert.equal(linearPayload.spec_sha256, linearSpecSha);
+
+		const overviewPayload = uploadedInitial.find((r) => r.slug === 'overview-brand');
+		assert.equal(overviewPayload.name, 'Raycast');
+		assert.equal(overviewPayload.title, 'Raycast');
+		assert.equal(overviewPayload.schema_version, 2);
+		assert.equal(overviewPayload.spec_sha256, overviewSpecSha);
+
+		const second = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			referencesDir,
+			compressFn,
+			fetchImpl: async (url) => {
+				if (url.endsWith('/manifest')) {
+					return createJsonResponse(200, {
+						references: {
+							'linear-app': { hero_sha256: heroSha, spec_sha256: linearSpecSha },
+							'overview-brand': { hero_sha256: heroSha, spec_sha256: overviewSpecSha },
+						},
+						tournament_id: null,
+						vote_count: 0,
+					});
+				}
+				throw new Error(`Unexpected upload: ${url}`);
+			},
+		});
+		assert.equal(second.references_uploaded, 0);
+		assert.equal(second.references_skipped, 2);
+
+		const updatedLinearSpec = { ...linearSpec, profile: { brand_name: 'Linear Orbit' } };
+		const updatedLinearSpecText = JSON.stringify(updatedLinearSpec);
+		fs.writeFileSync(path.join(linearDir, 'brand-system.json'), updatedLinearSpecText);
+		const updatedLinearSpecSha = sha256Hex(updatedLinearSpecText);
+
+		const uploadedAfterSpecChange = [];
+		const third = await pushToPortal({
+			portalUrl: 'https://portal.test',
+			token: 'npt_tok',
+			referencesDir,
+			compressFn,
+			fetchImpl: async (url, init = {}) => {
+				if (url.endsWith('/manifest')) {
+					return createJsonResponse(200, {
+						references: {
+							'linear-app': { hero_sha256: heroSha, spec_sha256: linearSpecSha },
+							'overview-brand': { hero_sha256: heroSha, spec_sha256: overviewSpecSha },
+						},
+						tournament_id: null,
+						vote_count: 0,
+					});
+				}
+				const ref = JSON.parse(init.body).reference;
+				uploadedAfterSpecChange.push(ref);
+				return createJsonResponse(200, { ok: true, slug: ref.slug, hero_sha256: ref.hero_sha256 });
+			},
+		});
+
+		assert.equal(third.references_uploaded, 1);
+		assert.equal(third.references_skipped, 1);
+		assert.equal(uploadedAfterSpecChange[0].slug, 'linear-app');
+		assert.equal(uploadedAfterSpecChange[0].name, 'Linear Orbit');
+		assert.equal(uploadedAfterSpecChange[0].spec_sha256, updatedLinearSpecSha);
+	});
 });
 
 describe('pullFromPortal', () => {

@@ -9,7 +9,9 @@ import {
 	detectImageMime,
 	isSafeSlug,
 	normalizeIncomingVote,
+	pickBrandSystemModules,
 	sanitizeExpertId,
+	searchSoraReferences,
 	type SoraDeckResponse,
 	type SoraExpertStat,
 	type SoraHealthResponse,
@@ -17,6 +19,8 @@ import {
 	type SoraLeaderboardRow,
 	type SoraReferenceDetail,
 	type SoraReferenceSummary,
+	type SoraSearchCandidate,
+	type SoraSearchResponse,
 	type SoraSubjectType,
 	type SoraTournamentResponse,
 	type SoraVoteEvent,
@@ -303,10 +307,54 @@ export async function listSoraReferences(filter?: {
 	return { total: references.length, verticals, tiers, references };
 }
 
+const V2_PASSTHROUGH_KEYS = [
+	'schema_version',
+	'llm_enriched',
+	'vision_model',
+	'profile',
+	'data_display',
+	'colours',
+	'typography',
+	'surfaces',
+	'elevation',
+	'interactions',
+	'icons',
+	'page_sections',
+	'media',
+] as const;
+
+function mergeV2Normalized(
+	baseNormalized: Record<string, unknown>,
+	brandSystem: Record<string, unknown>,
+): Record<string, unknown> {
+	const out: Record<string, unknown> = { ...baseNormalized };
+	for (const key of V2_PASSTHROUGH_KEYS) {
+		if (!Object.prototype.hasOwnProperty.call(brandSystem, key)) continue;
+		const bsVal = brandSystem[key];
+		const normVal = out[key];
+		if (
+			bsVal &&
+			typeof bsVal === 'object' &&
+			!Array.isArray(bsVal) &&
+			normVal &&
+			typeof normVal === 'object' &&
+			!Array.isArray(normVal)
+		) {
+			out[key] = { ...(bsVal as Record<string, unknown>), ...(normVal as Record<string, unknown>) };
+		} else if (normVal === undefined) {
+			out[key] = bsVal;
+		}
+	}
+	return out;
+}
+
 /**
- * Loads the full brand system, taste card, and metadata for one reference slug.
+ * Loads the brand system (optionally module-sliced), taste card, and metadata for one reference slug.
  */
-export async function getSoraReferenceDetail(slug: string): Promise<SoraReferenceDetail | null> {
+export async function getSoraReferenceDetail(
+	slug: string,
+	opts?: { modules?: string[] | null },
+): Promise<SoraReferenceDetail | null> {
 	if (!isSafeSlug(slug)) return null;
 	const [row] = await sql()`
 		SELECT slug, name, title, source_url, vertical, tier, mode, summary, best_for,
@@ -320,16 +368,29 @@ export async function getSoraReferenceDetail(slug: string): Promise<SoraReferenc
 	const goldenSlugs = resolveGoldenSlugSet(latest ? asObject(latest.payload) : null);
 	const sha = strNull(row.hero_sha256);
 	const heroUrl = heroUrlFor(slug, sha);
-	const normalized = { ...asObject(row.normalized_brand_system) };
+	const fullBrandSystem = asObject(row.brand_system);
+	const rawNormalized = asObject(row.normalized_brand_system);
+	const requestedModules = Array.isArray(opts?.modules) ? opts.modules.filter((m) => typeof m === 'string' && m.trim()) : [];
+	const brandSystem =
+		requestedModules.length > 0 ? pickBrandSystemModules(fullBrandSystem, requestedModules) : fullBrandSystem;
+	const normalized =
+		requestedModules.length > 0
+			? pickBrandSystemModules(mergeV2Normalized(rawNormalized, fullBrandSystem), requestedModules)
+			: mergeV2Normalized(rawNormalized, fullBrandSystem);
 	if (heroUrl) normalized.hero_image_url = heroUrl;
+
+	const summary = mapRefSummary(row as Row, goldenSlugs);
+	const rawMeta = asObject(row.metadata);
+	const brandName = str(rawMeta.brand_name) || summary.name || summary.title;
 
 	return {
 		slug,
 		metadata: {
-			...asObject(row.metadata),
-			...mapRefSummary(row as Row, goldenSlugs),
+			...rawMeta,
+			...summary,
+			brand_name: brandName,
 		},
-		brand_system: asObject(row.brand_system),
+		brand_system: brandSystem,
 		normalized_brand_system: normalized,
 		taste_card: str(row.taste_card),
 		images: heroUrl ? [heroUrl] : [],
@@ -395,7 +456,9 @@ export async function upsertSoraReference(
 	if (heroUrl) normalizedBrand.hero_image_url = heroUrl;
 
 	const tags = asStringArray(input.tags);
-	const metadata = asObject(input.metadata);
+	const metadata = { ...asObject(input.metadata) };
+	const specSha = strNull(input.spec_sha256);
+	if (specSha) metadata.spec_sha256 = specSha;
 	const brandSystem = asObject(input.brand_system);
 
 	const name = str(input.name) || str(metadata.name) || prettifyId(slug);
@@ -824,4 +887,174 @@ export async function getSoraDeck(opts: {
 		return buildSingleDeckFromData(refs, votedSingleIds);
 	}
 	return buildPairwiseDeckFromData(refs, votedPairKeys);
+}
+
+function extractPaletteFromRow(r: Row): string[] {
+	const out: string[] = [];
+	const pushHex = (val: unknown) => {
+		if (typeof val !== 'string') return;
+		const trimmed = val.trim().toLowerCase();
+		if (!trimmed || !/^#[0-9a-f]{3,8}$/i.test(trimmed)) return;
+		if (!out.includes(trimmed) && out.length < 5) out.push(trimmed);
+	};
+
+	pushHex(r.ground_hex);
+	pushHex(r.surface_hex);
+	pushHex(r.ink_hex);
+	pushHex(r.accent_hex);
+
+	const baseline = asObject(r.bs_colours_baseline);
+	for (const v of Object.values(baseline)) pushHex(v);
+	const families = asObject(r.bs_colours_families);
+	for (const arr of Object.values(families)) {
+		if (Array.isArray(arr)) {
+			for (const hex of arr) pushHex(hex);
+		}
+	}
+	return out;
+}
+
+function extractFontString(raw: unknown): string {
+	if (typeof raw === 'string') return raw.trim();
+	const obj = asObject(raw);
+	return str(obj.family) || str(obj.name) || str(obj.font);
+}
+
+/**
+ * Searches synced Sora references using semantic mood expansion, OKLab color matching, live Glicko scores, and Style-Graph neighbors.
+ */
+export async function searchSoraMoodboard(opts: {
+	prompt: string;
+	mode?: string | null;
+	vertical?: string | null;
+	targetColor?: string | null;
+	similarTo?: string | null;
+	limit?: number;
+	includeDiscovery?: boolean;
+}): Promise<SoraSearchResponse> {
+	const db = sql();
+	const [latest, votes, rows] = await Promise.all([
+		loadLatestTournamentRow(),
+		listSoraVotes(),
+		db`
+			SELECT slug, name, title, source_url, vertical, tier, mode, summary, best_for,
+			       ground_hex, surface_hex, ink_hex, accent_hex, tags, hero_sha256,
+			       brand_system->>'schema_version' AS bs_schema_version,
+			       brand_system->>'llm_enriched' AS bs_llm_enriched,
+			       brand_system->'profile' AS bs_profile,
+			       brand_system->'overview' AS bs_overview,
+			       brand_system->'brand_identity'->'keywords' AS bs_keywords,
+			       brand_system->'brand_identity'->'style_classification'->>'primary' AS bs_style_primary,
+			       brand_system->'brand_identity'->>'executive_synthesis' AS bs_exec_synthesis,
+			       brand_system->'typography'->'highlights' AS bs_typo_highlights,
+			       brand_system->'typography'->'titles'->0->>'font_family' AS bs_title_font,
+			       brand_system->'typography'->'display' AS bs_font_display,
+			       brand_system->'typography'->'body' AS bs_font_body,
+			       brand_system->'typography'->'mono' AS bs_font_mono,
+			       brand_system->'typography'->'families' AS bs_font_families,
+			       brand_system->'colours'->'baseline' AS bs_colours_baseline,
+			       brand_system->'colours'->'baseline_families' AS bs_colours_families,
+			       CASE
+			         WHEN jsonb_typeof(brand_system->'page_sections') = 'array'
+			         THEN jsonb_array_length(brand_system->'page_sections')
+			         ELSE 0
+			       END AS bs_sections_count
+			FROM sora_references
+			ORDER BY tier = 'gold' DESC, title ASC, slug ASC`,
+	]);
+
+	const goldenSlugs = resolveGoldenSlugSet(latest ? asObject(latest.payload) : null);
+	const humanVotes = votes.filter((v) => v.vote_source === 'human_expert');
+	const aiVotes = votes.filter((v) => v.vote_source === 'ai_judge');
+
+	const humanById = new Map(computeGlickoLeaderboard(humanVotes).map((r) => [r.id, r.mu]));
+	const aiById = new Map(computeGlickoLeaderboard(aiVotes).map((r) => [r.id, r.mu]));
+
+	const candidates: SoraSearchCandidate[] = rows.map((rawRow) => {
+		const r = rawRow as Row;
+		const slug = str(r.slug);
+		const refId = `ref:${slug}`;
+		const profile = asObject(r.bs_profile);
+		const overview = asObject(r.bs_overview);
+		const typoHighlights = asObject(r.bs_typo_highlights);
+		const families = Array.isArray(r.bs_font_families) ? r.bs_font_families : [];
+		const displayFont =
+			extractFontString(typoHighlights.display_font) ||
+			extractFontString(r.bs_font_display) ||
+			str(r.bs_title_font) ||
+			extractFontString(families[0]);
+		const bodyFont =
+			extractFontString(typoHighlights.body_font) ||
+			extractFontString(r.bs_font_body) ||
+			extractFontString(families[1] ?? families[0]);
+		const monoCandidate = families.find((f) =>
+			/mono|code|courier|console|jetbrains|berkeley|fira|plex/i.test(extractFontString(f)),
+		);
+		const monoFont =
+			extractFontString(typoHighlights.mono_font) ||
+			extractFontString(r.bs_font_mono) ||
+			extractFontString(monoCandidate);
+		const schemaVersion = Number.isFinite(Number(r.bs_schema_version)) ? Number(r.bs_schema_version) : 1;
+		const llmEnriched = str(r.bs_llm_enriched).toLowerCase() === 'true';
+		const moodTags = Array.isArray(profile.mood)
+			? profile.mood.filter((m): m is string => typeof m === 'string')
+			: [];
+		const keywordTags = Array.isArray(r.bs_keywords)
+			? r.bs_keywords.filter((k): k is string => typeof k === 'string')
+			: [];
+		const palette5 = extractPaletteFromRow(r);
+		const sectionsCount = Number(r.bs_sections_count ?? 0);
+
+		let richness = 0;
+		if (schemaVersion >= 2) richness += 0.4;
+		if (llmEnriched) richness += 0.25;
+		if (sectionsCount >= 3) richness += 0.15;
+		if (palette5.length >= 4) richness += 0.1;
+		if (displayFont || bodyFont || monoFont) richness += 0.1;
+
+		return {
+			slug,
+			brand_name: str(r.name) || str(r.title) || str(profile.brand_name) || prettifyId(slug),
+			title: str(r.title) || str(r.name) || prettifyId(slug),
+			source_url: str(r.source_url),
+			vertical: str(r.vertical) || str(profile.vertical) || 'general',
+			tier: str(r.tier) || 'standard',
+			mode: str(r.mode) || str(profile.mode) || str(overview.mode) || 'dark',
+			summary: str(r.summary) || str(r.bs_exec_synthesis),
+			best_for: str(r.best_for),
+			tags: [...new Set([...asStringArray(r.tags), ...moodTags, ...keywordTags])],
+			ground_hex: strNull(r.ground_hex),
+			surface_hex: strNull(r.surface_hex),
+			ink_hex: strNull(r.ink_hex),
+			accent_hex: strNull(r.accent_hex),
+			palette_5: palette5,
+			style_primary:
+				str(r.bs_style_primary) ||
+				str(profile.style_primary) ||
+				str(overview.archetype) ||
+				str(overview.style_primary),
+			display_font: displayFont,
+			body_font: bodyFont,
+			mono_font: monoFont,
+			hero_image_url: heroUrlFor(slug, strNull(r.hero_sha256)),
+			schema_version: schemaVersion,
+			llm_enriched: llmEnriched,
+			human_mu: humanById.get(refId) ?? humanById.get(slug) ?? null,
+			ai_mu: aiById.get(refId) ?? aiById.get(slug) ?? null,
+			is_golden: goldenSlugs.has(slug),
+			richness_score: Math.min(1, richness),
+		};
+	});
+
+	const rawMode = (opts.mode ?? '').trim().toLowerCase();
+	const mode: 'dark' | 'light' | null = rawMode === 'dark' || rawMode === 'light' ? rawMode : null;
+
+	return searchSoraReferences(candidates, opts.prompt, {
+		mode,
+		vertical: opts.vertical ?? null,
+		targetColor: opts.targetColor ?? null,
+		similarTo: opts.similarTo ?? null,
+		limit: opts.limit,
+		includeDiscovery: opts.includeDiscovery,
+	});
 }

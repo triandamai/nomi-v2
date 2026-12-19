@@ -1,23 +1,25 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { ChartColumn, LayoutGrid, Swords, Trophy, Terminal } from '@lucide/svelte';
+	import { ChartColumn, LayoutGrid, Search, Swords, Trophy, Terminal } from '@lucide/svelte';
 	import type { SoraLeaderboardResponse, SoraTournamentResponse } from '$lib/domain/sora-labs';
 	import PageHeader from '$lib/ui/PageHeader.svelte';
 	import SoraLibraryView from '$lib/ui/sora-labs/SoraLibraryView.svelte';
 	import SoraRankingsView from '$lib/ui/sora-labs/SoraRankingsView.svelte';
 	import SoraReferenceInspector from '$lib/ui/sora-labs/SoraReferenceInspector.svelte';
+	import SoraSearchView from '$lib/ui/sora-labs/SoraSearchView.svelte';
 	import SoraTournamentView from '$lib/ui/sora-labs/SoraTournamentView.svelte';
 	import SoraVoteArena from '$lib/ui/sora-labs/SoraVoteArena.svelte';
 
-	type TabKey = 'vote' | 'rankings' | 'library' | 'tournament';
-	const VALID_TABS: TabKey[] = ['vote', 'rankings', 'library', 'tournament'];
+	type TabKey = 'search' | 'vote' | 'rankings' | 'library' | 'tournament';
+	const VALID_TABS: TabKey[] = ['search', 'vote', 'rankings', 'library', 'tournament'];
 
-	const TABS: { id: TabKey; label: string; icon: any }[] = [
-		{ id: 'vote', label: 'Vote', icon: Swords },
-		{ id: 'rankings', label: 'Rankings', icon: ChartColumn },
-		{ id: 'library', label: 'Library', icon: LayoutGrid },
-		{ id: 'tournament', label: 'Tournament', icon: Trophy },
+	const TABS: { id: TabKey; label: string; shortLabel: string; icon: any }[] = [
+		{ id: 'search', label: 'Search', shortLabel: 'Search', icon: Search },
+		{ id: 'vote', label: 'Vote', shortLabel: 'Vote', icon: Swords },
+		{ id: 'rankings', label: 'Rankings', shortLabel: 'Rank', icon: ChartColumn },
+		{ id: 'library', label: 'Library', shortLabel: 'Lib', icon: LayoutGrid },
+		{ id: 'tournament', label: 'Tournament', shortLabel: 'Cup', icon: Trophy },
 	];
 
 	let { data } = $props();
@@ -122,7 +124,7 @@
 		</section>
 	{:else}
 		<!-- Horizontal Studio Tabs -->
-		<nav aria-label="Sora Labs sections" class="flex gap-0.5 overflow-x-auto border-b border-border pb-px sm:gap-1">
+		<nav aria-label="Sora Labs sections" class="flex gap-0 overflow-x-auto border-b border-border pb-px sm:gap-1">
 			{#each TABS as tab (tab.id)}
 				{@const Icon = tab.icon}
 				{@const isActive = activeTab === tab.id}
@@ -130,13 +132,15 @@
 					type="button"
 					onclick={() => selectTab(tab.id)}
 					aria-current={isActive ? 'page' : undefined}
+					aria-label={tab.label}
 					class={[
 						'relative flex h-9 shrink-0 items-center gap-1 px-2 text-caption font-medium whitespace-nowrap transition-colors sm:gap-1.5 sm:px-3 sm:text-ui',
 						isActive ? 'text-text' : 'text-text-3 hover:text-text',
 					]}
 				>
 					<Icon size={13} strokeWidth={1.75} class={isActive ? 'text-accent' : ''} />
-					<span>{tab.label}</span>
+					<span class="sm:hidden">{tab.shortLabel}</span>
+					<span class="hidden sm:inline">{tab.label}</span>
 					{#if isActive}
 						<span aria-hidden="true" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent"></span>
 					{/if}
@@ -145,7 +149,9 @@
 		</nav>
 
 		<!-- Tab Canvas -->
-		{#if activeTab === 'vote'}
+		{#if activeTab === 'search'}
+			<SoraSearchView oninspect={(s) => (inspectedSlug = s)} />
+		{:else if activeTab === 'vote'}
 			<SoraVoteArena
 				initialGoldenDeck={data.goldenDeck}
 				onvoted={handleVoted}

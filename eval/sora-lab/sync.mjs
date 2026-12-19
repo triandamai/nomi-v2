@@ -162,10 +162,16 @@ function loadHeroAsset(referencesDir, slug, heroUrl, cacheDir, compressFn) {
 	return hero;
 }
 
-function buildReferencePayload(referencesDir, meta, heroUrl, hero) {
+function readBrandSystemSpec(refDir) {
+	const brandSystem = readJsonSafe(path.join(refDir, 'brand-system.json'));
+	const specSha256 = brandSystem !== null && brandSystem !== undefined ? sha256Hex(JSON.stringify(brandSystem)) : null;
+	return { brandSystem, specSha256 };
+}
+
+function buildReferencePayload(referencesDir, meta, heroUrl, hero, preloadedSpec = null) {
 	const slug = meta.slug;
 	const refDir = path.join(referencesDir, slug);
-	const brandSystem = readJsonSafe(path.join(refDir, 'brand-system.json'));
+	const { brandSystem, specSha256 } = preloadedSpec || readBrandSystemSpec(refDir);
 	const rawDom = readJsonSafe(path.join(refDir, 'raw-dom.json'));
 	const rawMetaJson = readJsonSafe(path.join(refDir, 'meta.json'));
 	const tasteCard = readTextSafe(path.join(refDir, 'taste-card.md'));
@@ -175,11 +181,17 @@ function buildReferencePayload(referencesDir, meta, heroUrl, hero) {
 		source_url: meta?.source_url || meta?.url || rawDom?.meta?.url || rawDom?.meta?.finalUrl || '',
 	};
 	const normalized = normalizeBrandSystem(slug, enrichedMeta, brandSystem, heroUrl);
+	const preferredName =
+		brandSystem?.profile?.brand_name ||
+		brandSystem?.overview?.brand_name ||
+		enrichedMeta.title ||
+		enrichedMeta.name ||
+		slug;
 
 	const reference = {
 		slug,
-		name: enrichedMeta.name || enrichedMeta.title || slug,
-		title: enrichedMeta.title || enrichedMeta.name || slug,
+		name: preferredName,
+		title: preferredName,
 		source_url: enrichedMeta.source_url,
 		vertical: enrichedMeta.vertical || 'general',
 		tier: enrichedMeta.tier || 'standard',
@@ -191,6 +203,8 @@ function buildReferencePayload(referencesDir, meta, heroUrl, hero) {
 		ink_hex: enrichedMeta.ink_hex || null,
 		accent_hex: enrichedMeta.accent_hex || null,
 		tags: Array.isArray(enrichedMeta.tags) ? enrichedMeta.tags : [],
+		schema_version: brandSystem?.schema_version ?? 1,
+		spec_sha256: specSha256,
 		metadata: { ...(rawMetaJson && typeof rawMetaJson === 'object' ? rawMetaJson : {}), ...meta },
 		brand_system: brandSystem,
 		normalized_brand_system: normalized,
@@ -414,7 +428,11 @@ export async function pushToPortal({
 			const heroUrl = findReferenceHeroUrl(referencesDir, slug);
 			const hero = loadHeroAsset(referencesDir, slug, heroUrl, cacheDir, compressFn);
 			const remoteEntry = manifestRefs[slug];
-			const unchanged = Boolean(!force && remoteEntry && (!hero || remoteEntry.hero_sha256 === hero.sha256));
+			const heroMatches = !hero || remoteEntry?.hero_sha256 === hero.sha256;
+			const hasRemoteSpecSha = typeof remoteEntry?.spec_sha256 === 'string' && remoteEntry.spec_sha256.length > 0;
+			const preloadedSpec = hasRemoteSpecSha ? readBrandSystemSpec(path.join(referencesDir, slug)) : null;
+			const specMatches = !hasRemoteSpecSha || remoteEntry.spec_sha256 === preloadedSpec.specSha256;
+			const unchanged = Boolean(!force && remoteEntry && heroMatches && specMatches);
 
 			if (unchanged) {
 				referencesSkipped += 1;
@@ -423,7 +441,7 @@ export async function pushToPortal({
 				return;
 			}
 
-			const reference = buildReferencePayload(referencesDir, meta, heroUrl, hero);
+			const reference = buildReferencePayload(referencesDir, meta, heroUrl, hero, preloadedSpec);
 			await fetchJsonOrThrow(
 				fetchImpl,
 				`${baseUrl}/api/sora-labs/sync/references`,

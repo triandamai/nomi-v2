@@ -1079,3 +1079,776 @@ export function buildSingleDeckFromData(
 		champion: null,
 	};
 }
+
+export const MOOD_SYNONYMS: Record<string, string[]> = {
+	fun: ['playful', 'whimsical', 'mascot', 'joyful', 'friendly', 'bouncy', 'colorful'],
+	dark: ['obsidian', 'noir', 'night', 'midnight', 'charcoal', 'ink', 'slate', 'moody'],
+	light: ['bright', 'daylight', 'paper', 'ivory', 'alabaster', 'airy', 'crisp'],
+	minimal: ['quiet', 'calm', 'clean', 'restrained', 'austere', 'serene', 'spacious'],
+	editorial: ['serif', 'magazine', 'warm', 'journal', 'typographic', 'prose', 'paper'],
+	terminal: ['cli', 'developer', 'devtools', 'infra', 'gpu', 'console', 'code', 'sdk', 'api'],
+	fintech: ['bank', 'banking', 'payments', 'crypto', 'finance', 'ledger', 'treasury', 'billing'],
+	ai: ['agent', 'llm', 'copilot', 'assistant', 'model', 'prompt', 'chat', 'inference'],
+	glass: ['frosted', 'translucent', 'blur', 'acrylic', 'specular', 'glassmorphism'],
+	bento: ['grid', 'modular', 'tiles', 'cards', 'mosaic', 'asymmetric'],
+	brutalist: ['bold', 'loud', 'expressive', 'raw', 'neo-brutalist', 'poster', 'heavy'],
+	luxury: ['premium', 'sleek', 'refined', 'bespoke', 'elegant', 'craft', 'couture'],
+	health: ['wellness', 'medical', 'fitness', 'bio', 'clinical', 'sleep', 'recovery'],
+	commerce: ['ecommerce', 'retail', 'shop', 'storefront', 'marketplace', 'merch'],
+	dashboard: ['analytics', 'data', 'metrics', 'telemetry', 'observability', 'workbench'],
+	saas: ['b2b', 'workspace', 'productivity', 'platform', 'workflow', 'enterprise'],
+	motion: ['3d', 'webgl', 'interactive', 'kinetic', 'shader', 'canvas', 'animation'],
+	mono: ['monospace', 'technical', 'precision', 'tabular', 'schematic', 'engineering'],
+};
+
+const MODULE_ALIASES: Record<string, string> = {
+	color: 'colours',
+	colors: 'colours',
+	colour: 'colours',
+	colours: 'colours',
+	palette: 'colours',
+	media: 'media',
+	assets: 'media',
+	images: 'media',
+	logos: 'media',
+	section: 'page_sections',
+	sections: 'page_sections',
+	page_section: 'page_sections',
+	page_sections: 'page_sections',
+	type: 'typography',
+	font: 'typography',
+	fonts: 'typography',
+	typography: 'typography',
+	motion: 'motion_design',
+	animation: 'motion_design',
+	motion_design: 'motion_design',
+	nav: 'navigation',
+	navigation: 'navigation',
+	brand: 'brand_identity',
+	identity: 'brand_identity',
+	brand_identity: 'brand_identity',
+	data: 'data_display',
+	charts: 'data_display',
+	data_display: 'data_display',
+	interaction: 'interactions',
+	interactions: 'interactions',
+	buttons: 'interactions',
+	surface: 'surfaces',
+	surfaces: 'surfaces',
+	icon: 'icons',
+	icons: 'icons',
+	shadow: 'elevation',
+	shadows: 'elevation',
+	elevation: 'elevation',
+};
+
+const PRESERVED_SPEC_META_KEYS = ['schema_version', 'llm_enriched', 'vision_model'] as const;
+
+export type SoraSearchCandidate = {
+	slug: string;
+	brand_name?: string;
+	name?: string;
+	title?: string;
+	source_url?: string;
+	vertical?: string;
+	tier?: string;
+	mode?: string;
+	summary?: string;
+	best_for?: string;
+	tags?: string[];
+	ground_hex?: string | null;
+	surface_hex?: string | null;
+	ink_hex?: string | null;
+	accent_hex?: string | null;
+	palette_5?: string[];
+	style_primary?: string;
+	display_font?: string;
+	body_font?: string;
+	mono_font?: string;
+	hero_image_url?: string | null;
+	schema_version?: number;
+	llm_enriched?: boolean;
+	human_mu?: number | null;
+	ai_mu?: number | null;
+	is_golden?: boolean;
+	search_text?: string;
+	richness_score?: number;
+	brand_system?: Record<string, unknown> | null;
+};
+
+export type SoraSearchMatchTier = 'strong' | 'good' | 'related' | 'discovery';
+
+export type SoraSearchResult = {
+	slug: string;
+	brand_name: string;
+	title: string;
+	source_url: string;
+	mode: string;
+	vertical: string;
+	style_primary: string;
+	display_font: string;
+	body_font: string;
+	mono_font: string;
+	palette_5: string[];
+	why_it_matches: string;
+	match_tier: SoraSearchMatchTier;
+	score: number;
+	glicko_mu: number;
+	is_golden: boolean;
+	similar_slugs: string[];
+	hero_image_url: string | null;
+	schema_version: number;
+	llm_enriched: boolean;
+};
+
+export type SoraSearchResponse = {
+	query: string;
+	total_indexed: number;
+	matched_count: number;
+	results: SoraSearchResult[];
+	discovery: SoraSearchResult | null;
+	groups: {
+		strong: SoraSearchResult[];
+		good: SoraSearchResult[];
+		related: SoraSearchResult[];
+		discovery: SoraSearchResult[];
+	};
+};
+
+export type SoraSearchOptions = {
+	mode?: 'dark' | 'light' | null;
+	vertical?: string | null;
+	targetColor?: string | null;
+	similarTo?: string | null;
+	limit?: number;
+	includeDiscovery?: boolean;
+};
+
+function parseHexRgb(hex: string | null | undefined): [number, number, number] | null {
+	if (!hex || typeof hex !== 'string') return null;
+	let clean = hex.trim().replace(/^#/, '');
+	if (/^[0-9a-fA-F]{3,4}$/.test(clean)) {
+		clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+	} else if (/^[0-9a-fA-F]{8}$/.test(clean)) {
+		clean = clean.slice(0, 6);
+	} else if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+		return null;
+	}
+	return [
+		parseInt(clean.slice(0, 2), 16) / 255,
+		parseInt(clean.slice(2, 4), 16) / 255,
+		parseInt(clean.slice(4, 6), 16) / 255,
+	];
+}
+
+function srgbToLinear(c: number): number {
+	return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+}
+
+/**
+ * Converts a hex color string to perceptual OKLab coordinates.
+ */
+export function hexToOklab(hex: string): { L: number; a: number; b: number } {
+	const rgb = parseHexRgb(hex);
+	if (!rgb) return { L: 0, a: 0, b: 0 };
+
+	const r = srgbToLinear(rgb[0]);
+	const g = srgbToLinear(rgb[1]);
+	const b = srgbToLinear(rgb[2]);
+
+	const l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b;
+	const m = 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b;
+	const s = 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b;
+
+	const lRoot = Math.cbrt(l);
+	const mRoot = Math.cbrt(m);
+	const sRoot = Math.cbrt(s);
+
+	return {
+		L: 0.2104542553 * lRoot + 0.793617785 * mRoot - 0.0040720468 * sRoot,
+		a: 1.9779984951 * lRoot - 2.428592205 * mRoot + 0.4505937099 * sRoot,
+		b: 0.0259040371 * lRoot + 0.7827717662 * mRoot - 0.808675766 * sRoot,
+	};
+}
+
+/**
+ * Computes perceptual OKLab similarity in [0, 1] between two hex colors.
+ */
+export function computePaletteSimilarity(hexA: string | null | undefined, hexB: string | null | undefined): number {
+	const rgbA = parseHexRgb(hexA);
+	const rgbB = parseHexRgb(hexB);
+	if (!rgbA || !rgbB) return 0;
+	const labA = hexToOklab(hexA!);
+	const labB = hexToOklab(hexB!);
+	const dL = labA.L - labB.L;
+	const dA = labA.a - labB.a;
+	const dB = labA.b - labB.b;
+	const dist = Math.sqrt(dL * dL + dA * dA + dB * dB);
+	return Number(Math.max(0, Math.min(1, Math.exp(-3 * dist))).toFixed(4));
+}
+
+/**
+ * Returns a full or selectively sliced brand_system object preserving schema metadata keys.
+ */
+export function pickBrandSystemModules(
+	brandSystem: Record<string, unknown>,
+	modules?: string[] | null,
+): Record<string, unknown> {
+	if (!brandSystem || typeof brandSystem !== 'object') return {};
+	if (!modules || modules.length === 0) return brandSystem;
+
+	const normalized = modules
+		.map((m) => (typeof m === 'string' ? m.trim().toLowerCase() : ''))
+		.filter(Boolean);
+	if (normalized.length === 0 || normalized.includes('all') || normalized.includes('*')) {
+		return brandSystem;
+	}
+
+	const out: Record<string, unknown> = {};
+	for (const metaKey of PRESERVED_SPEC_META_KEYS) {
+		if (Object.prototype.hasOwnProperty.call(brandSystem, metaKey)) {
+			out[metaKey] = brandSystem[metaKey];
+		}
+	}
+	for (const rawKey of normalized) {
+		const key = MODULE_ALIASES[rawKey] ?? rawKey;
+		if (Object.prototype.hasOwnProperty.call(brandSystem, key)) {
+			out[key] = brandSystem[key];
+		}
+	}
+	return out;
+}
+
+const SYNONYM_LOOKUP: Map<string, Set<string>> = (() => {
+	const map = new Map<string, Set<string>>();
+	for (const [root, syns] of Object.entries(MOOD_SYNONYMS)) {
+		const group = new Set([root, ...syns]);
+		for (const term of group) {
+			let existing = map.get(term);
+			if (!existing) {
+				existing = new Set();
+				map.set(term, existing);
+			}
+			for (const member of group) {
+				if (member !== term) existing.add(member);
+			}
+		}
+	}
+	return map;
+})();
+
+const STOP_WORDS = new Set(['a', 'an', 'the', 'for', 'with', 'and', 'or', 'of', 'to', 'in', 'on', 'like', 'style', 'ui', 'app', 'page', 'site']);
+
+function tokenizeQuery(text: string): string[] {
+	const cleaned = text.toLowerCase().replace(/[^a-z0-9#+-]+/g, ' ').trim();
+	if (!cleaned) return [];
+	const seen = new Set<string>();
+	const out: string[] = [];
+	for (const raw of cleaned.split(/\s+/)) {
+		const token = raw.replace(/^[+-]+|[+-]+$/g, '');
+		if (!token || token.length < 2 || STOP_WORDS.has(token) || seen.has(token)) continue;
+		seen.add(token);
+		out.push(token);
+	}
+	return out;
+}
+
+function asRecord(v: unknown): Record<string, unknown> {
+	return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+function pickFirstString(...values: unknown[]): string {
+	for (const v of values) {
+		if (typeof v === 'string' && v.trim()) return v.trim();
+	}
+	return '';
+}
+
+function extractFontField(typo: Record<string, unknown>, key: 'display' | 'body' | 'mono'): string {
+	const direct = typo[key];
+	if (typeof direct === 'string' && direct.trim()) return direct.trim();
+	if (direct && typeof direct === 'object') {
+		const obj = direct as Record<string, unknown>;
+		const found = pickFirstString(obj.family, obj.name, obj.font);
+		if (found) return found;
+	}
+	const families = typo.families;
+	if (Array.isArray(families) && families.length > 0) {
+		if (key === 'display') return pickFirstString(typeof families[0] === 'string' ? families[0] : asRecord(families[0]).family);
+		if (key === 'body') {
+			const item = families[1] ?? families[0];
+			return pickFirstString(typeof item === 'string' ? item : asRecord(item).family);
+		}
+		const monoCandidate = families.find((f) => {
+			const name = typeof f === 'string' ? f : pickFirstString(asRecord(f).family, asRecord(f).name);
+			return /mono|code|courier|console|jetbrains|berkeley|fira|plex/i.test(name);
+		});
+		if (monoCandidate) {
+			return pickFirstString(typeof monoCandidate === 'string' ? monoCandidate : asRecord(monoCandidate).family);
+		}
+	}
+	const highlights = typo.highlights;
+	if (Array.isArray(highlights) && highlights.length > 0 && key === 'display') {
+		return pickFirstString(typeof highlights[0] === 'string' ? highlights[0] : asRecord(highlights[0]).family);
+	}
+	return '';
+}
+
+function collectPalette5(c: SoraSearchCandidate): string[] {
+	const out: string[] = [];
+	const pushHex = (val: unknown) => {
+		if (typeof val !== 'string') return;
+		const trimmed = val.trim();
+		if (!parseHexRgb(trimmed)) return;
+		const normalized = trimmed.startsWith('#') ? trimmed.toLowerCase() : `#${trimmed.toLowerCase()}`;
+		if (!out.includes(normalized) && out.length < 5) out.push(normalized);
+	};
+
+	if (Array.isArray(c.palette_5)) {
+		for (const hex of c.palette_5) pushHex(hex);
+	}
+	pushHex(c.ground_hex);
+	pushHex(c.surface_hex);
+	pushHex(c.ink_hex);
+	pushHex(c.accent_hex);
+
+	const colours = asRecord(c.brand_system?.colours);
+	const baseline = asRecord(colours.baseline);
+	for (const v of Object.values(baseline)) pushHex(v);
+	const families = asRecord(colours.baseline_families);
+	for (const arr of Object.values(families)) {
+		if (Array.isArray(arr)) {
+			for (const hex of arr) pushHex(hex);
+		}
+	}
+	return out;
+}
+
+type IndexedCandidate = {
+	raw: SoraSearchCandidate;
+	slug: string;
+	brandName: string;
+	title: string;
+	sourceUrl: string;
+	mode: string;
+	vertical: string;
+	stylePrimary: string;
+	displayFont: string;
+	bodyFont: string;
+	monoFont: string;
+	palette5: string[];
+	groundHex: string | null;
+	accentHex: string | null;
+	tags: string[];
+	fontTokens: Set<string>;
+	tagTokens: Set<string>;
+	brandBlob: string;
+	metaBlob: string;
+	fontBlob: string;
+	detailBlob: string;
+	glickoMu: number;
+	qualityPrior: number;
+	richness: number;
+	schemaVersion: number;
+	llmEnriched: boolean;
+	isGolden: boolean;
+	heroImageUrl: string | null;
+};
+
+function indexCandidate(c: SoraSearchCandidate): IndexedCandidate {
+	const bs = asRecord(c.brand_system);
+	const profile = asRecord(bs.profile);
+	const overview = asRecord(bs.overview);
+	const typo = asRecord(bs.typography);
+
+	const slug = c.slug.trim();
+	const brandName = pickFirstString(c.brand_name, c.name, c.title, profile.brand_name, overview.brand_name, prettifyId(slug));
+	const title = pickFirstString(c.title, c.brand_name, c.name, brandName);
+	const mode = pickFirstString(c.mode, profile.mode, overview.mode, 'dark').toLowerCase();
+	const vertical = pickFirstString(c.vertical, profile.vertical, overview.vertical, 'general').toLowerCase();
+	const stylePrimary = pickFirstString(c.style_primary, profile.style_primary, overview.archetype, overview.style_primary);
+	const displayFont = pickFirstString(c.display_font, extractFontField(typo, 'display'));
+	const bodyFont = pickFirstString(c.body_font, extractFontField(typo, 'body'));
+	const monoFont = pickFirstString(c.mono_font, extractFontField(typo, 'mono'));
+	const palette5 = collectPalette5(c);
+	const groundHex = pickFirstString(c.ground_hex, asRecord(asRecord(bs.colours).baseline).ground, palette5[0]) || null;
+	const accentHex = pickFirstString(c.accent_hex, asRecord(asRecord(bs.colours).baseline).accent, palette5[palette5.length - 1]) || null;
+	const tags = Array.isArray(c.tags)
+		? c.tags.map((t) => t.trim().toLowerCase()).filter(Boolean)
+		: [];
+	const schemaVersion = Number.isFinite(Number(c.schema_version))
+		? Number(c.schema_version)
+		: Number.isFinite(Number(bs.schema_version))
+			? Number(bs.schema_version)
+			: 1;
+	const llmEnriched = Boolean(c.llm_enriched ?? bs.llm_enriched);
+	const isGolden = Boolean(c.is_golden);
+
+	let glickoMu = DEFAULT_MU;
+	let qualityPrior = 0.45;
+	if (typeof c.human_mu === 'number' && Number.isFinite(c.human_mu)) {
+		glickoMu = c.human_mu;
+		qualityPrior = Math.max(0, Math.min(1, 0.55 + (c.human_mu - 1400) / 500));
+	} else if (isGolden) {
+		glickoMu = 1580;
+		qualityPrior = 0.85;
+	} else if (typeof c.ai_mu === 'number' && Number.isFinite(c.ai_mu)) {
+		glickoMu = c.ai_mu;
+		qualityPrior = Math.max(0, Math.min(0.82, 0.4 + (c.ai_mu - 1400) / 600));
+	}
+
+	let richness = 0;
+	if (typeof c.richness_score === 'number' && Number.isFinite(c.richness_score)) {
+		richness = Math.max(0, Math.min(1, c.richness_score));
+	} else {
+		if (schemaVersion >= 2) richness += 0.45;
+		if (llmEnriched) richness += 0.25;
+		if (palette5.length >= 4) richness += 0.15;
+		if (displayFont || bodyFont || monoFont) richness += 0.15;
+	}
+
+	const fontList = [displayFont, bodyFont, monoFont].filter(Boolean);
+	const fontTokens = new Set(fontList.map((f) => f.toLowerCase()));
+	const tagTokens = new Set([
+		...tags,
+		...tokenizeQuery(stylePrimary),
+		vertical,
+		mode,
+	]);
+
+	return {
+		raw: c,
+		slug,
+		brandName,
+		title,
+		sourceUrl: pickFirstString(c.source_url),
+		mode,
+		vertical,
+		stylePrimary,
+		displayFont,
+		bodyFont,
+		monoFont,
+		palette5,
+		groundHex,
+		accentHex,
+		tags,
+		fontTokens,
+		tagTokens,
+		brandBlob: `${brandName} ${title} ${slug}`.toLowerCase(),
+		metaBlob: `${vertical} ${stylePrimary} ${mode} ${tags.join(' ')}`.toLowerCase(),
+		fontBlob: fontList.join(' ').toLowerCase(),
+		detailBlob: `${c.summary ?? ''} ${c.best_for ?? ''} ${c.search_text ?? ''}`.toLowerCase(),
+		glickoMu: Number(glickoMu.toFixed(2)),
+		qualityPrior,
+		richness,
+		schemaVersion,
+		llmEnriched,
+		isGolden,
+		heroImageUrl: c.hero_image_url ?? null,
+	};
+}
+
+function bestPaletteMatch(targetHex: string, candidate: IndexedCandidate): number {
+	let best = 0;
+	const pool = [candidate.accentHex, candidate.groundHex, ...candidate.palette5];
+	for (const hex of pool) {
+		if (!hex) continue;
+		const sim = computePaletteSimilarity(targetHex, hex);
+		if (sim > best) best = sim;
+	}
+	return best;
+}
+
+function jaccardOverlap(a: Set<string>, b: Set<string>): number {
+	if (a.size === 0 || b.size === 0) return 0;
+	let inter = 0;
+	for (const item of a) {
+		if (b.has(item)) inter += 1;
+	}
+	return inter / (a.size + b.size - inter);
+}
+
+function computeGraphSimilarity(a: IndexedCandidate, b: IndexedCandidate): number {
+	const groundSim = computePaletteSimilarity(a.groundHex, b.groundHex);
+	const accentSim = computePaletteSimilarity(a.accentHex, b.accentHex);
+	const colorSim = groundSim * 0.55 + accentSim * 0.45;
+	const modeSim = a.mode === b.mode ? 1 : 0;
+	const verticalSim = a.vertical && a.vertical === b.vertical ? 1 : 0;
+	const styleTokensA = new Set(tokenizeQuery(a.stylePrimary));
+	const styleTokensB = new Set(tokenizeQuery(b.stylePrimary));
+	const styleSim = Math.max(verticalSim * 0.7, jaccardOverlap(styleTokensA, styleTokensB));
+	const fontSim = jaccardOverlap(a.fontTokens, b.fontTokens);
+	const tagSim = jaccardOverlap(a.tagTokens, b.tagTokens);
+
+	return colorSim * 0.45 + modeSim * 0.18 + styleSim * 0.17 + fontSim * 0.1 + tagSim * 0.1;
+}
+
+function inferModeFromTokens(tokens: string[]): 'dark' | 'light' | null {
+	const darkHits = tokens.filter((t) => t === 'dark' || MOOD_SYNONYMS.dark.includes(t)).length;
+	const lightHits = tokens.filter((t) => t === 'light' || MOOD_SYNONYMS.light.includes(t)).length;
+	if (darkHits > lightHits) return 'dark';
+	if (lightHits > darkHits) return 'light';
+	return null;
+}
+
+function scoreSemanticMatch(
+	candidate: IndexedCandidate,
+	query: string,
+	tokens: string[],
+): { score: number; matchedTerms: string[] } {
+	if (tokens.length === 0) return { score: 0.5, matchedTerms: [] };
+
+	const phrase = query.trim().toLowerCase();
+	const combinedBlob = `${candidate.brandBlob} ${candidate.metaBlob} ${candidate.fontBlob} ${candidate.detailBlob}`;
+	const queryTokenSet = new Set(tokens);
+	let total = 0;
+	const matchedTerms: string[] = [];
+
+	for (const token of tokens) {
+		let best = 0;
+		if (candidate.brandBlob.includes(token)) best = Math.max(best, 1.0);
+		if (candidate.metaBlob.includes(token)) best = Math.max(best, 0.96);
+		if (candidate.fontBlob.includes(token)) best = Math.max(best, 0.9);
+		if (candidate.detailBlob.includes(token)) best = Math.max(best, 0.72);
+
+		if (best === 0) {
+			const syns = SYNONYM_LOOKUP.get(token);
+			if (syns) {
+				for (const syn of syns) {
+					if (queryTokenSet.has(syn)) continue;
+					if (candidate.metaBlob.includes(syn)) {
+						best = Math.max(best, 0.56);
+						break;
+					}
+					if (candidate.detailBlob.includes(syn) || candidate.brandBlob.includes(syn)) {
+						best = Math.max(best, 0.44);
+					}
+				}
+			}
+		}
+
+		if (best > 0) {
+			total += best;
+			matchedTerms.push(token);
+		}
+	}
+
+	let score = total / tokens.length;
+	if (phrase.length >= 4 && combinedBlob.includes(phrase)) {
+		score = Math.min(1, score + 0.15);
+	}
+	return { score: Math.min(1, score), matchedTerms };
+}
+
+function buildWhyItMatches(
+	candidate: IndexedCandidate,
+	matchedTerms: string[],
+	targetColor: string | null,
+	anchorName: string | null,
+	isDiscovery: boolean,
+): string {
+	const parts: string[] = [];
+	if (isDiscovery && anchorName) {
+		parts.push(`Discovery neighbor of ${anchorName}`);
+	} else if (anchorName) {
+		parts.push(`Style match to ${anchorName}`);
+	}
+	if (candidate.mode) {
+		parts.push(`${candidate.mode[0].toUpperCase()}${candidate.mode.slice(1)} mode`);
+	}
+	if (matchedTerms.length > 0) {
+		parts.push(`${matchedTerms.slice(0, 3).join('/')} tokens`);
+	} else if (candidate.vertical && candidate.vertical !== 'general') {
+		parts.push(candidate.vertical);
+	}
+	if (targetColor && bestPaletteMatch(targetColor, candidate) >= 0.7) {
+		parts.push(`Palette near ${targetColor}`);
+	}
+	parts.push(candidate.brandName);
+	if (candidate.displayFont) {
+		parts.push(candidate.displayFont);
+	}
+	if (candidate.isGolden) {
+		parts.push('Golden 10');
+	}
+	return parts.slice(0, 5).join(' · ');
+}
+
+function toMatchTier(score: number): 'strong' | 'good' | 'related' {
+	if (score >= 0.68) return 'strong';
+	if (score >= 0.48) return 'good';
+	return 'related';
+}
+
+function computeTopNeighbors(target: IndexedCandidate, pool: IndexedCandidate[], count = 6): string[] {
+	return pool
+		.filter((other) => other.slug !== target.slug)
+		.map((other) => ({ slug: other.slug, sim: computeGraphSimilarity(target, other) }))
+		.sort((a, b) => b.sim - a.sim || a.slug.localeCompare(b.slug))
+		.slice(0, count)
+		.map((entry) => entry.slug);
+}
+
+function buildSearchResult(
+	candidate: IndexedCandidate,
+	score: number,
+	matchTier: SoraSearchMatchTier,
+	whyItMatches: string,
+	pool: IndexedCandidate[],
+): SoraSearchResult {
+	return {
+		slug: candidate.slug,
+		brand_name: candidate.brandName,
+		title: candidate.title,
+		source_url: candidate.sourceUrl,
+		mode: candidate.mode,
+		vertical: candidate.vertical,
+		style_primary: candidate.stylePrimary,
+		display_font: candidate.displayFont,
+		body_font: candidate.bodyFont,
+		mono_font: candidate.monoFont,
+		palette_5: candidate.palette5,
+		why_it_matches: whyItMatches,
+		match_tier: matchTier,
+		score: Number(score.toFixed(4)),
+		glicko_mu: candidate.glickoMu,
+		is_golden: candidate.isGolden,
+		similar_slugs: computeTopNeighbors(candidate, pool, 6),
+		hero_image_url: candidate.heroImageUrl,
+		schema_version: candidate.schemaVersion,
+		llm_enriched: candidate.llmEnriched,
+	};
+}
+
+/**
+ * Ranks Sora reference candidates using weighted semantic, OKLab palette/mode, Glicko quality, and v2 richness signals.
+ */
+export function searchSoraReferences(
+	candidates: SoraSearchCandidate[],
+	query: string,
+	opts?: SoraSearchOptions,
+): SoraSearchResponse {
+	const safeQuery = typeof query === 'string' ? query.trim() : '';
+	const indexedAll = (candidates ?? []).map(indexCandidate);
+	const tokens = tokenizeQuery(safeQuery);
+	const explicitMode = opts?.mode === 'dark' || opts?.mode === 'light' ? opts.mode : null;
+	const inferredMode = explicitMode ?? inferModeFromTokens(tokens);
+	const verticalFilter = opts?.vertical?.trim().toLowerCase() || null;
+	const targetColor = opts?.targetColor?.trim() && parseHexRgb(opts.targetColor) ? opts.targetColor.trim() : null;
+	const similarToSlug = opts?.similarTo?.trim() || null;
+	const anchor = similarToSlug ? indexedAll.find((c) => c.slug === similarToSlug) ?? null : null;
+	const limit = Math.max(1, Math.min(50, Math.round(Number(opts?.limit ?? 12) || 12)));
+	const includeDiscovery = opts?.includeDiscovery !== false;
+
+	const filtered = indexedAll.filter((c) => {
+		if (anchor && c.slug === anchor.slug) return false;
+		if (explicitMode && c.mode !== explicitMode) return false;
+		if (verticalFilter && c.vertical !== verticalFilter) return false;
+		return true;
+	});
+
+	const scored = filtered.map((candidate) => {
+		const semantic = scoreSemanticMatch(candidate, safeQuery, tokens);
+		let colorModeScore = 0.5;
+		if (inferredMode && targetColor) {
+			const modeMatch = candidate.mode === inferredMode ? 1 : 0;
+			colorModeScore = modeMatch * 0.45 + bestPaletteMatch(targetColor, candidate) * 0.55;
+		} else if (inferredMode) {
+			colorModeScore = candidate.mode === inferredMode ? 1 : 0.1;
+		} else if (targetColor) {
+			colorModeScore = bestPaletteMatch(targetColor, candidate);
+		}
+
+		let score: number;
+		if (anchor) {
+			const graphSim = computeGraphSimilarity(anchor, candidate);
+			score =
+				tokens.length > 0
+					? 0.58 * graphSim + 0.24 * semantic.score + 0.12 * candidate.qualityPrior + 0.06 * candidate.richness
+					: 0.78 * graphSim + 0.14 * candidate.qualityPrior + 0.08 * candidate.richness;
+		} else {
+			score =
+				0.48 * semantic.score +
+				0.22 * colorModeScore +
+				0.18 * candidate.qualityPrior +
+				0.12 * candidate.richness;
+		}
+
+		return {
+			candidate,
+			score,
+			matchedTerms: semantic.matchedTerms,
+		};
+	});
+
+	scored.sort((a, b) => {
+		if (b.score !== a.score) return b.score - a.score;
+		if (b.candidate.glickoMu !== a.candidate.glickoMu) return b.candidate.glickoMu - a.candidate.glickoMu;
+		return a.candidate.slug.localeCompare(b.candidate.slug);
+	});
+
+	const topScored = scored.slice(0, limit);
+	const selectedSlugs = new Set(topScored.map((entry) => entry.candidate.slug));
+	const results = topScored.map((entry) =>
+		buildSearchResult(
+			entry.candidate,
+			entry.score,
+			toMatchTier(entry.score),
+			buildWhyItMatches(entry.candidate, entry.matchedTerms, targetColor, anchor?.brandName ?? null, false),
+			indexedAll,
+		),
+	);
+
+	let discovery: SoraSearchResult | null = null;
+	if (includeDiscovery && topScored.length > 0) {
+		const seedPool = topScored.slice(0, Math.min(3, topScored.length)).map((e) => e.candidate);
+		const discoveryPool = indexedAll.filter((c) => !selectedSlugs.has(c.slug) && (!anchor || c.slug !== anchor.slug));
+		if (discoveryPool.length > 0) {
+			const rankedNeighbors = discoveryPool
+				.map((cand) => {
+					let maxSim = 0;
+					let bestAnchor = seedPool[0];
+					for (const seed of seedPool) {
+						const sim = computeGraphSimilarity(seed, cand);
+						if (sim > maxSim) {
+							maxSim = sim;
+							bestAnchor = seed;
+						}
+					}
+					const diversityBoost = cand.vertical !== bestAnchor.vertical ? 0.06 : 0;
+					const combined = maxSim * 0.72 + cand.qualityPrior * 0.2 + diversityBoost;
+					return { cand, combined, bestAnchor };
+				})
+				.sort((a, b) => b.combined - a.combined || a.cand.slug.localeCompare(b.cand.slug));
+
+			const pick = rankedNeighbors[0];
+			discovery = buildSearchResult(
+				pick.cand,
+				Math.min(1, pick.combined),
+				'discovery',
+				buildWhyItMatches(pick.cand, [], targetColor, pick.bestAnchor.brandName, true),
+				indexedAll,
+			);
+		}
+	}
+
+	const groups = {
+		strong: results.filter((r) => r.match_tier === 'strong'),
+		good: results.filter((r) => r.match_tier === 'good'),
+		related: results.filter((r) => r.match_tier === 'related'),
+		discovery: discovery ? [discovery] : [],
+	};
+
+	const matchedCount = tokens.length > 0
+		? scored.filter((entry) => entry.matchedTerms.length > 0 || (targetColor && bestPaletteMatch(targetColor, entry.candidate) >= 0.7)).length
+		: scored.length;
+
+	return {
+		query: safeQuery,
+		total_indexed: indexedAll.length,
+		matched_count: matchedCount,
+		results,
+		discovery,
+		groups,
+	};
+}

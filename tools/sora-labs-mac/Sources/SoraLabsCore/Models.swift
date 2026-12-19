@@ -902,13 +902,22 @@ public struct ReferenceSummary: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// Complete brand extraction response powering the 14-section Extractor inspector.
+/// Complete brand extraction response powering the 15-section Extractor inspector (v1 + v2).
 public struct BrandSystemResponse: Codable, Sendable, Equatable {
     public let slug: String?
     public let sourceURL: String
     public let extractedAt: String?
     public let confidenceTier: String?
     public let heroImageURL: String?
+    public let brandName: String?
+    public let rawFontStack: String?
+    public let contemporaryAesthetic: Bool?
+    public let dataDisplay: [BrandDataDisplayItem]
+    public let colourFamilies: [BrandColourFamily]
+    public let gradientCards: [BrandGradientCard]
+    public let shadowCards: [BrandShadowCard]
+    public let buttonVariants: [BrandButtonVariant]
+    public let announcementBar: BrandAnnouncementBar?
     public let overview: BrandOverview
     public let brandIdentity: BrandIdentity
     public let colours: BrandColours
@@ -931,6 +940,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         case extractedAt = "extracted_at"
         case confidenceTier = "confidence_tier"
         case heroImageURL = "hero_image_url"
+        case brandName = "brand_name"
+        case rawFontStack = "raw_font_stack"
+        case contemporaryAesthetic = "contemporary_aesthetic"
+        case dataDisplay = "data_display"
+        case colourFamilies = "colour_families"
+        case gradientCards = "gradient_cards"
+        case shadowCards = "shadow_cards"
+        case buttonVariants = "button_variants"
+        case announcementBar = "announcement_bar"
         case overview
         case brandIdentity = "brand_identity"
         case colours
@@ -959,6 +977,7 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
     private struct MetadataSnippet: Decodable {
         let slug: String?
         let name: String?
+        let brandName: String?
         let title: String?
         let url: String?
         let sourceURL: String?
@@ -973,6 +992,7 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
 
         enum CodingKeys: String, CodingKey {
             case slug, name, title, url, tier, mode, vertical
+            case brandName = "brand_name"
             case sourceURL = "source_url"
             case groundHex = "ground_hex"
             case surfaceHex = "surface_hex"
@@ -988,6 +1008,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         let extractedAt: String?
         let confidenceTier: String?
         let heroImageURL: String?
+        let brandName: String?
+        let rawFontStack: String?
+        let contemporaryAesthetic: Bool?
+        let dataDisplay: [BrandDataDisplayItem]?
+        let colourFamilies: [BrandColourFamily]?
+        let gradientCards: [BrandGradientCard]?
+        let shadowCards: [BrandShadowCard]?
+        let buttonVariants: [BrandButtonVariant]?
+        let announcementBar: BrandAnnouncementBar?
         let overview: BrandOverview?
         let brandIdentity: BrandIdentity?
         let colours: BrandColours?
@@ -1010,6 +1039,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
             case extractedAt = "extracted_at"
             case confidenceTier = "confidence_tier"
             case heroImageURL = "hero_image_url"
+            case brandName = "brand_name"
+            case rawFontStack = "raw_font_stack"
+            case contemporaryAesthetic = "contemporary_aesthetic"
+            case dataDisplay = "data_display"
+            case colourFamilies = "colour_families"
+            case gradientCards = "gradient_cards"
+            case shadowCards = "shadow_cards"
+            case buttonVariants = "button_variants"
+            case announcementBar = "announcement_bar"
             case overview
             case brandIdentity = "brand_identity"
             case colours
@@ -1026,6 +1064,39 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
             case websiteAssets = "website_assets"
             case tasteCard = "taste_card"
         }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.slug = try? c.decodeIfPresent(String.self, forKey: .slug)
+            self.sourceURL = try? c.decodeIfPresent(String.self, forKey: .sourceURL)
+            self.extractedAt = try? c.decodeIfPresent(String.self, forKey: .extractedAt)
+            self.confidenceTier = try? c.decodeIfPresent(String.self, forKey: .confidenceTier)
+            self.heroImageURL = try? c.decodeIfPresent(String.self, forKey: .heroImageURL)
+            self.brandName = try? c.decodeIfPresent(String.self, forKey: .brandName)
+            self.rawFontStack = try? c.decodeIfPresent(String.self, forKey: .rawFontStack)
+            self.contemporaryAesthetic = try? c.decodeIfPresent(Bool.self, forKey: .contemporaryAesthetic)
+            self.dataDisplay = try? c.decodeIfPresent([BrandDataDisplayItem].self, forKey: .dataDisplay)
+            self.colourFamilies = try? c.decodeIfPresent([BrandColourFamily].self, forKey: .colourFamilies)
+            self.gradientCards = try? c.decodeIfPresent([BrandGradientCard].self, forKey: .gradientCards)
+            self.shadowCards = try? c.decodeIfPresent([BrandShadowCard].self, forKey: .shadowCards)
+            self.buttonVariants = try? c.decodeIfPresent([BrandButtonVariant].self, forKey: .buttonVariants)
+            self.announcementBar = try? c.decodeIfPresent(BrandAnnouncementBar.self, forKey: .announcementBar)
+            self.overview = try? c.decodeIfPresent(BrandOverview.self, forKey: .overview)
+            self.brandIdentity = try? c.decodeIfPresent(BrandIdentity.self, forKey: .brandIdentity)
+            self.colours = try? c.decodeIfPresent(BrandColours.self, forKey: .colours)
+            self.typography = try? c.decodeIfPresent(BrandTypography.self, forKey: .typography)
+            self.surfaces = try? c.decodeIfPresent(BrandSurfaces.self, forKey: .surfaces)
+            self.layout = try? c.decodeIfPresent(BrandLayout.self, forKey: .layout)
+            self.elevation = try? c.decodeIfPresent(BrandElevation.self, forKey: .elevation)
+            self.interactions = try? c.decodeIfPresent(BrandInteractions.self, forKey: .interactions)
+            self.structure = try? c.decodeIfPresent(BrandStructure.self, forKey: .structure)
+            self.motionDesign = try? c.decodeIfPresent(BrandMotionDesign.self, forKey: .motionDesign)
+            self.navigation = try? c.decodeIfPresent(BrandNavigation.self, forKey: .navigation)
+            self.icons = try? c.decodeIfPresent(BrandIcons.self, forKey: .icons)
+            self.pageSections = try? c.decodeIfPresent([PageSectionItem].self, forKey: .pageSections)
+            self.websiteAssets = try? c.decodeIfPresent([WebsiteAssetItem].self, forKey: .websiteAssets)
+            self.tasteCard = try? c.decodeIfPresent(TasteCardSummary.self, forKey: .tasteCard)
+        }
     }
 
     public init(
@@ -1034,6 +1105,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         extractedAt: String? = nil,
         confidenceTier: String? = nil,
         heroImageURL: String? = nil,
+        brandName: String? = nil,
+        rawFontStack: String? = nil,
+        contemporaryAesthetic: Bool? = nil,
+        dataDisplay: [BrandDataDisplayItem] = [],
+        colourFamilies: [BrandColourFamily] = [],
+        gradientCards: [BrandGradientCard] = [],
+        shadowCards: [BrandShadowCard] = [],
+        buttonVariants: [BrandButtonVariant] = [],
+        announcementBar: BrandAnnouncementBar? = nil,
         overview: BrandOverview = BrandOverview(),
         brandIdentity: BrandIdentity = BrandIdentity(),
         colours: BrandColours = BrandColours(),
@@ -1055,6 +1135,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         self.extractedAt = extractedAt
         self.confidenceTier = confidenceTier
         self.heroImageURL = heroImageURL
+        self.brandName = brandName
+        self.rawFontStack = rawFontStack
+        self.contemporaryAesthetic = contemporaryAesthetic
+        self.dataDisplay = dataDisplay
+        self.colourFamilies = colourFamilies
+        self.gradientCards = gradientCards
+        self.shadowCards = shadowCards
+        self.buttonVariants = buttonVariants
+        self.announcementBar = announcementBar
         self.overview = overview
         self.brandIdentity = brandIdentity
         self.colours = colours
@@ -1091,13 +1180,14 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
             ?? (try? env.decodeIfPresent(String.self, forKey: .slug))
             ?? meta?.slug
         let resolvedSourceURL = sourcePayload?.sourceURL
+            ?? raw?.sourceURL
             ?? meta?.sourceURL
             ?? meta?.url
             ?? ""
         let resolvedHero = sourcePayload?.heroImageURL
             ?? meta?.previewImageURL
             ?? images.first
-        let fallbackTitle = meta?.name ?? meta?.title ?? resolvedSlug ?? ""
+        let fallbackTitle = meta?.brandName ?? meta?.name ?? meta?.title ?? resolvedSlug ?? ""
         let resolvedOverview = sourcePayload?.overview ?? BrandOverview(
             title: fallbackTitle,
             aestheticMode: meta?.mode ?? "dark",
@@ -1113,9 +1203,22 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
 
         self.slug = resolvedSlug
         self.sourceURL = resolvedSourceURL
-        self.extractedAt = sourcePayload?.extractedAt
+        self.extractedAt = sourcePayload?.extractedAt ?? raw?.extractedAt
         self.confidenceTier = sourcePayload?.confidenceTier ?? meta?.tier
         self.heroImageURL = resolvedHero
+        self.brandName = sourcePayload?.brandName
+            ?? raw?.brandName
+            ?? meta?.brandName
+            ?? (sourcePayload?.brandIdentity?.brandName.isEmpty == false ? sourcePayload?.brandIdentity?.brandName : nil)
+            ?? (raw?.brandIdentity?.brandName.isEmpty == false ? raw?.brandIdentity?.brandName : nil)
+        self.rawFontStack = sourcePayload?.rawFontStack ?? raw?.rawFontStack
+        self.contemporaryAesthetic = sourcePayload?.contemporaryAesthetic ?? raw?.contemporaryAesthetic
+        self.dataDisplay = sourcePayload?.dataDisplay ?? raw?.dataDisplay ?? []
+        self.colourFamilies = sourcePayload?.colourFamilies ?? raw?.colourFamilies ?? []
+        self.gradientCards = sourcePayload?.gradientCards ?? raw?.gradientCards ?? []
+        self.shadowCards = sourcePayload?.shadowCards ?? raw?.shadowCards ?? []
+        self.buttonVariants = sourcePayload?.buttonVariants ?? raw?.buttonVariants ?? []
+        self.announcementBar = sourcePayload?.announcementBar ?? raw?.announcementBar
         self.overview = resolvedOverview
         self.brandIdentity = sourcePayload?.brandIdentity ?? BrandIdentity()
         self.colours = sourcePayload?.colours ?? BrandColours()
@@ -1140,6 +1243,15 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         try container.encodeIfPresent(extractedAt, forKey: .extractedAt)
         try container.encodeIfPresent(confidenceTier, forKey: .confidenceTier)
         try container.encodeIfPresent(heroImageURL, forKey: .heroImageURL)
+        try container.encodeIfPresent(brandName, forKey: .brandName)
+        try container.encodeIfPresent(rawFontStack, forKey: .rawFontStack)
+        try container.encodeIfPresent(contemporaryAesthetic, forKey: .contemporaryAesthetic)
+        if !dataDisplay.isEmpty { try container.encode(dataDisplay, forKey: .dataDisplay) }
+        if !colourFamilies.isEmpty { try container.encode(colourFamilies, forKey: .colourFamilies) }
+        if !gradientCards.isEmpty { try container.encode(gradientCards, forKey: .gradientCards) }
+        if !shadowCards.isEmpty { try container.encode(shadowCards, forKey: .shadowCards) }
+        if !buttonVariants.isEmpty { try container.encode(buttonVariants, forKey: .buttonVariants) }
+        try container.encodeIfPresent(announcementBar, forKey: .announcementBar)
         try container.encode(overview, forKey: .overview)
         try container.encode(brandIdentity, forKey: .brandIdentity)
         try container.encode(colours, forKey: .colours)
@@ -1155,6 +1267,272 @@ public struct BrandSystemResponse: Codable, Sendable, Equatable {
         try container.encode(pageSections, forKey: .pageSections)
         try container.encode(websiteAssets, forKey: .websiteAssets)
         try container.encode(tasteCard, forKey: .tasteCard)
+    }
+}
+
+/// Optional v2 Data Display tile pattern card.
+public struct BrandDataDisplayItem: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let description: String
+    public let usageTags: [String]
+
+    public enum CodingKeys: String, CodingKey {
+        case name
+        case title
+        case description
+        case notes
+        case usageTags = "usage_tags"
+        case tags
+    }
+
+    public init(name: String, description: String = "", usageTags: [String] = []) {
+        self.name = name
+        self.description = description
+        self.usageTags = usageTags
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .title))
+            ?? "Pattern"
+        self.description = (try? c.decodeIfPresent(String.self, forKey: .description))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .notes))
+            ?? ""
+        self.usageTags = (try? c.decodeIfPresent([String].self, forKey: .usageTags))
+            ?? (try? c.decodeIfPresent([String].self, forKey: .tags))
+            ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(description, forKey: .description)
+        try c.encode(usageTags, forKey: .usageTags)
+    }
+}
+
+/// Optional v2 colour family swatch card with sub-shades and CSS variable aliases.
+public struct BrandColourFamily: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(name)-\(hex)" }
+    public let name: String
+    public let category: String
+    public let hex: String
+    public let usage: String
+    public let shades: [String]
+    public let cssVars: [String]
+
+    public enum CodingKeys: String, CodingKey {
+        case name
+        case role
+        case category
+        case hex
+        case usage
+        case shades
+        case cssVars = "css_vars"
+    }
+
+    public init(
+        name: String,
+        category: String = "baseline",
+        hex: String,
+        usage: String = "",
+        shades: [String] = [],
+        cssVars: [String] = []
+    ) {
+        self.name = name
+        self.category = category
+        self.hex = hex
+        self.usage = usage
+        self.shades = shades
+        self.cssVars = cssVars
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .role))
+            ?? "Colour"
+        self.category = (try? c.decodeIfPresent(String.self, forKey: .category)) ?? "baseline"
+        self.hex = (try? c.decodeIfPresent(String.self, forKey: .hex)) ?? ""
+        self.usage = (try? c.decodeIfPresent(String.self, forKey: .usage)) ?? ""
+        self.shades = (try? c.decodeIfPresent([String].self, forKey: .shades)) ?? []
+        self.cssVars = (try? c.decodeIfPresent([String].self, forKey: .cssVars)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(category, forKey: .category)
+        try c.encode(hex, forKey: .hex)
+        try c.encode(usage, forKey: .usage)
+        try c.encode(shades, forKey: .shades)
+        try c.encode(cssVars, forKey: .cssVars)
+    }
+}
+
+/// Optional v2 CSS gradient surface card.
+public struct BrandGradientCard: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(name)-\(css)" }
+    public let name: String
+    public let css: String
+    public let usageTags: [String]
+
+    public enum CodingKeys: String, CodingKey {
+        case name
+        case css
+        case value
+        case usageTags = "usage_tags"
+    }
+
+    public init(name: String, css: String, usageTags: [String] = []) {
+        self.name = name
+        self.css = css
+        self.usageTags = usageTags
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Gradient"
+        self.css = (try? c.decodeIfPresent(String.self, forKey: .css))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .value))
+            ?? ""
+        self.usageTags = (try? c.decodeIfPresent([String].self, forKey: .usageTags)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(css, forKey: .css)
+        try c.encode(usageTags, forKey: .usageTags)
+    }
+}
+
+/// Optional v2 box-shadow elevation card.
+public struct BrandShadowCard: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { "\(name)-\(css)" }
+    public let name: String
+    public let kind: String
+    public let css: String
+    public let usageTags: [String]
+
+    public enum CodingKeys: String, CodingKey {
+        case name
+        case kind
+        case css
+        case value
+        case usageTags = "usage_tags"
+    }
+
+    public init(name: String, kind: String = "shadow", css: String, usageTags: [String] = []) {
+        self.name = name
+        self.kind = kind
+        self.css = css
+        self.usageTags = usageTags
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Shadow"
+        self.kind = (try? c.decodeIfPresent(String.self, forKey: .kind)) ?? "shadow"
+        self.css = (try? c.decodeIfPresent(String.self, forKey: .css))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .value))
+            ?? ""
+        self.usageTags = (try? c.decodeIfPresent([String].self, forKey: .usageTags)) ?? []
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(css, forKey: .css)
+        try c.encode(usageTags, forKey: .usageTags)
+    }
+}
+
+/// Optional v2 button interaction variant card.
+public struct BrandButtonVariant: Codable, Sendable, Equatable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let radius: String?
+    public let description: String?
+    public let sizes: String?
+
+    public enum CodingKeys: String, CodingKey {
+        case name
+        case label
+        case radius
+        case description
+        case sizes
+    }
+
+    public init(name: String, radius: String? = nil, description: String? = nil, sizes: String? = nil) {
+        self.name = name
+        self.radius = radius
+        self.description = description
+        self.sizes = sizes
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = (try? c.decodeIfPresent(String.self, forKey: .name))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .label))
+            ?? "Button"
+        self.radius = try? c.decodeIfPresent(String.self, forKey: .radius)
+        self.description = try? c.decodeIfPresent(String.self, forKey: .description)
+        if let strSize = try? c.decodeIfPresent(String.self, forKey: .sizes) {
+            self.sizes = strSize
+        } else if let listSize = try? c.decodeIfPresent([String].self, forKey: .sizes) {
+            self.sizes = listSize.joined(separator: " · ")
+        } else {
+            self.sizes = nil
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(name, forKey: .name)
+        try c.encodeIfPresent(radius, forKey: .radius)
+        try c.encodeIfPresent(description, forKey: .description)
+        try c.encodeIfPresent(sizes, forKey: .sizes)
+    }
+}
+
+/// Optional v2 navigation announcement bar metadata.
+public struct BrandAnnouncementBar: Codable, Sendable, Equatable {
+    public let text: String?
+    public let background: String?
+    public let color: String?
+
+    public enum CodingKeys: String, CodingKey {
+        case text
+        case sample
+        case background
+        case bg
+        case color
+    }
+
+    public init(text: String? = nil, background: String? = nil, color: String? = nil) {
+        self.text = text
+        self.background = background
+        self.color = color
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.text = (try? c.decodeIfPresent(String.self, forKey: .text))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .sample))
+        self.background = (try? c.decodeIfPresent(String.self, forKey: .background))
+            ?? (try? c.decodeIfPresent(String.self, forKey: .bg))
+        self.color = try? c.decodeIfPresent(String.self, forKey: .color)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(text, forKey: .text)
+        try c.encodeIfPresent(background, forKey: .background)
+        try c.encodeIfPresent(color, forKey: .color)
     }
 }
 

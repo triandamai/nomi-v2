@@ -7,13 +7,19 @@ import {
 	buildSingleDeckFromData,
 	COACH_HINTS,
 	computeGlickoLeaderboard,
+	computePaletteSimilarity,
 	detectImageMime,
+	hexToOklab,
 	isLightHex,
 	isSafeSlug,
+	MOOD_SYNONYMS,
 	normalizeIncomingVote,
+	pickBrandSystemModules,
 	sanitizeExpertId,
+	searchSoraReferences,
 	SORA_REJECTION_TAGS,
 	type SoraReferenceSummary,
+	type SoraSearchCandidate,
 	type SoraVoteEvent,
 } from './sora-labs';
 
@@ -413,5 +419,255 @@ describe('deck builders', () => {
 		expect(deck.mode).toBe('single');
 		expect(deck.cards.map((c) => c.slug)).toEqual(['beta', 'gamma']);
 		expect(deck.remaining).toBe(2);
+	});
+});
+
+describe('MOOD_SYNONYMS & OKLab color math', () => {
+	it('exports core mood synonym families', () => {
+		expect(MOOD_SYNONYMS.fun).toContain('playful');
+		expect(MOOD_SYNONYMS.dark).toContain('obsidian');
+		expect(MOOD_SYNONYMS.minimal).toContain('quiet');
+		expect(MOOD_SYNONYMS.editorial).toContain('serif');
+		expect(MOOD_SYNONYMS.terminal).toContain('gpu');
+		expect(MOOD_SYNONYMS.fintech).toContain('payments');
+		expect(MOOD_SYNONYMS.ai).toContain('copilot');
+		expect(MOOD_SYNONYMS.glass).toContain('frosted');
+		expect(MOOD_SYNONYMS.bento).toContain('modular');
+		expect(MOOD_SYNONYMS.brutalist).toContain('bold');
+	});
+
+	it('converts hex strings accurately to OKLab', () => {
+		const black = hexToOklab('#000000');
+		const white = hexToOklab('#ffffff');
+		const green = hexToOklab('#10b981');
+		const shorthand = hexToOklab('#fff');
+
+		expect(black.L).toBeCloseTo(0, 3);
+		expect(white.L).toBeCloseTo(1, 3);
+		expect(white.a).toBeCloseTo(0, 3);
+		expect(white.b).toBeCloseTo(0, 3);
+		expect(shorthand.L).toBeCloseTo(1, 3);
+		expect(green.L).toBeGreaterThan(0.5);
+		expect(green.a).toBeLessThan(0);
+	});
+
+	it('computes normalized OKLab palette similarity in [0, 1]', () => {
+		expect(computePaletteSimilarity('#10b981', '#10b981')).toBeCloseTo(1, 4);
+		expect(computePaletteSimilarity('#10b981', '#14b881')).toBeGreaterThan(0.85);
+		expect(computePaletteSimilarity('#000000', '#ffffff')).toBeLessThan(0.15);
+		expect(computePaletteSimilarity(null, '#10b981')).toBe(0);
+		expect(computePaletteSimilarity('invalid', '#10b981')).toBe(0);
+	});
+});
+
+describe('pickBrandSystemModules', () => {
+	const fullSpec = {
+		schema_version: 2,
+		llm_enriched: true,
+		vision_model: 'gemini-2.5-pro',
+		profile: { style_primary: 'obsidian-precision' },
+		colours: { baseline: { ground: '#0a0a0c' }, baseline_families: { neutral: ['#0a0a0c'] } },
+		typography: { display: 'Inter', body: 'Inter', mono: 'JetBrains Mono' },
+		surfaces: { gradient_cards: [{ name: 'hero' }] },
+		elevation: { shadow_cards: [{ name: 'card' }] },
+		interactions: { buttons: [{ label: 'Deploy' }] },
+		icons: { families: ['lucide'] },
+		page_sections: [{ index: 1, role: 'hero' }],
+		media: { logos: { header_logotype_svg: '<svg/>' } },
+	};
+
+	it('returns full brandSystem when modules are omitted, empty, or all', () => {
+		expect(pickBrandSystemModules(fullSpec)).toBe(fullSpec);
+		expect(pickBrandSystemModules(fullSpec, [])).toBe(fullSpec);
+		expect(pickBrandSystemModules(fullSpec, ['all'])).toBe(fullSpec);
+	});
+
+	it('slices requested modules with alias normalization and metadata preserved', () => {
+		const sliced = pickBrandSystemModules(fullSpec, ['colors', 'assets', 'sections', 'typography']);
+		expect(sliced.schema_version).toBe(2);
+		expect(sliced.llm_enriched).toBe(true);
+		expect(sliced.vision_model).toBe('gemini-2.5-pro');
+		expect(sliced.colours).toEqual(fullSpec.colours);
+		expect(sliced.media).toEqual(fullSpec.media);
+		expect(sliced.page_sections).toEqual(fullSpec.page_sections);
+		expect(sliced.typography).toEqual(fullSpec.typography);
+		expect(sliced.surfaces).toBeUndefined();
+		expect(sliced.interactions).toBeUndefined();
+	});
+});
+
+describe('searchSoraReferences', () => {
+	const candidates: SoraSearchCandidate[] = [
+		{
+			slug: 'playcanvas',
+			brand_name: 'PlayCanvas',
+			title: 'PlayCanvas',
+			source_url: 'https://playcanvas.com',
+			mode: 'dark',
+			vertical: 'devtools',
+			style_primary: 'gpu-terminal',
+			display_font: 'Neue Haas Grotesk',
+			body_font: 'Inter',
+			mono_font: 'Berkeley Mono',
+			ground_hex: '#090b10',
+			accent_hex: '#3b82f6',
+			palette_5: ['#090b10', '#111827', '#1f2937', '#f3f4f6', '#3b82f6'],
+			summary: 'WebGL GPU engine developer platform',
+			best_for: 'Interactive 3D devtools',
+			tags: ['gpu', 'webgl', 'developer', 'dark'],
+			human_mu: 1640,
+			is_golden: true,
+			schema_version: 2,
+			llm_enriched: true,
+			hero_image_url: '/api/sora-labs/media/playcanvas?v=11111111',
+		},
+		{
+			slug: 'linear-app',
+			brand_name: 'Linear',
+			title: 'Linear',
+			source_url: 'https://linear.app',
+			mode: 'dark',
+			vertical: 'devtools',
+			style_primary: 'obsidian-minimal',
+			display_font: 'Linear Display',
+			body_font: 'Inter',
+			mono_font: 'JetBrains Mono',
+			ground_hex: '#08090a',
+			accent_hex: '#5e6ad2',
+			palette_5: ['#08090a', '#121316', '#23252a', '#f7f8f8', '#5e6ad2'],
+			summary: 'Calm precision issue tracker',
+			best_for: 'Software engineering workspaces',
+			tags: ['minimal', 'dark', 'keyboard', 'developer'],
+			human_mu: 1690,
+			is_golden: true,
+			schema_version: 2,
+			llm_enriched: true,
+			hero_image_url: '/api/sora-labs/media/linear-app?v=22222222',
+		},
+		{
+			slug: 'raycast-app',
+			brand_name: 'Raycast',
+			title: 'Raycast',
+			source_url: 'https://raycast.com',
+			mode: 'dark',
+			vertical: 'devtools',
+			style_primary: 'obsidian-glass',
+			display_font: 'Inter',
+			body_font: 'Inter',
+			mono_font: 'JetBrains Mono',
+			ground_hex: '#07080a',
+			accent_hex: '#ff6363',
+			palette_5: ['#07080a', '#14151a', '#262730', '#ffffff', '#ff6363'],
+			summary: 'Fast launcher for developers with frosted panels',
+			best_for: 'Productivity CLI tools',
+			tags: ['terminal', 'frosted', 'dark', 'developer'],
+			ai_mu: 1580,
+			is_golden: false,
+			schema_version: 2,
+			llm_enriched: false,
+			hero_image_url: '/api/sora-labs/media/raycast-app?v=33333333',
+		},
+		{
+			slug: 'duolingo-fun',
+			brand_name: 'Duolingo',
+			title: 'Duolingo',
+			source_url: 'https://duolingo.com',
+			mode: 'light',
+			vertical: 'edtech',
+			style_primary: 'playful-mascot',
+			display_font: 'Feather Bold',
+			body_font: 'DIN Round',
+			mono_font: '',
+			ground_hex: '#ffffff',
+			accent_hex: '#58cc02',
+			palette_5: ['#ffffff', '#f7f7f7', '#e5e5e5', '#3c3c3c', '#58cc02'],
+			summary: 'Whimsical mascot-led language learning',
+			best_for: 'Consumer habit apps',
+			tags: ['playful', 'mascot', 'light'],
+			human_mu: 1540,
+			is_golden: false,
+			schema_version: 1,
+			llm_enriched: false,
+			hero_image_url: '/api/sora-labs/media/duolingo-fun?v=44444444',
+		},
+		{
+			slug: 'anthropic-editorial',
+			brand_name: 'Anthropic',
+			title: 'Anthropic',
+			source_url: 'https://anthropic.com',
+			mode: 'light',
+			vertical: 'ai',
+			style_primary: 'warm-editorial',
+			display_font: 'Styrene A',
+			body_font: 'Tiempos Text',
+			mono_font: 'JetBrains Mono',
+			ground_hex: '#faf9f5',
+			accent_hex: '#d97757',
+			palette_5: ['#faf9f5', '#f0eee6', '#d6d3c9', '#141413', '#d97757'],
+			summary: 'Warm paper magazine typography for AI research',
+			best_for: 'Editorial AI portals',
+			tags: ['serif', 'warm', 'ai', 'magazine'],
+			human_mu: 1620,
+			is_golden: true,
+			schema_version: 2,
+			llm_enriched: true,
+			hero_image_url: '/api/sora-labs/media/anthropic-editorial?v=55555555',
+		},
+	];
+
+	it('ranks dark GPU/developer matches first, preserves real brand names and raw fonts, and picks discovery neighbor', () => {
+		const res = searchSoraReferences(candidates, 'dark gpu infra developer', {
+			mode: 'dark',
+			limit: 2,
+			includeDiscovery: true,
+		});
+
+		expect(res.total_indexed).toBe(5);
+		expect(res.matched_count).toBeGreaterThanOrEqual(2);
+		expect(res.results).toHaveLength(2);
+		expect(res.results[0].slug).toBe('playcanvas');
+		expect(res.results[0].brand_name).toBe('PlayCanvas');
+		expect(res.results[0].display_font).toBe('Neue Haas Grotesk');
+		expect(res.results[0].mono_font).toBe('Berkeley Mono');
+		expect(res.results[0].why_it_matches.length).toBeGreaterThan(5);
+		expect(res.results[0].similar_slugs.length).toBeGreaterThan(0);
+		expect(res.results[0].similar_slugs).not.toContain('playcanvas');
+		expect(res.discovery).not.toBeNull();
+		expect(res.discovery?.match_tier).toBe('discovery');
+		expect(['playcanvas', res.results[1].slug]).not.toContain(res.discovery!.slug);
+		expect(res.groups.discovery).toHaveLength(1);
+	});
+
+	it('expands mood synonyms for whimsical and editorial queries', () => {
+		const playful = searchSoraReferences(candidates, 'whimsical fun learning', { limit: 3 });
+		expect(playful.results[0].slug).toBe('duolingo-fun');
+		expect(playful.results[0].brand_name).toBe('Duolingo');
+		expect(playful.results[0].display_font).toBe('Feather Bold');
+
+		const editorial = searchSoraReferences(candidates, 'warm magazine serif llm', { limit: 3 });
+		expect(editorial.results[0].slug).toBe('anthropic-editorial');
+		expect(editorial.results[0].body_font).toBe('Tiempos Text');
+	});
+
+	it('supports similarTo Style-Graph traversal excluding anchor slug', () => {
+		const res = searchSoraReferences(candidates, '', {
+			similarTo: 'linear-app',
+			limit: 3,
+			includeDiscovery: false,
+		});
+
+		expect(res.results.map((r) => r.slug)).not.toContain('linear-app');
+		expect(res.results[0].mode).toBe('dark');
+		expect(res.discovery).toBeNull();
+		expect(res.groups.discovery).toEqual([]);
+	});
+
+	it('prioritizes human_mu over is_golden over ai_mu and rewards OKLab targetColor match', () => {
+		const greenMatch = searchSoraReferences(candidates, '', {
+			targetColor: '#58cc02',
+			limit: 5,
+			includeDiscovery: false,
+		});
+		expect(greenMatch.results[0].slug).toBe('duolingo-fun');
 	});
 });
