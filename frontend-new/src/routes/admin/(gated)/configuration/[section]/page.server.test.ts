@@ -270,4 +270,49 @@ describe('configuration section page', () => {
 		expect(await actions.provisionShipyardBuilder(wrongRoute.event)).toMatchObject({ status: 400 });
 		expect(wrongRoute.api.calls).toEqual([]);
 	});
+
+	it('loads and saves the auth-access section', async () => {
+		const authAccessConfig = {
+			can_manage: true,
+			sections: [
+				{
+					name: 'auth_access',
+					fields: [
+						{ name: 'disable_registration', env: 'AUTH_DISABLE_REGISTRATION', kind: 'choice', choices: ['off', 'on'], value: 'off', set: false, source: 'none' },
+						{ name: 'disable_login', env: 'AUTH_DISABLE_LOGIN', kind: 'choice', choices: ['off', 'on'], value: 'off', set: false, source: 'none' },
+						{ name: 'allowed_domains', env: 'AUTH_ALLOWED_DOMAINS', kind: 'text', value: 'nomi.build', set: true, source: 'saved' },
+					],
+				},
+			],
+		};
+		const loading = eventFor('auth-access', { reply: () => json(authAccessConfig) });
+		expect(await load(loading.event)).toMatchObject({
+			title: 'Sign-in & registration access',
+			sectionName: 'auth_access',
+			section: authAccessConfig.sections[0],
+			canManage: true,
+		});
+
+		const saving = eventFor('auth-access', {
+			form: {
+				section: 'auth_access',
+				value_disable_registration: 'on',
+				value_disable_login: 'on',
+				value_allowed_domains: 'nomi.build',
+			},
+			reply: () => json(authAccessConfig.sections[0]),
+		});
+		expect(await actions.save(saving.event)).toMatchObject({ action: 'save', ok: true, data: { section: 'auth_access' } });
+		expect(saving.api.calls[0]).toMatchObject({
+			method: 'PUT',
+			url: 'http://api.test/api/admin/configuration/auth_access',
+			body: {
+				values: {
+					disable_registration: 'on',
+					disable_login: 'on',
+					allowed_domains: 'nomi.build',
+				},
+			},
+		});
+	});
 });

@@ -3,15 +3,19 @@ import type { ConfigField } from './api';
 import {
 	BUILD_RUNNER_KINDS,
 	CONFIG_GROUP_KEYS,
+	DEFAULT_AUTH_ALLOWED_DOMAINS,
 	SECTION_NAME,
 	TESTABLE,
+	authAccessToggleOn,
 	buildRunnerEnabled,
 	buildRunnerLabel,
 	computeBuildRunnerOrder,
 	fieldLabel,
+	formatAllowedDomains,
 	groupConfigSections,
 	groupLabel,
 	partitionSandboxFields,
+	parseAllowedDomains,
 	sandboxProviderEnabled,
 	sandboxProviderLabel,
 	sectionHref,
@@ -182,5 +186,38 @@ describe('configuration routing, grouping, and summaries', () => {
 				],
 			}),
 		).toEqual({ total: 4, saved: 2, env: 1, configured: 3 });
+	});
+});
+
+describe('auth access configuration helpers', () => {
+	it('slugs, routes, groups, and labels auth_access first under auth', () => {
+		expect(sectionSlug('auth_access')).toBe('auth-access');
+		expect(sectionHref('auth_access')).toBe('/admin/configuration/auth-access');
+		expect(sectionNameFromSlug('auth-access')).toBe('auth_access');
+		expect(groupConfigSections([{ name: 'github' }, { name: 'auth_access' }, { name: 'google' }])).toEqual([
+			{ key: 'auth', sections: [{ name: 'auth_access' }, { name: 'google' }, { name: 'github' }] },
+		]);
+		expect(sectionLabel('auth_access').title).toBe('Sign-in & registration access');
+		expect(fieldLabel('auth_access', 'disable_registration')).toBe('Disable new user registration');
+		expect(fieldLabel('auth_access', 'disable_login')).toBe('Disable user sign-in');
+		expect(fieldLabel('auth_access', 'allowed_domains')).toBe('Allowed email domains (exceptions)');
+	});
+
+	it('parses, formats, defaults allowed domains, and reads toggle values', () => {
+		expect(DEFAULT_AUTH_ALLOWED_DOMAINS).toBe('nomi.build');
+		expect(parseAllowedDomains(null)).toEqual(['nomi.build']);
+		expect(parseAllowedDomains('')).toEqual(['nomi.build']);
+		expect(parseAllowedDomains(' , ')).toEqual(['nomi.build']);
+		expect(parseAllowedDomains(' @Nomi.Build., partner.id , nomi.build ')).toEqual(['nomi.build', 'partner.id']);
+		expect(formatAllowedDomains(' @Nomi.Build., partner.id , nomi.build ')).toBe('nomi.build, partner.id');
+		expect(formatAllowedDomains(' , ')).toBe('');
+
+		const fields = new Map<string, ConfigField>([
+			['disable_registration', field('disable_registration', { value: 'on' })],
+			['disable_login', field('disable_login', { value: 'off' })],
+		]);
+		expect(authAccessToggleOn(fields, 'disable_registration')).toBe(true);
+		expect(authAccessToggleOn(fields, 'disable_login')).toBe(false);
+		expect(authAccessToggleOn(new Map(), 'disable_registration')).toBe(false);
 	});
 });

@@ -75,6 +75,24 @@ describe('back from Google', () => {
 			location: '/sign-in?redirect_to=%2Fchat%2F7&google_error=expired',
 		});
 		expect(await thrown(back('?code=c&state=s', () => 'unreachable').run)).toMatchObject({ location: '/sign-in?redirect_to=%2Fchat%2F7&google_error=failed' });
+		expect(
+			await thrown(
+				back('?code=c&state=s', () => new Response('Sign-in and registration are currently restricted to approved email domains.', { status: 403 })).run,
+			),
+		).toMatchObject({ status: 303, location: '/sign-in?redirect_to=%2Fchat%2F7&google_error=auth_restricted' });
+		expect(
+			await thrown(
+				back('?code=c&state=s', () => new Response('New account registration is currently disabled for this email domain.', { status: 403 })).run,
+			),
+		).toMatchObject({ status: 303, location: '/sign-in?redirect_to=%2Fchat%2F7&google_error=registration_disabled' });
+		expect(
+			await thrown(back('?code=c&state=s', () => new Response('Sign-in is currently disabled for this email domain.', { status: 403 })).run),
+		).toMatchObject({ status: 303, location: '/sign-in?redirect_to=%2Fchat%2F7&google_error=login_disabled' });
+		expect(
+			await thrown(
+				back('?code=c&state=s', () => new Response("Nomi's public beta is closed to new accounts until launch on 7 Feb 2027.", { status: 403 })).run,
+			),
+		).toMatchObject({ status: 303, location: '/waitlist?from=sign-in' });
 	});
 
 	it('goes back to Settings › General when Google was being added to a signed-in account', async () => {

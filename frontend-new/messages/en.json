@@ -5720,5 +5720,21 @@
 	"admin_config_group_other": "Other",
 	"admin_config_status_saved": "{count} saved",
 	"admin_config_status_env": "{count} from env",
-	"admin_config_status_unset": "Defaults"
+	"admin_config_status_unset": "Defaults",
+	"admin_cfg_auth_access": "Sign-in & registration access",
+	"admin_cfg_auth_access_desc": "Pause new sign-ups or sign-ins for everyone except approved email domains.",
+	"admin_cfg_auth_access_disable_registration": "Disable new user registration",
+	"admin_cfg_auth_access_disable_registration_desc": "Blocks new accounts via email code, password, and Google sign-in outside the allowed domains.",
+	"admin_cfg_auth_access_disable_login": "Disable user sign-in",
+	"admin_cfg_auth_access_disable_login_desc": "Blocks existing accounts from signing in or requesting password resets outside the allowed domains.",
+	"admin_cfg_auth_access_allowed_domains": "Allowed email domains (exceptions)",
+	"admin_cfg_auth_access_allowed_domains_helper": "Comma-separated domains that bypass restrictions. Defaults to nomi.build when left blank.",
+	"admin_cfg_auth_access_status_open": "Open to all",
+	"admin_cfg_auth_access_status_reg_off": "Registration paused",
+	"admin_cfg_auth_access_status_login_off": "Sign-in paused",
+	"admin_cfg_auth_access_status_both_off": "Sign-in & registration paused",
+	"admin_cfg_auth_access_effective_note": "Restrictions are active. Only addresses ending in {domains} can bypass paused flows.",
+	"auth_registration_disabled": "New account registration is currently paused. Use an approved organization email or try again later.",
+	"auth_login_disabled": "Sign-in is temporarily restricted to approved organization emails. Use an approved email or try again later.",
+	"auth_access_restricted": "Sign-in and new registration are currently restricted to approved organization emails."
 }
