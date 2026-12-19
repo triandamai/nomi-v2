@@ -11,6 +11,7 @@ private enum ExtractorSection: String, CaseIterable, Identifiable {
     case elevation = "Elevation"
     case interactions = "Interactions"
     case structure = "Structure"
+    case dataDisplay = "Data Display"
     case motionDesign = "Motion Design"
     case navigation = "Navigation"
     case icons = "Icons"
@@ -30,6 +31,7 @@ private enum ExtractorSection: String, CaseIterable, Identifiable {
         case .elevation: return "square.stack.3d.down.right"
         case .interactions: return "cursorarrow.click"
         case .structure: return "list.bullet.indent"
+        case .dataDisplay: return "tablecells"
         case .motionDesign: return "waveform.path"
         case .navigation: return "menubar.rectangle"
         case .icons: return "star.square"
@@ -218,6 +220,9 @@ struct BrandSystemInspectorView: View {
         if let titleOverride, !titleOverride.isEmpty {
             return titleOverride
         }
+        if let brandName = system.brandName, !brandName.isEmpty {
+            return brandName
+        }
         if !system.overview.title.isEmpty {
             return system.overview.title
         }
@@ -368,18 +373,64 @@ struct BrandSystemInspectorView: View {
             listBlock("Evidence notes", items: system.overview.evidenceNotes)
 
         case .brandIdentity:
-            infoRow("Brand name", system.brandIdentity.brandName)
+            let resolvedBrand = (system.brandName?.isEmpty == false ? system.brandName : nil) ?? system.brandIdentity.brandName
+            HStack(alignment: .center, spacing: 8) {
+                infoRow("Brand name", resolvedBrand)
+                if system.contemporaryAesthetic == true {
+                    NomiPill(text: "Contemporary", tone: .accent)
+                }
+            }
             infoRow("Voice and tone", system.brandIdentity.voiceTone)
             infoRow("Visual style", system.brandIdentity.visualArchetype)
             listBlock("Avoid rules", items: system.brandIdentity.avoidRules)
 
         case .colors:
             infoRow("Color balance", system.colours.ratioRule)
-            if system.colours.tokens.isEmpty {
+            if !system.colourFamilies.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Colour families")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text2)
+                    ForEach(system.colourFamilies) { family in
+                        HStack(spacing: 12) {
+                            RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                                .fill(Color(soraHex: family.hex))
+                                .frame(width: 34, height: 34)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                                        .strokeBorder(NomiPalette.borderStrong, lineWidth: 1)
+                                )
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(family.name)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(NomiPalette.text)
+                                    NomiPill(text: family.category.capitalized, tone: .neutral)
+                                }
+                                Text(family.hex)
+                                    .font(.system(size: 11.5, design: .monospaced))
+                                    .foregroundStyle(NomiPalette.text2)
+                                if !family.usage.isEmpty {
+                                    Text(family.usage)
+                                        .font(.system(size: 11.5))
+                                        .foregroundStyle(NomiPalette.text3)
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(10)
+                        .background(
+                            NomiPalette.surface2.opacity(0.65),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                        )
+                    }
+                }
+            }
+            if system.colours.tokens.isEmpty && system.colourFamilies.isEmpty {
                 Text("No color swatches recorded.")
                     .font(.system(size: 13))
                     .foregroundStyle(NomiPalette.text2)
-            } else {
+            } else if !system.colours.tokens.isEmpty {
                 VStack(spacing: 8) {
                     ForEach(system.colours.tokens) { token in
                         swatchRow(token)
@@ -391,6 +442,27 @@ struct BrandSystemInspectorView: View {
             infoRow("Display font", system.typography.displayFont)
             infoRow("Body font", system.typography.bodyFont)
             infoRow("Monospace font", system.typography.monoFont)
+            if let stack = system.rawFontStack, !stack.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Exact font stack")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text2)
+                    Text(stack)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(NomiPalette.text)
+                        .textSelection(.enabled)
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            NomiPalette.surface2.opacity(0.75),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                                .strokeBorder(NomiPalette.border, lineWidth: 1)
+                        )
+                }
+            }
             if let swap = system.typography.openLicenseSwap, !swap.isEmpty {
                 infoRow("Open-license alternative", swap)
             }
@@ -400,6 +472,30 @@ struct BrandSystemInspectorView: View {
             infoRow("Borders", system.surfaces.borderStyle)
             infoRow("Material notes", system.surfaces.materialNotes)
             listBlock("Corner radius scale", items: system.surfaces.radiusScale)
+            if !system.gradientCards.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Gradients")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text2)
+                    ForEach(system.gradientCards) { grad in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(grad.name)
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(NomiPalette.text)
+                            Text(grad.css)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(NomiPalette.text2)
+                                .textSelection(.enabled)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            NomiPalette.surface2.opacity(0.65),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                        )
+                    }
+                }
+            }
 
         case .layout:
             infoRow("Container width", system.layout.containerMaxWidth)
@@ -409,16 +505,115 @@ struct BrandSystemInspectorView: View {
 
         case .elevation:
             infoRow("Shadow strategy", system.elevation.shadowStrategy)
+            if !system.shadowCards.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Shadow tokens")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text2)
+                    ForEach(system.shadowCards) { shadow in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(shadow.name)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(NomiPalette.text)
+                                Spacer()
+                                NomiPill(text: shadow.kind.capitalized, tone: .neutral)
+                            }
+                            Text(shadow.css)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(NomiPalette.text2)
+                                .textSelection(.enabled)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            NomiPalette.surface2.opacity(0.65),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                        )
+                    }
+                }
+            }
             listBlock("Layering stack", items: system.elevation.layeringStack)
 
         case .interactions:
             infoRow("Focus style", system.interactions.focusStyle)
+            if !system.buttonVariants.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Button variants")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(NomiPalette.text2)
+                    ForEach(system.buttonVariants) { variant in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                Text(variant.name)
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                    .foregroundStyle(NomiPalette.text)
+                                Spacer()
+                                if let radius = variant.radius, !radius.isEmpty {
+                                    NomiPill(text: "r \(radius)", tone: .neutral)
+                                }
+                            }
+                            if let desc = variant.description, !desc.isEmpty {
+                                Text(desc)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(NomiPalette.text2)
+                            }
+                            if let sizes = variant.sizes, !sizes.isEmpty {
+                                Text("Sizes: \(sizes)")
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(NomiPalette.text3)
+                            }
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            NomiPalette.surface2.opacity(0.65),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.sm, style: .continuous)
+                        )
+                    }
+                }
+            }
             listBlock("Interactive elements", items: system.interactions.workingWidgets)
             listBlock("Static media", items: system.interactions.staticMedia)
 
         case .structure:
             listBlock("Page landmarks", items: system.structure.landmarks)
             listBlock("Heading hierarchy", items: system.structure.headingHierarchy)
+
+        case .dataDisplay:
+            if system.dataDisplay.isEmpty {
+                Text("No data display patterns recorded.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(NomiPalette.text2)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(system.dataDisplay) { pattern in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(pattern.name)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(NomiPalette.text)
+                            if !pattern.description.isEmpty {
+                                Text(pattern.description)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(NomiPalette.text2)
+                            }
+                            if !pattern.usageTags.isEmpty {
+                                HStack(spacing: 6) {
+                                    ForEach(pattern.usageTags, id: \.self) { tag in
+                                        NomiPill(text: tag, tone: .neutral)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            NomiPalette.surface2.opacity(0.65),
+                            in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                        )
+                    }
+                }
+            }
 
         case .motionDesign:
             infoRow("Page load", system.motionDesign.onLoad)
@@ -430,6 +625,9 @@ struct BrandSystemInspectorView: View {
         case .navigation:
             infoRow("Desktop pattern", system.navigation.pattern)
             infoRow("Mobile pattern", system.navigation.mobilePattern)
+            if let bar = system.announcementBar, let text = bar.text, !text.isEmpty {
+                infoRow("Announcement bar", text)
+            }
             listBlock("Navigation links", items: system.navigation.items)
 
         case .icons:

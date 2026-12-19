@@ -186,11 +186,11 @@ struct RootWorkspaceView: View {
                     .fill(statusDotColor)
                     .frame(width: 8, height: 8)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(client.expertId.isEmpty ? "Team member" : client.expertId)
+                    Text(displayUserName)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(NomiPalette.text)
                         .lineLimit(1)
-                    Text(client.connectionState.statusLabel)
+                    Text(client.connectionBadgeLabel)
                         .font(.system(size: 11))
                         .foregroundStyle(NomiPalette.text2)
                         .lineLimit(1)
@@ -214,6 +214,13 @@ struct RootWorkspaceView: View {
         }
         .buttonStyle(.plain)
         .help("Open connection and profile settings")
+    }
+
+    private var displayUserName: String {
+        if client.isSignedInToPortal, !client.portalUserName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return client.portalUserName
+        }
+        return client.expertId.isEmpty ? "Team member" : client.expertId
     }
 
     private var statusDotColor: Color {
@@ -245,10 +252,10 @@ struct RootWorkspaceView: View {
 
     private var offlineBanner: some View {
         HStack(spacing: 12) {
-            Image(systemName: "wifi.slash")
+            Image(systemName: client.connectionMode == .portal && !client.isSignedInToPortal ? "person.crop.circle.badge.exclamationmark" : "wifi.slash")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(NomiPalette.warn)
-            Text("Can't reach local Sora Labs service")
+            Text(offlineBannerMessage)
                 .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(NomiPalette.text)
             Spacer(minLength: 8)
@@ -257,10 +264,17 @@ struct RootWorkspaceView: View {
             }
             .buttonStyle(NomiButtonStyle(variant: .secondary, size: .compact))
 
-            Button("Retry") {
-                Task { await client.fetchHealth() }
+            if client.connectionMode == .portal && !client.isSignedInToPortal {
+                Button("Sign in") {
+                    showSettingsSheet = true
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .compact))
+            } else {
+                Button("Retry") {
+                    Task { await client.fetchHealth() }
+                }
+                .buttonStyle(NomiButtonStyle(variant: .primary, size: .compact))
             }
-            .buttonStyle(NomiButtonStyle(variant: .primary, size: .compact))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 10)
@@ -270,6 +284,16 @@ struct RootWorkspaceView: View {
                 .fill(NomiPalette.warn.opacity(0.22))
                 .frame(height: 1)
         }
+    }
+
+    private var offlineBannerMessage: String {
+        if client.connectionMode == .portal {
+            if !client.isSignedInToPortal {
+                return "Sign in to Nomi Portal to load team designs"
+            }
+            return client.lastErrorMessage ?? "Can't reach Nomi Portal right now."
+        }
+        return "Can't reach local Sora Labs service"
     }
 
     private var previewBanner: some View {
@@ -360,12 +384,25 @@ struct ServerSettingsSheet: View {
     @Bindable var client: LabAPIClient
     @Environment(\.dismiss) private var dismiss
 
+    @State private var modeDraft: ConnectionMode = .local
+    @State private var portalURLDraft = "https://portal.nomi.build"
+    @State private var emailDraft = ""
+    @State private var passwordDraft = ""
     @State private var nameDraft = ""
     @State private var roleDraft = ExpertRoleOption.designLead.rawValue
-    @State private var serverURLDraft = ""
+    @State private var serverURLDraft = "http://127.0.0.1:4310"
     @State private var pinDraft = ""
     @State private var isTesting = false
+    @State private var isSigningOut = false
     @State private var statusMessage: String?
+
+    private var isBusy: Bool {
+        isTesting || isSigningOut
+    }
+
+    private var selectedRoleName: String {
+        ExpertRoleOption(rawValue: client.expertRole)?.displayName ?? "Member"
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -374,7 +411,9 @@ struct ServerSettingsSheet: View {
                     Text("Connection & profile")
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(NomiPalette.text)
-                    Text("Update your name, role, and local Sora Labs address.")
+                    Text(modeDraft == .portal
+                        ? "Sign in with your Nomi Portal account to work online."
+                        : "Update your name, role, and local Sora Labs address.")
                         .font(.system(size: 12.5))
                         .foregroundStyle(NomiPalette.text2)
                 }
@@ -389,58 +428,48 @@ struct ServerSettingsSheet: View {
                 .keyboardShortcut(.cancelAction)
             }
 
-            VStack(spacing: 14) {
-                labeledField("Your name") {
-                    TextField("Your name", text: $nameDraft)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
-                }
+            Picker("Connection mode", selection: $modeDraft) {
+                Text("Online (Nomi Portal)").tag(ConnectionMode.portal)
+                Text("Local").tag(ConnectionMode.local)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .onChange(of: modeDraft) { _, _ in
+                statusMessage = nil
+            }
 
-                labeledField("Role") {
-                    Picker("Role", selection: $roleDraft) {
-                        ForEach(ExpertRoleOption.allCases) { option in
-                            Text(option.displayName).tag(option.rawValue)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                labeledField("Local address") {
-                    TextField("http://127.0.0.1:4310", text: $serverURLDraft)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
-                }
-
-                labeledField("Optional team PIN") {
-                    SecureField("Leave blank if not needed", text: $pinDraft)
-                        .textFieldStyle(.plain)
-                        .font(.system(size: 13))
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 8)
-                        .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
+            Group {
+                if modeDraft == .portal {
+                    portalFields
+                } else {
+                    localFields
                 }
             }
             .nomiCard(padding: 16, cornerRadius: NomiRadius.lg)
 
             if let statusMessage {
-                Text(statusMessage)
-                    .font(.system(size: 12))
-                    .foregroundStyle(NomiPalette.warn)
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(NomiPalette.warn)
+                    Text(statusMessage)
+                        .font(.system(size: 12))
+                        .foregroundStyle(NomiPalette.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(NomiPalette.warnSoft, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                        .strokeBorder(NomiPalette.warn.opacity(0.28), lineWidth: 1)
+                )
             }
 
-            HStack {
+            HStack(spacing: 10) {
                 NomiPill(
-                    text: client.connectionState.statusLabel,
+                    text: client.connectionBadgeLabel,
                     tone: pillTone
                 )
                 Spacer()
@@ -449,33 +478,184 @@ struct ServerSettingsSheet: View {
                 }
                 .buttonStyle(NomiButtonStyle(variant: .secondary, size: .regular))
 
-                Button {
-                    Task { await saveAndReconnect() }
-                } label: {
-                    if isTesting {
-                        HStack(spacing: 6) {
-                            ProgressView()
-                                .controlSize(.small)
-                            Text("Connecting…")
-                        }
-                    } else {
-                        Text("Save & reconnect")
-                    }
-                }
-                .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
-                .disabled(isTesting)
-                .keyboardShortcut(.defaultAction)
+                primaryActionButton
             }
         }
         .padding(24)
         .frame(width: 480)
         .background(NomiPalette.bg)
         .onAppear {
+            modeDraft = client.connectionMode
+            portalURLDraft = client.connectionMode == .portal ? client.serverURL : "https://portal.nomi.build"
+            emailDraft = client.portalEmail
+            passwordDraft = ""
             nameDraft = client.expertId
             roleDraft = client.expertRole
-            serverURLDraft = client.serverURL
+            serverURLDraft = client.connectionMode == .local ? client.serverURL : "http://127.0.0.1:4310"
             pinDraft = client.lanPin
         }
+    }
+
+    private var portalFields: some View {
+        VStack(spacing: 14) {
+            labeledField("Portal address") {
+                styledTextField("https://portal.nomi.build", text: $portalURLDraft)
+            }
+
+            if client.isSignedInToPortal {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(client.portalUserName.isEmpty ? client.portalEmail : client.portalUserName)
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundStyle(NomiPalette.text)
+                            .lineLimit(1)
+                        Text(client.portalEmail)
+                            .font(.system(size: 12))
+                            .foregroundStyle(NomiPalette.text2)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    NomiPill(text: selectedRoleName, tone: .accent)
+                }
+                .padding(12)
+                .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous)
+                        .strokeBorder(NomiPalette.border, lineWidth: 1)
+                )
+
+                HStack {
+                    Spacer()
+                    Button {
+                        Task { await signOutPortal() }
+                    } label: {
+                        if isSigningOut {
+                            HStack(spacing: 6) {
+                                ProgressView()
+                                    .controlSize(.small)
+                                Text("Signing out…")
+                            }
+                        } else {
+                            Text("Sign out")
+                        }
+                    }
+                    .buttonStyle(NomiButtonStyle(variant: .danger, size: .compact))
+                    .disabled(isBusy)
+                }
+            } else {
+                labeledField("Work email") {
+                    styledTextField("name@nomi.build", text: $emailDraft)
+                }
+
+                labeledField("Portal password") {
+                    SecureField("Enter your password", text: $passwordDraft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 13))
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
+                }
+            }
+        }
+    }
+
+    private var localFields: some View {
+        VStack(spacing: 14) {
+            labeledField("Your name") {
+                styledTextField("Your name", text: $nameDraft)
+            }
+
+            labeledField("Role") {
+                Picker("Role", selection: $roleDraft) {
+                    ForEach(ExpertRoleOption.allCases) { option in
+                        Text(option.displayName).tag(option.rawValue)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            labeledField("Local address") {
+                styledTextField("http://127.0.0.1:4310", text: $serverURLDraft)
+            }
+
+            labeledField("Optional team PIN") {
+                SecureField("Leave blank if not needed", text: $pinDraft)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var primaryActionButton: some View {
+        if modeDraft == .portal && !client.isSignedInToPortal {
+            Button {
+                Task { await signInToPortal() }
+            } label: {
+                if isTesting {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Signing in…")
+                    }
+                } else {
+                    Text("Sign in")
+                }
+            }
+            .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+            .disabled(isBusy)
+            .keyboardShortcut(.defaultAction)
+        } else if modeDraft == .portal {
+            Button {
+                Task { await reconnectPortal() }
+            } label: {
+                if isTesting {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Connecting…")
+                    }
+                } else {
+                    Text("Reconnect")
+                }
+            }
+            .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+            .disabled(isBusy)
+            .keyboardShortcut(.defaultAction)
+        } else {
+            Button {
+                Task { await saveAndReconnectLocal() }
+            } label: {
+                if isTesting {
+                    HStack(spacing: 6) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Connecting…")
+                    }
+                } else {
+                    Text("Save & reconnect")
+                }
+            }
+            .buttonStyle(NomiButtonStyle(variant: .primary, size: .regular))
+            .disabled(isBusy)
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func styledTextField(_ placeholder: String, text: Binding<String>) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(NomiPalette.surface2, in: RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: NomiRadius.md, style: .continuous).strokeBorder(NomiPalette.border, lineWidth: 1))
     }
 
     private var pillTone: NomiPillTone {
@@ -501,7 +681,83 @@ struct ServerSettingsSheet: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func saveAndReconnect() async {
+    private func signInToPortal() async {
+        let trimmedURL = portalURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEmail = emailDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            statusMessage = "Enter a valid Nomi Portal address to connect."
+            return
+        }
+        guard !trimmedEmail.isEmpty else {
+            statusMessage = "Enter your Nomi Portal email address."
+            return
+        }
+        guard !passwordDraft.isEmpty else {
+            statusMessage = "Enter your Nomi Portal password."
+            return
+        }
+
+        isTesting = true
+        statusMessage = nil
+        defer { isTesting = false }
+
+        do {
+            _ = try await client.loginToPortal(
+                portalURL: trimmedURL,
+                email: trimmedEmail,
+                password: passwordDraft
+            )
+            passwordDraft = ""
+            if case .connected = client.connectionState {
+                dismiss()
+            } else {
+                statusMessage = client.lastErrorMessage ?? "Signed in, but couldn't verify Portal health."
+            }
+        } catch {
+            statusMessage = plainPortalSignInError(for: error)
+        }
+    }
+
+    private func plainPortalSignInError(for error: Error) -> String {
+        if case let LabAPIError.httpError(statusCode, _) = error,
+           statusCode == 401 || statusCode == 403 {
+            return "Sign in with your Nomi Portal email and password to continue."
+        }
+        return client.friendlyErrorMessage(for: error)
+    }
+
+    private func reconnectPortal() async {
+        let trimmedURL = portalURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            statusMessage = "Enter a valid Nomi Portal address to connect."
+            return
+        }
+
+        client.connectionMode = .portal
+        client.serverURL = trimmedURL
+        try? client.saveSession()
+
+        isTesting = true
+        statusMessage = nil
+        defer { isTesting = false }
+
+        if let _ = await client.fetchHealth() {
+            dismiss()
+        } else {
+            statusMessage = client.lastErrorMessage ?? "Can't reach Nomi Portal right now."
+        }
+    }
+
+    private func signOutPortal() async {
+        isSigningOut = true
+        statusMessage = nil
+        defer { isSigningOut = false }
+
+        await client.logoutFromPortal()
+        passwordDraft = ""
+    }
+
+    private func saveAndReconnectLocal() async {
         let trimmedName = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = serverURLDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedURL.isEmpty else {
@@ -509,10 +765,12 @@ struct ServerSettingsSheet: View {
             return
         }
 
+        client.connectionMode = .local
         client.expertId = trimmedName.isEmpty ? client.expertId : trimmedName
         client.expertRole = roleDraft
         client.serverURL = trimmedURL
         client.lanPin = pinDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        try? client.saveSession()
 
         isTesting = true
         statusMessage = nil

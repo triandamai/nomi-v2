@@ -7,9 +7,9 @@ use serde_json::{json, Value};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 
 use crate::{
-    browse_reference, check_adherence, load_prompt_bundle,
+    browse_reference, check_adherence, get_reference_extract, load_prompt_bundle,
     patch_pen_and_render_with_reference_mode, read_skill,
-    render_pen_to_dir_with_reference_mode, search_references, validate_directions_json,
+    render_pen_to_dir_with_reference_mode, search_references_v2, validate_directions_json,
     validate_media, verify_design_specs,
 };
 
@@ -64,6 +64,13 @@ fn resolve_references_index_path(worktree: &Path, explicit: Option<&str>) -> Pat
         .unwrap_or(primary)
 }
 
+fn resolve_references_dir(worktree: &Path, explicit: Option<&str>) -> PathBuf {
+    if let Some(raw) = explicit.map(str::trim).filter(|s| !s.is_empty()) {
+        return PathBuf::from(raw);
+    }
+    worktree.join(".sora-lab/references")
+}
+
 fn encode_png_block(path: &Path) -> Result<McpImageBlock, String> {
     let bytes = std::fs::read(path)
         .map_err(|e| format!("failed to read rendered contact sheet {}: {e}", path.display()))?;
@@ -86,6 +93,11 @@ fn search_with_optional_sheet(
     );
     let tier = args.get("tier").and_then(Value::as_str);
     let vertical = args.get("vertical").and_then(Value::as_str);
+    let mode = args.get("mode").and_then(Value::as_str);
+    let include_discovery = args
+        .get("include_discovery")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
     let limit = args
         .get("limit")
         .and_then(Value::as_u64)
@@ -103,11 +115,13 @@ fn search_with_optional_sheet(
         (None, false)
     };
 
-    let result = search_references(
+    let result = search_references_v2(
         &index_path,
         query,
         tier,
         vertical,
+        mode,
+        include_discovery,
         limit,
         sheet_path.as_deref(),
     );
@@ -312,11 +326,28 @@ fn tool_definitions() -> Value {
                     "index_path": { "type": "string" },
                     "tier": { "type": "string" },
                     "vertical": { "type": "string" },
+                    "mode": { "type": "string", "enum": ["dark", "light"] },
+                    "include_discovery": { "type": "boolean" },
                     "limit": { "type": "integer" },
                     "contact_sheet_out": { "type": "string" },
                     "include_contact_sheet": { "type": "boolean" }
                 },
                 "required": ["query"]
+            }
+        },
+        {
+            "name": "sora_get_reference_extract",
+            "description": "Read and optionally slice modules from a reference's brand-system.json extract.",
+            "annotations": ro,
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "slug": { "type": "string" },
+                    "modules": { "type": "array", "items": { "type": "string" } },
+                    "references_dir": { "type": "string" },
+                    "include_taste_card": { "type": "boolean" }
+                },
+                "required": ["slug"]
             }
         },
         {
@@ -510,6 +541,31 @@ async fn call_tool(name: &str, args: &Value, worktree: &Path) -> Result<Result<T
                 search_with_optional_sheet(args, worktree, query, explicit_out, include_sheet)
             }
             None => Err("query is required".to_string()),
+        },
+        "sora_get_reference_extract" => match args.get("slug").and_then(Value::as_str) {
+            Some(slug) => {
+                let refs_dir = resolve_references_dir(
+                    worktree,
+                    args.get("references_dir").and_then(Value::as_str),
+                );
+                let modules: Option<Vec<String>> = args
+                    .get("modules")
+                    .and_then(Value::as_array)
+                    .map(|arr| {
+                        arr.iter()
+                            .filter_map(Value::as_str)
+                            .map(ToString::to_string)
+                            .collect()
+                    });
+                let include_taste_card = args
+                    .get("include_taste_card")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                get_reference_extract(&refs_dir, slug, modules.as_deref(), include_taste_card)
+                    .and_then(|v| serde_json::to_string_pretty(&v).map_err(|e| e.to_string()))
+                    .map(ToolCallContent::text)
+            }
+            None => Err("slug is required".to_string()),
         },
         "sora_contact_sheet" => {
             let query = args.get("query").and_then(Value::as_str).unwrap_or("");
@@ -1156,7 +1212,7 @@ mod tests {
         let list_req = json!({"jsonrpc":"2.0","id":40,"method":"tools/list"}).to_string();
         let list_resp: Value = serde_json::from_str(&handle_rpc_line(&list_req, &root).await.unwrap()).unwrap();
         let tools = list_resp["result"]["tools"].as_array().unwrap();
-        assert_eq!(tools.len(), 11, "expected 11 tools, got {}", tools.len());
+        assert_eq!(tools.len(), 12, "expected 12 tools, got {}", tools.len());
 
         for name in [
             "sora_get_prompt",
@@ -1166,6 +1222,7 @@ mod tests {
             "sora_check_adherence",
             "sora_validate_media",
             "sora_search_references",
+            "sora_get_reference_extract",
             "sora_contact_sheet",
             "sora_verify_design",
         ] {
@@ -1345,5 +1402,127 @@ mod tests {
         let body_alt: Value = serde_json::from_str(resp_alt["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
         assert_eq!(body_alt["matched_count"], 1);
         assert_eq!(body_alt["results"][0]["slug"], "fallback-two");
+    }
+
+    #[tokio::test]
+    async fn get_reference_extract_and_search_v2_mcp_tools() {
+        let tmp = tempdir().unwrap();
+        let refs_dir = tmp.path().join(".sora-lab/references");
+        let brand_dir = refs_dir.join("raycast-app");
+        std::fs::create_dir_all(&brand_dir).unwrap();
+        std::fs::write(
+            refs_dir.join("index.json"),
+            serde_json::to_string_pretty(&json!({
+                "schema_version": 2,
+                "references": [
+                    {
+                        "slug": "raycast-app",
+                        "brand_name": "Raycast",
+                        "title": "Raycast",
+                        "mode": "dark",
+                        "style_primary": "obsidian",
+                        "keywords": ["cli", "launcher"],
+                        "similar_slugs": ["neighbor-light", "neighbor-dark"],
+                        "brand_system": { "huge": true }
+                    },
+                    {
+                        "slug": "neighbor-dark",
+                        "brand_name": "Warp Neighbor",
+                        "title": "Warp Neighbor",
+                        "mode": "dark",
+                        "style_primary": "terminal"
+                    },
+                    {
+                        "slug": "neighbor-light",
+                        "brand_name": "Paper Light",
+                        "title": "Paper Light",
+                        "mode": "light",
+                        "style_primary": "editorial"
+                    }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            brand_dir.join("brand-system.json"),
+            serde_json::to_string_pretty(&json!({
+                "schema_version": 2,
+                "llm_enriched": true,
+                "vision_model": "gemini-2.5-pro",
+                "profile": { "brand_name": "Raycast" },
+                "colours": { "baseline": { "ground": "#07080A" } },
+                "typography": { "fonts": [{ "family": "Geist Mono", "role": "mono" }] },
+                "motion": { "easing": "ease-out" }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(brand_dir.join("taste-card.md"), "# Raycast\n\nFast command launcher.\n").unwrap();
+
+        let search_call = json!({
+            "jsonrpc": "2.0",
+            "id": 50,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_search_references",
+                "arguments": {
+                    "query": "launcher",
+                    "mode": "dark",
+                    "include_discovery": true,
+                    "include_contact_sheet": true
+                }
+            }
+        })
+        .to_string();
+        let search_resp: Value = serde_json::from_str(&handle_rpc_line(&search_call, tmp.path()).await.unwrap()).unwrap();
+        assert_eq!(search_resp["result"]["isError"], false, "search_resp: {search_resp}");
+        let content = search_resp["result"]["content"].as_array().unwrap();
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[1]["mimeType"], "image/png");
+        let search_body: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+        let items = search_body["results"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0]["slug"], "raycast-app");
+        assert!(items[0].get("brand_system").is_none());
+        assert_eq!(items[1]["slug"], "neighbor-dark");
+        assert_eq!(items[1]["match_tier"], "discovery");
+
+        let extract_call = json!({
+            "jsonrpc": "2.0",
+            "id": 51,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_get_reference_extract",
+                "arguments": {
+                    "slug": "raycast-app",
+                    "modules": ["colors", "typography", "profile"],
+                    "include_taste_card": true
+                }
+            }
+        })
+        .to_string();
+        let extract_resp: Value = serde_json::from_str(&handle_rpc_line(&extract_call, tmp.path()).await.unwrap()).unwrap();
+        assert_eq!(extract_resp["result"]["isError"], false, "extract_resp: {extract_resp}");
+        let extract_body: Value = serde_json::from_str(extract_resp["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(extract_body["slug"], "raycast-app");
+        assert_eq!(extract_body["profile"]["brand_name"], "Raycast");
+        assert_eq!(extract_body["typography"]["fonts"][0]["family"], "Geist Mono");
+        assert!(extract_body.get("colours").is_some());
+        assert!(extract_body.get("motion").is_none());
+        assert!(extract_body["taste_card"].as_str().unwrap().contains("Fast command launcher"));
+
+        let bad_extract = json!({
+            "jsonrpc": "2.0",
+            "id": 52,
+            "method": "tools/call",
+            "params": {
+                "name": "sora_get_reference_extract",
+                "arguments": { "slug": "../secret" }
+            }
+        })
+        .to_string();
+        let bad_resp: Value = serde_json::from_str(&handle_rpc_line(&bad_extract, tmp.path()).await.unwrap()).unwrap();
+        assert_eq!(bad_resp["result"]["isError"], true);
     }
 }

@@ -826,4 +826,248 @@ struct ModelsTests {
         #expect(SoraFormatters.isLightHex("#2563EB") == false)
         #expect(SoraFormatters.isLightHex("invalid") == false)
     }
+
+    @Test("Rewrites /api/ prefix to /api/sora-labs/ in portal mode without double-prefixing")
+    @MainActor
+    func portalURLRewriting() throws {
+        let client = LabAPIClient(serverURL: "https://portal.nomi.build")
+        client.connectionMode = .portal
+
+        let deckURL = try client.buildURL(
+            path: "/api/deck",
+            queryItems: [URLQueryItem(name: "mode", value: "duel")]
+        )
+        #expect(deckURL.absoluteString == "https://portal.nomi.build/api/sora-labs/deck?mode=duel")
+
+        let healthURL = try client.buildURL(path: "/api/sora-labs/health")
+        #expect(healthURL.absoluteString == "https://portal.nomi.build/api/sora-labs/health")
+
+        let mediaURL = try client.buildURL(path: "/api/media/references/linear/crawl/hero.png")
+        #expect(mediaURL.absoluteString == "https://portal.nomi.build/api/sora-labs/media/references/linear/crawl/hero.png")
+
+        client.connectionMode = .local
+        let localURL = try client.buildURL(path: "/api/deck")
+        #expect(localURL.absoluteString == "https://portal.nomi.build/api/deck")
+    }
+
+    @Test("Attaches Bearer token only to Portal API requests and same-origin images")
+    @MainActor
+    func portalBearerHeaderOriginGuard() async throws {
+        actor RequestLog {
+            var requests: [URLRequest] = []
+            func append(_ req: URLRequest) { requests.append(req) }
+        }
+        let log = RequestLog()
+        let client = LabAPIClient(
+            serverURL: "https://portal.nomi.build",
+            loader: { req in
+                await log.append(req)
+                let url = req.url ?? URL(fileURLWithPath: "/")
+                guard let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                ) else {
+                    throw LabAPIError.invalidResponse
+                }
+                return (Data([0x89, 0x50, 0x4E, 0x47]), response)
+            }
+        )
+        client.connectionMode = .portal
+        client.portalToken = "npt_secret_token_123"
+        client.lanPin = "9999"
+
+        let apiReq = try client.makeRequest(method: "GET", path: "/api/deck")
+        #expect(apiReq.url?.path == "/api/sora-labs/deck")
+        #expect(apiReq.value(forHTTPHeaderField: "Authorization") == "Bearer npt_secret_token_123")
+
+        _ = try await client.fetchImageData(for: "/api/media/references/linear/crawl/hero.png")
+        _ = try await client.fetchImageData(for: "https://portal.nomi.build/api/sora-labs/media/linear.png")
+        _ = try await client.fetchImageData(for: "https://cdn.unrelated.example/image.png")
+
+        let recorded = await log.requests
+        #expect(recorded.count == 3)
+        #expect(recorded[0].value(forHTTPHeaderField: "Authorization") == "Bearer npt_secret_token_123")
+        #expect(recorded[1].value(forHTTPHeaderField: "Authorization") == "Bearer npt_secret_token_123")
+        #expect(recorded[2].value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(recorded[2].value(forHTTPHeaderField: "X-Sora-Pin") == nil)
+    }
+
+    @Test("Decodes PortalAuthResponse with token_id and user.memberId")
+    func decodesPortalAuthResponse() throws {
+        let json = """
+        {
+          "ok": true,
+          "token": "npt_abc123",
+          "token_id": 42,
+          "user": {
+            "id": 7,
+            "email": "mario@nomi.build",
+            "name": "Mario",
+            "role": "member",
+            "memberId": 19
+          }
+        }
+        """
+        let decoded = try JSONDecoder().decode(PortalAuthResponse.self, from: Data(json.utf8))
+        #expect(decoded.ok == true)
+        #expect(decoded.token == "npt_abc123")
+        #expect(decoded.tokenId == 42)
+        #expect(decoded.user.id == 7)
+        #expect(decoded.user.email == "mario@nomi.build")
+        #expect(decoded.user.name == "Mario")
+        #expect(decoded.user.role == "member")
+        #expect(decoded.user.memberId == 19)
+    }
+
+    @Test("Persists and restores SavedLabSession with POSIX 0600 permissions and no password")
+    @MainActor
+    func sessionPersistenceAndPermissions() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sora-labs-session-test-\(UUID().uuidString)", isDirectory: true)
+        let sessionURL = tempDir.appendingPathComponent("nested/session.json")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let writer = LabAPIClient(serverURL: "https://portal.nomi.build")
+        writer.connectionMode = .portal
+        writer.portalToken = "npt_persisted_token"
+        writer.portalEmail = "mario@nomi.build"
+        writer.portalUserName = "Mario"
+        writer.expertRole = ExpertRoleOption.designLead.rawValue
+        try writer.saveSession(to: sessionURL)
+
+        let attrs = try FileManager.default.attributesOfItem(atPath: sessionURL.path)
+        let perms = (attrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(perms == 0o600)
+
+        let rawJSON = try String(contentsOf: sessionURL, encoding: .utf8)
+        #expect(!rawJSON.lowercased().contains("password"))
+        #expect(rawJSON.contains("npt_persisted_token"))
+
+        let reader = LabAPIClient()
+        #expect(reader.loadSession(from: sessionURL) == true)
+        #expect(reader.connectionMode == .portal)
+        #expect(reader.serverURL == "https://portal.nomi.build")
+        #expect(reader.portalToken == "npt_persisted_token")
+        #expect(reader.portalEmail == "mario@nomi.build")
+        #expect(reader.portalUserName == "Mario")
+        #expect(reader.expertId == "Mario")
+        #expect(reader.expertRole == ExpertRoleOption.designLead.rawValue)
+        #expect(reader.isSignedInToPortal == true)
+
+        let missingURL = tempDir.appendingPathComponent("does-not-exist.json")
+        let fresh = LabAPIClient()
+        #expect(fresh.loadSession(from: missingURL) == false)
+    }
+
+    @Test("Formats plain Portal error messages for auth and network failures")
+    @MainActor
+    func portalFriendlyErrorMessages() {
+        let client = LabAPIClient(serverURL: "https://portal.nomi.build")
+        client.connectionMode = .local
+        #expect(
+            client.friendlyErrorMessage(for: LabAPIError.httpError(statusCode: 401, message: "bad pin"))
+                == "Check your LAN PIN and try again."
+        )
+
+        client.connectionMode = .portal
+        #expect(
+            client.friendlyErrorMessage(for: LabAPIError.httpError(statusCode: 401, message: "unauthorized"))
+                == "Sign in with your Nomi Portal email and password to continue."
+        )
+        #expect(
+            client.friendlyErrorMessage(for: LabAPIError.httpError(statusCode: 403, message: "forbidden"))
+                == "Sign in with your Nomi Portal email and password to continue."
+        )
+        #expect(
+            client.friendlyErrorMessage(for: URLError(.cannotConnectToHost))
+                == "Can't reach Nomi Portal right now."
+        )
+    }
+
+    @Test("loginToPortal sends clean credentials, updates state, persists session, and logout clears it")
+    @MainActor
+    func portalLoginAndLogoutFlow() async throws {
+        actor RequestLog {
+            var requests: [URLRequest] = []
+            func append(_ req: URLRequest) { requests.append(req) }
+        }
+        let log = RequestLog()
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sora-labs-login-test-\(UUID().uuidString)", isDirectory: true)
+        let sessionURL = tempDir.appendingPathComponent("session.json")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let client = LabAPIClient(
+            serverURL: "http://127.0.0.1:4310",
+            loader: { req in
+                await log.append(req)
+                let url = req.url ?? URL(fileURLWithPath: "/")
+                guard let response = HTTPURLResponse(
+                    url: url,
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                ) else {
+                    throw LabAPIError.invalidResponse
+                }
+                switch url.path {
+                case "/api/sora-labs/auth/login":
+                    let body = """
+                    {"ok":true,"token":"npt_live_1","token_id":5,"user":{"id":2,"email":"nadia@nomi.build","name":"Nadia","role":"member","memberId":11}}
+                    """
+                    return (Data(body.utf8), response)
+                case "/api/sora-labs/health":
+                    return (try JSONEncoder().encode(SampleFixtures.health), response)
+                case "/api/sora-labs/auth/logout":
+                    return (Data("{\"ok\":true}".utf8), response)
+                default:
+                    return (Data("{}".utf8), response)
+                }
+            }
+        )
+        client.portalToken = "npt_stale_token"
+
+        let user = try await client.loginToPortal(
+            portalURL: "https://portal.nomi.build/",
+            email: "nadia@nomi.build",
+            password: "super-secret-password",
+            sessionURL: sessionURL
+        )
+
+        #expect(user.email == "nadia@nomi.build")
+        #expect(client.connectionMode == .portal)
+        #expect(client.serverURL == "https://portal.nomi.build/")
+        #expect(client.portalToken == "npt_live_1")
+        #expect(client.portalEmail == "nadia@nomi.build")
+        #expect(client.portalUserName == "Nadia")
+        #expect(client.expertId == "Nadia")
+        #expect(client.isSignedInToPortal == true)
+        #expect(client.connectionBadgeLabel == "Portal · 100 sites")
+
+        let recorded = await log.requests
+        #expect(recorded.count == 2)
+        #expect(recorded[0].url?.path == "/api/sora-labs/auth/login")
+        #expect(recorded[0].httpMethod == "POST")
+        #expect(recorded[0].value(forHTTPHeaderField: "Authorization") == nil)
+        #expect(recorded[1].url?.path == "/api/sora-labs/health")
+        #expect(recorded[1].value(forHTTPHeaderField: "Authorization") == "Bearer npt_live_1")
+
+        let savedText = try String(contentsOf: sessionURL, encoding: .utf8)
+        #expect(savedText.contains("npt_live_1"))
+        #expect(!savedText.contains("super-secret-password"))
+
+        await client.logoutFromPortal(sessionURL: sessionURL)
+        #expect(client.portalToken.isEmpty)
+        #expect(client.portalEmail.isEmpty)
+        #expect(client.portalUserName.isEmpty)
+        #expect(client.isSignedInToPortal == false)
+        #expect(client.connectionState == .idle)
+        #expect(!FileManager.default.fileExists(atPath: sessionURL.path))
+
+        let afterLogout = await log.requests
+        #expect(afterLogout.last?.url?.path == "/api/sora-labs/auth/logout")
+        #expect(afterLogout.last?.value(forHTTPHeaderField: "Authorization") == "Bearer npt_live_1")
+    }
 }

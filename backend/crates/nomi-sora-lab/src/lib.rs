@@ -3,7 +3,7 @@ pub mod lessons;
 pub mod mcp;
 pub mod taste_lint;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
@@ -713,14 +713,34 @@ fn multi_flag_values(args: &[String], flag: &str) -> Result<Vec<String>, String>
     Ok(out)
 }
 
-fn tier_rank(tier: &str) -> usize {
-    match tier.trim().to_ascii_lowercase().as_str() {
-        "strong" => 4,
-        "good" => 3,
-        "related" => 2,
-        "discovery" => 1,
-        _ => 0,
+const SYNONYM_GROUPS: &[&[&str]] = &[
+    &["fun", "playful"],
+    &["dark", "obsidian"],
+    &["minimal", "quiet"],
+    &["editorial", "serif"],
+    &["terminal", "cli", "gpu"],
+    &["fintech", "banking"],
+    &["ai", "agent"],
+    &["glass", "frosted"],
+    &["bento", "grid"],
+];
+
+fn expand_synonyms(term: &str) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    for group in SYNONYM_GROUPS {
+        if group.contains(&term) {
+            for &word in *group {
+                if word != term && !out.contains(&word) {
+                    out.push(word);
+                }
+            }
+        }
     }
+    out
+}
+
+fn round2(val: f64) -> f64 {
+    (val * 100.0).round() / 100.0
 }
 
 fn value_strings(val: &Value) -> Vec<String> {
@@ -735,12 +755,37 @@ fn value_strings(val: &Value) -> Vec<String> {
     }
 }
 
+fn non_empty_str<'a>(entry: &'a Value, keys: &[&str]) -> Option<&'a str> {
+    keys.iter()
+        .find_map(|k| entry.get(*k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+fn effective_mode(entry: &Value) -> &str {
+    entry["mode"]
+        .as_str()
+        .or_else(|| entry["overview"]["mode"].as_str())
+        .map(str::trim)
+        .unwrap_or("")
+}
+
+fn font_value<'a>(entry: &'a Value, flat_key: &str, nested_key: &str) -> Option<&'a str> {
+    entry
+        .get(flat_key)
+        .and_then(Value::as_str)
+        .or_else(|| entry["typography"]["highlights"].get(flat_key).and_then(Value::as_str))
+        .or_else(|| entry["fonts"].get(nested_key).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
 fn entry_matches_vertical(entry: &Value, vertical: &str) -> bool {
     let needle = vertical.trim().to_ascii_lowercase();
     if needle.is_empty() {
         return true;
     }
-    for key in ["vertical", "category", "tags", "keywords"] {
+    for key in ["vertical", "industry", "category", "tags", "keywords"] {
         if value_strings(&entry[key]).iter().any(|s| s.contains(&needle)) {
             return true;
         }
@@ -748,56 +793,382 @@ fn entry_matches_vertical(entry: &Value, vertical: &str) -> bool {
     false
 }
 
-fn score_reference_entry(entry: &Value, terms: &[String]) -> usize {
-    if terms.is_empty() {
-        return 10 + tier_rank(entry["tier"].as_str().unwrap_or(""));
+fn field_matches_term(text: &str, term: &str) -> bool {
+    if text.is_empty() || term.is_empty() {
+        return false;
     }
-    let primary = [
-        entry["slug"].as_str().unwrap_or(""),
-        entry["title"].as_str().unwrap_or(""),
-        entry["name"].as_str().unwrap_or(""),
-    ]
-    .join(" ")
-    .to_ascii_lowercase();
-    let tags = [
-        value_strings(&entry["tags"]).join(" "),
-        value_strings(&entry["keywords"]).join(" "),
-    ]
-    .join(" ");
-    let category = [
-        entry["vertical"].as_str().unwrap_or(""),
-        entry["category"].as_str().unwrap_or(""),
-    ]
-    .join(" ")
-    .to_ascii_lowercase();
-    let body = [
-        entry["summary"].as_str().unwrap_or(""),
-        entry["description"].as_str().unwrap_or(""),
-        entry["best_for"].as_str().unwrap_or(""),
-        entry["mood"].as_str().unwrap_or(""),
-    ]
-    .join(" ")
-    .to_ascii_lowercase();
+    if term.len() <= 3 {
+        text.split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|tok| tok == term)
+    } else {
+        text.contains(term)
+    }
+}
 
-    let mut score = 0usize;
+fn collect_joined_fields(entry: &Value, keys: &[&str]) -> String {
+    keys.iter()
+        .flat_map(|k| value_strings(&entry[*k]))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn quality_and_richness_bonus(entry: &Value) -> (f64, Vec<&'static str>) {
+    let mut bonus = 0.0;
+    let mut notes = Vec::new();
+
+    if let Some(human_mu) = entry["human_mu"].as_f64().filter(|n| n.is_finite()) {
+        bonus += ((human_mu - 1500.0) / 50.0).clamp(-2.0, 6.0) + 5.0;
+        notes.push("human-rated");
+    } else if entry["is_golden"].as_bool() == Some(true) {
+        bonus += 4.0;
+        notes.push("golden");
+    } else if let Some(glicko_mu) = entry["glicko_mu"].as_f64().filter(|n| n.is_finite()) {
+        bonus += ((glicko_mu - 1500.0) / 150.0).clamp(-2.0, 2.0);
+    }
+
+    if entry["schema_version"].as_u64().unwrap_or(1) >= 2 {
+        bonus += 0.5;
+    }
+    if entry["llm_enriched"].as_bool() == Some(true) {
+        bonus += 0.75;
+    }
+    (bonus, notes)
+}
+
+fn tier_rank(tier: &str) -> f64 {
+    match tier.trim().to_ascii_lowercase().as_str() {
+        "strong" => 2.0,
+        "good" => 1.5,
+        "related" => 1.0,
+        "discovery" => 0.5,
+        _ => 0.0,
+    }
+}
+
+fn score_reference_v2(entry: &Value, terms: &[String]) -> (f64, String, String) {
+    let (quality_bonus, mut reasons) = quality_and_richness_bonus(entry);
+    let legacy_tier = tier_rank(entry["tier"].as_str().unwrap_or(""));
+
+    if terms.is_empty() {
+        let score = round2(10.0 + legacy_tier + quality_bonus);
+        let tier = if score >= 14.0 {
+            "strong"
+        } else if score >= 11.0 {
+            "good"
+        } else {
+            "related"
+        };
+        let why = if reasons.is_empty() {
+            "browse index".to_string()
+        } else {
+            reasons.join(", ")
+        };
+        return (score, tier.to_string(), why);
+    }
+
+    let identity = collect_joined_fields(entry, &["brand_name", "title", "name", "slug"]);
+    let taxonomy = collect_joined_fields(
+        entry,
+        &[
+            "vertical",
+            "industry",
+            "category",
+            "archetype",
+            "mode",
+            "style_primary",
+            "style_secondary",
+            "tags",
+            "keywords",
+        ],
+    );
+    let typography = [
+        font_value(entry, "display_font", "display").unwrap_or(""),
+        font_value(entry, "body_font", "body").unwrap_or(""),
+        font_value(entry, "mono_font", "mono").unwrap_or(""),
+    ]
+    .join(" ")
+    .to_ascii_lowercase();
+    let details = collect_joined_fields(
+        entry,
+        &[
+            "copy_tone",
+            "motion_patterns",
+            "component_types",
+            "best_for",
+            "summary",
+            "description",
+            "mood",
+        ],
+    );
+
+    let field_groups = [
+        ("identity", identity.as_str(), 6.0_f64),
+        ("taxonomy", taxonomy.as_str(), 4.0_f64),
+        ("typography", typography.as_str(), 3.0_f64),
+        ("details", details.as_str(), 2.0_f64),
+    ];
+
+    let mut text_score = 0.0_f64;
+    let mut matched_notes: Vec<String> = Vec::new();
     for term in terms {
-        if primary.contains(term) {
-            score += 5;
+        let mut exact_hit = false;
+        for (label, text, weight) in field_groups {
+            if field_matches_term(text, term) {
+                text_score += weight;
+                exact_hit = true;
+                matched_notes.push(format!("{term} ({label})"));
+            }
         }
-        if tags.contains(term) {
-            score += 4;
-        }
-        if category.contains(term) {
-            score += 3;
-        }
-        if body.contains(term) {
-            score += 2;
+        if !exact_hit {
+            let mut best_syn: Option<(&str, &str, f64)> = None;
+            for syn in expand_synonyms(term) {
+                for (label, text, weight) in field_groups {
+                    if field_matches_term(text, syn)
+                        && best_syn.is_none_or(|(_, _, prev_w)| weight > prev_w)
+                    {
+                        best_syn = Some((syn, label, weight));
+                    }
+                }
+            }
+            if let Some((syn, label, weight)) = best_syn {
+                text_score += weight * 0.5;
+                matched_notes.push(format!("{syn} (via {term}, {label})"));
+            }
         }
     }
-    if score == 0 {
-        return 0;
+
+    if text_score == 0.0 {
+        return (0.0, String::new(), String::new());
     }
-    score + tier_rank(entry["tier"].as_str().unwrap_or(""))
+
+    let total = round2(text_score + legacy_tier + quality_bonus);
+    let tier = if total >= 12.0 {
+        "strong"
+    } else if total >= 6.0 {
+        "good"
+    } else {
+        "related"
+    };
+    let mut why_parts = matched_notes;
+    for note in reasons.drain(..) {
+        why_parts.push(note.to_string());
+    }
+    (total, tier.to_string(), format!("matched: {}", why_parts.join(", ")))
+}
+
+fn extract_palette_5(entry: &Value) -> Vec<String> {
+    if let Some(arr) = entry["palette_5"].as_array() {
+        let colors: Vec<String> = arr
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(5)
+            .map(ToString::to_string)
+            .collect();
+        if !colors.is_empty() {
+            return colors;
+        }
+    }
+    ["ground_hex", "surface_hex", "ink_hex", "accent_hex"]
+        .iter()
+        .filter_map(|k| entry.get(*k).and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect()
+}
+
+fn extract_similar_slugs(entry: &Value) -> Vec<String> {
+    entry["similar_slugs"]
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .take(6)
+                .map(ToString::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn summarize_reference_entry(
+    entry: &Value,
+    score: f64,
+    match_tier: &str,
+    why_it_matches: &str,
+) -> Value {
+    let slug = non_empty_str(entry, &["slug"]).unwrap_or("");
+    let brand_name = entry
+        .get("brand_name")
+        .and_then(Value::as_str)
+        .or_else(|| entry["profile"]["brand_name"].as_str())
+        .or_else(|| entry["overview"]["brand_name"].as_str())
+        .or_else(|| entry.get("title").and_then(Value::as_str))
+        .or_else(|| entry.get("name").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(slug);
+    let title = non_empty_str(entry, &["title", "brand_name", "name"]).unwrap_or(slug);
+    let source_url = entry
+        .get("source_url")
+        .and_then(Value::as_str)
+        .or_else(|| entry.get("url").and_then(Value::as_str))
+        .or_else(|| entry["overview"]["url"].as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let mode = effective_mode(entry);
+    let vertical = non_empty_str(entry, &["vertical", "category"]);
+    let style_primary = non_empty_str(entry, &["style_primary"]);
+    let hero_image_url = non_empty_str(entry, &["hero_image_url", "hero_url", "thumbnail_url"]);
+
+    json!({
+        "slug": slug,
+        "brand_name": brand_name,
+        "title": title,
+        "source_url": source_url,
+        "mode": if mode.is_empty() { Value::Null } else { json!(mode) },
+        "vertical": vertical,
+        "style_primary": style_primary,
+        "display_font": font_value(entry, "display_font", "display"),
+        "body_font": font_value(entry, "body_font", "body"),
+        "mono_font": font_value(entry, "mono_font", "mono"),
+        "palette_5": extract_palette_5(entry),
+        "why_it_matches": why_it_matches,
+        "match_tier": match_tier,
+        "score": round2(score),
+        "glicko_mu": entry["glicko_mu"].as_f64().filter(|n| n.is_finite()),
+        "is_golden": entry["is_golden"].as_bool().unwrap_or(false),
+        "similar_slugs": extract_similar_slugs(entry),
+        "hero_image_url": hero_image_url,
+    })
+}
+
+fn pick_discovery_neighbor<'a>(
+    main_entries: &[&'a Value],
+    entries_by_slug: &HashMap<&'a str, &'a Value>,
+    selected_slugs: &HashSet<String>,
+    mode_filter: Option<&str>,
+) -> Option<(&'a Value, Value)> {
+    for source in main_entries {
+        let source_slug = source["slug"].as_str().unwrap_or("").trim();
+        for neighbor_slug in extract_similar_slugs(source) {
+            if selected_slugs.contains(&neighbor_slug) {
+                continue;
+            }
+            let Some(&candidate) = entries_by_slug.get(neighbor_slug.as_str()) else {
+                continue;
+            };
+            if let Some(m) = mode_filter {
+                if !effective_mode(candidate).eq_ignore_ascii_case(m) {
+                    continue;
+                }
+            }
+            let (quality, _) = quality_and_richness_bonus(candidate);
+            let why = format!("style-graph neighbor of {source_slug}");
+            let summary = summarize_reference_entry(candidate, quality, "discovery", &why);
+            return Some((candidate, summary));
+        }
+    }
+    None
+}
+
+fn validate_reference_slug(slug: &str) -> Result<&str, String> {
+    let trimmed = slug.trim();
+    if trimmed.is_empty()
+        || trimmed.starts_with('.')
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains('\0')
+    {
+        return Err(format!("invalid reference slug \"{slug}\""));
+    }
+    Ok(trimmed)
+}
+
+fn normalize_extract_module(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "colors" => "colours".to_string(),
+        "assets" => "media".to_string(),
+        "sections" => "page_sections".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Reads and optionally module-slices a reference's `brand-system.json` extract.
+pub fn get_reference_extract(
+    references_dir: &Path,
+    slug: &str,
+    modules: Option<&[String]>,
+    include_taste_card: bool,
+) -> Result<Value, String> {
+    let safe_slug = validate_reference_slug(slug)?;
+    let canonical_root = std::fs::canonicalize(references_dir)
+        .map_err(|e| format!("failed to access references dir {}: {e}", references_dir.display()))?;
+    let ref_dir = references_dir.join(safe_slug);
+    let canonical_ref = std::fs::canonicalize(&ref_dir)
+        .map_err(|e| format!("reference \"{safe_slug}\" not found: {e}"))?;
+    if !canonical_ref.starts_with(&canonical_root) {
+        return Err(format!("invalid reference slug \"{slug}\""));
+    }
+
+    let brand_path = canonical_ref.join("brand-system.json");
+    let raw = std::fs::read_to_string(&brand_path)
+        .map_err(|e| format!("failed to read {}: {e}", brand_path.display()))?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| format!("invalid brand-system.json for \"{safe_slug}\": {e}"))?;
+    let Some(brand_obj) = parsed.as_object() else {
+        return Err(format!("brand-system.json for \"{safe_slug}\" must be a JSON object"));
+    };
+
+    let requested: Vec<(String, String)> = modules
+        .unwrap_or(&[])
+        .iter()
+        .map(|m| (m.trim().to_ascii_lowercase(), normalize_extract_module(m)))
+        .filter(|(_, norm)| !norm.is_empty())
+        .collect();
+    let slice_requested = !requested.is_empty() && !requested.iter().any(|(_, norm)| norm == "all");
+
+    let mut out = if slice_requested {
+        let mut map = serde_json::Map::new();
+        map.insert("slug".to_string(), json!(safe_slug));
+        map.insert(
+            "schema_version".to_string(),
+            brand_obj.get("schema_version").cloned().unwrap_or_else(|| json!(1)),
+        );
+        map.insert(
+            "llm_enriched".to_string(),
+            brand_obj.get("llm_enriched").cloned().unwrap_or_else(|| json!(false)),
+        );
+        map.insert(
+            "vision_model".to_string(),
+            brand_obj.get("vision_model").cloned().unwrap_or(Value::Null),
+        );
+        for (raw_key, canonical_key) in requested {
+            if let Some(val) = brand_obj.get(&canonical_key).or_else(|| brand_obj.get(&raw_key)) {
+                map.insert(canonical_key, val.clone());
+            }
+        }
+        map
+    } else {
+        let mut map = brand_obj.clone();
+        map.entry("slug".to_string()).or_insert_with(|| json!(safe_slug));
+        map
+    };
+
+    if include_taste_card {
+        let taste_path = canonical_ref.join("taste-card.md");
+        if taste_path.is_file() {
+            if let Ok(md) = std::fs::read_to_string(&taste_path) {
+                out.insert("taste_card".to_string(), Value::String(md));
+            }
+        }
+    }
+
+    Ok(Value::Object(out))
 }
 
 fn resolve_thumbnail_path(entry: &Value, index_dir: Option<&Path>) -> Option<PathBuf> {
@@ -829,12 +1200,15 @@ fn resolve_thumbnail_path(entry: &Value, index_dir: Option<&Path>) -> Option<Pat
     None
 }
 
-/// Searches a references index JSON by query, tier, and vertical, optionally rendering a 4x3 PNG contact sheet.
-pub fn search_references(
+/// Searches a references index JSON (v1 or v2) with weighted scoring, synonym expansion, mode filter, quality prior, and optional discovery pick.
+#[allow(clippy::too_many_arguments)]
+pub fn search_references_v2(
     index_path: &Path,
     query: &str,
     tier: Option<&str>,
     vertical: Option<&str>,
+    mode_filter: Option<&str>,
+    include_discovery: bool,
     limit: usize,
     contact_sheet_out: Option<&Path>,
 ) -> Result<Value, String> {
@@ -857,14 +1231,19 @@ pub fn search_references(
 
     let tier_filter = tier.map(str::trim).filter(|s| !s.is_empty());
     let vertical_filter = vertical.map(str::trim).filter(|s| !s.is_empty());
+    let mode_norm = mode_filter.map(str::trim).filter(|s| !s.is_empty());
     let terms: Vec<String> = query
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
         .map(|s| s.trim().to_ascii_lowercase())
         .filter(|s| s.len() >= 2)
         .collect();
 
-    let mut scored: Vec<(usize, String, Value)> = Vec::new();
+    let mut entries_by_slug: HashMap<&str, &Value> = HashMap::new();
+    let mut scored: Vec<(f64, String, &Value, String, String)> = Vec::new();
     for entry in entries {
+        if let Some(slug) = entry["slug"].as_str().map(str::trim).filter(|s| !s.is_empty()) {
+            entries_by_slug.insert(slug, entry);
+        }
         if let Some(t) = tier_filter {
             if !entry["tier"].as_str().unwrap_or("").eq_ignore_ascii_case(t) {
                 continue;
@@ -875,30 +1254,62 @@ pub fn search_references(
                 continue;
             }
         }
-        let score = score_reference_entry(entry, &terms);
-        if score > 0 {
+        if let Some(m) = mode_norm {
+            if !effective_mode(entry).eq_ignore_ascii_case(m) {
+                continue;
+            }
+        }
+        let (score, match_tier, why) = score_reference_v2(entry, &terms);
+        if score > 0.0 {
             let slug = entry["slug"].as_str().unwrap_or("").to_string();
-            scored.push((score, slug, entry.clone()));
+            scored.push((score, slug, entry, match_tier, why));
         }
     }
 
-    scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    scored.sort_by(|a, b| {
+        b.0.total_cmp(&a.0)
+            .then_with(|| a.1.cmp(&b.1))
+    });
     scored.truncate(limit);
 
-    let results: Vec<Value> = scored.into_iter().map(|(_, _, item)| item).collect();
+    let mut selected_slugs: HashSet<String> = HashSet::new();
+    let mut raw_selected: Vec<&Value> = Vec::with_capacity(scored.len() + 1);
+    let mut results: Vec<Value> = Vec::with_capacity(scored.len() + 1);
+    for (score, slug, entry, match_tier, why) in scored {
+        if !slug.is_empty() {
+            selected_slugs.insert(slug);
+        }
+        raw_selected.push(entry);
+        results.push(summarize_reference_entry(entry, score, &match_tier, &why));
+    }
+
+    if include_discovery && !raw_selected.is_empty() {
+        if let Some((neighbor_entry, neighbor_summary)) =
+            pick_discovery_neighbor(&raw_selected, &entries_by_slug, &selected_slugs, mode_norm)
+        {
+            raw_selected.push(neighbor_entry);
+            results.push(neighbor_summary);
+        }
+    }
+
     let index_dir = index_path.parent();
     let contact_sheet = if let Some(out_path) = contact_sheet_out {
-        let sheet_items: Vec<ContactSheetItem> = results
+        let sheet_items: Vec<ContactSheetItem> = raw_selected
             .iter()
+            .zip(results.iter())
             .take(12)
-            .map(|entry| ContactSheetItem {
-                slug: entry["slug"].as_str().unwrap_or("unknown").to_string(),
-                title: entry["title"]
+            .map(|(entry, summary)| ContactSheetItem {
+                slug: summary["slug"].as_str().unwrap_or("unknown").to_string(),
+                title: summary["title"]
                     .as_str()
-                    .or_else(|| entry["name"].as_str())
+                    .or_else(|| summary["brand_name"].as_str())
                     .unwrap_or("")
                     .to_string(),
-                tier: entry["tier"].as_str().unwrap_or("related").to_string(),
+                tier: summary["match_tier"]
+                    .as_str()
+                    .or_else(|| entry["tier"].as_str())
+                    .unwrap_or("related")
+                    .to_string(),
                 thumbnail_path: resolve_thumbnail_path(entry, index_dir),
             })
             .collect();
@@ -919,6 +1330,27 @@ pub fn search_references(
     Ok(out)
 }
 
+/// Searches a references index JSON by query, tier, and vertical, optionally rendering a 4x3 PNG contact sheet.
+pub fn search_references(
+    index_path: &Path,
+    query: &str,
+    tier: Option<&str>,
+    vertical: Option<&str>,
+    limit: usize,
+    contact_sheet_out: Option<&Path>,
+) -> Result<Value, String> {
+    search_references_v2(
+        index_path,
+        query,
+        tier,
+        vertical,
+        None,
+        true,
+        limit,
+        contact_sheet_out,
+    )
+}
+
 pub use nomi_agent_design::verifier::verify_design_specs;
 #[cfg(test)]
 pub(crate) use nomi_agent_design::verifier::delta_e_2000;
@@ -930,7 +1362,7 @@ fn format_json(val: &Value) -> Result<String, String> {
 /// Dispatches CLI commands for `sora-lab`.
 pub async fn run_cli(args: &[String]) -> Result<String, String> {
     let Some((cmd, rest)) = args.split_first() else {
-        return Err("usage: sora-lab <prompt|skill|browse|directions|render|patch|adherence|validate-media|lessons|contact-sheet|verify-spec|mcp> [flags]".to_string());
+        return Err("usage: sora-lab <prompt|skill|browse|directions|render|patch|adherence|validate-media|lessons|search-references|get-reference-extract|contact-sheet|verify-spec|mcp> [flags]".to_string());
     };
 
     match cmd.as_str() {
@@ -1075,21 +1507,67 @@ pub async fn run_cli(args: &[String]) -> Result<String, String> {
                 other => Err(format!("unknown lessons subcommand \"{other}\"")),
             }
         }
+        "search-references" => {
+            let index_path = required_flag(rest, "--index")?;
+            let query = flag_value(rest, "--query")?.unwrap_or_default();
+            let tier = flag_value(rest, "--tier")?;
+            let vertical = flag_value(rest, "--vertical")?;
+            let mode = flag_value(rest, "--mode")?;
+            let include_discovery = !has_flag(rest, "--no-discovery");
+            let limit = flag_value(rest, "--limit")?
+                .map(|s| s.parse::<usize>().map_err(|e| format!("invalid --limit: {e}")))
+                .transpose()?
+                .unwrap_or(12);
+            let out = flag_value(rest, "--out")?;
+            let val = search_references_v2(
+                Path::new(&index_path),
+                &query,
+                tier.as_deref(),
+                vertical.as_deref(),
+                mode.as_deref(),
+                include_discovery,
+                limit,
+                out.as_deref().map(Path::new),
+            )?;
+            format_json(&val)
+        }
+        "get-reference-extract" => {
+            let references_dir = required_flag(rest, "--references-dir")?;
+            let slug = required_flag(rest, "--slug")?;
+            let modules: Option<Vec<String>> = flag_value(rest, "--modules")?.map(|raw| {
+                raw.split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            });
+            let include_taste_card = has_flag(rest, "--include-taste-card");
+            let val = get_reference_extract(
+                Path::new(&references_dir),
+                &slug,
+                modules.as_deref(),
+                include_taste_card,
+            )?;
+            format_json(&val)
+        }
         "contact-sheet" => {
             let out = required_flag(rest, "--out")?;
             if let Some(index_path) = flag_value(rest, "--index")? {
                 let query = flag_value(rest, "--query")?.unwrap_or_default();
                 let tier = flag_value(rest, "--tier")?;
                 let vertical = flag_value(rest, "--vertical")?;
+                let mode = flag_value(rest, "--mode")?;
+                let include_discovery = !has_flag(rest, "--no-discovery");
                 let limit = flag_value(rest, "--limit")?
                     .map(|s| s.parse::<usize>().map_err(|e| format!("invalid --limit: {e}")))
                     .transpose()?
                     .unwrap_or(12);
-                let val = search_references(
+                let val = search_references_v2(
                     Path::new(&index_path),
                     &query,
                     tier.as_deref(),
                     vertical.as_deref(),
+                    mode.as_deref(),
+                    include_discovery,
                     limit,
                     Some(Path::new(&out)),
                 )?;
@@ -2021,5 +2499,292 @@ mod tests {
         assert!(drift_res["dimensions"]["surfaces"]["aligned_pct"].as_u64().unwrap() < 90);
         assert!(drift_res["dimensions"]["elevation"]["aligned_pct"].as_u64().unwrap() < 90);
         assert!(!drift_res["visual_identity"].as_array().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn search_references_v2_scores_synonyms_mode_quality_and_discovery() {
+        let tmp = tempdir().unwrap();
+        let index_path = tmp.path().join("index.json");
+        std::fs::write(
+            &index_path,
+            serde_json::to_string_pretty(&json!({
+                "schema_version": 2,
+                "references": [
+                    {
+                        "slug": "glicko-terminal",
+                        "brand_name": "Warp",
+                        "title": "Warp Terminal",
+                        "source_url": "https://warp.dev",
+                        "tier": "good",
+                        "vertical": "devtool",
+                        "industry": "developer-tools",
+                        "archetype": "product-launch",
+                        "mode": "dark",
+                        "style_primary": "terminal",
+                        "style_secondary": "minimal",
+                        "display_font": "Berkeley Mono",
+                        "body_font": "Inter",
+                        "mono_font": "Berkeley Mono",
+                        "palette_5": ["#0A0A0C", "#16161A", "#F4F4F6", "#00E5A0", "#71717A"],
+                        "keywords": ["cli", "gpu"],
+                        "copy_tone": "sharp",
+                        "motion_patterns": ["spring"],
+                        "component_types": ["command-palette"],
+                        "best_for": "Developer workspaces",
+                        "tags": ["obsidian", "dev"],
+                        "schema_version": 2,
+                        "llm_enriched": true,
+                        "glicko_mu": 1580.0,
+                        "is_golden": false,
+                        "similar_slugs": ["graphite-neighbor", "light-paper"],
+                        "hero_image_url": "/media/warp.webp",
+                        "brand_system": { "huge_blob": "must-not-leak" }
+                    },
+                    {
+                        "slug": "golden-terminal",
+                        "brand_name": "Ghostty",
+                        "title": "Ghostty Terminal",
+                        "source_url": "https://ghostty.org",
+                        "tier": "good",
+                        "vertical": "devtool",
+                        "mode": "dark",
+                        "style_primary": "terminal",
+                        "keywords": ["cli"],
+                        "schema_version": 2,
+                        "llm_enriched": true,
+                        "glicko_mu": 1500.0,
+                        "is_golden": true,
+                        "similar_slugs": ["graphite-neighbor"]
+                    },
+                    {
+                        "slug": "human-terminal",
+                        "brand_name": "Kitty",
+                        "title": "Kitty Terminal",
+                        "source_url": "https://sw.kovidgoyal.net/kitty/",
+                        "tier": "good",
+                        "vertical": "devtool",
+                        "mode": "dark",
+                        "style_primary": "terminal",
+                        "keywords": ["cli"],
+                        "schema_version": 2,
+                        "llm_enriched": true,
+                        "human_mu": 1760.0,
+                        "glicko_mu": 1490.0,
+                        "is_golden": false,
+                        "similar_slugs": ["graphite-neighbor"]
+                    },
+                    {
+                        "slug": "graphite-neighbor",
+                        "brand_name": "Linear Graph",
+                        "title": "Linear Graph Neighbor",
+                        "source_url": "https://linear.app",
+                        "tier": "strong",
+                        "vertical": "devtool",
+                        "mode": "dark",
+                        "style_primary": "quiet",
+                        "palette_5": ["#09090B", "#141418", "#FFFFFF", "#5E6AD2", "#71717A"]
+                    },
+                    {
+                        "slug": "fun-studio",
+                        "brand_name": "Playground",
+                        "title": "Playground Bento",
+                        "source_url": "https://playground.example",
+                        "tier": "good",
+                        "vertical": "design",
+                        "mode": "light",
+                        "style_primary": "bento",
+                        "keywords": ["grid", "frosted"],
+                        "copy_tone": "playful",
+                        "tags": ["creative"],
+                        "brand_system": { "should_omit": true }
+                    },
+                    {
+                        "slug": "light-paper",
+                        "brand_name": "Paper Notes",
+                        "title": "Paper Notes Editorial",
+                        "source_url": "https://paper.example",
+                        "tier": "good",
+                        "vertical": "publishing",
+                        "mode": "light",
+                        "style_primary": "serif",
+                        "keywords": ["quiet", "tailwind", "container"],
+                        "copy_tone": "calm"
+                    }
+                ]
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        let dark_res = search_references_v2(
+            &index_path,
+            "terminal cli",
+            None,
+            None,
+            Some("dark"),
+            true,
+            3,
+            None,
+        )
+        .unwrap();
+        let results = dark_res["results"].as_array().unwrap();
+        assert_eq!(results.len(), 4);
+        assert_eq!(results[0]["slug"], "human-terminal");
+        assert_eq!(results[1]["slug"], "golden-terminal");
+        assert_eq!(results[2]["slug"], "glicko-terminal");
+        assert_eq!(results[3]["slug"], "graphite-neighbor");
+        assert_eq!(results[3]["match_tier"], "discovery");
+        assert!(results[3]["why_it_matches"].as_str().unwrap().contains("human-terminal"));
+
+        let warp = &results[2];
+        assert_eq!(warp["brand_name"], "Warp");
+        assert_eq!(warp["display_font"], "Berkeley Mono");
+        assert_eq!(warp["body_font"], "Inter");
+        assert_eq!(warp["mono_font"], "Berkeley Mono");
+        assert_eq!(warp["hero_image_url"], "/media/warp.webp");
+        assert_eq!(warp["palette_5"].as_array().unwrap().len(), 5);
+        assert!(warp.get("brand_system").is_none());
+        assert!(warp["score"].as_f64().unwrap() > 0.0);
+        assert!(warp["glicko_mu"].as_f64().is_some());
+        assert_eq!(warp["is_golden"], false);
+        assert!(warp["similar_slugs"].is_array());
+        assert!(!warp["why_it_matches"].as_str().unwrap().is_empty());
+
+        let syn_res = search_references_v2(
+            &index_path,
+            "fun glass",
+            None,
+            None,
+            Some("light"),
+            false,
+            5,
+            None,
+        )
+        .unwrap();
+        let syn_items = syn_res["results"].as_array().unwrap();
+        assert_eq!(syn_items.len(), 1);
+        assert_eq!(syn_items[0]["slug"], "fun-studio");
+        assert!(syn_items[0].get("brand_system").is_none());
+
+        let editorial_res = search_references_v2(&index_path, "editorial", None, None, None, false, 5, None).unwrap();
+        assert_eq!(editorial_res["results"][0]["slug"], "light-paper");
+
+        let minimal_res = search_references_v2(&index_path, "minimal", None, None, Some("dark"), false, 5, None).unwrap();
+        assert_eq!(minimal_res["results"][0]["slug"], "glicko-terminal");
+        assert_eq!(minimal_res["results"][1]["slug"], "graphite-neighbor");
+
+        let ai_res = search_references_v2(&index_path, "ai", None, None, None, false, 5, None).unwrap();
+        assert_eq!(ai_res["matched_count"], 0);
+
+        for multi_query in ["spring", "berkeley", "command-palette", "product-launch", "sharp"] {
+            let mf_res = search_references_v2(&index_path, multi_query, None, None, None, false, 5, None).unwrap();
+            assert_eq!(
+                mf_res["results"][0]["slug"], "glicko-terminal",
+                "expected glicko-terminal to match field query {multi_query:?}"
+            );
+        }
+
+        let cli_out = run_cli(&[
+            "search-references".into(),
+            "--index".into(),
+            index_path.to_string_lossy().into_owned(),
+            "--query".into(),
+            "terminal cli".into(),
+            "--mode".into(),
+            "dark".into(),
+            "--no-discovery".into(),
+        ])
+        .await
+        .unwrap();
+        let cli_json: Value = serde_json::from_str(&cli_out).unwrap();
+        assert_eq!(cli_json["matched_count"], 3);
+        assert!(cli_json["results"].as_array().unwrap().iter().all(|r| r["match_tier"] != "discovery"));
+    }
+
+    #[tokio::test]
+    async fn get_reference_extract_slices_modules_blocks_traversal_and_preserves_identity() {
+        let tmp = tempdir().unwrap();
+        let refs_dir = tmp.path();
+        let brand_dir = refs_dir.join("stripe-press");
+        std::fs::create_dir_all(&brand_dir).unwrap();
+        std::fs::write(
+            brand_dir.join("brand-system.json"),
+            serde_json::to_string_pretty(&json!({
+                "schema_version": 2,
+                "llm_enriched": true,
+                "vision_model": "gemini-2.5-pro",
+                "profile": {
+                    "brand_name": "Stripe Press",
+                    "archetype": "editorial"
+                },
+                "colours": {
+                    "baseline": { "ground": "#FAF7F2", "ink": "#141413" }
+                },
+                "typography": {
+                    "fonts": [{ "family": "Sohne Breit", "role": "display" }]
+                },
+                "media": {
+                    "hero": "crawl/hero.png"
+                },
+                "page_sections": [
+                    { "name": "Hero", "layout": "split" }
+                ],
+                "motion": {
+                    "easing": "cubic-bezier(0.2, 0, 0, 1)"
+                }
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(brand_dir.join("taste-card.md"), "# Stripe Press\n\nCrisp editorial press.\n").unwrap();
+
+        let requested = vec![
+            "colors".to_string(),
+            "assets".to_string(),
+            "sections".to_string(),
+            "typography".to_string(),
+            "profile".to_string(),
+        ];
+        let sliced = get_reference_extract(refs_dir, "stripe-press", Some(&requested), true).unwrap();
+        assert_eq!(sliced["slug"], "stripe-press");
+        assert_eq!(sliced["schema_version"], 2);
+        assert_eq!(sliced["llm_enriched"], true);
+        assert_eq!(sliced["vision_model"], "gemini-2.5-pro");
+        assert_eq!(sliced["profile"]["brand_name"], "Stripe Press");
+        assert_eq!(sliced["typography"]["fonts"][0]["family"], "Sohne Breit");
+        assert!(sliced.get("colours").is_some());
+        assert!(sliced.get("media").is_some());
+        assert!(sliced.get("page_sections").is_some());
+        assert!(sliced.get("motion").is_none());
+        assert!(sliced["taste_card"].as_str().unwrap().contains("Crisp editorial press"));
+
+        let full = get_reference_extract(refs_dir, "stripe-press", Some(&["all".to_string()]), false).unwrap();
+        assert!(full.get("motion").is_some());
+        assert!(full.get("taste_card").is_none());
+
+        for bad_slug in ["../etc/passwd", "a/b", "a\\b", ".hidden", "..", ""] {
+            assert!(
+                get_reference_extract(refs_dir, bad_slug, None, false).is_err(),
+                "expected traversal/invalid slug error for {bad_slug:?}"
+            );
+        }
+
+        let cli_out = run_cli(&[
+            "get-reference-extract".into(),
+            "--references-dir".into(),
+            refs_dir.to_string_lossy().into_owned(),
+            "--slug".into(),
+            "stripe-press".into(),
+            "--modules".into(),
+            "colors,typography".into(),
+            "--include-taste-card".into(),
+        ])
+        .await
+        .unwrap();
+        let cli_json: Value = serde_json::from_str(&cli_out).unwrap();
+        assert!(cli_json.get("colours").is_some());
+        assert!(cli_json.get("typography").is_some());
+        assert!(cli_json.get("motion").is_none());
+        assert!(cli_json["taste_card"].as_str().unwrap().contains("Stripe Press"));
     }
 }
