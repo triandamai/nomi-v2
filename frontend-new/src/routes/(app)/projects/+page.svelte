@@ -1,7 +1,6 @@
 <script lang="ts">
 	import {
 		ArrowDownAZ,
-		ArrowLeft,
 		ArrowRight,
 		ArrowUp,
 		ArrowUpDown,
@@ -13,7 +12,6 @@
 		ChevronDown,
 		ChevronUp,
 		CircleAlert,
-		Clapperboard,
 		Clock,
 		Copy,
 		Database,
@@ -22,31 +20,24 @@
 		ExternalLink,
 		EyeOff,
 		FileText,
-		FileVideo,
-		Film,
 		FolderInput,
 		FolderSearch,
 		GitBranch,
 		Globe,
-		History,
 		Image,
 		LayoutDashboard,
 		NotebookText,
 		Pencil,
 		Plus,
-		Presentation,
 		RectangleHorizontal,
-		Rocket,
 		Search,
 		SearchX,
-		Send,
 		Settings,
 		Share2,
 		Store,
 		Timer,
 		Trash2,
 		Upload,
-		Users,
 		X,
 	} from '@lucide/svelte';
 	import { onMount, tick } from 'svelte';
@@ -59,9 +50,8 @@
 	import { pageAction } from '$lib/pageAction';
 	import { m } from '$lib/paraglide/messages';
 	import { phoneView } from '$lib/phone.svelte';
-	import { alertTitle, databaseName, detailLine, liveLine, moveTargets, panelParts, projectChats, took } from '$lib/projects/about';
+	import { databaseName, detailLine, moveTargets, took } from '$lib/projects/about';
 	import { filterCounts, projectCards, runningFor, visibleCards, type ProjectCardData } from '$lib/projects/list';
-	import { madeFacts, type MadeSummary } from '$lib/projects/made';
 	import type { MoveChoices, ProjectAbout } from '$lib/server/projects';
 	import { toasts } from '$lib/toasts';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
@@ -104,7 +94,6 @@
 	const newAppFormId = $props.id();
 	const SORT_OPTIONS: ProjectSort[] = ['updated', 'name', 'status', 'created'];
 	const SORT_ICON = { updated: Clock, status: CircleAlert, name: ArrowDownAZ, created: Calendar } as const;
-	const KIND_ICON = { web: GitBranch, presentation: Presentation, video: Film } as const;
 
 	const TAB_EMPTY: Record<ProjectFilter, { title: () => string; body: () => string }> = {
 		all: { title: m.projects_tab_empty_title, body: m.projects_tab_empty_body },
@@ -149,11 +138,6 @@
 	let composerField = $state<HTMLTextAreaElement>();
 
 	let retrying = $state(false);
-	let selectedId = $state<string | null>(null);
-	let made = $state<{ id: string; facts: ReturnType<typeof madeFacts> } | null>(null);
-	let about = $state<Record<string, ProjectAbout | null>>({});
-	let asking = $state(false);
-	let question = $state('');
 
 	let stopOpen = $state(false);
 	let stopCard = $state<ProjectCardData | null>(null);
@@ -184,7 +168,6 @@
 	const cards = $derived(projectCards(data.list?.projects ?? [], now, { active, deploying, publishing: data.publishing === true }));
 	const shown = $derived(visibleCards(cards, filter, query, sort));
 	const counts = $derived(filterCounts(cards, query));
-	const selected = $derived(cards.find((card) => card.id === selectedId) ?? null);
 	const workspaces = $derived((page.data.workspaces ?? []) as WorkspaceRow[]);
 	const orgId = $derived(data.list?.org_id ?? workspaces.find((workspace) => workspace.chosen)?.id ?? null);
 	const workspaceName = $derived(workspaces.find((workspace) => workspace.id === orgId)?.name ?? '');
@@ -263,18 +246,6 @@
 	const effectiveSeoTitle = $derived(seoOgTitle.trim() || seoTitle.trim() || description.trim() || m.seo_title_placeholder());
 	const effectiveSeoDesc = $derived(seoOgDescription.trim() || seoDescription.trim() || m.seo_description_placeholder());
 	const previewHost = $derived(baseDomain ? `your-app.${baseDomain}` : 'your-app.nomi.app');
-
-	$effect(() => {
-		const card = selected;
-		if (!card || card.kind !== 'presentation' || made?.id === card.id) return;
-		const id = card.id;
-		void fetch(`/projects/${encodeURIComponent(id)}/summary`)
-			.then((response) => (response.ok ? (response.json() as Promise<MadeSummary>) : null))
-			.then((summary) => {
-				if (summary) made = { id, facts: madeFacts(summary) };
-			})
-			.catch(() => {});
-	});
 
 	$effect(() => {
 		if (!renamingId) return;
@@ -414,44 +385,6 @@
 		retrying = false;
 	}
 
-	async function readAbout(id: string): Promise<ProjectAbout | null> {
-		const response = await fetch(`/projects/${id}/about`).catch(() => null);
-		const read = response?.ok ? ((await response.json()) as ProjectAbout) : null;
-		about[id] = read;
-		return read;
-	}
-
-	function select(card: ProjectCardData) {
-		selectedId = card.id;
-		asking = false;
-		if (!(card.id in about)) void readAbout(card.id);
-	}
-
-	function closePanel() {
-		const id = selectedId;
-		selectedId = null;
-		asking = false;
-		if (id) {
-			void tick().then(() => document.querySelector<HTMLElement>(`[data-project="${id}"] h3 button`)?.focus());
-		}
-	}
-
-	async function startAsking() {
-		asking = true;
-		await tick();
-		document.querySelector<HTMLTextAreaElement>('[data-asking] textarea')?.focus();
-	}
-
-	async function sendAsk(card: ProjectCardData, text: string) {
-		const trimmed = text.trim();
-		if (!trimmed) return;
-		asking = false;
-		question = '';
-		const result = await pageAction(PATH, 'ask', { session: card.sessionId, text: trimmed });
-		if (!result.ok) return failed(result.message);
-		await invalidate('app:projects');
-	}
-
 	async function stop(card: ProjectCardData) {
 		const result = await pageAction(PATH, 'stop', { session: card.sessionId });
 		if (!result.ok) return failed(result.message);
@@ -471,7 +404,8 @@
 	}
 
 	async function askDeploy(card: ProjectCardData) {
-		const read = card.id in about ? about[card.id] : await readAbout(card.id);
+		const response = await fetch(`/projects/${card.id}/about`).catch(() => null);
+		const read = response?.ok ? ((await response.json()) as ProjectAbout) : null;
 		const database = read?.database;
 		deployData = database === null || database === undefined ? m.projects_part_unknown() : (databaseName(database) ?? m.projects_data_none());
 		deployCard = card;
@@ -520,7 +454,6 @@
 		} else {
 			failed(run.error ?? undefined, m.projects_deploy_failed_toast({ name: card.name }));
 		}
-		delete about[id];
 		await invalidate('app:projects');
 	}
 
@@ -538,7 +471,6 @@
 		const workspace = moveChoices.find((one) => one.id === target)?.name ?? '';
 		const result = await pageAction(PATH, 'move', { id: card.id, target, name: card.name });
 		if (!result.ok) return failed(result.message);
-		if (selectedId === card.id) selectedId = null;
 		toasts.show({ kind: 'success', title: m.projects_moved_to({ name: card.name, workspace }) });
 		await invalidate('app:projects');
 	}
@@ -552,7 +484,6 @@
 		busy = false;
 		if (!result.ok) return failed(result.message);
 		deleting = null;
-		if (selectedId === id) selectedId = null;
 		toasts.show({ kind: 'success', title: m.projects_deleted({ name }) });
 		await invalidate('app:projects');
 	}
@@ -689,7 +620,6 @@
 
 	function openCardSheet(card: ProjectCardData) {
 		phoneSheet = { kind: 'card', card };
-		if (!(card.id in about)) void readAbout(card.id);
 	}
 
 	const sheetClosed = (kind: PhoneSheet['kind']) => () => {
@@ -697,11 +627,6 @@
 	};
 
 	function onkeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && selectedId && !event.defaultPrevented && !document.querySelector('[role="dialog"][aria-modal="true"], .nv-pop-panel')) {
-			if (asking) asking = false;
-			else closePanel();
-			return;
-		}
 		if (renamingId || event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
 		const cardEl = (document.activeElement as Element | null)?.closest('[data-project]');
 		const pid = cardEl?.getAttribute('data-project');
@@ -786,18 +711,6 @@
 			query = '';
 		}
 	}
-
-	function askKeydown(event: KeyboardEvent, card: ProjectCardData) {
-		if (event.key === 'Escape') {
-			event.preventDefault();
-			event.stopPropagation();
-			asking = false;
-			return;
-		}
-		if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-		event.preventDefault();
-		void sendAsk(card, question);
-	}
 </script>
 
 <svelte:head><title>{m.nav_projects()} · {m.app_name()}</title></svelte:head>
@@ -813,11 +726,8 @@
 	bind:railOpen
 	bind:drawerOpen
 >
-	{#if phone.current && selected}
-		{@render phoneDetail(selected)}
-	{:else}
-		<div class="apps-shell">
-			<div class="apps-pane" data-nv-scroll>
+	<div class="apps-shell">
+		<div class="apps-pane" data-nv-scroll>
 				<header class="apps-head">
 					<div class="apps-head-copy">
 						<h1>{m.nav_projects()}</h1>
@@ -1099,12 +1009,7 @@
 					{/if}
 				</div>
 			</div>
-
-			{#if selected && !phone.current}
-				{@render desktopDetail(selected)}
-			{/if}
 		</div>
-	{/if}
 
 	{@render sharedDialogs()}
 	{@render phoneSheets()}
@@ -1249,17 +1154,10 @@
 	{@const bySora = card.kind !== 'web'}
 	{@const isLive = card.status === 'live' && !bySora}
 	{@const isMenuOpen = openMenuId === card.id}
-	{@const caption =
-		card.detail && (card.status === 'failed' || card.status === 'down' || card.status === 'attention')
-			? card.detail
-			: card.status === 'building' && card.meta
-				? card.meta
-				: null}
 	<li data-project={card.id} class="pj-li">
 		<article
 			aria-label={card.name}
 			class="pj-card"
-			data-selected={card.id === selectedId || undefined}
 			data-status={card.status}
 			data-menu-open={isMenuOpen || undefined}
 		>
@@ -1285,14 +1183,7 @@
 							<span class="pj-rename-hint">{m.projects_rename_hint()}</span>
 						{:else}
 							<h3 class="pj-name">
-								<button
-									type="button"
-									class="pj-title-btn"
-									aria-pressed={card.id === selectedId}
-									onclick={() => select(card)}
-								>
-									{card.name}
-								</button>
+								<a href={card.href} class="pj-title-link">{card.name}</a>
 							</h3>
 							{#if card.url}
 								<a href={`https://${card.url}`} target="_blank" rel="noopener noreferrer" class="card-url card-url-link">
@@ -1479,12 +1370,7 @@
 				</div>
 			</div>
 
-			<div class="card-body">
-				<p class="card-desc">{card.description}</p>
-				{#if caption}
-					<p class="card-caption" data-tone={cardPillTone(card.status)}>{caption}</p>
-				{/if}
-			</div>
+			<p class="card-desc">{card.description}</p>
 
 			<div class="card-meta">
 				{#each card.footer.split(' · ') as part, idx (idx)}
@@ -1510,266 +1396,6 @@
 			</div>
 		</article>
 	</li>
-{/snippet}
-
-{#snippet desktopDetail(card: ProjectCardData)}
-	{@const read = about[card.id]}
-	{@const bySora = card.kind !== 'web'}
-	{@const parts = panelParts(card, read)}
-	{@const live = liveLine(card, read, now)}
-	{@const madeInfo = (made?.id === card.id ? made.facts : { files: bySora ? m.projects_files_none() : undefined }) as { size?: string; versions?: string; files?: string }}
-	{@const rows = bySora
-		? [
-				{ icon: KIND_ICON[card.kind], key: card.kind === 'video' ? m.projects_part_scenes() : m.projects_part_slides(), value: madeInfo.size ?? '—', code: false },
-				{ icon: History, key: m.projects_part_versions(), value: madeInfo.versions ?? '—', code: false },
-				{ icon: card.kind === 'video' ? FileVideo : FileText, key: m.projects_part_files(), value: madeInfo.files ?? '—', code: false },
-				{ icon: Users, key: m.projects_part_members(), value: parts.members, code: false },
-			]
-		: [
-				{ icon: GitBranch, key: m.projects_part_code(), value: parts.code, code: true },
-				{ icon: Globe, key: m.projects_part_url(), value: parts.url, code: false },
-				{ icon: Database, key: m.projects_part_data(), value: parts.data, code: false },
-				{ icon: Rocket, key: m.projects_part_deploys(), value: parts.deploys, code: false },
-				{ icon: Users, key: m.projects_part_members(), value: parts.members, code: false },
-			]}
-	{@const chats = projectChats(data.chats, card, now)}
-
-	<div class="dp-scrim" role="presentation" onclick={closePanel}></div>
-	<aside aria-label={card.name} class="dp-panel" data-nv-scroll>
-		<div class="dp-top">
-			<div class="dp-id">
-				<Mascot agent={bySora ? 'sora' : 'koda'} size={20} live={false} />
-				<div class="dp-id-copy">
-					<h2 class="dp-name">{card.name}</h2>
-					{#if live}
-						<p class="dp-live">
-							<span class="dp-live-dot" aria-hidden="true"></span>
-							<span>{live}</span>
-						</p>
-					{/if}
-				</div>
-				<Button variant="ghost" size="sm" iconOnly ariaLabel={m.action_close()} onclick={closePanel}>
-					<Icon icon={X} size={16} />
-				</Button>
-			</div>
-
-			<div
-				class="dp-preview"
-				role="img"
-				aria-label={m.projects_detail_preview({ name: card.name })}
-				style={bySora ? undefined : `background: var(--crew-${card.tone}-bg); color: var(--crew-${card.tone}-ink)`}
-			>
-				{#if bySora}
-					<Icon icon={card.kind === 'video' ? Clapperboard : Presentation} size={26} />
-				{:else}
-					<span class="dp-preview-glyph" aria-hidden="true">{card.name.charAt(0).toUpperCase()}</span>
-				{/if}
-			</div>
-
-			<div class="dp-actions">
-				<Button variant="primary" width="full" href={card.href}>
-					<span>{card.kind === 'presentation' ? m.projects_open_presentation() : card.kind === 'video' ? m.projects_open_video() : m.projects_menu_open()}</span>
-					<Icon icon={ArrowRight} size={14} />
-				</Button>
-				{#if card.liveUrl}
-					<Button variant="secondary" href={`https://${card.liveUrl}`} target="_blank">
-						<span>{m.projects_detail_visit()}</span>
-						<Icon icon={ArrowUpRight} size={14} />
-					</Button>
-				{/if}
-			</div>
-		</div>
-
-		<section class="dp-sec">
-			<h3 class="dp-sec-title">{m.projects_detail_parts()}</h3>
-			<dl class="dp-dl">
-				{#each rows as row (row.key)}
-					<div class="dp-row">
-						<span class="dp-row-ic" aria-hidden="true"><Icon icon={row.icon} size={14} /></span>
-						<dt class="dp-dt">{row.key}</dt>
-						<dd class="dp-dd">{row.value}</dd>
-						{#if row.code}
-							<button type="button" class="dp-inline-btn" onclick={workspaceLink(card, 'export')}>
-								<Icon icon={Download} size={12} />
-								<span>{m.projects_detail_export()}</span>
-							</button>
-						{/if}
-					</div>
-				{/each}
-			</dl>
-		</section>
-
-		<section class="dp-sec">
-			<div class="dp-sec-bar">
-				<h3 class="dp-sec-title">{m.projects_detail_chats()}</h3>
-				<span class="dp-sec-count">{chats.length}</span>
-			</div>
-			<div class="dp-chats">
-				{#each chats as chat (chat.href)}
-					<a href={chat.href} class="dp-chat-row">
-						<Mascot agent={bySora ? 'sora' : 'koda'} size={20} live />
-						<span class="dp-chat-title">{chat.title}</span>
-						<span class="dp-chat-age">{chat.age}</span>
-					</a>
-				{/each}
-			</div>
-
-			{#if asking}
-				<form
-					class="dp-ask-box"
-					data-asking
-					aria-label={m.projects_ask_label({ name: card.name })}
-					onsubmit={(event) => {
-						event.preventDefault();
-						void sendAsk(card, question);
-					}}
-				>
-					<div class="dp-ask-top">
-						<Mascot agent={bySora ? 'sora' : 'koda'} size={20} />
-						<textarea
-							bind:value={question}
-							rows="2"
-							aria-label={m.projects_ask_label({ name: card.name })}
-							placeholder={m.projects_detail_ask()}
-							onkeydown={(event) => askKeydown(event, card)}
-							class="dp-ask-input outline-none"
-						></textarea>
-					</div>
-					<div class="dp-ask-foot">
-						<span class="dp-ask-hint">{m.projects_ask_hint_chat({ name: card.name })}</span>
-						<Button type="submit" variant="primary" size="sm" iconOnly ariaLabel={m.composer_send()} disabled={!question.trim()}>
-							<Icon icon={ArrowUp} size={14} />
-						</Button>
-					</div>
-				</form>
-			{:else}
-				<button type="button" class="dp-ask-trigger" onclick={startAsking}>
-					<Icon icon={Plus} size={14} />
-					<span>{bySora ? m.projects_detail_ask_sora() : m.projects_detail_ask()}</span>
-				</button>
-			{/if}
-		</section>
-	</aside>
-{/snippet}
-
-{#snippet phoneDetail(card: ProjectCardData)}
-	{@const read = about[card.id]}
-	{@const broke = card.status === 'failed' || card.status === 'down' || card.status === 'attention'}
-	{@const run = cardPrimaryAction(card)}
-	{@const parts = panelParts(card, read)}
-	{@const partRows = [
-		{ label: m.projects_part_code(), value: parts.code },
-		{ label: m.projects_part_url(), value: parts.url },
-		{ label: m.projects_part_data(), value: parts.data },
-		{ label: m.projects_part_deploys(), value: parts.deploys },
-		{ label: m.projects_part_members(), value: parts.members },
-	]}
-	{@const chats = projectChats(data.chats, card, now)}
-
-	<section class="mp-root" aria-label={card.name}>
-		<header class="mp-head">
-			<button type="button" class="mp-glass" aria-label={m.nav_projects()} onclick={closePanel}>
-				<Icon icon={ArrowLeft} size={18} />
-			</button>
-			<div class="mp-det-pill">
-				<h1 class="mp-det-name">{card.name}</h1>
-				<span class="mp-det-sub">{detailLine(card, read, now)}</span>
-			</div>
-			<button
-				type="button"
-				class="mp-glass"
-				aria-label={m.projects_actions({ name: card.name })}
-				onclick={() => (phoneSheet = { kind: 'card', card })}
-			>
-				<Icon icon={Ellipsis} size={18} />
-			</button>
-		</header>
-
-		<div class="mp-scroll mp-scroll-det" data-nv-scroll>
-			{#if broke && card.status === 'attention'}
-				<div class="mp-attn-banner" role="status">
-					<div class="mp-attn-copy">
-						<p class="mp-attn-title">{cardStatusText(card)}</p>
-						{#if card.detail}
-							<p class="mp-attn-detail">{card.detail}</p>
-						{/if}
-					</div>
-					{#if run}
-						<Button variant="primary" size="sm" onclick={run}>{m.projects_action_answer()}</Button>
-					{/if}
-				</div>
-			{:else if broke}
-				<StateBanner
-					kind="error"
-					title={card.statusLabel ?? (card.status === 'failed' ? alertTitle(card, read) : m.projects_status_down())}
-					detail={card.detail ?? ''}
-					actionLabel={run ? cardActionLabel(card) : undefined}
-					onAction={run}
-				/>
-			{/if}
-
-			<div class="mp-det-actions">
-				<Button variant="primary" href={card.href}>
-					<span>{m.projects_menu_open()}</span>
-					<Icon icon={ArrowUpRight} size={15} />
-				</Button>
-				{#if card.liveUrl}
-					<Button variant="secondary" href={`https://${card.liveUrl}`} target="_blank">
-						<Icon icon={ExternalLink} size={14} />
-						<span>{m.projects_detail_visit()}</span>
-					</Button>
-				{/if}
-			</div>
-
-			<section class="mp-det-sec">
-				<h2 class="mp-det-head">{m.projects_detail_parts()}</h2>
-				<dl class="mp-det-card">
-					{#each partRows as part (part.label)}
-						<div class="mp-det-row">
-							<dt class="mp-det-k">{part.label}</dt>
-							<dd class="mp-det-v">{part.value}</dd>
-						</div>
-					{/each}
-				</dl>
-			</section>
-
-			{#if chats.length > 0}
-				<section class="mp-det-sec">
-					<h2 class="mp-det-head">{m.projects_detail_chats()}</h2>
-					<div class="mp-det-card">
-						{#each chats as item (item.href)}
-							<a href={item.href} class="mp-det-chat">
-								<span class="mp-det-chat-title">{item.title}</span>
-								<span class="mp-det-chat-when">{item.age}</span>
-							</a>
-						{/each}
-					</div>
-				</section>
-			{/if}
-		</div>
-
-		<form
-			class="mp-bottom-dock"
-			onsubmit={(event) => {
-				event.preventDefault();
-				void sendAsk(card, question);
-			}}
-		>
-			<div class="mp-bottom-pill" data-nv-search-field>
-				<input
-					bind:value={question}
-					type="text"
-					enterkeyhint="send"
-					placeholder={m.projects_phone_ask()}
-					aria-label={m.projects_phone_ask()}
-					class="outline-none"
-				/>
-				<button type="submit" class="mp-ask-send" aria-label={m.composer_send()} disabled={!question.trim()}>
-					<Icon icon={Send} size={15} />
-				</button>
-			</div>
-		</form>
-	</section>
 {/snippet}
 
 {#snippet sharedDialogs()}
@@ -2071,7 +1697,7 @@
 	{#if phoneSheet?.kind === 'card'}
 		{@const card = phoneSheet.card}
 		{@const acts = cardActions(card)}
-		<Dialog open title={card.name} subtitle={detailLine(card, about[card.id], now)} onclose={sheetClosed('card')}>
+		<Dialog open title={card.name} subtitle={detailLine(card, null, now)} onclose={sheetClosed('card')}>
 			<div class="sheet-list">
 				<button
 					type="button"
@@ -2840,13 +2466,12 @@
 		border-color: var(--nv-border-strong);
 	}
 
-	.pj-card[data-selected='true'] {
-		border-color: var(--nv-border-strong);
-		box-shadow: var(--nv-shadow-card), var(--nv-specular);
-	}
-
 	.pj-card[data-menu-open='true'] {
 		z-index: 30;
+	}
+
+	.pj-card[data-menu-open='true'] .pj-more-wrap {
+		z-index: 20;
 	}
 
 	.card-top {
@@ -2885,26 +2510,20 @@
 		color: var(--nv-text);
 	}
 
-	.pj-title-btn {
+	.pj-title-link {
 		display: block;
 		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		padding: 0;
-		border: 0;
-		background: transparent;
 		color: inherit;
-		font: inherit;
-		text-align: left;
-		cursor: pointer;
+		text-decoration: none;
 	}
 
-	.pj-title-btn::after {
-		content: '';
-		position: absolute;
-		inset: 0;
-		border-radius: 14px;
+	.pj-title-link:hover {
+		color: var(--nv-accent-text);
+		text-decoration: underline;
+		text-underline-offset: 2px;
 	}
 
 	.card-url {
@@ -3015,16 +2634,9 @@
 		color: var(--nv-text);
 	}
 
-	.card-body {
-		display: flex;
-		flex: 1;
-		flex-direction: column;
-		gap: 6px;
-		min-width: 0;
-	}
-
 	.card-desc {
 		margin: 0;
+		flex: 1;
 		font-size: 13px;
 		line-height: 1.5;
 		color: var(--nv-text-2);
@@ -3033,25 +2645,6 @@
 		line-clamp: 2;
 		-webkit-box-orient: vertical;
 		overflow: hidden;
-	}
-
-	.card-caption {
-		margin: 0;
-		font-size: 12px;
-		line-height: 1.4;
-		color: var(--nv-text-3);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-variant-numeric: tabular-nums;
-	}
-
-	.card-caption[data-tone='warn'] {
-		color: var(--nv-warn);
-	}
-
-	.card-caption[data-tone='danger'] {
-		color: var(--nv-danger);
 	}
 
 	.card-meta {
@@ -3113,13 +2706,17 @@
 	}
 
 	.open-btn[data-tone='primary'] {
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
+		height: 32px;
+		padding: 0 12px;
+		border: 1px solid color-mix(in oklab, var(--nv-accent) 28%, transparent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
 		font-weight: 600;
 	}
 
 	.open-btn[data-tone='primary']:hover {
-		opacity: 0.92;
+		background: color-mix(in oklab, var(--nv-accent) 18%, transparent);
+		border-color: color-mix(in oklab, var(--nv-accent) 42%, transparent);
 	}
 
 	.open-btn[data-tone='ghost'] {
@@ -3383,277 +2980,6 @@
 		border-top: 1px solid var(--nv-border);
 	}
 
-	.dp-scrim {
-		display: none;
-	}
-
-	.dp-panel {
-		display: flex;
-		width: 344px;
-		flex-shrink: 0;
-		flex-direction: column;
-		overflow-y: auto;
-		border-inline-start: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.dp-top {
-		display: flex;
-		flex-direction: column;
-		gap: 14px;
-		padding: 18px 20px 16px;
-		border-bottom: 1px solid var(--nv-border);
-	}
-
-	.dp-id {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.dp-id-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 2px;
-	}
-
-	.dp-name {
-		margin: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 15px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.dp-live {
-		margin: 0;
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		font-size: 12px;
-		color: var(--nv-text-3);
-	}
-
-	.dp-live-dot {
-		width: 7px;
-		height: 7px;
-		border-radius: var(--nv-r-pill);
-		background: var(--nv-accent);
-		flex-shrink: 0;
-	}
-
-	.dp-preview {
-		display: flex;
-		align-items: center;
-		justify-content: center;
-		height: 126px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-violet-soft);
-		color: var(--nv-violet);
-	}
-
-	.dp-preview-glyph {
-		font-size: 36px;
-		font-weight: 700;
-	}
-
-	.dp-actions {
-		display: flex;
-		gap: 8px;
-	}
-
-	.dp-sec {
-		display: flex;
-		flex-direction: column;
-		gap: 10px;
-		padding: 16px 20px;
-		border-bottom: 1px solid var(--nv-border);
-	}
-
-	.dp-sec:last-child {
-		border-bottom: 0;
-	}
-
-	.dp-sec-bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-	}
-
-	.dp-sec-title {
-		margin: 0;
-		font-size: 11.5px;
-		font-weight: 600;
-		letter-spacing: 0.04em;
-		text-transform: uppercase;
-		color: var(--nv-text-3);
-	}
-
-	.dp-sec-count {
-		font-size: 11.5px;
-		color: var(--nv-text-3);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.dp-dl {
-		margin: 0;
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-	}
-
-	.dp-row {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		font-size: 12.5px;
-	}
-
-	.dp-row-ic {
-		display: inline-flex;
-		color: var(--nv-text-3);
-		flex-shrink: 0;
-	}
-
-	.dp-dt {
-		width: 68px;
-		flex-shrink: 0;
-		color: var(--nv-text-2);
-	}
-
-	.dp-dd {
-		margin: 0;
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: var(--nv-text);
-		font-weight: 500;
-	}
-
-	.dp-inline-btn {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		padding: 2px 6px;
-		border: 0;
-		border-radius: var(--nv-r-xs);
-		background: transparent;
-		color: var(--nv-text-2);
-		font-size: 11.5px;
-		cursor: pointer;
-	}
-
-	.dp-inline-btn:hover {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-	}
-
-	.dp-chats {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.dp-chat-row {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		padding: 8px 10px;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text);
-		text-decoration: none;
-		transition: background var(--nv-dur-fast) ease;
-	}
-
-	.dp-chat-row:hover {
-		background: var(--nv-surface-hover);
-	}
-
-	.dp-chat-title {
-		flex: 1;
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 13px;
-	}
-
-	.dp-chat-age {
-		font-size: 11.5px;
-		color: var(--nv-text-3);
-		flex-shrink: 0;
-	}
-
-	.dp-ask-trigger {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		align-self: flex-start;
-		padding: 6px 0;
-		border: 0;
-		background: transparent;
-		color: var(--nv-text-2);
-		font-size: 13px;
-		font-weight: 500;
-		cursor: pointer;
-	}
-
-	.dp-ask-trigger:hover {
-		color: var(--nv-text);
-	}
-
-	.dp-ask-box {
-		display: flex;
-		flex-direction: column;
-		gap: 8px;
-		padding: 10px 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-accent);
-		background: var(--nv-surface);
-	}
-
-	.dp-ask-top {
-		display: flex;
-		gap: 8px;
-		align-items: flex-start;
-	}
-
-	.dp-ask-input {
-		flex: 1;
-		min-width: 0;
-		border: 0;
-		background: transparent;
-		color: var(--nv-text);
-		font-family: inherit;
-		font-size: 13px;
-		line-height: 1.45;
-		resize: none;
-	}
-
-	.dp-ask-foot {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-	}
-
-	.dp-ask-hint {
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 11.5px;
-		color: var(--nv-text-3);
-	}
-
 	.dlg-body {
 		margin: 0;
 		font-size: 13.5px;
@@ -3819,296 +3145,10 @@
 		background: var(--nv-border);
 	}
 
-	.mp-root {
-		position: relative;
-		display: flex;
-		flex: 1;
-		min-height: 0;
-		flex-direction: column;
-		overflow: hidden;
-		background: var(--nv-bg);
-	}
-
-	.mp-head {
-		position: absolute;
-		top: 0;
-		inset-inline: 0;
-		z-index: 20;
-		display: grid;
-		grid-template-columns: minmax(42px, 1fr) minmax(0, auto) minmax(42px, 1fr);
-		align-items: center;
-		gap: 8px;
-		padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 14px;
-		background: linear-gradient(
-			to bottom,
-			var(--nv-bg) 55%,
-			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
-		);
-		pointer-events: none;
-	}
-
-	.mp-head > * {
-		pointer-events: auto;
-	}
-
-	.mp-head > :first-child {
-		justify-self: start;
-	}
-
-	.mp-head > :last-child {
-		justify-self: end;
-	}
-
-	.mp-glass {
-		position: relative;
-		width: 42px;
-		height: 42px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 86%, transparent);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		color: var(--nv-text);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
-		box-shadow: var(--nv-shadow-card);
-		transition: transform var(--nv-dur-fast) ease;
-	}
-
-	.mp-glass:active {
-		transform: scale(0.94);
-	}
-
-	.mp-scroll {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
-		overscroll-behavior-y: contain;
-		display: flex;
-		flex-direction: column;
-		gap: 12px;
-		padding: calc(70px + env(safe-area-inset-top, 0px)) 14px calc(28px + env(safe-area-inset-bottom, 0px));
-	}
-
-	.mp-scroll-det {
-		padding-bottom: max(92px, calc(84px + env(safe-area-inset-bottom, 0px)));
-	}
-
-	.mp-bottom-dock {
-		position: absolute;
-		bottom: 0;
-		inset-inline: 0;
-		z-index: 25;
-		padding: 16px 14px calc(12px + env(safe-area-inset-bottom, 0px));
-		background: linear-gradient(
-			to top,
-			var(--nv-bg) 62%,
-			color-mix(in oklab, var(--nv-bg) 0%, transparent) 100%
-		);
-	}
-
-	.mp-bottom-pill {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		height: 48px;
-		padding: 0 10px 0 16px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 82%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 90%, transparent);
-		backdrop-filter: blur(16px);
-		-webkit-backdrop-filter: blur(16px);
-		color: var(--nv-text-3);
-		box-shadow: var(--nv-shadow-float);
-	}
-
-	.mp-bottom-pill input {
-		flex: 1;
-		min-width: 0;
-		height: 100%;
-		border: 0;
-		background: transparent;
-		color: var(--nv-text);
-		font-size: 16px;
-	}
-
-	.mp-bottom-pill input::-webkit-search-cancel-button {
-		appearance: none;
-	}
-
-	.mp-ask-send {
-		width: 34px;
-		height: 34px;
-		border-radius: var(--nv-r-pill);
-		border: 0;
-		background: var(--nv-accent);
-		color: var(--nv-accent-ink);
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		cursor: pointer;
-	}
-
-	.mp-ask-send:disabled {
-		opacity: 0.4;
-		cursor: default;
-	}
-
-	.mp-det-pill {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		min-width: 0;
-		padding: 5px 14px;
-		border-radius: var(--nv-r-pill);
-		border: 1px solid color-mix(in oklab, var(--nv-border-strong) 80%, transparent);
-		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
-		backdrop-filter: blur(14px);
-		-webkit-backdrop-filter: blur(14px);
-		box-shadow: var(--nv-shadow-card);
-	}
-
-	.mp-det-name {
-		margin: 0;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 14px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.mp-det-sub {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 11px;
-		color: var(--nv-text-3);
-	}
-
-	.mp-det-actions {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
-		gap: 8px;
-	}
-
-	.mp-det-actions :global(.nv-btn) {
-		width: 100%;
-		min-height: 44px;
-	}
-
-	.mp-det-sec {
-		display: flex;
-		flex-direction: column;
-		gap: 6px;
-	}
-
-	.mp-det-head {
-		margin: 0;
-		padding: 0 4px;
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--nv-text-3);
-	}
-
-	.mp-det-card {
-		margin: 0;
-		display: flex;
-		flex-direction: column;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		overflow: hidden;
-	}
-
-	.mp-det-row,
-	.mp-det-chat {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 12px 14px;
-		text-decoration: none;
-		color: var(--nv-text);
-	}
-
-	.mp-det-row + .mp-det-row,
-	.mp-det-chat + .mp-det-chat {
-		border-top: 1px solid var(--nv-border);
-	}
-
-	.mp-det-k,
-	.mp-det-chat-when {
-		font-size: 12.5px;
-		color: var(--nv-text-3);
-		flex-shrink: 0;
-	}
-
-	.mp-det-v,
-	.mp-det-chat-title {
-		margin: 0;
-		font-size: 13.5px;
-		font-weight: 500;
-		color: var(--nv-text);
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.mp-attn-banner {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-		padding: 12px 14px;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid color-mix(in oklab, var(--nv-warn) 34%, transparent);
-		background: var(--nv-warn-soft);
-	}
-
-	.mp-attn-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		min-width: 0;
-	}
-
-	.mp-attn-title {
-		margin: 0;
-		font-size: 13.5px;
-		font-weight: 600;
-		color: var(--nv-text);
-	}
-
-	.mp-attn-detail {
-		margin: 0;
-		font-size: 12.5px;
-		color: var(--nv-text-2);
-	}
-
 	.mp-form {
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-	}
-
-	@container (max-width: 440px) {
-		.card-actions {
-			display: grid;
-			grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
-			gap: 8px;
-		}
-
-		.ghost-btn,
-		.open-btn {
-			width: 100%;
-			min-height: 36px;
-		}
 	}
 
 	@container (max-width: 340px) {
@@ -4123,36 +3163,23 @@
 		.card-top-end {
 			margin-inline-start: auto;
 		}
+
+		.card-actions {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+			gap: 8px;
+		}
+
+		.ghost-btn,
+		.open-btn {
+			width: 100%;
+			min-height: 36px;
+		}
 	}
 
 	@container (max-width: 680px) {
 		.pc-seo-grid {
 			grid-template-columns: minmax(0, 1fr);
-		}
-	}
-
-	@media (min-width: 1400px) {
-		.dp-panel {
-			width: 376px;
-		}
-	}
-
-	@media (max-width: 1279px) {
-		.dp-scrim {
-			display: block;
-			position: fixed;
-			inset: 0;
-			z-index: 35;
-			background: oklch(0 0 0 / 0.36);
-		}
-
-		.dp-panel {
-			position: fixed;
-			inset-block: 0;
-			inset-inline-end: 0;
-			z-index: 40;
-			width: min(100vw, 390px);
-			box-shadow: var(--nv-shadow-float);
 		}
 	}
 
@@ -4195,7 +3222,6 @@
 
 		.search-box input,
 		.pc-input,
-		.dp-ask-input,
 		.pj-rename-input,
 		.new-dlg-form :global(.nv-ta) {
 			font-size: 16px;
@@ -4220,17 +3246,6 @@
 	@media (max-width: 380px) {
 		.sort-label {
 			display: none;
-		}
-	}
-
-	@media (max-width: 359px) {
-		.mp-glass {
-			width: 38px;
-			height: 38px;
-		}
-
-		.mp-scroll {
-			padding-inline: 10px;
 		}
 	}
 </style>

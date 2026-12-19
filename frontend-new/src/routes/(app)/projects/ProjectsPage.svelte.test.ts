@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { tick } from 'svelte';
 import { render } from 'vitest-browser-svelte';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import '$lib/ui/tokens.css';
 
 const mockState = vi.hoisted(() => ({
@@ -342,34 +342,53 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		expect(pageAction).toHaveBeenCalledWith('/projects', 'delete', { id: 'p-live' });
 	});
 
-	it('opens selectable detail panel on desktop with facts, Ask Koda, Close, and Escape', async () => {
-		await page.viewport(1440, 860);
+	it('renders direct title links with no side panel, auto-width desktop footer buttons, and popover stacking above card actions', async () => {
+		await page.viewport(1280, 800);
 		await render(ProjectsPage, {
 			target: mountTarget(),
 			props: { data: makeData() as never },
 		});
 
 		const liveCard = page.getByRole('article', { name: 'warung-kopi' });
-		await liveCard.getByRole('button', { name: 'warung-kopi', exact: true }).click();
-		const panel = page.getByRole('complementary', { name: 'warung-kopi' });
-		await expect.element(panel).toBeVisible();
-		await expect.element(panel.getByText('What’s in this project')).toBeVisible();
-		await expect.element(panel.getByRole('link', { name: /Open workspace/ })).toHaveAttribute('href', '/projects/p-live');
+		const titleLink = liveCard.getByRole('heading', { level: 3 }).getByRole('link', { name: 'warung-kopi' });
+		await expect.element(titleLink).toHaveAttribute('href', '/projects/p-live');
 
-		await panel.getByRole('button', { name: 'Ask Koda to change something' }).click();
-		const askInput = panel.getByRole('textbox', { name: 'Ask Koda about warung-kopi' });
-		await expect.element(askInput).toHaveFocus();
-		await userEvent.fill(askInput, 'Add QRIS checkout');
-		await userEvent.keyboard('{Enter}');
-		expect(pageAction).toHaveBeenCalledWith('/projects', 'ask', { session: 's-live', text: 'Add QRIS checkout' });
+		const blockNav = (event: MouseEvent) => event.preventDefault();
+		document.addEventListener('click', blockNav, true);
+		try {
+			await titleLink.click();
+		} finally {
+			document.removeEventListener('click', blockNav, true);
+		}
+		expect(document.querySelector('.dp-panel')).toBeNull();
+		await expect.element(page.getByRole('complementary', { name: 'warung-kopi' })).not.toBeInTheDocument();
 
-		await panel.getByRole('button', { name: 'Close' }).click();
-		await expect.element(panel).not.toBeInTheDocument();
+		const cardEl = liveCard.element() as HTMLElement;
+		const cardWidth = cardEl.getBoundingClientRect().width;
+		const actionsEl = cardEl.querySelector('.card-actions') as HTMLElement;
+		expect(getComputedStyle(actionsEl).justifyContent).toBe('space-between');
 
-		await liveCard.getByRole('button', { name: 'warung-kopi', exact: true }).click();
-		await expect.element(panel).toBeVisible();
-		await userEvent.keyboard('{Escape}');
-		await expect.element(panel).not.toBeInTheDocument();
+		const exportBtn = liveCard.getByRole('link', { name: 'Export' }).element() as HTMLElement;
+		const openBtn = liveCard.getByRole('link', { name: 'Open workspace' }).element() as HTMLElement;
+		expect(exportBtn.getBoundingClientRect().width).toBeLessThan(cardWidth * 0.45);
+		expect(openBtn.getBoundingClientRect().width).toBeLessThan(cardWidth * 0.45);
+
+		const attnCard = page.getByRole('article', { name: 'bakery-pos' });
+		const attnWidth = (attnCard.element() as HTMLElement).getBoundingClientRect().width;
+		const attnExport = attnCard.getByRole('link', { name: 'Export' }).element() as HTMLElement;
+		const attnCta = attnCard.getByRole('button', { name: 'Answer' }).element() as HTMLElement;
+		expect(attnExport.getBoundingClientRect().width).toBeLessThan(attnWidth * 0.45);
+		expect(attnCta.getBoundingClientRect().width).toBeLessThan(attnWidth * 0.45);
+
+		await liveCard.getByRole('button', { name: 'warung-kopi actions' }).click();
+		expect(cardEl.getAttribute('data-menu-open')).toBe('true');
+		const cardZ = Number(getComputedStyle(cardEl).zIndex);
+		expect(Number.isFinite(cardZ) && cardZ > 0).toBe(true);
+		const moreWrapEl = cardEl.querySelector('.pj-more-wrap') as HTMLElement;
+		const moreWrapZ = Number(getComputedStyle(moreWrapEl).zIndex);
+		const actionsZ = Number(getComputedStyle(actionsEl).zIndex);
+		expect(Number.isFinite(moreWrapZ)).toBe(true);
+		expect(moreWrapZ).toBeGreaterThan(Number.isFinite(actionsZ) ? actionsZ : 0);
 	});
 
 	it('renders plain human error state with Retry and ZERO raw HTTP codes, plus loading skeleton on retry', async () => {
@@ -440,7 +459,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		await expect.element(page.getByRole('link', { name: 'Choose a workspace' })).toHaveAttribute('href', '/settings/workspaces');
 	});
 
-	it('fits tablet 820x1180 and mobile 390x844 and 320x568 with zero horizontal overflow, 16px inputs, and mobile detail screen', async () => {
+	it('fits tablet 820x1180 and mobile 390x844 and 320x568 with zero horizontal overflow, 16px inputs, and direct title links without mobile detail screen', async () => {
 		mockState.phone = false;
 		await page.viewport(820, 1180);
 		await render(ProjectsPage, {
@@ -461,12 +480,17 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		expect(parseFloat(getComputedStyle(searchEl).fontSize)).toBeGreaterThanOrEqual(16);
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
 
-		await page.getByRole('article', { name: 'warung-kopi' }).getByRole('button', { name: 'warung-kopi', exact: true }).click();
-		const screen = page.getByRole('region', { name: 'warung-kopi' });
-		await expect.element(screen.getByRole('heading', { level: 1, name: 'warung-kopi' })).toBeVisible();
-		await expect.element(screen.getByRole('link', { name: 'Open workspace' })).toHaveAttribute('href', '/projects/p-live');
-		await screen.getByRole('button', { name: 'Projects' }).click();
-		await expect.element(screen).not.toBeInTheDocument();
+		const mobileTitleLink = page.getByRole('article', { name: 'warung-kopi' }).getByRole('heading', { level: 3 }).getByRole('link', { name: 'warung-kopi' });
+		await expect.element(mobileTitleLink).toHaveAttribute('href', '/projects/p-live');
+		const blockNav = (event: MouseEvent) => event.preventDefault();
+		document.addEventListener('click', blockNav, true);
+		try {
+			await mobileTitleLink.click();
+		} finally {
+			document.removeEventListener('click', blockNav, true);
+		}
+		expect(document.querySelector('.mp-root')).toBeNull();
+		await expect.element(page.getByRole('region', { name: 'warung-kopi' })).not.toBeInTheDocument();
 
 		await page.viewport(320, 568);
 		await new Promise((r) => setTimeout(r, 50));
