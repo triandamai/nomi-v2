@@ -49,6 +49,8 @@ jobs:
         run: npm ci
 
       - name: Type check
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: npm run check
 
       # The old frontend keeps copies of this design system (frontend/src/lib/dsParity.test.ts):

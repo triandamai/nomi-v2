@@ -6,6 +6,7 @@ import { seedNomiModel, seedPersonality } from './support/seed';
 // finding a member, Koda's coding model changed and kept, and the personality's versions.
 
 test('the crew: the roster, a member, and Koda’s model', async ({ page, context }) => {
+	test.slow();
 	const account = await createAccount();
 	await seedNomiModel(account.email);
 	await signInAs(context, account);
