@@ -116,6 +116,15 @@ pub enum EnsureError {
     Db(sqlx::Error),
 }
 
+impl std::fmt::Display for EnsureError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            EnsureError::Shipyard(e) => write!(f, "{e}"),
+            EnsureError::Db(e) => write!(f, "couldn't update the project record: {e}"),
+        }
+    }
+}
+
 impl From<ShipyardError> for EnsureError {
     fn from(e: ShipyardError) -> Self {
         EnsureError::Shipyard(e)
