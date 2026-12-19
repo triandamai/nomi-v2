@@ -64,6 +64,74 @@ describe('Settings › Connections', () => {
 		expect(api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/connections/hevy' });
 		expect(await run('disconnect', { app: 'slack' }).result).toMatchObject({ status: 400 });
 	});
+
+	it('loads MCP servers and catalog gracefully without failing existing page load', async () => {
+		const api = fakeBackend((call) => {
+			if (call.url.endsWith('/github')) return json({ oauth: true, connection: null });
+			if (call.url.endsWith('/api/connections/mcp')) {
+				return json({
+					servers: [{ id: 's-1', name: 'figma', url: 'https://mcp.figma.com/mcp', created_at: '2026-12-01T00:00:00Z', auth_kind: 'oauth', connected: true, status: 'ok', last_used_at: null }],
+					recommended: [{ name: 'figma', url: 'https://mcp.figma.com/mcp', description: 'Read Figma frames', auth: 'oauth', built_in: false }],
+					callable: true,
+				});
+			}
+			if (call.url.endsWith('/api/connections/catalog')) return json([{ id: 'github', name: 'GitHub', category: 'building', for_agent: 'coding', access: ['write'], available: true }]);
+			return json({ google: { configured: true, email: null, services: [] }, hevy: null });
+		});
+		const data = await load(fakeEvent({ url: 'http://localhost/settings/connections', fetch: api.fetch, locals: { accessToken: 'token' } }) as never);
+		expect(data).toMatchObject({
+			mcpServers: [{ id: 's-1', name: 'figma' }],
+			mcpCallable: true,
+			mcpCatalog: [{ id: 'github' }],
+		});
+	});
+
+	it('falls back to empty MCP lists when the MCP endpoints are unavailable', async () => {
+		const api = fakeBackend((call) => {
+			if (call.url.endsWith('/github')) return json({ oauth: true, connection: null });
+			if (call.url.endsWith('/api/connections/mcp') || call.url.endsWith('/api/connections/catalog')) return 'unreachable';
+			return json({ google: { configured: true, email: null, services: [] }, hevy: null });
+		});
+		const data = await load(fakeEvent({ url: 'http://localhost/settings/connections', fetch: api.fetch, locals: { accessToken: 'token' } }) as never);
+		expect(data).toMatchObject({ mcpServers: [], mcpCatalog: [] });
+	});
+
+	it('starts MCP OAuth with origin and maps errors to plain copy', async () => {
+		const ok = run('mcpOAuth', { name: 'figma', url: 'https://mcp.figma.com/mcp' }, () => json({ url: 'https://www.figma.com/oauth' }));
+		expect(await thrown(() => ok.result)).toMatchObject({ status: 303, location: 'https://www.figma.com/oauth' });
+		expect(ok.api.calls[0]).toMatchObject({
+			method: 'POST',
+			url: 'http://api.test/api/connections/mcp/oauth/start',
+			body: { name: 'figma', url: 'https://mcp.figma.com/mcp', origin: 'http://localhost' },
+		});
+
+		const missing = await run('mcpOAuth', { name: ' ', url: 'https://mcp.figma.com/mcp' }).result;
+		expect(missing).toMatchObject({ status: 400, data: { app: 'mcp' } });
+
+		const denied = await run('mcpOAuth', { name: 'figma', url: 'http://127.0.0.1/mcp' }, () => json({ error: 'private_url' }, 400)).result;
+		expect(denied).toMatchObject({ status: 400, data: { app: 'mcp' } });
+		expect((denied as { data: { message: string } }).data.message).not.toContain('private_url');
+	});
+
+	it('adds a non-OAuth MCP server and removes one by id', async () => {
+		const added = run('mcpAdd', { name: 'Studio Tokens', url: 'https://tokens.example.com/mcp' }, () => json({ id: 't-1', name: 'Studio Tokens' }, 201));
+		expect(await added.result).toEqual({ connected: 'mcp' });
+		expect(added.api.calls[0]).toMatchObject({
+			method: 'POST',
+			url: 'http://api.test/api/connections/mcp',
+			body: { name: 'Studio Tokens', url: 'https://tokens.example.com/mcp' },
+		});
+
+		const invalid = await run('mcpAdd', { name: 'Bad', url: 'file:///etc/passwd' }, () => json({ error: 'invalid_url' }, 400)).result;
+		expect(invalid).toMatchObject({ status: 400, data: { app: 'mcp' } });
+		expect((invalid as { data: { message: string } }).data.message).not.toContain('invalid_url');
+
+		const removed = run('mcpRemove', { id: 't-1' });
+		expect(await removed.result).toEqual({ disconnected: 'mcp', removedId: 't-1' });
+		expect(removed.api.calls[0]).toMatchObject({ method: 'DELETE', url: 'http://api.test/api/connections/mcp/t-1' });
+
+		expect(await run('mcpRemove', { id: '' }).result).toMatchObject({ status: 400, data: { app: 'mcp' } });
+	});
 });
 
 describe('coming back from Google and GitHub', () => {

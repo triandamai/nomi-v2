@@ -30,6 +30,8 @@ import { runBatchExtract } from './taste_batch_extract.mjs';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(HERE, '..');
 const SEEDS_PATH = path.join(REPO_ROOT, 'eval', 'sora-lab', 'reference-seeds-100.json');
+const GLOBAL_SEEDS_PATH = path.join(REPO_ROOT, 'eval', 'sora-lab', 'reference-seeds-300-global.json');
+const REFERENCES_DIR = path.join(REPO_ROOT, '.sora-lab', 'references');
 
 function buildLinearLikeRawDom() {
 	return {
@@ -281,6 +283,86 @@ describe('reference-seeds-100.json', () => {
 		const calibratedHosts = new Set(calibrated.map((e) => new URL(e.url).hostname.replace(/^www\./, '')));
 		for (const expected of ['linear.app', 'stripe.com', 'anthropic.com', 'airbnb.com', 'pickle.com']) {
 			assert.ok(calibratedHosts.has(expected), `calibrate5 missing ${expected}`);
+		}
+	});
+});
+
+describe('reference-seeds-300-global.json', () => {
+	it('contains 300 unique primary and 80 unique reserve HTTPS seeds with zero overlap against reference-seeds-100.json', () => {
+		const baseManifest = JSON.parse(fs.readFileSync(SEEDS_PATH, 'utf8'));
+		const baseEntries = [...baseManifest.primary, ...baseManifest.reserve];
+		const baseSlugs = new Set(baseEntries.map((e) => e.slug));
+		const baseHosts = new Set(
+			baseEntries.map((e) => new URL(e.url).hostname.replace(/^www\./, '').toLowerCase()),
+		);
+		const existingRefDirs = fs.existsSync(REFERENCES_DIR)
+			? new Set(
+				fs.readdirSync(REFERENCES_DIR).filter((name) => {
+					const full = path.join(REFERENCES_DIR, name);
+					return fs.statSync(full).isDirectory();
+				}),
+			)
+			: new Set();
+
+		const manifest = JSON.parse(fs.readFileSync(GLOBAL_SEEDS_PATH, 'utf8'));
+		assert.equal(manifest.version, 1);
+		assert.equal(manifest.primary.length, 300, 'primary must have exactly 300 entries');
+		assert.equal(manifest.reserve.length, 80, 'reserve must have exactly 80 entries');
+
+		const allEntries = [...manifest.primary, ...manifest.reserve];
+		const seenSlugs = new Set();
+		const seenHosts = new Set();
+		const validArchetypes = new Set([
+			'bento-product',
+			'bold-color',
+			'dark-technical',
+			'light-editorial',
+			'soft-consumer',
+			'swiss-grid',
+		]);
+		const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+		for (const entry of allEntries) {
+			assert.match(entry.slug, slugPattern, `invalid slug format: ${entry.slug}`);
+			assert.ok(entry.url.startsWith('https://'), `URL must be HTTPS: ${entry.url}`);
+			const host = new URL(entry.url).hostname.replace(/^www\./, '').toLowerCase();
+
+			assert.equal(seenSlugs.has(entry.slug), false, `duplicate slug in 300 manifest: ${entry.slug}`);
+			assert.equal(seenHosts.has(host), false, `duplicate host in 300 manifest: ${host}`);
+			assert.equal(baseSlugs.has(entry.slug), false, `slug overlaps reference-seeds-100: ${entry.slug}`);
+			assert.equal(baseHosts.has(host), false, `host overlaps reference-seeds-100: ${host}`);
+			if (existingRefDirs.has(entry.slug)) {
+				const rawDomPath = path.join(REFERENCES_DIR, entry.slug, 'raw-dom.json');
+				const rawDom = fs.existsSync(rawDomPath) ? JSON.parse(fs.readFileSync(rawDomPath, 'utf8')) : null;
+				if (rawDom?.meta?.url) {
+					const extractedHost = new URL(rawDom.meta.url).hostname.replace(/^www\./, '').toLowerCase();
+					assert.equal(
+						extractedHost,
+						host,
+						`slug overlaps unrelated .sora-lab/references entry: ${entry.slug} (expected ${host}, got ${extractedHost})`,
+					);
+				}
+			}
+
+			seenSlugs.add(entry.slug);
+			seenHosts.add(host);
+
+			assert.ok(entry.vertical && entry.vertical.trim().length > 0, `missing vertical on ${entry.slug}`);
+			assert.ok(validArchetypes.has(entry.archetype), `invalid archetype ${entry.archetype} on ${entry.slug}`);
+			assert.ok(entry.best_for && entry.best_for.trim().length > 0, `missing best_for on ${entry.slug}`);
+			assert.equal(entry.source, 'awwwards_global_300', `invalid source on ${entry.slug}`);
+		}
+
+		assert.equal(seenSlugs.size, 380, 'all 380 slugs must be unique');
+		assert.equal(seenHosts.size, 380, 'all 380 hostnames must be unique');
+
+		const verticalCounts = new Map();
+		for (const entry of manifest.primary) {
+			verticalCounts.set(entry.vertical, (verticalCounts.get(entry.vertical) || 0) + 1);
+		}
+		assert.equal(verticalCounts.size, 10, `expected 10 verticals, got ${verticalCounts.size}`);
+		for (const [vertical, count] of verticalCounts.entries()) {
+			assert.ok(count >= 25 && count <= 35, `vertical ${vertical} has unbalanced primary count ${count}`);
 		}
 	});
 });

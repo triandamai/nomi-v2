@@ -628,10 +628,111 @@ pub fn extract_reference_digest(url: &str, html: &str) -> ReferenceDigest {
     }
 }
 
+/// Capture transport used for a live reference inspection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptureMode {
+    HeadlessChromium,
+    StaticHtmlFallback,
+}
+
+/// Structured reference digest paired with an optional rendered viewport PNG.
+#[derive(Debug, Clone)]
+pub struct ReferenceCapture {
+    pub digest: ReferenceDigest,
+    pub screenshot_png: Option<Vec<u8>>,
+    pub capture_mode: CaptureMode,
+}
+
+/// Converts a rendered [`nomi_render::WebPageAudit`] into a [`ReferenceDigest`].
+pub fn audit_to_reference_digest(audit: &nomi_render::WebPageAudit) -> ReferenceDigest {
+    ReferenceDigest {
+        url: audit.url.clone(),
+        title: audit.title.clone(),
+        description: audit.description.clone(),
+        google_fonts: audit.google_fonts.clone(),
+        font_families: audit.font_families.clone(),
+        palette_hexes: audit.palette_hexes.clone(),
+        css_variables: audit.css_variables.clone(),
+        landmarks: audit.landmarks.clone(),
+        headings: audit.headings.clone(),
+        interactive_widgets: audit.interactive_widgets.clone(),
+        motion_cues: audit.motion_cues.clone(),
+    }
+}
+
+/// Builds an SSRF-safe CDP request guard allowing inline `about:blank`, `data:`, and `blob:`
+/// resources while validating all external URLs via [`validate_public_url`].
+pub fn public_request_guard() -> nomi_render::UrlGuard {
+    std::sync::Arc::new(|raw_url: &str| {
+        let url = raw_url.trim().to_string();
+        Box::pin(async move {
+            let lower = url.to_ascii_lowercase();
+            if lower == "about:blank" || lower.starts_with("data:") || lower.starts_with("blob:") {
+                return Ok(());
+            }
+            validate_public_url(&url).await.map(|_| ())
+        })
+    })
+}
+
 /// Fetches a public reference URL with strict SSRF protection, bounded response size, and timeout,
 /// returning a structured visual/CSS digest for Sora.
 pub async fn browse_public_reference(raw_url: &str) -> Result<ReferenceDigest, String> {
     let url = validate_public_url(raw_url).await?;
+    browse_public_reference_http(&url).await
+}
+
+/// Inspects a public reference URL via headless Chromium when available, falling back gracefully
+/// to static HTML/CSS extraction on missing Chromium, timeout, error, or bot-challenge pages.
+pub async fn browse_public_reference_with_capture(raw_url: &str) -> Result<ReferenceCapture, String> {
+    let url = validate_public_url(raw_url).await?;
+    browse_public_reference_with_renderer(&url, nomi_render::Renderer::shared()).await
+}
+
+/// Internal capture entrypoint parameterized on `renderer` for deterministic fallback testing.
+pub async fn browse_public_reference_with_renderer(
+    url: &reqwest::Url,
+    renderer: &nomi_render::Renderer,
+) -> Result<ReferenceCapture, String> {
+    if renderer.is_available() {
+        let attempt = tokio::time::timeout(
+            Duration::from_secs(25),
+            renderer.inspect_public_page(url.as_str(), public_request_guard()),
+        )
+        .await;
+        match attempt {
+            Ok(Ok(capture)) if !capture.audit.bot_challenge_detected && !capture.screenshot_png.is_empty() => {
+                return Ok(ReferenceCapture {
+                    digest: audit_to_reference_digest(&capture.audit),
+                    screenshot_png: Some(capture.screenshot_png),
+                    capture_mode: CaptureMode::HeadlessChromium,
+                });
+            }
+            Ok(Ok(capture)) if capture.audit.bot_challenge_detected => {
+                tracing::warn!(url = %url, "reference bot challenge detected; falling back to static HTML/CSS");
+            }
+            Ok(Ok(_)) => {
+                tracing::warn!(url = %url, "reference chromium capture returned empty PNG; falling back to static HTML/CSS");
+            }
+            Ok(Err(err)) => {
+                tracing::warn!(url = %url, error = %err, "reference chromium capture failed; falling back to static HTML/CSS");
+            }
+            Err(_) => {
+                tracing::warn!(url = %url, "reference chromium capture timed out; falling back to static HTML/CSS");
+            }
+        }
+    }
+
+    let digest = browse_public_reference_http(url).await?;
+    Ok(ReferenceCapture {
+        digest,
+        screenshot_png: None,
+        capture_mode: CaptureMode::StaticHtmlFallback,
+    })
+}
+
+async fn browse_public_reference_http(url: &reqwest::Url) -> Result<ReferenceDigest, String> {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(8))
         .timeout(Duration::from_secs(FETCH_TIMEOUT_SECS))
@@ -891,5 +992,87 @@ mod tests {
         );
         let digest = extract_reference_digest("https://example.com", &html);
         assert_eq!(digest.description.as_deref(), Some("Fresh beans — Bandung"));
+    }
+
+    #[test]
+    fn converts_web_page_audit_to_reference_digest() {
+        let audit = nomi_render::WebPageAudit {
+            title: Some("Roaster".into()),
+            description: Some("Warm coffee house".into()),
+            url: "https://roaster.example".into(),
+            viewport_width: 1280,
+            viewport_height: 800,
+            palette_hexes: vec!["#FAF7F2".into(), "#1C1917".into()],
+            role_colors: nomi_render::RoleColors {
+                ground: Some("#FAF7F2".into()),
+                surface: Some("#FFFFFF".into()),
+                ink: Some("#1C1917".into()),
+                muted: None,
+                accent: Some("#B45309".into()),
+            },
+            font_families: vec!["Fraunces".into()],
+            google_fonts: vec!["Fraunces".into()],
+            css_variables: vec!["--bg: #faf7f2".into()],
+            headings: vec!["Single Origin".into()],
+            landmarks: vec!["header".into(), "main".into()],
+            interactive_widgets: vec!["tabs (role=tablist)".into()],
+            motion_cues: vec!["CSS transition".into()],
+            ..Default::default()
+        };
+        let digest = audit_to_reference_digest(&audit);
+        assert_eq!(digest.url, "https://roaster.example");
+        assert_eq!(digest.title.as_deref(), Some("Roaster"));
+        assert_eq!(digest.description.as_deref(), Some("Warm coffee house"));
+        assert_eq!(digest.google_fonts, vec!["Fraunces"]);
+        assert_eq!(digest.font_families, vec!["Fraunces"]);
+        assert_eq!(digest.palette_hexes, vec!["#FAF7F2", "#1C1917"]);
+        assert_eq!(digest.css_variables, vec!["--bg: #faf7f2"]);
+        assert_eq!(digest.landmarks, vec!["header", "main"]);
+        assert_eq!(digest.headings, vec!["Single Origin"]);
+        assert_eq!(digest.interactive_widgets, vec!["tabs (role=tablist)"]);
+        assert_eq!(digest.motion_cues, vec!["CSS transition"]);
+    }
+
+    #[tokio::test]
+    async fn capture_rejects_private_urls_before_launching_chromium() {
+        let err = browse_public_reference_with_capture("http://127.0.0.1:8080/admin").await.unwrap_err();
+        assert!(err.contains("private") || err.contains("local"), "unexpected err: {err}");
+        let err2 = browse_public_reference_with_capture("http://169.254.169.254/latest/meta-data").await.unwrap_err();
+        assert!(err2.contains("private") || err2.contains("local"), "unexpected err: {err2}");
+    }
+
+    #[tokio::test]
+    async fn public_request_guard_allows_inline_and_blocks_private_hosts() {
+        let guard = public_request_guard();
+        assert!(guard("about:blank").await.is_ok());
+        assert!(guard("data:image/png;base64,iVBORw0KGgo=").await.is_ok());
+        assert!(guard("http://127.0.0.1:8080/secret").await.is_err());
+        assert!(guard("http://localhost:3000/").await.is_err());
+        assert!(guard("http://169.254.169.254/latest/meta-data").await.is_err());
+        assert!(guard("file:///etc/passwd").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn capture_falls_back_to_static_html_when_chromium_unavailable() {
+        let server = wiremock::MockServer::start().await;
+        wiremock::Mock::given(wiremock::matchers::method("GET"))
+            .and(wiremock::matchers::path("/ref"))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200)
+                    .insert_header("content-type", "text/html")
+                    .set_body_string("<html><head><title>Fallback Page</title><style>body{background:#FAF7F2;}</style></head><body><h1>Hello</h1></body></html>"),
+            )
+            .mount(&server)
+            .await;
+
+        let renderer = nomi_render::Renderer::new(nomi_render::RenderConfig {
+            chromium_path: Some(std::path::PathBuf::from("/nonexistent/chromium-bin")),
+            ..Default::default()
+        });
+        let url = reqwest::Url::parse(&format!("{}/ref", server.uri())).unwrap();
+        let capture = browse_public_reference_with_renderer(&url, &renderer).await.unwrap();
+        assert_eq!(capture.capture_mode, CaptureMode::StaticHtmlFallback);
+        assert!(capture.screenshot_png.is_none());
+        assert_eq!(capture.digest.title.as_deref(), Some("Fallback Page"));
     }
 }

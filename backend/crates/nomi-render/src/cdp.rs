@@ -4,8 +4,11 @@
 //! outbound network blocked (`--proxy-server=127.0.0.1:9 --proxy-bypass-list=<-loopback>`), and
 //! `kill_on_drop(true)` so idle RAM is 0 MB and no secrets or processes leak.
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::process::Stdio;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
@@ -49,16 +52,29 @@ pub fn find_chromium(override_path: Option<&Path>) -> Option<PathBuf> {
     None
 }
 
+/// Network egress policy for a headless Chromium instance.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CdpNetworkPolicy {
+    /// Blocks all non-loopback network requests via `--proxy-server=127.0.0.1:9 --proxy-bypass-list=<-loopback>`.
+    Offline,
+    /// Omits the offline proxy and gates every request through CDP `Fetch.requestPaused` and a [`UrlGuard`].
+    PublicOnly,
+}
+
+/// Async per-request validator invoked for every `Fetch.requestPaused` event when using [`CdpNetworkPolicy::PublicOnly`].
+pub type UrlGuard = Arc<dyn Fn(&str) -> Pin<Box<dyn Future<Output = Result<(), String>> + Send>> + Send + Sync>;
+
 /// A live headless Chromium instance + CDP WebSocket session attached to a single page target.
 pub struct CdpPage {
     child: Child,
     ws: WebSocketStream<MaybeTlsStream<TcpStream>>,
     session_id: String,
     next_id: u64,
+    url_guard: Option<UrlGuard>,
 }
 
 impl CdpPage {
-    /// Launches headless Chromium in `work_dir` and attaches to a fresh page at `(width, height)`.
+    /// Launches headless Chromium in `work_dir` with [`CdpNetworkPolicy::Offline`] at `(width, height)`.
     pub async fn launch(
         chromium: &Path,
         work_dir: &Path,
@@ -66,6 +82,34 @@ impl CdpPage {
         height: u32,
         reduced_motion: bool,
     ) -> Result<Self, RenderError> {
+        Self::launch_with_policy(
+            chromium,
+            work_dir,
+            width,
+            height,
+            reduced_motion,
+            CdpNetworkPolicy::Offline,
+            None,
+        )
+        .await
+    }
+
+    /// Launches headless Chromium in `work_dir` with an explicit network policy and optional [`UrlGuard`].
+    pub async fn launch_with_policy(
+        chromium: &Path,
+        work_dir: &Path,
+        width: u32,
+        height: u32,
+        reduced_motion: bool,
+        policy: CdpNetworkPolicy,
+        url_guard: Option<UrlGuard>,
+    ) -> Result<Self, RenderError> {
+        if policy == CdpNetworkPolicy::PublicOnly && url_guard.is_none() {
+            return Err(RenderError::InvalidInput(
+                "CdpNetworkPolicy::PublicOnly requires a url_guard".into(),
+            ));
+        }
+
         let profile_dir = work_dir.join(".chromium");
         let mut cmd = Command::new(chromium);
         cmd.env_clear()
@@ -91,10 +135,15 @@ impl CdpPage {
             .arg("--disable-background-networking")
             .arg("--disable-component-update")
             .arg("--disable-sync")
-            // Block all non-loopback network requests from the rendered HTML/JS.
-            .arg("--proxy-server=127.0.0.1:9")
-            .arg("--proxy-bypass-list=<-loopback>")
-            .arg(format!("--window-size={width},{height}"))
+            .arg("--use-mock-keychain")
+            .arg("--password-store=basic");
+
+        if policy == CdpNetworkPolicy::Offline {
+            cmd.arg("--proxy-server=127.0.0.1:9")
+                .arg("--proxy-bypass-list=<-loopback>");
+        }
+
+        cmd.arg(format!("--window-size={width},{height}"))
             .arg("about:blank")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -131,9 +180,14 @@ impl CdpPage {
             .map_err(|_| RenderError::Timeout("timed out connecting to Chromium DevTools".into()))?
             .map_err(|e| RenderError::Internal(format!("CDP WebSocket connect failed: {e}")))?;
 
-        let mut page = Self { child, ws, session_id: String::new(), next_id: 1 };
+        let mut page = Self {
+            child,
+            ws,
+            session_id: String::new(),
+            next_id: 1,
+            url_guard: if policy == CdpNetworkPolicy::PublicOnly { url_guard } else { None },
+        };
 
-        // Create a dedicated page target and attach to it with flattened session routing.
         let created = page
             .send_browser("Target.createTarget", json!({ "url": "about:blank" }))
             .await?;
@@ -153,6 +207,13 @@ impl CdpPage {
             .to_string();
 
         page.send("Page.enable", json!({})).await?;
+        if policy == CdpNetworkPolicy::PublicOnly {
+            page.send(
+                "Fetch.enable",
+                json!({ "patterns": [{ "urlPattern": "*" }] }),
+            )
+            .await?;
+        }
         page.send(
             "Emulation.setDeviceMetricsOverride",
             json!({
@@ -177,11 +238,16 @@ impl CdpPage {
 
     /// Navigates the page to `url` and waits for `Page.loadEventFired`.
     pub async fn navigate(&mut self, url: &str) -> Result<(), RenderError> {
+        self.navigate_with_timeout(url, CMD_TIMEOUT).await
+    }
+
+    /// Navigates the page to `url` and waits up to `timeout` for `Page.loadEventFired`.
+    pub async fn navigate_with_timeout(&mut self, url: &str, timeout: Duration) -> Result<(), RenderError> {
         let nav = self.send("Page.navigate", json!({ "url": url })).await?;
         if let Some(err) = nav.get("errorText").and_then(Value::as_str) {
             return Err(RenderError::Failed(format!("page navigation failed: {err}")));
         }
-        self.wait_for_event("Page.loadEventFired", CMD_TIMEOUT).await
+        self.wait_for_event("Page.loadEventFired", timeout).await
     }
 
     /// Evaluates an async JS expression and returns its JSON value.
@@ -215,13 +281,18 @@ impl CdpPage {
 
     /// Resizes the emulated viewport without relaunching Chromium.
     pub async fn set_viewport(&mut self, width: u32, height: u32) -> Result<(), RenderError> {
+        self.set_viewport_with_mobile(width, height, false).await
+    }
+
+    /// Resizes the emulated viewport with explicit mobile emulation flag.
+    pub async fn set_viewport_with_mobile(&mut self, width: u32, height: u32, mobile: bool) -> Result<(), RenderError> {
         self.send(
             "Emulation.setDeviceMetricsOverride",
             json!({
                 "width": width,
                 "height": height,
                 "deviceScaleFactor": 1,
-                "mobile": false
+                "mobile": mobile
             }),
         )
         .await?;
@@ -325,6 +396,9 @@ impl CdpPage {
             };
             let parsed: Value = serde_json::from_str(&text)
                 .map_err(|e| RenderError::Internal(format!("invalid CDP JSON: {e}")))?;
+            if self.maybe_handle_fetch_paused(&parsed).await? {
+                continue;
+            }
             if parsed.get("id").and_then(Value::as_u64) == Some(id) {
                 if let Some(err) = parsed.get("error") {
                     let msg = err.get("message").and_then(Value::as_str).unwrap_or("CDP error");
@@ -352,11 +426,53 @@ impl CdpPage {
                 continue;
             };
             if let Ok(parsed) = serde_json::from_str::<Value>(&text) {
+                if self.maybe_handle_fetch_paused(&parsed).await? {
+                    continue;
+                }
                 if parsed.get("method").and_then(Value::as_str) == Some(event_name) {
                     return Ok(());
                 }
             }
         }
+    }
+
+    async fn maybe_handle_fetch_paused(&mut self, parsed: &Value) -> Result<bool, RenderError> {
+        if parsed.get("method").and_then(Value::as_str) != Some("Fetch.requestPaused") {
+            return Ok(false);
+        }
+        let Some(request_id) = parsed.pointer("/params/requestId").and_then(Value::as_str) else {
+            return Ok(true);
+        };
+        let req_url = parsed
+            .pointer("/params/request/url")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let allowed = match self.url_guard.as_ref() {
+            Some(guard) if !req_url.is_empty() => guard(req_url).await.is_ok(),
+            _ => false,
+        };
+        let id = self.next_id;
+        self.next_id += 1;
+        let reply = if allowed {
+            json!({
+                "id": id,
+                "sessionId": self.session_id,
+                "method": "Fetch.continueRequest",
+                "params": { "requestId": request_id }
+            })
+        } else {
+            json!({
+                "id": id,
+                "sessionId": self.session_id,
+                "method": "Fetch.failRequest",
+                "params": { "requestId": request_id, "errorReason": "AccessDenied" }
+            })
+        };
+        self.ws
+            .send(Message::Text(reply.to_string().into()))
+            .await
+            .map_err(|e| RenderError::Internal(format!("CDP Fetch reply failed: {e}")))?;
+        Ok(true)
     }
 }
 
@@ -534,6 +650,136 @@ mod tests {
 
         page.close().await;
         let _ = server.await;
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn public_only_policy_allows_public_https_and_denies_private_ips_via_fetch() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let ws_url = format!("ws://{addr}/devtools/browser/fetch-test");
+
+        let server = tokio::spawn(async move {
+            let (stream, _) = listener.accept().await.unwrap();
+            let mut ws = tokio_tungstenite::accept_async(stream).await.unwrap();
+            let mut fetch_enabled = false;
+            let mut decisions: Vec<(String, String, Option<String>)> = Vec::new();
+            while let Some(Ok(Message::Text(text))) = ws.next().await {
+                let req: Value = serde_json::from_str(&text).unwrap();
+                let id = req.get("id").and_then(Value::as_u64);
+                let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+                match method {
+                    "Target.createTarget" => {
+                        let resp = json!({ "id": id.unwrap(), "result": { "targetId": "t1" } });
+                        ws.send(Message::Text(resp.to_string().into())).await.unwrap();
+                    }
+                    "Target.attachToTarget" => {
+                        let resp = json!({ "id": id.unwrap(), "result": { "sessionId": "s1" } });
+                        ws.send(Message::Text(resp.to_string().into())).await.unwrap();
+                    }
+                    "Page.enable" | "Emulation.setDeviceMetricsOverride" | "Emulation.setEmulatedMedia" => {
+                        let resp = json!({ "id": id.unwrap(), "result": {} });
+                        ws.send(Message::Text(resp.to_string().into())).await.unwrap();
+                    }
+                    "Fetch.enable" => {
+                        fetch_enabled = true;
+                        let resp = json!({ "id": id.unwrap(), "result": {} });
+                        ws.send(Message::Text(resp.to_string().into())).await.unwrap();
+                    }
+                    "Page.navigate" => {
+                        let ev1 = json!({
+                            "method": "Fetch.requestPaused",
+                            "params": { "requestId": "req-pub", "request": { "url": "https://example.com/app.css" } }
+                        });
+                        let ev2 = json!({
+                            "method": "Fetch.requestPaused",
+                            "params": { "requestId": "req-loop", "request": { "url": "http://127.0.0.1:8080/secret" } }
+                        });
+                        let ev3 = json!({
+                            "method": "Fetch.requestPaused",
+                            "params": { "requestId": "req-meta", "request": { "url": "http://169.254.169.254/latest/meta-data" } }
+                        });
+                        ws.send(Message::Text(ev1.to_string().into())).await.unwrap();
+                        ws.send(Message::Text(ev2.to_string().into())).await.unwrap();
+                        ws.send(Message::Text(ev3.to_string().into())).await.unwrap();
+                        let resp = json!({ "id": id.unwrap(), "result": { "frameId": "f1" } });
+                        ws.send(Message::Text(resp.to_string().into())).await.unwrap();
+                        let loaded = json!({ "method": "Page.loadEventFired", "params": { "timestamp": 2 } });
+                        ws.send(Message::Text(loaded.to_string().into())).await.unwrap();
+                    }
+                    "Fetch.continueRequest" | "Fetch.failRequest" => {
+                        let rid = req.pointer("/params/requestId").and_then(Value::as_str).unwrap_or("").to_string();
+                        let reason = req.pointer("/params/errorReason").and_then(Value::as_str).map(str::to_string);
+                        decisions.push((rid, method.to_string(), reason));
+                    }
+                    _ => break,
+                }
+            }
+            (fetch_enabled, decisions)
+        });
+
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_chrome = fake_chromium_script(
+            tmp.path(),
+            "chrome-fetch.sh",
+            &format!("echo 'args:' \"$@\" > {}/args.txt\necho 'DevTools listening on {ws_url}' >&2\nsleep 10", tmp.path().display()),
+        )
+        .await;
+
+        let guard: UrlGuard = Arc::new(|url: &str| {
+            let url = url.to_string();
+            Box::pin(async move {
+                if url.starts_with("https://example.com/") {
+                    Ok(())
+                } else {
+                    Err("blocked private host".to_string())
+                }
+            })
+        });
+
+        let mut page = CdpPage::launch_with_policy(
+            &fake_chrome,
+            tmp.path(),
+            1280,
+            800,
+            true,
+            CdpNetworkPolicy::PublicOnly,
+            Some(guard),
+        )
+        .await
+        .unwrap();
+
+        let args = std::fs::read_to_string(tmp.path().join("args.txt")).unwrap();
+        assert!(!args.contains("--proxy-server=127.0.0.1:9"), "PublicOnly must omit offline proxy: {args}");
+
+        page.navigate("https://example.com/").await.unwrap();
+        page.close().await;
+
+        let (fetch_enabled, decisions) = server.await.unwrap();
+        assert!(fetch_enabled, "Fetch.enable must be called in PublicOnly mode");
+        assert!(decisions.contains(&("req-pub".into(), "Fetch.continueRequest".into(), None)), "got {decisions:?}");
+        assert!(decisions.contains(&("req-loop".into(), "Fetch.failRequest".into(), Some("AccessDenied".into()))), "got {decisions:?}");
+        assert!(decisions.contains(&("req-meta".into(), "Fetch.failRequest".into(), Some("AccessDenied".into()))), "got {decisions:?}");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn public_only_policy_requires_url_guard() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_chrome = fake_chromium_script(tmp.path(), "unused.sh", "exit 1").await;
+        let err = CdpPage::launch_with_policy(
+            &fake_chrome,
+            tmp.path(),
+            1280,
+            800,
+            true,
+            CdpNetworkPolicy::PublicOnly,
+            None,
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(matches!(err, RenderError::InvalidInput(_)));
     }
 }
 

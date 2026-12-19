@@ -290,6 +290,45 @@ pub async fn resolve_agent(
     Some(Arc::new(nomi_agent_core::DynamicAgent::from_row(row, catalog.clone())) as Arc<dyn nomi_agent_core::SubAgent>)
 }
 
+/// True when no saved plan, brief, directions, preview, or build blocks fast-tracking to Sora.
+fn can_fast_track_facts(facts: &nomi_agent_core::build_flow::Facts) -> bool {
+    facts.plan_at.is_none()
+        && facts.brief_at.is_none()
+        && facts.directions_at.is_none()
+        && facts.preview_version.is_none()
+        && !facts.building
+        && !facts.built
+}
+
+/// Chooses `"design"` (fast-track) or `"planning"` for build/publish preemption and routing.
+fn resolve_build_target(
+    text: &str,
+    build_request: bool,
+    publish_request: bool,
+    design_enabled: bool,
+    planning_enabled: bool,
+    facts: Option<&nomi_agent_core::build_flow::Facts>,
+) -> Option<&'static str> {
+    if publish_request {
+        return planning_enabled.then_some(projects::PLANNING_AGENT_TYPE);
+    }
+    if !build_request {
+        return None;
+    }
+    let fast_track = design_enabled
+        && projects::is_specific_design_prompt(text)
+        && facts.is_some_and(can_fast_track_facts);
+    if fast_track {
+        return Some(nomi_agent_core::crew::DESIGN_AGENT_TYPE);
+    }
+    planning_enabled.then_some(projects::PLANNING_AGENT_TYPE)
+}
+
+/// Whether an active `agent_type` should yield to `target` on a build or publish request.
+fn should_preempt_active(active_agent_type: &str, target: &str) -> bool {
+    active_agent_type != target && active_agent_type != projects::CODING_AGENT_TYPE
+}
+
 /// Shared by handle_inbound_message and process_turn: routing/classification and agent
 /// dispatch through `registry`, assuming the session lock is already held by the caller and
 /// the inbound message has already been persisted (by the caller, before this runs).
@@ -374,10 +413,27 @@ async fn run_locked_turn(
 
     // Building something is a project's job (Rena plans it, Koda builds it), whoever was talking.
     let planning = registry.find(projects::PLANNING_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
+    let design = registry.find(nomi_agent_core::crew::DESIGN_AGENT_TYPE).filter(|a| !off.contains(a.agent_type().as_ref()));
     let build_request = projects::wants_to_build(text);
+    let fast_track_candidate = build_request && design.is_some() && projects::is_specific_design_prompt(text);
     if let (Some(planning), true) = (&planning, build_request) {
         if !in_project && projects::is_web_session(conn, session_id).await? {
-            return projects::move_to_new_project(conn, mqtt, session_id, sender_channel_identity_id, user_id, text, planning.display_name().as_ref()).await;
+            let display_name = if fast_track_candidate {
+                design.as_ref().map(|d| d.display_name()).unwrap_or_else(|| planning.display_name())
+            } else {
+                planning.display_name()
+            };
+            return projects::move_to_new_project_with_mode(
+                conn,
+                mqtt,
+                session_id,
+                sender_channel_identity_id,
+                user_id,
+                text,
+                display_name.as_ref(),
+                fast_track_candidate,
+            )
+            .await;
         }
     }
 
@@ -411,10 +467,28 @@ async fn run_locked_turn(
     // Publishing a project is Rena's or Koda's (only they have the tool): a "publish it" said to Iris
     // after she looked into the app goes to Rena instead of Iris saying she isn't allowed.
     let publish_request = in_project && projects::wants_to_publish(text);
-    if let (true, true, Some(agent_session_id)) = (planning.is_some(), build_request || publish_request, active) {
+    let flow_facts = if fast_track_candidate && !publish_request {
+        nomi_agent_core::build_flow::facts(&mut **conn, session_id).await.ok()
+    } else {
+        None
+    };
+    let build_target = resolve_build_target(
+        text,
+        build_request,
+        publish_request,
+        design.is_some(),
+        planning.is_some(),
+        flow_facts.as_ref(),
+    );
+    if let (Some(target), Some(agent_session_id)) = (build_target, active) {
         let details = routing::load_active_agent_session_details(conn, agent_session_id).await?;
-        if details.agent_type != projects::PLANNING_AGENT_TYPE && details.agent_type != projects::CODING_AGENT_TYPE {
-            routing::complete_agent_session(conn, mqtt, agent_session_id, session_id, &details.agent_type, "completed", "handed over to planning").await?;
+        if should_preempt_active(&details.agent_type, target) {
+            let reason = if target == nomi_agent_core::crew::DESIGN_AGENT_TYPE {
+                "handed over to design"
+            } else {
+                "handed over to planning"
+            };
+            routing::complete_agent_session(conn, mqtt, agent_session_id, session_id, &details.agent_type, "completed", reason).await?;
             active = None;
         }
     }
@@ -457,9 +531,10 @@ async fn run_locked_turn(
             run_subagent_turn(conn, mqtt, s3, provider, embedding_provider, registry, catalog, agent, session_id, agent_session_id, sender_channel_identity_id, user_id).await
         }
         RoutingOutcome::NeedsClassification => {
-            let agent = match &planning {
-                Some(planning) if build_request || publish_request => planning.clone(),
-                _ => {
+            let agent = match build_target {
+                Some(nomi_agent_core::crew::DESIGN_AGENT_TYPE) => design.clone().expect("design enabled when chosen as build target"),
+                Some(_) => planning.clone().expect("planning enabled when chosen as build target"),
+                None => {
                     let agent = routing::classify_intent_for(conn, provider, registry, catalog, Some(user_id), text).await;
                     // In a project chat, anything that isn't clearly for another agent is about the project.
                     match &planning {
@@ -1299,5 +1374,81 @@ mod edit_tests {
         };
         assert_eq!((to(&batch[0]), to(&batch[1])), ("new@x.co".to_string(), "other@x.co".to_string()));
         assert_eq!((to(&history[0].content[0]), to(&history[0].content[1])), ("new@x.co".to_string(), "other@x.co".to_string()));
+    }
+}
+
+#[cfg(test)]
+mod fast_track_routing_tests {
+    use super::*;
+    use chrono::Utc;
+    use nomi_agent_core::build_flow::Facts;
+    use nomi_agent_core::crew::DESIGN_AGENT_TYPE;
+
+    #[test]
+    fn fast_track_routes_specific_design_prompts_to_sora_only_when_enabled_and_fresh() {
+        let specific = "Bikin landing page kopi specialty gaya warm editorial untuk brand Kopi Teduh";
+        let vague = "bikinin aplikasi kasir dong";
+        let habit = "Create a web app to track my habits";
+
+        let fresh = Facts { has_project: true, ..Facts::default() };
+        assert!(can_fast_track_facts(&fresh));
+
+        assert_eq!(
+            resolve_build_target(specific, true, false, true, true, Some(&fresh)),
+            Some(DESIGN_AGENT_TYPE)
+        );
+        assert_eq!(
+            resolve_build_target(specific, true, false, false, true, Some(&fresh)),
+            Some(projects::PLANNING_AGENT_TYPE)
+        );
+        assert_eq!(
+            resolve_build_target(specific, true, false, true, false, Some(&fresh)),
+            Some(DESIGN_AGENT_TYPE)
+        );
+        assert_eq!(
+            resolve_build_target(vague, true, false, true, true, Some(&fresh)),
+            Some(projects::PLANNING_AGENT_TYPE)
+        );
+        assert_eq!(
+            resolve_build_target(habit, true, false, true, true, Some(&fresh)),
+            Some(projects::PLANNING_AGENT_TYPE)
+        );
+        assert_eq!(
+            resolve_build_target(specific, true, true, true, true, Some(&fresh)),
+            Some(projects::PLANNING_AGENT_TYPE)
+        );
+        assert_eq!(resolve_build_target("hello there", false, false, true, true, Some(&fresh)), None);
+        assert_eq!(resolve_build_target("publish it", false, true, true, true, Some(&fresh)), Some(projects::PLANNING_AGENT_TYPE));
+
+        let with_plan = Facts { plan_at: Some(Utc::now()), ..fresh.clone() };
+        let with_brief = Facts { brief_at: Some(Utc::now()), ..fresh.clone() };
+        let with_directions = Facts { directions_at: Some(Utc::now()), ..fresh.clone() };
+        let with_preview = Facts { preview_version: Some(1), ..fresh.clone() };
+        let building = Facts { building: true, ..fresh.clone() };
+        let built = Facts { built: true, ..fresh };
+        for blocked in [with_plan, with_brief, with_directions, with_preview, building, built] {
+            assert!(!can_fast_track_facts(&blocked));
+            assert_eq!(
+                resolve_build_target(specific, true, false, true, true, Some(&blocked)),
+                Some(projects::PLANNING_AGENT_TYPE)
+            );
+        }
+        assert_eq!(
+            resolve_build_target(specific, true, false, true, true, None),
+            Some(projects::PLANNING_AGENT_TYPE)
+        );
+    }
+
+    #[test]
+    fn active_session_preemption_matches_chosen_build_target() {
+        assert!(should_preempt_active("money", DESIGN_AGENT_TYPE));
+        assert!(should_preempt_active("planning", DESIGN_AGENT_TYPE));
+        assert!(!should_preempt_active(DESIGN_AGENT_TYPE, DESIGN_AGENT_TYPE));
+        assert!(!should_preempt_active("coding", DESIGN_AGENT_TYPE));
+
+        assert!(should_preempt_active("money", projects::PLANNING_AGENT_TYPE));
+        assert!(should_preempt_active(DESIGN_AGENT_TYPE, projects::PLANNING_AGENT_TYPE));
+        assert!(!should_preempt_active(projects::PLANNING_AGENT_TYPE, projects::PLANNING_AGENT_TYPE));
+        assert!(!should_preempt_active("coding", projects::PLANNING_AGENT_TYPE));
     }
 }

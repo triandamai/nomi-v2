@@ -585,7 +585,7 @@ export async function crawlUrl(url, outDir, options = {}) {
 	const crawlDir = path.join(outDir, 'crawl');
 	fs.mkdirSync(crawlDir, { recursive: true });
 
-	const launchOpts = { headless: true };
+	const launchOpts = { headless: true, args: ['--use-mock-keychain', '--password-store=basic'] };
 	if (pw.chromePath && process.env.TASTE_USE_CHROME !== '0') {
 		launchOpts.executablePath = pw.chromePath;
 	}

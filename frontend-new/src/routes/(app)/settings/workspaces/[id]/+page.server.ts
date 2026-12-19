@@ -9,13 +9,21 @@ import type { Actions, PageServerLoad } from './$types';
 /** Settings › Workspace (App / Settings / Workspace wZm9B): one workspace, its people and invites. */
 export const load: PageServerLoad = async (event) => {
 	event.depends('app:workspace');
-	const [data, support] = await Promise.all([
+	const [data, support, brandKits] = await Promise.all([
 		workspaces.loadWorkspace(event, event.params.id),
 		workspaces.loadSupportKeys(event, event.params.id),
+		workspaces.loadBrandKits(event, event.params.id),
 	]);
 	if (!data.detail) error(data.status === 503 ? 503 : 404, { message: data.status === 503 ? m.workspaces_load_failed() : m.workspace_not_found() });
 	const people = data.detail.members.length;
-	return { title: data.detail.name, meta: people === 1 ? m.workspace_only_you() : m.workspace_members({ count: people }), ...data, support };
+	return {
+		title: data.detail.name,
+		meta: people === 1 ? m.workspace_only_you() : m.workspace_members({ count: people }),
+		...data,
+		support,
+		brandKits: brandKits.kits,
+		brandKitsError: brandKits.ok ? '' : 'Could not load brand kits right now. Try again in a moment.',
+	};
 };
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? '').trim();

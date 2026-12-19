@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nomi_agent_core::design_memory::MAX_SUMMARY_CHARS;
+use nomi_agent_core::design_memory::{normalize_vertical, MAX_SUMMARY_CHARS};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -101,10 +101,11 @@ fn normalize_summary_key(summary: &str) -> String {
 
 /// Validates and sanitizes a `global_craft` lesson entry.
 pub fn validate_and_sanitize_lesson(mut entry: LessonEntry) -> Result<LessonEntry, String> {
-    entry.vertical = entry.vertical.trim().to_ascii_lowercase();
-    if entry.vertical.is_empty() {
+    let raw_vertical = entry.vertical.trim();
+    if raw_vertical.is_empty() {
         return Err("vertical is required".to_string());
     }
+    entry.vertical = normalize_vertical(raw_vertical).to_string();
     entry.modality = entry.modality.trim().to_ascii_lowercase();
     if !VALID_MODALITIES.contains(&entry.modality.as_str()) {
         return Err(format!(
@@ -189,20 +190,36 @@ fn sql_escape(val: &str) -> String {
     val.replace('\'', "''")
 }
 
+fn render_insert_line(lesson: &LessonEntry, suffix: &str) -> String {
+    format!(
+        "INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) VALUES ('global_craft', NULL, '{}', '{}', '{}', '{}'){suffix};",
+        sql_escape(&lesson.vertical),
+        sql_escape(&lesson.modality),
+        sql_escape(&lesson.lesson_kind),
+        sql_escape(&lesson.summary),
+    )
+}
+
 /// Emits Postgres `INSERT INTO design_memory_lessons` SQL statements for all recorded lessons.
 pub fn render_seed_sql(store_path: &Path) -> Result<String, String> {
     let store = load_store(store_path)?;
-    let mut lines = Vec::with_capacity(store.lessons.len());
-    for lesson in &store.lessons {
-        lines.push(format!(
-            "INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) VALUES ('global_craft', NULL, '{}', '{}', '{}', '{}');",
-            sql_escape(&lesson.vertical),
-            sql_escape(&lesson.modality),
-            sql_escape(&lesson.lesson_kind),
-            sql_escape(&lesson.summary),
-        ));
-    }
-    Ok(lines.join("\n"))
+    Ok(store
+        .lessons
+        .iter()
+        .map(|lesson| render_insert_line(lesson, ""))
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
+/// Emits idempotent Postgres `INSERT ... ON CONFLICT DO NOTHING;` statements for all recorded lessons.
+pub fn render_idempotent_seed_sql(store_path: &Path) -> Result<String, String> {
+    let store = load_store(store_path)?;
+    Ok(store
+        .lessons
+        .iter()
+        .map(|lesson| render_insert_line(lesson, " ON CONFLICT DO NOTHING"))
+        .collect::<Vec<_>>()
+        .join("\n"))
 }
 
 #[cfg(test)]
@@ -319,5 +336,60 @@ mod tests {
         let store = record_lesson(&store_path, entry).unwrap();
         assert_eq!(store, store.clone());
         assert!(!format!("{store:?}").is_empty());
+    }
+
+    #[test]
+    fn normalizes_vertical_aliases_inside_validation() {
+        for (raw, expected) in [
+            ("general-ui", "general"),
+            ("mobile-app", "general"),
+            ("web", "general"),
+            ("all", "general"),
+            ("coffee", "fnb"),
+            ("cafe", "fnb"),
+            ("restaurant", "fnb"),
+            ("banking", "fintech"),
+            ("payments", "fintech"),
+            ("dev", "devtools"),
+            ("ide", "devtools"),
+            ("health", "clinic"),
+            ("medical", "clinic"),
+            ("shop", "ecommerce"),
+            ("retail", "ecommerce"),
+            ("  SaAs  ", "saas"),
+        ] {
+            let mut entry = sample_entry("Keep generous padding around metric cards");
+            entry.vertical = raw.to_string();
+            let clean = validate_and_sanitize_lesson(entry).unwrap();
+            assert_eq!(clean.vertical, expected, "raw vertical: {raw}");
+        }
+    }
+
+    #[test]
+    fn render_idempotent_seed_sql_appends_on_conflict_and_preserves_legacy_output() {
+        let dir = tempdir().unwrap();
+        let store = dir.path().join("lessons.json");
+
+        assert_eq!(render_idempotent_seed_sql(&dir.path().join("missing.json")).unwrap(), "");
+
+        let mut entry = sample_entry("Avoid user's raw text overflow");
+        entry.vertical = "coffee".to_string();
+        record_lesson(&store, entry).unwrap();
+
+        let legacy = render_seed_sql(&store).unwrap();
+        assert_eq!(
+            legacy,
+            "INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) VALUES ('global_craft', NULL, 'fnb', 'design', 'self_fix', 'Avoid user''s raw text overflow');"
+        );
+
+        let idempotent = render_idempotent_seed_sql(&store).unwrap();
+        assert_eq!(
+            idempotent,
+            "INSERT INTO design_memory_lessons (scope, user_id, vertical, modality, lesson_kind, summary) VALUES ('global_craft', NULL, 'fnb', 'design', 'self_fix', 'Avoid user''s raw text overflow') ON CONFLICT DO NOTHING;"
+        );
+
+        let bad_path = dir.path().join("bad.json");
+        std::fs::write(&bad_path, "not json").unwrap();
+        assert!(render_idempotent_seed_sql(&bad_path).is_err());
     }
 }

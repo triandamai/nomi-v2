@@ -74,7 +74,12 @@ pub const SECTIONS: &[Section] = &[
     section("connections/google.json", "workspace_connections", "user_id", &["access_token_encrypted", "refresh_token_encrypted"]),
     section("connections/github.json", "github_connections", "user_id", &["token_encrypted"]),
     section("connections/health.json", "health_connections", "user_id", &["api_key_encrypted"]),
-    section("connections/mcp-servers.json", "mcp_servers", "user_id", &[]),
+    section(
+        "connections/mcp-servers.json",
+        "mcp_servers",
+        "user_id",
+        &["oauth_client_secret_encrypted", "access_token_encrypted", "refresh_token_encrypted"],
+    ),
     section("connections/model-keys.json", "llm_provider_connections", "user_id", &["api_key_encrypted", "headers_encrypted"]),
     section("notifications.json", "notifications", "user_id", &[]),
     section("account/notification-settings.json", "notification_settings", "user_id", &[]),
