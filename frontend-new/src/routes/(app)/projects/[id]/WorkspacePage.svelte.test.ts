@@ -814,6 +814,7 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await page.viewport(1280, 800);
 		mockLiveState.people = [
 			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+			{ user_id: 'u3', name: 'Yohan Ong', view: 'preview', path: '' },
 		];
 		setupFetch();
 		const baseFetch = fetchSpy.getMockImplementation()!;

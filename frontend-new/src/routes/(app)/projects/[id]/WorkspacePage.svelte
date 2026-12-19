@@ -4241,22 +4241,38 @@
 
 	.ws-topbar-right {
 		box-sizing: border-box;
+		container-type: inline-size;
 		display: flex;
 		height: 100%;
 		min-width: 0;
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px;
-		padding: 0 12px;
+		gap: 6px;
+		padding: 0 10px;
 		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
 		backdrop-filter: blur(12px);
+	}
+
+	@container (max-width: 660px) {
+		.ws-ver-btn {
+			display: none;
+		}
+		.ws-seg-opt {
+			padding: 0 6px;
+			gap: 3px;
+			font-size: 11.5px;
+		}
+		.ws-dev-btn {
+			width: 26px;
+			height: 26px;
+		}
 	}
 
 	.ws-stage-left,
 	.ws-bar-trail {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 4px;
 		min-width: 0;
 	}
 
@@ -4269,7 +4285,7 @@
 	}
 
 	.ws-bar-trail :global(.ps-trigger) {
-		padding: 2px 4px;
+		padding: 2px;
 	}
 
 	.ws-bar-trail :global(.ps-stack) {
