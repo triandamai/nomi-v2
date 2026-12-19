@@ -218,13 +218,14 @@ pub(crate) async fn check_one(
     let Some((token, stored, was_verified)) = row else {
         return Ok(None);
     };
-    let proj_meta: Option<(String, Option<String>)> = sqlx::query_as(
-        "SELECT deploy_provider, cf_script_name FROM projects WHERE id = $1",
+    let proj_meta: Option<(String, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT deploy_provider, cf_script_name, fly_app_name FROM projects WHERE id = $1",
     )
     .bind(project_id)
     .fetch_optional(pool)
     .await?;
-    let (deploy_provider, cf_script_name) = proj_meta.unwrap_or_else(|| ("shipyard".to_string(), None));
+    let (deploy_provider, cf_script_name, fly_app_name) =
+        proj_meta.unwrap_or_else(|| ("shipyard".to_string(), None, None));
 
     let app_host = app_hostname(pool, project_id).await?;
     // The app's address can move (renamed, published again): the records follow it.
@@ -279,6 +280,43 @@ pub(crate) async fn check_one(
                 }
             }
         }
+    } else if deploy_provider == crate::fly_deploy::PROVIDER_FLY {
+        if let Some(app_name) = fly_app_name.as_deref() {
+            let key_env = crate::relay_connection::settings_key_from_env();
+            if let Some(fly_cfg) = crate::configuration::fly_credentials_for(pool, key_env.as_ref()).await {
+                let http = crate::http_client();
+                let fly_client = nomi_fly::FlyClient::new(&http, &fly_cfg);
+                match fly_client.ensure_acme_cert(app_name, hostname).await {
+                    Ok(cert) => {
+                        let checked = fly_client.check_cert(app_name, hostname).await.unwrap_or(cert);
+                        if !checked.is_issued() {
+                            if let (Some(name), Some(val)) = (
+                                checked.dns_validation_hostname.as_deref(),
+                                checked.dns_validation_target.as_deref(),
+                            ) {
+                                if !records.iter().any(|r| r.name == name && r.value == val) {
+                                    let mut acme_rec = record(RecordKind::Cname, name, val);
+                                    let found = dns::resolver()
+                                        .lookup(name, RecordKind::Cname)
+                                        .await
+                                        .iter()
+                                        .any(|v| v.eq_ignore_ascii_case(val));
+                                    acme_rec.status = if found { FOUND } else { WAITING }.to_string();
+                                    records.push(acme_rec);
+                                }
+                            }
+                        }
+                        all_found = !records.is_empty() && records.iter().all(|r| r.status == FOUND);
+                        if checked.is_issued() {
+                            https_status = "active";
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!(%hostname, %app_name, error = %e, "domains: Fly.io ACME certificate check failed");
+                    }
+                }
+            }
+        }
     }
 
     let domain: CustomDomain = sqlx::query_as(&format!(
@@ -295,7 +333,10 @@ pub(crate) async fn check_one(
     .await?;
     if was_verified.is_some() != all_found {
         crate::project_events::changed(project_id, "domain.checked");
-        if all_found && deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+        if all_found
+            && (deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
+                || deploy_provider == crate::fly_deploy::PROVIDER_FLY)
+        {
             if let (Some(shipyard), Some(key)) = (
                 nomi_shipyard::ShipyardConfig::from_env(),
                 crate::relay_connection::settings_key_from_env(),
@@ -528,18 +569,28 @@ pub async fn remove(
     if done.rows_affected() == 0 {
         return Err(not_found());
     }
-    let deploy_provider: Option<String> =
-        sqlx::query_scalar("SELECT deploy_provider FROM projects WHERE id = $1")
+    let proj_meta: Option<(String, Option<String>)> =
+        sqlx::query_as("SELECT deploy_provider, fly_app_name FROM projects WHERE id = $1")
             .bind(project_id)
             .fetch_optional(&state.pool)
             .await
             .ok()
             .flatten();
-    if deploy_provider.as_deref() == Some(crate::cloudflare_deploy::PROVIDER_CLOUDFLARE) {
-        if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await {
-            let cf_client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
-            let _ = cf_client.delete_domain_route(&clean).await;
-            let _ = cf_client.delete_custom_hostname(&clean).await;
+    if let Some((deploy_provider, fly_app_name)) = proj_meta {
+        if deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
+            if let Some(cf_cfg) = crate::configuration::cloudflare_credentials_for(&state.pool, Some(&state.settings_key)).await {
+                let cf_client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
+                let _ = cf_client.delete_domain_route(&clean).await;
+                let _ = cf_client.delete_custom_hostname(&clean).await;
+            }
+        } else if deploy_provider == crate::fly_deploy::PROVIDER_FLY {
+            if let (Some(app_name), Some(fly_cfg)) = (
+                fly_app_name.as_deref(),
+                crate::configuration::fly_credentials_for(&state.pool, Some(&state.settings_key)).await,
+            ) {
+                let fly_client = nomi_fly::FlyClient::new(&state.http_client, &fly_cfg);
+                let _ = fly_client.delete_cert(app_name, &clean).await;
+            }
         }
     }
     crate::project_events::changed(project_id, "domain.removed");

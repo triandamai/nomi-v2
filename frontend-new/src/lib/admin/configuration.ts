@@ -107,11 +107,11 @@ export const fieldLabel = (section: string, field: string): string => messages[`
 
 export const TESTABLE = ['storage', 'hosting', 'xendit', 'doku'];
 
-export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'shipyard'] as const;
+export const BUILD_RUNNER_KINDS = ['boat', 'nirvana', 'fly', 'shipyard'] as const;
 export type BuildRunnerKind = (typeof BUILD_RUNNER_KINDS)[number];
 
 export function isBuildRunnerKind(value: string | null | undefined): value is BuildRunnerKind {
-	return value === 'boat' || value === 'nirvana' || value === 'shipyard';
+	return value === 'boat' || value === 'nirvana' || value === 'fly' || value === 'shipyard';
 }
 
 export function buildRunnerLabel(kind: BuildRunnerKind): string {
@@ -135,7 +135,64 @@ export function computeBuildRunnerOrder(
 	return ordered.filter((kind) => enabled[kind]);
 }
 
-export const SANDBOX_PROVIDERS = ['boat', 'nirvana'] as const;
+export const HOSTING_PROVIDERS = ['shipyard', 'cloudflare', 'fly'] as const;
+export type HostingProvider = (typeof HOSTING_PROVIDERS)[number];
+
+export const HOSTING_PROVIDER_SPECS: Record<HostingProvider, readonly string[]> = {
+	shipyard: [],
+	cloudflare: [
+		'cf_account_id',
+		'cf_api_token',
+		'cf_dispatch_namespace',
+		'cf_kv_namespace_id',
+		'cf_zone_id',
+		'cf_api_base',
+	],
+	fly: [
+		'fly_api_token',
+		'fly_org_slug',
+		'fly_region',
+		'fly_app_prefix',
+		'fly_runtime_image',
+		'fly_memory_mb',
+		'fly_api_base',
+	],
+};
+
+export function isHostingProvider(value: string | null | undefined): value is HostingProvider {
+	return value === 'shipyard' || value === 'cloudflare' || value === 'fly';
+}
+
+export function hostingProviderLabel(provider: HostingProvider): string {
+	return messages[`admin_cfg_hosting_provider_${provider}`]?.() ?? humanize(provider);
+}
+
+export type PartitionedHostingFields = {
+	provider: ConfigField | undefined;
+	byProvider: Record<HostingProvider, ConfigField[]>;
+	extra: ConfigField[];
+};
+
+export function partitionHostingFields(fields: ConfigField[]): PartitionedHostingFields {
+	const byName = new Map(fields.map((field) => [field.name, field]));
+	const owned = new Set<string>(['provider']);
+	const byProvider: Record<HostingProvider, ConfigField[]> = {
+		shipyard: [],
+		cloudflare: [],
+		fly: [],
+	};
+	for (const id of HOSTING_PROVIDERS) {
+		for (const name of HOSTING_PROVIDER_SPECS[id]) {
+			owned.add(name);
+			const field = byName.get(name);
+			if (field) byProvider[id].push(field);
+		}
+	}
+	const extra = fields.filter((field) => !owned.has(field.name));
+	return { provider: byName.get('provider'), byProvider, extra };
+}
+
+export const SANDBOX_PROVIDERS = ['boat', 'nirvana', 'fly'] as const;
 export type SandboxProvider = (typeof SANDBOX_PROVIDERS)[number];
 
 export type SandboxProviderSpec = {
@@ -158,10 +215,16 @@ export const SANDBOX_PROVIDER_SPECS: Record<SandboxProvider, SandboxProviderSpec
 		credentialField: 'nirvana_api_key',
 		fieldNames: ['nirvana_api_base', 'nirvana_api_key', 'nirvana_vm_id', 'nirvana_image'],
 	},
+	fly: {
+		id: 'fly',
+		enabledField: 'fly_enabled',
+		credentialField: 'fly_api_token',
+		fieldNames: ['fly_api_base', 'fly_api_token', 'fly_image'],
+	},
 };
 
 export function isSandboxProvider(value: string | null | undefined): value is SandboxProvider {
-	return value === 'boat' || value === 'nirvana';
+	return value === 'boat' || value === 'nirvana' || value === 'fly';
 }
 
 export function sandboxProviderLabel(provider: SandboxProvider): string {

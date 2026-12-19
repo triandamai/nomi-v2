@@ -8,6 +8,7 @@
 	import AuthAccessConfigSection from '../AuthAccessConfigSection.svelte';
 	import BuildRunnerConfigSection from '../BuildRunnerConfigSection.svelte';
 	import GenericConfigSection from '../GenericConfigSection.svelte';
+	import HostingConfigSection from '../HostingConfigSection.svelte';
 	import RelayConfigSection from '../RelayConfigSection.svelte';
 	import SandboxConfigSection from '../SandboxConfigSection.svelte';
 	import SupportFeatureConfigSection from '../SupportFeatureConfigSection.svelte';
@@ -153,6 +154,13 @@
 							: data.shipyardBuilder}
 						feedback={saveFeedback(data.section.name)}
 						provisionFeedback={provisionFeedback('provisionShipyardBuilder', data.section.name)}
+					/>
+				{:else if data.section.name === 'hosting'}
+					<HostingConfigSection
+						section={data.section}
+						canManage={data.canManage}
+						feedback={saveFeedback(data.section.name)}
+						testFeedback={testFeedback(data.section.name)}
 					/>
 				{:else}
 					<GenericConfigSection

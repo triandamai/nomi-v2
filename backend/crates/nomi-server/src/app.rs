@@ -758,6 +758,10 @@ pub fn build_router(state: AppState) -> Router {
             put(crate::routes::project_secrets::set).delete(crate::routes::project_secrets::remove),
         )
         .route("/api/hooks/shipyard", post(crate::routes::deploy::webhook))
+        .route(
+            "/api/deploy/fly-artifacts/:project_id/:publish_id",
+            get(crate::fly_deploy::serve_fly_artifact),
+        )
         .route("/api/hooks/sites/:id", post(crate::routes::site_visits::report))
         .route("/api/hooks/sites/:id/og-image/:file", get(crate::routes::project_seo::public_banner))
         .route(
