@@ -40,7 +40,7 @@ actual fun rememberGoogleSignIn(): (suspend () -> NativeGoogleSignInResult)? {
             if (challenge == null) {
                 NativeGoogleSignInResult.Failed("Couldn't start Google sign-in.")
             } else {
-                suspendCancellableCoroutine { cont ->
+                suspendCancellableCoroutine<NativeGoogleSignInResult> { cont ->
                     provider.signIn(challenge.hashedNonce) { idToken, cancelled, errorMessage ->
                         if (!cont.isActive) return@signIn
                         val result = when {
