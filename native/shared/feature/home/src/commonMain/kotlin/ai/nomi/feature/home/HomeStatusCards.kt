@@ -5,10 +5,10 @@ import ai.nomi.designsystem.component.NomiButtonSize
 import ai.nomi.designsystem.component.NomiButtonVariant
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.agentIdentity
-import ai.nomi.network.HomeSummaryDto
-import ai.nomi.network.OutItemDto
-import ai.nomi.network.PlanItemDto
-import ai.nomi.network.TodayItemDto
+import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.OutItemDto
+import ai.nomi.data.PlanItemDto
+import ai.nomi.data.TodayItemDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

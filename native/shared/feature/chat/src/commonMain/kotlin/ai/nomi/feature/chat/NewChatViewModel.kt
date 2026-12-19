@@ -2,13 +2,19 @@ package ai.nomi.feature.chat
 
 import ai.nomi.data.AppErrorCenter
 import ai.nomi.data.Executor
-import ai.nomi.data.ChatRepository
-import ai.nomi.data.ModelsRepository
-import ai.nomi.data.SessionRepository
+import ai.nomi.data.ModelOptionsDto
+import ai.nomi.data.toOptionsDto
 import ai.nomi.designsystem.ds.thread.ModelMenuGroup
-import ai.nomi.network.ModelOptionsDto
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CommandResultData
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.observeSnapshot
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -18,24 +24,13 @@ import kotlinx.coroutines.launch
 private const val START_FAILED = "Couldn’t start the chat"
 
 /**
- * A blank chat (`routes/(app)/chat/new`): the draft, and its first message, which makes the chat. [create] makes the
- * chat and gives its id; [send] sends the first message to it.
+ * A blank chat (`routes/(app)/chat/new`): the draft, and its first message, which makes the chat.
  */
 class NewChatViewModel(
-    private val create: suspend () -> String,
-    private val send: suspend (sessionId: String, text: String) -> Unit,
-    private val modelsRepo: ModelsRepository? = null,
+    private val driver: ChatCoreDriver,
     private val log: (String) -> Unit = {},
     private val errorCenter: AppErrorCenter? = null,
 ) : ViewModel() {
-    constructor(
-        sessions: SessionRepository,
-        chats: ChatRepository,
-        modelsRepo: ModelsRepository? = null,
-        log: (String) -> Unit = {},
-        errorCenter: AppErrorCenter? = null,
-    ) : this(sessions::create, chats::send, modelsRepo, log, errorCenter)
-
     private var loadedModelOptions: ModelOptionsDto? = null
     private var selectedModelKey: String? = null
 
@@ -58,23 +53,56 @@ class NewChatViewModel(
     private var createdId: String? = null
 
     init {
-        if (modelsRepo != null) {
-            viewModelScope.launch {
-                val options = modelsRepo.options().getOrNull() ?: return@launch
-                loadedModelOptions = options
-                val current = options.current
-                selectedModelKey = current?.key
-                mutableModelLabel.value = current?.label
-                mutableModels.value = buildModelMenuGroups(options, current?.key)
+        viewModelScope.launch {
+            try {
+                driver.observeSnapshot(
+                    query = SnapshotQuery.Models,
+                    extract = { (it as? SnapshotData.Models)?.value?.toOptionsDto() },
+                    shouldRefresh = { env ->
+                        when (val payload = env.payload) {
+                            is DomainEvent.DomainCollectionUpdated -> payload.collection == "models"
+                            is DomainEvent.SynchronizationCompleted -> payload.scope in setOf("all", "models")
+                            else -> false
+                        }
+                    },
+                ).collect { options ->
+                    loadedModelOptions = options
+                    val activeKey = selectedModelKey ?: options.current?.key
+                    selectedModelKey = activeKey
+                    val label = options.groups.asSequence()
+                        .flatMap { it.models.asSequence() }
+                        .firstOrNull { it.key == activeKey }?.label
+                        ?: options.current?.takeIf { it.key == activeKey }?.label
+                        ?: options.current?.label
+                    mutableModelLabel.value = label
+                    mutableModels.value = buildModelMenuGroups(options, activeKey)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log("new chat: observe models failed: ${e.message}")
             }
         }
     }
 
     fun selectModel(key: String) {
         selectedModelKey = key
-        val options = loadedModelOptions ?: return
-        mutableModelLabel.value = options.groups.asSequence().flatMap { it.models.asSequence() }.firstOrNull { it.key == key }?.label
-        mutableModels.value = buildModelMenuGroups(options, key)
+        loadedModelOptions?.let { options ->
+            mutableModelLabel.value = options.groups.asSequence().flatMap { it.models.asSequence() }.firstOrNull { it.key == key }?.label
+                ?: mutableModelLabel.value
+            mutableModels.value = buildModelMenuGroups(options, key)
+        }
+        viewModelScope.launch {
+            Executor.run(
+                context = "new chat: set default model",
+                onError = { error, raw ->
+                    log("new chat: set default model failed: $raw")
+                    errorCenter?.report(error)
+                },
+            ) {
+                driver.execute(CoreCommand.SetDefaultModel(modelId = key))
+            }
+        }
     }
 
     fun onDraftChange(text: String) {
@@ -88,6 +116,7 @@ class NewChatViewModel(
         if (text.isEmpty() || mutableBusy.value) return
         mutableBusy.value = true
         mutableError.value = null
+        val chosenKey = selectedModelKey
         viewModelScope.launch {
             val id = createdId ?: Executor.run(
                 context = "new chat: creating",
@@ -98,13 +127,12 @@ class NewChatViewModel(
                     errorCenter?.report(error) { start(onStarted) }
                 },
             ) {
-                create().also { createdId = it }
+                val outcome = driver.execute(CoreCommand.CreateChat(modelId = chosenKey))
+                val newId = (outcome.result as? CommandResultData.Created)?.id
+                    ?: error("Missing created chat id")
+                newId.also { createdId = it }
             } ?: return@launch
-            val chosenKey = selectedModelKey
-            if (chosenKey != null && modelsRepo != null) {
-                modelsRepo.setChatModel(id, chosenKey)
-            }
-            // send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
+            // Send only queues the message, so a throw means it was not queued: keep the draft, and retry into the same chat.
             val sent = Executor.run(
                 context = "new chat: first message",
                 onError = { error, raw ->
@@ -114,9 +142,10 @@ class NewChatViewModel(
                     errorCenter?.report(error) { start(onStarted) }
                 },
             ) {
-                send(id, text)
+                driver.execute(CoreCommand.SendMessage(sessionId = id, text = text, modelId = chosenKey))
             } != null
             if (!sent) return@launch
+            createdId = null
             mutableDraft.value = ""
             mutableBusy.value = false
             onStarted(id)

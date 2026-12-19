@@ -17,8 +17,7 @@ import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
 import ai.nomi.companion.panelPlacement
-import ai.nomi.data.AppearanceRepository
-import ai.nomi.data.SessionGate
+import ai.nomi.data.AppStateStore
 import ai.nomi.data.THEME_DARK
 import ai.nomi.data.THEME_LIGHT
 import ai.nomi.designsystem.theme.NomiTheme
@@ -104,9 +103,8 @@ private object ChoreographerFrameClock : MonotonicFrameClock {
 class BubbleOverlayController(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val gate: SessionGate,
+    private val appState: AppStateStore,
     private val companion: CompanionController,
-    private val appearance: AppearanceRepository,
 ) {
     private val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private var lifecycleOwner: OverlayLifecycleOwner? = null
@@ -134,7 +132,7 @@ class BubbleOverlayController(
     init {
         scope.launch {
             combine(
-                gate.signedIn,
+                appState.signedIn,
                 companion.bubbleEnabled,
                 companion.uiState,
             ) { signedIn, bubbleEnabled, uiState ->
@@ -160,10 +158,6 @@ class BubbleOverlayController(
             bubbleEnabled = companion.bubbleEnabled.value,
             uiState = companion.uiState.value,
         )
-    }
-
-    fun destroy() {
-        removeViews()
     }
 
     private fun updateVisibility(
@@ -321,8 +315,8 @@ class BubbleOverlayController(
         val headComposeView = ComposeView(context).apply {
             setContent {
                 val uiState by companion.uiState.collectAsStateWithLifecycle()
-                val themeMode by appearance.theme.collectAsStateWithLifecycle()
-                val accentColor by appearance.accentColor.collectAsStateWithLifecycle()
+                val themeMode by appState.theme.collectAsStateWithLifecycle()
+                val accentColor by appState.accentColor.collectAsStateWithLifecycle()
                 val systemDark = isSystemInDarkTheme()
                 val dark = when (themeMode) {
                     THEME_LIGHT -> false
@@ -331,7 +325,7 @@ class BubbleOverlayController(
                 }
 
                 PlayCompanionSounds(uiState, companion.sounds)
-                NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+                NomiTheme(accent = appState.paletteKey(accentColor), dark = dark) {
                     MessengerBubbleHead(
                         state = uiState,
                         dockedRight = dockedRight,
@@ -512,8 +506,8 @@ class BubbleOverlayController(
             setContent {
                 val uiState by companion.uiState.collectAsStateWithLifecycle()
                 val overview by companion.overview.collectAsStateWithLifecycle()
-                val themeMode by appearance.theme.collectAsStateWithLifecycle()
-                val accentColor by appearance.accentColor.collectAsStateWithLifecycle()
+                val themeMode by appState.theme.collectAsStateWithLifecycle()
+                val accentColor by appState.accentColor.collectAsStateWithLifecycle()
                 val systemDark = isSystemInDarkTheme()
                 val dark = when (themeMode) {
                     THEME_LIGHT -> false
@@ -530,7 +524,7 @@ class BubbleOverlayController(
                     syncPanelWindow(interactive = interactive)
                 }
 
-                NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+                NomiTheme(accent = appState.paletteKey(accentColor), dark = dark) {
                     val density = context.resources.displayMetrics.density
                     val currentArea = screenArea()
                     MessengerBubbleOverlayCard(
@@ -580,8 +574,8 @@ class BubbleOverlayController(
         val view = ComposeView(context).apply {
             owner.attachTo(this)
             setContent {
-                val themeMode by appearance.theme.collectAsStateWithLifecycle()
-                val accentColor by appearance.accentColor.collectAsStateWithLifecycle()
+                val themeMode by appState.theme.collectAsStateWithLifecycle()
+                val accentColor by appState.accentColor.collectAsStateWithLifecycle()
                 val systemDark = isSystemInDarkTheme()
                 val dark = when (themeMode) {
                     THEME_LIGHT -> false
@@ -589,7 +583,7 @@ class BubbleOverlayController(
                     else -> systemDark
                 }
                 if (dragging) {
-                    NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+                    NomiTheme(accent = appState.paletteKey(accentColor), dark = dark) {
                         BubbleDismissTarget(captured = capturedInDismiss)
                     }
                 }
@@ -605,6 +599,10 @@ class BubbleOverlayController(
         }
         dismissView = null
         dismissParams = null
+    }
+
+    fun destroy() {
+        removeViews()
     }
 
     private fun removeViews() {

@@ -6,7 +6,7 @@ import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.app.screens.projects.WorkspacesState
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.WorkspaceDto
+import ai.nomi.data.WorkspaceDto
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription

@@ -15,7 +15,7 @@ settings:
 packages:
   GoogleSignIn:
     url: https://github.com/google/GoogleSignIn-iOS
-    from: "8.0.0"
+    from: "9.0.0"
 targets:
   iosApp:
     type: application
@@ -74,7 +74,11 @@ targets:
             export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
           fi
           cd "$SRCROOT/.."
-          ./gradlew :shared:app:embedAndSignAppleFrameworkForXcode
+          RUST_FLAG=""
+          if [ "$CONFIGURATION" = "Release" ]; then
+            RUST_FLAG="-Pnomi.rust.release=true"
+          fi
+          ./gradlew :shared:app:embedAndSignAppleFrameworkForXcode $RUST_FLAG
       - name: Require an https backend for release
         basedOnDependencyAnalysis: false
         script: |

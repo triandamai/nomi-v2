@@ -1,9 +1,10 @@
 package ai.nomi.app.screens.you
 
 import ai.nomi.core.fill
-import ai.nomi.data.AppearanceRepository
-import ai.nomi.data.SessionGate
-import ai.nomi.data.UsageRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.Executor
+import ai.nomi.data.ProfileDto
+import ai.nomi.data.UsageBriefDto
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.mobile.LargeTitle
 import ai.nomi.designsystem.ds.mobile.ThemePickerButton
@@ -13,9 +14,9 @@ import ai.nomi.designsystem.ds.settings.PhonePlanCard
 import ai.nomi.designsystem.ds.settings.PhoneSettingsGroup
 import ai.nomi.designsystem.ds.settings.SettingsRow
 import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CoreCommand
 import ai.nomi.network.ApiConfig
-import ai.nomi.network.ProfileDto
-import ai.nomi.network.UsageBriefDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -27,11 +28,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.koin.compose.koinInject
 
 // The You tab on a phone: the page of frontend-new `(app)/settings/+page.svelte` (the `phone.current` branch). Native has no Crew, Models, Plan or
@@ -179,27 +184,40 @@ fun YouScreen(
     onOpenModels: (() -> Unit)? = null,
     onOpenPlan: (() -> Unit)? = null,
 ) {
-    val appearance = koinInject<AppearanceRepository>()
-    val usage = koinInject<UsageRepository>()
-    val gate = koinInject<SessionGate>()
-    val profile by appearance.profile.collectAsStateWithLifecycle()
-    val themeMode by appearance.theme.collectAsStateWithLifecycle()
-    val brief by usage.brief.collectAsStateWithLifecycle()
+    val appState = koinInject<AppStateStore>()
+    val driver = koinInject<ChatCoreDriver>()
+    val scope = rememberCoroutineScope()
+    val profile by appState.profile.collectAsStateWithLifecycle()
+    val themeMode by appState.theme.collectAsStateWithLifecycle()
+    val brief by appState.usageBrief.collectAsStateWithLifecycle()
     val webUrl = koinInject<ApiConfig>().webUrl
     val uri = LocalUriHandler.current
-    LaunchedEffect(usage) { usage.refresh() }
+    LaunchedEffect(appState) { appState.refreshAccount() }
     YouContent(
         person = profile?.toYouPerson(),
         plan = brief?.toYouPlan(),
         actions = YouActions(
             onOpenProfile, onOpenGeneral, onOpenMemory, onOpenConnections, onOpenMoney, onOpenReminders,
             onLegal = { runCatching { uri.openUri("$webUrl/legal") } },
-            onLogOut = gate::signOut,
+            onLogOut = appState::signOut,
             onModels = onOpenModels,
             onPlan = onOpenPlan,
         ),
         themeMode = themeMode,
-        onThemeMode = appearance::selectTheme,
+        onThemeMode = { mode ->
+            scope.launch {
+                Executor.run(
+                    context = "you: update theme",
+                    onError = { _, _ -> },
+                ) {
+                    driver.execute(
+                        CoreCommand.UpdatePreferences(
+                            patch = buildJsonObject { put("theme", mode) },
+                        ),
+                    )
+                }
+            }
+        },
         modifier = modifier,
     )
 }

@@ -19,7 +19,12 @@ private final class NativeGoogleSignInProvider: NSObject, IosGoogleSignInProvide
                 return
             }
 
-            GIDSignIn.sharedInstance.signIn(withPresenting: rootViewController) { result, error in
+            GIDSignIn.sharedInstance.signIn(
+                withPresenting: rootViewController,
+                hint: nil,
+                additionalScopes: nil,
+                nonce: hashedNonce.isEmpty ? nil : hashedNonce
+            ) { result, error in
                 if let nsError = error as NSError?,
                    nsError.domain == kGIDSignInErrorDomain,
                    nsError.code == GIDSignInError.canceled.rawValue {
@@ -43,6 +48,8 @@ private final class NativeGoogleSignInProvider: NSObject, IosGoogleSignInProvide
 
 @main
 struct iOSApp: App {
+    @Environment(\.scenePhase) private var scenePhase
+
     init() {
         #if canImport(GoogleSignIn)
         IosGoogleSignInBridge.shared.provider = NativeGoogleSignInProvider()
@@ -57,6 +64,9 @@ struct iOSApp: App {
                     GIDSignIn.sharedInstance.handle(url)
                 }
                 #endif
+                .onChange(of: scenePhase) { _, phase in
+                    MainViewControllerKt.setAppForeground(foreground: phase == .active)
+                }
         }
     }
 }

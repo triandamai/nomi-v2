@@ -1,9 +1,9 @@
 package ai.nomi.app.screens.profile
 
 import ai.nomi.designsystem.ds.profile.PhoneStatTile
-import ai.nomi.network.ProfileDayDto
-import ai.nomi.network.ProfileDto
-import ai.nomi.network.ProfileStatsDto
+import ai.nomi.data.ProfileDayDto
+import ai.nomi.data.ProfileDto
+import ai.nomi.data.ProfileStatsDto
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull

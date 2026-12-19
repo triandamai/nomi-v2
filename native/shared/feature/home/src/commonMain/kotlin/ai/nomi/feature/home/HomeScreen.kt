@@ -38,7 +38,7 @@ import ai.nomi.feature.files.UploadStatus
 import ai.nomi.feature.files.blockedLine
 import ai.nomi.feature.files.blockedReason
 import ai.nomi.feature.files.rememberFilePicker
-import ai.nomi.network.CrewMemberDto
+import ai.nomi.data.CrewMemberDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll

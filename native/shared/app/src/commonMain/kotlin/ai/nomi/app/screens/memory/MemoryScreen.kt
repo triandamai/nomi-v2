@@ -13,7 +13,7 @@ import ai.nomi.designsystem.component.NomiTextField
 import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.layout.NomiPage
-import ai.nomi.network.MemoryItemDto
+import ai.nomi.data.MemoryItemDto
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

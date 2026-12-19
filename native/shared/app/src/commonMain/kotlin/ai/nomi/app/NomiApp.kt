@@ -1,86 +1,90 @@
 package ai.nomi.app
 
-import ai.nomi.core.timeAgo
-import kotlin.time.Clock
 import ai.nomi.app.nav.Chat
 import ai.nomi.app.nav.Chats
 import ai.nomi.app.nav.Connections
 import ai.nomi.app.nav.Home
+import ai.nomi.app.nav.LocalPhoneInside
 import ai.nomi.app.nav.Memory
 import ai.nomi.app.nav.Money
-import ai.nomi.app.nav.NomiNavDisplay
 import ai.nomi.app.nav.NewChat
+import ai.nomi.app.nav.NomiNavDisplay
 import ai.nomi.app.nav.NomiRoute
 import ai.nomi.app.nav.Notifications
+import ai.nomi.app.nav.PhoneTabs
+import ai.nomi.app.nav.Projects
 import ai.nomi.app.nav.Reminders
 import ai.nomi.app.nav.Settings
 import ai.nomi.app.nav.SidebarRoutes
 import ai.nomi.app.nav.SignIn
-import ai.nomi.app.nav.TopLevelRoutes
-import ai.nomi.app.nav.currentTopLevel
-import ai.nomi.app.nav.PhoneTabs
 import ai.nomi.app.nav.currentPhoneTab
+import ai.nomi.app.nav.currentTopLevel
 import ai.nomi.app.nav.hidesBubble
 import ai.nomi.app.nav.hidesTabBar
-import ai.nomi.app.nav.LocalPhoneInside
-import ai.nomi.designsystem.ds.mobile.Tab
-import ai.nomi.designsystem.ds.mobile.TabBar
-import ai.nomi.designsystem.ds.mobile.isPhoneLayout
-import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.app.nav.open
 import ai.nomi.app.nav.openChat
 import ai.nomi.app.nav.resetTo
 import ai.nomi.app.nav.selectTopLevel
 import ai.nomi.companion.BubbleDismissTarget
+import ai.nomi.companion.BubblePanelGap
 import ai.nomi.companion.BubblePointPx
 import ai.nomi.companion.BubbleSizeDp
 import ai.nomi.companion.CompanionController
+import ai.nomi.companion.CompanionSound
 import ai.nomi.companion.CompanionUiState
 import ai.nomi.companion.MessengerBubbleHead
 import ai.nomi.companion.MessengerBubbleOverlayCard
-import ai.nomi.companion.ScreenAreaPx
-import ai.nomi.companion.clampBubblePosition
-import ai.nomi.companion.isInsideDismissTarget
-import ai.nomi.companion.snapToEdge
-import ai.nomi.companion.BubblePanelGap
-import ai.nomi.companion.CompanionSound
 import ai.nomi.companion.PlayCompanionSounds
 import ai.nomi.companion.QuickChatMaxHeight
 import ai.nomi.companion.QuickChatWidth
+import ai.nomi.companion.ScreenAreaPx
 import ai.nomi.companion.bubbleSystemGestureExclusion
+import ai.nomi.companion.clampBubblePosition
+import ai.nomi.companion.isInsideDismissTarget
 import ai.nomi.companion.panelPlacement
+import ai.nomi.companion.snapToEdge
 import ai.nomi.core.AppError
+import ai.nomi.core.timeAgo
 import ai.nomi.data.AppErrorCenter
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.AttachmentPreviews
 import ai.nomi.data.CompanionSignal
-import ai.nomi.data.NotificationRepository
-import ai.nomi.data.RealtimeReconnectState
-import ai.nomi.data.RealtimeSync
-import ai.nomi.data.SessionGate
-import ai.nomi.data.SessionRepository
+import ai.nomi.data.Session
 import ai.nomi.data.THEME_DARK
 import ai.nomi.data.THEME_LIGHT
-import ai.nomi.data.UsageRepository
-import ai.nomi.designsystem.layout.LocalNomiPageTopPadding
-import ai.nomi.feature.chat.LocalAttachmentPreviews
-import ai.nomi.feature.chat.LocalShareText
-import ai.nomi.data.AttachmentPreviews
-import ai.nomi.designsystem.layout.PageTopPadding
-import ai.nomi.designsystem.layout.PageTopUnderBar
+import ai.nomi.data.toSessions
 import ai.nomi.designsystem.component.ComposerPlatform
 import ai.nomi.designsystem.component.LocalComposerPlatform
 import ai.nomi.designsystem.component.NomiLoadingIndicator
 import ai.nomi.designsystem.component.NomiSnackbarHost
-import ai.nomi.designsystem.icon.NomiIcon
+import ai.nomi.designsystem.ds.DsMotion
+import ai.nomi.designsystem.ds.mobile.Tab
+import ai.nomi.designsystem.ds.mobile.TabBar
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.designsystem.icon.NomiIcons
+import ai.nomi.designsystem.layout.LocalNomiPageTopPadding
+import ai.nomi.designsystem.layout.PageTopPadding
+import ai.nomi.designsystem.layout.PageTopUnderBar
 import ai.nomi.designsystem.navigation.NomiAccount
 import ai.nomi.designsystem.navigation.NomiNavItem
 import ai.nomi.designsystem.navigation.NomiRecentChat
 import ai.nomi.designsystem.navigation.NomiSidebar
 import ai.nomi.designsystem.navigation.NomiUsageBrief
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.ConnectionStatus
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.SessionQueryFilter
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.observeSnapshot
+import ai.nomi.feature.chat.LocalAttachmentPreviews
+import ai.nomi.feature.chat.LocalShareText
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
@@ -88,22 +92,21 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -120,23 +123,25 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import ai.nomi.data.NomiEngine
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import org.koin.compose.koinInject
 import kotlin.math.abs
-import androidx.compose.ui.geometry.Offset
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+import kotlin.time.Clock
 
 private const val FILL = 1f
 private const val HALF = 2
 private const val INITIAL_BUBBLE_TOP_FRACTION = 0.28f
-/** The smallest drag step, in px, that turns the face toward where it is moving. */
 private const val DRAG_LOOK_MIN_PX = 0.5f
 private const val LIQUID_SNAP_DAMPING = 0.72f
 private const val LIQUID_SNAP_STIFFNESS = 380f
@@ -144,17 +149,19 @@ private const val LIQUID_STRETCH_DIVISOR = 2.2f
 private const val LIQUID_MAX_STRETCH = 0.22f
 private const val LIQUID_SQUISH_FACTOR = 0.55f
 private const val MIN_STRETCH = 0f
+private const val MAX_RECONNECT_ATTEMPTS = 10
 private val SnackbarPadding = 16.dp
 private val BubbleEdgeMargin = 12.dp
 private val BubbleTopInset = 56.dp
 private val BubbleBottomInset = 24.dp
 private val DismissBottomOffset = 36.dp
 private val DismissCaptureRadius = 72.dp
+private const val TAB_BAR_LABEL = "Main"
 
 private fun NomiRoute.navItem(unread: Int): NomiNavItem<NomiRoute>? = when (this) {
     Home -> NomiNavItem(this, "Home", NomiIcons.Home)
     Chats -> NomiNavItem(this, "Chats", NomiIcons.Chat)
-    ai.nomi.app.nav.Projects -> NomiNavItem(this, "Projects", NomiIcons.Folder)
+    Projects -> NomiNavItem(this, "Projects", NomiIcons.Folder)
     Money -> NomiNavItem(this, "Money", NomiIcons.Wallet)
     Reminders -> NomiNavItem(this, "Reminders", NomiIcons.Clock)
     Memory -> NomiNavItem(this, "Memory", NomiIcons.Memory)
@@ -164,36 +171,29 @@ private fun NomiRoute.navItem(unread: Int): NomiNavItem<NomiRoute>? = when (this
     else -> null
 }
 
-/**
- * Root of the Nomi UI, hosted by the Android, iOS and desktop shells (after `initKoin`). Routes on
- * [SessionGate.signedIn]: sign-in, or the signed-in shell (navigation + [NomiNavDisplay]).
- */
 @Composable
 fun NomiApp(reducedMotion: Boolean = rememberReducedMotion()) {
-    val gate = koinInject<SessionGate>()
-    val appearance = koinInject<AppearanceRepository>()
+    val appState = koinInject<AppStateStore>()
     val errorCenter = koinInject<AppErrorCenter>()
     val errorEvent by errorCenter.current.collectAsStateWithLifecycle()
-    val restored by gate.restored.collectAsStateWithLifecycle()
-    val signedIn by gate.signedIn.collectAsStateWithLifecycle()
-    val themeMode by appearance.theme.collectAsStateWithLifecycle()
-    val accentColor by appearance.accentColor.collectAsStateWithLifecycle()
+    val restored by appState.restored.collectAsStateWithLifecycle()
+    val signedIn by appState.signedIn.collectAsStateWithLifecycle()
+    val themeMode by appState.theme.collectAsStateWithLifecycle()
+    val accentColor by appState.accentColor.collectAsStateWithLifecycle()
     val systemDark = isSystemInDarkTheme()
     val dark = when (themeMode) {
         THEME_LIGHT -> false
         THEME_DARK -> true
         else -> systemDark
     }
-    LaunchedEffect(gate) { gate.restore() }
-    // In front or not: the person's other apps see this device online or away.
-    val engine = koinInject<NomiEngine>()
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { engine.appInForeground(true) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { engine.appInForeground(false) }
-    LaunchedEffect(signedIn, appearance) {
-        if (signedIn) appearance.refresh()
+    LaunchedEffect(appState) { appState.bootstrap() }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { appState.setAppForeground(true) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { appState.setAppForeground(false) }
+    LaunchedEffect(signedIn, appState) {
+        if (signedIn) appState.refreshAccount()
     }
 
-    NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark, reducedMotion = reducedMotion) {
+    NomiTheme(accent = appState.paletteKey(accentColor), dark = dark, reducedMotion = reducedMotion) {
         if (!restored) {
             Box(Modifier.fillMaxSize().background(NomiTheme.extendedColors.ground), contentAlignment = Alignment.Center) {
                 NomiLoadingIndicator(contentDescription = "Loading")
@@ -219,11 +219,12 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     val phone = isPhoneLayout()
     val wide = !phone
     val inApp = signedIn && backStack.lastOrNull() != SignIn
-    val unread by koinInject<NotificationRepository>().observeUnreadCount().collectAsStateWithLifecycle(0)
-    val sync = koinInject<RealtimeSync>()
+    val appState = koinInject<AppStateStore>()
+    val driver = koinInject<ChatCoreDriver>()
+    val unread by appState.unreadNotifications.collectAsStateWithLifecycle()
     val errorCenter = koinInject<AppErrorCenter>()
-    val reconnectState by sync.reconnectState.collectAsStateWithLifecycle()
-    val foreground = koinInject<ai.nomi.data.ForegroundChat>()
+    val connection by appState.connection.collectAsStateWithLifecycle()
+    val application by appState.application.collectAsStateWithLifecycle()
     val companion = koinInject<CompanionController>()
     val companionState by companion.uiState.collectAsStateWithLifecycle()
     val bubbleEnabled by companion.bubbleEnabled.collectAsStateWithLifecycle()
@@ -240,33 +241,35 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         }
     }
 
-    LaunchedEffect(inApp, reconnectState) {
+    LaunchedEffect(inApp, connection) {
         if (!inApp) return@LaunchedEffect
-        when (val state = reconnectState) {
-            is RealtimeReconnectState.Retrying -> {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                val result = snackbarHostState.showSnackbar(
-                    message = "Connection lost · Retrying (${state.attempt}/${state.maxAttempts})…",
-                    actionLabel = "Retry now",
-                    duration = SnackbarDuration.Indefinite,
-                )
-                if (result == SnackbarResult.ActionPerformed) {
-                    sync.retryNow()
+        when (connection.status) {
+            ConnectionStatus.Reconnecting -> {
+                if (connection.reconnectAttempt >= MAX_RECONNECT_ATTEMPTS) {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    errorCenter.report(
+                        AppError.RealtimeDisconnected(attempts = MAX_RECONNECT_ATTEMPTS),
+                        onRetry = null,
+                    )
+                } else {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Connection lost · Retrying (${connection.reconnectAttempt}/$MAX_RECONNECT_ATTEMPTS)…",
+                        actionLabel = "Retry now",
+                        duration = SnackbarDuration.Indefinite,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        appState.retryConnection()
+                    }
                 }
             }
-            RealtimeReconnectState.Healthy -> {
+            ConnectionStatus.Connected -> {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 if (errorCenter.current.value?.error is AppError.RealtimeDisconnected) {
                     errorCenter.dismiss()
                 }
             }
-            is RealtimeReconnectState.Exhausted -> {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                errorCenter.report(
-                    AppError.RealtimeDisconnected(attempts = state.maxAttempts),
-                    onRetry = null,
-                )
-            }
+            else -> Unit
         }
     }
 
@@ -278,10 +281,10 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         }
     }
 
-    LaunchedEffect(inApp, sync) {
+    LaunchedEffect(inApp, appState) {
         if (!inApp) return@LaunchedEffect
-        sync.companionSignals.collect { signal ->
-            if (!shouldShowSignalSnackbar(signal, backStack, foreground.sessionId.value)) return@collect
+        appState.companionSignals.collect { signal ->
+            if (!shouldShowSignalSnackbar(signal, backStack, application.foregroundSessionId)) return@collect
             when (signal) {
                 is CompanionSignal.NewReply -> {
                     val result = snackbarHostState.showSnackbar(
@@ -332,18 +335,31 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     }
 
     val attachmentPreviews = koinInject<AttachmentPreviews>()
-    val sessionRepo = koinInject<SessionRepository>()
-    val allSessions by sessionRepo.observeAll().collectAsStateWithLifecycle(emptyList())
-    val usageRepo = koinInject<UsageRepository>()
-    val gate = koinInject<SessionGate>()
-    val usageBriefDto by usageRepo.brief.collectAsStateWithLifecycle()
-    LaunchedEffect(inApp) {
-        if (inApp) usageRepo.refresh()
-    }
-    val appearanceRepo = koinInject<AppearanceRepository>()
-    val profile by appearanceRepo.profile.collectAsStateWithLifecycle()
-    val drawerRecentsEnabled by appearanceRepo.drawerRecents.collectAsStateWithLifecycle()
-    val drawerRecentsLimit by appearanceRepo.drawerRecentsLimit.collectAsStateWithLifecycle()
+    val allSessions by remember(inApp, driver) {
+        if (!inApp) {
+            flowOf(emptyList<Session>())
+        } else {
+            driver.observeSnapshot(
+                query = SnapshotQuery.Chats(SessionQueryFilter.All),
+                extract = { (it as? SnapshotData.Chats)?.value },
+                shouldRefresh = { env ->
+                    when (env.payload) {
+                        is DomainEvent.ChatCreated,
+                        is DomainEvent.ChatUpdated,
+                        is DomainEvent.ChatDeleted,
+                        is DomainEvent.MessageCreated,
+                        is DomainEvent.SynchronizationCompleted,
+                        -> true
+                        else -> false
+                    }
+                },
+            ).map { it.toSessions() }.catch { emit(emptyList()) }
+        }
+    }.collectAsStateWithLifecycle(emptyList())
+    val usageBriefDto by appState.usageBrief.collectAsStateWithLifecycle()
+    val profile by appState.profile.collectAsStateWithLifecycle()
+    val drawerRecentsEnabled by appState.drawerRecents.collectAsStateWithLifecycle()
+    val drawerRecentsLimit by appState.drawerRecentsLimit.collectAsStateWithLifecycle()
     val recentChatItems = if (drawerRecentsEnabled) {
         val nowMs = Clock.System.now().toEpochMilliseconds()
         allSessions.take(drawerRecentsLimit).map { NomiRecentChat(it.id, it.title.ifBlank { "Untitled chat" }, timeAgo(it.updatedAt, nowMs)) }
@@ -364,7 +380,6 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
 
     val sidebarNavItems = SidebarRoutes.mapNotNull { it.navItem(unread) }
     var collapsed by rememberSaveable { mutableStateOf(false) }
-    // The blank chat: its first message makes the chat and opens it in place.
     val newChat = { backStack.open(NewChat) }
 
     val showInAppBubble = platform == ComposerPlatform.Mobile &&
@@ -373,7 +388,6 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
         companionState !is CompanionUiState.Snoozed &&
         !backStack.hidesBubble
 
-    // The keyboard covers the tab bar, as on iOS and the web: hide it so Home's ask card sits right above the keys.
     val keyboardUp = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     var insideScreen by remember { mutableStateOf(false) }
     val tabBarShown = inApp && phone && !backStack.hidesTabBar && !insideScreen && !keyboardUp
@@ -396,13 +410,11 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                 account = accountData,
                 onOpenAccount = { backStack.selectTopLevel(Settings) },
                 onOpenSettings = { backStack.selectTopLevel(Settings) },
-                onLogOut = gate::signOut,
+                onLogOut = appState::signOut,
             )
         }
         Column(Modifier.weight(FILL).fillMaxHeight()) {
-            // The tab bar already sits above the navigation bar: pages over it mustn't pad for it again.
             val overTabBar = if (tabBarShown) Modifier.consumeWindowInsets(WindowInsets.navigationBars) else Modifier
-            // The snackbar and the bubble live in this box, so they stay above the tab bar.
             Box(Modifier.weight(FILL).then(overTabBar)) {
                 CompositionLocalProvider(
                     LocalNomiPageTopPadding provides if (phone) PageTopUnderBar else PageTopPadding,
@@ -426,10 +438,10 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
                 NomiSnackbarHost(snackbarHostState, Modifier.align(Alignment.BottomCenter).padding(SnackbarPadding))
             }
             val reducedMotion = NomiTheme.reducedMotion
-            androidx.compose.animation.AnimatedVisibility(
+            AnimatedVisibility(
                 visible = tabBarShown,
-                enter = if (reducedMotion) androidx.compose.animation.EnterTransition.None else androidx.compose.animation.slideInVertically(ai.nomi.designsystem.ds.DsMotion.spatial()) { it } + androidx.compose.animation.fadeIn(ai.nomi.designsystem.ds.DsMotion.effects()),
-                exit = if (reducedMotion) androidx.compose.animation.ExitTransition.None else androidx.compose.animation.slideOutVertically(ai.nomi.designsystem.ds.DsMotion.fast()) { it } + androidx.compose.animation.fadeOut(ai.nomi.designsystem.ds.DsMotion.fast()),
+                enter = if (reducedMotion) EnterTransition.None else slideInVertically(DsMotion.spatial()) { it } + fadeIn(DsMotion.effects()),
+                exit = if (reducedMotion) ExitTransition.None else slideOutVertically(DsMotion.fast()) { it } + fadeOut(DsMotion.fast()),
             ) {
                 TabBar(TAB_BAR_LABEL, tabs, onSelect = { backStack.selectTopLevel(it.key as NomiRoute) })
             }
@@ -437,14 +449,6 @@ internal fun NomiShell(signedIn: Boolean, initialBackStack: List<NomiRoute> = li
     }
 }
 
-// Copy from frontend-new/messages/en.json: nav_main, nav_home, nav_chats, nav_projects, nav_inbox, nav_you.
-private const val TAB_BAR_LABEL = "Main"
-
-/**
- * Suppresses transient snackbars when the person is already viewing (or opening) the destination:
- * - chat signals for the currently open chat (including embedded/project chats and loading transitions),
- * - notifications when on the Inbox tab or when the notification points to the currently open chat.
- */
 internal fun shouldShowSignalSnackbar(
     signal: CompanionSignal,
     backStack: List<NomiRoute>,
@@ -472,7 +476,7 @@ internal fun shouldShowSignalSnackbar(
 private fun NomiRoute.tabLabel(): String = when (this) {
     Home -> "Home"
     Chats -> "Chats"
-    ai.nomi.app.nav.Projects -> "Projects"
+    Projects -> "Projects"
     Notifications -> "Inbox"
     else -> "You"
 }
@@ -480,7 +484,7 @@ private fun NomiRoute.tabLabel(): String = when (this) {
 private fun NomiRoute.tabIcon(): NomiGlyph = when (this) {
     Home -> Lucide.House
     Chats -> Lucide.MessageCircle
-    ai.nomi.app.nav.Projects -> Lucide.Folder
+    Projects -> Lucide.Folder
     Notifications -> Lucide.Inbox
     else -> Lucide.User
 }
@@ -524,7 +528,6 @@ private fun InAppFloatingBubbleOverlay(
         var dockedRight by remember { mutableStateOf(true) }
         var dragging by remember { mutableStateOf(false) }
         var capturedInDismiss by remember { mutableStateOf(false) }
-        // Where the face looks while it's dragged: the way it's moving.
         var dragLook by remember { mutableStateOf<Offset?>(null) }
 
         LaunchedEffect(widthPx, heightPx) {
@@ -571,7 +574,6 @@ private fun InAppFloatingBubbleOverlay(
         val liquidStretchX = FILL + pullStretch
         val liquidStretchY = FILL - pullStretch * LIQUID_SQUISH_FACTOR
 
-        // The panel opens below the head, or above it when there isn't room, and the head stays on its edge.
         val panelHeightPx = with(density) { QuickChatMaxHeight.roundToPx() }
         val gapPx = with(density) { BubblePanelGap.roundToPx() }
         val placement = panelPlacement(
@@ -584,7 +586,6 @@ private fun InAppFloatingBubbleOverlay(
         val panelMaxHeight = with(density) { placement.maxHeightPx.toDp() }
         val panelMaxWidth = with(density) { (widthPx - marginPx * 2).toDp() }.coerceAtMost(QuickChatWidth)
 
-        // Separate container 1: the 60dp bubble head itself, following the finger 1:1 while dragging.
         Box(
             modifier = Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
@@ -653,7 +654,6 @@ private fun InAppFloatingBubbleOverlay(
             )
         }
 
-        // Separate container 2: the expanded/peek activity card, anchored above or below the bubble head.
         Box(
             modifier = Modifier.layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
@@ -701,10 +701,8 @@ private fun InAppFloatingBubbleOverlay(
     }
 }
 
-/** The platform's share sheet for text (a shared reply's link); null where there is none (the link is copied). */
 @Composable
 expect fun rememberShareText(): ((String) -> Unit)?
 
-/** Whether the person asked the system for less motion (read where it is cheap; desktop has no such setting here). */
 @Composable
 expect fun rememberReducedMotion(): Boolean

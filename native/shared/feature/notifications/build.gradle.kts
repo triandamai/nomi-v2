@@ -11,4 +11,9 @@ kotlin {
         implementation(libs.lifecycle.runtime.compose)
         implementation(libs.coroutines.core)
     }
+    sourceSets.named("desktopTest").configure {
+        dependencies {
+            implementation(libs.coroutines.test)
+        }
+    }
 }

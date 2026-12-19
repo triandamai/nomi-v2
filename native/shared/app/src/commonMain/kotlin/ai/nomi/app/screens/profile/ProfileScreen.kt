@@ -17,7 +17,7 @@ import ai.nomi.designsystem.ds.settings.PhoneFormScreen
 import ai.nomi.designsystem.ds.settings.PhoneSettingsGroup
 import ai.nomi.designsystem.ds.settings.SettingsRow
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.network.ProfileDto
+import ai.nomi.data.ProfileDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

@@ -15,8 +15,8 @@ import ai.nomi.designsystem.ds.settings.PhoneSettingsGroup
 import ai.nomi.designsystem.ds.settings.SettingsRow
 import ai.nomi.designsystem.ds.settings.SettingsToggle
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.network.LlmProviderDto
-import ai.nomi.network.ModelGroupDto
+import ai.nomi.data.LlmProviderDto
+import ai.nomi.data.ModelGroupDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

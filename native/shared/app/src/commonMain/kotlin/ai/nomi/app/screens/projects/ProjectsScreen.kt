@@ -29,11 +29,17 @@ import ai.nomi.designsystem.ds.StatusKind
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.ds.mobile.isPhoneLayout
 import ai.nomi.designsystem.layout.LocalNomiPageTopPadding
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.ProjectDto
 import ai.nomi.data.THEME_SYSTEM
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CoreCommand
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.koin.compose.koinInject
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ProjectDto
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandVertically
@@ -77,6 +83,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -158,8 +165,10 @@ fun ProjectsScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val newProject by viewModel.newProject.collectAsStateWithLifecycle()
     val workspaces by viewModel.workspaces.collectAsStateWithLifecycle()
-    val appearance = koinInject<AppearanceRepository>()
-    val themeMode by appearance.theme.collectAsStateWithLifecycle()
+    val appState = koinInject<AppStateStore>()
+    val driver = koinInject<ChatCoreDriver>()
+    val themeMode by appState.theme.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     ProjectsContent(
         state = state,
         newProject = newProject,
@@ -173,7 +182,17 @@ fun ProjectsScreen(
         onSort = viewModel::setSort,
         onRetry = viewModel::refresh,
         themeMode = themeMode,
-        onThemeMode = appearance::selectTheme,
+        onThemeMode = { mode ->
+            scope.launch {
+                try {
+                    driver.execute(CoreCommand.UpdatePreferences(buildJsonObject { put("theme", mode) }))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    println("nomi: projects: update theme failed: ${e.message}")
+                }
+            }
+        },
         onOpenProjectScreen = onOpenProject,
         workspaces = workspaces,
         onChooseWorkspace = viewModel::chooseWorkspace,

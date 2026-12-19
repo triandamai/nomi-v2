@@ -5,12 +5,12 @@ plugins {
     alias(libs.plugins.nomi.kmp.library)
 }
 
-// The Rust engine (native/rust/crates/nomi-sdk), built with cargo and bound with gobley-uniffi-bindgen.
+// The Rust engine (native/rust/crates/nomi-ffi wrapping nomi-engine + nomi-core), built with cargo and bound with gobley-uniffi-bindgen.
 // `-Pnomi.rust.release=true` builds it optimized; the default is a debug build.
 
-/** gobley-uniffi-bindgen 0.3.7 generates bindings for UniFFI 0.29.4, the version nomi-sdk pins. */
+/** gobley-uniffi-bindgen 0.3.7 generates bindings for UniFFI 0.29.4, the version nomi-ffi pins. */
 val bindgenVersion = "0.3.7"
-val rustCrate = "nomi-sdk"
+val rustCrate = "nomi-ffi"
 val rustLibrary = "nomi_sdk"
 val cinteropPackage = "$rustLibrary.cinterop"
 
@@ -92,8 +92,12 @@ val appleTriples = mapOf(
 val rustSources = files(
     rustWorkspace.resolve("Cargo.toml"),
     rustWorkspace.resolve("Cargo.lock"),
-    rustWorkspace.resolve("crates/$rustCrate/Cargo.toml"),
-    rustWorkspace.resolve("crates/$rustCrate/src"),
+    rustWorkspace.resolve("crates/nomi-core/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-core/src"),
+    rustWorkspace.resolve("crates/nomi-engine/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-engine/src"),
+    rustWorkspace.resolve("crates/nomi-ffi/Cargo.toml"),
+    rustWorkspace.resolve("crates/nomi-ffi/src"),
 )
 
 fun Exec.cargoBuild(triple: String?) {

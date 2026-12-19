@@ -1,6 +1,8 @@
 package ai.nomi.app.screens.more
 
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.driver.ChatCoreDriver
+import ai.nomi.driver.CoreCommand
 import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.layout.NomiPage
@@ -25,24 +27,44 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.add
 
 @Composable
 fun MoreScreen(
-    appearanceRepository: AppearanceRepository,
+    appState: AppStateStore,
+    driver: ChatCoreDriver,
     onOpenFeature: (id: String) -> Unit,
     onCustomizeDrawer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pins by appearanceRepository.drawerPins.collectAsStateWithLifecycle()
+    val pins by appState.drawerPins.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
     MoreContent(
         pins = pins,
-        onTogglePin = appearanceRepository::togglePin,
+        onTogglePin = { id ->
+            val next = if (id in pins) pins - id else pins + id
+            scope.launch {
+                ai.nomi.data.Executor.run(context = "more: update pins", onError = { _, _ -> }) {
+                    driver.execute(
+                        CoreCommand.UpdatePreferences(
+                            buildJsonObject {
+                                put("drawer_pins", buildJsonArray { next.forEach(::add) })
+                            },
+                        ),
+                    )
+                }
+            }
+        },
         onOpenFeature = onOpenFeature,
         onCustomizeDrawer = onCustomizeDrawer,
         modifier = modifier,

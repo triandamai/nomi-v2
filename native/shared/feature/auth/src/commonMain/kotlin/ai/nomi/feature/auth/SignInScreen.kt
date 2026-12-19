@@ -12,7 +12,7 @@ import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.VerificationInfo
+import ai.nomi.data.VerificationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility

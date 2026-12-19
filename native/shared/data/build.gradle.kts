@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.nomi.kmp.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -7,8 +8,9 @@ kotlin {
         commonMain.dependencies {
             api(projects.shared.core)
             api(projects.shared.network)
-            api(projects.shared.sdk)
+            api(projects.shared.driver)
             implementation(libs.coroutines.core)
+            implementation(libs.serialization.json)
         }
         commonTest.dependencies {
             implementation(libs.coroutines.test)

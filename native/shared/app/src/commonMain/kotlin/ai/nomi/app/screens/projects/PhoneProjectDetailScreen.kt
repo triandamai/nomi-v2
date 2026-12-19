@@ -22,7 +22,7 @@ import ai.nomi.designsystem.ds.projects.PhoneProjectMenu
 import ai.nomi.designsystem.ds.projects.ProjectActions
 import ai.nomi.designsystem.ds.projects.ProjectParts
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.network.ProjectDto
+import ai.nomi.data.ProjectDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
