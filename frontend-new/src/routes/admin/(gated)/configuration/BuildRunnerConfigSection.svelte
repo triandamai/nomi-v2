@@ -46,6 +46,7 @@
 		return {
 			boat: buildRunnerEnabled(map, 'boat'),
 			nirvana: buildRunnerEnabled(map, 'nirvana'),
+			fly: buildRunnerEnabled(map, 'fly'),
 			shipyard: buildRunnerEnabled(map, 'shipyard'),
 		};
 	};
@@ -68,7 +69,7 @@
 
 	const extraFields = $derived(
 		section.fields.filter(
-			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'shipyard_enabled'].includes(f.name),
+			(f) => !['primary', 'boat_enabled', 'nirvana_enabled', 'fly_enabled', 'shipyard_enabled'].includes(f.name),
 		),
 	);
 
@@ -96,6 +97,7 @@
 	<input type="hidden" name="value_primary" value={primaryRunner} />
 	<input type="hidden" name="value_boat_enabled" value={runnerEnabled.boat ? 'on' : 'off'} />
 	<input type="hidden" name="value_nirvana_enabled" value={runnerEnabled.nirvana ? 'on' : 'off'} />
+	<input type="hidden" name="value_fly_enabled" value={runnerEnabled.fly ? 'on' : 'off'} />
 	<input type="hidden" name="value_shipyard_enabled" value={runnerEnabled.shipyard ? 'on' : 'off'} />
 
 	<FormSection title={label.title} description={label.description} footer={canManage ? footer : undefined}>
@@ -110,21 +112,23 @@
 			<div class="flex flex-wrap items-center justify-between gap-3">
 				<span class="text-ui font-medium text-text">{fieldLabel(section.name, 'primary')}</span>
 				{#if canManage}
-					<Segmented
-						label={fieldLabel(section.name, 'primary')}
-						options={primaryOptions}
-						value={primaryRunner}
-						surface="bg"
-						onchange={(next) => {
-							if (isBuildRunnerKind(next)) primaryRunner = next;
-						}}
-					/>
+					<div class="max-w-full overflow-x-auto">
+						<Segmented
+							label={fieldLabel(section.name, 'primary')}
+							options={primaryOptions}
+							value={primaryRunner}
+							surface="bg"
+							onchange={(next) => {
+								if (isBuildRunnerKind(next)) primaryRunner = next;
+							}}
+						/>
+					</div>
 				{:else}
 					<Tag kind="neutral" label={buildRunnerLabel(primaryRunner)} />
 				{/if}
 			</div>
 
-			<div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-3">
+			<div class="grid gap-3 border-t border-border pt-3 sm:grid-cols-2">
 				{#each BUILD_RUNNER_KINDS as kind (kind)}
 					<div class="flex items-center justify-between gap-2 rounded-sm border border-border bg-bg px-3 py-2">
 						<span class="text-ui text-text">{buildRunnerLabel(kind)}</span>

@@ -229,6 +229,10 @@ pub const SANDBOX: SectionDef = SectionDef {
         field("nirvana_api_key", "NIRVANA_API_KEY", Kind::Secret),
         saved_only("nirvana_vm_id", Kind::Text),
         saved_only("nirvana_image", Kind::Text),
+        saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
+        field("fly_api_base", "FLY_SPRITES_API_BASE", Kind::Text),
+        field("fly_api_token", "FLY_SPRITES_API_TOKEN", Kind::Secret),
+        saved_only("fly_image", Kind::Text),
         saved_only("size", Kind::Choice(&["small", "default", "large"])),
         saved_only("idle_stop_secs", Kind::Number),
         // The provider-side auto-stop; boat.dev's free trial takes 7200 (two hours) at most.
@@ -266,11 +270,10 @@ pub const SUPPORT_FEATURE: SectionDef = SectionDef {
     ],
 };
 
-pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare"];
+pub const HOSTING_PROVIDERS: &[&str] = &["shipyard", "cloudflare", "fly"];
 
-/// Where published user-built Nomi apps run (`shipyard` or `cloudflare` Workers for Platforms).
-/// App addresses use `DOMAINS.apps_base_domain` (`<slug>.<apps_base_domain>`), while Relay +
-/// Postgres stay on Shipyard.
+/// Where published user-built Nomi apps run (`shipyard`, `cloudflare` Workers for Platforms, or
+/// `fly` Machines). Relay + Postgres stay on Shipyard.
 pub const HOSTING: SectionDef = SectionDef {
     name: "hosting",
     fields: &[
@@ -281,19 +284,27 @@ pub const HOSTING: SectionDef = SectionDef {
         field("cf_kv_namespace_id", "CF_APPS_KV_NAMESPACE_ID", Kind::Text),
         field("cf_zone_id", "CF_APPS_ZONE_ID", Kind::Text),
         field("cf_api_base", "CF_APPS_API_BASE", Kind::Text),
+        field("fly_api_token", "FLY_APPS_API_TOKEN", Kind::Secret),
+        field("fly_org_slug", "FLY_APPS_ORG_SLUG", Kind::Text),
+        field("fly_region", "FLY_APPS_REGION", Kind::Text),
+        field("fly_app_prefix", "FLY_APPS_PREFIX", Kind::Text),
+        field("fly_runtime_image", "FLY_APPS_RUNTIME_IMAGE", Kind::Text),
+        field("fly_memory_mb", "FLY_APPS_MEMORY_MB", Kind::Number),
+        field("fly_api_base", "FLY_APPS_API_BASE", Kind::Text),
     ],
 };
 
-pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "nirvana", "shipyard"];
+pub const BUILD_RUNNER_KINDS: &[&str] = &["boat", "nirvana", "fly", "shipyard"];
 
-/// Which sandbox build runner executes `npm install && DEPLOY_TARGET=cloudflare npm run build`
-/// when publishing user apps to Cloudflare, and which fallback runners are enabled.
+/// Which sandbox build runner executes `npm install && npm run build` when publishing user apps,
+/// and which fallback runners are enabled.
 pub const BUILD_RUNNER: SectionDef = SectionDef {
     name: "build_runner",
     fields: &[
         field("primary", "APP_BUILD_RUNNER_PRIMARY", Kind::Choice(BUILD_RUNNER_KINDS)),
         saved_only("boat_enabled", Kind::Choice(&["off", "on"])),
         saved_only("nirvana_enabled", Kind::Choice(&["off", "on"])),
+        saved_only("fly_enabled", Kind::Choice(&["off", "on"])),
         saved_only("shipyard_enabled", Kind::Choice(&["off", "on"])),
         field("timeout_secs", "APP_BUILD_TIMEOUT_SECS", Kind::Number),
         field("shipyard_builder_url", "SHIPYARD_BUILD_RUNNER_URL", Kind::Text),
@@ -734,12 +745,13 @@ pub async fn set_agent_on(pool: &PgPool, agent_type: &str, on: bool, user: Uuid)
     Ok(())
 }
 
-const SANDBOX_PROVIDERS: &[&str] = &["boat", "nirvana"];
+const SANDBOX_PROVIDERS: &[&str] = &["boat", "nirvana", "fly"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SandboxProvider {
     Boat,
     Nirvana,
+    Fly,
 }
 
 const DEFAULT_SANDBOX_PROVIDER: SandboxProvider = SandboxProvider::Boat;
@@ -749,6 +761,7 @@ impl SandboxProvider {
         match name {
             "boat" => Some(Self::Boat),
             "nirvana" => Some(Self::Nirvana),
+            "fly" => Some(Self::Fly),
             _ => None,
         }
     }
@@ -757,6 +770,7 @@ impl SandboxProvider {
         match self {
             Self::Boat => "boat",
             Self::Nirvana => "nirvana",
+            Self::Fly => "fly",
         }
     }
 
@@ -764,6 +778,7 @@ impl SandboxProvider {
         match self {
             Self::Boat => "boat_enabled",
             Self::Nirvana => "nirvana_enabled",
+            Self::Fly => "fly_enabled",
         }
     }
 
@@ -771,6 +786,7 @@ impl SandboxProvider {
         match self {
             Self::Boat => &["api_key"],
             Self::Nirvana => &["nirvana_api_key", "nirvana_vm_id"],
+            Self::Fly => &["fly_api_token"],
         }
     }
 }
@@ -824,6 +840,7 @@ pub enum HostingProvider {
     #[default]
     Shipyard,
     Cloudflare,
+    Fly,
 }
 
 impl HostingProvider {
@@ -831,6 +848,7 @@ impl HostingProvider {
         match name {
             "shipyard" => Some(Self::Shipyard),
             "cloudflare" => Some(Self::Cloudflare),
+            "fly" => Some(Self::Fly),
             _ => None,
         }
     }
@@ -839,6 +857,7 @@ impl HostingProvider {
         match self {
             Self::Shipyard => "shipyard",
             Self::Cloudflare => "cloudflare",
+            Self::Fly => "fly",
         }
     }
 }
@@ -855,16 +874,18 @@ pub fn hosting_provider(section: &Section) -> HostingProvider {
 pub enum BuildRunnerKind {
     Boat,
     Nirvana,
+    Fly,
     Shipyard,
 }
 
 impl BuildRunnerKind {
-    pub const ALL: [Self; 3] = [Self::Boat, Self::Nirvana, Self::Shipyard];
+    pub const ALL: [Self; 4] = [Self::Boat, Self::Nirvana, Self::Fly, Self::Shipyard];
 
     pub fn from_name(name: &str) -> Option<Self> {
         match name {
             "boat" => Some(Self::Boat),
             "nirvana" => Some(Self::Nirvana),
+            "fly" => Some(Self::Fly),
             "shipyard" => Some(Self::Shipyard),
             _ => None,
         }
@@ -874,6 +895,7 @@ impl BuildRunnerKind {
         match self {
             Self::Boat => "boat",
             Self::Nirvana => "nirvana",
+            Self::Fly => "fly",
             Self::Shipyard => "shipyard",
         }
     }
@@ -882,6 +904,7 @@ impl BuildRunnerKind {
         match self {
             Self::Boat => "boat_enabled",
             Self::Nirvana => "nirvana_enabled",
+            Self::Fly => "fly_enabled",
             Self::Shipyard => "shipyard_enabled",
         }
     }
@@ -1024,6 +1047,11 @@ mod tests {
         assert_eq!(runtime_for_section(&boat_default, user), RUNTIME_SANDBOX, "boat is the provider when none is chosen");
         let boat_no_key = sandbox_section(&[("enabled", "on"), ("provider", "boat")]);
         assert_eq!(runtime_for_section(&boat_no_key, user), RUNTIME_BROWSER);
+
+        let fly = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_api_token", "fm2_tok")]);
+        assert_eq!(runtime_for_section(&fly, user), RUNTIME_SANDBOX);
+        let fly_no_token = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
+        assert_eq!(runtime_for_section(&fly_no_token, user), RUNTIME_BROWSER);
     }
 
     #[test]
@@ -1036,6 +1064,12 @@ mod tests {
 
         let nirvana_no_vm = sandbox_section(&[("enabled", "on"), ("provider", "nirvana"), ("nirvana_api_key", "nirvana-key")]);
         assert_eq!(sandbox_setup(&nirvana_no_vm), SandboxSetup::Missing { fields: vec!["nirvana_vm_id"] });
+
+        let fly_off = sandbox_section(&[("enabled", "on"), ("provider", "fly"), ("fly_enabled", "off")]);
+        assert_eq!(sandbox_setup(&fly_off), SandboxSetup::Off);
+
+        let fly_missing = sandbox_section(&[("enabled", "on"), ("provider", "fly")]);
+        assert_eq!(sandbox_setup(&fly_missing), SandboxSetup::Missing { fields: vec!["fly_api_token"] });
     }
 
     #[test]
@@ -1052,13 +1086,21 @@ mod tests {
         let cf_hosting = Section::from_pairs([("provider", "cloudflare")]);
         assert_eq!(hosting_provider(&cf_hosting), HostingProvider::Cloudflare);
         assert_eq!(hosting_provider(&cf_hosting).name(), "cloudflare");
+        let fly_hosting = Section::from_pairs([("provider", "fly")]);
+        assert_eq!(hosting_provider(&fly_hosting), HostingProvider::Fly);
+        assert_eq!(hosting_provider(&fly_hosting).name(), "fly");
         assert_eq!(HostingProvider::Shipyard.name(), "shipyard");
         assert_eq!(HostingProvider::from_name("unknown"), None);
 
         let default_runners = Section::default();
         assert_eq!(
             build_runner_order(&default_runners),
-            vec![BuildRunnerKind::Boat, BuildRunnerKind::Nirvana, BuildRunnerKind::Shipyard]
+            vec![
+                BuildRunnerKind::Boat,
+                BuildRunnerKind::Nirvana,
+                BuildRunnerKind::Fly,
+                BuildRunnerKind::Shipyard,
+            ]
         );
 
         let shipyard_primary = Section::from_pairs([
@@ -1067,8 +1109,13 @@ mod tests {
         ]);
         assert_eq!(
             build_runner_order(&shipyard_primary),
-            vec![BuildRunnerKind::Shipyard, BuildRunnerKind::Nirvana]
+            vec![
+                BuildRunnerKind::Shipyard,
+                BuildRunnerKind::Nirvana,
+                BuildRunnerKind::Fly,
+            ]
         );
+        assert_eq!(BuildRunnerKind::Fly.to_string(), "fly");
         assert_eq!(BuildRunnerKind::Shipyard.to_string(), "shipyard");
         assert_eq!(BuildRunnerKind::from_name("unknown"), None);
 

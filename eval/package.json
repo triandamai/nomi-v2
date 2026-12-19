@@ -9,7 +9,7 @@
   },
   "scripts": {
     "test": "node --test eval.test.mjs",
-    "test:all": "node --test eval.test.mjs agy-llm.test.mjs sora-lab/evolution.test.mjs sora-lab/expert-votes.test.mjs sora-lab/tournament.test.mjs sora-lab/server.test.mjs sora-lab/integration.test.mjs ../scripts/taste_extract.test.mjs ../scripts/taste_verify.test.mjs",
+    "test:all": "node --test eval.test.mjs agy-llm.test.mjs sora-lab/evolution.test.mjs sora-lab/expert-votes.test.mjs sora-lab/tournament.test.mjs sora-lab/server.test.mjs sora-lab/integration.test.mjs sora-lab/sync.test.mjs ../scripts/taste_extract.test.mjs ../scripts/taste_verify.test.mjs",
     "agy-llm": "node agy-llm.mjs",
     "agy-llm:check": "node agy-llm.mjs --check-auth",
     "sora-lab": "node sora-lab/cli.mjs",

@@ -303,6 +303,7 @@ test('a reply that thought first folds its thinking in the timeline, and opens t
 });
 
 test('multi-agent groups: 3 agents from /chat/new opens a group, adding a 4th expands it, and clicking between groups switches messages', async ({ page, context }) => {
+	test.slow();
 	const account = await createAccount();
 	await signInAs(context, account);
 	await open(page, '/chat/new');

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { afterEach } from 'vitest';
+import { isAgentApiPath } from './agent-auth';
 import { hashPassword, verifyPassword, isAllowedEmail, normalizeEmail, newToken, hashToken, passwordProblem, defaultPassword, matchesDefault, nameFromEmail } from './auth';
 
 describe('who may sign in', () => {
@@ -68,5 +69,20 @@ describe('the default first-sign-in password', () => {
 	it('names a new account from its address', () => {
 		expect(nameFromEmail('mario@nomi.build')).toBe('Mario');
 		expect(nameFromEmail('trian.damai@nomi.build')).toBe('Trian');
+	});
+});
+
+describe('isAgentApiPath', () => {
+	it('matches /api/sora-labs/* routes and excludes /api/sora-labs/auth/login', () => {
+		expect(isAgentApiPath('/api/sora-labs/health')).toBe(true);
+		expect(isAgentApiPath('/api/sora-labs/deck')).toBe(true);
+		expect(isAgentApiPath('/api/sora-labs/sync/references')).toBe(true);
+		expect(isAgentApiPath('/api/sora-labs/auth/me')).toBe(true);
+		expect(isAgentApiPath('/api/sora-labs/auth/logout')).toBe(true);
+		expect(isAgentApiPath('/api/sora-labs/auth/login')).toBe(false);
+		expect(isAgentApiPath('/api/sora-labs/auth/login/')).toBe(false);
+		expect(isAgentApiPath('/api/mcp')).toBe(true);
+		expect(isAgentApiPath('/api/agent-tasks/next')).toBe(true);
+		expect(isAgentApiPath('/api/posts')).toBe(false);
 	});
 });

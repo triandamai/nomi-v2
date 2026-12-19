@@ -129,12 +129,31 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
         }
     }
 
+    if let Some(fly_app) = target.fly_app_name.as_deref() {
+        if let Some(fly_cfg) = crate::configuration::fly_credentials_for(state.pool(), settings_key.as_ref()).await {
+            let fly_client = nomi_fly::FlyClient::new(state.http_client(), &fly_cfg);
+            fly_client
+                .set_secret(fly_app, name, value)
+                .await
+                .map_err(crate::fly_deploy::fly_error)?;
+            if name == "NOMI_URL" {
+                let _ = fly_client.set_secret(fly_app, "PUBLIC_NOMI_URL", value).await;
+            } else if name == "NOMI_ANON_KEY" {
+                let _ = fly_client.set_secret(fly_app, "PUBLIC_NOMI_KEY", value).await;
+            }
+            stored_remotely = true;
+        }
+    }
+
+    let hosting_mode = crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await;
     let on_cf_mode = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
-        || crate::configuration::hosting_provider_for(state.pool(), settings_key.as_ref()).await
-            == nomi_settings::config::HostingProvider::Cloudflare;
+        || hosting_mode == nomi_settings::config::HostingProvider::Cloudflare;
+    let on_fly_mode = target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+        || hosting_mode == nomi_settings::config::HostingProvider::Fly;
+    let external_mode = on_cf_mode || on_fly_mode;
 
     if let Ok(client) = client(state) {
-        if !on_cf_mode || target.shipyard_app.is_some() {
+        if !external_mode || target.shipyard_app.is_some() {
             let app = crate::shipyard::ensure_app(state.pool(), &client, &target).await.map_err(ensure_error)?;
             let existed: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM project_secrets WHERE project_id = $1 AND name = $2)")
                 .bind(project_id)
@@ -143,7 +162,7 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
                 .await
                 .map_err(internal("failed to look up the secret"))?;
             client.set_secret(&target.org_key(), &app, name, Some(value), None).await.map_err(shipyard_error)?;
-            if existed && !on_cf_mode && published(state.pool(), project_id).await {
+            if existed && !external_mode && published(state.pool(), project_id).await {
                 if let Err(e) = client.restart_env(&target.org_key(), &app, LIVE_ENV).await {
                     tracing::warn!(error = %e, %project_id, "couldn't restart the app after a secret changed");
                 }
@@ -152,8 +171,8 @@ pub(crate) async fn store(state: &impl crate::project_ops::ShipyardAccess, proje
         }
     }
 
-    if !stored_remotely && !on_cf_mode {
-        // Trigger the standard 503 error when neither Shipyard nor Cloudflare is configured.
+    if !stored_remotely && !external_mode {
+        // Trigger the standard 503 error when neither Shipyard, Cloudflare, nor Fly.io is configured.
         let _ = client(state)?;
     }
 
@@ -238,6 +257,14 @@ pub async fn remove(
                 .delete_secret(cf_slug, &name)
                 .await
                 .map_err(crate::cloudflare_deploy::cloudflare_error)?;
+        }
+    }
+    if let Some(fly_app) = target.fly_app_name.as_deref() {
+        if let Some(fly_cfg) = crate::configuration::fly_credentials_for(&state.pool, Some(&state.settings_key)).await {
+            nomi_fly::FlyClient::new(&state.http_client, &fly_cfg)
+                .delete_secret(fly_app, &name)
+                .await
+                .map_err(crate::fly_deploy::fly_error)?;
         }
     }
     if let Some(app) = target.shipyard_app.as_deref() {

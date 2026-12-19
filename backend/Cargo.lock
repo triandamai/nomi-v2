@@ -3687,6 +3687,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "nomi-fly"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "flate2",
+ "hex",
+ "hmac 0.12.1",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "thiserror 1.0.69",
+ "tokio",
+ "wiremock",
+]
+
+[[package]]
 name = "nomi-i18n"
 version = "0.1.0"
 dependencies = [
@@ -3869,6 +3887,7 @@ dependencies = [
  "nomi-auth",
  "nomi-cloudflare",
  "nomi-embedding",
+ "nomi-fly",
  "nomi-i18n",
  "nomi-legal",
  "nomi-llm",

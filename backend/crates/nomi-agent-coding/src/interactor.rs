@@ -284,6 +284,7 @@ fn sandbox_preview_info_from_row(row: Option<(String, String, Option<String>, Op
             let kind = match provider.as_str() {
                 "boat" => CodeEnvironmentKind::BoatSandbox,
                 "nirvana" => CodeEnvironmentKind::NirvanaSandbox,
+                "fly" => CodeEnvironmentKind::FlySandbox,
                 _ => CodeEnvironmentKind::Custom("sandbox"),
             };
             let running = state == "running";
@@ -692,6 +693,10 @@ mod tests {
         let nirvana = sandbox_preview_info_from_row(Some(("nirvana".into(), "error".into(), None, Some("boom".into()))));
         assert_eq!(nirvana.kind, CodeEnvironmentKind::NirvanaSandbox);
         assert!(!nirvana.ready && nirvana.status_note == "boom");
+
+        let fly = sandbox_preview_info_from_row(Some(("fly".into(), "running".into(), Some("https://f.sprites.app".into()), None)));
+        assert_eq!(fly.kind, CodeEnvironmentKind::FlySandbox);
+        assert!(fly.ready);
 
         let custom = sandbox_preview_info_from_row(Some(("other".into(), "starting".into(), None, None)));
         assert_eq!(custom.kind, CodeEnvironmentKind::Custom("sandbox"));

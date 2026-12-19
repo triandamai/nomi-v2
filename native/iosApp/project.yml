@@ -70,6 +70,10 @@ targets:
             echo "Skipping Gradle build task invocation due to OVERRIDE_KOTLIN_BUILD_IDE_SUPPORTED environment variable set to \"YES\""
             exit 0
           fi
+          if [ "indexbuild" = "$ACTION" ]; then
+            echo "Skipping Gradle build during Xcode indexing (ACTION=indexbuild)"
+            exit 0
+          fi
           if [ -z "$JAVA_HOME" ]; then
             export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
           fi
@@ -78,10 +82,13 @@ targets:
           if [ "$CONFIGURATION" = "Release" ]; then
             RUST_FLAG="-Pnomi.rust.release=true"
           fi
-          ./gradlew :shared:app:embedAndSignAppleFrameworkForXcode $RUST_FLAG
+          ./scripts/with-native-lock.sh ./gradlew :shared:app:embedAndSignAppleFrameworkForXcode $RUST_FLAG
       - name: Require an https backend for release
         basedOnDependencyAnalysis: false
         script: |
+          if [ "indexbuild" = "$ACTION" ]; then
+            exit 0
+          fi
           if [ -z "$JAVA_HOME" ]; then
             export JAVA_HOME="$(/usr/libexec/java_home -v 17)"
           fi

@@ -45,10 +45,15 @@ fn envelope(data: Value) -> ResponseTemplate {
 }
 
 /// A Shipyard that accepts everything and answers the backend's publish with `outcome`.
-async fn shipyard(relay_url: &str, outcome: Value) -> MockServer {
+async fn shipyard_with_secrets(relay_url: &str, outcome: Value, existing_secrets: &[&str]) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+$")).respond_with(envelope(json!({}))).mount(&server).await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+$")).respond_with(envelope(json!({}))).mount(&server).await;
+    let listed: Vec<Value> = existing_secrets
+        .iter()
+        .map(|name| json!({ "ref": "sec", "name": name, "kind": "secret", "environment": Value::Null }))
+        .collect();
+    Mock::given(method("GET")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/secrets$")).respond_with(envelope(Value::Array(listed))).mount(&server).await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/secrets/[A-Z_]+$")).respond_with(envelope(json!({ "ref": "sec" }))).mount(&server).await;
     Mock::given(method("POST"))
         .and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/envs/(dev|production)/publish$"))
@@ -57,6 +62,10 @@ async fn shipyard(relay_url: &str, outcome: Value) -> MockServer {
         .await;
     Mock::given(method("GET")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/envs/(dev|production)/publishes/p1$")).respond_with(envelope(outcome)).mount(&server).await;
     server
+}
+
+async fn shipyard(relay_url: &str, outcome: Value) -> MockServer {
+    shipyard_with_secrets(relay_url, outcome, &[]).await
 }
 
 async fn relay(project: Uuid) -> MockServer {
@@ -143,7 +152,12 @@ async fn a_failed_deploy_says_where_and_trying_again_keeps_what_was_made(pool: P
 
     // Trying again against a Shipyard that works: it ends ready, with the same control key, and the
     // secrets aren't made a second time (the encryption key would lock Relay out of its own state).
-    let working = shipyard(&relay.uri(), json!({ "status": "succeeded", "urls": [relay.uri()] })).await;
+    let working = shipyard_with_secrets(
+        &relay.uri(),
+        json!({ "status": "succeeded", "urls": [relay.uri()] }),
+        &["DEV_RELAY_CONTROL_KEY", "DEV_RELAY_ENCRYPTION_KEY", "DEV_RELAY_PGRST_PASSWORD", "DEV_RELAY_FUNCTIONS_SECRET"],
+    )
+    .await;
     run(&deps(&pool, &http, &config(&working)), project, "dev", true).await;
 
     assert_eq!(project_relays::stack(&pool, project, "dev").await.unwrap().unwrap().state, READY);
@@ -151,6 +165,40 @@ async fn a_failed_deploy_says_where_and_trying_again_keeps_what_was_made(pool: P
     assert!(calls(&working, "PUT", "/secrets/DEV_RELAY_ENCRYPTION_KEY").await.is_empty());
     assert!(calls(&working, "PUT", "/secrets/DEV_RELAY_CONTROL_KEY").await.is_empty());
     assert_eq!(calls(&broken, "PUT", "/secrets/DEV_RELAY_ENCRYPTION_KEY").await.len(), 1);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn retrying_backend_recreates_missing_secrets_when_shipyard_secrets_are_gone(pool: PgPool) {
+    set_images(&pool).await;
+    let project = seed_project(&pool).await;
+    project_relays::begin(&pool, &KEY, project, "dev", "preserved-key", "0.1.5").await.unwrap();
+    project_relays::mark_secrets_made(&pool, project, "dev").await.unwrap();
+
+    let relay = relay(project).await;
+    let shipyard = shipyard_with_secrets(
+        &relay.uri(),
+        json!({ "status": "succeeded", "urls": [relay.uri()] }),
+        &["DEV_RELAY_PGRST_PASSWORD"],
+    )
+    .await;
+    let http = reqwest::Client::new();
+
+    assert!(run(&deps(&pool, &http, &config(&shipyard)), project, "dev", true).await);
+
+    assert_eq!(project_relays::stack(&pool, project, "dev").await.unwrap().unwrap().state, READY);
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_CONTROL_KEY").await,
+        vec![json!({ "value": "preserved-key", "environment": null })]
+    );
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_ENCRYPTION_KEY").await,
+        vec![json!({ "generate": "hex32", "environment": null })]
+    );
+    assert_eq!(
+        calls(&shipyard, "PUT", "/secrets/DEV_RELAY_FUNCTIONS_SECRET").await,
+        vec![json!({ "generate": "hex32", "environment": null })]
+    );
+    assert!(calls(&shipyard, "PUT", "/secrets/DEV_RELAY_PGRST_PASSWORD").await.is_empty());
 }
 
 // ---- Sleeping and waking ----
@@ -398,6 +446,7 @@ async fn a_publish_that_404s_while_the_environment_is_created_and_settings_that_
     let shipyard = MockServer::start().await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+$")).respond_with(envelope(json!({}))).mount(&shipyard).await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+$")).respond_with(envelope(json!({}))).mount(&shipyard).await;
+    Mock::given(method("GET")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/secrets$")).respond_with(envelope(json!([]))).mount(&shipyard).await;
     Mock::given(method("PUT")).and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/secrets/[A-Z_]+$")).respond_with(envelope(json!({ "ref": "sec" }))).mount(&shipyard).await;
     Mock::given(method("POST"))
         .and(path_regex(r"^/orgs/[^/]+/apps/[^/]+/envs/dev/publish$"))

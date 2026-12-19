@@ -19,7 +19,7 @@ export default defineConfig({
 	testDir: 'e2e/backend',
 	testMatch: '**/*.e2e.ts',
 	fullyParallel: true,
-	workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : (process.env.CI ? 3 : undefined),
+	workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : (process.env.CI ? 2 : undefined),
 	forbidOnly: !!process.env.CI,
 	reporter: process.env.CI ? 'github' : 'list',
 	timeout: 60_000,

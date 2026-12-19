@@ -53,10 +53,37 @@ pub async fn get(State(state): State<AppState>, AuthClaims(claims): AuthClaims, 
     let target = target(&state, project_id).await?;
     let can_edit = role == "admin";
     let base_domain = crate::configuration::apps_base_domain_for(&state.pool).await;
+    let active_hosting = crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await;
+    let use_fly = target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+        || (target.shipyard_app.is_none()
+            && target.cf_script_name.is_none()
+            && active_hosting == nomi_settings::config::HostingProvider::Fly);
+    if use_fly {
+        let fly_base = Some("fly.dev".to_string());
+        let Some(app_name) = target.fly_app_name.clone() else {
+            return Ok(Json(ProjectDomain {
+                hostname: None,
+                subdomain: None,
+                url: None,
+                can_edit,
+                base_domain: fly_base,
+                pending_hostname: None,
+            }));
+        };
+        let hostname = Some(format!("{app_name}.fly.dev"));
+        let url = Some(crate::fly_deploy::fly_app_url(&app_name));
+        return Ok(Json(ProjectDomain {
+            hostname,
+            subdomain: Some(app_name),
+            url,
+            can_edit: false,
+            base_domain: fly_base,
+            pending_hostname: None,
+        }));
+    }
     let use_cf = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
         || (target.shipyard_app.is_none()
-            && crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await
-                == nomi_settings::config::HostingProvider::Cloudflare);
+            && active_hosting == nomi_settings::config::HostingProvider::Cloudflare);
     if use_cf {
         let Some(slug) = target.cf_script_name.clone() else {
             return Ok(Json(ProjectDomain {
@@ -181,10 +208,18 @@ pub async fn check(
     project_role(&state.pool, project_id, claims.sub).await?;
     let name = clean(&q.subdomain)?;
     let target = target(&state, project_id).await?;
+    let active_hosting = crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await;
+    let use_fly = target.deploy_provider == crate::fly_deploy::PROVIDER_FLY
+        || (target.shipyard_app.is_none()
+            && target.cf_script_name.is_none()
+            && active_hosting == nomi_settings::config::HostingProvider::Fly);
+    if use_fly {
+        let answer = crate::fly_deploy::check_fly_app_name(&state.pool, project_id, &name).await?;
+        return Ok(Json(answer));
+    }
     let use_cf = target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE
         || (target.shipyard_app.is_none()
-            && crate::configuration::hosting_provider_for(&state.pool, Some(&state.settings_key)).await
-                == nomi_settings::config::HostingProvider::Cloudflare);
+            && active_hosting == nomi_settings::config::HostingProvider::Cloudflare);
     if use_cf {
         let base = crate::configuration::apps_base_domain_for(&state.pool).await;
         let answer = crate::cloudflare_deploy::check_subdomain(&state.pool, project_id, &name, base.as_deref()).await?;
@@ -214,6 +249,12 @@ pub async fn change(
     let name = clean(&req.subdomain)?;
     let hostname = full_hostname(&name).await;
     let target = target(&state, project_id).await?;
+    if target.deploy_provider == crate::fly_deploy::PROVIDER_FLY {
+        return Err((
+            StatusCode::CONFLICT,
+            "Fly.io .fly.dev app names cannot be renamed after creation. Attach a custom domain instead.".to_string(),
+        ));
+    }
     if target.deploy_provider == crate::cloudflare_deploy::PROVIDER_CLOUDFLARE {
         let changed = match crate::cloudflare_deploy::rename_subdomain(&state, &target, &name).await? {
             Ok(changed) => changed,
