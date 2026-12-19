@@ -998,5 +998,26 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await tick();
 		const buildTiles = Array.from(container.querySelectorAll('.ws-m-sheet-group:first-child .ws-m-tool-tile span')) as HTMLElement[];
 		expect(buildTiles.map((el) => el.textContent?.trim())).toEqual(['Preview', 'Code', 'Design']);
+
+		const closeBtn = container.querySelector('.ws-m-sheet-x') as HTMLButtonElement;
+		expect(closeBtn.getBoundingClientRect().width).toBeGreaterThanOrEqual(44);
+		expect(closeBtn.getBoundingClientRect().height).toBeGreaterThanOrEqual(44);
+
+		const sheet = container.querySelector('.ws-m-sheet') as HTMLElement;
+		const head = container.querySelector('.ws-m-sheet-head') as HTMLElement;
+		const rect = head.getBoundingClientRect();
+		const cx = rect.left + rect.width / 2;
+		const sy = rect.top + 8;
+
+		head.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy }));
+		window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 90 }));
+		await tick();
+		expect(sheet.getAttribute('data-swiping')).toBe('true');
+		expect(sheet.style.transform).toContain('translateY(');
+
+		window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 320 }));
+		window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 1, clientX: cx, clientY: sy + 320 }));
+		await tick();
+		expect(container.querySelector('.ws-m-sheet')).toBeNull();
 	});
 });

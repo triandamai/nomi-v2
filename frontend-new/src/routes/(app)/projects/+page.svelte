@@ -1924,8 +1924,10 @@
 		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.new-btn:hover {
-		opacity: 0.92;
+	@media (hover: hover) and (pointer: fine) {
+		.new-btn:hover {
+			opacity: 0.92;
+		}
 	}
 
 	.new-btn:active {
@@ -1946,12 +1948,21 @@
 		font-size: 12.5px;
 		font-weight: 500;
 		cursor: pointer;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ws-btn:hover {
-		background: var(--nv-surface-hover);
-		border-color: var(--nv-border-strong);
+	.ws-btn:active {
+		transform: scale(0.97);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.ws-dot {
@@ -2052,12 +2063,17 @@
 
 	.pc-chip-btn {
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.pc-chip-btn:hover {
-		color: var(--nv-text);
-		border-color: var(--nv-border-strong);
+	@media (hover: hover) and (pointer: fine) {
+		.pc-chip-btn:hover {
+			color: var(--nv-text);
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.pc-chip-btn[data-active='true'] {
@@ -2315,9 +2331,11 @@
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.f-pill:hover {
-		color: var(--nv-text);
-		border-color: var(--nv-border-strong);
+	@media (hover: hover) and (pointer: fine) {
+		.f-pill:hover {
+			color: var(--nv-text);
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.f-pill[data-active='true'] {
@@ -2399,13 +2417,18 @@
 		font-size: 12.5px;
 		font-weight: 500;
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.sort-btn:hover {
-		background: var(--nv-surface-hover);
-		border-color: var(--nv-border-strong);
-		color: var(--nv-text);
+	@media (hover: hover) and (pointer: fine) {
+		.sort-btn:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
 	}
 
 	.apps-grid {
@@ -2512,10 +2535,15 @@
 		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.pj-menu-item:hover,
 	.pj-menu-item:focus-visible,
 	.pj-menu-item[data-chosen='true'] {
 		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pj-menu-item:hover {
+			background: var(--nv-surface-2);
+		}
 	}
 
 	.pj-menu-danger {
@@ -2612,12 +2640,21 @@
 		color: var(--nv-text);
 		text-align: left;
 		cursor: pointer;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.starter-card:hover {
-		background: var(--nv-surface-hover);
-		border-color: var(--nv-border-strong);
+	.starter-card:active {
+		transform: scale(0.98);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.starter-card:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+		}
 	}
 
 	.starter-ic {
@@ -2838,9 +2875,14 @@
 		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.sheet-row:hover,
 	.sheet-row[data-chosen='true'] {
 		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.sheet-row:hover {
+			background: var(--nv-surface-2);
+		}
 	}
 
 	.sheet-row[data-disabled='true'] {

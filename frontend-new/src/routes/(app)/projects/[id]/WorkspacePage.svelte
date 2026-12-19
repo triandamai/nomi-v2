@@ -210,6 +210,11 @@
 	let splitAvailWidth = $state(0);
 	let renameDraft = $state('');
 	let inlinePanelEl = $state<HTMLElement>();
+	let toolsSheetEl = $state<HTMLDivElement>();
+	let toolsBackdropEl = $state<HTMLDivElement>();
+	let toolsScrollEl = $state<HTMLDivElement>();
+	let toolsSwiping = $state(false);
+	let toolsDrag: { id: number; startX: number; startY: number; lastY: number; lastT: number; vel: number; active: boolean; lockY: number } | null = null;
 
 	const topbarChatWidth = $derived(
 		splitAvailWidth > 0
@@ -349,6 +354,104 @@
 		mobileLineRange = null;
 		mobileLineAnchor = null;
 		mobileScreen = 'file';
+	}
+
+	function resetToolsSheetTransform() {
+		toolsSwiping = false;
+		toolsDrag = null;
+		if (toolsSheetEl) {
+			toolsSheetEl.style.transform = '';
+			toolsSheetEl.style.transition = '';
+		}
+		if (toolsBackdropEl) {
+			toolsBackdropEl.style.opacity = '';
+			toolsBackdropEl.style.transition = '';
+		}
+	}
+
+	function onToolsSheetPointerDown(event: PointerEvent) {
+		if (!toolsSheetEl || event.button !== 0) return;
+		const target = event.target as HTMLElement | null;
+		if (target?.closest('button, a, input, select, textarea')) return;
+		const inHeader = Boolean(target?.closest('.ws-m-sheet-grab, .ws-m-sheet-head'));
+		if (!inHeader && (toolsScrollEl?.scrollTop ?? 0) > 1) return;
+		toolsDrag = {
+			id: event.pointerId,
+			startX: event.clientX,
+			startY: event.clientY,
+			lastY: event.clientY,
+			lastT: performance.now(),
+			vel: 0,
+			active: false,
+			lockY: 0,
+		};
+		const onMove = (ev: PointerEvent) => {
+			if (!toolsDrag || ev.pointerId !== toolsDrag.id || !toolsSheetEl) return;
+			const dx = ev.clientX - toolsDrag.startX;
+			const rawDy = ev.clientY - toolsDrag.startY;
+			if (!toolsDrag.active) {
+				if (Math.hypot(dx, rawDy) < 6) return;
+				if (Math.abs(dx) > Math.abs(rawDy) * 1.15) {
+					cleanup();
+					return;
+				}
+				if (rawDy < 0 && toolsScrollEl && toolsScrollEl.scrollHeight > toolsScrollEl.clientHeight + 2) {
+					cleanup();
+					return;
+				}
+				toolsDrag.active = true;
+				toolsDrag.lockY = rawDy;
+				toolsSwiping = true;
+				toolsSheetEl.style.transition = 'none';
+				if (toolsBackdropEl) toolsBackdropEl.style.transition = 'none';
+			}
+			const now = performance.now();
+			const dt = Math.max(1, now - toolsDrag.lastT);
+			toolsDrag.vel = (ev.clientY - toolsDrag.lastY) / dt;
+			toolsDrag.lastY = ev.clientY;
+			toolsDrag.lastT = now;
+			const dy = rawDy - toolsDrag.lockY;
+			const offset = dy >= 0 ? dy : -Math.min(18, Math.abs(dy) * 0.14);
+			toolsSheetEl.style.transform = `translateY(${offset}px)`;
+			if (toolsBackdropEl) {
+				const h = Math.max(240, toolsSheetEl.offsetHeight);
+				toolsBackdropEl.style.opacity = String(Math.max(0.15, 1 - Math.max(0, offset) / h));
+			}
+		};
+		const cleanup = () => {
+			window.removeEventListener('pointermove', onMove);
+			window.removeEventListener('pointerup', onEnd);
+			window.removeEventListener('pointercancel', onEnd);
+		};
+		const onEnd = (ev: PointerEvent) => {
+			if (!toolsDrag || ev.pointerId !== toolsDrag.id) return;
+			cleanup();
+			const active = toolsDrag.active;
+			const vel = toolsDrag.vel;
+			const dy = ev.clientY - toolsDrag.startY - toolsDrag.lockY;
+			toolsDrag = null;
+			if (!active || !toolsSheetEl) {
+				resetToolsSheetTransform();
+				return;
+			}
+			const h = Math.max(240, toolsSheetEl.offsetHeight);
+			const shouldDismiss = dy > h * 0.35 || vel > 0.45;
+			if (shouldDismiss) {
+				resetToolsSheetTransform();
+				closeMobileSheet('tools');
+				return;
+			}
+			toolsSwiping = false;
+			toolsSheetEl.style.transition = '';
+			toolsSheetEl.style.transform = 'translateY(0)';
+			if (toolsBackdropEl) {
+				toolsBackdropEl.style.transition = '';
+				toolsBackdropEl.style.opacity = '';
+			}
+		};
+		window.addEventListener('pointermove', onMove);
+		window.addEventListener('pointerup', onEnd);
+		window.addEventListener('pointercancel', onEnd);
 	}
 
 	$effect(() => {
@@ -1586,11 +1689,21 @@
 
 		{#if mobileSheet === 'tools'}
 			<div
+				bind:this={toolsBackdropEl}
 				class="ws-m-sheet-backdrop"
 				role="presentation"
 				onpointerdown={(event) => event.target === event.currentTarget && closeMobileSheet('tools')}
 			>
-				<div class="ws-m-sheet" role="dialog" aria-modal="true" aria-label={ws.project.name} tabindex="-1">
+				<div
+					bind:this={toolsSheetEl}
+					class="ws-m-sheet"
+					data-swiping={toolsSwiping ? 'true' : undefined}
+					role="dialog"
+					aria-modal="true"
+					aria-label={ws.project.name}
+					tabindex="-1"
+					onpointerdown={onToolsSheetPointerDown}
+				>
 					<span class="ws-m-sheet-grab" aria-hidden="true"></span>
 					<div class="ws-m-sheet-head">
 						<div class="ws-m-sheet-id">
@@ -1611,7 +1724,7 @@
 						</button>
 					</div>
 
-					<div class="ws-m-sheet-scroll" data-nv-scroll>
+					<div bind:this={toolsScrollEl} class="ws-m-sheet-scroll" data-nv-scroll>
 						<div class="ws-m-sheet-group">
 							<span class="ws-m-kicker">Build</span>
 							<div class="ws-m-tools-grid">
@@ -5326,6 +5439,8 @@
 		align-items: flex-end;
 		background: oklch(0 0 0 / 0.48);
 		backdrop-filter: blur(4px);
+		transition: opacity var(--nv-dur-base) var(--nv-ease-out);
+		animation: ws-m-fade-in var(--nv-dur-base) var(--nv-ease-out);
 	}
 
 	.ws-m-sheet {
@@ -5339,6 +5454,39 @@
 		border-top: 1px solid var(--nv-border-strong);
 		background: var(--nv-elevated);
 		box-shadow: var(--nv-shadow-float);
+		touch-action: pan-y;
+		transition: transform 300ms var(--nv-ease-drawer, var(--nv-ease-out));
+		animation: ws-m-sheet-in 280ms var(--nv-ease-drawer, var(--nv-ease-out));
+	}
+
+	.ws-m-sheet[data-swiping='true'] {
+		transition: none;
+	}
+
+	@keyframes ws-m-fade-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	@keyframes ws-m-sheet-in {
+		from {
+			transform: translateY(100%);
+		}
+		to {
+			transform: translateY(0);
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.ws-m-sheet-backdrop,
+		.ws-m-sheet {
+			animation: none;
+			transition: none;
+		}
 	}
 
 	.ws-m-sheet-grab {
@@ -5356,6 +5504,9 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 10px;
+		touch-action: none;
+		user-select: none;
+		-webkit-user-select: none;
 	}
 
 	.ws-m-sheet-id {
@@ -5384,16 +5535,28 @@
 
 	.ws-m-sheet-x {
 		display: inline-flex;
-		width: 36px;
-		height: 36px;
+		width: 44px;
+		height: 44px;
+		margin-inline-end: -6px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
 		border: 0;
-		border-radius: var(--nv-r-sm);
+		border-radius: var(--nv-r-md);
 		background: transparent;
 		color: var(--nv-text-2);
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-m-sheet-x:active {
+		transform: scale(0.95);
+		background: var(--nv-surface-2);
 	}
 
 	.ws-m-sheet-scroll {
@@ -5438,6 +5601,16 @@
 		text-align: center;
 		cursor: pointer;
 		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-m-tool-tile:active {
+		transform: scale(0.97);
 	}
 
 	.ws-m-tool-tile[data-active='true'] {
