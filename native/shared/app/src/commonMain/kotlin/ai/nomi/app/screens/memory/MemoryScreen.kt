@@ -1,44 +1,51 @@
 package ai.nomi.app.screens.memory
 
-import ai.nomi.designsystem.component.NomiButton
-import ai.nomi.designsystem.component.NomiButtonSize
-import ai.nomi.designsystem.component.NomiButtonVariant
-import ai.nomi.designsystem.component.NomiCard
-import ai.nomi.designsystem.component.NomiFilterChip
-import ai.nomi.designsystem.component.NomiListPanel
-import ai.nomi.designsystem.component.NomiLoadingIndicator
-import ai.nomi.designsystem.component.NomiRow
-import ai.nomi.designsystem.component.NomiSectionHeader
-import ai.nomi.designsystem.component.NomiTextField
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.layout.NomiPage
+import ai.nomi.designsystem.ds.Crew
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvCard
+import ai.nomi.designsystem.v4.NvChoiceChips
+import ai.nomi.designsystem.v4.NvInput
+import ai.nomi.designsystem.v4.NvModalSurface
+import ai.nomi.designsystem.v4.NvSegment
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvStateBanner
+import ai.nomi.designsystem.v4.NvStateKind
+import ai.nomi.designsystem.v4.NvTextarea
+import ai.nomi.designsystem.v4.NvTopBar
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.nvDotCanvas
+import ai.nomi.designsystem.v4.tabular
 import ai.nomi.network.MemoryItemDto
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.BasicAlertDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -51,39 +58,36 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.math.abs
-import kotlin.math.sqrt
 
-private const val FONT_WEIGHT_BOLD = 700
-private const val FONT_WEIGHT_SEMI = 600
 private const val CANVAS_DOT_RADIUS_PX = 6f
 private const val CANVAS_SELECTED_RING_PX = 14f
 private const val CANVAS_TAP_DISTANCE_SQ = 900f
-private const val STAT_VALUE_SP = 24f
-private const val MAX_STRENGTH_PIPS = 3
-private const val DEFAULT_EMBEDDING_FALLBACK_DIVISOR = 1000f
 
+private val ContentMaxWidth = 820.dp
+private val PhonePadH = 16.dp
+private val DesktopPadH = 24.dp
 private val SectionSpacing = 18.dp
-private val InnerCardPadding = 16.dp
+private val InnerPad = 16.dp
 private val SmallSpacing = 8.dp
-private val MediumSpacing = 12.dp
 private val CanvasHeight = 180.dp
-private val PipSize = 6.dp
-private val DialogPadding = 20.dp
-private val DialogCorner = 20.dp
 private val BottomListPadding = 32.dp
 
-private fun kindColor(kind: String, defaultColor: Color): Color = when (kind.lowercase()) {
-    "fact" -> Color(0xFF38BDF8)
-    "preference" -> Color(0xFFFBBF24)
-    "goal" -> Color(0xFF34D399)
-    "habit" -> Color(0xFFA78BFA)
-    else -> defaultColor
+@Composable
+private fun kindColor(kind: String): Color = when (kind.lowercase()) {
+    "fact" -> Nv.info
+    "preference" -> Nv.warn
+    "goal" -> Nv.accent
+    "habit" -> Nv.violet
+    else -> Nv.text3
 }
 
 @Composable
@@ -92,105 +96,140 @@ fun MemoryScreen(
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val phone = isPhoneLayout()
+    val padH = if (phone) PhonePadH else DesktopPadH
+    val safePad = if (phone) Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()
 
-    NomiPage(
-        title = "Memory",
-        modifier = modifier,
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Nv.bg)
+            .then(safePad),
     ) {
-        if (state.loading && state.memories.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                NomiLoadingIndicator(contentDescription = "Loading memory")
-            }
-        } else {
-            MemoryContent(
-                state = state,
-                onSelectMemory = viewModel::selectMemory,
-                onQueryChange = viewModel::setQuery,
-                onKindFilter = viewModel::setKindFilter,
-                onSortChange = viewModel::setSort,
-                onEdit = viewModel::openEdit,
-                onConfirm = viewModel::confirmMemory,
-                onDelete = viewModel::deleteMemory,
-            )
-        }
+        NvTopBar(
+            title = "Memory",
+            subtitle = "Facts, preferences, goals, and habits Nomi keeps in mind.",
+            frosted = true,
+        )
 
-        if (state.editOpen && state.editingMemory != null) {
-            EditMemoryDialog(
-                memory = state.editingMemory!!,
-                onDismiss = viewModel::closeEdit,
-                onSave = viewModel::saveEdit,
-                saving = state.saving,
-            )
+        Box(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            if (state.loading && state.memories.isEmpty()) {
+                Box(
+                    Modifier
+                        .widthIn(max = ContentMaxWidth)
+                        .fillMaxWidth()
+                        .padding(horizontal = padH, vertical = SectionSpacing),
+                ) {
+                    NvStateBanner(kind = NvStateKind.Loading, title = "Loading memory…")
+                }
+            } else {
+                MemoryContent(
+                    state = state,
+                    padH = padH,
+                    onSelectMemory = viewModel::selectMemory,
+                    onQueryChange = viewModel::setQuery,
+                    onKindFilter = viewModel::setKindFilter,
+                    onEdit = viewModel::openEdit,
+                    onConfirm = viewModel::confirmMemory,
+                    onDelete = viewModel::deleteMemory,
+                )
+            }
         }
+    }
+
+    val editing = state.editingMemory
+    if (state.editOpen && editing != null) {
+        EditMemoryDialog(
+            memory = editing,
+            onDismiss = viewModel::closeEdit,
+            onSave = viewModel::saveEdit,
+            saving = state.saving,
+        )
     }
 }
 
 @Composable
 private fun MemoryContent(
     state: MemoryUiState,
+    padH: androidx.compose.ui.unit.Dp,
     onSelectMemory: (String?) -> Unit,
     onQueryChange: (String) -> Unit,
     onKindFilter: (String?) -> Unit,
-    onSortChange: (MemorySort) -> Unit,
     onEdit: (MemoryItemDto) -> Unit,
     onConfirm: (String) -> Unit,
     onDelete: (String) -> Unit,
 ) {
     Column(
         Modifier
+            .widthIn(max = ContentMaxWidth)
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(bottom = BottomListPadding),
+            .padding(start = padH, end = padH, top = SectionSpacing, bottom = BottomListPadding),
         verticalArrangement = Arrangement.spacedBy(SectionSpacing),
     ) {
-        // Stats Row
         MemoryStatsRow(state.memories)
 
-        // 2D Vector Map Canvas
         if (state.memories.isNotEmpty()) {
-            NomiSectionHeader("Memory Map")
-            MemoryVectorCanvas(
-                memories = state.memories,
-                selectedId = state.selectedId,
-                onSelectMemory = onSelectMemory,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MemorySectionLabel("Memory Map")
+                MemoryVectorCanvas(
+                    memories = state.memories,
+                    selectedId = state.selectedId,
+                    onSelectMemory = onSelectMemory,
+                )
+            }
         }
 
-        // Search & Filter Toolbar
         MemoryFilterToolbar(
             query = state.query,
             onQueryChange = onQueryChange,
             selectedKind = state.kindFilter,
             onKindFilter = onKindFilter,
-            currentSort = state.sort,
-            onSortChange = onSortChange,
         )
 
-        // Memory List
-        NomiSectionHeader("Memories (${state.filteredMemories.size})")
-        if (state.filteredMemories.isEmpty()) {
-            NomiListPanel {
-                Box(Modifier.fillMaxWidth().padding(InnerCardPadding), contentAlignment = Alignment.Center) {
-                    Text(
-                        if (state.query.isNotBlank()) "No memories match \"${state.query}\"" else "No memories stored yet",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        } else {
-            NomiListPanel {
-                state.filteredMemories.forEach { memory ->
-                    MemoryItemRow(
-                        memory = memory,
-                        onEdit = { onEdit(memory) },
-                        onConfirm = { onConfirm(memory.id) },
-                        onDelete = { onDelete(memory.id) },
-                    )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            MemorySectionLabel("Memories (${state.filteredMemories.size})")
+            if (state.filteredMemories.isEmpty()) {
+                NvStateBanner(
+                    kind = NvStateKind.Empty,
+                    title = if (state.query.isNotBlank()) "No matching memories" else "No memories stored yet",
+                    body = if (state.query.isNotBlank()) {
+                        "No memories match \"${state.query}\"."
+                    } else {
+                        "Facts and preferences from your chats will show up here."
+                    },
+                    mascot = Crew.Maya,
+                )
+            } else {
+                NvCard(contentPadding = PaddingValues(0.dp)) {
+                    state.filteredMemories.forEachIndexed { index, memory ->
+                        MemoryItemRow(
+                            memory = memory,
+                            onEdit = { onEdit(memory) },
+                            onConfirm = { onConfirm(memory.id) },
+                            onDelete = { onDelete(memory.id) },
+                        )
+                        if (index < state.filteredMemories.lastIndex) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(Nv.border))
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MemorySectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = NvType.monoSm.copy(fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp),
+        color = Nv.text3,
+        modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+    )
 }
 
 @Composable
@@ -203,16 +242,8 @@ private fun MemoryStatsRow(memories: List<MemoryItemDto>) {
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(SmallSpacing),
     ) {
-        StatCard(
-            title = "Memories",
-            value = totalCount.toString(),
-            modifier = Modifier.weight(1f),
-        )
-        StatCard(
-            title = "Recalled",
-            value = totalRecalled.toString(),
-            modifier = Modifier.weight(1f),
-        )
+        StatCard(title = "Memories", value = totalCount.toString(), modifier = Modifier.weight(1f))
+        StatCard(title = "Recalled", value = totalRecalled.toString(), modifier = Modifier.weight(1f))
         StatCard(
             title = "To Confirm",
             value = needsCheckCount.toString(),
@@ -229,49 +260,53 @@ private fun StatCard(
     modifier: Modifier = Modifier,
     alert: Boolean = false,
 ) {
-    NomiCard(modifier) {
-        Column(
-            Modifier.fillMaxWidth().padding(InnerCardPadding),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    NvCard(modifier = modifier, contentPadding = PaddingValues(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(
-                title,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = title,
+                style = NvType.meta,
+                color = Nv.text3,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
-                value,
-                style = MaterialTheme.typography.titleLarge.copy(
-                    fontWeight = FontWeight(FONT_WEIGHT_BOLD),
-                    fontSize = STAT_VALUE_SP.sp,
-                ),
-                color = if (alert) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                text = value,
+                style = NvType.kpi.tabular(),
+                color = if (alert) Nv.danger else Nv.text,
             )
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MemoryVectorCanvas(
     memories: List<MemoryItemDto>,
     selectedId: String?,
     onSelectMemory: (String?) -> Unit,
 ) {
-    val primaryColor = MaterialTheme.colorScheme.primary
-    val surfaceColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    val infoColor = Nv.info
+    val warnColor = Nv.warn
+    val accentColor = Nv.accent
+    val violetColor = Nv.violet
+    val fallbackColor = Nv.text3
 
     val selectedMemory = remember(selectedId, memories) {
         memories.firstOrNull { it.id == selectedId }
     }
 
-    NomiCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(InnerCardPadding)) {
+    NvCard(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = PaddingValues(InnerPad),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Box(
                 Modifier
                     .fillMaxWidth()
                     .height(CanvasHeight)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(surfaceColor),
+                    .clip(NvShapes.md)
+                    .nvDotCanvas()
+                    .border(1.dp, Nv.border, NvShapes.md),
             ) {
                 Canvas(
                     Modifier
@@ -303,7 +338,13 @@ private fun MemoryVectorCanvas(
 
                     memories.forEach { memory ->
                         val (px, py) = calculatePoint(memory, w, h)
-                        val color = kindColor(memory.kind, primaryColor)
+                        val color = when (memory.kind.lowercase()) {
+                            "fact" -> infoColor
+                            "preference" -> warnColor
+                            "goal" -> accentColor
+                            "habit" -> violetColor
+                            else -> fallbackColor
+                        }
                         val isSelected = memory.id == selectedId
 
                         if (isSelected) {
@@ -323,12 +364,26 @@ private fun MemoryVectorCanvas(
                 }
             }
 
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("Fact" to infoColor, "Preference" to warnColor, "Goal" to accentColor, "Habit" to violetColor).forEach { (label, dotColor) ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                        Text(text = label, style = NvType.meta, color = Nv.text3)
+                    }
+                }
+            }
+
             if (selectedMemory != null) {
-                Spacer(Modifier.height(SmallSpacing))
                 Text(
                     text = selectedMemory.content,
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight(FONT_WEIGHT_SEMI)),
-                    color = MaterialTheme.colorScheme.onSurface,
+                    style = NvType.control.copy(fontWeight = FontWeight.Medium),
+                    color = Nv.text,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -360,35 +415,29 @@ private fun MemoryFilterToolbar(
     onQueryChange: (String) -> Unit,
     selectedKind: String?,
     onKindFilter: (String?) -> Unit,
-    currentSort: MemorySort,
-    onSortChange: (MemorySort) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-        NomiTextField(
+    val activeId = selectedKind?.lowercase() ?: "all"
+    val items = listOf(
+        NvSegment("all", "All"),
+        NvSegment("fact", "Fact"),
+        NvSegment("preference", "Preference"),
+        NvSegment("goal", "Goal"),
+        NvSegment("habit", "Habit"),
+    )
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        NvInput(
             value = query,
             onValueChange = onQueryChange,
-            label = "Search",
             placeholder = "Search memories...",
+            leadingIcon = Lucide.Search,
             modifier = Modifier.fillMaxWidth(),
         )
-
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(SmallSpacing),
-        ) {
-            NomiFilterChip(
-                label = "All",
-                selected = selectedKind == null,
-                onClick = { onKindFilter(null) },
-            )
-            listOf("Fact", "Preference", "Goal", "Habit").forEach { kind ->
-                NomiFilterChip(
-                    label = kind,
-                    selected = selectedKind.equals(kind, ignoreCase = true),
-                    onClick = { onKindFilter(if (selectedKind.equals(kind, ignoreCase = true)) null else kind) },
-                )
-            }
-        }
+        NvChoiceChips(
+            items = items,
+            selectedId = activeId,
+            onSelect = { id -> onKindFilter(if (id == "all") null else id) },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -399,53 +448,89 @@ private fun MemoryItemRow(
     onConfirm: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val color = kindColor(memory.kind, MaterialTheme.colorScheme.primary)
+    val color = kindColor(memory.kind)
+    val iconSize = if (isPhoneLayout()) 40.dp else 34.dp
 
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = InnerCardPadding, vertical = SmallSpacing),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(SmallSpacing),
-    ) {
-        Box(
-            Modifier
-                .size(12.dp)
-                .clip(CircleShape)
-                .background(color),
-        )
-        Column(Modifier.weight(1f)) {
-            Text(
-                memory.content,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_SEMI)),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            Text(
-                "${memory.kind.replaceFirstChar { it.uppercase() }} · used ${memory.uses} times",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (memory.needsCheck) {
-            NomiButton(
-                onClick = onConfirm,
-                variant = NomiButtonVariant.Tonal,
-                size = NomiButtonSize.Small,
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth <= 440.dp
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = InnerPad, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text("Confirm")
+                Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = memory.content,
+                        style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                        color = Nv.text,
+                    )
+                    Text(
+                        text = "${memory.kind.replaceFirstChar { it.uppercase() }} · used ${memory.uses} times",
+                        style = NvType.meta.tabular(),
+                        color = Nv.text3,
+                    )
+                }
+                if (!compact) {
+                    if (memory.needsCheck) {
+                        NvButton(
+                            label = "Confirm",
+                            onClick = onConfirm,
+                            variant = NvButtonVariant.Secondary,
+                            size = NvButtonSize.Sm,
+                        )
+                    }
+                    MemoryActionIcon(Lucide.Pencil, "Edit memory", Nv.text2, iconSize, onEdit)
+                    MemoryActionIcon(Lucide.Trash, "Delete memory", Nv.danger, iconSize, onDelete)
+                }
             }
-            Spacer(Modifier.width(SmallSpacing))
-        }
-        IconButton(onClick = onEdit) {
-            NomiIcon(NomiIcons.Pencil, contentDescription = "Edit memory")
-        }
-        IconButton(onClick = onDelete) {
-            NomiIcon(NomiIcons.Delete, contentDescription = "Delete memory")
+            if (compact) {
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 20.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (memory.needsCheck) {
+                        NvButton(
+                            label = "Confirm",
+                            onClick = onConfirm,
+                            modifier = Modifier.weight(1f),
+                            variant = NvButtonVariant.Secondary,
+                            size = NvButtonSize.Sm,
+                            fullWidth = true,
+                        )
+                    }
+                    MemoryActionIcon(Lucide.Pencil, "Edit memory", Nv.text2, iconSize, onEdit)
+                    MemoryActionIcon(Lucide.Trash, "Delete memory", Nv.danger, iconSize, onDelete)
+                }
+            }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MemoryActionIcon(
+    icon: ai.nomi.designsystem.icon.NomiGlyph,
+    description: String,
+    tint: Color,
+    side: androidx.compose.ui.unit.Dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        Modifier
+            .size(side)
+            .clip(NvShapes.sm)
+            .clickable(role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        DsIcon(icon, 16.dp, tint, contentDescription = description)
+    }
+}
+
 @Composable
 private fun EditMemoryDialog(
     memory: MemoryItemDto,
@@ -456,64 +541,51 @@ private fun EditMemoryDialog(
     var content by remember { mutableStateOf(memory.content) }
     var kind by remember { mutableStateOf(memory.kind) }
 
-    val kindOptions = listOf("fact", "preference", "goal", "habit")
+    val kindOptions = listOf(
+        NvSegment("fact", "Fact"),
+        NvSegment("preference", "Preference"),
+        NvSegment("goal", "Goal"),
+        NvSegment("habit", "Habit"),
+    )
 
-    BasicAlertDialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RoundedCornerShape(DialogCorner),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.padding(DialogPadding),
+    NvModalSurface(
+        onDismiss = onDismiss,
+        title = "Edit Memory",
+    ) {
+        NvTextarea(
+            value = content,
+            onValueChange = { content = it },
+            label = "Memory",
+            placeholder = "Memory content",
+            minLines = 3,
+        )
+        NvChoiceChips(
+            items = kindOptions,
+            selectedId = kind.lowercase(),
+            onSelect = { kind = it },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
-                Modifier.padding(DialogPadding),
-                verticalArrangement = Arrangement.spacedBy(MediumSpacing),
-            ) {
-                Text(
-                    "Edit Memory",
-                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight(FONT_WEIGHT_BOLD)),
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-
-                NomiTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = "Memory",
-                    placeholder = "Memory content",
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(SmallSpacing)) {
-                    kindOptions.forEach { opt ->
-                        NomiFilterChip(
-                            label = opt.replaceFirstChar { it.uppercase() },
-                            selected = kind == opt,
-                            onClick = { kind = opt },
-                        )
-                    }
-                }
-
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    NomiButton(onClick = onDismiss, variant = NomiButtonVariant.Text) {
-                        Text("Cancel")
-                    }
-                    Spacer(Modifier.width(SmallSpacing))
-                    NomiButton(
-                        onClick = {
-                            if (content.isNotBlank()) {
-                                onSave(content, kind)
-                            }
-                        },
-                        variant = NomiButtonVariant.Filled,
-                        enabled = !saving && content.isNotBlank(),
-                    ) {
-                        Text(if (saving) "Saving..." else "Save")
-                    }
-                }
-            }
+            NvButton(
+                label = "Cancel",
+                onClick = onDismiss,
+                variant = NvButtonVariant.Ghost,
+                size = NvButtonSize.Md,
+            )
+            NvButton(
+                label = if (saving) "Saving…" else "Save",
+                onClick = {
+                    if (content.isNotBlank()) onSave(content, kind)
+                },
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Md,
+                enabled = !saving && content.isNotBlank(),
+                loading = saving,
+            )
         }
     }
 }

@@ -1,21 +1,27 @@
 package ai.nomi.feature.auth
 
 import ai.nomi.designsystem.component.NomiSnackbarHost
-import ai.nomi.designsystem.ds.Crew
-import ai.nomi.designsystem.ds.Ds
+import ai.nomi.designsystem.ds.AppErrorBottomSheet
 import ai.nomi.designsystem.ds.DsIcon
-import ai.nomi.designsystem.ds.DsMotion
-import ai.nomi.designsystem.ds.DsShapes
-import ai.nomi.designsystem.ds.DsSpinner
-import ai.nomi.designsystem.ds.ErrorCallout
-import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.designsystem.icon.NomiGlyph
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.AgentMood
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvAuthShell
+import ai.nomi.designsystem.v4.NvAuthStep
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvGoogleButton
+import ai.nomi.designsystem.v4.NvInput
+import ai.nomi.designsystem.v4.NvMotion
+import ai.nomi.designsystem.v4.NvOtpInput
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.tabular
 import ai.nomi.network.VerificationInfo
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -23,123 +29,94 @@ import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 
 const val SIGN_IN_SCREEN_TAG = "sign-in-screen"
 const val SIGN_IN_CODE_FIELD_TAG = "sign-in-code"
 
-/** Matches frontend-new `AuthLayout.svelte`: two columns on wide screens, clean centered form on phones. */
-private val WideBreakpoint = 900.dp
-private val OuterPadding = 16.dp
-private val ColumnGap = 16.dp
-private val BrandPad = 40.dp
-private val BrandGap = 24.dp
-private val FormMaxWidth = 380.dp
-private val PhonePadX = 20.dp
-private val PhonePadY = 24.dp
-private val FormGap = 20.dp
-private val FieldGap = 16.dp
+private val FieldGap = 14.dp
 private val FieldInnerGap = 6.dp
-private val FieldHeight = 44.dp
-private val FieldPadX = 12.dp
-private val FieldIconSize = 16.dp
-private val ButtonHeight = 44.dp
-private val ButtonGap = 8.dp
-private val ButtonIconSize = 14.dp
-private val GoogleBadgeSize = 18.dp
-private val HeadingGap = 6.dp
-private val GreetingGap = 10.dp
-private val GreetingMascot = 32.dp
-private val GreetingPadX = 10.dp
-private val GreetingPadY = 6.dp
-private val BubbleMascot = 20.dp
-private val BubblePadH = 12.dp
-private val BubblePadV = 8.dp
-private val BubbleGap = 8.dp
-private val TrustGap = 16.dp
-private val TrustIconSize = 14.dp
-private val Hairline = 1.dp
+private val FieldTrailingHeight = 32.dp
+private val EyeTargetWidth = 40.dp
+private val EyeSize = 18.dp
+private val SmallIconSize = 14.dp
 private val DotSize = 6.dp
 private val LinkTarget = 44.dp
 private val LinkPadX = 4.dp
-private val EyeSize = 18.dp
 private val OrGap = 12.dp
+private val ActionGap = 8.dp
 private val SnackbarPadding = 16.dp
-private val HeroSize = 36.sp
-private val HeroLine = 42.sp
 private const val FILL = 1f
 private const val DISABLED_ALPHA = 0.45f
+private const val RESEND_TICK_MS = 1_000L
+
+private const val STEP_OUT_MS = 160
+private const val STEP_IN_MS = 320
+private const val STEP_IN_DELAY_MS = 40
+private val StepOutEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+private val StepInEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
+private val StepRise = 14.dp
+private val StepDrop = 10.dp
+private val StepLeave = 8.dp
+
+private const val FALLBACK_AUTH_ERROR = "Something went wrong while signing in. Please try again."
+private const val EXPIRED_FALLBACK = "This code is no longer valid. Start over to get a new one."
+private val RawErrorCodePattern = Regex(
+    """\b\d{3}\s*[·:|\-–]\s*[a-z0-9_]+\b|\bHTTP\s+\d{3}\b|\bERR_[A-Z0-9_]+\b|Exception:|stack trace|^\s*\d{3}\s*$|^\s*[a-z]+_[a-z_]+\s*$""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun plainAuthError(message: String?): String? {
+    val trimmed = message?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return if (RawErrorCodePattern.containsMatchIn(trimmed)) FALLBACK_AUTH_ERROR else trimmed
+}
 
 /** What the sign-in pages can do; every action defaults to nothing (for previews). */
 data class SignInActions(
@@ -197,7 +174,7 @@ fun SignInScreen(
             ),
         )
         NomiSnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(SnackbarPadding))
-        ai.nomi.designsystem.ds.AppErrorBottomSheet(
+        AppErrorBottomSheet(
             event = state.errorSheet,
             onDismiss = viewModel::dismissErrorSheet,
         )
@@ -205,253 +182,110 @@ fun SignInScreen(
 }
 
 /**
- * The sign-in screen matching frontend-new (`AuthLayout.svelte` + `sign-in/+page.svelte`):
- * - Wide (`>= 900dp`): brand panel with crew activity on the left, 380dp form column on the right.
- * - Phone (`< 900dp`): clean centered 380dp form column directly on `Ds.bg` with Nomi's greeting pill.
+ * The v4 sign-in screen: a single centered 380dp stage over [NvAuthShell]'s aura wash across both
+ * wide and phone windows, with a live 32dp Nomi mascot heading each step.
  */
 @Composable
 fun SignInContent(state: SignInUiState, actions: SignInActions = SignInActions(), modifier: Modifier = Modifier) {
     val reduced = NomiTheme.reducedMotion
     val density = LocalDensity.current
-    val formColumn: @Composable () -> Unit = {
-        Column(
-            Modifier.widthIn(max = FormMaxWidth).fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(FormGap),
-        ) {
-            NomiGreeting()
-            AnimatedContent(
-                state.step,
-                transitionSpec = { stepTransition(initialState, targetState, reduced, density) },
-                label = "sign-in-step",
-            ) { step ->
-                Column(verticalArrangement = Arrangement.spacedBy(FormGap)) {
-                    when (step) {
-                        SignInStep.Password -> PasswordStep(state, actions)
-                        SignInStep.Code -> state.challenge?.let { CodeStep(state, it, actions) }
-                        SignInStep.Forgot -> ForgotStep(state, actions)
-                        SignInStep.ResetSent -> ResetSentStep(state.resetSentTo.orEmpty(), actions)
-                    }
-                }
-            }
-        }
-    }
+    val mood = if (state.busy || state.googleBusy) AgentMood.Thinking else AgentMood.Idle
+    val error = plainAuthError(state.error)
 
-    BoxWithConstraints(
-        modifier
-            .fillMaxSize()
-            .background(Ds.bg)
-            .testTag(SIGN_IN_SCREEN_TAG),
+    NvAuthShell(
+        modifier = modifier
+            .testTag(SIGN_IN_SCREEN_TAG)
+            .background(Nv.bg)
+            .imePadding(),
+        footer = { AuthFooter() },
     ) {
-        if (maxWidth >= WideBreakpoint) {
-            Row(
-                Modifier.fillMaxSize().safeDrawingPadding().padding(OuterPadding),
-                horizontalArrangement = Arrangement.spacedBy(ColumnGap),
-            ) {
-                BrandPanel(Modifier.weight(FILL).fillMaxHeight())
-                Column(
-                    Modifier
-                        .weight(FILL)
-                        .fillMaxHeight()
-                        .imePadding()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = BrandPad, vertical = PhonePadY),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Spacer(Modifier.height(FormGap))
-                    formColumn()
-                    AuthFooter(Modifier.padding(top = BrandGap))
-                }
-            }
-        } else {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .safeDrawingPadding()
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = PhonePadX, vertical = PhonePadY),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Spacer(Modifier.height(FormGap))
-                formColumn()
-                AuthFooter(Modifier.padding(top = BrandGap))
-            }
-        }
-    }
-}
-
-/** `AuthLayout.svelte`'s left brand panel on wide screens: wordmark, hero copy, trust items, and crew activity. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun BrandPanel(modifier: Modifier = Modifier) {
-    Column(
-        modifier
-            .clip(DsShapes.md)
-            .background(Ds.accentBg)
-            .padding(BrandPad),
-        verticalArrangement = Arrangement.spacedBy(BrandGap),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(GreetingGap), verticalAlignment = Alignment.CenterVertically) {
-            Mascot(Crew.Nomi, GreetingMascot)
-            Text("nomi", style = Ds.display, color = Ds.text)
-        }
-        Column(Modifier.padding(top = FieldGap), verticalArrangement = Arrangement.spacedBy(OrGap)) {
-            Text(
-                "One chat, a whole crew.",
-                style = Ds.display.copy(fontSize = HeroSize, lineHeight = HeroLine, fontWeight = FontWeight.Medium),
-                color = Ds.text,
-            )
-            Text(
-                "Plan your week, track spending, build apps, and keep reminders on schedule — all in one conversation.",
-                style = Ds.body,
-                color = Ds.text2,
-            )
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(TrustGap), verticalArrangement = Arrangement.spacedBy(ButtonGap)) {
-            TrustItem(Lucide.Sparkles, "Free to start")
-            TrustItem(Lucide.CreditCard, "No card required")
-            TrustItem(Lucide.Download, "Export anytime")
-        }
-        Spacer(Modifier.weight(FILL))
-        Column(verticalArrangement = Arrangement.spacedBy(OrGap)) {
-            CrewBubble(Crew.Kala, "Reminder set for 4pm", "now")
-            CrewBubble(Crew.Dana, "Logged Rp 45k coffee", "2m")
-            CrewBubble(Crew.Koda, "Deployed bakery.nomi.app", "07:02")
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(top = FieldGap),
-            horizontalArrangement = Arrangement.spacedBy(OrGap),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            listOf(Crew.Nomi, Crew.Rena, Crew.Koda, Crew.Dana, Crew.Kala, Crew.Sora).forEach { member ->
-                Mascot(member, GreetingMascot)
+        AnimatedContent(
+            targetState = state.step,
+            transitionSpec = { stepTransition(initialState, targetState, reduced, density) },
+            label = "sign-in-step",
+        ) { step ->
+            when (step) {
+                SignInStep.Password -> PasswordStep(state, error, mood, actions)
+                SignInStep.Code -> state.challenge?.let { CodeStep(state, it, error, mood, actions) }
+                SignInStep.Forgot -> ForgotStep(state, error, mood, actions)
+                SignInStep.ResetSent -> ResetSentStep(state.resetSentTo.orEmpty(), mood, actions)
             }
         }
     }
 }
 
 @Composable
-private fun TrustItem(icon: NomiGlyph, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(FieldInnerGap), verticalAlignment = Alignment.CenterVertically) {
-        DsIcon(icon, TrustIconSize, Ds.text2)
-        Text(text, style = Ds.caption, color = Ds.text2)
-    }
-}
-
-@Composable
-private fun CrewBubble(agent: Crew, text: String, whenLabel: String) {
+private fun AuthFooter() {
     Row(
-        Modifier
-            .clip(DsShapes.md)
-            .background(Ds.bg)
-            .border(Hairline, Ds.borderStrong, DsShapes.md)
-            .padding(horizontal = BubblePadH, vertical = BubblePadV),
-        horizontalArrangement = Arrangement.spacedBy(BubbleGap),
+        horizontalArrangement = Arrangement.spacedBy(ActionGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Mascot(agent, BubbleMascot)
-        Text(agent.displayName, style = Ds.title, color = Ds.text)
-        Text(text, style = Ds.ui, color = Ds.text2)
-        Text(whenLabel, style = Ds.label, color = Ds.text3)
-    }
-}
-
-/** Nomi's greeting above the form (`AuthLayout.svelte`). */
-@Composable
-private fun NomiGreeting() {
-    Row(horizontalArrangement = Arrangement.spacedBy(GreetingGap), verticalAlignment = Alignment.CenterVertically) {
-        Mascot(Crew.Nomi, GreetingMascot)
+        Box(Modifier.size(DotSize).clip(CircleShape).background(Nv.accent))
         Text(
-            "Hey — I’m Nomi. Ready when you are.",
-            style = Ds.caption,
-            color = Ds.text2,
-            modifier = Modifier
-                .clip(DsShapes.md)
-                .background(Ds.surface2)
-                .padding(horizontal = GreetingPadX, vertical = GreetingPadY),
+            text = "All systems ready · nomi",
+            style = NvType.meta,
+            color = Nv.text3,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
-/** Quiet mono status footer (`AuthLayout.svelte`). */
-@Composable
-private fun AuthFooter(modifier: Modifier = Modifier) {
-    Column(
-        modifier.widthIn(max = FormMaxWidth).fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(FieldInnerGap),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(ButtonGap), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(DotSize).clip(CircleShape).background(Ds.accent))
-            Text("All systems ready · nomi", style = Ds.label, color = Ds.text3, textAlign = TextAlign.Center)
-        }
-    }
-}
-
-private const val STEP_OUT_MS = 160
-private const val STEP_IN_MS = 320
-private const val STEP_IN_DELAY_MS = 40
-private val StepOutEasing = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-private val StepInEasing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
-private val StepRise = 14.dp
-private val StepDrop = 10.dp
-private val StepLeave = 8.dp
-
-/** Forward rises in from below; back comes down from above. */
 private fun AnimatedContentTransitionScope<SignInStep>.stepTransition(
     from: SignInStep,
     to: SignInStep,
     reduced: Boolean,
     density: Density,
 ): ContentTransform {
-    if (reduced) return (EnterTransition.None togetherWith ExitTransition.None).using(SizeTransform(clip = false) { _, _ -> snap() })
+    if (reduced) {
+        return (EnterTransition.None togetherWith ExitTransition.None)
+            .using(SizeTransform(clip = false) { _, _ -> snap() })
+    }
     val back = to == SignInStep.Password || (from == SignInStep.ResetSent && to == SignInStep.Forgot)
     val rise = with(density) { (if (back) -StepDrop else StepRise).roundToPx() }
     val leave = with(density) { (if (back) StepLeave else -StepLeave).roundToPx() }
-    val enter = fadeIn(tween(STEP_IN_MS, STEP_IN_DELAY_MS, StepInEasing)) + slideInVertically(tween(STEP_IN_MS, STEP_IN_DELAY_MS, StepInEasing)) { rise }
-    val exit = fadeOut(tween(STEP_OUT_MS, easing = StepOutEasing)) + slideOutVertically(tween(STEP_OUT_MS, easing = StepOutEasing)) { leave }
-    return (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ -> tween(STEP_IN_MS, easing = StepInEasing) })
+    val enter = fadeIn(tween(STEP_IN_MS, STEP_IN_DELAY_MS, StepInEasing)) +
+        slideInVertically(tween(STEP_IN_MS, STEP_IN_DELAY_MS, StepInEasing)) { rise }
+    val exit = fadeOut(tween(STEP_OUT_MS, easing = StepOutEasing)) +
+        slideOutVertically(tween(STEP_OUT_MS, easing = StepOutEasing)) { leave }
+    return (enter togetherWith exit)
+        .using(SizeTransform(clip = false) { _, _ -> tween(STEP_IN_MS, easing = StepInEasing) })
 }
 
 @Composable
-private fun Heading(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(HeadingGap)) {
-        Text(
-            title,
-            style = Ds.display.copy(fontWeight = FontWeight.Medium),
-            color = Ds.text,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(subtitle, style = Ds.body, color = Ds.text2)
-    }
-}
-
-@Composable
-private fun ColumnScope.PasswordStep(state: SignInUiState, actions: SignInActions) {
-    Heading("Welcome back", "Sign in and pick up where your crew left off.")
-    Column(verticalArrangement = Arrangement.spacedBy(FormGap)) {
+private fun PasswordStep(
+    state: SignInUiState,
+    error: String?,
+    mood: AgentMood,
+    actions: SignInActions,
+) {
+    NvAuthStep(
+        title = "Welcome back",
+        subtitle = "Sign in and pick up where your crew left off.",
+        mood = mood,
+        error = error,
+    ) {
         actions.onGoogle?.let { google ->
-            AuthGoogleButton(onClick = google, busy = state.googleBusy)
+            NvGoogleButton(
+                label = "Continue with Google",
+                onClick = google,
+                busy = state.googleBusy,
+                enabled = !state.busy,
+            )
             AuthOrDivider()
         }
         Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
-            AnimatedVisibility(state.error != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                ErrorCallout(
-                    title = state.error.orEmpty(),
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-            AuthField(
-                label = "Email",
+            NvInput(
                 value = state.email,
                 onValueChange = actions.onEmailChange,
-                icon = Lucide.Mail,
+                label = "Email",
                 placeholder = "you@example.com",
                 enabled = !state.busy,
-                isError = state.error != null,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
+                leadingIcon = Lucide.Mail,
+                trailing = { Box(Modifier.size(width = 0.dp, height = FieldTrailingHeight)) },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next,
+                ),
             )
             Column(verticalArrangement = Arrangement.spacedBy(FieldInnerGap)) {
                 PasswordField(state, actions)
@@ -459,15 +293,19 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, actions: SignInAction
                     label = "Forgot password?",
                     onClick = actions.onForgot,
                     quiet = true,
+                    enabled = !state.busy,
                     modifier = Modifier.align(Alignment.End),
                 )
             }
-            AuthPrimaryButton(
+            NvButton(
                 label = "Log in",
-                busy = state.busy,
-                busyDescription = "Signing in",
-                iconEnd = Lucide.ArrowRight,
                 onClick = actions.onSubmit,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
+                enabled = !state.googleBusy,
+                loading = state.busy,
+                trailingIcon = Lucide.ArrowRight,
             )
         }
     }
@@ -475,201 +313,70 @@ private fun ColumnScope.PasswordStep(state: SignInUiState, actions: SignInAction
 
 @Composable
 private fun PasswordField(state: SignInUiState, actions: SignInActions) {
-    val fadeIn = fadeIn(DsMotion.effects())
-    val fadeOut = fadeOut(DsMotion.effects())
-    AuthField(
-        label = "Password",
+    val reduced = NomiTheme.reducedMotion
+    val toggleLabel = if (state.showPassword) "Hide password" else "Show password"
+    NvInput(
         value = state.password,
         onValueChange = actions.onPasswordChange,
-        icon = Lucide.Lock,
+        label = "Password",
         enabled = !state.busy,
-        isError = state.error != null,
-        visualTransformation = if (state.showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+        isPassword = !state.showPassword,
+        leadingIcon = Lucide.Lock,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+        ),
         keyboardActions = KeyboardActions(onDone = { actions.onSubmit() }),
         trailing = {
             Box(
                 Modifier
-                    .size(LinkTarget)
+                    .size(width = EyeTargetWidth, height = FieldTrailingHeight)
                     .clip(CircleShape)
                     .clickable(
+                        enabled = !state.busy,
                         role = Role.Button,
-                        onClickLabel = if (state.showPassword) "Hide password" else "Show password",
+                        onClickLabel = toggleLabel,
                         onClick = actions.onTogglePassword,
                     )
-                    .semantics { contentDescription = if (state.showPassword) "Hide password" else "Show password" },
+                    .semantics { contentDescription = toggleLabel },
                 contentAlignment = Alignment.Center,
             ) {
-                AnimatedContent(state.showPassword, transitionSpec = { fadeIn togetherWith fadeOut }, label = "password-eye") { shown ->
-                    DsIcon(if (shown) Lucide.EyeOff else Lucide.Eye, EyeSize, Ds.text3)
+                AnimatedContent(
+                    targetState = state.showPassword,
+                    transitionSpec = {
+                        if (reduced) {
+                            fadeIn(snap()) togetherWith fadeOut(snap())
+                        } else {
+                            fadeIn(NvMotion.tween(NvMotion.fastMs)) togetherWith
+                                fadeOut(NvMotion.tween(NvMotion.fastMs))
+                        }
+                    },
+                    label = "password-eye",
+                ) { shown ->
+                    DsIcon(if (shown) Lucide.EyeOff else Lucide.Eye, EyeSize, Nv.text3)
                 }
             }
         },
     )
 }
 
-/** `AuthField.svelte`: 44dp surface field with leading icon, accent focus border, and danger state. */
 @Composable
-private fun AuthField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    modifier: Modifier = Modifier,
-    icon: NomiGlyph? = null,
-    placeholder: String? = null,
-    supportingText: String? = null,
-    enabled: Boolean = true,
-    isError: Boolean = false,
-    mono: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
-    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-    keyboardActions: KeyboardActions = KeyboardActions.Default,
-    trailing: (@Composable () -> Unit)? = null,
-) {
-    var focused by remember { mutableStateOf(false) }
-    val borderColor = when {
-        isError -> Ds.danger
-        focused -> Ds.accent
-        else -> Ds.borderStrong
-    }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(FieldInnerGap)) {
-        Text(label, style = Ds.title, color = Ds.text)
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .height(FieldHeight)
-                .clip(DsShapes.sm)
-                .background(Ds.surface)
-                .border(Hairline, borderColor, DsShapes.sm)
-                .padding(start = FieldPadX, end = if (trailing != null) 2.dp else FieldPadX),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(GreetingGap),
-        ) {
-            if (icon != null) {
-                DsIcon(icon, FieldIconSize, Ds.text3)
-            }
-            Box(Modifier.weight(FILL), contentAlignment = Alignment.CenterStart) {
-                if (value.isEmpty() && placeholder != null) {
-                    Text(placeholder, style = if (mono) Ds.mono else Ds.body, color = Ds.text3)
-                }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
-                    singleLine = true,
-                    textStyle = (if (mono) Ds.mono else Ds.body).copy(color = if (enabled) Ds.text else Ds.text2),
-                    cursorBrush = SolidColor(Ds.accent),
-                    visualTransformation = visualTransformation,
-                    keyboardOptions = keyboardOptions,
-                    keyboardActions = keyboardActions,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .onFocusChanged { focused = it.isFocused }
-                        .semantics { contentDescription = label },
-                )
-            }
-            if (trailing != null) {
-                trailing()
-            } else if (isError) {
-                DsIcon(Lucide.CircleAlert, ButtonIconSize, Ds.danger)
-            }
-        }
-        if (!supportingText.isNullOrBlank()) {
-            Text(
-                supportingText,
-                style = Ds.caption,
-                color = if (isError) Ds.danger else Ds.text3,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
-    }
-}
-
-/** `GoogleButton.svelte`: 44dp bordered surface with circular `G` badge. */
-@Composable
-private fun AuthGoogleButton(onClick: () -> Unit, busy: Boolean) {
+private fun AuthOrDivider() {
     Row(
-        Modifier
-            .fillMaxWidth()
-            .height(ButtonHeight)
-            .clip(DsShapes.sm)
-            .background(Ds.surface)
-            .border(Hairline, Ds.borderStrong, DsShapes.sm)
-            .clickable(enabled = !busy, role = Role.Button, onClick = onClick)
-            .semantics { if (busy) stateDescription = "Opening Google" },
-        horizontalArrangement = Arrangement.spacedBy(GreetingGap, Alignment.CenterHorizontally),
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(OrGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (busy) {
-            DsSpinner(ButtonIconSize, Ds.text2)
-        } else {
-            Box(
-                Modifier.size(GoogleBadgeSize).clip(CircleShape).background(Ds.text),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("G", style = Ds.label.copy(fontWeight = FontWeight.SemiBold), color = Ds.bg)
-            }
-        }
-        Text("Continue with Google", style = Ds.title, color = Ds.text)
+        HorizontalDivider(Modifier.weight(FILL), color = Nv.border)
+        Text(
+            text = "OR",
+            style = NvType.monoSm.copy(fontSize = 11.sp, letterSpacing = 0.8.sp),
+            color = Nv.text3,
+        )
+        HorizontalDivider(Modifier.weight(FILL), color = Nv.border)
     }
 }
 
-/** `AuthButton.svelte` (primary): 44dp full-width accent button with arrow or loading spinner. */
-@Composable
-private fun AuthPrimaryButton(
-    label: String,
-    onClick: () -> Unit,
-    busy: Boolean = false,
-    busyDescription: String = "",
-    iconEnd: NomiGlyph? = null,
-    enabled: Boolean = true,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(ButtonHeight)
-            .alpha(if (enabled || busy) 1f else DISABLED_ALPHA)
-            .clip(DsShapes.sm)
-            .background(Ds.accent)
-            .clickable(enabled = enabled && !busy, role = Role.Button, onClick = onClick)
-            .semantics { if (busy && busyDescription.isNotEmpty()) stateDescription = busyDescription },
-        horizontalArrangement = Arrangement.spacedBy(ButtonGap, Alignment.CenterHorizontally),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (busy) {
-            DsSpinner(ButtonIconSize, Ds.accentInk)
-        }
-        Text(label, style = Ds.title, color = Ds.accentInk)
-        if (iconEnd != null && !busy) {
-            DsIcon(iconEnd, ButtonIconSize, Ds.accentInk)
-        }
-    }
-}
-
-/** `AuthButton.svelte` (secondary): 44dp bordered surface button. */
-@Composable
-private fun AuthSecondaryButton(
-    label: String,
-    onClick: () -> Unit,
-    enabled: Boolean = true,
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(ButtonHeight)
-            .alpha(if (enabled) 1f else DISABLED_ALPHA)
-            .clip(DsShapes.sm)
-            .background(Ds.surface)
-            .border(Hairline, Ds.borderStrong, DsShapes.sm)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, style = Ds.title, color = Ds.text)
-    }
-}
-
-/** `AuthLink.svelte`: inline link with 44dp minimum touch target. */
 @Composable
 private fun AuthLink(
     label: String,
@@ -679,12 +386,12 @@ private fun AuthLink(
     enabled: Boolean = true,
 ) {
     Text(
-        label,
-        style = Ds.title,
-        color = if (quiet) Ds.text2 else Ds.accent,
+        text = label,
+        style = NvType.control.copy(fontWeight = FontWeight.Medium),
+        color = if (quiet) Nv.text2 else Nv.accentText,
         modifier = modifier
             .alpha(if (enabled) 1f else DISABLED_ALPHA)
-            .clip(DsShapes.xs)
+            .clip(NvShapes.xs)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .heightIn(min = LinkTarget)
             .wrapContentHeight()
@@ -692,111 +399,186 @@ private fun AuthLink(
     )
 }
 
-/** `OrDivider.svelte`: hairline either side of quiet mono "or". */
 @Composable
-private fun AuthOrDivider() {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(OrGap), verticalAlignment = Alignment.CenterVertically) {
-        HorizontalDivider(Modifier.weight(FILL), color = Ds.border)
-        Text("OR", style = Ds.labelCaps, color = Ds.text3)
-        HorizontalDivider(Modifier.weight(FILL), color = Ds.border)
-    }
-}
-
-/** `forgot-password/+page.svelte`, before sending. */
-@Composable
-private fun ColumnScope.ForgotStep(state: SignInUiState, actions: SignInActions) {
-    Heading("Forgot your password?", "Enter your email and we'll send you a link to choose a new one.")
-    Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
-        AuthField(
-            label = "Email",
-            value = state.email,
-            onValueChange = actions.onEmailChange,
-            icon = Lucide.Mail,
-            placeholder = "you@example.com",
-            enabled = !state.busy,
-            isError = state.error != null,
-            supportingText = state.error,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = { actions.onSendReset() }),
-        )
-        AuthPrimaryButton(
-            label = "Send reset link",
-            busy = state.busy,
-            busyDescription = "Sending",
-            iconEnd = Lucide.ArrowRight,
-            onClick = actions.onSendReset,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(FieldInnerGap, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
-            Text("Have an account?", style = Ds.ui, color = Ds.text2)
-            AuthLink("Log in", actions.onCloseForgot, enabled = !state.busy)
-        }
-    }
-}
-
-/** After sending a reset link (`forgot-password/+page.svelte`). */
-@Composable
-private fun ColumnScope.ResetSentStep(email: String, actions: SignInActions) {
-    Heading(
-        "Check your email",
-        "If $email has a Nomi account, a link to choose a new password is on its way. It works for an hour. " +
-            "Check your spam folder if it isn't there.",
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(OrGap)) {
-        AuthPrimaryButton(label = "Back to sign in", onClick = actions.onCloseForgot)
-        AuthSecondaryButton(label = "Use a different email", onClick = actions.onForgotAgain)
-    }
-}
-
-/** Emailed-code verification step (`verify/+page.svelte`). */
-@Composable
-private fun ColumnScope.CodeStep(state: SignInUiState, challenge: VerificationInfo, actions: SignInActions) {
-    Row(
-        Modifier
-            .clip(DsShapes.xs)
-            .clickable(enabled = !state.busy, role = Role.Button, onClick = actions.onStartOver)
-            .heightIn(min = LinkTarget)
-            .padding(end = LinkPadX),
-        horizontalArrangement = Arrangement.spacedBy(FieldInnerGap),
-        verticalAlignment = Alignment.CenterVertically,
+private fun ForgotStep(
+    state: SignInUiState,
+    error: String?,
+    mood: AgentMood,
+    actions: SignInActions,
+) {
+    NvAuthStep(
+        title = "Forgot your password?",
+        subtitle = "Enter your email and we'll send you a link to choose a new one.",
+        mood = mood,
+        error = error,
     ) {
-        DsIcon(Lucide.ArrowLeft, ButtonIconSize, Ds.text2)
-        Text(state.email, style = Ds.mono, color = Ds.text2)
-        Text("· change", style = Ds.caption, color = Ds.text3)
+        Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
+            NvInput(
+                value = state.email,
+                onValueChange = actions.onEmailChange,
+                label = "Email",
+                placeholder = "you@example.com",
+                enabled = !state.busy,
+                leadingIcon = Lucide.Mail,
+                trailing = { Box(Modifier.size(width = 0.dp, height = FieldTrailingHeight)) },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Send,
+                ),
+                keyboardActions = KeyboardActions(onSend = { actions.onSendReset() }),
+            )
+            NvButton(
+                label = "Send reset link",
+                onClick = actions.onSendReset,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
+                loading = state.busy,
+                trailingIcon = Lucide.ArrowRight,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(FieldInnerGap, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Have an account?", style = NvType.control, color = Nv.text2)
+                AuthLink("Log in", actions.onCloseForgot, enabled = !state.busy)
+            }
+        }
     }
-    Heading("Check your email", challenge.instructions())
-    Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
-        if (state.mustStartOver) {
-            state.error?.let { ErrorCallout(title = it) }
-            AuthPrimaryButton(label = "Start over", onClick = actions.onStartOver)
-            return@Column
+}
+
+@Composable
+private fun ResetSentStep(
+    email: String,
+    mood: AgentMood,
+    actions: SignInActions,
+) {
+    NvAuthStep(
+        title = "Check your email",
+        subtitle = "If $email has a Nomi account, a link to choose a new password is on its way. " +
+            "It works for an hour. Check your spam folder if it isn't there.",
+        mood = mood,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(ActionGap)) {
+            NvButton(
+                label = "Back to sign in",
+                onClick = actions.onCloseForgot,
+                variant = NvButtonVariant.Primary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
+            )
+            NvButton(
+                label = "Use a different email",
+                onClick = actions.onForgotAgain,
+                variant = NvButtonVariant.Secondary,
+                size = NvButtonSize.Lg,
+                fullWidth = true,
+            )
         }
-        AuthField(
-            label = "Code",
-            value = state.code,
-            onValueChange = actions.onCodeChange,
-            placeholder = "000000",
-            enabled = !state.busy,
-            isError = state.error != null,
-            supportingText = state.error ?: state.notice,
-            mono = true,
-            modifier = Modifier.testTag(SIGN_IN_CODE_FIELD_TAG),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { actions.onSubmitCode() }),
-        )
-        AuthPrimaryButton(
-            label = "Continue",
-            busy = state.busy,
-            busyDescription = "Checking",
-            iconEnd = Lucide.ArrowRight,
-            onClick = actions.onSubmitCode,
-        )
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Didn't get it?", style = Ds.ui, color = Ds.text2)
-            AuthLink("Send a new code", actions.onResendCode, enabled = !state.busy)
+    }
+}
+
+@Composable
+private fun CodeStep(
+    state: SignInUiState,
+    challenge: VerificationInfo,
+    error: String?,
+    mood: AgentMood,
+    actions: SignInActions,
+) {
+    var secondsLeft by remember(challenge.challengeId, challenge.resendIn) {
+        mutableIntStateOf(challenge.resendIn.toInt().coerceAtLeast(0))
+    }
+    LaunchedEffect(challenge.challengeId, challenge.resendIn) {
+        while (secondsLeft > 0) {
+            delay(RESEND_TICK_MS)
+            secondsLeft -= 1
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text("Wrong email?", style = Ds.ui, color = Ds.text2)
-            AuthLink("Start over", actions.onStartOver, quiet = true, enabled = !state.busy)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(ActionGap)) {
+        if (!state.mustStartOver) {
+            Row(
+                Modifier
+                    .clip(NvShapes.xs)
+                    .clickable(enabled = !state.busy, role = Role.Button, onClick = actions.onStartOver)
+                    .heightIn(min = LinkTarget)
+                    .padding(end = LinkPadX),
+                horizontalArrangement = Arrangement.spacedBy(FieldInnerGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                DsIcon(Lucide.ArrowLeft, SmallIconSize, Nv.text2)
+                Text(state.email, style = NvType.mono, color = Nv.text2)
+                Text("· change", style = NvType.meta, color = Nv.text3)
+            }
+        }
+        NvAuthStep(
+            title = "Check your email",
+            subtitle = if (state.mustStartOver) null else challenge.instructions(),
+            mood = mood,
+            error = if (state.mustStartOver) error ?: EXPIRED_FALLBACK else error,
+            notice = if (state.mustStartOver) null else state.notice,
+        ) {
+            if (state.mustStartOver) {
+                NvButton(
+                    label = "Start over",
+                    onClick = actions.onStartOver,
+                    variant = NvButtonVariant.Primary,
+                    size = NvButtonSize.Lg,
+                    fullWidth = true,
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(FieldGap)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(FieldInnerGap)) {
+                        Text(
+                            text = "6-digit code",
+                            style = NvType.meta.copy(fontWeight = FontWeight.Medium),
+                            color = Nv.text2,
+                        )
+                        NvOtpInput(
+                            value = state.code,
+                            onValueChange = actions.onCodeChange,
+                            enabled = !state.busy,
+                            isError = error != null,
+                            fieldTag = SIGN_IN_CODE_FIELD_TAG,
+                            onComplete = actions.onSubmitCode,
+                        )
+                    }
+                    NvButton(
+                        label = "Continue",
+                        onClick = actions.onSubmitCode,
+                        variant = NvButtonVariant.Primary,
+                        size = NvButtonSize.Lg,
+                        fullWidth = true,
+                        loading = state.busy,
+                        trailingIcon = Lucide.ArrowRight,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(ActionGap)) {
+                        Text(
+                            text = "Didn't get it? Check your spam folder.",
+                            style = NvType.meta.tabular(),
+                            color = Nv.text3,
+                        )
+                        NvButton(
+                            label = if (secondsLeft > 0) "Resend in ${secondsLeft}s" else "Send a new code",
+                            onClick = actions.onResendCode,
+                            variant = NvButtonVariant.Secondary,
+                            size = NvButtonSize.Lg,
+                            fullWidth = true,
+                            enabled = !state.busy && secondsLeft == 0,
+                        )
+                        NvButton(
+                            label = "Start over",
+                            onClick = actions.onStartOver,
+                            variant = NvButtonVariant.Ghost,
+                            size = NvButtonSize.Lg,
+                            fullWidth = true,
+                            enabled = !state.busy,
+                        )
+                    }
+                }
+            }
         }
     }
 }

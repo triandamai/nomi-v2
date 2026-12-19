@@ -3,6 +3,10 @@ package ai.nomi.feature.chat.views
 import ai.nomi.designsystem.ds.Crew
 import ai.nomi.designsystem.ds.Ds
 import ai.nomi.designsystem.ds.dsFocusRing
+import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.nvCardSurface
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -19,17 +23,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import ai.nomi.designsystem.theme.NomiTheme
-
-// What the generative views draw with, in the pen's terms: text in a pen role and colour, the keyboard ring, and who
-// a view is from. The views have no pen frame of their own; they keep their layout and take the pen's tokens.
 
 private val RingWidth = 2.dp
-/** The pen's touch floor on a finger. */
 private val CoarseTarget = 44.dp
 private val RingOffset = 2.dp
 
-/** A view's text: [style] in [color] (the style's own when unspecified). */
+/** Shared v4 surface helper for generative view frames (`14dp`, `Nv.surface`, `1dp Nv.border`, `nvSpecular`). */
+@Composable
+internal fun Modifier.nvViewFrameSurface(shape: Shape = NvShapes.lg): Modifier =
+    nvCardSurface(shape = shape, fill = Nv.surface, borderColor = Nv.border, showSpecular = true)
+
+/** A view's text: [style] in [color] (the style's own when unspecified, falling back to `Nv.text`). */
 @Composable
 internal fun ViewText(
     text: String,
@@ -40,7 +44,7 @@ internal fun ViewText(
     overflow: TextOverflow = TextOverflow.Clip,
     textAlign: TextAlign? = null,
 ) {
-    val ink = if (color != Color.Unspecified) color else style.color.takeOrElse { Ds.text }
+    val ink = if (color != Color.Unspecified) color else style.color.takeOrElse { Nv.text }
     BasicText(
         text,
         modifier,
@@ -56,10 +60,10 @@ private inline fun Color.takeOrElse(block: () -> Color): Color = if (this != Col
 @Composable
 internal fun touchHeight(fine: Dp): Dp = if (NomiTheme.coarsePointer) maxOf(fine, CoarseTarget) else fine
 
-/** The pen's keyboard ring around a control of [shape], drawn while it has focus. */
+/** The keyboard ring around a control of [shape], drawn in `Nv.accent` while it has focus. */
 internal fun Modifier.viewFocusRing(shape: Shape): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    this.dsFocusRing(focused, shape, Ds.focus, RingWidth, RingOffset).onFocusChanged { focused = it.isFocused }
+    this.dsFocusRing(focused, shape, Nv.accent, RingWidth, RingOffset).onFocusChanged { focused = it.isFocused }
 }
 
 /** Who a view is from: the crew member its name ("Dana") or agent type ("money") names; Nomi otherwise. */

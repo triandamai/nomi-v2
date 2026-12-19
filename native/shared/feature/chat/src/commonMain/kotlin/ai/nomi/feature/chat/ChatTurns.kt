@@ -6,35 +6,19 @@ import ai.nomi.data.ChatState
 import ai.nomi.data.MESSAGE_STATUS_FAILED
 import ai.nomi.data.MESSAGE_STATUS_SENDING
 import ai.nomi.data.Message
+import ai.nomi.designsystem.ds.CopyGlyph
 import ai.nomi.designsystem.ds.Crew
-import ai.nomi.designsystem.ds.Ds
-import ai.nomi.designsystem.ds.DsIcon
-import ai.nomi.designsystem.ds.DsText
-import ai.nomi.designsystem.ds.blinkAlpha
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.onLongClick
-import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
 import ai.nomi.designsystem.ds.DsBottomSheet
 import ai.nomi.designsystem.ds.DsButton
 import ai.nomi.designsystem.ds.DsButtonVariant
 import ai.nomi.designsystem.ds.DsDialog
+import ai.nomi.designsystem.ds.DsIcon
 import ai.nomi.designsystem.ds.DsRule
 import ai.nomi.designsystem.ds.DsSheetTiles
-import ai.nomi.designsystem.ds.LiveStep
-import ai.nomi.designsystem.ds.MessageUser
-import ai.nomi.designsystem.ds.SendStatus
+import ai.nomi.designsystem.ds.DsSpinner
+import ai.nomi.designsystem.ds.Mascot
 import ai.nomi.designsystem.ds.SheetTile
+import ai.nomi.designsystem.ds.blinkAlpha
 import ai.nomi.designsystem.ds.chat.DateDivider
 import ai.nomi.designsystem.ds.chat.DeleteReplyDialog
 import ai.nomi.designsystem.ds.chat.FeedbackSent
@@ -42,36 +26,71 @@ import ai.nomi.designsystem.ds.chat.RegenerateChoice
 import ai.nomi.designsystem.ds.chat.ReplyFeedback
 import ai.nomi.designsystem.ds.chat.ReplyStatus
 import ai.nomi.designsystem.ds.chat.ReplyText
-import ai.nomi.designsystem.ds.mobile.ActionBar
 import ai.nomi.designsystem.ds.mobile.SheetRow
-import ai.nomi.designsystem.ds.thread.AgentReply
+import ai.nomi.designsystem.ds.rememberCopier
+import ai.nomi.designsystem.ds.thread.PHONE_BUBBLE_TAG
 import ai.nomi.designsystem.ds.thread.PhoneDislikeSheet
-import ai.nomi.designsystem.ds.thread.PhoneMessageBubble
-import ai.nomi.designsystem.ds.thread.PhonePendingMessage
 import ai.nomi.designsystem.ds.thread.Prose
-import ai.nomi.designsystem.ds.thread.ReplyBar
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.icon.NomiGlyph
+import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvShimmerText
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.nvCardSurface
+import ai.nomi.designsystem.v4.tabular
 import ai.nomi.feature.chat.blocks.ContentBlock
 import ai.nomi.feature.chat.blocks.MessageBlocks
 import ai.nomi.feature.chat.blocks.parseContentBlocks
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
@@ -80,7 +99,6 @@ import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
-import ai.nomi.designsystem.ds.thread.Dislike as PenDislike
 
 private const val ROLE_USER = "user"
 private const val FALLBACK_AGENT = "Nomi"
@@ -88,38 +106,56 @@ private const val MINUTES_PAD = 2
 private const val MONTH_CHARS = 3
 private const val ONE_DAY = 1
 private const val NOT_SENT = "not sent"
+private const val SENDING = "sending…"
 private const val RETRY = "Retry"
-/** `draft_discard`. */
 private const val DISCARD = "Discard"
-/** `mine_sheet_title`, `mine_copy`. */
 private const val MINE_TITLE = "Your message"
 private const val MINE_COPY = "Copy text"
 private const val MORE_LABEL = "More"
 private const val LIFTED_ALPHA = 0f
 private const val SHOWN_ALPHA = 1f
+private const val UNSENT_ALPHA = 0.72f
 private val NoteGap = 6.dp
 private val NoteGlyph = 12.dp
 private val CaretGap = 2.dp
 private val CaretLift = 4.dp
-private val CaretWidth = 8.dp
+private val CaretWidth = 7.dp
 private val CaretHeight = 16.dp
+private val PhoneBubbleShape = RoundedCornerShape(16.dp)
+private val RolePillShape = RoundedCornerShape(5.dp)
+private val DeskBubbleMax = 560.dp
+private val PhoneBubbleMax = 296.dp
+private val SmallIconTouchDesk = 24.dp
+private val SmallIconTouchCoarse = 36.dp
 
-/** How long a sent dislike waits for the server's answer before the form is left as it was. */
 private const val DISLIKE_WAIT_MS = 30_000L
 
-/** `gap-6` on a phone, `gap-8` on a desktop: what sits between the thread's turns. */
 internal val PhoneTurnGap = 24.dp
-internal val DeskTurnGap = 32.dp
+internal val DeskTurnGap = 28.dp
 private val UserStackGap = 6.dp
-private val ReplyStackGap = 12.dp
+private val ReplyStackGap = 11.dp
+private val PhoneReplyGap = 10.dp
 
-/** Blocks the crew posts on its own (next-step buttons, a failed run): no copy, share or rating for them. */
+private fun crewRole(agent: Crew): String = when (agent) {
+    Crew.Nomi -> "Assistant"
+    Crew.Koda -> "Builder"
+    Crew.Dana -> "Money"
+    Crew.Kala -> "Time"
+    Crew.Rena -> "Planner"
+    Crew.Tara -> "Content"
+    Crew.Maya -> "Media"
+    Crew.Raga -> "Health"
+    Crew.Personality -> "Voice"
+    Crew.Supervisor -> "Lead"
+    Crew.Iris -> "Research"
+    Crew.Sora -> "Analyst"
+}
+
 private fun isStatusOnly(blocks: List<ContentBlock>): Boolean =
     blocks.isNotEmpty() && blocks.all {
         it is ContentBlock.RunFailed || (it is ContentBlock.View && it.view is ai.nomi.feature.chat.views.ChatView.Suggestions)
     }
 
-/** Follow-up items when [message] is a standalone suggestions notice, else null. */
 private fun standaloneSuggestions(message: Message): List<String>? {
     if (message.role == ROLE_USER) return null
     val blocks = parseContentBlocks(message.contentJson)
@@ -127,7 +163,6 @@ private fun standaloneSuggestions(message: Message): List<String>? {
     return blocks.flatMap { ((it as ContentBlock.View).view as ai.nomi.feature.chat.views.ChatView.Suggestions).items }
 }
 
-/** `RegenerateMenu`'s choices on a phone, as the web's regenerate sheet lists them. */
 private val RegenerateRows: List<Triple<RegenerateStyle, NomiGlyph, String>> = listOf(
     Triple(RegenerateStyle.Again, Lucide.Refresh, "Try again"),
     Triple(RegenerateStyle.Shorter, Lucide.Minimize, "Shorter"),
@@ -135,14 +170,11 @@ private val RegenerateRows: List<Triple<RegenerateStyle, NomiGlyph, String>> = l
     Triple(RegenerateStyle.List, Lucide.List, "As a list"),
 )
 
-/** One row of the thread, in order. */
 internal sealed interface ThreadRow {
     val key: String
 
     data class Day(val label: String, override val key: String) : ThreadRow
     data class User(val message: Message) : ThreadRow { override val key get() = message.id }
-
-    /** A reply (or thinking still waiting for one); [latest] once nothing came after it, [answered] once the person replied. */
     data class Reply(val entry: ThreadEntry, val latest: Boolean, val answered: Boolean) : ThreadRow { override val key get() = entry.message.id }
     data class Suggestions(override val key: String, val items: List<String>) : ThreadRow
     data class Streaming(val turnJobId: String, val text: String, val agentType: String?) : ThreadRow { override val key get() = turnJobId }
@@ -151,7 +183,6 @@ internal sealed interface ThreadRow {
 
 private const val WORKING_KEY = "working"
 
-/** The thread's rows: a day's divider where a day starts (a phone's thread of one day has none), each turn, the turn on its way. */
 internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): List<ThreadRow> {
     val working = chat.activeAgent != null || chat.draft != null
     val entries = groupThinking(chat.messages)
@@ -185,22 +216,17 @@ internal fun threadRows(chat: ChatState, timeZone: TimeZone, phone: Boolean): Li
     return rows
 }
 
-/** What's being deleted, and how the dialog names it (null: the person's own message). */
 internal data class Deleting(val messageId: String, val name: String?)
 
-/** A phone sheet a reply opened: its actions, how to regenerate it, or what went wrong with it. */
 internal sealed interface ReplySheet {
     val message: Message
 
     data class Actions(override val message: Message, val name: String, val time: String, val latest: Boolean, val liked: Boolean) : ReplySheet
     data class Regenerate(override val message: Message) : ReplySheet
     data class Dislike(override val message: Message) : ReplySheet
-
-    /** Your own message's sheet (Message controls, step 3), its bubble lifted over the scrim; [failed] adds Discard. */
     data class Mine(override val message: Message, val time: String, val failed: Boolean) : ReplySheet
 }
 
-/** What the thread has open over it: a delete to confirm, a phone sheet. */
 @Stable
 internal class ThreadState {
     var deleting by mutableStateOf<Deleting?>(null)
@@ -210,11 +236,6 @@ internal class ThreadState {
 @Composable
 internal fun rememberThreadState(): ThreadState = remember { ThreadState() }
 
-/**
- * Waits for a dislike just sent to settle in [feedback]; true once the server took it. Called right after the send,
- * before the screen has recomposed, so the state it sees first is the one from before: it waits for any new state that
- * isn't sending, however quickly sending came and went.
- */
 internal suspend fun awaitDislike(feedback: State<Map<String, ReplyFeedbackState>>, messageId: String): Boolean {
     val before = feedback.value[messageId]
     return withTimeoutOrNull(DISLIKE_WAIT_MS) {
@@ -263,42 +284,130 @@ internal fun ThreadRowView(
         )
         is ThreadRow.Streaming -> {
             val name = row.agentType?.let(::agentName) ?: FALLBACK_AGENT
-            AgentReply(Crew.forAgentType(row.agentType), name, phone = phone) {
-                // The reply as it streams in, with the blinking caret where the next words land; a phone's at its 16.
+            val crew = Crew.forAgentType(row.agentType)
+            V4AgentTurn(crew, name, meta = null, phone = phone, working = true) {
                 if (phone) PhoneStreaming(row.text) else ReplyText(row.text, status = ReplyStatus.Streaming)
             }
         }
         is ThreadRow.Working -> {
             val crew = Crew.forAgentType(row.agent?.agentType)
             val activity = row.agent?.let { phaseActivity(it.phase, it.detail) } ?: "working"
-            AgentReply(crew, crew.displayName, phone = phone) { LiveStep("${crew.displayName} is $activity…") }
+            V4AgentTurn(crew, crew.displayName, meta = null, phone = phone, working = true) {
+                NvShimmerText(
+                    text = "${crew.displayName} is $activity…",
+                    style = NvType.meta.copy(color = Nv.text2),
+                    active = true,
+                )
+            }
         }
     }
 }
 
-/** A phone's reply as it streams: the phone's body in text, the accent caret after it. */
 @Composable
 private fun PhoneStreaming(text: String) {
     Row(verticalAlignment = Alignment.Bottom) {
-        DsText(text, Ds.phone, Ds.text, Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite })
-        Box(Modifier.padding(start = CaretGap, bottom = CaretLift).size(CaretWidth, CaretHeight).alpha(blinkAlpha()).background(Ds.accent))
+        BasicText(
+            text = text,
+            style = NvType.body.copy(fontSize = 16.sp, lineHeight = 23.sp, color = Nv.text),
+            modifier = Modifier.weight(1f, fill = false).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Box(
+            Modifier
+                .padding(start = CaretGap, bottom = CaretLift)
+                .size(CaretWidth, CaretHeight)
+                .alpha(blinkAlpha())
+                .background(Nv.accent, RoundedCornerShape(2.dp)),
+        )
     }
 }
 
-/** An agent type as a name while its reply streams (the stored message later carries the real display name). */
 private fun agentName(agentType: String): String =
     if (agentType == ActivityRepository.UNKNOWN_AGENT_TYPE || agentType == "chitchat") FALLBACK_AGENT
     else agentType.replace('_', ' ').replaceFirstChar { it.uppercase() }
 
-/** Who a reply is from (`crewIdOf`): the crew member its display name names, else the one its agent type is. */
 internal fun crewOf(message: Message): Crew =
     Crew.entries.firstOrNull { it.displayName.equals(message.agentDisplayName?.trim(), ignoreCase = true) } ?: Crew.forAgentType(message.agentType)
 
-/**
- * The person's message. On a phone: its files, then the bubble, or the pending bubble with what happened under it
- * (not sent, with Retry; on its way, just the bubble). On a desktop: `MessageUser` with its files above, the time, and
- * retry and discard while it isn't sent, delete once it is.
- */
+@Composable
+private fun V4AgentTurn(
+    agent: Crew,
+    name: String,
+    meta: String?,
+    phone: Boolean,
+    working: Boolean = false,
+    role: String = crewRole(agent),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        Modifier.fillMaxWidth().semantics { contentDescription = name },
+        verticalArrangement = Arrangement.spacedBy(if (phone) PhoneReplyGap else ReplyStackGap),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Mascot(agent = agent, size = 20.dp, working = working)
+            BasicText(
+                text = name,
+                style = NvType.control.copy(fontWeight = FontWeight.SemiBold, color = Nv.text),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Box(
+                Modifier
+                    .clip(RolePillShape)
+                    .background(Nv.surface2, RolePillShape)
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+            ) {
+                BasicText(
+                    text = role,
+                    style = NvType.meta.copy(fontSize = 10.5.sp, fontWeight = FontWeight.Medium, color = Nv.text2),
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            if (meta != null) {
+                BasicText(
+                    text = meta,
+                    style = NvType.meta.tabular().copy(fontSize = 11.5.sp, color = Nv.text3),
+                    maxLines = 1,
+                )
+            }
+        }
+        content()
+    }
+}
+
+@Composable
+private fun V4UserBubble(
+    text: String,
+    failed: Boolean,
+    lifted: Boolean,
+    phone: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val shape = if (phone) PhoneBubbleShape else NvShapes.lg
+    val borderColor = when {
+        failed -> Nv.danger.copy(alpha = 0.45f)
+        lifted -> Nv.borderStrong
+        else -> Nv.border
+    }
+    val textStyle = if (phone) {
+        NvType.body.copy(fontSize = 16.sp, lineHeight = 23.sp, color = Nv.text)
+    } else {
+        NvType.body.copy(color = Nv.text)
+    }
+    Box(
+        modifier
+            .then(if (phone) Modifier.testTag(PHONE_BUBBLE_TAG).widthIn(max = PhoneBubbleMax) else Modifier.widthIn(max = DeskBubbleMax))
+            .nvCardSurface(shape = shape, fill = Nv.surface2, borderColor = borderColor, showSpecular = true)
+            .padding(horizontal = 15.dp, vertical = 11.dp),
+    ) {
+        BasicText(text = text, style = textStyle)
+    }
+}
+
 @Composable
 private fun UserTurn(
     message: Message,
@@ -313,57 +422,115 @@ private fun UserTurn(
     val sending = message.status == MESSAGE_STATUS_SENDING
     val failed = message.status == MESSAGE_STATUS_FAILED
     val split = remember(message.content) { splitAttachments(message.content) }
-    if (phone) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(UserStackGap)) {
-            if (split.files.isNotEmpty()) MessageAttachments(split.files, phone = true)
-            if (split.text.isNotEmpty()) {
-                // A long press opens your message's sheet; its place stays, empty, while the bubble is lifted over it.
-                Box(
-                    Modifier
-                        .alpha(if (lifted) LIFTED_ALPHA else SHOWN_ALPHA)
-                        .pointerInput(onMore) { detectTapGestures(onLongPress = { onMore() }) }
-                        .semantics { onLongClick(MORE_LABEL) { onMore(); true } },
+    val copier = rememberCopier()
+    val iconTouch = if (NomiTheme.coarsePointer) SmallIconTouchCoarse else SmallIconTouchDesk
+
+    Column(
+        Modifier.fillMaxWidth(),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(UserStackGap),
+    ) {
+        if (split.files.isNotEmpty()) MessageAttachments(split.files, phone = phone)
+        if (split.text.isNotEmpty()) {
+            if (phone) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(UserStackGap),
                 ) {
-                    // On its way it's the plain bubble (online sends are quick); only a send that failed says so.
-                    if (failed) PhonePendingMessage(split.text, failed = true, onRetry, onDiscard) else PhoneMessageBubble(split.text)
+                    Box(
+                        Modifier
+                            .alpha(if (lifted) LIFTED_ALPHA else SHOWN_ALPHA)
+                            .pointerInput(onMore) { detectTapGestures(onLongPress = { onMore() }) }
+                            .semantics { onLongClick(MORE_LABEL) { onMore(); true } },
+                    ) {
+                        V4UserBubble(split.text, failed = failed, lifted = false, phone = true)
+                    }
+                    if (failed) FailedFilesNote(onRetry, onDiscard)
                 }
-            } else if (failed) {
-                FailedFilesNote(onRetry, onDiscard)
+            } else {
+                V4UserBubble(
+                    text = split.text,
+                    failed = failed,
+                    lifted = false,
+                    phone = false,
+                    modifier = Modifier.alpha(if (failed || sending) UNSENT_ALPHA else SHOWN_ALPHA),
+                )
+            }
+        } else if (failed) {
+            FailedFilesNote(onRetry, onDiscard)
+        }
+
+        if (!phone) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(NoteGap),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                when {
+                    sending -> {
+                        DsSpinner(NoteGlyph, Nv.text3)
+                        BasicText(SENDING, style = NvType.meta.copy(color = Nv.text3))
+                    }
+                    failed -> if (split.text.isNotEmpty()) {
+                        FailedFilesNote(onRetry, onDiscard)
+                    }
+                    else -> {
+                        if (split.text.isNotEmpty()) {
+                            Box(
+                                Modifier
+                                    .size(iconTouch)
+                                    .clip(NvShapes.xs)
+                                    .clickable(role = Role.Button) { copier.copy(split.text) }
+                                    .semantics { contentDescription = if (copier.copied) "Copied" else "Copy message" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CopyGlyph(copier.copied, 13.dp, if (copier.copied) Nv.accentText else Nv.text3)
+                            }
+                        }
+                        Box(
+                            Modifier
+                                .size(iconTouch)
+                                .clip(NvShapes.xs)
+                                .clickable(role = Role.Button, onClick = onDelete)
+                                .semantics { contentDescription = "Delete message" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            DsIcon(Lucide.Trash, 13.dp, Nv.text3)
+                        }
+                        BasicText(
+                            text = time,
+                            style = NvType.meta.tabular().copy(fontSize = 11.sp, color = Nv.text3),
+                        )
+                    }
+                }
             }
         }
-        return
     }
-    MessageUser(
-        text = split.text,
-        modifier = Modifier.fillMaxWidth(),
-        status = when {
-            failed -> SendStatus.Failed
-            sending -> SendStatus.Sending
-            else -> SendStatus.Sent
-        },
-        time = time,
-        onRetry = if (failed) onRetry else null,
-        onDiscard = if (failed) onDiscard else null,
-        onDelete = if (failed || sending) null else onDelete,
-        above = if (split.files.isNotEmpty()) ({ MessageAttachments(split.files) }) else null,
-    )
 }
 
-/** A message of files alone that wasn't sent: the note in danger, with Retry and Discard (there's no bubble to hold them). */
 @Composable
 private fun FailedFilesNote(onRetry: () -> Unit, onDiscard: () -> Unit) {
-    Row(horizontalArrangement = Arrangement.spacedBy(NoteGap), verticalAlignment = Alignment.CenterVertically) {
-        DsIcon(Lucide.Alert, NoteGlyph, Ds.danger)
-        DsText(NOT_SENT, Ds.label, Ds.danger)
-        DsButton(RETRY, onRetry, variant = DsButtonVariant.Ghost)
-        DsButton(DISCARD, onDiscard, variant = DsButtonVariant.GhostDanger)
+    Row(
+        Modifier.heightIn(min = if (NomiTheme.coarsePointer) 36.dp else 28.dp),
+        horizontalArrangement = Arrangement.spacedBy(NoteGap),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DsIcon(Lucide.Alert, NoteGlyph, Nv.danger)
+        BasicText(NOT_SENT, style = NvType.meta.copy(color = Nv.danger))
+        NvButton(
+            label = RETRY,
+            onClick = onRetry,
+            variant = NvButtonVariant.Ghost,
+            size = NvButtonSize.Sm,
+        )
+        NvButton(
+            label = DISCARD,
+            onClick = onDiscard,
+            variant = NvButtonVariant.Danger,
+            size = NvButtonSize.Sm,
+        )
     }
 }
 
-/**
- * A reply in `AgentReply`: how it got there, the prose or its blocks, then its actions — the `ReplyBar` on a desktop,
- * the phone's `ActionBar` (with More opening the reply's sheet).
- */
 @Composable
 private fun ReplyTurn(
     row: ThreadRow.Reply,
@@ -386,9 +553,9 @@ private fun ReplyTurn(
     val author = message.agentDisplayName ?: message.agentType ?: FALLBACK_AGENT
     val name = message.agentDisplayName ?: message.agentType?.let(::agentName) ?: FALLBACK_AGENT
     val time = clock(message.createdAt, timeZone)
-    AgentReply(crewOf(message), name, meta = time, phone = phone) {
+    V4AgentTurn(crewOf(message), name, meta = time, phone = phone, working = entry.thinkingOnly && working) {
         ActivityDisclosure(entry.thinking, steps, live = entry.thinkingOnly && working)
-        if (entry.thinkingOnly) return@AgentReply
+        if (entry.thinkingOnly) return@V4AgentTurn
         if (blocks.isEmpty()) {
             Prose(message.content, phone = phone)
         } else {
@@ -397,7 +564,7 @@ private fun ReplyTurn(
                 answered = row.answered, onSend = onSendAnswer, timeZone = timeZone, phone = phone,
             )
         }
-        if (statusOnly) return@AgentReply
+        if (statusOnly) return@V4AgentTurn
         val rated = when (message.myFeedback) {
             RATING_UP -> ReplyFeedback.Liked
             RATING_DOWN -> ReplyFeedback.Disliked
@@ -405,7 +572,7 @@ private fun ReplyTurn(
         }
         if (phone) {
             Column(verticalArrangement = Arrangement.spacedBy(ReplyStackGap)) {
-                ActionBar(
+                V4PhoneReplyActionBar(
                     text = message.content,
                     feedback = rated,
                     onLike = { replies.rate(message.id, if (rated == ReplyFeedback.Liked) null else RATING_UP) },
@@ -416,14 +583,14 @@ private fun ReplyTurn(
                 feedback.sentWithChat?.let { FeedbackSent(withChat = it) }
             }
         } else {
-            ReplyBar(
+            V4ReplyActionBar(
                 text = message.content,
                 onFeedback = { value ->
                     replies.rate(message.id, when (value) { ReplyFeedback.Liked -> RATING_UP; ReplyFeedback.Disliked -> RATING_DOWN; null -> null })
                     true
                 },
                 onDislike = { dislike ->
-                    replies.sendDislike(message.id, dislike.toFeature())
+                    replies.sendDislike(message.id, dislike)
                     dislikeSettled(message.id)
                 },
                 feedback = rated,
@@ -435,11 +602,8 @@ private fun ReplyTurn(
     }
 }
 
-private fun PenDislike.toFeature() = Dislike(reasons.map { DislikeReason.entries[it.ordinal] }, note, includeChat)
-
 private fun RegenerateChoice.Style.toFeature() = RegenerateStyle.entries[ordinal]
 
-/** What opens over the thread: deleting a reply or a message, and on a phone a reply's sheets. */
 @Composable
 internal fun ThreadOverlays(
     phone: Boolean,
@@ -454,7 +618,6 @@ internal fun ThreadOverlays(
         if (target.name != null) {
             DeleteReplyDialog(true, target.name, onDelete = delete, onDismiss = dismiss)
         } else {
-            // The web has no copy for this (en.json only has delete_reply_*), so it's ours: the person's message goes with the crew's reply to it.
             DsDialog(
                 open = true,
                 onDismiss = dismiss,
@@ -471,7 +634,6 @@ internal fun ThreadOverlays(
     val clipboard = LocalClipboardManager.current
     val close = { state.sheet = null }
     val actions = state.sheet as? ReplySheet.Actions
-    // A reply's sheet (Like & dislike, step 1): the quick tiles, then what else it can do.
     DsBottomSheet(actions != null, close, "Reply", subtitle = actions?.let { "${it.name} · ${it.time}" }) {
         if (actions != null) {
             val message = actions.message
@@ -501,7 +663,6 @@ internal fun ThreadOverlays(
         onSend = { reasons, note, includeChat ->
             dislike?.let { target ->
                 replies.sendDislike(target.message.id, Dislike(reasons.map { reason -> DislikeReason.entries[reason.ordinal] }, note, includeChat))
-                // The sheet stays, with what was picked, until the server took it; a failure leaves it to send again.
                 scope.launch {
                     if (dislikeSettled(target.message.id) && state.sheet == target) {
                         replies.closeDislike(target.message.id)
@@ -519,7 +680,7 @@ internal fun ThreadOverlays(
     val mineText = mine?.let { splitAttachments(it.message.content).text }.orEmpty()
     DsBottomSheet(
         mine != null, close, MINE_TITLE, subtitle = mine?.time,
-        lifted = if (mineText.isNotEmpty()) ({ PhoneMessageBubble(mineText, lifted = true) }) else null,
+        lifted = if (mine != null && mineText.isNotEmpty()) ({ V4UserBubble(mineText, failed = mine.failed, lifted = true, phone = true) }) else null,
     ) {
         if (mine != null) {
             SheetRow(Lucide.Copy, MINE_COPY, { clipboard.setText(AnnotatedString(mineText)); close() })
@@ -530,7 +691,6 @@ internal fun ThreadOverlays(
 
 private fun dayOf(epochMs: Long, timeZone: TimeZone): LocalDate = Instant.fromEpochMilliseconds(epochMs).toLocalDateTime(timeZone).date
 
-/** "Today", "Yesterday", or the date ("12 Nov"), as the thread's day dividers say it. */
 private fun dayLabel(day: LocalDate, timeZone: TimeZone): String {
     val today = Clock.System.now().toLocalDateTime(timeZone).date
     return when (day) {
