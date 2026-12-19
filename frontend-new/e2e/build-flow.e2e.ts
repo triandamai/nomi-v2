@@ -87,6 +87,30 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 		await expectNoOverflow(page);
 		await capture(page, 'desktop-dark-apps.png');
 
+		const themeToggle = page.locator('button[aria-label*="theme" i]:visible').first();
+		const root = page.locator('[data-nv-root]').first();
+		await expect(root).toHaveAttribute('data-theme', 'dark');
+		await expect(themeToggle).toBeVisible();
+		const [toLightResponse] = await Promise.all([
+			page.waitForResponse((res) => res.url().endsWith('/preferences') && res.request().method() === 'PUT'),
+			themeToggle.click(),
+		]);
+		expect(toLightResponse.status()).toBe(204);
+		await expect(root).toHaveAttribute('data-theme', 'light');
+		await expect(page.getByText(/Couldn['’]t save the theme/i)).toHaveCount(0);
+
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(page.getByRole('article', { name: 'warung-kopi-menu' })).toBeVisible();
+		await expect(root).toHaveAttribute('data-theme', 'light');
+
+		const [toDarkResponse] = await Promise.all([
+			page.waitForResponse((res) => res.url().endsWith('/preferences') && res.request().method() === 'PUT'),
+			themeToggle.click(),
+		]);
+		expect(toDarkResponse.status()).toBe(204);
+		await expect(root).toHaveAttribute('data-theme', 'dark');
+		await expect(page.getByText(/Couldn['’]t save the theme/i)).toHaveCount(0);
+
 		await setTheme(context, page, 'light');
 		await capture(page, 'desktop-light-apps.png');
 		await setTheme(context, page, 'dark');

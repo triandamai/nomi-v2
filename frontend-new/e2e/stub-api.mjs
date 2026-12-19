@@ -67,6 +67,14 @@ const PROJECT_SLUG_ALIASES = new Map([
 
 let buildProjectOrgId = BUILD_ORG_ID;
 let createdSeq = 1;
+const stubPreferences = {
+	theme: 'system',
+	language: 'en',
+	timezone: 'Asia/Jakarta',
+	default_agent: '',
+	enter_sends: true,
+};
+const stubPreferencesByDevice = new Map();
 
 const buildOrgs = [
 	{
@@ -1258,6 +1266,37 @@ const server = createServer((req, res) => {
 				members: org.memberList,
 				invites: [],
 			});
+		}
+		if (req.method === 'GET' && pathname === '/api/preferences') {
+			const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : '';
+			if (deviceId) {
+				const saved = stubPreferencesByDevice.get(deviceId);
+				const base = {
+					language: stubPreferences.language,
+					timezone: stubPreferences.timezone,
+					default_agent: stubPreferences.default_agent,
+					enter_sends: stubPreferences.enter_sends,
+				};
+				return sendJson(res, 200, saved ? { ...base, ...saved } : base);
+			}
+			return sendJson(res, 200, stubPreferences);
+		}
+		if (req.method === 'PUT' && pathname === '/api/preferences') {
+			const deviceId = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'] : '';
+			readJsonBody(req, (body) => {
+				const allowed = ['theme', 'language', 'timezone', 'default_agent', 'enter_sends'];
+				const patch = {};
+				for (const key of allowed) {
+					if (body && body[key] !== undefined) patch[key] = body[key];
+				}
+				if (deviceId) {
+					stubPreferencesByDevice.set(deviceId, { ...(stubPreferencesByDevice.get(deviceId) ?? {}), ...patch });
+				} else {
+					Object.assign(stubPreferences, patch);
+				}
+				res.writeHead(204).end();
+			});
+			return;
 		}
 		if (req.method === 'PUT' && pathname === '/api/preferences/project-org') {
 			readJsonBody(req, (body) => {
