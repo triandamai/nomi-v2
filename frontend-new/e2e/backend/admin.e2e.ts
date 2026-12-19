@@ -593,6 +593,9 @@ test.describe('configuration', () => {
 		const admin = await platformAdmin();
 		await signInAs(context, admin);
 		await open(page, '/admin/configuration');
+		await page.getByRole('link', { name: 'Relay', exact: true }).click();
+		await expect(page).toHaveURL(/\/admin\/configuration\/relay$/);
+		await expect(page.getByRole('heading', { level: 1, name: 'Relay' })).toBeVisible();
 		// The relay CLI's version: read only when a project's backend is built, which no test here does.
 		const relay = page.getByRole('region', { name: 'Relay' });
 		try {
@@ -612,6 +615,9 @@ test.describe('configuration', () => {
 		const admin = await platformAdmin();
 		await signInAs(context, admin);
 		await open(page, '/admin/configuration');
+		await page.getByRole('link', { name: 'File storage', exact: true }).click();
+		await expect(page).toHaveURL(/\/admin\/configuration\/storage$/);
+		await expect(page.getByRole('heading', { level: 1, name: 'File storage' })).toBeVisible();
 		const storage = page.getByRole('region', { name: 'File storage' });
 		await storage.getByLabel('Bucket').fill('nomi-e2e-no-such-bucket');
 		await storage.getByLabel('Endpoint').fill('https://s3.e2e.invalid');

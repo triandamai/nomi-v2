@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessFromGrants, accessPayload, adminAccess, areaForPath, can, editable, grantable, homeFor, navGroups, type Access } from './access';
+import { accessFromGrants, accessPayload, adminAccess, areaForPath, can, editable, grantable, homeFor, navGroups, pageForPath, type Access } from './access';
 
 describe('adminAccess', () => {
 	it('reads each admin area’s highest level from the token’s permissions', () => {
@@ -53,6 +53,9 @@ describe('pages and areas', () => {
 		expect(areaForPath('/admin/souls/agents/money')).toBe('agents');
 		expect(areaForPath('/admin/scaffolds/sveltekit')).toBe('projects');
 		expect(areaForPath('/admin/configuration')).toBe('configuration');
+		expect(areaForPath('/admin/configuration/relay')).toBe('configuration');
+		expect(areaForPath('/admin/configuration/build-runner')).toBe('configuration');
+		expect(pageForPath('/admin/configuration/relay')?.href).toBe('/admin/configuration');
 		expect(areaForPath('/admin/storage/public')).toBe('configuration');
 		expect(areaForPath('/admin/storage/migration')).toBe('configuration');
 		expect(areaForPath('/admin/integrations/apps/1/web')).toBe('integrations');
