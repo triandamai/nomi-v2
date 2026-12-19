@@ -226,4 +226,47 @@ describe('PreviewStage polish & device frames', () => {
 			host.remove();
 		}
 	});
+
+	it('renders sleek 40px browser bar with reload left, external link inside url pill, and subtle status dot right', async () => {
+		await page.viewport(1280, 800);
+		const liveHost = inRoot(840, 680, 'dark');
+		await render(PreviewStage, {
+			target: liveHost,
+			props: {
+				title: 'Warung Kopi Menu',
+				frameUrl: 'about:blank',
+				shownUrl: 'warung-kopi.apps.nomi.build',
+				openUrl: 'https://warung-kopi.apps.nomi.build',
+				liveLabel: 'live',
+			},
+		});
+
+		const bar = liveHost.querySelector('.pvs-bar') as HTMLElement;
+		const reloadBtn = liveHost.querySelector('button[aria-label="Reload"]') as HTMLButtonElement;
+		const urlPill = liveHost.querySelector('.pvs-url-pill') as HTMLElement;
+		const openLink = liveHost.querySelector('a[aria-label="Open in a new tab"]') as HTMLAnchorElement;
+		const statusEl = liveHost.querySelector('[data-sandbox-status]') as HTMLElement;
+		expect(Math.round(bar.getBoundingClientRect().height)).toBe(40);
+		expect(reloadBtn.getBoundingClientRect().right).toBeLessThanOrEqual(urlPill.getBoundingClientRect().left + 1);
+		expect(urlPill.contains(openLink)).toBe(true);
+		expect(statusEl.getBoundingClientRect().left).toBeGreaterThanOrEqual(urlPill.getBoundingClientRect().right - 1);
+		expect(statusEl.querySelector('.pvs-sb-dot')).not.toBeNull();
+		expect(statusEl.textContent?.trim()).toBe('Live');
+		liveHost.remove();
+
+		const sbHost = inRoot(840, 680, 'light');
+		await render(PreviewStage, {
+			target: sbHost,
+			props: {
+				title: 'Warung Kopi Menu',
+				frameUrl: 'about:blank',
+				sandboxOn: true,
+				sandboxPhase: 'running',
+			},
+		});
+		const sbStatus = sbHost.querySelector('[data-sandbox-status]') as HTMLElement;
+		expect(sbStatus.querySelector('.pvs-sb-dot')).not.toBeNull();
+		expect(sbStatus.textContent?.trim()).toBe('Sandbox running');
+		sbHost.remove();
+	});
 });

@@ -28,7 +28,6 @@
 	import { m } from '$lib/paraglide/messages';
 	import Icon from '$lib/ds/foundations/Icon.svelte';
 	import Mascot from '$lib/ds/agents/Mascot.svelte';
-	import Badge from '$lib/ui/primitives/Badge.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Skeleton from '$lib/ui/primitives/Skeleton.svelte';
 	import PeerCursor from '$lib/ui/blocks/PeerCursor.svelte';
@@ -195,10 +194,10 @@
 			return { label: statusLabel, tone: statusTone ?? 'neutral' };
 		}
 		if (liveLabel) {
-			return { label: liveLabel, tone: 'accent' };
+			return { label: liveLabel === 'live' ? 'Live' : liveLabel, tone: 'accent' };
 		}
 		if (sandboxOn) {
-			if (sandboxPhase === 'running') return { label: 'Running', tone: 'accent' };
+			if (sandboxPhase === 'running') return { label: 'Sandbox running', tone: 'accent' };
 			if (sandboxPhase === 'failed') return { label: 'Needs attention', tone: 'danger' };
 			if (sandboxPhase === 'stopped') return { label: 'Stopped', tone: 'neutral' };
 			if (sandboxPhase === 'building') return { label: 'Building…', tone: 'warn' };
@@ -377,40 +376,40 @@
 <div class={`pvs-root ${className}`.trim()} data-mobile-layout={mobileLayout ? 'true' : undefined}>
 	{#if showAddressBar}
 		<div class="pvs-bar">
-			<span class="pvs-status" data-sandbox-status="">
-				<Badge tone={resolvedStatus.tone} dot>{resolvedStatus.label}</Badge>
-			</span>
+			{#if onReload || effectiveState === 'populated'}
+				<button
+					type="button"
+					class="pvs-icon-btn pvs-reload-btn"
+					aria-label={m.workspace_reload()}
+					onclick={() => onReload?.()}
+				>
+					<Icon icon={RotateCw} size={13} />
+				</button>
+			{/if}
 
 			<div class="pvs-url-pill" title={resolvedShownUrl}>
 				<span class="pvs-url-text">{resolvedShownUrl}</span>
 				{#if deployLabel}
 					<span class="pvs-deploy">{deployLabel}</span>
 				{/if}
-			</div>
-
-			<div class="pvs-bar-actions">
-				{#if onReload || effectiveState === 'populated'}
-					<button
-						type="button"
-						class="pvs-icon-btn"
-						aria-label={m.workspace_reload()}
-						onclick={() => onReload?.()}
-					>
-						<Icon icon={RotateCw} size={15} />
-					</button>
-				{/if}
-
 				{#if safeOpenUrl}
 					<a
 						href={safeOpenUrl}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="pvs-icon-btn"
+						class="pvs-icon-btn pvs-url-open"
 						aria-label={m.workspace_open_tab()}
 					>
-						<Icon icon={ExternalLink} size={15} />
+						<Icon icon={ExternalLink} size={12} />
 					</a>
 				{/if}
+			</div>
+
+			<div class="pvs-bar-actions">
+				<span class="pvs-status" data-sandbox-status="" data-tone={resolvedStatus.tone}>
+					<span class="pvs-sb-dot" aria-hidden="true"></span>
+					<span class="pvs-sb-label">{resolvedStatus.label}</span>
+				</span>
 
 				{#if showDeviceSwitch}
 					<div
@@ -664,13 +663,14 @@
 
 	.pvs-bar {
 		display: flex;
-		min-height: 42px;
+		height: 40px;
+		min-height: 40px;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 8px;
-		padding: 6px 12px;
+		gap: 10px;
+		padding: 0 14px;
 		border-bottom: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-bg) 92%, transparent);
+		background: color-mix(in oklab, var(--nv-bg) 90%, transparent);
 		backdrop-filter: blur(10px);
 		min-width: 0;
 	}
@@ -679,8 +679,38 @@
 		display: inline-flex;
 		min-width: 0;
 		max-width: 100%;
-		flex-shrink: 1;
+		flex-shrink: 0;
+		align-items: center;
+		gap: 6px;
 		overflow: hidden;
+		font-size: 11.5px;
+		color: var(--nv-text-2);
+		white-space: nowrap;
+	}
+
+	.pvs-sb-dot {
+		width: 7px;
+		height: 7px;
+		flex-shrink: 0;
+		border-radius: var(--nv-r-pill);
+		background: var(--nv-text-3);
+	}
+
+	.pvs-status[data-tone='accent'] .pvs-sb-dot {
+		background: var(--nv-accent);
+	}
+
+	.pvs-status[data-tone='warn'] .pvs-sb-dot {
+		background: var(--nv-warn);
+	}
+
+	.pvs-status[data-tone='danger'] .pvs-sb-dot {
+		background: var(--nv-danger);
+	}
+
+	.pvs-sb-label {
+		overflow: hidden;
+		text-overflow: ellipsis;
 	}
 
 	.pvs-url-pill {
@@ -689,7 +719,7 @@
 		flex: 1;
 		align-items: center;
 		gap: 8px;
-		min-height: 30px;
+		height: 28px;
 		padding: 0 10px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
@@ -717,21 +747,21 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 4px;
+		gap: 8px;
 	}
 
 	.pvs-icon-btn {
 		position: relative;
 		display: inline-flex;
-		width: 32px;
-		height: 32px;
+		width: 28px;
+		height: 28px;
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		color: var(--nv-text-2);
+		border-radius: 7px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-3);
 		text-decoration: none;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -744,6 +774,13 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
+	.pvs-url-open {
+		width: 24px;
+		height: 24px;
+		margin-inline-end: -6px;
+		border-radius: var(--nv-r-xs);
+	}
+
 	.pvs-icon-btn:active {
 		transform: scale(0.97);
 	}
@@ -751,7 +788,6 @@
 	@media (hover: hover) and (pointer: fine) {
 		.pvs-icon-btn:hover {
 			background: var(--nv-surface-hover);
-			border-color: var(--nv-border-strong);
 			color: var(--nv-text);
 		}
 	}
@@ -1186,6 +1222,8 @@
 
 	@container (max-width: 540px) {
 		.pvs-bar {
+			height: auto;
+			min-height: 40px;
 			flex-wrap: wrap;
 			padding: 6px 10px;
 			gap: 6px;
@@ -1194,11 +1232,13 @@
 		.pvs-url-pill {
 			order: 3;
 			flex-basis: 100%;
+			height: auto;
 			min-height: 36px;
 		}
 
 		.pvs-bar-actions {
 			margin-inline-start: auto;
+			gap: 6px;
 		}
 
 		.pvs-desk-stage,
@@ -1229,12 +1269,27 @@
 			padding: 10px;
 		}
 
+		.pvs-url-pill {
+			min-height: 40px;
+			padding: 0 2px 0 10px;
+		}
+
 		.pvs-icon-btn {
 			width: 40px;
 			height: 40px;
 			min-width: 40px;
 			min-height: 40px;
 			border-radius: var(--nv-r-md);
+		}
+
+		.pvs-reload-btn {
+			border: 1px solid var(--nv-border);
+			background: var(--nv-surface);
+			color: var(--nv-text-2);
+		}
+
+		.pvs-url-open {
+			margin-inline-end: 0;
 		}
 
 		.pvs-device-btn {
@@ -1293,6 +1348,10 @@
 		.pvs-device-group {
 			padding: 2px;
 			gap: 1px;
+		}
+
+		.pvs-url-pill {
+			min-height: 38px;
 		}
 
 		.pvs-icon-btn,

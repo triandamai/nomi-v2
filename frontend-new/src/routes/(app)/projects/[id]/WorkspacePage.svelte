@@ -10,6 +10,7 @@
 		ChevronLeft,
 		ChevronRight,
 		Code,
+		Code2,
 		Coins,
 		Copy,
 		Database,
@@ -18,6 +19,7 @@
 		FileCode,
 		FileText,
 		Folder,
+		FolderKanban,
 		Globe,
 		History,
 		Hourglass,
@@ -204,8 +206,16 @@
 	let consoleOpen = $state(false);
 	let consoleClearedAt = $state(0);
 	let versionsOpen = $state(false);
+	let appSwitcherOpen = $state(false);
+	let splitAvailWidth = $state(0);
 	let renameDraft = $state('');
 	let inlinePanelEl = $state<HTMLElement>();
+
+	const topbarChatWidth = $derived(
+		splitAvailWidth > 0
+			? Math.round(Math.min(Math.max(270, Math.min(620, splitAvailWidth - 360)), Math.max(270, chatWidth)))
+			: Math.round(Math.min(620, Math.max(270, chatWidth))),
+	);
 
 	$effect(() => {
 		if (typeof window === 'undefined') return;
@@ -448,9 +458,6 @@
 		})(),
 	);
 
-	const statusBadgeTone = $derived<'accent' | 'warn' | 'neutral'>(
-		ws.status.tone === 'accent' ? 'accent' : ws.status.tone === 'warning' ? 'warn' : 'neutral',
-	);
 	const workspaceRole = $derived<'admin' | 'member' | 'viewer' | null>(
 		ws.role === 'admin' || ws.role === 'member' || ws.role === 'viewer' ? ws.role : null,
 	);
@@ -526,6 +533,7 @@
 						: id === 'design'
 							? m.workspace_design()
 							: m.workspace_terminal(),
+			icon: id === 'preview' ? Eye : id === 'code' ? Code2 : id === 'design' ? Palette : SquareTerminal,
 		})),
 	);
 
@@ -689,29 +697,71 @@
 			: '',
 	);
 
-	const activeSheetMeta = $derived.by<{ title: string; icon: typeof Settings } | null>(() => {
+	const activeSheetMeta = $derived.by<{ title: string; subtitle: string; icon: typeof Settings } | null>(() => {
 		if (!ws.sheet) return null;
 		switch (ws.sheet) {
 			case 'deployments':
-				return { title: m.workspace_deployments(), icon: History };
+				return {
+					title: m.workspace_deployments(),
+					subtitle: 'Every milestone is immutable and reversible with one click.',
+					icon: History,
+				};
 			case 'issues':
-				return { title: m.workspace_issues(), icon: SquareKanban };
+				return {
+					title: m.workspace_issues(),
+					subtitle: 'Send any item directly to Koda to implement.',
+					icon: SquareKanban,
+				};
 			case 'domain':
-				return { title: m.workspace_domain(), icon: Link };
+				return {
+					title: m.workspace_domain(),
+					subtitle: ws.liveUrl
+						? `Live routing and TLS for ${ws.project.name}.`
+						: `Manage domains and addresses for ${ws.project.name}.`,
+					icon: Link,
+				};
 			case 'seo':
-				return { title: m.seo_sheet_title(), icon: Search };
+				return {
+					title: m.seo_sheet_title(),
+					subtitle: `Search metadata and share preview for ${ws.project.name}.`,
+					icon: Search,
+				};
 			case 'monitor':
-				return { title: m.workspace_monitor(), icon: Activity };
+				return {
+					title: m.workspace_monitor(),
+					subtitle: `Live requests and runtime health for ${ws.project.name}.`,
+					icon: Activity,
+				};
 			case 'usage':
-				return { title: m.workspace_usage(), icon: Coins };
+				return {
+					title: m.workspace_usage(),
+					subtitle: `Token and compute usage for ${ws.project.name}.`,
+					icon: Coins,
+				};
 			case 'database':
-				return { title: m.workspace_database(), icon: Database };
+				return {
+					title: m.workspace_database(),
+					subtitle: `Manage tables and records for ${ws.project.name}.`,
+					icon: Database,
+				};
 			case 'people':
-				return { title: m.people_title(), icon: Users };
+				return {
+					title: m.people_title(),
+					subtitle: `Manage access for ${ws.project.name}.`,
+					icon: Users,
+				};
 			case 'environment':
-				return { title: m.env_title(), icon: KeyRound };
+				return {
+					title: 'Secrets',
+					subtitle: `Manage encrypted secrets for ${ws.project.name}.`,
+					icon: KeyRound,
+				};
 			case 'settings':
-				return { title: m.project_settings(), icon: Settings };
+				return {
+					title: m.project_settings(),
+					subtitle: `Manage ${ws.project.name} directly without leaving your workspace.`,
+					icon: Settings,
+				};
 		}
 	});
 
@@ -812,6 +862,7 @@
 			}
 			return;
 		}
+		if (appSwitcherOpen || versionsOpen) return;
 		if (isTablet && railOpen) {
 			event.preventDefault();
 			railOpen = false;
@@ -2707,15 +2758,54 @@
 						<span>Create new app</span>
 					</a>
 
-					<div class="ws-app-card">
-						<Mascot agent="koda" size={20} live mood={kodaMood} />
-						<div class="ws-app-card-copy">
-							<span class="ws-app-card-name">{ws.project.name}</span>
-							<span class="ws-app-card-meta">
-								<span class="ws-app-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
-								<span>{[ws.project.org_name, appVersionLabel].filter(Boolean).join(' · ')}</span>
-							</span>
-						</div>
+					<div class="ws-switcher-wrap">
+						<Popover bind:open={appSwitcherOpen} align="start" ariaLabel="Switch app">
+							{#snippet trigger()}
+								<button
+									type="button"
+									class="ws-app-card"
+									aria-haspopup="dialog"
+									aria-expanded={appSwitcherOpen}
+									onclick={() => (appSwitcherOpen = !appSwitcherOpen)}
+								>
+									<Mascot agent="koda" size={20} live mood={kodaMood} />
+									<span class="ws-app-card-copy">
+										<span class="ws-app-card-name">{ws.project.name}</span>
+										<span class="ws-app-card-meta">
+											<span class="ws-app-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
+											<span>{[ws.project.org_name, appVersionLabel].filter(Boolean).join(' · ')}</span>
+										</span>
+									</span>
+									<span class="ws-app-chevron" data-open={appSwitcherOpen ? 'true' : undefined} aria-hidden="true">
+										<Icon icon={ChevronDown} size={14} />
+									</span>
+								</button>
+							{/snippet}
+							{#snippet content()}
+								<div class="ws-switcher-menu">
+									<button
+										type="button"
+										class="ws-switcher-option"
+										data-active="true"
+										onclick={() => (appSwitcherOpen = false)}
+									>
+										<span class="ws-app-dot" data-live={ws.liveUrl ? 'true' : undefined} aria-hidden="true"></span>
+										<span class="ws-switcher-opt-name">{ws.project.name}</span>
+										<span class="ws-switcher-opt-ver">{appVersionLabel}</span>
+									</button>
+									<div class="ws-switcher-links">
+										<a href="/projects" class="ws-switcher-link" onclick={() => (appSwitcherOpen = false)}>
+											<Icon icon={FolderKanban} size={13} />
+											<span>View all apps</span>
+										</a>
+										<a href="/projects?new=1" class="ws-switcher-link" onclick={() => (appSwitcherOpen = false)}>
+											<Icon icon={Plus} size={13} />
+											<span>Create new app</span>
+										</a>
+									</div>
+								</div>
+							{/snippet}
+						</Popover>
 					</div>
 
 					<div class="ws-rail-section">
@@ -2803,20 +2893,20 @@
 			{/snippet}
 
 			{#snippet topbar()}
-				<header class="ws-topbar">
-					<div class="ws-bar-lead">
-						<button
-							type="button"
-							class="ws-tools-trigger"
-							data-rail-open={railOpen ? 'true' : undefined}
-							aria-label="Workspace tools"
-							aria-expanded={railOpen}
-							onclick={() => (railOpen = !railOpen)}
-						>
-							<Icon icon={LayoutGrid} size={15} />
-						</button>
+				<header class="ws-topbar" style:--ws-chat-w={`${topbarChatWidth}px`}>
+					<div class="ws-topbar-left">
+						<div class="ws-bar-who">
+							<button
+								type="button"
+								class="ws-tools-trigger"
+								data-rail-open={railOpen ? 'true' : undefined}
+								aria-label="Workspace tools"
+								aria-expanded={railOpen}
+								onclick={() => (railOpen = !railOpen)}
+							>
+								<Icon icon={LayoutGrid} size={15} />
+							</button>
 
-						<div class="ws-id-group">
 							<Mascot agent="koda" size={20} live mood={kodaMood} />
 							{#if ws.projectRenaming}
 								<form class="ws-rename-form" onsubmit={submitInlineRename}>
@@ -2846,179 +2936,206 @@
 									<span class="ws-project-name">{ws.project.name}</span>
 								</button>
 							{/if}
+							<span class="ws-builder-ver">{appVersionLabel}</span>
 						</div>
 
-						<div class="ws-view-tabs">
-							<Segmented
-								ariaLabel={m.workspace_views()}
-								size="sm"
-								options={stageViewOptions}
-								value={ws.view}
-								onchange={(next) => selectStageView(next as PaneView)}
-							/>
-						</div>
-
-						{#if !ws.sheet && ws.view === 'preview' && ws.frame}
-							<div class="ws-device-group">
-								<button
-									type="button"
-									class="ws-dev-btn"
-									data-active={ws.device === 'desktop' ? 'true' : undefined}
-									aria-label="Desktop preview"
-									aria-pressed={ws.device === 'desktop'}
-									onclick={() => (ws.device = 'desktop')}
-								>
-									<Icon icon={Monitor} size={14} />
-								</button>
-								<button
-									type="button"
-									class="ws-dev-btn"
-									data-active={ws.device === 'phone' ? 'true' : undefined}
-									aria-label="Mobile preview"
-									aria-pressed={ws.device === 'phone'}
-									onclick={() => (ws.device = 'phone')}
-								>
-									<Icon icon={Smartphone} size={14} />
-								</button>
-							</div>
+						{#if ws.deploy}
+							<button
+								type="button"
+								class="ws-icon-mini ws-history-btn"
+								aria-label="Open deployment history"
+								title="Open deployment history"
+								onclick={() => {
+									ws.sheet = 'deployments';
+									tabletPane = 'trailing';
+								}}
+							>
+								<Icon icon={History} size={14} />
+							</button>
 						{/if}
 					</div>
 
-					<div class="ws-bar-trail">
-						<div class="ws-tablet-pane-switch">
-							<Segmented
-								ariaLabel="Workspace pane"
-								size="sm"
-								options={[
-									{ value: 'leading', label: m.ws_chat() },
-									{ value: 'trailing', label: 'Stage' },
-								]}
-								value={tabletPane}
-								onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
-							/>
-						</div>
+					<div class="ws-topbar-right">
+						<div class="ws-stage-left">
+							<div class="ws-view-tabs">
+								<div class="ws-seg" role="radiogroup" aria-label={m.workspace_views()}>
+									{#each stageViewOptions as opt (opt.value)}
+										<button
+											type="button"
+											role="radio"
+											aria-checked={ws.view === opt.value}
+											class="ws-seg-opt"
+											data-active={ws.view === opt.value ? 'true' : undefined}
+											onclick={() => selectStageView(opt.value)}
+										>
+											<Icon icon={opt.icon} size={13} />
+											<span>{opt.label}</span>
+										</button>
+									{/each}
+								</div>
+							</div>
 
-						{#if ws.peers.length > 0}
-							<PresenceStrip
-								display="avatars"
-								members={presenceMembers}
-								followingId={ws.following}
-								ariaLabel={presenceAriaLabel}
-								menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
-								followLabel={m.presence_follow()}
-								stopFollowingLabel="Stop following"
-								youLabel={m.workspace_you()}
-								onFollow={(id) => (ws.following = id)}
-								onStopFollow={() => (ws.following = null)}
-							/>
-						{/if}
-
-						{#if ws.rows.length > 0}
-							<Popover bind:open={versionsOpen} align="end" ariaLabel={m.workspace_deployments()}>
-								{#snippet trigger()}
+							{#if !ws.sheet && ws.view === 'preview' && ws.frame}
+								<div class="ws-device-group">
 									<button
 										type="button"
-										class="ws-ver-btn"
-										aria-haspopup="dialog"
-										aria-expanded={versionsOpen}
-										onclick={() => (versionsOpen = !versionsOpen)}
+										class="ws-dev-btn"
+										data-active={ws.device === 'desktop' ? 'true' : undefined}
+										aria-label="Desktop preview"
+										aria-pressed={ws.device === 'desktop'}
+										onclick={() => (ws.device = 'desktop')}
 									>
-										<span>v{ws.liveNumber ?? ws.rows[0].version}</span>
-										<Icon icon={ChevronDown} size={12} />
+										<Icon icon={Monitor} size={14} />
 									</button>
-								{/snippet}
-								{#snippet content()}
-									<div class="ws-ver-list">
-										{#each ws.rows.slice(0, 6) as row (row.id)}
-											<button
-												type="button"
-												class="ws-ver-item"
-												data-current={row.state === 'live' ? 'true' : undefined}
-												onclick={() => {
-													versionsOpen = false;
-													ws.sheet = 'deployments';
-												}}
-											>
-												<span class="ws-ver-num">{row.number}</span>
-												<span class="ws-ver-copy">
-													<span class="ws-ver-title">{row.title}</span>
-													<span class="ws-ver-meta">{row.meta}</span>
-												</span>
-												{#if row.state === 'live'}
-													<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
-												{:else if row.state === 'failed'}
-													<Badge tone="danger">{m.deploy_state_failed()}</Badge>
-												{/if}
-											</button>
-										{/each}
-									</div>
-								{/snippet}
-							</Popover>
-						{/if}
-
-						{#if ws.liveUrl}
-							<Button variant="secondary" size="sm" ariaLabel={m.workspace_share()} onclick={() => (ws.sharing = true)}>
-								<Icon icon={Share2} size={13} />
-								<span class="ws-act-lbl">{m.workspace_share()}</span>
-							</Button>
-						{/if}
-
-						<Button
-							variant="secondary"
-							size="sm"
-							ariaLabel={m.workspace_export()}
-							onclick={() => void ws.openExport()}
-						>
-							<Icon icon={Download} size={13} />
-							<span class="ws-act-lbl">{m.workspace_export()}</span>
-						</Button>
-
-						{#if ws.role === 'viewer'}
-							{#if ws.button.state === 'publishing'}
-								<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-							{:else if ws.button.state === 'idle'}
-								<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+									<button
+										type="button"
+										class="ws-dev-btn"
+										data-active={ws.device === 'phone' ? 'true' : undefined}
+										aria-label="Mobile preview"
+										aria-pressed={ws.device === 'phone'}
+										onclick={() => (ws.device = 'phone')}
+									>
+										<Icon icon={Smartphone} size={14} />
+									</button>
+								</div>
 							{/if}
-						{:else if ws.role === 'member'}
-							{#if ws.button.state === 'publishing'}
-								<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
-							{:else if ws.mine}
-								<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
-									<Icon icon={Hourglass} size={13} />
-									<span>{m.publish_asked()}</span>
+						</div>
+
+						<div class="ws-bar-trail">
+							<div class="ws-tablet-pane-switch">
+								<Segmented
+									ariaLabel="Workspace pane"
+									size="sm"
+									options={[
+										{ value: 'leading', label: m.ws_chat() },
+										{ value: 'trailing', label: 'Stage' },
+									]}
+									value={tabletPane}
+									onchange={(next) => (tabletPane = next as 'leading' | 'trailing')}
+								/>
+							</div>
+
+							{#if ws.peers.length > 0}
+								<PresenceStrip
+									display="avatars"
+									members={presenceMembers}
+									followingId={ws.following}
+									ariaLabel={presenceAriaLabel}
+									menuLabel={m.presence_here({ count: ws.peers.length + 1 })}
+									followLabel={m.presence_follow()}
+									stopFollowingLabel="Stop following"
+									youLabel={m.workspace_you()}
+									onFollow={(id) => (ws.following = id)}
+									onStopFollow={() => (ws.following = null)}
+								/>
+							{/if}
+
+							{#if ws.rows.length > 0}
+								<Popover bind:open={versionsOpen} align="end" ariaLabel={m.workspace_deployments()}>
+									{#snippet trigger()}
+										<button
+											type="button"
+											class="ws-ver-btn"
+											aria-haspopup="dialog"
+											aria-expanded={versionsOpen}
+											onclick={() => (versionsOpen = !versionsOpen)}
+										>
+											<span>v{ws.liveNumber ?? ws.rows[0].version}</span>
+											<Icon icon={ChevronDown} size={12} />
+										</button>
+									{/snippet}
+									{#snippet content()}
+										<div class="ws-ver-list">
+											{#each ws.rows.slice(0, 6) as row (row.id)}
+												<button
+													type="button"
+													class="ws-ver-item"
+													data-current={row.state === 'live' ? 'true' : undefined}
+													onclick={() => {
+														versionsOpen = false;
+														ws.sheet = 'deployments';
+													}}
+												>
+													<span class="ws-ver-num">{row.number}</span>
+													<span class="ws-ver-copy">
+														<span class="ws-ver-title">{row.title}</span>
+														<span class="ws-ver-meta">{row.meta}</span>
+													</span>
+													{#if row.state === 'live'}
+														<Badge tone="accent" dot>{m.deploy_state_live()}</Badge>
+													{:else if row.state === 'failed'}
+														<Badge tone="danger">{m.deploy_state_failed()}</Badge>
+													{/if}
+												</button>
+											{/each}
+										</div>
+									{/snippet}
+								</Popover>
+							{/if}
+
+							{#if ws.liveUrl}
+								<Button variant="secondary" size="sm" iconOnly ariaLabel={m.workspace_share()} onclick={() => (ws.sharing = true)}>
+									<Icon icon={Share2} size={14} />
 								</Button>
-							{:else if ws.button.state === 'idle'}
-								<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
-							{:else}
-								<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
+							{/if}
+
+							<Button
+								variant="secondary"
+								size="sm"
+								iconOnly
+								ariaLabel={m.workspace_export()}
+								onclick={() => void ws.openExport()}
+							>
+								<Icon icon={Download} size={14} />
+							</Button>
+
+							{#if ws.role === 'viewer'}
+								{#if ws.button.state === 'publishing'}
+									<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+								{:else if ws.button.state === 'idle'}
+									<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+								{/if}
+							{:else if ws.role === 'member'}
+								{#if ws.button.state === 'publishing'}
+									<Badge tone="warn" dot>{m.ws_publishing({ elapsed: ws.button.elapsed })}</Badge>
+								{:else if ws.mine}
+									<Button variant="secondary" size="sm" onclick={() => (ws.mineOpen = true)}>
+										<Icon icon={Hourglass} size={13} />
+										<span>{m.publish_asked()}</span>
+									</Button>
+								{:else if ws.button.state === 'idle'}
+									<Badge tone="neutral">{m.ws_up_to_date()}</Badge>
+								{:else}
+									<Button variant="primary" size="sm" loading={ws.asking} onclick={ws.askPublish}>
+										<Icon icon={Rocket} size={13} />
+										<span>{m.publish_ask()}</span>
+									</Button>
+								{/if}
+							{:else if ws.button.state === 'ready'}
+								<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
 									<Icon icon={Rocket} size={13} />
-									<span>{m.publish_ask()}</span>
+									<span>{m.ws_publish()}</span>
+									<span class="ws-pub-badge">{ws.button.count}</span>
 								</Button>
+							{:else if ws.button.state === 'publishing'}
+								<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
+									<span class="ws-spin" aria-hidden="true"></span>
+									<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
+								</Button>
+							{:else if ws.button.state === 'failed'}
+								<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
+									<Icon icon={AlertTriangle} size={13} />
+									<span>{m.ws_publish_failed()}</span>
+								</Button>
+							{:else if ws.button.state === 'idle'}
+								<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
 							{/if}
-						{:else if ws.button.state === 'ready'}
-							<Button variant="primary" size="sm" onclick={() => (ws.confirming = true)}>
-								<Icon icon={Rocket} size={13} />
-								<span>{m.ws_publish()}</span>
-								<span class="ws-pub-badge">{ws.button.count}</span>
-							</Button>
-						{:else if ws.button.state === 'publishing'}
-							<Button variant="secondary" size="sm" onclick={() => (ws.confirming = true)}>
-								<span class="ws-spin" aria-hidden="true"></span>
-								<span>{m.ws_publishing({ elapsed: ws.button.elapsed })}</span>
-							</Button>
-						{:else if ws.button.state === 'failed'}
-							<Button variant="danger" size="sm" onclick={() => (ws.confirming = true)}>
-								<Icon icon={AlertTriangle} size={13} />
-								<span>{m.ws_publish_failed()}</span>
-							</Button>
-						{:else if ws.button.state === 'idle'}
-							<Badge tone="accent" dot>{m.ws_up_to_date()}</Badge>
-						{/if}
+						</div>
 					</div>
 				</header>
 			{/snippet}
 
-			<div class="ws-split-wrap">
+			<div class="ws-split-wrap" bind:clientWidth={splitAvailWidth}>
 				<SplitPane
 					bind:width={chatWidth}
 					min={270}
@@ -3030,13 +3147,6 @@
 					trailingLabel={m.workspace_preview()}
 				>
 					{#snippet leading()}
-						<div class="ws-chat-head">
-							<span class="ws-chat-who">
-								<Mascot agent="koda" size={16} live mood={kodaMood} />
-								<span class="ws-chat-title">{m.workspace_chat()}</span>
-							</span>
-							<Badge tone={statusBadgeTone} dot={Boolean(ws.liveUrl)}>{ws.status.label}</Badge>
-						</div>
 						<div
 							class="ws-chat-body"
 							role="presentation"
@@ -3087,13 +3197,15 @@
 									tabindex="-1"
 								>
 									<div class="ws-inline-head">
-										<span class="ws-inline-title-wrap">
+										<div class="ws-inline-title-wrap">
 											<span class="ws-inline-ic" aria-hidden="true">
 												<Icon icon={activeSheetMeta.icon} size={16} />
 											</span>
-											<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
-											<span class="ws-inline-meta">{ws.project.name}</span>
-										</span>
+											<div class="ws-inline-copy">
+												<h2 class="ws-inline-title">{activeSheetMeta.title}</h2>
+												<p class="ws-inline-sub">{activeSheetMeta.subtitle}</p>
+											</div>
+										</div>
 										<button
 											type="button"
 											class="ws-inline-close"
@@ -3774,15 +3886,122 @@
 		}
 	}
 
+	.ws-switcher-wrap {
+		position: relative;
+		width: 100%;
+	}
+
+	.ws-switcher-wrap :global(.nv-pop-wrap) {
+		display: flex;
+		width: 100%;
+	}
+
+	.ws-switcher-wrap :global(.nv-pop-panel) {
+		min-width: 100%;
+		width: 100%;
+		border-radius: 11px;
+		border: 1px solid var(--nv-border-strong);
+		padding: 6px;
+	}
+
 	.ws-app-card {
 		display: flex;
 		width: 100%;
 		align-items: center;
 		gap: 9px;
-		padding: 7px 9px;
+		padding: 8px 10px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
+		color: var(--nv-text);
+		text-align: start;
+		cursor: pointer;
+		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-app-card:hover {
+			background: var(--nv-surface);
+			border-color: var(--nv-border-strong);
+		}
+	}
+
+	.ws-app-chevron {
+		display: inline-flex;
+		flex-shrink: 0;
+		color: var(--nv-text-3);
+		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.ws-app-chevron[data-open='true'] {
+		transform: rotate(180deg);
+	}
+
+	.ws-switcher-menu {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.ws-switcher-option,
+	.ws-switcher-link {
+		display: flex;
+		width: 100%;
+		align-items: center;
+		gap: 8px;
+		padding: 7px 8px;
+		border-radius: 7px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		font-size: 12.5px;
+		text-decoration: none;
+		text-align: start;
+		cursor: pointer;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	.ws-switcher-option[data-active='true'] {
+		background: var(--nv-surface-2);
+		color: var(--nv-text);
+		font-weight: 500;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-switcher-option:hover,
+		.ws-switcher-link:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-switcher-opt-name {
+		min-width: 0;
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
+	.ws-switcher-opt-ver {
+		flex-shrink: 0;
+		font-size: 11px;
+		color: var(--nv-text-3);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ws-switcher-links {
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		margin-top: 4px;
+		padding-top: 4px;
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.ws-app-card-copy {
@@ -3950,30 +4169,99 @@
 	.ws-topbar {
 		position: relative;
 		z-index: 30;
-		display: flex;
+		display: grid;
+		grid-template-columns: calc(var(--ws-chat-w, 350px) + 1px) minmax(0, 1fr);
 		height: var(--nv-topbar-h);
-		min-height: 50px;
+		min-height: 52px;
 		flex-shrink: 0;
-		align-items: center;
-		justify-content: space-between;
-		gap: 10px;
-		padding: 0 12px;
+		align-items: stretch;
+		gap: 0;
+		padding: 0;
 		border-bottom: 1px solid var(--nv-border);
-		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
-		backdrop-filter: blur(12px);
+		background: var(--nv-bg);
 		min-width: 0;
 	}
 
-	.ws-bar-lead,
+	.ws-topbar-left {
+		box-sizing: border-box;
+		display: flex;
+		height: 100%;
+		min-width: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 0 10px 0 14px;
+		border-inline-end: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-bar-who {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		align-items: center;
+		gap: 8px;
+	}
+
+	.ws-builder-ver {
+		flex-shrink: 0;
+		padding: 1px 6px;
+		border-radius: var(--nv-r-xs);
+		background: var(--nv-surface-2);
+		color: var(--nv-text-2);
+		font-size: 11px;
+		font-weight: 600;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.ws-icon-mini {
+		display: inline-flex;
+		width: 28px;
+		height: 28px;
+		flex-shrink: 0;
+		align-items: center;
+		justify-content: center;
+		border-radius: 7px;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-3);
+		cursor: pointer;
+		touch-action: manipulation;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-icon-mini:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-topbar-right {
+		box-sizing: border-box;
+		display: flex;
+		height: 100%;
+		min-width: 0;
+		align-items: center;
+		justify-content: space-between;
+		gap: 8px;
+		padding: 0 12px;
+		background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
+		backdrop-filter: blur(12px);
+	}
+
+	.ws-stage-left,
 	.ws-bar-trail {
 		display: flex;
 		align-items: center;
-		gap: 8px;
+		gap: 6px;
 		min-width: 0;
 	}
 
-	.ws-bar-lead {
-		flex: 1;
+	.ws-stage-left {
+		flex-shrink: 0;
 	}
 
 	.ws-bar-trail {
@@ -3981,7 +4269,7 @@
 	}
 
 	.ws-bar-trail :global(.ps-trigger) {
-		padding: 2px 6px;
+		padding: 2px 4px;
 	}
 
 	.ws-bar-trail :global(.ps-stack) {
@@ -4011,15 +4299,55 @@
 		display: inline-flex;
 	}
 
-	.ws-id-group {
-		display: flex;
-		min-width: 0;
-		align-items: center;
-		gap: 6px;
-	}
-
 	.ws-view-tabs {
 		flex-shrink: 0;
+	}
+
+	.ws-seg {
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		padding: 3px;
+		border-radius: 9px;
+		border: 1px solid var(--nv-border);
+		background: var(--nv-bg);
+	}
+
+	.ws-seg-opt {
+		display: inline-flex;
+		height: 26px;
+		align-items: center;
+		justify-content: center;
+		gap: 5px;
+		padding: 0 8px;
+		border-radius: var(--nv-r-xs);
+		border: 1px solid transparent;
+		background: transparent;
+		color: var(--nv-text-3);
+		font-size: 12px;
+		font-weight: 500;
+		white-space: nowrap;
+		cursor: pointer;
+		touch-action: manipulation;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ws-seg-opt:hover {
+			color: var(--nv-text);
+		}
+	}
+
+	.ws-seg-opt[data-active='true'] {
+		border-color: var(--nv-border);
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-weight: 600;
+		box-shadow: var(--nv-specular);
 	}
 
 	.ws-device-group {
@@ -4116,7 +4444,7 @@
 
 	.ws-ver-btn {
 		display: inline-flex;
-		height: 32px;
+		height: 30px;
 		align-items: center;
 		justify-content: center;
 		gap: 5px;
@@ -4125,8 +4453,8 @@
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		color: var(--nv-text-2);
-		font-size: var(--nv-text-meta);
-		font-weight: 600;
+		font-size: 12px;
+		font-weight: 500;
 		font-variant-numeric: tabular-nums;
 		cursor: pointer;
 		touch-action: manipulation;
@@ -4261,46 +4589,54 @@
 
 	.ws-inline-head {
 		display: flex;
-		min-height: 48px;
+		min-height: 60px;
 		flex-shrink: 0;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 8px 16px;
+		padding: 16px 20px 14px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}
 
 	.ws-inline-title-wrap {
-		display: inline-flex;
+		display: flex;
 		min-width: 0;
 		flex: 1;
-		align-items: center;
-		gap: 8px;
+		align-items: flex-start;
+		gap: 10px;
 	}
 
 	.ws-inline-ic {
 		display: inline-flex;
 		flex-shrink: 0;
+		margin-top: 3px;
 		color: var(--nv-text-2);
+	}
+
+	.ws-inline-copy {
+		display: flex;
+		min-width: 0;
+		flex: 1;
+		flex-direction: column;
+		gap: 2px;
 	}
 
 	.ws-inline-title {
 		margin: 0;
-		font-size: var(--nv-text-title);
+		font-size: 17px;
 		font-weight: 600;
-		line-height: 1.3;
+		line-height: 1.25;
+		letter-spacing: -0.015em;
 		color: var(--nv-text);
-		white-space: nowrap;
 	}
 
-	.ws-inline-meta {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: var(--nv-text-meta);
-		color: var(--nv-text-3);
+	.ws-inline-sub {
+		margin: 0;
+		font-size: 13px;
+		line-height: 1.4;
+		color: var(--nv-text-2);
+		overflow-wrap: anywhere;
 	}
 
 	.ws-inline-close {
@@ -4357,31 +4693,6 @@
 
 	.ws-m-chat-pane :global(.overscroll-none) {
 		padding-bottom: env(safe-area-inset-bottom, 0px);
-	}
-
-	.ws-chat-head {
-		display: flex;
-		height: 44px;
-		flex-shrink: 0;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding: 0 14px;
-		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-bg);
-	}
-
-	.ws-chat-who {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		min-width: 0;
-	}
-
-	.ws-chat-title {
-		font-size: var(--nv-text-control);
-		font-weight: 600;
-		color: var(--nv-text);
 	}
 
 	.ws-chat-body {
@@ -4441,26 +4752,31 @@
 		overflow: hidden;
 	}
 
-	.ws-stage-empty,
 	.ws-stage-term {
+		display: flex;
+		min-height: 0;
+		flex: 1;
+		flex-direction: column;
+		padding: 0;
+		overflow: auto;
+	}
+
+	.ws-stage-empty {
 		display: flex;
 		min-height: 0;
 		flex: 1;
 		flex-direction: column;
 		padding: 20px;
 		overflow: auto;
-	}
-
-	.ws-stage-empty {
 		align-items: center;
 		justify-content: center;
 	}
 
 	.ws-console-dock {
 		flex-shrink: 0;
-		padding: 8px 12px 10px;
-		border-top: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		padding: 0;
+		border-top: 0;
+		background: transparent;
 	}
 
 	.ws-together {
@@ -5262,9 +5578,9 @@
 
 	.ws-m-console-dock {
 		flex-shrink: 0;
-		padding: 8px 12px 0;
-		border-top: 1px solid var(--nv-border);
-		background: var(--nv-bg);
+		padding: 0;
+		border-top: 0;
+		background: transparent;
 	}
 
 	.ws-m-sheet-backdrop {
@@ -5490,12 +5806,6 @@
 		display: none;
 	}
 
-	@media (max-width: 1340px) {
-		.ws-act-lbl {
-			display: none;
-		}
-	}
-
 	@media (max-width: 1023px) {
 		.ws-tools-trigger {
 			display: inline-flex;
@@ -5511,26 +5821,57 @@
 	}
 
 	@media (max-width: 900px) {
-		.ws-act-lbl {
-			display: none;
-		}
-
-		.ws-topbar {
-			gap: 6px;
+		.ws-topbar-left {
 			padding: 0 8px;
+			gap: 6px;
 		}
 
-		.ws-bar-lead,
+		.ws-topbar-right {
+			padding: 0 8px;
+			gap: 6px;
+		}
+
+		.ws-stage-left,
 		.ws-bar-trail {
 			gap: 5px;
 		}
 
-		.ws-title-btn {
+		.ws-seg-opt {
+			padding: 0 7px;
+		}
+
+		.ws-title-btn,
+		.ws-builder-ver,
+		.ws-history-btn {
 			display: none;
 		}
 	}
 
 	@media (max-width: 840px) {
+		.ws-topbar {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 6px;
+			padding: 0 8px;
+			background: color-mix(in oklab, var(--nv-surface) 88%, transparent);
+			backdrop-filter: blur(12px);
+		}
+
+		.ws-topbar-left {
+			flex: 0 1 auto;
+			padding: 0;
+			border-inline-end: 0;
+			background: transparent;
+		}
+
+		.ws-topbar-right {
+			flex: 1;
+			padding: 0;
+			background: transparent;
+			backdrop-filter: none;
+		}
+
 		.ws-tablet-pane-switch {
 			display: inline-flex;
 		}
