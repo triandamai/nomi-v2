@@ -19,6 +19,7 @@
 	import { formatGroupName, getGroupChat, mentionedAgents, rememberGroupChat, renameGroupChat } from '$lib/chat/dmThreads';
 	import { startChat } from '$lib/chat/start';
 	import { later } from '$lib/chat/later';
+	import { whenOnline } from '$lib/live/settle';
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
@@ -576,7 +577,7 @@
 			}
 			case 'SessionRenamed':
 				header.title = event.title;
-				void invalidate('app:shell');
+				whenOnline(() => void invalidate('app:shell'));
 				break;
 			case 'SessionDeleted':
 				if (!later.pending(chatId)) void goto('/chats', { replaceState: true });
@@ -592,14 +593,16 @@
 				opened(resumed) {
 					// Nothing missed is replayed: what happened meanwhile comes with a reload.
 					if (resumed && !turn.end) turn = idleTurn();
-				void readCrewAtWork();
-					void invalidate('chat:page');
+					whenOnline(() => {
+						void readCrewAtWork();
+						void invalidate('chat:page');
+					});
 					onactivity?.();
 				},
 				event: onEvent,
 				lost(code) {
 					if (code === 4401) header.signedOutDraft = '';
-					else void invalidate('chat:page');
+					else whenOnline(() => void invalidate('chat:page'));
 				},
 			},
 		});
