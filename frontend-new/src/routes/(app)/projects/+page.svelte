@@ -54,6 +54,7 @@
 	import { filterCounts, projectCards, runningFor, visibleCards, type ProjectCardData } from '$lib/projects/list';
 	import type { MoveChoices, ProjectAbout } from '$lib/server/projects';
 	import { toasts } from '$lib/toasts';
+	import ProjectCard from '$lib/ui/blocks/ProjectCard.svelte';
 	import StateBanner from '$lib/ui/blocks/StateBanner.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
@@ -612,10 +613,18 @@
 		return m.projects_menu_open();
 	}
 
-	function cardActionTone(card: ProjectCardData): 'primary' | 'secondary' | 'ghost' {
-		if (card.next === 'answer' || card.next === 'fix' || card.next === 'check') return 'primary';
+	function cardCardStatus(status: ProjectCardData['status']): 'live' | 'building' | 'draft' | 'attention' | 'failed' {
+		if (status === 'live') return 'live';
+		if (status === 'building' || status === 'importing') return 'building';
+		if (status === 'attention') return 'attention';
+		if (status === 'failed' || status === 'down') return 'failed';
+		return 'draft';
+	}
+
+	function cardActionTone(card: ProjectCardData): 'accent' | 'neutral' | 'ghost' {
+		if (card.next === 'answer' || card.next === 'fix' || card.next === 'check') return 'accent';
 		if (card.next === 'stop') return 'ghost';
-		return 'secondary';
+		return 'neutral';
 	}
 
 	function openCardSheet(card: ProjectCardData) {
@@ -1155,246 +1164,213 @@
 	{@const isLive = card.status === 'live' && !bySora}
 	{@const isMenuOpen = openMenuId === card.id}
 	<li data-project={card.id} class="pj-li">
-		<article
-			aria-label={card.name}
-			class="pj-card"
-			data-status={card.status}
-			data-menu-open={isMenuOpen || undefined}
+		<ProjectCard
+			name={card.name}
+			url={card.url ?? card.liveUrl ?? (card.kind === 'web' ? 'Not published yet' : kindLabel(card.kind))}
+			urlHref={card.url ? `https://${card.url}` : undefined}
+			href={card.href}
+			summary={card.description}
+			agent={bySora ? 'sora' : 'koda'}
+			status={cardCardStatus(card.status)}
+			statusLabel={cardPillText(card)}
+			statusTone={cardPillTone(card.status)}
+			metaItems={card.footer.split(' · ').filter(Boolean)}
+			exportLabel={m.projects_detail_export()}
+			exportHref={`${card.href}?open=export`}
+			openLabel={m.projects_menu_open()}
+			actionLabel={primaryRun ? cardActionLabel(card) : undefined}
+			actionTone={cardActionTone(card)}
+			onAction={primaryRun}
+			menuOpen={isMenuOpen}
+			titleSlot={renamingId === card.id ? cardRenameSlot : undefined}
 		>
-			<div class="card-top">
-				<div class="card-id">
-					<span class="card-mascot" aria-hidden="true">
-						<Mascot agent={bySora ? 'sora' : 'koda'} size={20} live={false} />
-					</span>
-					<div class="card-id-copy">
-						{#if renamingId === card.id}
-							<div class="pj-rename-box">
-								<input
-									bind:this={renameField}
-									bind:value={renameCardDraft}
-									type="text"
-									aria-label={m.projects_rename_label()}
-									spellcheck="false"
-									onkeydown={(event) => renameKeydown(event, card)}
-									onblur={() => (renamingId = null)}
-									class="pj-rename-input outline-none"
-								/>
-							</div>
-							<span class="pj-rename-hint">{m.projects_rename_hint()}</span>
-						{:else}
-							<h3 class="pj-name">
-								<a href={card.href} class="pj-title-link">{card.name}</a>
-							</h3>
-							{#if card.url}
-								<a href={`https://${card.url}`} target="_blank" rel="noopener noreferrer" class="card-url card-url-link">
-									{card.url}
-								</a>
-							{:else}
-								<span class="card-url">{card.liveUrl ?? (card.kind === 'web' ? 'Not published yet' : kindLabel(card.kind))}</span>
-							{/if}
-						{/if}
-					</div>
-				</div>
-
-				<div class="card-top-end">
-					<span class="st-pill" data-tone={cardPillTone(card.status)}>{cardPillText(card)}</span>
-					<div class="pj-more-wrap">
-						{#if isMobile}
-							<button
-								type="button"
-								class="pj-more-btn"
-								aria-label={m.projects_actions({ name: card.name })}
-								onclick={() => openCardSheet(card)}
-							>
-								<Icon icon={Ellipsis} size={16} />
-							</button>
-						{:else}
-							<Popover
-								bind:open={() => openMenuId === card.id, (v) => (openMenuId = v ? card.id : null)}
-								align="end"
-								ariaLabel={m.projects_actions({ name: card.name })}
-							>
-								{#snippet trigger()}
+			{#snippet menu()}
+				<div class="pj-more-wrap">
+					{#if isMobile}
+						<button
+							type="button"
+							class="pj-more-btn"
+							aria-label={m.projects_actions({ name: card.name })}
+							onclick={() => openCardSheet(card)}
+						>
+							<Icon icon={Ellipsis} size={16} />
+						</button>
+					{:else}
+						<Popover
+							bind:open={() => openMenuId === card.id, (v) => (openMenuId = v ? card.id : null)}
+							align="end"
+							ariaLabel={m.projects_actions({ name: card.name })}
+						>
+							{#snippet trigger()}
+								<button
+									type="button"
+									class="pj-more-btn"
+									aria-label={m.projects_actions({ name: card.name })}
+									aria-haspopup="menu"
+									aria-expanded={isMenuOpen}
+									onclick={() => (openMenuId = isMenuOpen ? null : card.id)}
+								>
+									<Icon icon={Ellipsis} size={16} />
+								</button>
+							{/snippet}
+							{#snippet content()}
+								<div role="menu" aria-label={card.name} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
 									<button
 										type="button"
-										class="pj-more-btn"
-										aria-label={m.projects_actions({ name: card.name })}
-										aria-haspopup="menu"
-										aria-expanded={isMenuOpen}
-										onclick={() => (openMenuId = isMenuOpen ? null : card.id)}
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onopen();
+										}}
 									>
-										<Icon icon={Ellipsis} size={16} />
+										<span class="pj-menu-ic"><Icon icon={ArrowRight} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_open()}</span>
 									</button>
-								{/snippet}
-								{#snippet content()}
-									<div role="menu" aria-label={card.name} class="pj-menu" tabindex="-1" onkeydown={menuKeydown}>
+									{#if acts.onvisit && isLive}
 										<button
 											type="button"
 											role="menuitem"
 											class="pj-menu-item"
 											onclick={() => {
 												openMenuId = null;
-												acts.onopen();
+												acts.onvisit?.();
 											}}
 										>
-											<span class="pj-menu-ic"><Icon icon={ArrowRight} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_open()}</span>
+											<span class="pj-menu-ic"><Icon icon={Globe} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_visit()}</span>
 										</button>
-										{#if acts.onvisit && isLive}
-											<button
-												type="button"
-												role="menuitem"
-												class="pj-menu-item"
-												onclick={() => {
-													openMenuId = null;
-													acts.onvisit?.();
-												}}
-											>
-												<span class="pj-menu-ic"><Icon icon={Globe} size={14} /></span>
-												<span class="pj-menu-label">{m.projects_menu_visit()}</span>
-											</button>
-										{/if}
-										<span class="pj-menu-div" role="separator"></span>
+									{/if}
+									<span class="pj-menu-div" role="separator"></span>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onrename();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Pencil} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_rename()}</span>
+										<span class="pj-menu-key">F2</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onduplicate();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Copy} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_duplicate()}</span>
+										<span class="pj-menu-key">⌘D</span>
+									</button>
+									{#if acts.onmove}
 										<button
 											type="button"
 											role="menuitem"
 											class="pj-menu-item"
 											onclick={() => {
 												openMenuId = null;
-												acts.onrename();
+												acts.onmove?.();
 											}}
 										>
-											<span class="pj-menu-ic"><Icon icon={Pencil} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_rename()}</span>
-											<span class="pj-menu-key">F2</span>
+											<span class="pj-menu-ic"><Icon icon={FolderInput} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_move()}</span>
 										</button>
+									{/if}
+									<span class="pj-menu-div" role="separator"></span>
+									{#if acts.onshare}
 										<button
 											type="button"
 											role="menuitem"
 											class="pj-menu-item"
 											onclick={() => {
 												openMenuId = null;
-												acts.onduplicate();
+												acts.onshare?.();
 											}}
 										>
-											<span class="pj-menu-ic"><Icon icon={Copy} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_duplicate()}</span>
-											<span class="pj-menu-key">⌘D</span>
+											<span class="pj-menu-ic"><Icon icon={Share2} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_share()}</span>
 										</button>
-										{#if acts.onmove}
-											<button
-												type="button"
-												role="menuitem"
-												class="pj-menu-item"
-												onclick={() => {
-													openMenuId = null;
-													acts.onmove?.();
-												}}
-											>
-												<span class="pj-menu-ic"><Icon icon={FolderInput} size={14} /></span>
-												<span class="pj-menu-label">{m.projects_menu_move()}</span>
-											</button>
-										{/if}
-										<span class="pj-menu-div" role="separator"></span>
-										{#if acts.onshare}
-											<button
-												type="button"
-												role="menuitem"
-												class="pj-menu-item"
-												onclick={() => {
-													openMenuId = null;
-													acts.onshare?.();
-												}}
-											>
-												<span class="pj-menu-ic"><Icon icon={Share2} size={14} /></span>
-												<span class="pj-menu-label">{m.projects_menu_share()}</span>
-											</button>
-										{/if}
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onexport();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Download} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_export()}</span>
+										<span class="pj-menu-key">⌘E</span>
+									</button>
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item"
+										onclick={() => {
+											openMenuId = null;
+											acts.onsettings();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Settings} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_settings()}</span>
+									</button>
+									<span class="pj-menu-div" role="separator"></span>
+									{#if acts.ontakedown && isLive}
 										<button
 											type="button"
 											role="menuitem"
 											class="pj-menu-item"
 											onclick={() => {
 												openMenuId = null;
-												acts.onexport();
+												acts.ontakedown?.();
 											}}
 										>
-											<span class="pj-menu-ic"><Icon icon={Download} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_export()}</span>
-											<span class="pj-menu-key">⌘E</span>
+											<span class="pj-menu-ic"><Icon icon={EyeOff} size={14} /></span>
+											<span class="pj-menu-label">{m.projects_menu_take_down()}</span>
 										</button>
-										<button
-											type="button"
-											role="menuitem"
-											class="pj-menu-item"
-											onclick={() => {
-												openMenuId = null;
-												acts.onsettings();
-											}}
-										>
-											<span class="pj-menu-ic"><Icon icon={Settings} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_settings()}</span>
-										</button>
-										<span class="pj-menu-div" role="separator"></span>
-										{#if acts.ontakedown && isLive}
-											<button
-												type="button"
-												role="menuitem"
-												class="pj-menu-item"
-												onclick={() => {
-													openMenuId = null;
-													acts.ontakedown?.();
-												}}
-											>
-												<span class="pj-menu-ic"><Icon icon={EyeOff} size={14} /></span>
-												<span class="pj-menu-label">{m.projects_menu_take_down()}</span>
-											</button>
-										{/if}
-										<button
-											type="button"
-											role="menuitem"
-											class="pj-menu-item pj-menu-danger"
-											onclick={() => {
-												openMenuId = null;
-												acts.ondelete();
-											}}
-										>
-											<span class="pj-menu-ic"><Icon icon={Trash2} size={14} /></span>
-											<span class="pj-menu-label">{m.projects_menu_delete()}</span>
-										</button>
-									</div>
-								{/snippet}
-							</Popover>
-						{/if}
-					</div>
+									{/if}
+									<button
+										type="button"
+										role="menuitem"
+										class="pj-menu-item pj-menu-danger"
+										onclick={() => {
+											openMenuId = null;
+											acts.ondelete();
+										}}
+									>
+										<span class="pj-menu-ic"><Icon icon={Trash2} size={14} /></span>
+										<span class="pj-menu-label">{m.projects_menu_delete()}</span>
+									</button>
+								</div>
+							{/snippet}
+						</Popover>
+					{/if}
 				</div>
+			{/snippet}
+		</ProjectCard>
+		{#snippet cardRenameSlot()}
+			<div class="pj-rename-box">
+				<input
+					bind:this={renameField}
+					bind:value={renameCardDraft}
+					type="text"
+					aria-label={m.projects_rename_label()}
+					spellcheck="false"
+					onkeydown={(event) => renameKeydown(event, card)}
+					onblur={() => (renamingId = null)}
+					class="pj-rename-input outline-none"
+				/>
 			</div>
-
-			<p class="card-desc">{card.description}</p>
-
-			<div class="card-meta">
-				{#each card.footer.split(' · ') as part, idx (idx)}
-					<span>{part}</span>
-				{/each}
-			</div>
-
-			<div class="card-actions">
-				<a href={`${card.href}?open=export`} class="ghost-btn">
-					<Icon icon={Download} size={13} />
-					<span>{m.projects_detail_export()}</span>
-				</a>
-				{#if primaryRun}
-					<button type="button" class="open-btn" data-tone={cardActionTone(card)} onclick={primaryRun}>
-						<span>{cardActionLabel(card)}</span>
-					</button>
-				{:else}
-					<a href={card.href} class="open-btn">
-						<span>{m.projects_menu_open()}</span>
-						<Icon icon={ArrowUpRight} size={13} />
-					</a>
-				{/if}
-			</div>
-		</article>
+			<span class="pj-rename-hint">{m.projects_rename_hint()}</span>
+		{/snippet}
 	</li>
 {/snippet}
 
@@ -2446,143 +2422,6 @@
 		min-width: 0;
 	}
 
-	.pj-card {
-		container-type: inline-size;
-		position: relative;
-		display: flex;
-		min-width: 0;
-		width: 100%;
-		flex-direction: column;
-		gap: 12px;
-		padding: 16px;
-		border-radius: 14px;
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
-		transition: border-color var(--nv-dur-fast) ease, background var(--nv-dur-fast) ease;
-	}
-
-	.pj-card:hover {
-		border-color: var(--nv-border-strong);
-	}
-
-	.pj-card[data-menu-open='true'] {
-		z-index: 30;
-	}
-
-	.pj-card[data-menu-open='true'] .pj-more-wrap {
-		z-index: 20;
-	}
-
-	.card-top {
-		display: flex;
-		align-items: flex-start;
-		justify-content: space-between;
-		gap: 10px;
-	}
-
-	.card-id {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		align-items: center;
-		gap: 10px;
-	}
-
-	.card-mascot {
-		display: inline-flex;
-		flex-shrink: 0;
-	}
-
-	.card-id-copy {
-		display: flex;
-		min-width: 0;
-		flex: 1;
-		flex-direction: column;
-		gap: 1px;
-	}
-
-	.pj-name {
-		margin: 0;
-		font-size: 14.5px;
-		font-weight: 600;
-		line-height: 1.3;
-		color: var(--nv-text);
-	}
-
-	.pj-title-link {
-		display: block;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		color: inherit;
-		text-decoration: none;
-	}
-
-	.pj-title-link:hover {
-		color: var(--nv-accent-text);
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.card-url {
-		display: block;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 12px;
-		color: var(--nv-text-3);
-	}
-
-	.card-url-link {
-		position: relative;
-		z-index: 2;
-		text-decoration: none;
-	}
-
-	.card-url-link:hover {
-		color: var(--nv-accent-text);
-		text-decoration: underline;
-		text-underline-offset: 2px;
-	}
-
-	.card-top-end {
-		display: inline-flex;
-		align-items: center;
-		gap: 4px;
-		flex-shrink: 0;
-	}
-
-	.st-pill {
-		display: inline-flex;
-		align-items: center;
-		padding: 2px 9px;
-		border-radius: 999px;
-		font-size: 11px;
-		font-weight: 600;
-		line-height: 1.5;
-		white-space: nowrap;
-		background: var(--nv-surface-2);
-		color: var(--nv-text-2);
-	}
-
-	.st-pill[data-tone='accent'] {
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-	}
-
-	.st-pill[data-tone='warn'] {
-		background: var(--nv-warn-soft);
-		color: var(--nv-warn);
-	}
-
-	.st-pill[data-tone='danger'] {
-		background: var(--nv-danger-soft);
-		color: var(--nv-danger);
-	}
-
 	.pj-rename-box {
 		position: relative;
 		z-index: 2;
@@ -2611,7 +2450,7 @@
 
 	.pj-more-wrap {
 		position: relative;
-		z-index: 2;
+		z-index: 20;
 		flex-shrink: 0;
 	}
 
@@ -2626,108 +2465,17 @@
 		background: transparent;
 		color: var(--nv-text-3);
 		cursor: pointer;
+		touch-action: manipulation;
+		user-select: none;
+		-webkit-user-select: none;
 		transition: background var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
 	}
 
-	.pj-more-btn:hover {
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-	}
-
-	.card-desc {
-		margin: 0;
-		flex: 1;
-		font-size: 13px;
-		line-height: 1.5;
-		color: var(--nv-text-2);
-		display: -webkit-box;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		-webkit-box-orient: vertical;
-		overflow: hidden;
-	}
-
-	.card-meta {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 12px;
-		font-size: 11.5px;
-		color: var(--nv-text-3);
-		font-variant-numeric: tabular-nums;
-	}
-
-	.card-actions {
-		position: relative;
-		z-index: 2;
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 8px;
-		padding-top: 10px;
-		border-top: 1px solid var(--nv-border);
-	}
-
-	.ghost-btn,
-	.open-btn {
-		display: inline-flex;
-		align-items: center;
-		justify-content: center;
-		gap: 6px;
-		height: 32px;
-		padding: 0 11px;
-		border-radius: 8px;
-		font-size: 12.5px;
-		font-weight: 500;
-		text-decoration: none;
-		white-space: nowrap;
-		cursor: pointer;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, color var(--nv-dur-fast) ease;
-	}
-
-	.ghost-btn {
-		border: 1px solid var(--nv-border);
-		background: transparent;
-		color: var(--nv-text-2);
-	}
-
-	.ghost-btn:hover {
-		color: var(--nv-text);
-		border-color: var(--nv-border-strong);
-	}
-
-	.open-btn {
-		border: 0;
-		background: var(--nv-surface-2);
-		color: var(--nv-text);
-	}
-
-	.open-btn:hover {
-		background: var(--nv-surface-hover);
-	}
-
-	.open-btn[data-tone='primary'] {
-		height: 32px;
-		padding: 0 12px;
-		border: 1px solid color-mix(in oklab, var(--nv-accent) 28%, transparent);
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-		font-weight: 600;
-	}
-
-	.open-btn[data-tone='primary']:hover {
-		background: color-mix(in oklab, var(--nv-accent) 18%, transparent);
-		border-color: color-mix(in oklab, var(--nv-accent) 42%, transparent);
-	}
-
-	.open-btn[data-tone='ghost'] {
-		border: 1px solid var(--nv-border);
-		background: transparent;
-		color: var(--nv-text-2);
-	}
-
-	.open-btn[data-tone='ghost']:hover {
-		color: var(--nv-text);
-		border-color: var(--nv-border-strong);
+	@media (hover: hover) and (pointer: fine) {
+		.pj-more-btn:hover {
+			background: var(--nv-surface-2);
+			color: var(--nv-text);
+		}
 	}
 
 	.pj-menu {
@@ -3149,32 +2897,6 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
-	}
-
-	@container (max-width: 340px) {
-		.card-top {
-			flex-wrap: wrap;
-		}
-
-		.card-id {
-			flex: 1 1 150px;
-		}
-
-		.card-top-end {
-			margin-inline-start: auto;
-		}
-
-		.card-actions {
-			display: grid;
-			grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
-			gap: 8px;
-		}
-
-		.ghost-btn,
-		.open-btn {
-			width: 100%;
-			min-height: 36px;
-		}
 	}
 
 	@container (max-width: 680px) {

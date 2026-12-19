@@ -365,7 +365,7 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 
 		const cardEl = liveCard.element() as HTMLElement;
 		const cardWidth = cardEl.getBoundingClientRect().width;
-		const actionsEl = cardEl.querySelector('.card-actions') as HTMLElement;
+		const actionsEl = cardEl.querySelector('.pj-actions') as HTMLElement;
 		expect(getComputedStyle(actionsEl).justifyContent).toBe('space-between');
 
 		const exportBtn = liveCard.getByRole('link', { name: 'Export' }).element() as HTMLElement;
@@ -578,5 +578,31 @@ describe('ProjectsPage (v4 Apps Hub inside ChatWorkspaceShell)', () => {
 		await page.viewport(320, 844);
 		await new Promise((r) => setTimeout(r, 50));
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(320);
+	});
+
+	it('adopts $lib/ui ProjectCard on desktop and $lib/ui MobileTabBar on mobile Apps Hub', async () => {
+		await page.viewport(1280, 800);
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData({ phone: false }) as never },
+		});
+
+		const card = page.getByRole('article', { name: 'warung-kopi' }).element() as HTMLElement;
+		expect(card.getAttribute('data-pj-card')).toBe('true');
+		expect(card.querySelector('.pj-actions')).not.toBeNull();
+
+		mockState.phone = true;
+		await page.viewport(390, 844);
+		await render(ProjectsPage, {
+			target: mountTarget(),
+			props: { data: makeData({ phone: true }) as never },
+		});
+
+		const mobileNav = document.querySelector('nav.mtb-nav[aria-label="Mobile navigation"]') as HTMLElement | null;
+		expect(mobileNav).not.toBeNull();
+		expect(document.querySelector('.cws-mobile-tabbar')).toBeNull();
+		const appsTab = mobileNav!.querySelector('[aria-current="page"]') as HTMLElement | null;
+		expect(appsTab).not.toBeNull();
+		expect(appsTab!.textContent?.trim()).toBe('Apps');
 	});
 });

@@ -49,6 +49,7 @@
 	import type { Theme } from '$lib/theme';
 	import '$lib/ui/tokens.css';
 	import AppShell from '$lib/ui/shells/AppShell.svelte';
+	import MobileTabBar, { type MobileTabId } from '$lib/ui/shells/MobileTabBar.svelte';
 	import PlanCard from '$lib/ui/blocks/PlanCard.svelte';
 	import Button from '$lib/ui/primitives/Button.svelte';
 	import Dialog from '$lib/ui/primitives/Dialog.svelte';
@@ -214,6 +215,17 @@
 	);
 
 	const path = $derived(page.url.pathname);
+	const activeMobileTab = $derived<MobileTabId>(
+		path.startsWith('/projects')
+			? 'apps'
+			: path.startsWith('/inbox')
+				? 'inbox'
+				: path.startsWith('/settings')
+					? 'settings'
+					: path.startsWith('/chat')
+						? 'crew'
+						: 'home',
+	);
 	const activeCrewQuery = $derived(page.url.searchParams.get('crew'));
 	const activeAgentQuery = $derived(page.url.searchParams.get('agent'));
 	const leaving = $derived(new Set(header.leaving.map((id) => `/chat/${id}`)));
@@ -1884,60 +1896,17 @@
 </div>
 
 {#snippet mobileTabbar()}
-	<nav class="cws-mobile-tabbar" aria-label="Mobile navigation">
-		<a
-			href="/"
-			class="cws-m-tab"
-			data-active={path === '/'}
-			aria-current={path === '/' ? 'page' : undefined}
-		>
-			<Icon icon={House} size={18} />
-			<span>Home</span>
-		</a>
-		<a
-			href="/chats"
-			class="cws-m-tab"
-			data-active={path.startsWith('/chat')}
-			aria-current={path.startsWith('/chats') ? 'page' : undefined}
-		>
-			<span class="cws-m-tab-icon">
-				<Icon icon={MessageSquare} size={18} />
-			</span>
-			<span>Crew</span>
-		</a>
-		<a
-			href="/projects"
-			class="cws-m-tab"
-			data-active={isAppsHub}
-			aria-current={isAppsHub ? 'page' : undefined}
-		>
-			<Icon icon={Layers} size={18} />
-			<span>Apps</span>
-		</a>
-		<a
-			href="/inbox"
-			class="cws-m-tab"
-			data-active={path.startsWith('/inbox')}
-			aria-current={path.startsWith('/inbox') ? 'page' : undefined}
-		>
-			<span class="cws-m-tab-icon">
-				<Icon icon={Inbox} size={18} />
-				{#if unread > 0}
-					<span class="cws-m-tab-badge" aria-label="{unread} unread">{unread}</span>
-				{/if}
-			</span>
-			<span>Inbox</span>
-		</a>
-		<a
-			href="/settings"
-			class="cws-m-tab"
-			data-active={path.startsWith('/settings')}
-			aria-current={path.startsWith('/settings') ? 'page' : undefined}
-		>
-			<Icon icon={Settings} size={18} />
-			<span>Settings</span>
-		</a>
-	</nav>
+	<MobileTabBar
+		active={activeMobileTab}
+		inboxBadge={unread}
+		hrefs={{
+			home: '/',
+			crew: '/chats',
+			apps: '/projects',
+			inbox: '/inbox',
+			settings: '/settings',
+		}}
+	/>
 {/snippet}
 
 <style>
@@ -2814,66 +2783,6 @@
 	}
 
 	@media (max-width: 768px) {
-		.cws-mobile-tabbar {
-			display: grid;
-			grid-template-columns: repeat(5, minmax(0, 1fr));
-			flex-shrink: 0;
-			padding: 6px 6px max(8px, env(safe-area-inset-bottom, 0px));
-			border-top: 1px solid var(--nv-border);
-			background: color-mix(in oklab, var(--nv-rail) 94%, transparent);
-			backdrop-filter: blur(14px);
-			-webkit-backdrop-filter: blur(14px);
-		}
-
-		.cws-m-tab {
-			display: flex;
-			flex-direction: column;
-			align-items: center;
-			justify-content: center;
-			gap: 3px;
-			min-width: 0;
-			min-height: 48px;
-			border: 0;
-			border-radius: 10px;
-			background: transparent;
-			color: var(--nv-text-3);
-			font-size: 11px;
-			font-weight: 500;
-			white-space: nowrap;
-			text-decoration: none;
-			cursor: pointer;
-			-webkit-tap-highlight-color: transparent;
-		}
-
-		.cws-m-tab[data-active='true'] {
-			color: var(--nv-accent-text);
-			font-weight: 600;
-		}
-
-		.cws-m-tab-icon {
-			position: relative;
-			display: inline-flex;
-			align-items: center;
-			justify-content: center;
-		}
-
-		.cws-m-tab-badge {
-			position: absolute;
-			top: -5px;
-			right: -9px;
-			min-width: 15px;
-			height: 15px;
-			padding: 0 4px;
-			border-radius: 999px;
-			background: var(--nv-accent);
-			color: var(--nv-accent-ink);
-			font-size: 9.5px;
-			font-weight: 700;
-			line-height: 15px;
-			text-align: center;
-			font-variant-numeric: tabular-nums;
-		}
-
 		.cws-cmd-backdrop {
 			padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 16px;
 		}
