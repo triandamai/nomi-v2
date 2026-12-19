@@ -40,6 +40,8 @@ pub enum CodeEnvironmentKind {
     BoatSandbox,
     /// Remote Linux sandbox managed by Nirvana.
     NirvanaSandbox,
+    /// Remote Linux sandbox managed by Fly.io Sprites.
+    FlySandbox,
     /// Any future or custom runtime implementation.
     Custom(&'static str),
 }
@@ -50,6 +52,7 @@ impl CodeEnvironmentKind {
             Self::WebContainer => "webcontainer",
             Self::BoatSandbox => "boat",
             Self::NirvanaSandbox => "nirvana",
+            Self::FlySandbox => "fly",
             Self::Custom(name) => name,
         }
     }

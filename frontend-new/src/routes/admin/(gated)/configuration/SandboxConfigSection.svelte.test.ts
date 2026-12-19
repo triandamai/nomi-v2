@@ -17,7 +17,7 @@ const field = (name: string, overrides: Partial<ConfigField> = {}): ConfigField 
 function sandboxSection(overrides: Record<string, Partial<ConfigField>> = {}): ConfigSection {
 	const defaults: ConfigField[] = [
 		field('enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
-		field('provider', { kind: 'choice', choices: ['boat', 'nirvana'], value: 'boat', set: true, source: 'saved' }),
+		field('provider', { kind: 'choice', choices: ['boat', 'nirvana', 'fly'], value: 'boat', set: true, source: 'saved' }),
 		field('boat_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'on', set: true, source: 'saved' }),
 		field('api_base', { env: 'BOAT_API_BASE', value: 'https://boat.dev/api/v1', set: true, source: 'saved' }),
 		field('api_key', { kind: 'secret', env: 'BOAT_API_KEY', set: true, source: 'saved' }),
@@ -26,6 +26,10 @@ function sandboxSection(overrides: Record<string, Partial<ConfigField>> = {}): C
 		field('nirvana_api_key', { kind: 'secret', env: 'NIRVANA_API_KEY', set: false, source: 'none' }),
 		field('nirvana_vm_id', { value: null, set: false, source: 'none' }),
 		field('nirvana_image', { value: null, set: false, source: 'none' }),
+		field('fly_enabled', { kind: 'choice', choices: ['off', 'on'], value: 'off', set: true, source: 'saved' }),
+		field('fly_api_base', { env: 'FLY_SPRITES_API_BASE', value: null, set: false, source: 'none' }),
+		field('fly_api_token', { kind: 'secret', env: 'FLY_SPRITES_API_TOKEN', set: false, source: 'none' }),
+		field('fly_image', { value: null, set: false, source: 'none' }),
 		field('size', { kind: 'choice', choices: ['small', 'default', 'large'], value: 'small', set: true, source: 'saved' }),
 	];
 	return {
@@ -45,10 +49,12 @@ describe('SandboxConfigSection', () => {
 		const providerInput = () => container.querySelector<HTMLInputElement>('input[name="value_provider"]');
 		const boatEnabledInput = () => container.querySelector<HTMLInputElement>('input[name="value_boat_enabled"]');
 		const nirvanaEnabledInput = () => container.querySelector<HTMLInputElement>('input[name="value_nirvana_enabled"]');
+		const flyEnabledInput = () => container.querySelector<HTMLInputElement>('input[name="value_fly_enabled"]');
 
 		expect(providerInput()?.value).toBe('boat');
 		expect(boatEnabledInput()?.value).toBe('on');
 		expect(nirvanaEnabledInput()?.value).toBe('off');
+		expect(flyEnabledInput()?.value).toBe('off');
 
 		const boatToggle = page.getByRole('switch', { name: 'Enable boat.dev' });
 		await expect.element(boatToggle).toHaveAttribute('aria-checked', 'true');
@@ -64,8 +70,14 @@ describe('SandboxConfigSection', () => {
 		await nirvanaToggle.click();
 		expect(nirvanaEnabledInput()?.value).toBe('on');
 
-		await page.getByRole('radio', { name: 'Nirvana' }).click();
-		expect(providerInput()?.value).toBe('nirvana');
+		await page.getByRole('tab', { name: 'Fly.io' }).click();
+		const flyToggle = page.getByRole('switch', { name: 'Enable Fly.io' });
+		await expect.element(flyToggle).toHaveAttribute('aria-checked', 'false');
+		await flyToggle.click();
+		expect(flyEnabledInput()?.value).toBe('on');
+
+		await page.getByRole('radio', { name: 'Fly.io' }).click();
+		expect(providerInput()?.value).toBe('fly');
 	});
 
 	it('renders read-only controls when the admin cannot manage configuration', async () => {

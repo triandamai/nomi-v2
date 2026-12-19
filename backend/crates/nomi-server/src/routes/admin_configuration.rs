@@ -256,26 +256,65 @@ pub async fn test_hosting(
         }
     }
     let section = config::Section::from_pairs(merged);
-    let Some(cf_cfg) = crate::configuration::cloudflare_from_section(&section, false) else {
-        return Ok(Json(TestStorageResponse {
-            success: false,
-            message: "Cloudflare Account ID and API Token are required.".to_string(),
-        }));
-    };
+    match config::hosting_provider(&section) {
+        config::HostingProvider::Fly => {
+            let Some(fly_cfg) = crate::configuration::fly_from_section(&section, false) else {
+                return Ok(Json(TestStorageResponse {
+                    success: false,
+                    message: "Fly.io API Token and Org Slug are required.".to_string(),
+                }));
+            };
+            let client = nomi_fly::FlyClient::new(&state.http_client, &fly_cfg);
+            match client.verify_access().await {
+                Ok(list) => Ok(Json(TestStorageResponse {
+                    success: true,
+                    message: format!(
+                        "Connected to Fly.io organization '{}' ({} app(s)).",
+                        fly_cfg.org_slug, list.total_apps
+                    ),
+                })),
+                Err(err) => Ok(Json(TestStorageResponse {
+                    success: false,
+                    message: err.to_string(),
+                })),
+            }
+        }
+        config::HostingProvider::Cloudflare => {
+            let Some(cf_cfg) = crate::configuration::cloudflare_from_section(&section, false) else {
+                return Ok(Json(TestStorageResponse {
+                    success: false,
+                    message: "Cloudflare Account ID and API Token are required.".to_string(),
+                }));
+            };
 
-    let client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
-    match client.verify_namespace().await {
-        Ok(_) => Ok(Json(TestStorageResponse {
-            success: true,
-            message: format!(
-                "Connected to Cloudflare Workers for Platforms dispatch namespace '{}'.",
-                cf_cfg.dispatch_namespace
-            ),
-        })),
-        Err(err) => Ok(Json(TestStorageResponse {
-            success: false,
-            message: err.to_string(),
-        })),
+            let client = nomi_cloudflare::CloudflareClient::new(&state.http_client, &cf_cfg);
+            match client.verify_namespace().await {
+                Ok(_) => Ok(Json(TestStorageResponse {
+                    success: true,
+                    message: format!(
+                        "Connected to Cloudflare Workers for Platforms dispatch namespace '{}'.",
+                        cf_cfg.dispatch_namespace
+                    ),
+                })),
+                Err(err) => Ok(Json(TestStorageResponse {
+                    success: false,
+                    message: err.to_string(),
+                })),
+            }
+        }
+        config::HostingProvider::Shipyard => {
+            if state.shipyard.is_some() {
+                Ok(Json(TestStorageResponse {
+                    success: true,
+                    message: "Shipyard hosting is configured on this server.".to_string(),
+                }))
+            } else {
+                Ok(Json(TestStorageResponse {
+                    success: false,
+                    message: "Shipyard isn't configured on this server.".to_string(),
+                }))
+            }
+        }
     }
 }
 

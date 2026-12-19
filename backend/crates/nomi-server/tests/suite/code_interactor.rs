@@ -9,7 +9,8 @@ use nomi_agent_core::code_interactor::{
     ReadFileResult,
 };
 use nomi_server::code_interactor::{
-    BoatCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor, WebContainerInteractor,
+    BoatCodeInteractor, FlyCodeInteractor, NirvanaCodeInteractor, RoutingCodeInteractor,
+    WebContainerInteractor,
 };
 use nomi_server::configuration::SandboxBackend;
 use sqlx::PgPool;
@@ -100,10 +101,30 @@ async fn routing_interactor_preserves_files_and_preview_across_webcontainer_boat
     assert!(nirvana_preview.ready);
     assert_eq!(nirvana_preview.url.as_deref(), Some("https://nirvana-preview.test"));
 
+    // 4. Admin switches backend to Fly.io Sprites; files and preview URL remain seamless.
+    sqlx::query("UPDATE project_sandboxes SET provider = 'fly', preview_url = 'https://fly-demo.sprites.app' WHERE project_id = $1")
+        .bind(project_id)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let fly_router = RoutingCodeInteractor::new(pool.clone(), storage.clone()).for_tests(
+        SandboxBackend::Fly { image: None },
+        FAST_POLL,
+        FAST_CAP,
+    );
+    assert_eq!(fly_router.environment_kind(project_id).await, CodeEnvironmentKind::FlySandbox);
+    let fly_preview = fly_router.get_preview_url(ctx).await.unwrap();
+    assert_eq!(fly_preview.kind, CodeEnvironmentKind::FlySandbox);
+    assert!(fly_preview.ready);
+    assert_eq!(fly_preview.url.as_deref(), Some("https://fly-demo.sprites.app"));
+
     // Explicit provider interactors also share canonical workspace state.
     let boat = BoatCodeInteractor::new(pool.clone(), storage.clone());
-    let nirvana = NirvanaCodeInteractor::new(pool.clone(), storage);
+    let nirvana = NirvanaCodeInteractor::new(pool.clone(), storage.clone());
+    let fly = FlyCodeInteractor::new(pool.clone(), storage);
     assert_eq!(boat.read_file(ctx, "src/routes/+page.svelte").await.unwrap().format_for_agent("src/routes/+page.svelte"), "<h1>V2</h1>");
+    assert_eq!(fly.read_file(ctx, "src/routes/+page.svelte").await.unwrap().format_for_agent("src/routes/+page.svelte"), "<h1>V2</h1>");
     let deleted = nirvana.delete_file(ctx, "src/routes/+page.svelte").await.unwrap();
     assert!(deleted.existed);
     assert_eq!(wc.read_file(ctx, "src/routes/+page.svelte").await.unwrap(), ReadFileResult::NotFound);

@@ -660,13 +660,22 @@ pub(crate) async fn relay_settings(deps: &Deps<'_>, url: &str, env: &str) -> Res
     } else {
         Vec::new()
     };
-    if config::hosting_provider(&hosting) == config::HostingProvider::Cloudflare {
-        if let Some(base) = domains.get("apps_base_domain").filter(|b| !b.is_empty()) {
-            let dot_base = format!(".{base}");
-            if !origins.contains(&dot_base) {
-                origins.push(dot_base);
+    match config::hosting_provider(&hosting) {
+        config::HostingProvider::Cloudflare => {
+            if let Some(base) = domains.get("apps_base_domain").filter(|b| !b.is_empty()) {
+                let dot_base = format!(".{base}");
+                if !origins.contains(&dot_base) {
+                    origins.push(dot_base);
+                }
             }
         }
+        config::HostingProvider::Fly => {
+            let dot_fly = ".fly.dev".to_string();
+            if !origins.contains(&dot_fly) {
+                origins.push(dot_fly);
+            }
+        }
+        config::HostingProvider::Shipyard => {}
     }
     let mut settings = json!({
         "public_domain": host,

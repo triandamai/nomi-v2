@@ -44,6 +44,7 @@
 	const savedProviderEnabled = $derived<Record<SandboxProvider, boolean>>({
 		boat: sandboxProviderEnabled(fieldsByName, 'boat'),
 		nirvana: sandboxProviderEnabled(fieldsByName, 'nirvana'),
+		fly: sandboxProviderEnabled(fieldsByName, 'fly'),
 	});
 	const savedLive = $derived(savedEnabled && savedProviderEnabled[savedProvider]);
 
@@ -57,6 +58,7 @@
 		return {
 			boat: sandboxProviderEnabled(map, 'boat'),
 			nirvana: sandboxProviderEnabled(map, 'nirvana'),
+			fly: sandboxProviderEnabled(map, 'fly'),
 		};
 	};
 
@@ -152,13 +154,15 @@
 			<div class="flex flex-wrap items-center gap-2.5">
 				<span class="text-caption font-medium text-text-2">{m.admin_cfg_sandbox_active_provider()}</span>
 				{#if canManage}
-					<Segmented
-						label={m.admin_cfg_sandbox_active_provider()}
-						options={providerOptions}
-						value={activeProvider}
-						surface="bg"
-						onchange={selectActiveProvider}
-					/>
+					<div class="max-w-full overflow-x-auto">
+						<Segmented
+							label={m.admin_cfg_sandbox_active_provider()}
+							options={providerOptions}
+							value={activeProvider}
+							surface="bg"
+							onchange={selectActiveProvider}
+						/>
+					</div>
 				{:else}
 					<Tag kind="neutral" label={sandboxProviderLabel(activeProvider)} />
 				{/if}
