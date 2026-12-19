@@ -2139,3 +2139,91 @@ public struct CliHelperCommand: Codable, Sendable, Equatable, Identifiable {
         self.description = description
     }
 }
+
+/// Server connection mode used by `LabAPIClient`.
+public enum ConnectionMode: String, Codable, Sendable, CaseIterable, Identifiable {
+    case local
+    case portal
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .local:
+            return "Local"
+        case .portal:
+            return "Nomi Portal"
+        }
+    }
+}
+
+/// Authenticated Nomi Portal user returned by `/api/sora-labs/auth/login`.
+public struct PortalUser: Codable, Sendable, Equatable {
+    public let id: Int
+    public let email: String
+    public let name: String
+    public let role: String?
+    public let memberId: Int?
+
+    public init(
+        id: Int,
+        email: String,
+        name: String,
+        role: String? = nil,
+        memberId: Int? = nil
+    ) {
+        self.id = id
+        self.email = email
+        self.name = name
+        self.role = role
+        self.memberId = memberId
+    }
+}
+
+/// Login response returned by `POST /api/sora-labs/auth/login`.
+public struct PortalAuthResponse: Codable, Sendable, Equatable {
+    public let ok: Bool
+    public let token: String
+    public let tokenId: Int?
+    public let user: PortalUser
+
+    public enum CodingKeys: String, CodingKey {
+        case ok
+        case token
+        case tokenId = "token_id"
+        case user
+    }
+
+    public init(ok: Bool, token: String, tokenId: Int? = nil, user: PortalUser) {
+        self.ok = ok
+        self.token = token
+        self.tokenId = tokenId
+        self.user = user
+    }
+}
+
+/// Non-password session metadata persisted in Application Support with mode 0600.
+public struct SavedLabSession: Codable, Sendable, Equatable {
+    public let connectionMode: ConnectionMode
+    public let serverURL: String
+    public let portalToken: String
+    public let portalEmail: String
+    public let portalUserName: String
+    public let expertRole: String
+
+    public init(
+        connectionMode: ConnectionMode,
+        serverURL: String,
+        portalToken: String,
+        portalEmail: String,
+        portalUserName: String,
+        expertRole: String
+    ) {
+        self.connectionMode = connectionMode
+        self.serverURL = serverURL
+        self.portalToken = portalToken
+        self.portalEmail = portalEmail
+        self.portalUserName = portalUserName
+        self.expertRole = expertRole
+    }
+}

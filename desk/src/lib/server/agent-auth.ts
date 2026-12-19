@@ -26,7 +26,8 @@ const mapToken = (r: Row): AgentToken => ({
 });
 
 export function isAgentApiPath(pathname: string): boolean {
-	return /^\/api\/(mcp|agent-tasks(\/[a-z-]+)?)\/?$/.test(pathname);
+	if (/^\/api\/sora-labs\/auth\/login\/?$/.test(pathname)) return false;
+	return /^\/api\/(mcp|agent-tasks(\/[a-z-]+)?|sora-labs(\/.*)?)\/?$/.test(pathname);
 }
 
 export function agentBearer(request: Request): string | null {

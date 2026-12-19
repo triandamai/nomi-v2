@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
 	buildRejectionCoachDigest,
@@ -11,6 +13,7 @@ import {
 } from './expert-votes.mjs';
 import { buildBlindPairs, evaluatePromotion, measureBudget } from './gate.mjs';
 import { createSoraLabsServer } from './server.mjs';
+import { loginToPortal, pullFromPortal, pushToPortal, resolvePortalAuth } from './sync.mjs';
 import { runJudgeCalibrationTest, runTournament } from './tournament.mjs';
 import { cleanupCandidateWorktree, createCandidateWorktree, diffCandidateWorktree } from './worktree.mjs';
 
@@ -526,6 +529,175 @@ async function cmdJudgeTest(flags) {
 	return report.passed ? 0 : 1;
 }
 
+async function promptPasswordMasked(promptText = 'Password: ') {
+	if (!process.stdin.isTTY) {
+		return new Promise((resolve, reject) => {
+			let data = '';
+			process.stdin.setEncoding('utf8');
+			process.stdin.on('data', (chunk) => {
+				data += chunk;
+			});
+			process.stdin.on('end', () => {
+				const firstLine = data.split(/\r?\n/, 1)[0] || '';
+				resolve(firstLine);
+			});
+			process.stdin.on('error', reject);
+		});
+	}
+
+	return new Promise((resolve, reject) => {
+		const rl = readline.createInterface({ input: process.stdin, output: process.stderr, terminal: true });
+		const onData = (char) => {
+			const str = char.toString('utf8');
+			if (str === '\r' || str === '\n' || str === '\u0004') {
+				cleanup();
+				process.stderr.write('\n');
+				resolve(password);
+				return;
+			}
+			if (str === '\u0003') {
+				cleanup();
+				process.stderr.write('\n');
+				reject(new Error('Login cancelled.'));
+				return;
+			}
+			if (str === '\u007f' || str === '\b') {
+				password = password.slice(0, -1);
+				return;
+			}
+			password += str;
+		};
+		const cleanup = () => {
+			process.stdin.removeListener('data', onData);
+			if (process.stdin.isTTY) process.stdin.setRawMode(false);
+			rl.close();
+		};
+		let password = '';
+		process.stderr.write(promptText);
+		process.stdin.setRawMode(true);
+		process.stdin.resume();
+		process.stdin.on('data', onData);
+	});
+}
+
+async function cmdLogin(flags) {
+	const root = flags.root ? path.resolve(String(flags.root)) : DEFAULT_REPO_ROOT;
+	const { portalUrl, sessionPath } = resolvePortalAuth(flags, process.env, root);
+	const email = flags.email && flags.email !== true ? String(flags.email) : '';
+	const password = flags.password && flags.password !== true
+		? String(flags.password)
+		: process.env.NOMI_PORTAL_PASSWORD
+			? String(process.env.NOMI_PORTAL_PASSWORD)
+			: await promptPasswordMasked('Portal password: ');
+	const deviceName = flags['device-name'] && flags['device-name'] !== true
+		? String(flags['device-name'])
+		: os.hostname();
+
+	const result = await loginToPortal({
+		portalUrl,
+		email,
+		password,
+		deviceName,
+		sessionPath,
+	});
+
+	const safeOutput = {
+		ok: result.ok,
+		portal_url: result.portal_url,
+		user: result.user,
+		session_path: sessionPath,
+	};
+	if (flags.json) {
+		console.log(JSON.stringify(safeOutput, null, 2));
+		return 0;
+	}
+
+	console.log(`Logged in to ${result.portal_url} as ${result.user.email || email}`);
+	console.log(`Session saved to ${sessionPath} (mode 0600)`);
+	return 0;
+}
+
+async function cmdSync(positional, flags) {
+	const action = positional[1];
+	const root = flags.root ? path.resolve(String(flags.root)) : DEFAULT_REPO_ROOT;
+	const { portalUrl, token } = resolvePortalAuth(flags, process.env, root);
+
+	if (action === 'push') {
+		const referencesDir = flags['references-dir'] && flags['references-dir'] !== true
+			? path.resolve(String(flags['references-dir']))
+			: path.join(root, '.sora-lab/references');
+		const votesDir = flags['votes-dir'] && flags['votes-dir'] !== true
+			? path.resolve(String(flags['votes-dir']))
+			: path.join(root, '.sora-lab/votes');
+		const tournamentsDir = flags['tournaments-dir'] && flags['tournaments-dir'] !== true
+			? path.resolve(String(flags['tournaments-dir']))
+			: path.join(root, '.sora-lab/tournaments');
+		const cacheDir = flags['cache-dir'] && flags['cache-dir'] !== true
+			? path.resolve(String(flags['cache-dir']))
+			: path.join(root, '.sora-lab/cache/webp');
+		const concurrency = flags.concurrency !== undefined ? Number(flags.concurrency) : 4;
+		if (!Number.isFinite(concurrency) || concurrency < 1) {
+			throw new Error(`Invalid --concurrency "${flags.concurrency}"`);
+		}
+
+		const result = await pushToPortal({
+			portalUrl,
+			token,
+			referencesDir,
+			votesDir,
+			tournamentsDir,
+			cacheDir,
+			force: Boolean(flags.force),
+			concurrency,
+		});
+
+		if (flags.json) {
+			console.log(JSON.stringify(result, null, 2));
+			return result.ok ? 0 : 1;
+		}
+
+		console.log(`Sora Sync Push (${result.ok ? 'OK' : 'PARTIAL'})`);
+		console.log(`- References: ${result.references_uploaded} uploaded, ${result.references_skipped} skipped (${result.references_total} total)`);
+		console.log(`- Tournament synced: ${result.tournament_synced ? 'yes' : 'no'}`);
+		console.log(`- Votes: ${result.votes_sent} sent (${result.votes_imported} imported, ${result.votes_skipped} skipped)`);
+		if (result.errors.length > 0) {
+			console.log(`- Errors: ${result.errors.length}`);
+			for (const err of result.errors.slice(0, 10)) {
+				console.log(`  * [${err.stage}${err.slug ? `:${err.slug}` : ''}] ${err.error}`);
+			}
+		}
+		return result.ok ? 0 : 1;
+	}
+
+	if (action === 'pull') {
+		const votesDir = flags['votes-dir'] && flags['votes-dir'] !== true
+			? path.resolve(String(flags['votes-dir']))
+			: path.join(root, '.sora-lab/votes');
+		const outDir = flags['out-dir'] && flags['out-dir'] !== true
+			? path.resolve(String(flags['out-dir']))
+			: path.join(root, '.sora-lab');
+
+		const result = await pullFromPortal({
+			portalUrl,
+			token,
+			votesDir,
+			outDir,
+		});
+
+		if (flags.json) {
+			console.log(JSON.stringify(result, null, 2));
+			return 0;
+		}
+
+		console.log('Sora Sync Pull (OK)');
+		console.log(`- Votes: ${result.votes_added} added, ${result.votes_skipped} skipped (${result.votes_pulled} pulled)`);
+		console.log(`- Leaderboard: ${result.leaderboard_path}`);
+		return 0;
+	}
+
+	throw new Error('Usage: sync <push|pull> [--url URL] [--token TOKEN] [--json]');
+}
+
 function printUsage() {
 	console.log(`Usage: node eval/sora-lab/cli.mjs <subcommand> [options]
 
@@ -542,7 +714,10 @@ Subcommands:
   verify --reference REF --candidate CAND [--mode MODE] [--out FILE] [--llm-url URL]
   seed-batch [--calibrate-5] [--limit N] [--concurrency N] [--out DIR] [--offline-synth] [--resume]
   tournament [--references-dir DIR] [--votes-dir DIR] [--out-dir DIR] [--pod-size 10] [--finalists 10] [--seed 20261219] [--judge forensic|agy] [--resume] [--expert-id ai-judge-koth] [--json]
-  judge-test [--references-dir DIR] [--judge forensic] [--json]`);
+  judge-test [--references-dir DIR] [--judge forensic] [--json]
+  login --url URL --email EMAIL [--password PW] [--device-name NAME] [--session-path FILE] [--json]
+  sync push [--url URL] [--token TOKEN] [--references-dir DIR] [--votes-dir DIR] [--tournaments-dir DIR] [--force] [--concurrency 4] [--json]
+  sync pull [--url URL] [--token TOKEN] [--votes-dir DIR] [--out-dir DIR] [--json]`);
 }
 
 export function runCli(argv) {
@@ -575,6 +750,10 @@ export function runCli(argv) {
 			return cmdTournament(flags);
 		case 'judge-test':
 			return cmdJudgeTest(flags);
+		case 'login':
+			return cmdLogin(flags);
+		case 'sync':
+			return cmdSync(positional, flags);
 		default:
 			printUsage();
 			return subcommand ? 1 : 0;

@@ -93,8 +93,35 @@ public final class LabAPIClient {
     public var lanPin: String
     public var expertId: String
     public var expertRole: String
+    public var connectionMode: ConnectionMode = .local
+    public var portalToken: String = ""
+    public var portalEmail: String = ""
+    public var portalUserName: String = ""
     public var connectionState: LabConnectionState = .idle
     public var lastErrorMessage: String?
+
+    public var isSignedInToPortal: Bool {
+        connectionMode == .portal && !portalToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var connectionBadgeLabel: String {
+        guard connectionMode == .portal else {
+            return connectionState.statusLabel
+        }
+        switch connectionState {
+        case .connected(let health):
+            if let count = health.referenceCount {
+                return "Portal · \(count) sites"
+            }
+            return "Portal · Connected"
+        case .idle, .checking:
+            return isSignedInToPortal ? "Portal · Checking…" : "Portal · Sign in"
+        case .offline:
+            return isSignedInToPortal ? "Portal · Offline" : "Portal · Sign in"
+        case .offlinePreview:
+            return "Sample data"
+        }
+    }
 
     private let loader: LabDataLoader
     private let decoder: JSONDecoder
@@ -121,20 +148,39 @@ public final class LabAPIClient {
 
     /// Builds a validated endpoint URL relative to `serverURL`.
     public func buildURL(path: String, queryItems: [URLQueryItem] = []) throws -> URL {
-        let trimmedBase = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        try Self.buildEndpointURL(
+            base: serverURL,
+            path: path,
+            queryItems: queryItems,
+            rewritePortalPrefix: connectionMode == .portal
+        )
+    }
+
+    private static func buildEndpointURL(
+        base: String,
+        path: String,
+        queryItems: [URLQueryItem] = [],
+        rewritePortalPrefix: Bool
+    ) throws -> URL {
+        let trimmedBase = base.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedBase.isEmpty, var components = URLComponents(string: trimmedBase) else {
-            throw LabAPIError.invalidServerURL(serverURL)
+            throw LabAPIError.invalidServerURL(base)
         }
         guard let scheme = components.scheme?.lowercased(), scheme == "http" || scheme == "https",
               components.host != nil
         else {
-            throw LabAPIError.invalidServerURL(serverURL)
+            throw LabAPIError.invalidServerURL(base)
         }
 
         let normalizedBasePath = components.path.hasSuffix("/")
             ? String(components.path.dropLast())
             : components.path
-        let normalizedSuffix = path.hasPrefix("/") ? path : "/\(path)"
+        var normalizedSuffix = path.hasPrefix("/") ? path : "/\(path)"
+        if rewritePortalPrefix,
+           normalizedSuffix.hasPrefix("/api/"),
+           !normalizedSuffix.hasPrefix("/api/sora-labs/") {
+            normalizedSuffix = "/api/sora-labs/" + normalizedSuffix.dropFirst("/api/".count)
+        }
         components.path = normalizedBasePath + normalizedSuffix
 
         let filteredQuery = queryItems.filter { item in
@@ -146,12 +192,12 @@ public final class LabAPIClient {
         }
 
         guard let finalURL = components.url else {
-            throw LabAPIError.invalidServerURL(serverURL)
+            throw LabAPIError.invalidServerURL(base)
         }
         return finalURL
     }
 
-    /// Constructs a `URLRequest` with expert identity and optional LAN PIN headers.
+    /// Constructs a `URLRequest` with expert identity, optional LAN PIN, and Portal bearer headers.
     public func makeRequest(
         method: String,
         path: String,
@@ -168,6 +214,10 @@ public final class LabAPIClient {
         }
         if !expertRole.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             request.setValue(expertRole, forHTTPHeaderField: "X-Expert-Role")
+        }
+        let token = portalToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        if connectionMode == .portal, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
         let pin = lanPin.trimmingCharacters(in: .whitespacesAndNewlines)
         if !pin.isEmpty {
@@ -211,9 +261,15 @@ public final class LabAPIClient {
             var direct = URLRequest(url: targetURL, timeoutInterval: 20)
             direct.httpMethod = "GET"
             direct.setValue("image/*", forHTTPHeaderField: "Accept")
-            let pin = lanPin.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !pin.isEmpty {
-                direct.setValue(pin, forHTTPHeaderField: "X-Sora-Pin")
+            if isSameOriginAsServer(targetURL) {
+                let token = portalToken.trimmingCharacters(in: .whitespacesAndNewlines)
+                if connectionMode == .portal, !token.isEmpty {
+                    direct.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                }
+                let pin = lanPin.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !pin.isEmpty {
+                    direct.setValue(pin, forHTTPHeaderField: "X-Sora-Pin")
+                }
             }
             request = direct
         } else {
@@ -242,13 +298,17 @@ public final class LabAPIClient {
         if let apiError = error as? LabAPIError {
             switch apiError {
             case .invalidServerURL:
-                return "Enter a valid local server address to connect."
+                return connectionMode == .portal
+                    ? "Enter a valid Nomi Portal address to connect."
+                    : "Enter a valid local server address to connect."
             case .invalidInput(let reason):
                 return reason
             case .httpError(let statusCode, _):
                 switch statusCode {
                 case 401, 403:
-                    return "Check your LAN PIN and try again."
+                    return connectionMode == .portal
+                        ? "Sign in with your Nomi Portal email and password to continue."
+                        : "Check your LAN PIN and try again."
                 case 404:
                     return "We couldn't find that item on the server."
                 case 408, 504:
@@ -263,14 +323,168 @@ public final class LabAPIClient {
         if let urlError = error as? URLError {
             switch urlError.code {
             case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet:
-                return "Can't reach the local lab server right now."
+                return connectionMode == .portal
+                    ? "Can't reach Nomi Portal right now."
+                    : "Can't reach the local lab server right now."
             case .timedOut:
                 return "The connection timed out. Please try again."
             default:
-                return "Connection failed. Check that the local server is running."
+                return connectionMode == .portal
+                    ? "Connection failed. Check your internet connection and Portal address."
+                    : "Connection failed. Check that the local server is running."
             }
         }
         return "Something went wrong. Please try again."
+    }
+
+    /// Signs in against Nomi Portal and persists only the revocable bearer token and metadata.
+    public func loginToPortal(
+        portalURL: String,
+        email: String,
+        password: String,
+        deviceName: String = "Sora Labs Mac",
+        sessionURL: URL? = defaultSessionFileURL()
+    ) async throws -> PortalUser {
+        let trimmedURL = portalURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDevice = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedURL.isEmpty else {
+            throw LabAPIError.invalidServerURL(portalURL)
+        }
+        guard !trimmedEmail.isEmpty else {
+            throw LabAPIError.invalidInput("Enter your Nomi Portal email address.")
+        }
+        guard !password.isEmpty else {
+            throw LabAPIError.invalidInput("Enter your Nomi Portal password.")
+        }
+
+        let loginURL = try Self.buildEndpointURL(
+            base: trimmedURL,
+            path: "/api/sora-labs/auth/login",
+            rewritePortalPrefix: false
+        )
+        let payload = PortalLoginRequest(
+            email: trimmedEmail,
+            password: password,
+            deviceName: trimmedDevice.isEmpty ? "Sora Labs Mac" : trimmedDevice
+        )
+        var request = URLRequest(url: loginURL, timeoutInterval: 20)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try encoder.encode(payload)
+
+        let (data, rawResponse) = try await loader(request)
+        guard let http = rawResponse as? HTTPURLResponse else {
+            throw LabAPIError.invalidResponse
+        }
+        guard (200...299).contains(http.statusCode) else {
+            let serverMsg = extractErrorMessage(from: data)
+            let fallback = (http.statusCode == 401 || http.statusCode == 403)
+                ? "Sign in with your Nomi Portal email and password to continue."
+                : HTTPURLResponse.localizedString(forStatusCode: http.statusCode)
+            throw LabAPIError.httpError(statusCode: http.statusCode, message: serverMsg ?? fallback)
+        }
+
+        let auth: PortalAuthResponse
+        do {
+            auth = try decoder.decode(PortalAuthResponse.self, from: data)
+        } catch {
+            throw LabAPIError.decodingFailed(error.localizedDescription)
+        }
+        guard auth.ok, !auth.token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw LabAPIError.invalidResponse
+        }
+
+        connectionMode = .portal
+        serverURL = trimmedURL
+        portalToken = auth.token
+        portalEmail = auth.user.email
+        portalUserName = auth.user.name
+        expertId = auth.user.name
+        lastErrorMessage = nil
+
+        if let sessionURL {
+            try saveSession(to: sessionURL)
+        }
+        await fetchHealth()
+        return auth.user
+    }
+
+    /// Best-effort server logout followed by clearing local Portal token and saved session file.
+    public func logoutFromPortal(sessionURL: URL? = defaultSessionFileURL()) async {
+        if isSignedInToPortal,
+           let request = try? makeRequest(method: "POST", path: "/api/sora-labs/auth/logout", timeout: 5) {
+            _ = try? await loader(request)
+        }
+
+        portalToken = ""
+        portalEmail = ""
+        portalUserName = ""
+        connectionState = .idle
+        lastErrorMessage = nil
+
+        if let sessionURL {
+            try? FileManager.default.removeItem(at: sessionURL)
+        }
+    }
+
+    /// Default path under Application Support for storing non-password session state.
+    public static func defaultSessionFileURL() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support", isDirectory: true)
+        return base
+            .appendingPathComponent("SoraLabs", isDirectory: true)
+            .appendingPathComponent("session.json")
+    }
+
+    /// Persists connection mode and revocable Portal token with POSIX `0o600` permissions.
+    public func saveSession(to url: URL = defaultSessionFileURL()) throws {
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+
+        let session = SavedLabSession(
+            connectionMode: connectionMode,
+            serverURL: serverURL,
+            portalToken: portalToken,
+            portalEmail: portalEmail,
+            portalUserName: portalUserName,
+            expertRole: expertRole
+        )
+        let sessionEncoder = JSONEncoder()
+        sessionEncoder.outputFormatting = [.sortedKeys, .prettyPrinted]
+        let data = try sessionEncoder.encode(session)
+        try data.write(to: url, options: [.atomic])
+        try FileManager.default.setAttributes(
+            [.posixPermissions: NSNumber(value: Int16(0o600))],
+            ofItemAtPath: url.path
+        )
+    }
+
+    /// Restores a previously saved session without throwing when missing or unreadable.
+    @discardableResult
+    public func loadSession(from url: URL = defaultSessionFileURL()) -> Bool {
+        guard let data = try? Data(contentsOf: url),
+              let saved = try? decoder.decode(SavedLabSession.self, from: data)
+        else {
+            return false
+        }
+        connectionMode = saved.connectionMode
+        serverURL = saved.serverURL
+        portalToken = saved.portalToken
+        portalEmail = saved.portalEmail
+        portalUserName = saved.portalUserName
+        expertRole = saved.expertRole
+        if saved.connectionMode == .portal,
+           !saved.portalUserName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            expertId = saved.portalUserName
+        }
+        return true
+    }
+
+    /// Restores session state from the default Application Support location.
+    public func loadDefaultSession() {
+        _ = loadSession(from: Self.defaultSessionFileURL())
     }
 
     @discardableResult
@@ -418,12 +632,40 @@ public final class LabAPIClient {
         }
     }
 
+    private func isSameOriginAsServer(_ url: URL) -> Bool {
+        guard let server = URL(string: serverURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let serverScheme = server.scheme?.lowercased(),
+              let targetScheme = url.scheme?.lowercased(),
+              serverScheme == targetScheme,
+              let serverHost = server.host?.lowercased(),
+              let targetHost = url.host?.lowercased(),
+              serverHost == targetHost
+        else {
+            return false
+        }
+        let serverPort = server.port ?? (serverScheme == "https" ? 443 : 80)
+        let targetPort = url.port ?? (targetScheme == "https" ? 443 : 80)
+        return serverPort == targetPort
+    }
+
     private func extractErrorMessage(from data: Data) -> String? {
         if let parsed = try? decoder.decode(ServerErrorEnvelope.self, from: data) {
             return parsed.error ?? parsed.message
         }
         let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (text?.isEmpty == false) ? text : nil
+    }
+}
+
+private struct PortalLoginRequest: Codable, Sendable {
+    let email: String
+    let password: String
+    let deviceName: String
+
+    enum CodingKeys: String, CodingKey {
+        case email
+        case password
+        case deviceName = "device_name"
     }
 }
 

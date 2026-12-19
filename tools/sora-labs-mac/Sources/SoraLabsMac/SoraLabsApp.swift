@@ -4,8 +4,14 @@ import SwiftUI
 @main
 struct SoraLabsApp: App {
     @AppStorage("soraAppearance") private var appearanceRaw: String = NomiAppearance.system.rawValue
-    @State private var client = LabAPIClient()
+    @State private var client: LabAPIClient
     @State private var selectedWorkspace: StudioWorkspace = .vote
+
+    init() {
+        let labClient = LabAPIClient()
+        labClient.loadDefaultSession()
+        _client = State(initialValue: labClient)
+    }
 
     private var appearance: NomiAppearance {
         NomiAppearance(rawValue: appearanceRaw) ?? .system

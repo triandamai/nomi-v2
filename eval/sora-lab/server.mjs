@@ -520,7 +520,7 @@ function scanGenerationsAndItems(runsDir, captureDirs, corpusMap) {
 	return { generations, captureSummaries, soraItems };
 }
 
-function findReferenceHeroUrl(referencesDir, slug) {
+export function findReferenceHeroUrl(referencesDir, slug) {
 	const slugDir = path.join(referencesDir, slug);
 	const preferred = ['crawl/hero.png', 'crawl/hero.webp', 'crawl/desktop.png', 'hero.png', 'hero.webp'];
 	for (const rel of preferred) {
@@ -589,7 +589,7 @@ function prettifySlug(raw) {
 		.join(' ');
 }
 
-function scanReferences(referencesDir) {
+export function scanReferences(referencesDir) {
 	const rawIndex = readJsonSafe(path.join(referencesDir, 'index.json'));
 	const indexEntries = Array.isArray(rawIndex?.entries)
 		? rawIndex.entries
@@ -689,7 +689,7 @@ function scanReferences(referencesDir) {
 	return refs;
 }
 
-function normalizeBrandSystem(slug, meta, brandSystem, heroUrl) {
+export function normalizeBrandSystem(slug, meta, brandSystem, heroUrl) {
 	const bs = brandSystem && typeof brandSystem === 'object' ? brandSystem : {};
 	const overview = bs.overview || {};
 	const identity = bs.brand_identity || {};
