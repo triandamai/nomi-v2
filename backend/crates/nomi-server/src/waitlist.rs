@@ -5,7 +5,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use nomi_i18n::Locale;
-use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, PersonalEmail, Sender};
+use nomi_mail::layout::{Action, BrandedEmail, EmailOptions, Sender};
 use nomi_mail::Mailer;
 
 pub const BUSINESS_TYPES: [&str; 5] = ["umkm", "small_business", "company", "freelancer", "other"];
@@ -517,26 +517,30 @@ pub fn welcome_email(
         locale.tf("waitlist.welcome_launch", &[("date", &date)]),
         locale.t("waitlist.welcome_referral_body"),
     ];
-    let links = app
-        .as_deref()
-        .map(|app| {
-            vec![Action {
-                label: locale.t("waitlist.welcome_action"),
-                url: format!("{app}/waitlist/verify/{verify_token}"),
-            }]
-        })
-        .unwrap_or_default();
-    let mut email = PersonalEmail {
+    let action = app.as_deref().map(|app| Action {
+        label: locale.t("waitlist.welcome_action"),
+        url: format!("{app}/waitlist/verify/{verify_token}"),
+    });
+    let subject = locale.t("waitlist.welcome_subject");
+    let options = EmailOptions {
+        lang: Some(locale.code().into()),
+        signoff: Some(locale.t("waitlist.welcome_signoff")),
+        ..Default::default()
+    };
+    let mut email = BrandedEmail {
+        sender: Sender::nomi(),
         to: to.to_string(),
-        subject: locale.t("waitlist.welcome_subject"),
-        lang: locale.code().into(),
+        preheader: paragraphs.get(1).or_else(|| paragraphs.first()).map(|p| p.chars().take(120).collect()).unwrap_or_default(),
+        subject: subject.clone(),
+        title: subject,
         paragraphs,
-        links,
-        signoff: locale.t("waitlist.welcome_signoff"),
-        footer: String::new(),
-        footer_links: Vec::new(),
+        highlight: None,
+        action,
+        notes: Vec::new(),
+        crew_label: locale.t("email.crew_label"),
+        footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
     }
-    .build();
+    .build_with_options(&[], &options);
     email.from = Some(CEO_EMAIL_FROM.into());
     email.reply_to = Some(CEO_EMAIL_FROM.into());
     email
@@ -1204,7 +1208,7 @@ pub fn wave_email(
         "" => locale.t("waitlist.wave_greeting"),
         name => locale.tf("waitlist.wave_greeting_named", &[("name", name)]),
     };
-    let paragraphs = std::iter::once(greeting)
+    let paragraphs: Vec<String> = std::iter::once(greeting)
         .chain(body.split("\n\n").map(str::trim).filter(|p| !p.is_empty()).map(str::to_string))
         .collect();
     let url = match (action_url.trim(), app) {
@@ -1218,17 +1222,25 @@ pub fn wave_email(
     if from_ceo {
         let (footer_links, _) = crate::unsubscribe::footer(app, locale, token);
         let unsub_only: Vec<Action> = footer_links.into_iter().take(usize::from(token.is_some())).collect();
-        let mut email = PersonalEmail {
+        let options = EmailOptions {
+            lang: Some(locale.code().into()),
+            signoff: Some(locale.t("waitlist.welcome_signoff")),
+            ..Default::default()
+        };
+        let mut email = BrandedEmail {
+            sender: Sender::nomi(),
             to: to.to_string(),
+            preheader: paragraphs.get(1).or_else(|| paragraphs.first()).map(|p| p.chars().take(120).collect()).unwrap_or_default(),
             subject: subject.to_string(),
-            lang: locale.code().into(),
+            title: subject.to_string(),
             paragraphs,
-            links: action.into_iter().collect(),
-            signoff: locale.t("waitlist.welcome_signoff"),
-            footer: locale.t("waitlist.reason"),
-            footer_links: unsub_only,
+            highlight: None,
+            action,
+            notes: Vec::new(),
+            crew_label: locale.t("email.crew_label"),
+            footer: format!("{} {}", locale.t("waitlist.reason"), locale.t("email.tagline")),
         }
-        .build();
+        .build_with_options(&unsub_only, &options);
         email.from = Some(CEO_EMAIL_FROM.into());
         email.reply_to = Some(CEO_EMAIL_FROM.into());
         return email;
@@ -1552,9 +1564,13 @@ mod tests {
         let ceo_email = wave_email("budi@kopisenja.id", "Kenalan dulu", "Halo semua.", "Baca manifesto", "/manifesto", "ceo", "Budi", Locale::Id, Some("tok"), Some("https://nomi.build"));
         assert_eq!(ceo_email.from.as_deref(), Some(CEO_EMAIL_FROM));
         assert_eq!(ceo_email.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
-        assert!(ceo_email.inline_images.is_empty(), "CEO launch/wave letters skip marketing attachments");
+        assert_eq!(ceo_email.inline_images.len(), 2, "CEO wave email carries the official Light and Dark Nomi logo lockups");
+        assert_eq!(ceo_email.inline_images[0].content_id, "sender");
+        assert_eq!(ceo_email.inline_images[1].content_id, "nomi-dark");
         let ceo_html = ceo_email.html.as_deref().unwrap_or_default();
-        assert!(!ceo_html.contains("role=\"presentation\""));
+        assert!(ceo_html.contains(r#"class="card""#), "CEO wave email uses the branded Nomi card layout");
+        assert!(ceo_html.contains(r#"src="cid:sender""#) && ceo_html.contains(r#"src="cid:nomi-dark""#));
+        assert!(ceo_html.contains(r#"class="ink h1-mob""#));
         assert!(ceo_html.contains("https://nomi.build/unsubscribe/tok"), "keeps UU PDP unsubscribe link in footer");
         assert_eq!(ceo_email.list_unsubscribe, None, "personal founder launch letters omit bulk List-Unsubscribe header for Primary inbox");
     }
@@ -1611,14 +1627,20 @@ mod tests {
         assert_eq!(welcome_id.from.as_deref(), Some(CEO_EMAIL_FROM));
         assert_eq!(welcome_id.reply_to.as_deref(), Some(CEO_EMAIL_FROM));
         assert_eq!(welcome_id.list_unsubscribe, None, "1:1 founder intro omits bulk List-Unsubscribe so Gmail routes to Primary");
-        assert!(welcome_id.inline_images.is_empty(), "personal founder letter has zero attachments");
+        assert_eq!(welcome_id.inline_images.len(), 2, "welcome email carries the official Light and Dark Nomi logo lockups");
+        assert_eq!(welcome_id.inline_images[0].content_id, "sender");
+        assert_eq!(welcome_id.inline_images[1].content_id, "nomi-dark");
         let welcome_html = welcome_id.html.unwrap();
         assert!(welcome_html.contains(r#"<html lang="id">"#));
-        assert!(!welcome_html.contains("role=\"presentation\""), "personal founder letter avoids marketing table wrapper");
+        assert!(welcome_html.contains(r#"class="card""#), "welcome email uses the branded Nomi card layout");
+        assert!(welcome_html.contains(r#"src="cid:sender""#) && welcome_html.contains(r#"src="cid:nomi-dark""#));
+        assert!(welcome_html.contains(r#"class="ink h1-mob""#));
         assert!(!welcome_html.contains("MENANGKAN HINGGA 100 JUTA TOKEN"));
         assert!(!welcome_html.contains("SALAM DARI CEO"));
         assert!(!welcome_html.to_lowercase().contains("unsubscribe"));
         assert!(!welcome_html.to_lowercase().contains("berhenti berlangganan"));
+        assert!(!welcome_html.contains("class=\"footer-links\""), "keep welcome email single-link for Primary inbox");
+        assert!(!welcome_html.contains("PT Gak Kemahalan Gak Kemurahan"), "transactional branded welcome email omits commercial address footer");
         assert!(welcome_html.matches("<a href=").count() <= 1, "keep welcome email to 1 link max");
         assert_eq!(
             verify_html.matches("<a href=").count(),
@@ -1626,11 +1648,14 @@ mod tests {
             "keep verification email to 1 link max when APP_URL is configured"
         );
         assert!(welcome_id.text.contains("100 juta token"));
+        assert!(welcome_id.text.contains("Trian"));
 
         let welcome_en = welcome_email("alice@kopisenja.id", "Alice", "utok", "vtok", "ALICE123", Locale::En, launch);
-        assert!(welcome_en.inline_images.is_empty());
+        assert_eq!(welcome_en.inline_images.len(), 2);
         assert_eq!(welcome_en.list_unsubscribe, None);
-        assert!(welcome_en.html.unwrap().contains(r#"<html lang="en">"#));
+        let welcome_en_html = welcome_en.html.unwrap();
+        assert!(welcome_en_html.contains(r#"<html lang="en">"#));
+        assert!(welcome_en_html.contains(r#"class="card""#));
         assert!(!welcome_en.text.contains("WIN UP TO 100M"));
         assert!(welcome_en.text.contains("100M"));
     }

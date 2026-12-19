@@ -363,9 +363,22 @@ pub async fn task_brief_with_interactor(
     let stack_guide = guides::guide_for_stack(&stack).unwrap_or("sveltekit");
     // Only while Sora is on and handed a design over: without
     // one the brief is what it always was.
-    if let Some((version, package)) = nomi_agent_core::design_handoff::for_builder(&mut **conn, session_id, user_id).await {
+    let has_handoff = if let Some((version, package)) = nomi_agent_core::design_handoff::for_builder(&mut **conn, session_id, user_id).await {
         let files = nomi_agent_core::design_artifact::files(&mut **conn, session_id, package.artifact_version).await.unwrap_or_default();
         brief.push_str(&design_section(&package.to_markdown(version), package.artifact_version, &files, stack_guide));
+        true
+    } else {
+        false
+    };
+    if !has_handoff {
+        if let Ok(Some(Some(org_id))) = sqlx::query_scalar::<_, Option<Uuid>>("SELECT org_id FROM projects WHERE id = $1")
+            .bind(project_id)
+            .fetch_optional(&mut **conn)
+            .await
+        {
+            let kit = nomi_agent_core::brand_kit::default_for_org(&mut **conn, org_id).await.ok().flatten();
+            maybe_append_brand_kit(&mut brief, has_handoff, kit.as_ref());
+        }
     }
 
     let on_relay = crate::relay::backend_of(conn, project_id).await.as_deref() == Some(crate::relay::BACKEND_RELAY);
@@ -392,6 +405,19 @@ pub async fn task_brief_with_interactor(
         }
     }
     Some(brief.trim_end().to_string())
+}
+
+pub(crate) fn maybe_append_brand_kit(
+    brief: &mut String,
+    has_handoff: bool,
+    kit: Option<&nomi_agent_core::brand_kit::BrandKit>,
+) {
+    if has_handoff {
+        return;
+    }
+    if let Some(kit) = kit {
+        brief.push_str(&format!("{}\n\n", nomi_agent_core::brand_kit::format_for_prompt(kit)));
+    }
 }
 
 fn format_seo_section(
@@ -630,5 +656,71 @@ mod guide_cut_tests {
         for topic in ["preview", "relay", "react", "vue", "astro"] {
             assert_eq!(brief_guide(topic, guide(topic), true, true), guide(topic), "{topic}");
         }
+    }
+}
+
+#[cfg(test)]
+mod brand_kit_tests {
+    use super::*;
+    use chrono::Utc;
+    use nomi_agent_core::brand_kit::{BrandKit, BrandKitPalette, BrandKitTypography};
+
+    fn sample_kit() -> BrandKit {
+        let now = Utc::now();
+        BrandKit {
+            id: Uuid::new_v4(),
+            org_id: Uuid::new_v4(),
+            name: "Studio Atlas".into(),
+            is_default: true,
+            logo_url: None,
+            palette: BrandKitPalette {
+                bg: "#FFFFFF".into(),
+                surface: "#F4F4F5".into(),
+                ink: "#09090B".into(),
+                muted: "#52525B".into(),
+                accent: "#2563EB".into(),
+                border: "#E4E4E7".into(),
+                dark: None,
+            },
+            typography: BrandKitTypography {
+                heading: "Inter".into(),
+                body: "Inter".into(),
+                mono: None,
+            },
+            radii_px: Some(8),
+            tone_notes: "Crisp and direct.".into(),
+            dos_and_donts: String::new(),
+            source_url: None,
+            created_by: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    #[test]
+    fn leaves_brief_byte_for_byte_unchanged_without_brand_kit() {
+        let original = String::from("# Your brief\n\n## Plan\nNo plan.\n\n");
+        let mut brief = original.clone();
+        maybe_append_brand_kit(&mut brief, false, None);
+        assert_eq!(brief, original);
+    }
+
+    #[test]
+    fn skips_brand_kit_when_approved_handoff_exists() {
+        let original = String::from("# Your brief\n\n## The approved design\n...\n\n");
+        let mut brief = original.clone();
+        let kit = sample_kit();
+        maybe_append_brand_kit(&mut brief, true, Some(&kit));
+        assert_eq!(brief, original);
+    }
+
+    #[test]
+    fn injects_brand_kit_when_default_present_and_no_handoff() {
+        let mut brief = String::from("# Your brief\n\n");
+        let kit = sample_kit();
+        maybe_append_brand_kit(&mut brief, false, Some(&kit));
+        assert!(brief.contains("## Workspace Brand Kit"), "{brief}");
+        assert!(brief.contains("Studio Atlas"), "{brief}");
+        assert!(brief.ends_with("\n\n"), "{brief}");
     }
 }

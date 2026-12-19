@@ -21,6 +21,9 @@ export type AlertKind =
 	| 'email_failed'
 	| 'code_email_failed'
 	| 'sign_in_failed'
+	| 'registration_disabled'
+	| 'login_disabled'
+	| 'auth_restricted'
 	| 'forgot_failed'
 	| 'reset_failed'
 	| 'firstrun_failed'
@@ -29,10 +32,33 @@ export type AlertKind =
 export type Alert = { kind: AlertKind; status?: number; code?: string };
 
 /** Where the emailed code stands after an attempt. */
-export type CodeProblem = 'incomplete' | 'wrong_code' | 'locked' | 'expired' | 'wait' | 'too_many_codes' | 'email_failed' | 'failed' | 'unreachable';
+export type CodeProblem =
+	| 'incomplete'
+	| 'wrong_code'
+	| 'locked'
+	| 'expired'
+	| 'wait'
+	| 'too_many_codes'
+	| 'email_failed'
+	| 'registration_disabled'
+	| 'login_disabled'
+	| 'auth_restricted'
+	| 'failed'
+	| 'unreachable';
 
 /** Why a Google sign-in came back without signing in (`?google_error=` on the sign-in page). */
-export const GOOGLE_ERRORS = ['cancelled', 'unavailable', 'conflict', 'expired', 'unverified', 'invite', 'failed'] as const;
+export const GOOGLE_ERRORS = [
+	'cancelled',
+	'unavailable',
+	'conflict',
+	'expired',
+	'unverified',
+	'invite',
+	'registration_disabled',
+	'login_disabled',
+	'auth_restricted',
+	'failed',
+] as const;
 export type GoogleError = (typeof GOOGLE_ERRORS)[number];
 
 /** The Google error a sign-in page was sent back with: one it knows, or "failed" for any other. */

@@ -1,48 +1,50 @@
 package ai.nomi.feature.home
 
-import ai.nomi.designsystem.component.NomiButton
-import ai.nomi.designsystem.component.NomiButtonSize
-import ai.nomi.designsystem.component.NomiButtonVariant
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.agentIdentity
-import ai.nomi.network.HomeSummaryDto
-import ai.nomi.network.OutItemDto
-import ai.nomi.network.PlanItemDto
-import ai.nomi.network.TodayItemDto
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvBadge
+import ai.nomi.designsystem.v4.NvBadgeTone
+import ai.nomi.designsystem.v4.NvButton
+import ai.nomi.designsystem.v4.NvButtonSize
+import ai.nomi.designsystem.v4.NvButtonVariant
+import ai.nomi.designsystem.v4.NvCard
+import ai.nomi.designsystem.v4.NvCardElevation
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.tabular
+import ai.nomi.data.HomeSummaryDto
+import ai.nomi.data.OutItemDto
+import ai.nomi.data.PlanItemDto
+import ai.nomi.data.TodayItemDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-private val CardRadius = 24.dp
-private val CardPadding = 20.dp
+private val CardPadding = 18.dp
 private val CardGap = 14.dp
 private val ContentGap = 12.dp
 private val ItemAvatar = 28.dp
+private val ProgressHeight = 5.dp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeStatusCards(
     summary: HomeSummaryDto,
@@ -52,7 +54,6 @@ fun HomeStatusCards(
     modifier: Modifier = Modifier,
 ) {
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val minWidth = 280.dp
         val isWide = maxWidth >= 840.dp
         if (isWide) {
             Row(
@@ -109,6 +110,45 @@ fun HomeStatusCards(
 }
 
 @Composable
+private fun StatusCardHeader(
+    title: String,
+    total: Int,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f),
+        ) {
+            Text(
+                text = title,
+                style = NvType.title,
+                color = Nv.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (total > 0) {
+                NvBadge(label = total.toString(), tone = NvBadgeTone.Neutral)
+            }
+        }
+        if (actionLabel != null && onAction != null) {
+            NvButton(
+                label = actionLabel,
+                onClick = onAction,
+                variant = NvButtonVariant.Ghost,
+                size = NvButtonSize.Sm,
+            )
+        }
+    }
+}
+
+@Composable
 private fun OutCard(
     items: List<OutItemDto>,
     total: Int,
@@ -116,53 +156,52 @@ private fun OutCard(
     modifier: Modifier = Modifier,
 ) {
     StatusCardContainer(modifier) {
-        Text(
-            text = "While you were out",
-            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        StatusCardHeader(title = "While you were out", total = total)
         if (items.isEmpty()) {
             Text(
                 text = "Nothing moved while you were away.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = NvType.body,
+                color = Nv.text3,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items.forEach { item ->
                     val sid = item.sessionId
                     val clickModifier = if (sid != null) {
+                        Modifier.clickable(role = Role.Button) { onOpenChat(sid) }
+                    } else {
                         Modifier
-                            .clickable { onOpenChat(sid) }
-                            .semantics { this.role = Role.Button }
-                    } else Modifier
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
+                            .clip(NvShapes.md)
                             .then(clickModifier)
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AgentShape(agentIdentity(item.agent), ItemAvatar)
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = item.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             if (item.detail.isNotBlank()) {
                                 Text(
                                     text = item.detail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = NvType.meta,
+                                    color = Nv.text2,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
+                        }
+                        if (item.kind == "needs_you") {
+                            NvBadge(label = "Needs you", tone = NvBadgeTone.Warn, dot = true)
                         }
                     }
                 }
@@ -179,29 +218,17 @@ private fun TodayCard(
     modifier: Modifier = Modifier,
 ) {
     StatusCardContainer(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Today",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            NomiButton(
-                onClick = onOpenReminders,
-                variant = NomiButtonVariant.Text,
-                size = NomiButtonSize.Small,
-            ) {
-                Text("Reminders")
-            }
-        }
+        StatusCardHeader(
+            title = "Today",
+            total = total,
+            actionLabel = "Reminders",
+            onAction = onOpenReminders,
+        )
         if (items.isEmpty()) {
             Text(
                 text = "No reminders or routines due today.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = NvType.body,
+                color = Nv.text3,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -209,26 +236,26 @@ private fun TodayCard(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(onClick = onOpenReminders)
+                            .clip(NvShapes.md)
+                            .clickable(role = Role.Button, onClick = onOpenReminders)
                             .padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AgentShape(agentIdentity(item.agent), ItemAvatar)
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = item.label,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val meta = if (item.recurrence != null) "Due today · ${item.recurrence}" else "Due today"
                             Text(
                                 text = meta,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = NvType.meta.tabular(),
+                                color = Nv.text2,
                             )
                         }
                     }
@@ -247,40 +274,28 @@ private fun PlansCard(
     modifier: Modifier = Modifier,
 ) {
     StatusCardContainer(modifier) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Plans in progress",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            NomiButton(
-                onClick = onOpenPlans,
-                variant = NomiButtonVariant.Text,
-                size = NomiButtonSize.Small,
-            ) {
-                Text("All plans")
-            }
-        }
+        StatusCardHeader(
+            title = "Plans in progress",
+            total = total,
+            actionLabel = "All plans",
+            onAction = onOpenPlans,
+        )
         if (items.isEmpty()) {
             Text(
                 text = "No active plans or to-do lists right now.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = NvType.body,
+                color = Nv.text3,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items.forEach { item ->
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenChat(item.sessionId) }
+                            .clip(NvShapes.md)
+                            .clickable(role = Role.Button) { onOpenChat(item.sessionId) }
                             .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -289,8 +304,8 @@ private fun PlansCard(
                         ) {
                             Text(
                                 text = item.title,
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurface,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f),
@@ -298,19 +313,28 @@ private fun PlansCard(
                             if (item.total > 0) {
                                 Text(
                                     text = "${item.done}/${item.total}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = NvType.meta.tabular(),
+                                    color = Nv.text2,
                                 )
                             }
                         }
                         if (item.total > 0) {
                             val progress = (item.done.toFloat() / item.total.toFloat()).coerceIn(0f, 1f)
-                            LinearProgressIndicator(
-                                progress = { progress },
-                                modifier = Modifier
+                            Box(
+                                Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(4.dp)),
-                            )
+                                    .height(ProgressHeight)
+                                    .clip(NvShapes.pill)
+                                    .background(Nv.surface2),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(progress)
+                                        .clip(NvShapes.pill)
+                                        .background(Nv.accent),
+                                )
+                            }
                         }
                     }
                 }
@@ -324,13 +348,14 @@ private fun StatusCardContainer(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(CardRadius))
-            .background(MaterialTheme.colorScheme.surfaceContainerLowest)
-            .padding(CardPadding),
-        verticalArrangement = Arrangement.spacedBy(ContentGap),
+    NvCard(
+        modifier = modifier,
+        elevation = NvCardElevation.Flat,
+        shape = NvShapes.lg,
+        contentPadding = PaddingValues(CardPadding),
     ) {
-        content()
+        Column(verticalArrangement = Arrangement.spacedBy(ContentGap)) {
+            content()
+        }
     }
 }

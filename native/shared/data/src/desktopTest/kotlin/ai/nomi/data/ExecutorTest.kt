@@ -2,8 +2,12 @@ package ai.nomi.data
 
 import ai.nomi.core.AppError
 import ai.nomi.core.AppErrorCategory
-import ai.nomi.network.ApiException
-import ai.nomi.sdk.NomiException
+import ai.nomi.driver.AuthErrorKind
+import ai.nomi.driver.CoreDriverException
+import ai.nomi.driver.CoreError
+import ai.nomi.driver.EngineLifecycleState
+import ai.nomi.driver.NetworkErrorKind
+import ai.nomi.driver.toAppError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -24,81 +29,86 @@ import kotlin.test.assertTrue
 
 class ExecutorTest {
     @Test
-    fun classifiesAndroidClockSkewCertificateError() {
-        val raw = NomiException.Network(
-            reason = "error sending request for url (https://api-staging.nomi.build/api/auth/login): " +
-                "client error (Connect): invalid peer certificate: certificate not valid yet: " +
-                "verification time 1792375050 (UNIX), but certificate is not valid before 1793533164 (1158114 seconds in future)",
+    fun classifiesClockSkewAndTlsErrors() {
+        val clock = assertIs<AppError.DeviceClockSkew>(
+            Executor.classify(
+                CoreDriverException(
+                    CoreError.NetworkError(
+                        kind = NetworkErrorKind.ClockSkew,
+                        retryable = false,
+                        userMessage = "Your device clock looks off.",
+                        detail = "certificate not valid yet: verification time 1792375050",
+                    ),
+                ),
+            ),
         )
-        val classified = Executor.classify(raw)
-        val clock = assertIs<AppError.DeviceClockSkew>(classified)
         assertEquals("TLS_CLOCK_SKEW", clock.code)
         assertEquals(AppErrorCategory.Clock, clock.category)
         assertTrue(clock.technicalDetails.orEmpty().contains("1792375050"))
-    }
 
-    @Test
-    fun classifiesOtherTlsErrors() {
-        val classified = Executor.classify(
-            NomiException.Network(reason = "client error (Connect): invalid peer certificate: UnknownIssuer"),
+        val tls = assertIs<AppError.TlsError>(
+            Executor.classify(
+                CoreDriverException(
+                    CoreError.NetworkError(
+                        kind = NetworkErrorKind.Tls,
+                        retryable = false,
+                        userMessage = "Couldn't establish a secure connection.",
+                        detail = "UnknownIssuer",
+                    ),
+                ),
+            ),
         )
-        assertIs<AppError.TlsError>(classified)
-        assertEquals(AppErrorCategory.Security, classified.category)
+        assertEquals(AppErrorCategory.Security, tls.category)
     }
 
     @Test
-    fun classifiesDnsAndOfflineErrors() {
-        val classified = Executor.classify(
-            NomiException.Network(reason = "dns error: failed to lookup address information: No address associated with hostname"),
+    fun classifiesNetworkErrors() {
+        assertIs<AppError.NoInternet>(
+            Executor.classify(
+                CoreDriverException(CoreError.NetworkError(NetworkErrorKind.Offline, userMessage = "You appear to be offline.")),
+            ),
         )
-        assertIs<AppError.NoInternet>(classified)
-        assertEquals(AppErrorCategory.Network, classified.category)
-    }
-
-    @Test
-    fun classifiesTimeoutErrors() {
-        val classified = Executor.classify(
-            NomiException.Network(reason = "operation timed out"),
+        assertIs<AppError.Timeout>(
+            Executor.classify(
+                CoreDriverException(CoreError.NetworkError(NetworkErrorKind.Timeout, userMessage = "The request took too long.")),
+            ),
         )
-        assertIs<AppError.Timeout>(classified)
-    }
-
-    @Test
-    fun classifiesGenericConnectErrors() {
-        val classified = Executor.classify(
-            NomiException.Network(reason = "client error (Connect): tcp connect error: Connection refused"),
+        assertIs<AppError.ConnectionFailed>(
+            Executor.classify(
+                CoreDriverException(CoreError.NetworkError(NetworkErrorKind.ConnectionFailed, userMessage = "Couldn't reach Nomi.")),
+            ),
         )
-        assertIs<AppError.ConnectionFailed>(classified)
     }
 
     @Test
-    fun classifiesHttpStatusCodes() {
-        assertIs<AppError.Unauthorized>(Executor.classify(ApiException(401, "nope")))
-        assertIs<AppError.Forbidden>(Executor.classify(ApiException(403, "denied")))
-        assertIs<AppError.RateLimited>(Executor.classify(ApiException(429, "slow down")))
-
-        val server = assertIs<AppError.ServerError>(Executor.classify(ApiException(503, "unavailable")))
-        assertEquals(503, server.status)
-        assertEquals("HTTP_503", server.code)
-
-        val client = assertIs<AppError.ClientError>(Executor.classify(ApiException(422, "Email is invalid")))
-        assertEquals(422, client.status)
-        assertEquals("Email is invalid", client.message)
-
-        val jsonClient = assertIs<AppError.ClientError>(Executor.classify(NomiException.Http(400u, """{"error":"bad"}""")))
-        assertTrue(jsonClient.message.contains("400"))
-    }
-
-    @Test
-    fun classifiesSdkSessionStorageInvalidResponseAndUnknown() {
-        assertIs<AppError.Unauthorized>(Executor.classify(NomiException.Unauthorized()))
-        assertIs<AppError.SessionEnded>(Executor.classify(SessionEndedException()))
-        assertIs<AppError.SessionEnded>(Executor.classify(NomiException.AccountClosed()))
-        assertIs<AppError.SessionEnded>(Executor.classify(NomiException.NotSignedIn()))
-        assertIs<AppError.InvalidResponse>(Executor.classify(NomiException.InvalidResponse("bad json")))
-        assertIs<AppError.Storage>(Executor.classify(NomiException.Storage("sqlite busy")))
+    fun classifiesStructuredDriverErrorsWithoutRawHttpCodes() {
+        val auth = assertIs<AppError.Unauthorized>(
+            Executor.classify(CoreDriverException(CoreError.AuthenticationError(AuthErrorKind.InvalidCredentials, "Wrong credentials."))),
+        )
+        val forbidden = assertIs<AppError.Forbidden>(
+            Executor.classify(CoreDriverException(CoreError.PermissionError("Access denied."))),
+        )
+        val rate = assertIs<AppError.RateLimited>(
+            Executor.classify(CoreDriverException(CoreError.RateLimitError(retryAfterSecs = 30, userMessage = "Slow down."))),
+        )
+        val lifecycle = assertIs<AppError.SessionEnded>(
+            Executor.classify(CoreDriverException(CoreError.EngineLifecycleError(EngineLifecycleState.AccountClosed, "Session closed."))),
+        )
+        val storage = assertIs<AppError.Storage>(
+            Executor.classify(CoreDriverException(CoreError.DatabaseError(userMessage = "Storage failed."))),
+        )
+        val validation = assertIs<AppError.ClientError>(
+            Executor.classify(CoreDriverException(CoreError.ValidationError(code = "invalid_format", userMessage = "Email is invalid"))),
+        )
+        assertEquals("Email is invalid", validation.message)
         assertIs<AppError.Storage>(Executor.classify(IllegalStateException("SQLite disk full")))
         assertIs<AppError.Unknown>(Executor.classify(IllegalStateException("something weird")))
+
+        listOf(auth, forbidden, rate, lifecycle, storage, validation).forEach { err ->
+            assertFalse(Regex("""HTTP[ _]\d{3}""").containsMatchIn(err.message), "leaked HTTP code in ${err.message}")
+            assertFalse(Regex("""HTTP[ _]\d{3}""").containsMatchIn(err.code), "leaked HTTP code in ${err.code}")
+        }
+        assertEquals(CoreError.AuthenticationError(AuthErrorKind.SignedOutElsewhere, "Signed out.").toAppError()::class, AppError.SessionEnded::class)
     }
 
     @Test
@@ -126,7 +136,7 @@ class ExecutorTest {
             context = "test-report",
             onRetry = { retried = true },
         ) {
-            throw NomiException.Network("operation timed out")
+            throw CoreDriverException(CoreError.NetworkError(NetworkErrorKind.Timeout, userMessage = "operation timed out"))
         }
 
         assertNull(result)

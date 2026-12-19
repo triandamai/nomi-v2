@@ -52,16 +52,13 @@ class PhoneShellTest {
 
     @BeforeTest
     fun start() {
-        val app = startKoin { modules(TestGraph().modules) }
-        app.koin.get<ai.nomi.data.SessionScope>().open()
-        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount(TEST_ACCOUNT) }
+        val graph = TestGraph().apply { markSignedIn(TEST_ACCOUNT) }
+        val app = startKoin { modules(graph.modules) }
+        kotlinx.coroutines.runBlocking { app.koin.get<ai.nomi.data.AppStateStore>().bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        kotlinx.coroutines.runBlocking {
-            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
-        }
         stopKoin()
     }
 

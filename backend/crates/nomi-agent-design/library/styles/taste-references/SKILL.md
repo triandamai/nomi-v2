@@ -8,7 +8,7 @@ source: "Nomi Local Taste Library (VoltAgent/awesome-design-md, marioprasetyo/no
 
 Always browse this Local Taste Library **before calling `propose_directions` or `save_preview`** so your palettes, font pairings, surface hierarchy, and component geometry are grounded in measured real-world craft instead of generic defaults.
 
-**Learn the measured tokens, rhythm, and Avoid rules — never copy third-party brand names, logos, or copy.**
+**Learn the measured tokens, rhythm, and Avoid rules — never copy third-party brand names, logos, or copy.** Unless the user asks for a named aesthetic/era or an exact reference reconstruction, apply Taste 2.6 bans over any legacy card notes (drop `01/02` numbering, uppercase mono eyebrows/kickers, routine arrows, card trios, and unrequested serifs).
 
 ## How to Browse References (Workflow + MCP)
 1. **Local Taste Search (0ms, always first):** Call `read_design_skill(topic: "search:<vertical mood>")` — e.g. `search:fintech dark`, `search:pos commerce`, `search:hospitality coral`, `search:devtools obsidian`, `search:wellness paper`, `search:frutiger aero`, `search:bauhaus`, `search:dark academia`.

@@ -3747,8 +3747,11 @@ dependencies = [
 name = "nomi-mcp"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "rand 0.8.7",
  "reqwest",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "wiremock",
 ]
@@ -3944,6 +3947,21 @@ dependencies = [
 [[package]]
 name = "nomi-skills"
 version = "0.1.0"
+
+[[package]]
+name = "nomi-sora-lab"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "nomi-agent-core",
+ "nomi-agent-design",
+ "resvg",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "uuid",
+]
 
 [[package]]
 name = "nomi-soul"

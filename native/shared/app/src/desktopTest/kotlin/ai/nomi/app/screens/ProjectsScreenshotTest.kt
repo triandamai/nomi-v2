@@ -3,7 +3,7 @@ package ai.nomi.app.screens
 import ai.nomi.app.screens.projects.NewProjectState
 import ai.nomi.app.screens.projects.ProjectsContent
 import ai.nomi.app.screens.projects.ProjectsUiState
-import ai.nomi.network.ProjectDto
+import ai.nomi.data.ProjectDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Rule
 import kotlin.test.Test

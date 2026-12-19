@@ -5,9 +5,9 @@ import ai.nomi.core.fill
 import ai.nomi.designsystem.ds.profile.HEAT_LEVELS
 import ai.nomi.designsystem.ds.profile.HeatDay
 import ai.nomi.designsystem.ds.profile.PhoneStatTile
-import ai.nomi.network.ProfileDayDto
-import ai.nomi.network.ProfileDto
-import ai.nomi.network.ProfileStatsDto
+import ai.nomi.data.ProfileDayDto
+import ai.nomi.data.ProfileDto
+import ai.nomi.data.ProfileStatsDto
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone

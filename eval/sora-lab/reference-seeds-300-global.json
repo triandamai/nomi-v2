@@ -1,0 +1,3047 @@
+{
+  "version": 1,
+  "primary": [
+    {
+      "slug": "kinetic-webgl-stage",
+      "url": "https://activetheory.net",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "experimental WebGL showcases, interactive narrative sites, dark kinetic studios",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fluid-shader-reel",
+      "url": "https://lusion.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "real-time 3D creative agencies, fluid shader hero reels, dark portfolio stages",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "brutalist-neon-workshop",
+      "url": "https://basement.studio",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "developer-focused design studios, brutalist dark grids, high-contrast display type",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "industrial-motion-collective",
+      "url": "https://darkroom.engineering",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "creative engineering labs, scroll-driven showcases, stark monochrome technical craft",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-scroll-atelier",
+      "url": "https://locomotive.ca",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "smooth-scroll agency portfolios, editorial case-study transitions, refined type scales",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monochrome-brand-partner",
+      "url": "https://instrument.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "multidisciplinary brand consultancies, disciplined grid systems, clean case directories",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typographic-partner-index",
+      "url": "https://pentagram.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "global design practices, publication-style partner archives, disciplined monochrome cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "bold-identity-broadsheet",
+      "url": "https://wearecollins.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "brand transformation houses, oversized editorial headlines, expressive color bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "stark-digital-product-firm",
+      "url": "https://work.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "digital product consultancies, minimal index pages, restrained monochrome case grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "noir-narrative-craft",
+      "url": "https://dogstudio.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "story-driven interactive agencies, dark atmospheric scenes, theatrical case reveals",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "surreal-motion-sandbox",
+      "url": "https://resn.co.nz",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "playful interactive campaign studios, experimental WebGL toys, bold color drama",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "interactive-campaign-house",
+      "url": "https://makemepulse.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "immersive digital production houses, 3D launch sites, dark cinematic art direction",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "chromatic-creative-collective",
+      "url": "https://monopo.london",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "global creative collectives, atmospheric dark gradients, editorial project reels",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cinematic-interface-lab",
+      "url": "https://fantasy.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "flagship UI concept studios, dark product-film showcases, high-contrast typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "magenta-experience-network",
+      "url": "https://hugeinc.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "enterprise experience agencies, bold editorial statements, vivid accent contrast",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "signal-grid-consultancy",
+      "url": "https://rga.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "connected brand agencies, modular grid layouts, punchy display typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-case-monolith",
+      "url": "https://basicagency.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "culture-driven brand agencies, expansive whitespace, editorial case-study chapters",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-global-design-house",
+      "url": "https://akqa.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "global creative networks, gallery-quiet layouts, crisp case photography grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "playful-digital-product-guild",
+      "url": "https://ustwo.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "human-centered product studios, warm playful color palettes, approachable case tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-systems-practice",
+      "url": "https://area17.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "publishing-first digital agencies, crisp reading layouts, institutional design systems",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "civic-storytelling-studio",
+      "url": "https://upstatement.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "editorial product studios, serif-led newsroom craft, clean civic information architecture",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "obsidian-product-craft-firm",
+      "url": "https://metalab.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "product design partners, dark editorial case reels, crisp SaaS interface showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "nordic-playful-studio",
+      "url": "https://bakkenbaeck.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "European digital craft studios, expressive geometric graphics, lively editorial pacing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "kinetic-poster-laboratory",
+      "url": "https://studiofeixen.ch",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "Swiss kinetic type studios, bold modular poster layouts, experimental motion grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "vivid-brand-system-house",
+      "url": "https://koto.studio",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "modern brand identity studios, saturated color systems, confident display typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "broadcast-motion-atelier",
+      "url": "https://gretelny.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "entertainment identity studios, modular motion frames, sharp editorial typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "expressive-identity-collective",
+      "url": "https://wolffolins.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "global rebrand consultancies, bold kinetic wordmarks, energetic typographic rhythm",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "human-centered-design-press",
+      "url": "https://ideo.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "innovation consultancies, editorial journal articles, warm accessible information grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "industrial-futures-consultancy",
+      "url": "https://frog.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "swiss-grid",
+      "best_for": "global design engineering firms, disciplined white grids, structured insight cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fluid-cursor-agency",
+      "url": "https://cuberto.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "interactive UI/UX agencies, tactile micro-interactions, clean pill-driven case cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "brutalist-specimen-foundry",
+      "url": "https://pangrampangram.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "display type foundries, bold specimen posters, kinetic font testers",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "swiss-variable-type-lab",
+      "url": "https://abcdinamo.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "variable font catalogs, interactive axis testers, sharp Swiss editorial layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "archival-serif-foundry",
+      "url": "https://klim.co.nz",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "editorial serif type houses, longform design essays, warm archival reading pages",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "kinetic-type-catalogue",
+      "url": "https://grillitype.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "independent Swiss foundries, disciplined specimen grids, tactile licensing flows",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "newspaper-serif-archive",
+      "url": "https://commercialtype.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "editorial publication typefaces, crisp magazine pairings, catalogued specimen sheets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-display-foundry",
+      "url": "https://sharptype.co",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "modern serif and grotesk foundries, high-fashion specimen showcases, clean ink contrast",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monochrome-type-monograph",
+      "url": "https://colophon-foundry.org",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "international type studios, stark black-and-white specimen indexes, modular layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "geometric-grotesk-specimen",
+      "url": "https://displaay.net",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "contemporary grotesk catalogs, interactive type preview strips, clean Swiss rules",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modular-variable-specimen",
+      "url": "https://atipofoundry.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "accessible indie foundries, colorful playful specimen bands, direct licensing cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "playful-revival-type-press",
+      "url": "https://ohnotype.co",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "expressive display letterforms, witty editorial specimen copy, vivid poster palettes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "indie-type-release-market",
+      "url": "https://futurefonts.xyz",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bento-product",
+      "best_for": "in-progress typeface marketplaces, release-version cards, crisp creator directories",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "experimental-open-foundry",
+      "url": "https://velvetyne.fr",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "open-source experimental fonts, bold poster typography, zine-inspired layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "clean-open-specimen-library",
+      "url": "https://fontshare.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "free webfont libraries, clean pairing testers, minimalist filterable catalogs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "creative-culture-digest",
+      "url": "https://itsnicethat.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "daily creative news magazines, colorful card rhythms, lively visual journalism",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "luxury-design-journal",
+      "url": "https://wallpaper.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "architecture and design magazines, crisp gallery photography, refined masthead layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "architecture-news-broadsheet",
+      "url": "https://dezeen.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "global design publications, structured article grids, high-density editorial indexes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "slow-living-print-journal",
+      "url": "https://kinfolk.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "quiet lifestyle quarterlies, generous margins, warm neutral serif typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "quiet-travel-monograph",
+      "url": "https://readcereal.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "minimal travel and style journals, serene full-bleed photography, whisper-quiet type",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "global-affairs-masthead",
+      "url": "https://monocle.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "international print magazines, disciplined multi-column digests, editorial radio hubs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "independent-newsletter-press",
+      "url": "https://substack.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "writer-owned publishing platforms, warm calm reading feeds, clean subscription cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-research-channel-grid",
+      "url": "https://are.na",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "visual research networks, stark hairline block grids, calm anti-algorithm curation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "curated-pairing-index",
+      "url": "https://typewolf.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "typography pairing guides, clean real-world site indexes, editorial reading width",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "catalogued-typography-archive",
+      "url": "https://fontsinuse.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "searchable graphic design archives, structured metadata tags, dense reference grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "paris-display-type-house",
+      "url": "https://productiontype.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "editorial and luxury type foundries, razor-sharp specimen tables, disciplined whitespace",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "berlin-editorial-foundry",
+      "url": "https://schick-toikka.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "independent book and web typefaces, calm editorial specimens, nuanced serif hierarchy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "multilingual-reading-foundry",
+      "url": "https://type-together.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "editorial multi-script type catalogs, longform specimen essays, readable type scales",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "classic-text-type-studio",
+      "url": "https://frerejones.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "craft-focused text typeface studios, clear optical-size notes, classic ink-on-paper look",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "corporate-type-engineering",
+      "url": "https://daltonmaag.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "custom global font engineering houses, crisp modular grids, clear technical specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "iconic-swiss-type-distributor",
+      "url": "https://lineto.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "legendary Swiss digital foundries, stark tabular font indexes, zero-ornament precision",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "enterprise-font-platform",
+      "url": "https://monotype.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bento-product",
+      "best_for": "global font licensing platforms, enterprise discovery dashboards, structured catalogs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "tactile-synth-industrial-grid",
+      "url": "https://teenage.engineering",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "industrial electronics catalogs, razor-sharp grid tables, tactile orange-and-grey precision",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "dot-matrix-hardware-launch",
+      "url": "https://nothing.tech",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "consumer tech launches, monochrome dot-matrix accents, stark high-contrast product cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "nordic-ev-minimal-showroom",
+      "url": "https://polestar.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "electric vehicle configurators, austere Scandinavian whitespace, technical spec tables",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "outdoor-ev-editorial-stage",
+      "url": "https://rivian.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "soft-consumer",
+      "best_for": "adventure vehicle showcases, warm earthy photography, clean reservation flows",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "luxury-ev-cinematic-reveal",
+      "url": "https://lucidmotors.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "luxury automotive flagships, cinematic dark galleries, crisp aerodynamic stat bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "precision-coupe-flagship",
+      "url": "https://porsche.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "performance automotive portals, sharp editorial model grids, clean configurator CTAs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "optical-craft-monograph",
+      "url": "https://leica-camera.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "precision camera flagships, gallery photography essays, restrained red-dot heritage",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monochrome-retro-hardware",
+      "url": "https://analogue.co",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "boutique FPGA hardware makers, stark black-and-white spec sheets, studio macro photography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modular-laptop-spec-grid",
+      "url": "https://frame.work",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "bento-product",
+      "best_for": "repairable hardware marketplaces, modular expansion cards, clean engineering specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "studio-webcam-minimal-stage",
+      "url": "https://opalcamera.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "premium desk hardware launches, moody dark macro shots, sculptural product storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "mechanical-input-storefront",
+      "url": "https://keychron.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "bento-product",
+      "best_for": "custom keyboard storefronts, dense switch filter grids, crisp comparison charts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "pastel-desk-hardware-shop",
+      "url": "https://lofree.co",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "soft-consumer",
+      "best_for": "tactile desktop accessory brands, playful muted palettes, approachable product cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "engineered-appliance-showcase",
+      "url": "https://dyson.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "bento-product",
+      "best_for": "industrial appliance flagships, exploded cutaway visuals, structured benefit cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sculptural-acoustics-gallery",
+      "url": "https://bang-olufsen.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "luxury home audio flagships, architectural room staging, serene neutral typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "architectural-speaker-system",
+      "url": "https://sonos.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "connected audio ecosystems, calm lifestyle grids, clear multi-room product matrices",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "heritage-amp-noir-retail",
+      "url": "https://marshall.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "music audio hardware brands, textured black canvases, bold condensed display type",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "functional-industrial-catalog",
+      "url": "https://braun.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "heritage industrial appliance lines, honest functional hierarchy, clean studio cutouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modernist-furniture-museum",
+      "url": "https://vitra.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "design furniture archives, editorial showroom essays, calm off-white catalog grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ergonomic-seating-showroom",
+      "url": "https://hermanmiller.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "architectural office furniture stores, structured material swatches, serene galleries",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "midcentury-contract-furniture",
+      "url": "https://knoll.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "modernist interior catalogs, disciplined grid alignment, crisp architectural imagery",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "architectural-lighting-archive",
+      "url": "https://flos.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "designer lighting catalogs, luminous studio photography, refined editorial spec lists",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "danish-color-object-store",
+      "url": "https://hay.dk",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "bold-color",
+      "best_for": "contemporary homeware brands, joyful Scandinavian color blocks, clean e-commerce tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "scandinavian-living-catalogue",
+      "url": "https://muuto.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "Nordic furniture makers, soft muted daylight tones, calm category navigation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "medium-format-noir-gallery",
+      "url": "https://hasselblad.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "medium-format camera makers, dramatic monochrome frames, sparse precision copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "rangefinder-optics-portal",
+      "url": "https://fujifilm-x.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "mirrorless camera showcases, tactile film-simulation essays, dark gallery grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "peripheral-ecosystem-bento",
+      "url": "https://logitech.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "bento-product",
+      "best_for": "global computer accessory catalogs, multi-line bento bands, clear product comparisons",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "acoustic-consumer-flagship",
+      "url": "https://bose.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "noise-canceling audio storefronts, deep slate product reveals, crisp audio claims",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "performance-biometric-band",
+      "url": "https://whoop.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "athletic telemetry wearables, dark metric dashboards, high-energy contrast rings",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "telemetry-wearable-hub",
+      "url": "https://garmin.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "GPS sports device catalogs, rugged metric visuals, structured multi-sport navigation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "full-bleed-electric-showroom",
+      "url": "https://tesla.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "direct-to-consumer EV portals, full-viewport model bands, minimal dual-pill actions",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "quiet-craft-leather-house",
+      "url": "https://bottegaveneta.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "quiet luxury maisons, gallery-scale lookbooks, unhurried minimalist commerce",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "avant-garde-craft-maison",
+      "url": "https://loewe.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "artisanal luxury fashion houses, playful sculptural photography, refined serif captions",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sunlit-editorial-lookbook",
+      "url": "https://jacquemus.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "Mediterranean fashion houses, stark white framing, oversized sunlit campaign imagery",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "stark-editorial-multi-brand",
+      "url": "https://ssense.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "multi-brand luxury retail, razor-thin editorial grids, ultra-dense high-fashion indexes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "architectural-wardrobe-grid",
+      "url": "https://cos.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "minimalist contemporary apparel, serene neutral palettes, spacious product lookbooks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "nordic-market-catalog",
+      "url": "https://arket.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "modern Scandinavian department stores, calm cream grounds, structured archive grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "grooved-aluminum-travel-house",
+      "url": "https://rimowa.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "precision travel luggage maisons, cool metallic tones, sharp geometric product framing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "pastel-beauty-community-shop",
+      "url": "https://glossier.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "community-first beauty DTC, soft blush accents, candid editorial product cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "clinical-fragrance-flagship",
+      "url": "https://byredo.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "niche luxury fragrance stores, stark white spaces, black-bar apothecary typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typewriter-label-apothecary",
+      "url": "https://lelabofragrances.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "craft perfume apothecaries, warm paper textures, utilitarian monospace label style",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "botanical-home-spa-store",
+      "url": "https://rituals.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "home and body wellness retailers, serene earthy photography, calm ritual storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "high-contrast-training-drop",
+      "url": "https://gymshark.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "performance activewear drops, energetic monochrome grids, bold high-contrast CTAs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "swiss-running-engineering",
+      "url": "https://on.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "engineered running footwear, crisp Swiss typography, dynamic technical shoe specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "activist-outdoor-journal",
+      "url": "https://patagonia.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "mission-led outdoor apparel, documentary field essays, earthy honest storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "alpine-technical-shell-grid",
+      "url": "https://arcteryx.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "dark-technical",
+      "best_for": "technical mountaineering gear, stark studio silhouettes, precision fabric specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "natural-material-footwear",
+      "url": "https://allbirds.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "sustainable casual footwear DTC, warm friendly tones, clear material-impact callouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "clean-optical-tryon-retail",
+      "url": "https://warbyparker.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "direct-to-consumer eyewear retail, crisp light blue accents, effortless frame grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "surreal-eyewear-gallery",
+      "url": "https://gentlemonster.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "avant-garde eyewear campaigns, exhibition-like lookbooks, bold editorial drama",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "unbranded-essential-grid",
+      "url": "https://muji.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "functional everyday goods catalogs, warm neutral whitespace, understated clarity",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modular-lifewear-lookbook",
+      "url": "https://uniqlo.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "high-volume apparel e-commerce, tight structured category grids, clean garment cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "stockholm-minimal-runway",
+      "url": "https://acnestudios.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "Scandinavian contemporary fashion, austere pink-and-white accents, sharp runway indexes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "intellectual-couture-index",
+      "url": "https://prada.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "heritage Italian luxury houses, severe square-edged grids, architectural campaign art",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "heritage-atelier-flagship",
+      "url": "https://dior.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "Parisian haute couture flagships, classic serif display type, serene ivory pacing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "brutalist-utility-ecommerce",
+      "url": "https://balenciaga.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "stark anti-ornament fashion retail, raw utilitarian tables, uncompromising monochrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monochrome-paris-maison",
+      "url": "https://celine.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "ultra-minimal French fashion houses, crisp spaced uppercase type, timeless lookbooks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "transparent-basics-retail",
+      "url": "https://everlane.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "essential wardrobe storefronts, honest pricing breakdowns, calm editorial photography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "trail-technical-sportstyle",
+      "url": "https://salomon.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "dark-technical",
+      "best_for": "alpine trail and sportstyle gear, gritty outdoor photography, technical filter matrices",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "vibrant-cushion-running-shop",
+      "url": "https://hoka.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "maximalist running shoe brands, saturated cobalt and coral blocks, dynamic hero motion",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-luggage-storefront",
+      "url": "https://awaytravel.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "modern travel gear DTC, soft neutral studio backdrops, approachable comparison bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "dew-minimal-skincare-shop",
+      "url": "https://rhodeskin.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "minimalist skincare drops, cool stone surfaces, tactile studio product macro shots",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "diagrammatic-architecture-grid",
+      "url": "https://big.dk",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "conceptual architecture practices, icon-driven project matrices, crisp white indexes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "nordic-landscape-practice",
+      "url": "https://snohetta.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "landscape and architecture studios, atmospheric photography, serene editorial case pages",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "civic-engineering-monograph",
+      "url": "https://fosterandpartners.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "global architectural practices, monumental photography, disciplined grid monographs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "archival-project-index",
+      "url": "https://herzogdemeuron.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "Swiss architectural offices, chronological project archives, stark scholarly typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modern-art-exhibition-guide",
+      "url": "https://moma.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "contemporary museum portals, bold grotesk signage, lively exhibition calendars",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "british-gallery-editorial",
+      "url": "https://tate.org.uk",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "national art gallery networks, energetic exhibition tiles, rich editorial stories",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "rotunda-museum-portal",
+      "url": "https://guggenheim.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "iconic museum foundations, sculptural gallery photography, refined visitor schedules",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "serene-sanctuary-hospitality",
+      "url": "https://aman.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "ultra-luxury resort collections, unhurried full-bleed serenity, warm parchment tones",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "organic-wellness-resort-hub",
+      "url": "https://sixsenses.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "soft-consumer",
+      "best_for": "sustainable wellness sanctuaries, sunlit earthy photography, gentle booking drawers",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "culture-forward-hotel-zine",
+      "url": "https://acehotel.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "independent boutique hotel groups, local event calendars, tactile zine typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-luxury-stay-journal",
+      "url": "https://editionhotels.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "modern luxury lifestyle hotels, restrained monochrome palettes, moody architectural shots",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "private-club-editorial-hub",
+      "url": "https://sohohouse.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "members club directories, editorial city guides, warm timeless serif typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "parametric-monolith-archive",
+      "url": "https://zaha-hadid.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "dark-technical",
+      "best_for": "futuristic architecture studios, sculptural dark renders, fluid project archives",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "colorful-urban-research-grid",
+      "url": "https://mvrdv.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "urbanism and architecture studios, vivid conceptual diagrams, playful mosaic grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "critical-architecture-dossier",
+      "url": "https://oma.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "research-led architectural offices, dense indexical lists, crisp editorial essays",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "timber-craft-architecture",
+      "url": "https://kkaa.co.jp",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "Japanese material-focused architects, quiet poetic photography, airy minimal grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "encyclopedic-museum-archive",
+      "url": "https://metmuseum.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "encyclopedic art collections, refined classic serifs, deep searchable object catalogs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "contemporary-art-calendar",
+      "url": "https://whitney.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "modern American art museums, crisp stark gridlines, bold exhibition typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "west-coast-art-museum-grid",
+      "url": "https://sfmoma.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "modern art institutions, clean gallery navigation, expressive exhibition banners",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "classical-collection-portal",
+      "url": "https://louvre.fr",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "historic museum flagships, monumental photography, calm bilingual visitor guidance",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "decorative-arts-collection",
+      "url": "https://vam.ac.uk",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "applied art and design museums, dynamic editorial tiles, crisp archival search",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "london-industrial-exhibition",
+      "url": "https://designmuseum.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "product and graphic design museums, clean typographic signage, clear ticketing flows",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "flagship-hospitality-booking",
+      "url": "https://fourseasons.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "global five-star hotel groups, warm editorial photography, calm destination discovery",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "narrative-residence-collection",
+      "url": "https://rosewoodhotels.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "place-inspired luxury hotels, refined serif mastheads, slow storytelling chapters",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "regional-retreat-editorial",
+      "url": "https://auberge.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "boutique resort portfolios, warm sun-drenched imagery, calm editorial booking UX",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "independent-hotel-directory",
+      "url": "https://designhotels.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "architecturally curated stays, magazine-grade photography, restrained neutral chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "curated-boutique-stay-finder",
+      "url": "https://mrandmrssmith.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "soft-consumer",
+      "best_for": "handpicked hotel marketplaces, warm playful copy, clear collection browsing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "playful-modular-hotel-book",
+      "url": "https://citizenm.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "affordable design hotel chains, vivid red-and-black blocks, snappy mobile booking",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "biophilic-urban-sanctuary",
+      "url": "https://1hotels.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "soft-consumer",
+      "best_for": "nature-inspired urban hotels, warm wood and moss palettes, calm organic layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monolithic-stone-architecture",
+      "url": "https://davidchipperfield.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "civic restoration architects, quiet scholarly grid, restrained stone monochrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "interactive-3d-canvas-suite",
+      "url": "https://spline.design",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "browser 3D design platforms, live WebGL hero scenes, dark sleek creative chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "state-machine-vector-studio",
+      "url": "https://rive.app",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "real-time interactive animation tools, dark precision panels, live state-machine demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "open-3d-pipeline-portal",
+      "url": "https://blender.org",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bento-product",
+      "best_for": "open-source 3D creation suites, community art showcases, clean release feature bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "webgl-shader-composer",
+      "url": "https://unicorn.studio",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "no-code WebGL effect editors, luminous dark canvases, tactile shader previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "collaborative-deck-platform",
+      "url": "https://pitch.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bold-color",
+      "best_for": "modern presentation workspaces, playful geometric slides, bold violet accent hierarchy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fast-motion-template-editor",
+      "url": "https://jitter.video",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "soft-consumer",
+      "best_for": "browser motion-design apps, crisp white canvas demos, approachable animation presets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "transcript-video-workbench",
+      "url": "https://descript.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bento-product",
+      "best_for": "AI podcast and video editors, clean doc-like timelines, clear creator feature cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "creator-shortform-editor",
+      "url": "https://capcut.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bold-color",
+      "best_for": "social video editing suites, energetic template grids, crisp creator onboarding",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "waveform-audio-community",
+      "url": "https://soundcloud.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bold-color",
+      "best_for": "music discovery communities, vibrant orange play controls, waveform track feeds",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "hardware-daw-studio-grid",
+      "url": "https://ableton.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "swiss-grid",
+      "best_for": "digital audio workstations, iconic monochrome grids, bold color-coded feature tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "analog-synth-instrument-hub",
+      "url": "https://arturia.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "hardware and software synth makers, moody studio lighting, precise instrument specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modular-sound-design-suite",
+      "url": "https://native-instruments.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "producer sound libraries, dark hardware showcases, dense catalog filtering",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "mixing-plugin-catalogue",
+      "url": "https://waves.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "studio audio plugin stores, dark console aesthetics, structured bundle pricing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "vector-animation-marketplace",
+      "url": "https://lottiefiles.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bento-product",
+      "best_for": "lightweight motion asset hubs, searchable icon animations, bright clean creator cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "browser-webgl-engine-hub",
+      "url": "https://playcanvas.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "cloud WebGL game engines, real-time demo grids, crisp developer documentation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "webgl-example-index",
+      "url": "https://threejs.org",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "light-editorial",
+      "best_for": "3D JavaScript library portals, clean specimen thumbnails, barebones reference speed",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "accessible-template-studio",
+      "url": "https://canva.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "soft-consumer",
+      "best_for": "everyday visual design platforms, bright friendly gradients, effortless template grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ipad-illustration-showcase",
+      "url": "https://procreate.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "digital painting apps, dramatic dark galleries, expressive brushstroke showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "desktop-vector-raster-suite",
+      "url": "https://affinity.serif.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "pro creative desktop suites, dark UI workspace previews, clear one-time pricing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cinema-3d-motion-toolkit",
+      "url": "https://maxon.net",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "VFX and motion-graphics suites, cinematic dark hero reels, structured plan tiers",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "procedural-vfx-platform",
+      "url": "https://sidefx.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "node-based 3D simulation tools, dramatic film breakdown galleries, dense dev portals",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "compositing-vfx-suite",
+      "url": "https://foundry.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "film compositing software, dark precision toolboxes, industry case spotlights",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cinema-color-grading-gear",
+      "url": "https://blackmagicdesign.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "cinema camera and grading systems, dark hardware macro photography, dense specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "creator-video-showcase-hub",
+      "url": "https://vimeo.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "ad-free video hosting platforms, crisp dark cinema frames, clean player chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "developer-video-api-stage",
+      "url": "https://mux.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "video streaming APIs, playful technical diagrams, dark precision developer docs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "programmatic-react-video",
+      "url": "https://remotion.dev",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bento-product",
+      "best_for": "code-driven video rendering tools, interactive player previews, crisp component docs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "procedural-2d-motion-app",
+      "url": "https://cavalry.scenegroup.co",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "2D procedural animation tools, dark geometric showcases, tight technical demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sample-pack-audio-library",
+      "url": "https://splice.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "royalty-free sound marketplaces, dense dark audio browsers, snappy waveform previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "browser-collab-music-studio",
+      "url": "https://soundtrap.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bold-color",
+      "best_for": "online collaborative recording studios, vibrant purple accents, friendly creator UX",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "legendary-analog-synth-house",
+      "url": "https://moogmusic.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "iconic analog synthesizer makers, warm wood-and-noir photography, crisp audio demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "tactile-mac-task-craft",
+      "url": "https://culturedcode.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "native Apple task managers, airy crisp checkboxes, quiet playful micro-interactions",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "native-calendar-suite",
+      "url": "https://flexibits.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "award-winning macOS/iOS calendars, colorful crisp event cards, polished native demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "local-knowledge-graph-app",
+      "url": "https://obsidian.md",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "local-first markdown vaults, moody purple obsidian glow, crisp graph visualizations",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "networked-daily-notes-dark",
+      "url": "https://reflect.app",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "daily networked note-taking apps, cosmic dark elegance, fast keyboard-first UI",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "self-organizing-memory-app",
+      "url": "https://mem.ai",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "AI personal knowledge bases, calm minimal white surfaces, clear note organization",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "supertag-outliner-workspace",
+      "url": "https://tana.inc",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "structured outliner workspaces, dark node hierarchy demos, crisp power-user UI",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "object-based-notes-studio",
+      "url": "https://capacities.io",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "personal knowledge studios, friendly pastel object tags, clean desktop showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "quiet-private-bookmark-room",
+      "url": "https://mymind.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "calm private visual archives, warm editorial typography, playful anti-folder essays",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "curated-visual-cluster-app",
+      "url": "https://cosmos.so",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "moodboard curation networks, gallery-dark masonry clusters, serene image pacing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-moodboard-grid",
+      "url": "https://savee.it",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "designer inspiration libraries, borderless image grids, whisper-quiet navigation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "open-protocol-microblog",
+      "url": "https://bsky.app",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "decentralized social feeds, crisp sky-blue chrome, clean conversation threading",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "federated-social-portal",
+      "url": "https://joinmastodon.org",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "open social network directories, friendly indigo cards, clear onboarding explainers",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "encrypted-messenger-home",
+      "url": "https://signal.org",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "private messaging apps, trustworthy blue clarity, calm security-first storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fast-cloud-messaging-hub",
+      "url": "https://telegram.org",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "cross-platform messaging apps, playful animated stickers, clear speed benchmarks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "community-voice-stage",
+      "url": "https://discord.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bold-color",
+      "best_for": "voice and community hangout apps, vibrant blurple world, expressive illustrations",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "team-channel-workspace",
+      "url": "https://slack.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "business messaging hubs, crisp warm enterprise bands, lively channel mockups",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "habit-and-task-organizer",
+      "url": "https://ticktick.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "cross-platform habit and to-do apps, friendly blue clarity, clean calendar views",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "keyboard-speed-email-client",
+      "url": "https://superhuman.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "fast executive email clients, moody obsidian gradients, sharp shortcut showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "opinionated-inbox-rethink",
+      "url": "https://hey.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bold-color",
+      "best_for": "opinionated consumer email services, playful yellow highlights, candid longform sales copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "smart-team-email-client",
+      "url": "https://sparkmailapp.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "cross-platform smart inbox apps, clean blue-white hierarchy, serene workflow cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "precision-nutrition-tracker",
+      "url": "https://cronometer.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "detailed biometric nutrition logs, clean orange data cards, crisp macro charts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "private-journal-sanctuary",
+      "url": "https://dayoneapp.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "personal memory journal apps, calm sky-blue storytelling, tactile timeline previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "distraction-free-writing-app",
+      "url": "https://ulysses.app",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "longform markdown writing studios, clean sheet-based layouts, calm author typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "monospaced-focus-writer",
+      "url": "https://ia.net",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "minimalist writing tools and essays, crisp monospaced grids, stark paper discipline",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "bidirectional-outliner-lab",
+      "url": "https://roamresearch.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "networked thought outliners, functional clean layout, clear knowledge-graph demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "privacy-first-graph-notes",
+      "url": "https://logseq.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "open-source local outliners, dark teal node previews, clean community showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "visual-whiteboard-learning",
+      "url": "https://heptabase.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "spatial note-taking boards, crisp card-canvas previews, calm learning workflows",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "local-first-object-vault",
+      "url": "https://anytype.io",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "encrypted personal workspaces, playful geometric icons, clean modular feature cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "timeblocking-command-desk",
+      "url": "https://akiflow.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "daily time-blocking hubs, crisp dark command bars, structured calendar previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "calm-daily-planning-ritual",
+      "url": "https://sunsama.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "mindful daily planners, warm editorial tone, calm guided-shutdown showcases",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "observability-metric-grid",
+      "url": "https://datadoghq.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "cloud monitoring platforms, dense metric dashboards, vibrant purple technical accents",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "telemetry-dashboard-suite",
+      "url": "https://grafana.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "open observability dashboards, dark glowing time-series panels, dense engineer docs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "durable-execution-console",
+      "url": "https://temporal.io",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "workflow orchestration engines, dark blueprint diagrams, crisp developer onboarding",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "code-infra-control-plane",
+      "url": "https://pulumi.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "infrastructure-as-code platforms, multi-language snippets, clear cloud topology cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "declarative-cloud-registry",
+      "url": "https://terraform.io",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "cloud provisioning toolchains, stark purple-and-white docs, crisp registry search",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "enterprise-infra-system",
+      "url": "https://hashicorp.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "enterprise DevOps product suites, disciplined typographic hierarchy, clean dark bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "edge-security-network-hub",
+      "url": "https://cloudflare.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "global edge and DNS networks, warm orange accents, interactive globe diagrams",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "realtime-cdn-developer-hub",
+      "url": "https://fastly.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bold-color",
+      "best_for": "programmable edge compute clouds, stark red highlights, sharp technical positioning",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "playful-edge-delivery-cdn",
+      "url": "https://bunny.net",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "soft-consumer",
+      "best_for": "developer CDN platforms, warm approachable mascot copy, crisp pricing sliders",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "crisp-open-icon-library",
+      "url": "https://lucide.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "open-source UI icon systems, ultra-fast search grids, clean stroke customization",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "flexible-weight-icon-system",
+      "url": "https://phosphoricons.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "light-editorial",
+      "best_for": "multi-weight icon families, warm pastel playground chrome, crisp weight toggles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-ui-icon-grid",
+      "url": "https://heroicons.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "handcrafted SVG icon directories, sparse monochrome chrome, instant copy interaction",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "isolated-component-workshop",
+      "url": "https://storybook.js.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "UI component workshop tools, vibrant pink-and-blue cards, interactive sandboxes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "visual-snapshot-review-saas",
+      "url": "https://chromatic.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "visual regression review SaaS, crisp UI diff mockups, clean developer pricing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fast-web-toolchain-docs",
+      "url": "https://biomejs.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "unified web linter and formatter docs, dark cobalt theme, sharp benchmark bars",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "rust-js-compiler-portal",
+      "url": "https://oxc.rs",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "high-speed compiler ecosystems, dark minimalist docs, crisp speed comparison tables",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "systems-language-manual",
+      "url": "https://ziglang.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "low-level systems languages, unadorned amber-and-grey manual, instant clarity",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "memory-safe-systems-portal",
+      "url": "https://rust-lang.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "light-editorial",
+      "best_for": "systems programming portals, crisp serif-and-sans pairing, calm community structure",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "concurrent-beam-docs",
+      "url": "https://elixir-lang.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "light-editorial",
+      "best_for": "functional language websites, warm readable docs, concise interactive examples",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-compiled-lang-hub",
+      "url": "https://go.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "backend language portals, sky-blue clarity, clean interactive playground blocks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typed-js-developer-portal",
+      "url": "https://typescriptlang.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "typed language portals, authoritative blue bands, interactive type playgrounds",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "interactive-ui-docs-manual",
+      "url": "https://react.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "light-editorial",
+      "best_for": "modern frontend framework docs, crisp cyan accents, embedded live code sandboxes",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "progressive-framework-docs",
+      "url": "https://vuejs.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "approachable web framework guides, emerald-mint highlights, crisp dark/light toggles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fine-grained-reactivity-hub",
+      "url": "https://solidjs.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "reactive UI library portals, slate-blue precision, benchmark-forward messaging",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fullstack-react-framework",
+      "url": "https://nextjs.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "fullstack web framework hubs, stark black-and-white bento cells, crisp live demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "web-standards-framework-hub",
+      "url": "https://remix.run",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "web-standards routing frameworks, high-contrast dark poster layouts, bold type",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "headless-table-query-suite",
+      "url": "https://tanstack.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "headless frontend utility suites, colorful library cards, dense API documentation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typesafe-api-docs-portal",
+      "url": "https://trpc.io",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "end-to-end typesafe API docs, crisp dark code splits, minimal high-speed layout",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "lightweight-sql-orm-docs",
+      "url": "https://drizzle.team",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "headless TypeScript ORM portals, acid-lime dark chrome, witty technical copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "schema-validation-reference",
+      "url": "https://zod.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "TypeScript validation docs, tight monochrome sidebar reading, crisp code blocks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sea-payment-gateway-portal",
+      "url": "https://xendit.co",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "Southeast Asia payment gateways, clean developer APIs, crisp multi-market cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "indonesia-checkout-infra",
+      "url": "https://midtrans.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "Indonesian payment acceptance hubs, trustworthy blue-white grids, clear method lists",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "everyday-ewallet-consumer",
+      "url": "https://gopay.co.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "daily consumer e-wallet apps, friendly sky-blue surfaces, clear QR/transfer flows",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "blue-digital-wallet-app",
+      "url": "https://dana.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "mobile cashless wallet portals, bright trust-blue framing, clean feature explainers",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "zero-fee-transfer-consumer",
+      "url": "https://flip.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "consumer interbank transfer apps, warm coral-orange warmth, plain-language fee proofs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "robo-mutual-fund-investor",
+      "url": "https://bibit.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "retail mutual-fund investing apps, calm forest-green clarity, approachable goal cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "retail-equity-trading-app",
+      "url": "https://ajaib.co.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "mobile stock and crypto brokers, crisp blue consumer UI, clear portfolio previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "social-stock-analytics-desk",
+      "url": "https://stockbit.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "social retail investing desks, clean emerald charts, lively stream-and-chart layouts",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "grab-go-coffee-chain-id",
+      "url": "https://kopikenangan.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "high-velocity F&B retail chains, bold red-and-black branding, clear menu highlights",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modern-green-cafe-brand-id",
+      "url": "https://fore.coffee",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "specialty app-first coffee chains, calm botanical green over cream, serene product tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sea-travel-superapp-booking",
+      "url": "https://traveloka.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "regional travel booking superapps, bright ocean-blue search bars, dense deal grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "event-flight-booking-hub",
+      "url": "https://tiket.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "travel and ticket marketplaces, sunny blue-yellow accents, snappy mobile search cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "green-marketplace-flagship",
+      "url": "https://tokopedia.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "regional e-commerce marketplaces, crisp green-white surfaces, dense catalog feeds",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "orange-mobile-commerce-hub",
+      "url": "https://shopee.co.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "mobile-first commerce platforms, vibrant orange promo strips, dense deal tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sea-mobility-delivery-app",
+      "url": "https://grab.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "Southeast Asia superapp portals, energetic emerald green, clear service-tile matrices",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "multi-service-superapp-id",
+      "url": "https://gojek.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "on-demand mobility superapps, joyful green-and-black identity, bold expressive type",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "enterprise-global-acquiring",
+      "url": "https://adyen.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "global enterprise payment processors, crisp emerald precision, modular checkout demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "editorial-buy-now-retail",
+      "url": "https://klarna.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "consumer shopping and BNPL hubs, signature soft pink accents, editorial fashion flair",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "coral-card-mobile-bank",
+      "url": "https://monzo.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "challenger mobile bank portals, vibrant hot-coral card hero, warm plain-English copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "teal-challenger-bank-portal",
+      "url": "https://starlingbank.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "digital retail and SME banks, calm teal-and-navy clarity, honest transparent pricing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-european-neobank",
+      "url": "https://n26.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "swiss-grid",
+      "best_for": "European mobile banking apps, stark teal-on-white minimalism, crisp plan matrices",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "violet-latam-digital-bank",
+      "url": "https://nubank.com.br",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "massive digital banking platforms, iconic vivid purple bands, friendly clear messaging",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "bank-link-api-documentation",
+      "url": "https://plaid.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "swiss-grid",
+      "best_for": "open-banking API portals, crisp hairline architecture diagrams, stark monochrome precision",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ledger-payment-ops-console",
+      "url": "https://moderntreasury.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "swiss-grid",
+      "best_for": "B2B payment ledger platforms, understated stone-white grids, precise tabular UI",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "global-fx-treasury-platform",
+      "url": "https://airwallex.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "multi-currency business finance hubs, crisp coral-indigo highlights, clean FX tables",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "apac-founder-finance-os",
+      "url": "https://aspireapp.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "APAC startup corporate card SaaS, crisp emerald-navy bands, clean expense dashboards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "indonesia-cloud-erp-suite",
+      "url": "https://mekari.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "Indonesian B2B HR and accounting SaaS, structured module grids, trust-first layout",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "consumer-credit-checkout-id",
+      "url": "https://kredivo.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "digital consumer credit apps, friendly bright blue onboarding, transparent rate cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "multi-asset-wealth-app-id",
+      "url": "https://pluang.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bento-product",
+      "best_for": "multi-asset retail wealth apps, crisp light-to-dark asset cards, clear yield displays",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "pocket-banking-mobile-id",
+      "url": "https://jago.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "Indonesian digital pocket banking, warm amber-purple friendliness, clear goal pockets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "low-latency-lpu-inference",
+      "url": "https://groq.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "ultra-fast AI inference portals, stark orange-on-black contrast, live speed benchmarks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fast-model-serving-cloud",
+      "url": "https://fireworks.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "developer model-serving APIs, crisp dark compute grids, latency comparison specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "neural-web-search-api",
+      "url": "https://exa.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "light-editorial",
+      "best_for": "semantic AI search engines, crisp academic blue accents, clean API query demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "headless-agent-browser-cloud",
+      "url": "https://browserbase.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "swiss-grid",
+      "best_for": "browser infrastructure for AI agents, crisp red-and-paper Swiss grid aesthetics",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "llm-web-scraping-api",
+      "url": "https://firecrawl.dev",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "web-to-markdown crawler APIs, warm orange flame accents, live extraction demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cloud-agent-sandbox-runtime",
+      "url": "https://e2b.dev",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "code-interpreter sandboxes for agents, dark terminal-first chrome, crisp SDK snippets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "open-llm-observability-ui",
+      "url": "https://langfuse.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "open-source LLM tracing platforms, dense dark trace viewers, clear eval tables",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ai-eval-playground-console",
+      "url": "https://braintrust.dev",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "AI evaluation and prompt tooling, restrained dark precision, tabular dataset diffs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "llm-gateway-analytics-desk",
+      "url": "https://helicone.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "LLM proxy and cost observability SaaS, crisp sky-blue dashboards, clear log cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ml-experiment-tracking-hub",
+      "url": "https://wandb.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "machine-learning experiment suites, dark telemetry charts, vibrant yellow highlights",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "realtime-speech-api-studio",
+      "url": "https://deepgram.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "voice AI transcription platforms, dark obsidian stages, crisp cyan waveform demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "voice-intelligence-dev-hub",
+      "url": "https://assemblyai.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "speech-to-text developer APIs, crisp cobalt-white cards, clear accuracy benchmarks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ultra-fast-voice-synthesis",
+      "url": "https://cartesia.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "low-latency state-space voice AI, sleek dark audio cards, live voice playgrounds",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "kinetic-video-generation-lab",
+      "url": "https://pika.art",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "generative video creation apps, moody cinema dark stage, expressive motion reels",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cinematic-3d-video-model",
+      "url": "https://lumalabs.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "neural 3D capture and video labs, stark monochrome noir frames, full-bleed reels",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "generative-imagery-archive",
+      "url": "https://midjourney.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "AI visual synthesis communities, borderless dark gallery grids, hypnotic minimalism",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "realtime-creative-ai-canvas",
+      "url": "https://krea.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "real-time generative canvas studios, dark studio controls, vibrant media previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "browser-fullstack-ai-builder",
+      "url": "https://bolt.new",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "in-browser AI app builders, stark dark prompt hero, instant WebContainer demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "prompt-to-app-builder-stage",
+      "url": "https://lovable.dev",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "soft-consumer",
+      "best_for": "natural-language web app builders, warm gradient prompt stage, approachable onboarding",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "agentic-ide-workspace",
+      "url": "https://windsurf.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "agentic code editors, sleek teal-dark gradients, crisp IDE diff previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "wafer-scale-ai-compute",
+      "url": "https://cerebras.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "AI supercomputing hardware portals, orange-on-slate engineering visuals, bold metrics",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "production-ml-deployment",
+      "url": "https://baseten.co",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "model inference deployment clouds, crisp green-on-charcoal precision, clean API docs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "generative-media-api-grid",
+      "url": "https://fal.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "fast generative media API hubs, high-contrast dark gallery cards, instant demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "multi-agent-orchestration",
+      "url": "https://crewai.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "multi-agent framework platforms, coral-red workflow cards, clear role diagrams",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "document-agent-rag-platform",
+      "url": "https://llamaindex.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "light-editorial",
+      "best_for": "document parsing and RAG frameworks, playful pastel accents, clean SDK guides",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "vector-memory-database-hub",
+      "url": "https://pinecone.io",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "swiss-grid",
+      "best_for": "managed vector database portals, crisp blue-white technical grids, clear scale proofs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "hybrid-vector-search-docs",
+      "url": "https://weaviate.io",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "open-source vector search engines, clean emerald-white hierarchy, developer tutorials",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "rust-vector-engine-portal",
+      "url": "https://qdrant.tech",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "Rust-powered vector search platforms, dark crimson precision, benchmark-rich docs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "voice-agent-developer-api",
+      "url": "https://vapi.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "voice AI agent orchestration APIs, dark emerald waveform UI, live call demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "realtime-multimodal-infra",
+      "url": "https://livekit.io",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "open WebRTC and multimodal agent stacks, crisp cyan-on-obsidian diagrams",
+      "source": "awwwards_global_300"
+    }
+  ],
+  "reserve": [
+    {
+      "slug": "global-identity-partner",
+      "url": "https://designstudio.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "international branding agencies, clean case-study grids, bold editorial photography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "crisp-saas-design-agency",
+      "url": "https://ramotion.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "startup brand and UI partners, clean SaaS product mockups, balanced spacing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "oversized-editorial-portfolio",
+      "url": "https://obys.agency",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "typographic portfolio showcases, dramatic oversized numerals, dark gallery transitions",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sculptural-webgl-studio",
+      "url": "https://unseen.co",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "dark-technical",
+      "best_for": "experiential 3D studios, atmospheric light-on-dark compositions, fluid hover previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "motion-illustration-lab",
+      "url": "https://zajno.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "digital art-direction teams, vibrant motion reels, tactile animated cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "tactile-interaction-notebook",
+      "url": "https://rauno.me",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "design-engineering essays, precision micro-interaction demos, calm minimalist chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "motion-essay-monograph",
+      "url": "https://emilkowal.ski",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "light-editorial",
+      "best_for": "UI engineering blogs, interactive curve demos, quiet editorial reading hierarchy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "duo-editorial-casebook",
+      "url": "https://antonandirene.com",
+      "vertical": "Awwwards Studios & Creative Agencies",
+      "archetype": "bold-color",
+      "best_for": "boutique creative duos, narrative longform case studies, expressive graphic framing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typographic-interview-journal",
+      "url": "https://typeroom.eu",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "letterform culture publications, crisp feature interviews, image-led article grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "graphic-culture-magazine",
+      "url": "https://eyeondesign.aiga.org",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "bold-color",
+      "best_for": "design journalism platforms, punchy color-blocked headers, lively editorial decks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "identity-critique-column",
+      "url": "https://brandnew.underconsideration.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "rebrand review archives, crisp before-and-after grids, structured critique entries",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "curated-branding-showcase",
+      "url": "https://thebrandidentity.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "daily identity galleries, clean framed project cards, refined editorial captions",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "packaging-review-editorial",
+      "url": "https://bpando.org",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "light-editorial",
+      "best_for": "brand and packaging critique sites, warm studio photography, calm reading columns",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-web-gallery-index",
+      "url": "https://siteinspire.com",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "curated web design directories, ultra-clean filter tags, pure screenshot grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "dark-curated-motion-feed",
+      "url": "https://godly.website",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "dark-technical",
+      "best_for": "astronomical web design galleries, dark framed preview cards, subtle motion curation",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "alternative-web-archive",
+      "url": "https://hoverstat.es",
+      "vertical": "Type Foundries & Editorial",
+      "archetype": "swiss-grid",
+      "best_for": "experimental web archives, brutalist thumbnail indexes, minimal metadata strips",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "acoustic-hifi-showroom",
+      "url": "https://kef.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "hi-fi loudspeaker makers, acoustic driver close-ups, refined dark product pages",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "precision-reference-audio",
+      "url": "https://bowerswilkins.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "studio reference speakers, dark metallic lighting, disciplined editorial storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sculptural-gold-acoustics",
+      "url": "https://devialet.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "avant-garde audio hardware, sculpted white studio reveals, luxury spec framing",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "acid-green-gaming-rig",
+      "url": "https://razer.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "gaming peripheral ecosystems, obsidian canvases with neon green highlights",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "tactile-esports-gear-store",
+      "url": "https://steelseries.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "pro esports hardware stores, high-contrast orange accents, clear comparison tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "matte-brew-hardware-shop",
+      "url": "https://fellowproducts.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "light-editorial",
+      "best_for": "minimal coffee equipment DTC, warm matte photography, crisp editorial PDPs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "minimal-ebike-product-film",
+      "url": "https://cowboy.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "dark-technical",
+      "best_for": "connected urban e-bike brands, moody architectural photography, sleek spec cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "urban-commuter-bike-grid",
+      "url": "https://vanmoof.com",
+      "vertical": "Hardware, Automotive & Industrial",
+      "archetype": "swiss-grid",
+      "best_for": "minimalist city bicycle brands, stark studio bike profiles, crisp feature specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "studio-wellness-apparel",
+      "url": "https://aloyoga.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "mindful activewear flagships, sunlit monochrome campaigns, clean lifestyle grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "athletic-community-retail",
+      "url": "https://lululemon.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "soft-consumer",
+      "best_for": "technical yoga and run apparel, crisp white commerce grids, clear fabric tags",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "bold-sportswear-flagship",
+      "url": "https://adidas.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "global athletic footwear hubs, energetic full-bleed drops, high-contrast black bands",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "dynamic-sport-lifestyle-shop",
+      "url": "https://puma.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "sport-lifestyle retail portals, fast-paced campaign carousels, bold promo banners",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "craft-running-archive-store",
+      "url": "https://newbalance.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "heritage running footwear stores, restrained grey tones, clean sneaker spec grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "streetwear-archive-lookbook",
+      "url": "https://stussy.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "bold-color",
+      "best_for": "coastal streetwear lookbooks, stark drop grids, editorial campaign photography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "workwear-editorial-retail",
+      "url": "https://carhartt-wip.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "swiss-grid",
+      "best_for": "contemporary workwear storefronts, utilitarian typography, balanced collection grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "illustrated-parfum-maison",
+      "url": "https://diptyqueparis.com",
+      "vertical": "Fashion, Luxury, Wellness & Retail",
+      "archetype": "light-editorial",
+      "best_for": "heritage botanical perfume houses, oval ink emblems, literary editorial storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "ecological-civic-practice",
+      "url": "https://studio-gang.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "environmental architecture studios, sunlit spatial diagrams, clear project stories",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sculptural-urban-studio",
+      "url": "https://heatherwick.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "inventive architectural and design makers, sculptural models, vivid narrative blocks",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "skyscraper-engineering-index",
+      "url": "https://som.com",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "structural engineering architects, disciplined Swiss grids, monumental project metrics",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "seasonal-nordic-dining-note",
+      "url": "https://noma.dk",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "fine-dining culinary institutions, poetic quiet typography, warm seasonal essays",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "pavilion-contemporary-art",
+      "url": "https://serpentinegalleries.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "parkside contemporary galleries, airy architectural photography, clear event schedules",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "primary-color-culture-hub",
+      "url": "https://centrepompidou.fr",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "bold-color",
+      "best_for": "avant-garde cultural centers, primary-color accents, structured program listings",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "museum-exhibition-schedule",
+      "url": "https://lacma.org",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "swiss-grid",
+      "best_for": "encyclopedic modern museums, sharp red highlights, scannable exhibition tiles",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "heritage-painting-archive",
+      "url": "https://nationalgallery.org.uk",
+      "vertical": "Architecture, Hospitality & Culture",
+      "archetype": "light-editorial",
+      "best_for": "classical fine-art museums, dignified serif typography, luminous artwork frames",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sequencer-hardware-portal",
+      "url": "https://elektron.se",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "groovebox and synth instruments, severe Scandinavian industrial minimalism",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "synthesizer-lineup-catalog",
+      "url": "https://korg.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "electronic musical instrument catalogs, clean dark product matrices, audio specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "grid-controller-studio",
+      "url": "https://novationmusic.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "MIDI pad controller ecosystems, vivid backlit grid visuals, dark studio UI",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "intelligent-mastering-suite",
+      "url": "https://izotope.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "audio mastering plugin suites, dark spectral analyzer visuals, clear workflow cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "precision-eq-plugin-shop",
+      "url": "https://fabfilter.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "dark-technical",
+      "best_for": "clean DSP audio plugin makers, crisp dark curve visuals, honest product specs",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "modern-studio-instrument-lab",
+      "url": "https://output.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bold-color",
+      "best_for": "music software and studio desks, warm bold editorial color, creator storytelling",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "open-source-design-canvas",
+      "url": "https://penpot.app",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "bento-product",
+      "best_for": "open-standards UI design tools, CSS-native feature grids, clean light/dark chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "handdrawn-diagram-whiteboard",
+      "url": "https://excalidraw.com",
+      "vertical": "Creative, 3D, Audio & Video Tools",
+      "archetype": "light-editorial",
+      "best_for": "sketchy virtual whiteboard tools, crisp paper canvas, zero-friction onboarding",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "unified-calendar-planner",
+      "url": "https://morgen.so",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "cross-platform calendar hubs, warm indigo accents, clean task-drag demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "automated-schedule-engine",
+      "url": "https://usemotion.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "AI task-scheduling calendars, structured productivity cards, clear time-saved metrics",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "smart-team-timeblocking",
+      "url": "https://reclaim.ai",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bento-product",
+      "best_for": "habit and meeting schedulers, crisp SaaS calendar previews, clean light surfaces",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cinephile-film-diary-social",
+      "url": "https://letterboxd.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "dark-technical",
+      "best_for": "social movie-logging networks, dark slate poster grids, crisp star-rating badges",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "reader-shelf-community",
+      "url": "https://goodreads.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "light-editorial",
+      "best_for": "book discovery and review hubs, warm paper shelves, dense reading lists",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "social-endurance-feed",
+      "url": "https://strava.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bold-color",
+      "best_for": "athlete activity networks, crisp orange metric highlights, route map cards",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "playful-gamified-learning",
+      "url": "https://duolingo.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "bold-color",
+      "best_for": "gamified consumer learning apps, tactile chunky buttons, vibrant joyful mascots",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "warm-mindfulness-companion",
+      "url": "https://headspace.com",
+      "vertical": "Consumer Productivity & Social",
+      "archetype": "soft-consumer",
+      "best_for": "meditation and sleep apps, soft peach-orange warmth, friendly illustrated characters",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "cross-browser-e2e-docs",
+      "url": "https://playwright.dev",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "browser automation test frameworks, crisp green-and-dark docs, clear CLI snippets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "component-testing-platform",
+      "url": "https://cypress.io",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "frontend E2E testing dashboards, crisp emerald accents, clean test-runner visuals",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "behavioral-product-analytics",
+      "url": "https://amplitude.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "enterprise product analytics hubs, bright blue chart cards, modular enterprise grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "funnel-retention-dashboard",
+      "url": "https://mixpanel.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "self-serve analytics SaaS, playful purple-cream panels, clear funnel previews",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "feature-flag-release-hub",
+      "url": "https://launchdarkly.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "dark-technical",
+      "best_for": "feature management platforms, dark cosmic gradients, crisp flag-toggle diagrams",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "instant-search-api-console",
+      "url": "https://algolia.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "bento-product",
+      "best_for": "hosted search API platforms, electric blue speed demos, clean interactive widgets",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "open-search-engine-showcase",
+      "url": "https://meilisearch.com",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "soft-consumer",
+      "best_for": "open-source search engines, playful magenta warmth, instant typo-tolerant demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fast-typo-search-docs",
+      "url": "https://typesense.org",
+      "vertical": "Global SaaS, Dev & Data Craft",
+      "archetype": "swiss-grid",
+      "best_for": "developer-friendly search engines, stark clean comparison tables, crisp code guides",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "digital-bank-life-finance",
+      "url": "https://jenius.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "mobile lifestyle banking portals, bright cyan accents, playful card personalization",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "omnichannel-commerce-id",
+      "url": "https://blibli.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "omnichannel retail platforms, friendly sky-blue chrome, structured category shelves",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "sea-fashion-ecommerce-hub",
+      "url": "https://zalora.co.id",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "swiss-grid",
+      "best_for": "regional fashion e-commerce, stark editorial lookbooks, crisp brand-filter grids",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "beauty-community-retail-id",
+      "url": "https://sociolla.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "beauty commerce and review hubs, soft rose palettes, friendly editorial swatches",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "healthy-pantry-dtc-id",
+      "url": "https://lemonilo.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "healthy food DTC storefronts, fresh green-cream tones, approachable family copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "creator-tip-platform-id",
+      "url": "https://sociobuzz.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "creator monetization platforms, clean simple payout cards, friendly local UX",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "fee-free-mobile-banking",
+      "url": "https://chime.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "soft-consumer",
+      "best_for": "US consumer digital banking, calm mint-green trust cards, straightforward copy",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "commission-free-brokerage",
+      "url": "https://robinhood.com",
+      "vertical": "Global Fintech & APAC/Indonesian Champions",
+      "archetype": "bold-color",
+      "best_for": "retail brokerage flagships, stark black-and-lime contrast, bold minimalist typography",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "conversational-voice-ops",
+      "url": "https://retellai.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "AI phone agent SaaS consoles, clean neutral cards, live latency indicators",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "phone-agent-automation-hub",
+      "url": "https://bland.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "swiss-grid",
+      "best_for": "enterprise voice AI automation, minimal off-white typography, crisp interactive demos",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "avatar-video-studio-saas",
+      "url": "https://heygen.com",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "AI avatar video platforms, bright purple-white cards, clear template galleries",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "enterprise-ai-video-studio",
+      "url": "https://synthesia.io",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "bento-product",
+      "best_for": "corporate AI training video SaaS, clean light enterprise grids, crisp sample reels",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "typography-first-image-gen",
+      "url": "https://ideogram.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "light-editorial",
+      "best_for": "text-accurate image generation apps, clean gallery feeds, restrained monochrome chrome",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "brand-consistent-vector-ai",
+      "url": "https://recraft.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "swiss-grid",
+      "best_for": "AI vector and brand illustration tools, stark minimalist studio grid, crisp output art",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "game-asset-generation-desk",
+      "url": "https://leonardo.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "generative art and game asset platforms, rich dark violet accents, dense galleries",
+      "source": "awwwards_global_300"
+    },
+    {
+      "slug": "autonomous-software-engineer",
+      "url": "https://cognition.ai",
+      "vertical": "AI & Agentic Startups",
+      "archetype": "dark-technical",
+      "best_for": "autonomous coding agent labs, austere dark monochrome storytelling, crisp demos",
+      "source": "awwwards_global_300"
+    }
+  ]
+}

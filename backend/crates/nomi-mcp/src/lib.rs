@@ -6,6 +6,8 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 
+pub mod oauth;
+
 /// The protocol version Nomi asks for; the server answers with the one it speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 /// The most of a server's answer that is read, in bytes (room for a few base64 reference images).
@@ -34,12 +36,32 @@ const VERSION_HEADER: &str = "mcp-protocol-version";
 const EVENT_STREAM: &str = "text/event-stream";
 const CUT_SHORT: &str = "\n(cut short)";
 
+/// Optional MCP tool annotations describing read/write behavior hints.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct McpToolAnnotations {
+    pub read_only_hint: Option<bool>,
+    pub destructive_hint: Option<bool>,
+    pub idempotent_hint: Option<bool>,
+    pub open_world_hint: Option<bool>,
+}
+
 /// One tool a server offers.
 #[derive(Debug, Clone, PartialEq)]
 pub struct McpTool {
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Value,
+    pub annotations: Option<McpToolAnnotations>,
+}
+
+impl McpTool {
+    /// Returns whether the server explicitly marked this tool as read-only.
+    pub fn is_read_only(&self) -> bool {
+        self.annotations
+            .as_ref()
+            .and_then(|a| a.read_only_hint)
+            .unwrap_or(false)
+    }
 }
 
 /// One base64 image block returned by an MCP tool (`type: "image"`).
@@ -105,11 +127,17 @@ struct Session {
 pub struct McpClient<'a> {
     http: &'a reqwest::Client,
     url: String,
+    bearer_token: Option<String>,
 }
 
 impl<'a> McpClient<'a> {
     pub fn new(http: &'a reqwest::Client, url: &str) -> Self {
-        Self { http, url: url.to_string() }
+        Self { http, url: url.to_string(), bearer_token: None }
+    }
+
+    /// Creates a client that sends `Authorization: Bearer <token>` on every MCP request.
+    pub fn with_bearer(http: &'a reqwest::Client, url: impl Into<String>, token: impl Into<String>) -> Self {
+        Self { http, url: url.into(), bearer_token: Some(token.into()) }
     }
 
     /// The server's tools (at most `MAX_TOOLS`, over at most `MAX_TOOL_PAGES` pages).
@@ -183,6 +211,9 @@ impl<'a> McpClient<'a> {
 
     async fn post(&self, session: Option<&Session>, body: &Value) -> Result<reqwest::Response, McpError> {
         let mut request = self.http.post(&self.url).header(reqwest::header::ACCEPT, format!("application/json, {EVENT_STREAM}")).json(body);
+        if let Some(token) = &self.bearer_token {
+            request = request.bearer_auth(token);
+        }
         if let Some(session) = session {
             request = request.header(VERSION_HEADER, &session.version);
             if let Some(id) = &session.id {
@@ -258,12 +289,23 @@ pub fn answer_in_events(stream: &str) -> Option<Value> {
     })
 }
 
+fn annotations_from(tool: &Value) -> Option<McpToolAnnotations> {
+    let ann = tool.get("annotations")?.as_object()?;
+    Some(McpToolAnnotations {
+        read_only_hint: ann.get("readOnlyHint").and_then(Value::as_bool),
+        destructive_hint: ann.get("destructiveHint").and_then(Value::as_bool),
+        idempotent_hint: ann.get("idempotentHint").and_then(Value::as_bool),
+        open_world_hint: ann.get("openWorldHint").and_then(Value::as_bool),
+    })
+}
+
 fn tool_from(tool: &Value) -> Option<McpTool> {
     let name = tool.get("name").and_then(Value::as_str).filter(|n| !n.is_empty())?;
     Some(McpTool {
         name: name.to_string(),
         description: tool.get("description").and_then(Value::as_str).map(str::to_string),
         input_schema: tool.get("inputSchema").filter(|s| s.is_object()).cloned().unwrap_or_else(|| json!({"type": "object"})),
+        annotations: annotations_from(tool),
     })
 }
 
@@ -358,5 +400,26 @@ mod tests {
         assert!(parsed.text.starts_with("Frutiger Aero moodboard\n[image]"));
         assert_eq!(parsed.images.len(), MAX_RESULT_IMAGES);
         assert_eq!(parsed.images[0], McpImage { media_type: "image/png".to_string(), data: "AAA0".to_string() });
+    }
+
+    #[tokio::test]
+    async fn with_bearer_attaches_authorization_header() {
+        use wiremock::matchers::{header, method};
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(header("authorization", "Bearer secret-mcp-token"))
+            .respond_with(
+                ResponseTemplate::new(200)
+                    .set_body_json(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": PROTOCOL_VERSION, "tools": []}})),
+            )
+            .expect(3)
+            .mount(&server)
+            .await;
+
+        let http = http_client();
+        let tools = McpClient::with_bearer(&http, server.uri(), "secret-mcp-token").list_tools().await.unwrap();
+        assert!(tools.is_empty());
     }
 }

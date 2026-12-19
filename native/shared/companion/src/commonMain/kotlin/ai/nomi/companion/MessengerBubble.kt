@@ -6,6 +6,11 @@ import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.FaceMood
 import ai.nomi.designsystem.shape.NomiIdentity
 import ai.nomi.designsystem.shape.agentIdentity
+import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvShapes
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.designsystem.v4.tabular
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -27,12 +32,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -54,11 +59,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 const val MESSENGER_BUBBLE_TAG = "messenger-bubble"
 const val BUBBLE_SPEECH_CARD_TAG = "bubble-speech-card"
@@ -69,7 +76,7 @@ val DismissTargetSizeDp = 56.dp
 
 /** The companion panel's widest and tallest; hosts shrink it to the room beside the head. */
 val QuickChatWidth = 320.dp
-val QuickChatMaxHeight = 260.dp
+val QuickChatMaxHeight = 340.dp
 
 /** The space between the head and what opens beside it. */
 val BubblePanelGap = 10.dp
@@ -77,9 +84,11 @@ val BubblePanelGap = 10.dp
 private val SpeechCardMaxWidth = 264.dp
 private val BubbleShadow = 10.dp
 private val CardShadow = 14.dp
-private val CardCorner = 22.dp
 private val CardPadding = 14.dp
 private val SpeechPadding = 12.dp
+private val BadgeHeight = 18.dp
+private val BadgePadX = 5.dp
+private const val BADGE_MAX = 99
 private val RowGap = BubblePanelGap
 private val SmallGap = 6.dp
 private val BorderWidth = 1.dp
@@ -424,9 +433,36 @@ private fun BubbleHead(
         )
         if (unreadCount > 0) {
             Box(Modifier.align(Alignment.TopEnd)) {
-                UnreadCountPill(unreadCount)
+                BubbleUnreadBadge(unreadCount)
             }
         }
+    }
+}
+
+@Composable
+private fun BubbleUnreadBadge(count: Int) {
+    val label = if (count > BADGE_MAX) "$BADGE_MAX+" else count.toString()
+    Box(
+        Modifier
+            .height(BadgeHeight)
+            .widthIn(min = BadgeHeight)
+            .clip(NvShapes.pill)
+            .background(Nv.accent, NvShapes.pill)
+            .padding(horizontal = BadgePadX),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = TextStyle(
+                fontFamily = NomiTheme.families.sans,
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                color = Nv.accentInk,
+            ).tabular(),
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
 
@@ -437,31 +473,30 @@ fun BubbleSpeechCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(CardCorner)
+    val shape = NvShapes.lg
     Column(
         modifier
             .testTag(BUBBLE_SPEECH_CARD_TAG)
             .widthIn(max = SpeechCardMaxWidth)
             .shadow(CardShadow, shape)
             .clip(shape)
-            .background(colors.surfaceContainerLowest)
-            .border(BorderWidth, colors.outlineVariant, shape)
+            .background(Nv.elevated, shape)
+            .border(BorderWidth, Nv.borderStrong, shape)
             .clickable(onClick = onClick)
             .padding(SpeechPadding),
         verticalArrangement = Arrangement.spacedBy(SmallGap),
     ) {
         Text(
             text = card.title,
-            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
-            color = colors.onSurface,
+            style = NvType.control.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
+            color = Nv.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = card.body,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
+            style = NvType.meta,
+            color = Nv.text2,
             maxLines = PREVIEW_MAX_LINES,
             overflow = TextOverflow.Ellipsis,
         )
@@ -485,8 +520,7 @@ fun BubbleQuickChatCard(
     maxWidth: Dp = QuickChatWidth,
     maxHeight: Dp = QuickChatMaxHeight,
 ) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(CardCorner)
+    val shape = NvShapes.lg
     CompanionPanel(
         overview = overview,
         card = card,
@@ -503,15 +537,15 @@ fun BubbleQuickChatCard(
             .heightIn(max = maxHeight)
             .shadow(CardShadow, shape)
             .clip(shape)
-            .background(colors.surfaceContainerLowest)
-            .border(BorderWidth, colors.outlineVariant, shape)
+            .background(Nv.elevated, shape)
+            .border(BorderWidth, Nv.borderStrong, shape)
             .padding(CardPadding),
         trailing = {
             IconButton(onClick = onDismiss ?: onClose) {
                 NomiIcon(
                     NomiIcons.Close,
                     contentDescription = if (onDismiss != null) "Hide bubble" else "Collapse",
-                    tint = colors.onSurfaceVariant,
+                    tint = Nv.text3,
                 )
             }
         },
@@ -524,7 +558,6 @@ fun BubbleDismissTarget(
     captured: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MaterialTheme.colorScheme
     val scale by animateFloatAsState(
         if (captured) CAPTURED_SCALE else NORMAL_SCALE,
         MaterialTheme.motionScheme.defaultSpatialSpec(),
@@ -539,13 +572,15 @@ fun BubbleDismissTarget(
             }
             .shadow(BubbleShadow, CircleShape)
             .clip(CircleShape)
-            .background(if (captured) colors.errorContainer else colors.inverseSurface),
+            .background(Nv.elevated, CircleShape)
+            .then(if (captured) Modifier.background(Nv.dangerSoft, CircleShape) else Modifier)
+            .border(BorderWidth, if (captured) Nv.danger else Nv.borderStrong, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
         NomiIcon(
             NomiIcons.Close,
             contentDescription = "Dismiss bubble",
-            tint = if (captured) colors.onErrorContainer else colors.inverseOnSurface,
+            tint = if (captured) Nv.danger else Nv.text,
         )
     }
 }

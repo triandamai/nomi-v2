@@ -34,6 +34,7 @@ dependencyResolutionManagement {
 include(
     ":shared:core",
     ":shared:sdk",
+    ":shared:driver",
     ":shared:designsystem",
     ":shared:network",
     ":shared:data",

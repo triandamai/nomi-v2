@@ -19,6 +19,7 @@
 	import { formatGroupName, getGroupChat, mentionedAgents, rememberGroupChat, renameGroupChat } from '$lib/chat/dmThreads';
 	import { startChat } from '$lib/chat/start';
 	import { later } from '$lib/chat/later';
+	import { whenOnline } from '$lib/live/settle';
 	import { mergeReloaded, prependOlder, upsert } from '$lib/chat/mergeMessages';
 	import * as outbox from '$lib/chat/outbox';
 	import { afterRerun } from '$lib/chat/rerun';
@@ -160,12 +161,15 @@
 		onactivity?: () => void;
 		/** Optional raw chat-event observer so parent workspaces can react without opening a duplicate socket. */
 		onevent?: (event: ChatEvent) => void;
+		/** Optional files and draft text queued by a parent workspace (for example, annotated preview sketches). */
+		pendingAttachments?: { id: string; files: File[]; text?: string } | null;
+		onAttachmentsHandled?: () => void;
 		/** What sits at the end of the thread, after the replies: the workspace's asks in line and requests to publish. */
 		after?: Snippet;
 		/** The composer's words where the pen draws its own (a studio's chat on a phone: "Message Sora"). */
 		placeholder?: string;
 	};
-	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, after, placeholder }: Props = $props();
+	let { data, pane = false, dmAgent = null, groupTitle = '', groupMembers = [], addableCrew = [], onManageCrew, quote = null, onunquote, onactivity, onevent, pendingAttachments = null, onAttachmentsHandled, after, placeholder }: Props = $props();
 
 	// On a phone (Flow / Mobile Chat — Start & answer, steps 2–7) the chat is the pen's phone screen:
 	// the nav bar (back to Chats, the title, who answers, the chat's sheet), the thread padded
@@ -576,7 +580,7 @@
 			}
 			case 'SessionRenamed':
 				header.title = event.title;
-				void invalidate('app:shell');
+				whenOnline(() => void invalidate('app:shell'));
 				break;
 			case 'SessionDeleted':
 				if (!later.pending(chatId)) void goto('/chats', { replaceState: true });
@@ -592,14 +596,16 @@
 				opened(resumed) {
 					// Nothing missed is replayed: what happened meanwhile comes with a reload.
 					if (resumed && !turn.end) turn = idleTurn();
-				void readCrewAtWork();
-					void invalidate('chat:page');
+					whenOnline(() => {
+						void readCrewAtWork();
+						void invalidate('chat:page');
+					});
 					onactivity?.();
 				},
 				event: onEvent,
 				lost(code) {
 					if (code === 4401) header.signedOutDraft = '';
-					else void invalidate('chat:page');
+					else whenOnline(() => void invalidate('chat:page'));
 				},
 			},
 		});
@@ -1573,6 +1579,24 @@
 
 	// What's in the composer is kept as it changes (an empty one keeps nothing).
 	$effect(() => saveDraft(chatId, { text: draft, files: uploads.uploaded }));
+
+	let lastAttachmentBatchId: string | null = null;
+	$effect(() => {
+		const batch = pendingAttachments;
+		if (!batch || batch.id === lastAttachmentBatchId) return;
+		lastAttachmentBatchId = batch.id;
+		untrack(() => {
+			if (batch.files.length > 0) {
+				removedLine = null;
+				uploads.add(batch.files);
+			}
+			if (batch.text) {
+				draft = draft.trim() ? `${batch.text}\n\n${draft}` : batch.text;
+			}
+			onAttachmentsHandled?.();
+			void tick().then(() => field?.focus());
+		});
+	});
 
 	// The viewer (G12): a sent file opened beside the chat (a PDF at page 1, the browser's own
 	// reader drawing it), a photo in the lightbox; anything else downloads.

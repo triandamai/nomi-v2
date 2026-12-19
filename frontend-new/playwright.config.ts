@@ -2,11 +2,18 @@ import { defineConfig, devices } from '@playwright/test';
 
 // End-to-end tests run the production server (server.js) on 4175 (the old frontend's e2e keeps
 // 4173) against a stub backend. The flows run against the real one: playwright.backend.config.ts.
+const serverRun =
+	process.env.E2E_COVERAGE === '1'
+		? `NODE_V8_COVERAGE=${process.env.E2E_COVERAGE_DIR ?? '.e2e-coverage/smoke'}/server node server.js`
+		: 'node server.js';
+const appCommand = process.env.E2E_SKIP_BUILD === '1' ? serverRun : `npm run build && npm run build:gallery && ${serverRun}`;
+
 export default defineConfig({
 	testDir: 'e2e',
 	testMatch: '**/*.e2e.ts',
 	testIgnore: 'backend/**',
 	fullyParallel: true,
+	workers: process.env.E2E_WORKERS ? Number(process.env.E2E_WORKERS) : (process.env.CI ? 4 : undefined),
 	forbidOnly: !!process.env.CI,
 	reporter: process.env.CI ? 'github' : 'list',
 	use: { baseURL: 'http://localhost:4175' },
@@ -26,10 +33,7 @@ export default defineConfig({
 		},
 		{
 			// One build after the other (they share the Vite cache), then the server.
-			command:
-				process.env.E2E_COVERAGE === '1'
-					? `npm run build && npm run build:gallery && NODE_V8_COVERAGE=${process.env.E2E_COVERAGE_DIR ?? '.e2e-coverage/smoke'}/server node server.js`
-					: 'npm run build && npm run build:gallery && node server.js',
+			command: appCommand,
 			// /health: `/` sends a signed-out visitor to sign in.
 			url: 'http://localhost:4175/health',
 			reuseExistingServer: !process.env.CI,

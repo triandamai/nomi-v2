@@ -6,13 +6,14 @@ import ai.nomi.app.di.initKoin
 import ai.nomi.companion.CompanionController
 import ai.nomi.companion.CompanionUiState
 import ai.nomi.companion.DynamicIslandPill
-import ai.nomi.data.AppearanceRepository
-import ai.nomi.data.SessionGate
+import ai.nomi.companion.PlayCompanionSounds
+import ai.nomi.data.AppStateStore
 import ai.nomi.data.THEME_DARK
 import ai.nomi.data.THEME_LIGHT
 import ai.nomi.designsystem.component.ComposerPlatform
 import ai.nomi.designsystem.component.LocalComposerPlatform
 import ai.nomi.designsystem.theme.NomiTheme
+import ai.nomi.driver.ChatCoreDriver
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Tray
 import androidx.compose.ui.window.Window
@@ -43,6 +43,7 @@ import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import org.koin.core.context.GlobalContext
 import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
@@ -84,15 +85,15 @@ fun main(args: Array<String>) {
     application(exitProcessOnExit = false) {
         var mainVisible by remember { mutableStateOf(!startHidden) }
         val koin = remember { GlobalContext.get() }
-        val gate = remember(koin) { koin.get<SessionGate>() }
+        val appState = remember(koin) { koin.get<AppStateStore>() }
+        val driver = remember(koin) { koin.get<ChatCoreDriver>() }
         val companion = remember(koin) { koin.get<CompanionController>() }
-        val appearance = remember(koin) { koin.get<AppearanceRepository>() }
 
         val islandEnabled by companion.islandEnabled.collectAsState()
         val snoozed by companion.snoozed.collectAsState()
         val uiState by companion.uiState.collectAsState()
 
-        LaunchedEffect(gate) { gate.restore() }
+        LaunchedEffect(appState) { appState.bootstrap() }
 
         LaunchedEffect(companion) {
             companion.navigationRequests.collect {
@@ -113,7 +114,13 @@ fun main(args: Array<String>) {
                     )
                 }
                 Separator()
-                Item("Quit", onClick = ::exitApplication)
+                Item(
+                    "Quit",
+                    onClick = {
+                        runBlocking { driver.shutdown() }
+                        exitApplication()
+                    },
+                )
             },
         )
 
@@ -135,7 +142,7 @@ fun main(args: Array<String>) {
             DesktopIslandWindow(
                 os = os,
                 companion = companion,
-                appearance = appearance,
+                appState = appState,
                 uiState = uiState,
                 onRevealMainWindow = { mainVisible = true },
             )
@@ -147,7 +154,7 @@ fun main(args: Array<String>) {
 private fun DesktopIslandWindow(
     os: DesktopOs,
     companion: CompanionController,
-    appearance: AppearanceRepository,
+    appState: AppStateStore,
     uiState: CompanionUiState,
     onRevealMainWindow: () -> Unit,
 ) {
@@ -157,7 +164,7 @@ private fun DesktopIslandWindow(
     val isExpanded = isOpen || isPeeking
     val isWorking = uiState is CompanionUiState.Working
     val overview by companion.overview.collectAsState()
-    ai.nomi.companion.PlayCompanionSounds(uiState, companion.sounds)
+    PlayCompanionSounds(uiState, companion.sounds)
     LaunchedEffect(isOpen) {
         if (isOpen) companion.refreshOverview()
     }
@@ -194,8 +201,8 @@ private fun DesktopIslandWindow(
         windowState.size = DpSize(placement.windowWidthDp.dp, placement.windowHeightDp.dp)
     }
 
-    val themeMode by appearance.theme.collectAsState()
-    val accentColor by appearance.accentColor.collectAsState()
+    val themeMode by appState.theme.collectAsState()
+    val accentColor by appState.accentColor.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val dark = when (themeMode) {
         THEME_LIGHT -> false
@@ -239,7 +246,7 @@ private fun DesktopIslandWindow(
             )
         }
 
-        NomiTheme(accent = appearance.paletteKey(accentColor), dark = dark) {
+        NomiTheme(accent = appState.paletteKey(accentColor), dark = dark) {
             Box(
                 Modifier
                     .fillMaxSize()
@@ -301,7 +308,6 @@ private fun readDesktopDisplays(os: DesktopOs): List<DisplayBoundsDp> {
             widthDp = bounds.width,
             heightDp = bounds.height,
             menuBarHeightDp = topInset,
-            // Only the built-in screen has a notch, and only notched screens have a menu bar as tall as one.
             notchWidthDp = if (index == 0 && hasNotch(topInset)) defaultNotch else null,
         )
     }

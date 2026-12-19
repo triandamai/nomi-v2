@@ -54,6 +54,12 @@ describe('create an account: the email alone', () => {
 			status: 303,
 			location: '/waitlist?from=register&email=new%40nomi.test',
 		});
+		for (const kind of ['registration_disabled', 'auth_restricted'] as const) {
+			expect(await register({ email: 'new@nomi.test' }, () => json({ error: kind }, 403)).run()).toMatchObject({
+				status: 403,
+				data: { alert: { kind } },
+			});
+		}
 	});
 });
 

@@ -34,7 +34,7 @@ A React Native developer-platform whose marketing site reads like a quietly-conf
 ## Shapes, Elevation & Component Signature
 - **Corner Radii:** none: `0px`, xs: `4px`, sm: `6px`, md: `8px`, lg: `12px`, xl: `16px`.
 - **Sky-blue gradient backdrop** in the hero only — atmospheric depth without claiming to be a brand color.
-- **Device mockup composite** as page chrome — MacBook + iPhone showing real this system dev surfaces.
+- **Device mockup composite** as page chrome — laptop and phone frames showing real developer surfaces.
 - **Tokens:** `{spacing.xxs}` 4px · `{spacing.xs}` 8px · `{spacing.sm}` 12px · `{spacing.base}` 16px · `{spacing.md}` 20px · `{spacing.lg}` 24px · `{spacing.xl}` 32px · `{spacing.xxl}`...
 - **Section padding:** 96px.
 

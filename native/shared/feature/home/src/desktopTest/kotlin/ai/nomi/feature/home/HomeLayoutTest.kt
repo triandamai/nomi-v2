@@ -2,8 +2,8 @@ package ai.nomi.feature.home
 
 import ai.nomi.data.Session
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.CrewMemberDto
-import ai.nomi.network.HomeSummaryDto
+import ai.nomi.data.CrewMemberDto
+import ai.nomi.data.HomeSummaryDto
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import org.junit.Rule

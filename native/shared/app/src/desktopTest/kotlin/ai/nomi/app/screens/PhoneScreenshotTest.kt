@@ -14,8 +14,15 @@ import ai.nomi.app.screens.you.YouActions
 import ai.nomi.app.screens.you.YouContent
 import ai.nomi.app.screens.you.YouPerson
 import ai.nomi.app.screens.you.YouPlan
-import ai.nomi.data.AppearanceRepository
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.CrewMemberDto
+import ai.nomi.data.ProfileDayDto
+import ai.nomi.data.ProfileStatsDto
+import ai.nomi.data.ProjectDto
 import ai.nomi.data.Session
+import ai.nomi.data.WorkspaceDto
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.DomainEventType
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.ds.mobile.Tab
 import ai.nomi.designsystem.ds.mobile.TabBar
@@ -23,11 +30,6 @@ import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.theme.NomiTheme
 import ai.nomi.feature.home.HomeContent
 import ai.nomi.feature.home.HomeUiState
-import ai.nomi.network.CrewMemberDto
-import ai.nomi.network.ProfileDayDto
-import ai.nomi.network.ProfileStatsDto
-import ai.nomi.network.ProjectDto
-import ai.nomi.network.WorkspaceDto
 import ai.nomi.app.screens.projects.WorkspacesState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -176,14 +178,14 @@ class PhoneProfileScreenshotTest {
     @BeforeTest
     fun start() {
         graph = TestGraph().also { it.home.displayName = "Budi Santoso"; it.home.username = "budi"; it.home.joinedAt = "2026-07-26T08:00:00Z" }
+        graph.markSignedIn("test-user")
         val app = startKoin { modules(graph.modules) }
-        app.koin.get<ai.nomi.data.SessionScope>().open()
-        runBlocking { app.koin.get<ai.nomi.data.NomiEngine>().get().openAccount("test-user") }
+        runBlocking { app.koin.get<AppStateStore>().bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        runBlocking { org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close() }
+        runBlocking { graph.driver.shutdown() }
         stopKoin()
     }
 
@@ -195,7 +197,11 @@ class PhoneProfileScreenshotTest {
             )
             graph.home.activity = BudiActivity
         }
-        runBlocking { org.koin.mp.KoinPlatformTools.defaultContext().get().get<AppearanceRepository>().refresh() }
+        val appState = org.koin.mp.KoinPlatformTools.defaultContext().get().get<AppStateStore>()
+        runBlocking {
+            graph.driver.emitEvent(DomainEventType.ProfileUpdated, DomainEvent.ProfileUpdated)
+            appState.refreshAccount()
+        }
         rule.capturePhone(name, dark) { NomiShell(signedIn = true, initialBackStack = listOf(HomeRoute, SettingsRoute, ProfileRoute)) }
     }
 

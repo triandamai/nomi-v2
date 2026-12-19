@@ -1,14 +1,11 @@
 package ai.nomi.feature.chat
 
 import ai.nomi.data.Message
-import ai.nomi.designsystem.ds.StepState
-import ai.nomi.designsystem.ds.chat.Reasoning
-import ai.nomi.designsystem.ds.chat.ThoughtStep
-import ai.nomi.designsystem.ds.chat.ThoughtSteps
+import ai.nomi.designsystem.v4.NvStepKind
+import ai.nomi.designsystem.v4.NvThinkingTimeline
+import ai.nomi.designsystem.v4.NvTimelineStep
 import ai.nomi.feature.chat.blocks.ContentBlock
 import ai.nomi.feature.chat.blocks.parseContentBlocks
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -16,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -150,30 +146,94 @@ private fun agentLabel(agentType: String): String = agentType.replaceFirstChar {
 
 /** `reasoning_thinking`: the reasoning's label while it runs, and when how long it took isn't known. */
 private const val THINKING = "Thinking"
+private const val THINKING_LIVE = "Thinking…"
 private const val PARAGRAPH_BREAK = "\n\n"
 private const val ONE_STEP = 1
-private val ActivityGap = 12.dp
+private val DiffSummaryPattern = Regex("""(?:^|\s)\+(\d+)\s+-(\d+)(?:\s|$)""")
+private val EditTools = setOf("edit_file", "write_file", "write_files")
+private val SearchTools = setOf("web_search", "read_web_page", "search_files")
+private val ReadTools = setOf(
+    "read_file",
+    "read_attachment",
+    "list_files",
+    "list_transactions",
+    "list_reminders",
+    "summarize_budget",
+    "list_personality_versions",
+    "list_recent_agent_activity",
+)
+private val ActionEditTools = EditTools + setOf(
+    "delete_file",
+    "create_project",
+    "create_reminder",
+    "cancel_reminder",
+    "set_personality",
+    "rollback_personality",
+)
+
+private fun stepKindOf(tool: String): NvStepKind = when (tool) {
+    in SearchTools -> NvStepKind.Search
+    in ReadTools -> NvStepKind.Read
+    in ActionEditTools -> NvStepKind.Edit
+    "run_command" -> NvStepKind.Command
+    else -> NvStepKind.Think
+}
+
+private fun parseDiffCounts(step: ReplyStep): Pair<Int?, Int?> {
+    if (step.tool !in EditTools) return null to null
+    val match = step.detail?.let(DiffSummaryPattern::find)
+        ?: step.output?.let(DiffSummaryPattern::find)
+        ?: return null to null
+    return match.groupValues[1].toIntOrNull() to match.groupValues[2].toIntOrNull()
+}
 
 /**
- * How a reply came about, drawn by the design system: the thinking as [Reasoning] (live while no reply has landed), then
- * the tools used as [ThoughtSteps], each done or failed. Nothing is drawn when there was neither.
+ * How a reply came about, rendered via v4 [NvThinkingTimeline] with borderless shimmer trigger, aligned 18dp rail,
+ * semantic tool icons, optional diff counts, and emerald Finished marker.
  */
 @Composable
 fun ActivityDisclosure(thinking: List<String>, steps: List<ReplyStep>, live: Boolean, modifier: Modifier = Modifier) {
     if (thinking.isEmpty() && steps.isEmpty() && !live) return
-    var thoughtOpen by rememberSaveable(thinking.size) { mutableStateOf(false) }
-    var stepsOpen by rememberSaveable(steps.size) { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(ActivityGap)) {
-        if (thinking.isNotEmpty() || live) {
-            Reasoning(THINKING, thinking.joinToString(PARAGRAPH_BREAK), thoughtOpen, { thoughtOpen = !thoughtOpen }, live = live)
+    var open by rememberSaveable(thinking.size, steps.size) { mutableStateOf(false) }
+    val timelineSteps = buildList {
+        if (thinking.isNotEmpty()) {
+            add(
+                NvTimelineStep(
+                    id = "think-0",
+                    kind = NvStepKind.Think,
+                    label = THINKING,
+                    detail = thinking.joinToString(PARAGRAPH_BREAK),
+                    active = live && steps.isEmpty(),
+                ),
+            )
         }
-        if (steps.isNotEmpty()) {
-            ThoughtSteps(
-                label = if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps",
-                steps = steps.map { ThoughtStep(stepLabel(it), if (it.ok) StepState.Done else StepState.Failed, it.detail) },
-                open = stepsOpen,
-                onToggle = { stepsOpen = !stepsOpen },
+        steps.forEachIndexed { index, step ->
+            val (added, removed) = parseDiffCounts(step)
+            add(
+                NvTimelineStep(
+                    id = "step-$index-${step.tool}",
+                    kind = stepKindOf(step.tool),
+                    label = stepLabel(step),
+                    detail = step.detail ?: step.output?.takeIf { !step.ok }?.take(160),
+                    addedLines = added,
+                    removedLines = removed,
+                    chips = if (!step.ok) listOf("Failed") else emptyList(),
+                    active = live && index == steps.lastIndex,
+                ),
             )
         }
     }
+    val summary = when {
+        live -> THINKING_LIVE
+        steps.isNotEmpty() -> if (steps.size == ONE_STEP) "1 step" else "${steps.size} steps"
+        else -> THINKING
+    }
+    NvThinkingTimeline(
+        summary = summary,
+        steps = timelineSteps,
+        expanded = open,
+        onToggle = { open = !open },
+        modifier = modifier.fillMaxWidth(),
+        running = live,
+    )
 }

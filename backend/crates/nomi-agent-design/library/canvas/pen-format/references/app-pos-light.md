@@ -74,7 +74,7 @@ Key traits to imitate: 95% neutral surfaces (`#FFFFFF` + `#F4F4F5`), single prim
               "children": [
                 { "type": "rectangle", "id": "item-aren-img", "width": "fill_container", "height": 150, "cornerRadius": 8, "fill": { "type": "image", "src": "_images/kopi-gula-aren.jpg" } },
                 { "type": "text", "id": "item-aren-name", "content": "Es Kopi Gula Aren Oat", "fontSize": 16, "fontWeight": 600, "fill": "$color-foreground" },
-                { "type": "text", "id": "item-aren-price", "content": "Rp 34.000", "fontFamily": "$font-mono", "fontSize": 15, "fontWeight": 600, "fill": "$color-muted-foreground" }
+                { "type": "text", "id": "item-aren-price", "content": "Rp 34.000", "fontFamily": "$font-mono", "fontSize": 15, "fontWeight": 600, "tabularNums": true, "fill": "$color-muted-foreground" }
               ]
             }
           ]
@@ -111,7 +111,7 @@ Key traits to imitate: 95% neutral surfaces (`#FFFFFF` + `#F4F4F5`), single prim
               "stroke": { "align": "inside", "thickness": { "bottom": 1 }, "fill": "$color-border" },
               "children": [
                 { "type": "text", "id": "line-1-label", "content": "2x Es Kopi Gula Aren Oat", "fontSize": 14, "fontWeight": 500, "fill": "$color-foreground" },
-                { "type": "text", "id": "line-1-amt", "content": "Rp 68.000", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "fill": "$color-foreground" }
+                { "type": "text", "id": "line-1-amt", "content": "Rp 68.000", "fontFamily": "$font-mono", "fontSize": 14, "fontWeight": 600, "tabularNums": true, "fill": "$color-foreground" }
               ]
             }
           ]
@@ -132,10 +132,10 @@ Key traits to imitate: 95% neutral surfaces (`#FFFFFF` + `#F4F4F5`), single prim
               "alignItems": "baseline",
               "children": [
                 { "type": "text", "id": "total-lbl", "content": "Total (termasuk PB1)", "fontSize": 14, "fill": "$color-muted-foreground" },
-                { "type": "text", "id": "total-val", "content": "Rp 74.800", "fontFamily": "$font-mono", "fontSize": 32, "fontWeight": 700, "letterSpacing": -0.8, "fill": "$color-foreground" }
+                { "type": "text", "id": "total-val", "content": "Rp 74.800", "fontFamily": "$font-mono", "fontSize": 32, "fontWeight": 700, "letterSpacing": -0.8, "tabularNums": true, "fill": "$color-foreground" }
               ]
             },
-            { "type": "ref", "id": "pay-qris", "ref": "button-primary", "width": "fill_container", "descendants": { "button-label": { "content": "Bayar QRIS · Rp 74.800" } } }
+            { "type": "ref", "id": "pay-qris", "ref": "button-primary", "width": "fill_container", "descendants": { "button-label": { "content": "Bayar QRIS" } } }
           ]
         }
       ]

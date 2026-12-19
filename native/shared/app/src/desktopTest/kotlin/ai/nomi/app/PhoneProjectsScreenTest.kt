@@ -7,7 +7,7 @@ import ai.nomi.app.screens.projects.ProjectsContent
 import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.designsystem.ds.mobile.LocalWindowWidth
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ProjectDto
+import ai.nomi.data.ProjectDto
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals

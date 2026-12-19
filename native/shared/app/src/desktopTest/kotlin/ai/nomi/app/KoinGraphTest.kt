@@ -1,18 +1,25 @@
 package ai.nomi.app
 
 import ai.nomi.app.di.appModules
-import ai.nomi.data.ActivityRepository
-import ai.nomi.data.AuthRepository
-import ai.nomi.data.ChatRepository
-import ai.nomi.data.ForegroundChat
-import ai.nomi.data.NomiEngine
-import ai.nomi.data.SessionEngine
-import ai.nomi.data.NotificationRepository
-import ai.nomi.data.RealtimeSync
-import ai.nomi.data.SessionGate
-import ai.nomi.data.SessionRepository
+import ai.nomi.app.screens.connections.ConnectionsViewModel
+import ai.nomi.app.screens.memory.MemoryViewModel
+import ai.nomi.app.screens.models.ModelsViewModel
+import ai.nomi.app.screens.money.MoneyViewModel
+import ai.nomi.app.screens.plan.PlanViewModel
+import ai.nomi.app.screens.profile.ProfileViewModel
+import ai.nomi.app.screens.projects.ProjectToolsViewModel
+import ai.nomi.app.screens.projects.ProjectWorkspaceViewModel
+import ai.nomi.app.screens.projects.ProjectsViewModel
+import ai.nomi.app.screens.reminders.RemindersViewModel
+import ai.nomi.companion.CompanionController
+import ai.nomi.data.AppErrorCenter
+import ai.nomi.data.AppStateStore
+import ai.nomi.data.AttachmentPreviews
+import ai.nomi.data.CompanionPreferences
+import ai.nomi.driver.ChatCoreDriver
 import ai.nomi.feature.auth.SignInViewModel
 import ai.nomi.feature.chat.ChatViewModel
+import ai.nomi.feature.chat.NewChatViewModel
 import ai.nomi.feature.chats.ChatsViewModel
 import ai.nomi.feature.home.HomeViewModel
 import ai.nomi.feature.notifications.NotificationsViewModel
@@ -24,48 +31,47 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertSame
 
-/**
- * Starts the production graph on a test platform module and resolves every definition, so a missing binding or a
- * construction-time cycle fails here instead of at app start. (koin-test's `verify()` cannot follow the lambda
- * definitions with platform and function-typed parameters, so the graph is exercised for real.)
- */
 class KoinGraphTest {
     @AfterTest
     fun tearDown() = stopKoin()
 
     @Test
     fun every_definition_resolves() {
-        val koin = startKoin { modules(appModules(testPlatformModule)) }.koin
+        val koin = startKoin { modules(appModules(testPlatformModule())) }.koin
 
-        koin.get<ai.nomi.network.MoneyApi>()
-        koin.get<ai.nomi.network.HomeApi>()
-        koin.get<NomiEngine>()
-        koin.get<SessionEngine>()
-        koin.get<AuthRepository>()
-        koin.get<SessionRepository>()
-        koin.get<NotificationRepository>()
-        koin.get<ActivityRepository>()
-        koin.get<ChatRepository>()
-        koin.get<ForegroundChat>()
-        koin.get<ai.nomi.data.UsageRepository>()
-        koin.get<ai.nomi.data.ProjectsRepository>()
-        koin.get<RealtimeSync>()
-        koin.get<SessionGate>()
+        koin.get<ChatCoreDriver>()
+        koin.get<AppStateStore>()
+        koin.get<CompanionPreferences>()
+        koin.get<AttachmentPreviews>()
+        koin.get<CompanionController>()
+        koin.get<AppErrorCenter>()
+
         koin.get<SignInViewModel>()
         koin.get<HomeViewModel>()
+        koin.get<NewChatViewModel>()
         koin.get<ChatsViewModel>()
         koin.get<ChatViewModel> { parametersOf("s1") }
         koin.get<NotificationsViewModel>()
         koin.get<SettingsViewModel>()
-        koin.get<ai.nomi.app.screens.projects.ProjectsViewModel>()
+        koin.get<MoneyViewModel>()
+        koin.get<RemindersViewModel>()
+        koin.get<MemoryViewModel>()
+        koin.get<ProfileViewModel>()
+        koin.get<ModelsViewModel>()
+        koin.get<PlanViewModel>()
+        koin.get<ConnectionsViewModel>()
+        koin.get<ProjectsViewModel>()
+        koin.get<ProjectWorkspaceViewModel> { parametersOf("s1") }
+        koin.get<ProjectToolsViewModel> { parametersOf("p1", "Demo", false) }
     }
 
     @Test
     fun app_wide_objects_are_single_instances() {
-        val koin = startKoin { modules(appModules(testPlatformModule)) }.koin
+        val koin = startKoin { modules(appModules(testPlatformModule())) }.koin
 
-        assertSame(koin.get<NomiEngine>(), koin.get<NomiEngine>())
-        assertSame(koin.get<SessionGate>(), koin.get<SessionGate>())
-        assertSame(koin.get<ForegroundChat>(), koin.get<ForegroundChat>())
+        assertSame(koin.get<ChatCoreDriver>(), koin.get<ChatCoreDriver>())
+        assertSame(koin.get<AppStateStore>(), koin.get<AppStateStore>())
+        assertSame(koin.get<CompanionController>(), koin.get<CompanionController>())
+        assertSame(koin.get<AppErrorCenter>(), koin.get<AppErrorCenter>())
     }
 }

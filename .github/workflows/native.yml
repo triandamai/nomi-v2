@@ -12,6 +12,7 @@ on:
       - "frontend/src/lib/components/m3/shapes.ts"
       - "frontend/src/lib/crewNames.ts"
       - "frontend/src/lib/views/examples.json"
+      - "frontend-new/src/lib/ui/tokens.css"
       - ".github/workflows/native.yml"
       - ".github/scripts/junit-summary.py"
   push:
@@ -22,6 +23,7 @@ on:
       - "frontend/src/lib/components/m3/shapes.ts"
       - "frontend/src/lib/crewNames.ts"
       - "frontend/src/lib/views/examples.json"
+      - "frontend-new/src/lib/ui/tokens.css"
       - ".github/workflows/native.yml"
       - ".github/scripts/junit-summary.py"
   workflow_dispatch:
@@ -301,3 +303,7 @@ jobs:
       # Fails when frontend-new's tokens.json or app.css @theme changed without regenerating NomiPenTokens.kt.
       - name: Generated pen tokens are up to date
         run: node native/scripts/gen-pen-tokens.mjs --check
+
+      # Fails when frontend-new's v4 tokens.css changed without regenerating NomiV4Tokens.kt.
+      - name: Generated v4 tokens are up to date
+        run: node native/scripts/gen-v4-tokens.mjs --check

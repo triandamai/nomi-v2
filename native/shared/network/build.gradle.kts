@@ -51,21 +51,12 @@ kotlin {
         }
         commonMain.dependencies {
             api(projects.shared.core)
-            implementation(projects.shared.sdk)
+            implementation(projects.shared.driver)
             api(libs.serialization.json)
             implementation(libs.coroutines.core)
         }
         commonTest.dependencies {
             implementation(libs.coroutines.test)
-        }
-        androidMain.dependencies {
-            implementation(libs.tink.android)
-            implementation(libs.datastore.preferences)
-        }
-        val desktopMain by getting {
-            dependencies {
-                implementation(libs.java.keyring)
-            }
         }
         val desktopTest by getting {
             dependencies {

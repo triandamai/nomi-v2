@@ -73,6 +73,7 @@ export type PageKey =
 	| 'integrations'
 	| 'configuration'
 	| 'publicStorage'
+	| 'storageMigration'
 	| 'waitlist'
 	| 'waitlistPeople'
 	| 'waitlistReferrals'
@@ -140,6 +141,7 @@ const GROUPS: { key: NavGroupKey; pages: AdminPage[] }[] = [
 			{ key: 'integrations', href: '/admin/integrations', area: 'integrations' },
 			{ key: 'configuration', href: '/admin/configuration', area: 'configuration' },
 			{ key: 'publicStorage', href: '/admin/storage/public', area: 'configuration' },
+			{ key: 'storageMigration', href: '/admin/storage/migration', area: 'configuration' },
 		],
 	},
 ];

@@ -1,0 +1,1177 @@
+{
+  "version": 1,
+  "primary": [
+    {
+      "slug": "ivory-serif-research",
+      "url": "https://anthropic.com",
+      "vertical": "AI & Agents",
+      "archetype": "light-editorial",
+      "best_for": "AI research labs, safety institutes, editorial tech essays, warm ivory reading apps",
+      "source": "catalog_75",
+      "calibrate5": true
+    },
+    {
+      "slug": "paper-stage-intelligence",
+      "url": "https://openai.com",
+      "vertical": "AI & Agents",
+      "archetype": "light-editorial",
+      "best_for": "flagship AI product launches, editorial monochrome storytelling, full-bleed media essays",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "teal-ink-answer-engine",
+      "url": "https://perplexity.ai",
+      "vertical": "AI & Agents",
+      "archetype": "light-editorial",
+      "best_for": "search engines, citation-first research UI, calm off-white knowledge workspaces",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "warm-amber-frontier-lab",
+      "url": "https://mistral.ai",
+      "vertical": "AI & Agents",
+      "archetype": "swiss-grid",
+      "best_for": "frontier AI labs, crisp geometric marketing, open-weight API documentation",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "cinematic-voice-studio",
+      "url": "https://elevenlabs.io",
+      "vertical": "AI & Agents",
+      "archetype": "dark-technical",
+      "best_for": "AI voice and audio tools, waveform editors, studio media consoles, creator SaaS",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "festival-cinema-studio",
+      "url": "https://runwayml.com",
+      "vertical": "AI & Agents",
+      "archetype": "bold-color",
+      "best_for": "AI video studios, film-festival editorial showcases, black-and-white creative suites",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "enterprise-prism-ai",
+      "url": "https://cohere.com",
+      "vertical": "AI & Agents",
+      "archetype": "bento-product",
+      "best_for": "enterprise AI platforms, B2B model consoles, data-rich search dashboards",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "dense-model-hub",
+      "url": "https://huggingface.co",
+      "vertical": "AI & Agents",
+      "archetype": "bento-product",
+      "best_for": "open-source model registries, dataset hubs, technical community marketplaces",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "code-forward-api-paper",
+      "url": "https://replicate.com",
+      "vertical": "AI & Agents",
+      "archetype": "swiss-grid",
+      "best_for": "ML API catalogs, interactive playground cards, white code-first developer portals",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "blueprint-compute-cloud",
+      "url": "https://together.ai",
+      "vertical": "AI & Agents",
+      "archetype": "dark-technical",
+      "best_for": "GPU inference clouds, technical architecture pages, precision blueprint SaaS",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "monochrome-edge-cloud",
+      "url": "https://vercel.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "swiss-grid",
+      "best_for": "cloud deployment platforms, developer dashboards, stark black-and-white precision",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "graphite-code-ide",
+      "url": "https://cursor.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "code editors, AI developer IDEs, dark glass surface hierarchy, software showcases",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "obsidian-command-launcher",
+      "url": "https://raycast.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "desktop productivity launchers, keyboard command palettes, dark chrome tooling",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "api-client-workbench",
+      "url": "https://postman.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "bento-product",
+      "best_for": "API development platforms, schema inspectors, collaborative developer hubs",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "graph-paper-code-forge",
+      "url": "https://github.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "bento-product",
+      "best_for": "code hosting platforms, developer portals, graph-grid light/dark dual themes",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "tight-dark-mobile-sdk",
+      "url": "https://expo.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "mobile developer SDKs, cross-platform build dashboards, crisp dark tooling",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "drafting-sheet-css-grid",
+      "url": "https://tailwindcss.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "swiss-grid",
+      "best_for": "CSS/design utilities, precision hairline drafting grids, giant tight display type",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "editorial-manual-framework",
+      "url": "https://svelte.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "light-editorial",
+      "best_for": "developer documentation, serif-accented technical guides, warm paper reading UI",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "cream-peach-code-bento",
+      "url": "https://replit.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "bento-product",
+      "best_for": "browser IDEs, friendly builder workspaces, warm cream canvas with orange actions",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "block-command-terminal",
+      "url": "https://warp.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "modern terminals, command block workspaces, dark developer productivity apps",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "emerald-postgres-studio",
+      "url": "https://supabase.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "backend-as-a-service consoles, Postgres studio dashboards, dark neutral with emerald accent",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "ascii-monospace-manual",
+      "url": "https://planetscale.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "swiss-grid",
+      "best_for": "serverless databases, monospace technical manuals, ultra-clean plain-text engineering",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "dense-error-telemetry",
+      "url": "https://sentry.io",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "error monitoring dashboards, APM observability consoles, data-dense dark tables",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "playful-telemetry-workbench",
+      "url": "https://posthog.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "bento-product",
+      "best_for": "product analytics, feature-flag consoles, tactile developer workbench SaaS",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "coral-dark-content-os",
+      "url": "https://sanity.io",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "headless CMS platforms, dark editorial marketing, massive display with single coral CTA",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "paper-grain-orm-studio",
+      "url": "https://prisma.io",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "light-editorial",
+      "best_for": "ORM and schema studios, soft white cards on paper grain, near-black pill CTAs",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "solar-yellow-analytics-db",
+      "url": "https://clickhouse.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "real-time analytics databases, high-contrast dark docs, bold yellow signal accent",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "cyan-stage-web-cloud",
+      "url": "https://netlify.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "bento-product",
+      "best_for": "web hosting platforms, rounded white showcase stages, crisp cyan action pills",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "forest-document-database",
+      "url": "https://mongodb.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "bento-product",
+      "best_for": "managed databases, developer documentation, deep forest-green technical surfaces",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "container-electric-blue",
+      "url": "https://docker.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "bento-product",
+      "best_for": "container platforms, cloud developer portals, warm off-white with crisp blue bands",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "obsidian-issue-tracker",
+      "url": "https://linear.app",
+      "vertical": "Productivity & SaaS",
+      "archetype": "dark-technical",
+      "best_for": "engineering issue trackers, dark SaaS dashboards, crisp charcoal panels and single indigo focus",
+      "source": "catalog_75",
+      "calibrate5": true
+    },
+    {
+      "slug": "warm-paper-wiki-blocks",
+      "url": "https://notion.so",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "all-in-one workspaces, note/wiki apps, calm monochrome warmth with serif headings",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "minimal-dark-email-api",
+      "url": "https://resend.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "dark-technical",
+      "best_for": "transactional email APIs, minimalist dark SaaS launches, crisp monospace accents",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "neutral-scheduling-grid",
+      "url": "https://cal.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "booking and calendar apps, scheduling SaaS, crisp neutral developer-friendly UI",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "emerald-reading-docs",
+      "url": "https://mintlify.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "API documentation sites, developer guides, clean reading-first green-accented layouts",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "conversational-support-blue",
+      "url": "https://intercom.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "customer support desks, inbox helpdesks, friendly conversational SaaS",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "twilight-deck-studio",
+      "url": "https://gamma.app",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "presentation builders, AI slide tools, starry navy-to-sky hero canvases",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "tactile-red-task-list",
+      "url": "https://todoist.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "task managers, personal productivity apps, warm off-white with single tactile red action",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "vermilion-workflow-automation",
+      "url": "https://zapier.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "workflow automation SaaS, no-code integration builders, warm orange and cream surfaces",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "pastel-canvas-project-doc",
+      "url": "https://basecamp.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "project management SaaS, candid document-like pages, warm marker highlights",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "multi-color-canvas-tool",
+      "url": "https://figma.com",
+      "vertical": "Design & Creative",
+      "archetype": "bold-color",
+      "best_for": "collaborative design tools, multiplayer editors, crisp geometric UI with playful color accents",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "motion-black-cobalt-builder",
+      "url": "https://framer.com",
+      "vertical": "Design & Creative",
+      "archetype": "dark-technical",
+      "best_for": "website builders, interactive landing studios, stark black with vivid blue CTAs",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "cobalt-visual-web-studio",
+      "url": "https://webflow.com",
+      "vertical": "Design & Creative",
+      "archetype": "dark-technical",
+      "best_for": "visual web platforms, agency marketing sites, dark canvas with bold cobalt blue actions",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "structured-color-database",
+      "url": "https://airtable.com",
+      "vertical": "Design & Creative",
+      "archetype": "bento-product",
+      "best_for": "spreadsheet-database apps, operations builders, structured tables with lively category tags",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "gallery-white-showcase",
+      "url": "https://dribbble.com",
+      "vertical": "Design & Creative",
+      "archetype": "bento-product",
+      "best_for": "creative marketplaces, portfolio directories, image-first white grid with black pills",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "yellow-infinite-whiteboard",
+      "url": "https://miro.com",
+      "vertical": "Design & Creative",
+      "archetype": "bold-color",
+      "best_for": "visual collaboration boards, workshop apps, crisp white canvas with energetic yellow CTA",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "serif-halo-mac-craft",
+      "url": "https://sketch.com",
+      "vertical": "Design & Creative",
+      "archetype": "light-editorial",
+      "best_for": "native desktop creative tools, editorial serif over crisp sans, glossy black pills",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "organic-studio-showcase",
+      "url": "https://clay.global",
+      "vertical": "Design & Creative",
+      "archetype": "light-editorial",
+      "best_for": "creative agencies, design studios, organic case-study layouts and art-directed portfolios",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "light-weight-payment-infra",
+      "url": "https://stripe.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bento-product",
+      "best_for": "payment APIs, developer fintech docs, airy white grids and crisp code-and-checkout cards",
+      "source": "catalog_75",
+      "calibrate5": true
+    },
+    {
+      "slug": "stone-acid-lime-spend",
+      "url": "https://ramp.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "swiss-grid",
+      "best_for": "corporate spend management, accounting dashboards, crisp white/stone with acid-lime primary",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "indigo-treasury-banking",
+      "url": "https://mercury.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "soft-consumer",
+      "best_for": "startup banking, corporate treasury dashboards, dark-to-light hybrid with indigo action pill",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "forest-lime-remittance",
+      "url": "https://wise.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "soft-consumer",
+      "best_for": "cross-border transfers, currency converters, clear fee calculators with bright green accent",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "sleek-dark-neobank",
+      "url": "https://revolut.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "dark-technical",
+      "best_for": "mobile neobanks, multi-currency wallets, sleek dark cards and precision tabular balances",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "institutional-blue-wallet",
+      "url": "https://coinbase.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bento-product",
+      "best_for": "digital asset wallets, institutional fintech onboarding, clean white with trust blue",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "serif-commerce-pos",
+      "url": "https://squareup.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bento-product",
+      "best_for": "POS systems, retail & restaurant merchant tools, high-contrast display serif + clean sans",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "dark-pro-orderbook",
+      "url": "https://kraken.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "dark-technical",
+      "best_for": "pro trading dashboards, dark data-dense fintech terminals, crisp tabular numerals",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "colossal-monochrome-checkout",
+      "url": "https://paypal.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bold-color",
+      "best_for": "consumer payment apps, checkout flows, bold monochrome typography with full-bleed bands",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "spruce-green-finance-guide",
+      "url": "https://nerdwallet.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bento-product",
+      "best_for": "personal finance comparison, loan/card calculators, deep spruce green with crisp tables",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "coral-hospitality-stays",
+      "url": "https://airbnb.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "soft-consumer",
+      "best_for": "hospitality booking, travel marketplaces, rental listings, warm coral CTA and photo-first cards",
+      "source": "catalog_75",
+      "calibrate5": true
+    },
+    {
+      "slug": "earth-green-coffee-retail",
+      "url": "https://starbucks.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "soft-consumer",
+      "best_for": "coffee shops, cafe loyalty apps, F&B ordering menus, earth-green palette on warm cream",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "cinematic-merchant-commerce",
+      "url": "https://shopify.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "dark-technical",
+      "best_for": "e-commerce platforms, merchant storefronts, cinematic dark heroes with crisp white/green CTAs",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "monochrome-athletic-flagship",
+      "url": "https://nike.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "bold-color",
+      "best_for": "sportswear e-commerce, sneaker drops, full-bleed editorial photography and monochrome chrome",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "severe-monochrome-couture",
+      "url": "https://ysl.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "swiss-grid",
+      "best_for": "luxury fashion storefronts, minimalist lookbooks, stark black-on-white square-cornered grids",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "binary-hardware-retail",
+      "url": "https://meta.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "bento-product",
+      "best_for": "consumer tech storefronts, photography-first product pages, crisp light/dark surface split",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "dense-deals-community",
+      "url": "https://mydealz.de",
+      "vertical": "Retail & Hospitality",
+      "archetype": "bento-product",
+      "best_for": "deal aggregators, coupon marketplaces, dense white deal cards with hot/cold vote pills",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "gallery-white-hardware",
+      "url": "https://apple.com",
+      "vertical": "Media & Consumer",
+      "archetype": "light-editorial",
+      "best_for": "consumer electronics showcases, product launches, generous whitespace and studio photography",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "nocturne-audio-stage",
+      "url": "https://spotify.com",
+      "vertical": "Media & Consumer",
+      "archetype": "dark-technical",
+      "best_for": "music & podcast apps, dark media players, charcoal surfaces where artwork and green play CTA pop",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "warm-paper-biometric-wellness",
+      "url": "https://ouraring.com",
+      "vertical": "Media & Consumer",
+      "archetype": "light-editorial",
+      "best_for": "health wearables, sleep/clinic wellness apps, warm cream paper, editorial serif and earth tones",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "dark-listening-room-serif",
+      "url": "https://suno.com",
+      "vertical": "Media & Consumer",
+      "archetype": "dark-technical",
+      "best_for": "audio creation tools, music studios, near-black listening room with ivory pills and editorial serif",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "signal-green-gpu-compute",
+      "url": "https://nvidia.com",
+      "vertical": "Media & Consumer",
+      "archetype": "dark-technical",
+      "best_for": "GPU/AI hardware, gaming & compute platforms, black surfaces with razor-sharp green accent",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "urban-monochrome-mobility",
+      "url": "https://uber.com",
+      "vertical": "Media & Consumer",
+      "archetype": "swiss-grid",
+      "best_for": "ride-hailing, delivery & logistics apps, bold black-and-white contrast and clear map/booking controls",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "carbon-enterprise-grid",
+      "url": "https://ibm.com",
+      "vertical": "Media & Consumer",
+      "archetype": "swiss-grid",
+      "best_for": "enterprise software systems, structured 16-column grids, technical precision and disciplined blue",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "masonry-visual-discovery",
+      "url": "https://pinterest.com",
+      "vertical": "Media & Consumer",
+      "archetype": "soft-consumer",
+      "best_for": "visual bookmarking, recipe/moodboard feeds, masonry photo grids with red save pills",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "acid-mint-tech-magazine",
+      "url": "https://theverge.com",
+      "vertical": "Media & Consumer",
+      "archetype": "bold-color",
+      "best_for": "tech magazines, editorial blogs, punchy display typography with bold mint/indigo highlights",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "monochrome-hairline-feed",
+      "url": "https://threads.net",
+      "vertical": "Media & Consumer",
+      "archetype": "soft-consumer",
+      "best_for": "social feeds, microblogging apps, monochrome content-first chrome with hairline post dividers",
+      "source": "catalog_75",
+      "calibrate5": false
+    },
+    {
+      "slug": "playful-agent-mascot-home",
+      "url": "https://pickle.com",
+      "vertical": "AI & Agents",
+      "archetype": "soft-consumer",
+      "best_for": "playful AI-agent homepages, character-driven product storytelling, warm tactile consumer cards",
+      "source": "nomi_25",
+      "calibrate5": true
+    },
+    {
+      "slug": "orbital-companion-planet",
+      "url": "https://tolan.ai",
+      "vertical": "AI & Agents",
+      "archetype": "soft-consumer",
+      "best_for": "conversational AI companions, character mascot onboarding, expressive pastel motion",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "friendly-agent-townhall",
+      "url": "https://town.com",
+      "vertical": "AI & Agents",
+      "archetype": "light-editorial",
+      "best_for": "ambient AI assistant portals, warm paper storytelling, illustrated mascot accents",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "joyful-pastel-calendar",
+      "url": "https://amie.so",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "joyful consumer calendars, playful micro-interactions, soft pastel cards and pill actions",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "tactile-crypto-wallet-sheet",
+      "url": "https://family.co",
+      "vertical": "Fintech & Commerce",
+      "archetype": "soft-consumer",
+      "best_for": "mobile-first tactile wallets, bouncy spring sheets, clean white cards with bright blue pills",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "craft-playful-studio",
+      "url": "https://daybreak.studio",
+      "vertical": "Design & Creative",
+      "archetype": "bold-color",
+      "best_for": "playful product studios, bespoke interactive toys, characterful typographic pairings",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "dining-reservation-editorial",
+      "url": "https://resy.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "light-editorial",
+      "best_for": "F&B table booking, restaurant discovery grids, warm serif headlines with crisp slot pills",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "restaurant-pos-counter",
+      "url": "https://pos.toasttab.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "bento-product",
+      "best_for": "restaurant POS workflows, F&B order terminals, warm orange CTAs and clear menu tiles",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "minimal-specialty-coffee",
+      "url": "https://blankstreet.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "soft-consumer",
+      "best_for": "modern cafe brands, mobile drink ordering, signature mint-green over warm cream",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "quiet-artisan-roastery",
+      "url": "https://bluebottlecoffee.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "light-editorial",
+      "best_for": "artisan coffee roasteries, calm editorial commerce, warm linen ground and single sky accent",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "fresh-seasonal-kitchen",
+      "url": "https://sweetgreen.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "soft-consumer",
+      "best_for": "fast-casual F&B menus, nutrition-forward food ordering, earthy olive and cream surfaces",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "apothecary-linen-commerce",
+      "url": "https://aesop.com",
+      "vertical": "Retail & Hospitality",
+      "archetype": "light-editorial",
+      "best_for": "editorial apothecary PDPs, tactile ingredient typography, warm parchment product cards",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "live-aviation-utility",
+      "url": "https://flighty.com",
+      "vertical": "Media & Consumer",
+      "archetype": "dark-technical",
+      "best_for": "mobile-first travel utilities, live departure telemetry, crisp dark status cards",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "tactile-document-cards",
+      "url": "https://craft.do",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "mobile-first document editors, tactile nested cards, warm light/dark dual surfaces",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "highlight-reader-archive",
+      "url": "https://readwise.io",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "reading utilities, spaced-repetition highlights, calm paper-toned study feeds",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "visual-bookmark-organizer",
+      "url": "https://raindrop.io",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "mobile bookmark utilities, compact folder sidebars, clean dense grid cards",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "trusted-vault-security",
+      "url": "https://1password.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "password and passkey utilities, security onboarding, high-contrast trust blue surfaces",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "markdown-ink-notebook",
+      "url": "https://bear.app",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "minimalist markdown note utilities, crisp red accent on warm white typography",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "expressive-browser-canvas",
+      "url": "https://arc.net",
+      "vertical": "Media & Consumer",
+      "archetype": "bold-color",
+      "best_for": "consumer software launches, tactile gradient showcases, expressive sidebar chrome",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "shortlink-attribution-saas",
+      "url": "https://dub.co",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "swiss-grid",
+      "best_for": "clean SaaS analytics, link attribution dashboards, airy monochrome cards with crisp pills",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "saas-lifecycle-mailer",
+      "url": "https://loops.so",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "SaaS email builders, clean off-white canvas with warm editorial typography",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "developer-support-desk",
+      "url": "https://plain.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "modern B2B support workspaces, fast keyboard-first queues, clean hairline panels",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "passkey-auth-components",
+      "url": "https://clerk.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "bento-product",
+      "best_for": "authentication flows, sign-in cards, developer-facing component showcases",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "relational-crm-workspace",
+      "url": "https://attio.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "swiss-grid",
+      "best_for": "next-gen CRM tables, crisp hairline data grids, calm off-white B2B workspace",
+      "source": "nomi_25",
+      "calibrate5": false
+    },
+    {
+      "slug": "open-source-checkout-os",
+      "url": "https://polar.sh",
+      "vertical": "Fintech & Commerce",
+      "archetype": "dark-technical",
+      "best_for": "creator billing dashboards, SaaS checkout flows, crisp neutral dark metric cards",
+      "source": "nomi_25",
+      "calibrate5": false
+    }
+  ],
+  "reserve": [
+    {
+      "slug": "reserve-github-blog",
+      "url": "https://github.blog",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "bento-product",
+      "best_for": "developer editorial publications, code-first technical essays",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-svelte-kit",
+      "url": "https://kit.svelte.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "light-editorial",
+      "best_for": "framework documentation, crisp reading hierarchy",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-vite-bundler",
+      "url": "https://vite.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "frontend build tools, dark hairline-ruled feature cells",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-nuxt-framework",
+      "url": "https://nuxt.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "open-source web frameworks, dark documentation hubs",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-astro-build",
+      "url": "https://astro.build",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "content web frameworks, dark gradient showcase bands",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-vitest-runner",
+      "url": "https://vitest.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "test runner docs, crisp dark code-centric pages",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-bun-runtime",
+      "url": "https://bun.sh",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "runtime benchmarks, dark monospace telemetry pages",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-deno-platform",
+      "url": "https://deno.com",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "swiss-grid",
+      "best_for": "developer runtimes, structured Swiss-grid technical docs",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-turso-sqlite",
+      "url": "https://turso.tech",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "edge database consoles, dark teal technical landing pages",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-neon-postgres",
+      "url": "https://neon.tech",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "serverless Postgres portals, dark surfaces with mint accent",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-upstash-redis",
+      "url": "https://upstash.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "serverless data APIs, clean dark metric cards",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-fly-edge",
+      "url": "https://fly.io",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "light-editorial",
+      "best_for": "global cloud infra, warm off-white technical storytelling",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-railway-deploy",
+      "url": "https://railway.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "deployment canvases, dark purple-accented infra UI",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-render-cloud",
+      "url": "https://render.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "swiss-grid",
+      "best_for": "cloud hosting, hairline grid engineering marketing",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-trigger-jobs",
+      "url": "https://trigger.dev",
+      "vertical": "Developer Tools & IDEs",
+      "archetype": "dark-technical",
+      "best_for": "background job SDKs, dark tabular execution logs",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-inngest-events",
+      "url": "https://inngest.com",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "durable workflow queues, crisp dark diagram pages",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-axiom-logs",
+      "url": "https://axiom.co",
+      "vertical": "Cloud & Data Infra",
+      "archetype": "dark-technical",
+      "best_for": "log observability consoles, high-contrast dark data grids",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-liveblocks-collab",
+      "url": "https://liveblocks.io",
+      "vertical": "Design & Creative",
+      "archetype": "dark-technical",
+      "best_for": "multiplayer collaboration SDKs, interactive cursor demos",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-radix-primitives",
+      "url": "https://radix-ui.com",
+      "vertical": "Design & Creative",
+      "archetype": "dark-technical",
+      "best_for": "UI primitive libraries, accessible token showcases",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-shadcn-ui",
+      "url": "https://ui.shadcn.com",
+      "vertical": "Design & Creative",
+      "archetype": "swiss-grid",
+      "best_for": "component registries, clean monochrome neutral UI",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-granola-notes",
+      "url": "https://granola.ai",
+      "vertical": "AI & Agents",
+      "archetype": "light-editorial",
+      "best_for": "meeting note workspaces, calm warm paper AI UI",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-ollama-local",
+      "url": "https://ollama.com",
+      "vertical": "AI & Agents",
+      "archetype": "swiss-grid",
+      "best_for": "local CLI tools, stark monochrome download portals",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-v0-canvas",
+      "url": "https://v0.dev",
+      "vertical": "AI & Agents",
+      "archetype": "bento-product",
+      "best_for": "single-prompt UI builders, crisp off-white developer canvases",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-langchain-ops",
+      "url": "https://langchain.com",
+      "vertical": "AI & Agents",
+      "archetype": "dark-technical",
+      "best_for": "agent orchestration portals, monospaced dark telemetry",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-modal-compute",
+      "url": "https://modal.com",
+      "vertical": "AI & Agents",
+      "archetype": "dark-technical",
+      "best_for": "serverless GPU compute, dark lime-accented dev portals",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-gitbook-docs",
+      "url": "https://gitbook.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "knowledge bases, technical documentation portals",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-loom-video",
+      "url": "https://loom.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "soft-consumer",
+      "best_for": "async video messaging, friendly SaaS onboarding",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-monday-board",
+      "url": "https://monday.com",
+      "vertical": "Productivity & SaaS",
+      "archetype": "bento-product",
+      "best_for": "work management boards, multi-status SaaS tables",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-coda-docs",
+      "url": "https://coda.io",
+      "vertical": "Productivity & SaaS",
+      "archetype": "light-editorial",
+      "best_for": "collaborative doc-tables, warm paper workspace pages",
+      "source": "reserve",
+      "calibrate5": false
+    },
+    {
+      "slug": "reserve-brex-spend",
+      "url": "https://brex.com",
+      "vertical": "Fintech & Commerce",
+      "archetype": "bento-product",
+      "best_for": "corporate cards and expense SaaS, crisp financial dashboards",
+      "source": "reserve",
+      "calibrate5": false
+    }
+  ]
+}

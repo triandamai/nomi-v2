@@ -1,67 +1,59 @@
 package ai.nomi.feature.settings
 
-import ai.nomi.data.THEME_DARK
-import ai.nomi.data.THEME_LIGHT
 import ai.nomi.data.THEME_SYSTEM
-import ai.nomi.designsystem.component.NomiButtonGroup
-import ai.nomi.designsystem.component.NomiFilterChip
-import ai.nomi.designsystem.component.NomiGroupOption
-import ai.nomi.designsystem.component.NomiListPanel
-import ai.nomi.designsystem.component.NomiRow
-import ai.nomi.designsystem.component.NomiSectionHeader
-import ai.nomi.designsystem.component.NomiSwitch
-import ai.nomi.designsystem.icon.NomiGlyph
-import ai.nomi.designsystem.icon.NomiIcon
-import ai.nomi.designsystem.icon.NomiIcons
-import ai.nomi.designsystem.layout.NomiPage
-import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ProfileDto
+import ai.nomi.designsystem.ds.DsIcon
+import ai.nomi.designsystem.ds.mobile.isPhoneLayout
+import ai.nomi.designsystem.icon.Lucide
+import ai.nomi.designsystem.v4.Nv
+import ai.nomi.designsystem.v4.NvCard
+import ai.nomi.designsystem.v4.NvSettingRow
+import ai.nomi.designsystem.v4.NvSwitch
+import ai.nomi.designsystem.v4.NvTopBar
+import ai.nomi.designsystem.v4.NvType
+import ai.nomi.data.ProfileDto
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 const val SETTINGS_SCREEN_TAG = "settings-screen"
 
-private val IconBadgeSize = 36.dp
-private val AppearanceInnerPadding = 12.dp
-private val AppearanceGap = 12.dp
-private val ChipGap = 8.dp
+private val ContentMaxWidth = 820.dp
+private val PhonePadH = 16.dp
+private val DesktopPadH = 24.dp
 private val SectionGap = 16.dp
-private val BottomScrollPadding = 24.dp
-private val ToggleRowHorizontalPadding = 12.dp
-private val ToggleRowVerticalPadding = 8.dp
-private val ToggleRowGap = 14.dp
-private const val FILL = 1f
-private const val TITLE_WEIGHT = 650
-
-private val ThemeModeOptions = listOf(
-    NomiGroupOption(THEME_LIGHT, "Light"),
-    NomiGroupOption(THEME_DARK, "Dark"),
-    NomiGroupOption(THEME_SYSTEM, "System"),
-)
+private val BottomScrollPadding = 28.dp
+private val AvatarSize = 40.dp
 
 @Composable
 fun SettingsScreen(
@@ -98,8 +90,6 @@ fun SettingsScreen(
     )
 }
 
-/** The account and preferences page: who is signed in, appearance, companion surfaces, and signing out. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsContent(
     profile: ProfileDto?,
@@ -120,134 +110,192 @@ fun SettingsContent(
     onOpenConnections: () -> Unit = {},
     onOpenDesignSystem: () -> Unit = {},
 ) {
-    NomiPage(title = "Settings", modifier = modifier.testTag(SETTINGS_SCREEN_TAG)) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(bottom = BottomScrollPadding),
-            verticalArrangement = Arrangement.spacedBy(SectionGap),
-        ) {
-            val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: profile?.username
-            NomiListPanel {
-                NomiRow(
-                    title = name ?: profile?.email ?: "Your account",
-                    line = if (name != null) profile?.email else null,
-                    onClick = null,
-                    leading = { IconBadge(NomiIcons.Person, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer) },
-                )
-                NomiRow(
-                    title = "Connections",
-                    line = "Connected accounts and integrations",
-                    onClick = onOpenConnections,
-                    leading = { IconBadge(NomiIcons.Link, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) },
-                )
-            }
-
-            NomiSectionHeader("Appearance")
-            AppearancePicker(
-                mode = theme,
-                onSelectMode = onSelectTheme,
-            )
-
-            NomiSectionHeader("Language & region")
-            LanguagePicker(
-                language = language,
-                onSelectLanguage = onSelectLanguage,
-            )
-
-            TimezonePicker(currentTimezone = timezone, onSelectTimezone = onSelectTimezone)
-
-            NomiSectionHeader("Companion")
-            NomiListPanel {
-                CompanionToggleRow(
-                    title = "Dynamic Island",
-                    subtitle = "Top-of-screen pill that expands on hover",
-                    checked = islandEnabled,
-                    onCheckedChange = onIslandEnabledChange,
-                )
-                CompanionToggleRow(
-                    title = "Chat head bubble",
-                    subtitle = "Floating bubble for live replies and quick chat",
-                    checked = bubbleEnabled,
-                    onCheckedChange = onBubbleEnabledChange,
-                )
-                // Native copy: the web's companion has no sounds.
-                CompanionToggleRow(
-                    title = "Sounds",
-                    subtitle = "A short sound as the companion opens, closes and moves",
-                    checked = soundsEnabled,
-                    onCheckedChange = onSoundsEnabledChange,
-                )
-            }
-
-            NomiSectionHeader("Integrations")
-            NomiListPanel {
-                NomiRow(
-                    title = "Connections",
-                    line = "Google Workspace, Hevy and health integrations",
-                    onClick = onOpenConnections,
-                    leading = { IconBadge(NomiIcons.Link, MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer) },
-                )
-            }
-
-            NomiSectionHeader("About")
-            NomiListPanel {
-                NomiRow(
-                    title = "Design system",
-                    line = "Every component, as on the web's design sheets",
-                    onClick = onOpenDesignSystem,
-                    leading = { IconBadge(NomiIcons.Sparkle, MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer) },
-                )
-            }
-
-            NomiListPanel {
-                NomiRow(
-                    title = "Log out",
-                    onClick = onSignOut,
-                    leading = { IconBadge(NomiIcons.Logout, MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer) },
-                )
-            }
-            Text("Nomi for ${platformName()}", style = NomiTheme.metaStyle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+    val phone = isPhoneLayout()
+    val padH = if (phone) PhonePadH else DesktopPadH
+    val safePad = if (phone) Modifier.statusBarsPadding() else Modifier.safeDrawingPadding()
+    val name = profile?.displayName?.takeIf { it.isNotBlank() } ?: profile?.username
+    val displayTitle = name ?: profile?.email ?: "Your account"
+    val initials = remember(displayTitle) {
+        displayTitle.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString("") { it.first().toString() }.take(2).uppercase()
     }
-}
 
-@Composable
-private fun CompanionToggleRow(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = ToggleRowHorizontalPadding, vertical = ToggleRowVerticalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ToggleRowGap),
+    Column(
+        modifier
+            .fillMaxSize()
+            .background(Nv.bg)
+            .then(safePad)
+            .testTag(SETTINGS_SCREEN_TAG),
     ) {
-        Column(Modifier.weight(FILL)) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight(TITLE_WEIGHT)),
-                color = colors.onSurface,
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-            )
+        NvTopBar(
+            title = "Settings",
+            subtitle = "Appearance, language, companion, and account",
+            frosted = true,
+        )
+
+        Box(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                Modifier
+                    .widthIn(max = ContentMaxWidth)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = padH, end = padH, top = SectionGap, bottom = BottomScrollPadding),
+                verticalArrangement = Arrangement.spacedBy(SectionGap),
+            ) {
+                NvCard(contentPadding = PaddingValues(16.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(AvatarSize)
+                                .clip(CircleShape)
+                                .background(Nv.surface2)
+                                .border(1.dp, Nv.border, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = initials,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = displayTitle,
+                                style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                                color = Nv.text,
+                            )
+                            if (name != null && !profile?.email.isNullOrBlank()) {
+                                Text(
+                                    text = profile.email.orEmpty(),
+                                    style = NvType.meta,
+                                    color = Nv.text3,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                SettingsSectionLabel("Appearance")
+                AppearancePicker(
+                    mode = theme,
+                    onSelectMode = onSelectTheme,
+                )
+
+                SettingsSectionLabel("Language & region")
+                LanguagePicker(
+                    language = language,
+                    onSelectLanguage = onSelectLanguage,
+                )
+                TimezonePicker(
+                    currentTimezone = timezone,
+                    onSelectTimezone = onSelectTimezone,
+                )
+
+                SettingsSectionLabel("Companion")
+                NvCard(contentPadding = PaddingValues(0.dp)) {
+                    NvSettingRow(
+                        title = "Dynamic Island",
+                        hint = "Top-of-screen pill that expands on hover",
+                        onClick = { onIslandEnabledChange(!islandEnabled) },
+                        trailing = {
+                            NvSwitch(
+                                checked = islandEnabled,
+                                onCheckedChange = onIslandEnabledChange,
+                                contentDescription = "Toggle Dynamic Island",
+                            )
+                        },
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Nv.border))
+                    NvSettingRow(
+                        title = "Chat head bubble",
+                        hint = "Floating bubble for live replies and quick chat",
+                        onClick = { onBubbleEnabledChange(!bubbleEnabled) },
+                        trailing = {
+                            NvSwitch(
+                                checked = bubbleEnabled,
+                                onCheckedChange = onBubbleEnabledChange,
+                                contentDescription = "Toggle Chat head bubble",
+                            )
+                        },
+                    )
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(Nv.border))
+                    NvSettingRow(
+                        title = "Sounds",
+                        hint = "A short sound as the companion opens, closes and moves",
+                        onClick = { onSoundsEnabledChange(!soundsEnabled) },
+                        trailing = {
+                            NvSwitch(
+                                checked = soundsEnabled,
+                                onCheckedChange = onSoundsEnabledChange,
+                                contentDescription = "Toggle Sounds",
+                            )
+                        },
+                    )
+                }
+
+                SettingsSectionLabel("Integrations")
+                NvCard(contentPadding = PaddingValues(0.dp)) {
+                    NvSettingRow(
+                        title = "Connections",
+                        hint = "Google Workspace, Hevy and health integrations",
+                        leadingIcon = Lucide.Link,
+                        onClick = onOpenConnections,
+                        trailing = { DsIcon(Lucide.ChevronRight, 16.dp, Nv.text3) },
+                    )
+                }
+
+                SettingsSectionLabel("About")
+                NvCard(contentPadding = PaddingValues(0.dp)) {
+                    NvSettingRow(
+                        title = "Design system",
+                        hint = "Every component, as on the web's design sheets",
+                        leadingIcon = Lucide.Sparkles,
+                        onClick = onOpenDesignSystem,
+                        trailing = { DsIcon(Lucide.ChevronRight, 16.dp, Nv.text3) },
+                    )
+                }
+
+                NvCard(contentPadding = PaddingValues(0.dp)) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button, onClick = onSignOut)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DsIcon(Lucide.LogOut, 16.dp, Nv.danger)
+                        Text(
+                            text = "Log out",
+                            style = NvType.control.copy(fontWeight = FontWeight.SemiBold),
+                            color = Nv.danger,
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Nomi for ${platformName()}",
+                    style = NvType.meta,
+                    color = Nv.text3,
+                )
+            }
         }
-        NomiSwitch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 
 @Composable
-private fun IconBadge(glyph: NomiGlyph, container: Color, ink: Color) {
-    Box(Modifier.size(IconBadgeSize).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
-        NomiIcon(glyph, contentDescription = null, tint = ink)
-    }
+private fun SettingsSectionLabel(text: String) {
+    Text(
+        text = text,
+        style = NvType.meta.copy(fontWeight = FontWeight.SemiBold),
+        color = Nv.text3,
+        modifier = Modifier.padding(horizontal = 4.dp).semantics { heading() },
+    )
 }

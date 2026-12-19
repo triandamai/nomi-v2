@@ -1,8 +1,103 @@
 import { m } from '$lib/paraglide/messages';
-import type { ConfigField } from './api';
+import type { ConfigField, ConfigSection } from './api';
 
 const messages = m as unknown as Record<string, (() => string) | undefined>;
 const humanize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replace(/_/g, ' ');
+
+export const SECTION_NAME = /^[a-z][a-z_]{0,31}$/;
+
+export function sectionSlug(name: string): string {
+	return name.replace(/_/g, '-');
+}
+
+export function sectionHref(name: string): string {
+	return `/admin/configuration/${sectionSlug(name)}`;
+}
+
+export function sectionNameFromSlug(slug: string): string | null {
+	if (!/^[a-z][a-z_-]{0,31}$/.test(slug)) return null;
+	if (slug.endsWith('-') || slug.endsWith('_') || /[_-]{2}/.test(slug)) return null;
+	const normalized = slug.replace(/-/g, '_');
+	return SECTION_NAME.test(normalized) ? normalized : null;
+}
+
+export const CONFIG_GROUP_KEYS = ['core', 'auth', 'runtime', 'features', 'payments', 'other'] as const;
+export type ConfigGroupKey = (typeof CONFIG_GROUP_KEYS)[number];
+
+export const CONFIG_GROUP_SECTIONS: Record<Exclude<ConfigGroupKey, 'other'>, readonly string[]> = {
+	core: ['attachments', 'storage', 'smtp'],
+	auth: ['auth_access', 'google', 'github'],
+	runtime: ['domains', 'hosting', 'build_runner', 'relay', 'sandbox'],
+	features: ['agent_loop', 'playground', 'support_feature'],
+	payments: ['payment', 'xendit', 'doku', 'billing'],
+};
+
+export const DEFAULT_AUTH_ALLOWED_DOMAINS = 'nomi.build';
+
+function normalizeAllowedDomainList(raw: string | null | undefined): string[] {
+	const seen = new Set<string>();
+	const domains: string[] = [];
+	for (const part of (raw ?? '').split(',')) {
+		const cleaned = part.trim().replace(/^@+/, '').replace(/\.+$/, '').toLowerCase();
+		if (cleaned && !seen.has(cleaned)) {
+			seen.add(cleaned);
+			domains.push(cleaned);
+		}
+	}
+	return domains;
+}
+
+export function parseAllowedDomains(raw: string | null | undefined): string[] {
+	const domains = normalizeAllowedDomainList(raw);
+	return domains.length > 0 ? domains : [DEFAULT_AUTH_ALLOWED_DOMAINS];
+}
+
+export function formatAllowedDomains(raw: string | null | undefined): string {
+	return normalizeAllowedDomainList(raw).join(', ');
+}
+
+export function authAccessToggleOn(fields: Map<string, ConfigField>, name: 'disable_registration' | 'disable_login'): boolean {
+	return fields.get(name)?.value?.trim().toLowerCase() === 'on';
+}
+
+export function groupLabel(key: ConfigGroupKey): string {
+	return messages[`admin_config_group_${key}`]?.() ?? humanize(key);
+}
+
+export function groupConfigSections<T extends { name: string }>(
+	sections: readonly T[],
+): { key: ConfigGroupKey; sections: T[] }[] {
+	const byName = new Map(sections.map((section) => [section.name, section]));
+	const assigned = new Set<string>();
+	const groups: { key: ConfigGroupKey; sections: T[] }[] = [];
+
+	for (const key of CONFIG_GROUP_KEYS) {
+		if (key === 'other') continue;
+		const items: T[] = [];
+		for (const name of CONFIG_GROUP_SECTIONS[key]) {
+			const section = byName.get(name);
+			if (section) {
+				items.push(section);
+				assigned.add(name);
+			}
+		}
+		if (items.length > 0) groups.push({ key, sections: items });
+	}
+
+	const other = sections.filter((section) => !assigned.has(section.name));
+	if (other.length > 0) groups.push({ key: 'other', sections: other });
+	return groups;
+}
+
+export function summarizeSection(section: ConfigSection): { total: number; saved: number; env: number; configured: number } {
+	let saved = 0;
+	let env = 0;
+	for (const field of section.fields) {
+		if (field.source === 'saved') saved += 1;
+		else if (field.source === 'environment') env += 1;
+	}
+	return { total: section.fields.length, saved, env, configured: saved + env };
+}
 
 export function sectionLabel(section: string): { title: string; description: string | undefined } {
 	return { title: messages[`admin_cfg_${section}`]?.() ?? humanize(section), description: messages[`admin_cfg_${section}_desc`]?.() };

@@ -91,6 +91,7 @@ export function chatRequest(event: ApiEvent, sessionId: string, path: string[], 
 				const outcome = await swapStudioPalette(event, sessionId, {
 					version: body.version,
 					palette_id: text(body.palette_id) ? body.palette_id : null,
+					brand_kit_id: text(body.brand_kit_id) ? body.brand_kit_id : null,
 					screen_id: text(body.screen_id) ? body.screen_id : null,
 					palette: body.palette && typeof body.palette === 'object' ? (body.palette as Record<string, unknown>) : null,
 				});
