@@ -117,6 +117,11 @@ test.describe('Build Flow E2E (Desktop 1280×800)', () => {
 			.getByRole('textbox', { name: /Describe an app to build/i })
 			.or(page.getByPlaceholder(/Describe an app to build/i))
 			.first();
+		if (!(await composer.isVisible().catch(() => false))) {
+			const createBtn = page.getByRole('button', { name: /Create new app/i }).first();
+			await expect(createBtn).toBeVisible();
+			await createBtn.click();
+		}
 		await expect(composer).toBeVisible();
 		await composer.fill('Build a bakery pre-order page with daily stock counts');
 		const startBtn = page.getByRole('button', { name: /Start building/i }).first();
@@ -371,6 +376,14 @@ for (const width of [390, 320]) {
 			context,
 		}) => {
 			await signIn(context, width === 390 ? 'light' : 'dark');
+			await page.goto('/projects', { waitUntil: 'networkidle' });
+			await page.waitForTimeout(300);
+			const mobileNav = page.getByRole('navigation', { name: 'Mobile navigation' });
+			await expect(mobileNav).toBeVisible();
+			await expect(mobileNav.getByRole('link', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
+			await expectNoOverflow(page);
+			await capture(page, `mobile${width}-${width === 390 ? 'light' : 'dark'}-apps.png`);
+
 			await page.goto(`/projects/${WEB_PROJECT_ID}`, { waitUntil: 'networkidle' });
 			await page.waitForTimeout(300);
 			await expectNoOverflow(page);
