@@ -2458,6 +2458,7 @@
 	"workspace_views": "View",
 	"workspace_code": "Code",
 	"workspace_terminal": "Terminal",
+	"workspace_console": "Console",
 	"workspace_device": "Device",
 	"workspace_desktop": "Desktop",
 	"workspace_phone": "Phone",

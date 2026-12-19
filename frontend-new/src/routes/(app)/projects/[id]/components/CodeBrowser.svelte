@@ -569,7 +569,11 @@
 	}
 </script>
 
-<div class={`cb-shell ${className}`.trim()} data-tree-collapsed={treeCollapsed ? 'true' : undefined}>
+<div
+	class={`cb-shell ${className}`.trim()}
+	data-tree-collapsed={treeCollapsed ? 'true' : undefined}
+	data-editing={editing ? 'true' : 'false'}
+>
 	{#if !treeCollapsed}
 		<aside class="cb-sidebar" aria-label={m.files_title()}>
 			<div class="cb-side-head">
@@ -833,7 +837,7 @@
 								<Icon icon={Check} size={13} />
 							</span>
 						</span>
-						<span>{m.code_copy()}</span>
+						<span class="cb-copy-label">{m.code_copy()}</span>
 					</button>
 				{/if}
 
@@ -855,16 +859,16 @@
 							<span>{m.code_done_editing()}</span>
 						</Button>
 					{:else}
-						<Button variant="secondary" size="sm" onclick={startEditing}>
+						<Button variant="secondary" size="sm" class="cb-edit-btn" ariaLabel={m.code_edit()} onclick={startEditing}>
 							<Icon icon={Pencil} size={13} />
-							<span>{m.code_edit()}</span>
+							<span class="cb-edit-label">{m.code_edit()}</span>
 						</Button>
 					{/if}
 				{/if}
 
 				{#if path}
 					<Button variant="secondary" size="sm" class="cb-ask-btn" onclick={onAskFile}>
-						<Icon icon={MessageSquare} size={13} />
+						<span class="cb-ask-ic" aria-hidden="true"><Icon icon={MessageSquare} size={13} /></span>
 						<span>{m.code_ask_file({ name: 'Koda' })}</span>
 					</Button>
 				{/if}
@@ -1143,18 +1147,18 @@
 		min-height: 0;
 		flex: 1;
 		overflow: hidden;
-		border-radius: var(--nv-r-lg);
-		border: 1px solid var(--nv-border);
+		border-radius: 0;
+		border: 0;
 		background: var(--nv-bg);
 	}
 
 	.cb-sidebar {
 		display: flex;
-		width: 224px;
+		width: 210px;
 		flex-shrink: 0;
 		flex-direction: column;
 		border-inline-end: 1px solid var(--nv-border);
-		background: var(--nv-surface);
+		background: var(--nv-rail);
 	}
 
 	.cb-side-head {
@@ -1162,8 +1166,8 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding: 10px 10px 8px 12px;
-		border-bottom: 1px solid var(--nv-border);
+		padding: 12px 10px 6px 14px;
+		border-bottom: 0;
 	}
 
 	.cb-side-title {
@@ -1175,8 +1179,8 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
+		font-family: inherit;
+		font-size: 11px;
 		color: var(--nv-text-3);
 	}
 
@@ -1246,21 +1250,21 @@
 		min-height: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 2px;
+		gap: 3px;
 		overflow-y: auto;
-		padding: 6px;
+		padding: 4px 10px 12px;
 	}
 
 	.cb-tree-row {
 		display: flex;
-		min-height: 30px;
+		min-height: 32px;
 		align-items: center;
-		gap: 6px;
-		padding-inline-end: 6px;
-		border-radius: var(--nv-r-xs);
+		gap: 7px;
+		padding-inline-end: 8px;
+		border-radius: 7px;
 		color: var(--nv-text-2);
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
+		font-family: inherit;
+		font-size: 12.5px;
 		cursor: pointer;
 		user-select: none;
 		-webkit-user-select: none;
@@ -1270,9 +1274,10 @@
 	}
 
 	.cb-tree-row[data-active='true'] {
-		background: var(--nv-accent-soft);
-		color: var(--nv-accent-text);
-		font-weight: 600;
+		background: var(--nv-surface);
+		color: var(--nv-text);
+		font-weight: 500;
+		box-shadow: var(--nv-shadow-xs);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -1360,15 +1365,15 @@
 
 	.cb-head {
 		display: flex;
-		min-height: 44px;
+		min-height: 48px;
 		flex-shrink: 0;
-		flex-wrap: wrap;
+		flex-wrap: nowrap;
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding: 6px 12px;
+		padding: 0 14px;
 		border-bottom: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		background: var(--nv-bg);
 	}
 
 	.cb-head-id {
@@ -1970,13 +1975,101 @@
 		}
 	}
 
+	.cb-head-actions :global(.cb-ask-btn) {
+		border-color: var(--nv-accent);
+		background: var(--nv-accent-soft);
+		color: var(--nv-accent-text);
+		font-weight: 600;
+		box-shadow: none;
+	}
+
+	.cb-ask-ic,
+	.cb-copy-label,
+	.cb-edit-label {
+		display: inline-flex;
+		align-items: center;
+	}
+
 	@container (min-width: 561px) {
+		.cb-shell[data-editing='false'] .cb-foot {
+			display: none;
+		}
+
+		.cb-file-ic,
+		.cb-meta,
+		.cb-wrap-label,
+		.cb-copy-label,
+		.cb-edit-label,
+		.cb-ask-ic {
+			display: none;
+		}
+
 		.cb-head-id {
-			flex: 1 1 280px;
+			flex: 1 1 0;
+		}
+
+		.cb-path {
+			font-size: 12.5px;
+			font-weight: 400;
+			color: var(--nv-text-2);
+		}
+
+		.cb-wrap-btn {
+			width: 28px;
+			height: 28px;
+			padding: 0;
+			border-color: transparent;
+			background: transparent;
+			color: var(--nv-text-3);
+		}
+
+		.cb-delete-icon {
+			width: 28px;
+			height: 28px;
+			border-color: transparent;
 		}
 
 		.cb-head-actions {
+			flex-wrap: nowrap;
 			margin-inline-start: auto;
+		}
+
+		.cb-copy-btn {
+			width: 28px;
+			height: 28px;
+			padding: 0;
+			border-color: transparent;
+			background: transparent;
+			color: var(--nv-text-3);
+			box-shadow: none;
+		}
+
+		.cb-head-actions :global(.cb-edit-btn) {
+			width: 28px;
+			min-width: 28px;
+			height: 28px;
+			padding: 0;
+			border-color: transparent;
+			background: transparent;
+			color: var(--nv-text-3);
+			box-shadow: none;
+		}
+
+		.cb-head-actions :global(.cb-ask-btn) {
+			height: 28px;
+			padding: 0 10px;
+			border-radius: 8px;
+			font-size: 12px;
+		}
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.cb-wrap-btn:hover,
+		.cb-copy-btn:hover,
+		.cb-head-actions :global(.cb-edit-btn:hover) {
+			background: var(--nv-surface-hover);
+			border-color: transparent;
+			color: var(--nv-text);
 		}
 	}
 

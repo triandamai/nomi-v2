@@ -1178,4 +1178,57 @@ describe('Code Chat & Queue polish regressions', () => {
 		expect(parseFloat(getComputedStyle(mobHost.querySelector('.ac-input')!).fontSize)).toBeGreaterThanOrEqual(16);
 		mobHost.remove();
 	});
+
+	it('renders /redesign flush CodeBrowser with single-row desktop header, elevated active row, hidden read-mode footer, and sans-serif PreviewStage URL bar', async () => {
+		await page.viewport(1280, 800);
+		const codeHost = inRoot(740, 640, 'light');
+		await render(CodeBrowser, {
+			target: codeHost,
+			props: {
+				tree: [
+					{ name: 'src', depth: 0, kind: 'folder', path: 'src' },
+					{ name: 'App.svelte', depth: 1, kind: 'file', path: 'src/App.svelte', active: true },
+				],
+				path: 'src/App.svelte',
+				meta: 'read-only · 18 lines',
+				lines: [[{ text: 'const ok = true;', kind: 'keyword' }]],
+				content: 'const ok = true;',
+				editable: true,
+				onSave: vi.fn(async () => true),
+				onDelete: vi.fn(async () => true),
+				onAskFile: vi.fn(),
+				onAskLines: vi.fn(),
+			},
+		});
+
+		const shell = codeHost.querySelector('.cb-shell') as HTMLElement;
+		expect(getComputedStyle(shell).borderTopWidth).toBe('0px');
+		expect(getComputedStyle(shell).borderRadius).toBe('0px');
+
+		const head = codeHost.querySelector('.cb-head') as HTMLElement;
+		expect(head.getBoundingClientRect().height).toBeLessThanOrEqual(52);
+
+		const foot = codeHost.querySelector('.cb-foot') as HTMLElement;
+		expect(getComputedStyle(foot).display).toBe('none');
+
+		const askBtn = codeHost.querySelector('.cb-ask-btn') as HTMLElement;
+		expect(getComputedStyle(askBtn).borderTopColor).not.toBe(getComputedStyle(codeHost.querySelector('.cb-copy-btn')!).borderTopColor);
+		codeHost.remove();
+
+		const pvHost = inRoot(740, 640, 'light');
+		await render(PreviewStage, {
+			target: pvHost,
+			props: {
+				title: 'Warung Kopi',
+				frameUrl: 'about:blank',
+				shownUrl: 'warung-kopi.apps.nomi.build',
+				openUrl: 'https://warung-kopi.apps.nomi.build',
+				liveLabel: 'Live',
+				showAddressBar: true,
+			},
+		});
+		const urlPill = pvHost.querySelector('.pvs-url-pill') as HTMLElement;
+		expect(getComputedStyle(urlPill).fontFamily).not.toMatch(/monospace|Menlo|SFMono/i);
+		pvHost.remove();
+	});
 });

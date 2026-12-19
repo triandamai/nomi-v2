@@ -1249,14 +1249,13 @@
 				</button>
 				<div class="ws-m-id">
 					<h1 class="ws-m-title">{m.workspace_terminal()}</h1>
-					<p class="ws-m-status"><span>{m.sandbox_terminal_run()}</span></p>
 				</div>
 			</header>
 			<div class="ws-m-scroll" data-nv-scroll>
 				<BuildConsole
 					open={true}
 					lines={consoleLines}
-					title={m.sandbox_terminal_run()}
+					title={m.workspace_console()}
 					emptyLabel={m.sandbox_terminal_empty()}
 					onCopy={() => {}}
 					onFix={ws.sandboxPhase === 'failed'
@@ -1534,9 +1533,6 @@
 							: ws.shownUrl}
 						openUrl={ws.sandboxOn ? null : ws.liveUrl}
 						liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-						deployLabel={ws.liveUrl && ws.liveNumber
-							? m.projects_deploy({ number: ws.liveNumber })
-							: undefined}
 						sandboxOn={ws.sandboxOn}
 						sandboxPhase={ws.sandboxPhase}
 						sandboxLog={ws.runtime?.log ?? ''}
@@ -1565,7 +1561,7 @@
 							<BuildConsole
 								bind:open={consoleOpen}
 								lines={consoleLines}
-								title={m.sandbox_terminal_run()}
+								title={m.workspace_console()}
 								emptyLabel={m.sandbox_terminal_empty()}
 								onCopy={() => {}}
 								onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}
@@ -3463,7 +3459,7 @@
 											<BuildConsole
 												open={true}
 												lines={consoleLines}
-												title={m.sandbox_terminal_run()}
+												title={m.workspace_console()}
 												emptyLabel={m.sandbox_terminal_empty()}
 												onCopy={() => {}}
 												onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}
@@ -3481,9 +3477,6 @@
 												: ws.shownUrl}
 											openUrl={ws.sandboxOn ? null : ws.liveUrl}
 											liveLabel={ws.liveUrl ? m.workspace_live() : undefined}
-											deployLabel={ws.liveUrl && ws.liveNumber
-												? m.projects_deploy({ number: ws.liveNumber })
-												: undefined}
 											sandboxOn={ws.sandboxOn}
 											sandboxPhase={ws.sandboxPhase}
 											sandboxLog={ws.runtime?.log ?? ''}
@@ -3514,7 +3507,7 @@
 										<BuildConsole
 											bind:open={consoleOpen}
 											lines={consoleLines}
-											title={m.sandbox_terminal_run()}
+											title={m.workspace_console()}
 											emptyLabel={m.sandbox_terminal_empty()}
 											onCopy={() => {}}
 											onClear={consoleLines.length ? () => (consoleClearedAt = consoleRawLines.length) : undefined}

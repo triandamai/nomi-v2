@@ -959,4 +959,35 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
 		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(768);
 	});
+
+	it('renders plain Console title (never dev server · sandbox), clean Preview URL bar without deploy suffix, and unclipped bottom Console in Code view', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 1,
+				}),
+			},
+		});
+
+		const consoleTitle = container.querySelector('.ws-console-dock .bc-title') as HTMLElement | null;
+		expect(consoleTitle).not.toBeNull();
+		expect(consoleTitle!.textContent?.trim()).toBe('Console');
+		expect(consoleTitle!.textContent).not.toMatch(/dev server|sandbox/i);
+
+		expect(container.querySelector('.pvs-url-pill .pvs-deploy')).toBeNull();
+
+		const codeTab = container.querySelector('.ws-topbar-right .pb-tab[role="radio"]:nth-of-type(2)') as HTMLButtonElement;
+		await userEvent.click(codeTab);
+		await tick();
+
+		const consoleDock = container.querySelector('.ws-console-dock') as HTMLElement;
+		const dockRect = consoleDock.getBoundingClientRect();
+		expect(dockRect.height).toBeGreaterThanOrEqual(36);
+		expect(dockRect.bottom).toBeLessThanOrEqual(801);
+	});
 });

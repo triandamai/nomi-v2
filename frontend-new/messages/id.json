@@ -2458,6 +2458,7 @@
 	"workspace_views": "Tampilan",
 	"workspace_code": "Kode",
 	"workspace_terminal": "Terminal",
+	"workspace_console": "Konsol",
 	"workspace_device": "Perangkat",
 	"workspace_desktop": "Desktop",
 	"workspace_phone": "Ponsel",

@@ -721,11 +721,11 @@
 		gap: 8px;
 		height: 28px;
 		padding: 0 10px;
-		border-radius: var(--nv-r-sm);
+		border-radius: 8px;
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
+		font-family: inherit;
+		font-size: 12px;
 		color: var(--nv-text-2);
 	}
 
