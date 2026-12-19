@@ -355,6 +355,26 @@ describe('MonitorUsagePanel', () => {
 		errMonHost.remove();
 	});
 
+	it('uses plain-language Load speed label instead of P95 in both app and site monitor modes', async () => {
+		await page.viewport(1280, 800);
+		for (const site of [false, true]) {
+			const host = inRoot(720, site ? 'light' : 'dark');
+			await render(MonitorUsagePanel, {
+				target: host,
+				props: {
+					mode: 'monitor',
+					liveUrl: 'https://warungkopi.apps.nomi.build',
+					site,
+					range: '24h',
+					monitoring: SAMPLE_MONITORING,
+				},
+			});
+			expect(host.textContent).toContain('Load speed');
+			expect(host.textContent).not.toContain('P95');
+			host.remove();
+		}
+	});
+
 	it('renders Usage with real Rp breakdown, month picker, admin-gated by_person, and zero fabricated caps', async () => {
 		await page.viewport(1280, 800);
 		const onUsageMonthChange = vi.fn();

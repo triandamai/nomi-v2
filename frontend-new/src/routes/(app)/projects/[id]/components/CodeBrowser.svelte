@@ -1377,6 +1377,11 @@
 		flex: 1;
 		align-items: center;
 		gap: 6px;
+		overflow: hidden;
+	}
+
+	.cb-head-id :global(.nv-badge) {
+		flex-shrink: 0;
 	}
 
 	.cb-file-ic {
@@ -1387,6 +1392,7 @@
 
 	.cb-path {
 		min-width: 0;
+		flex: 0 1 auto;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
@@ -1402,7 +1408,11 @@
 	}
 
 	.cb-meta {
-		flex-shrink: 0;
+		min-width: 0;
+		flex: 0 100 auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: var(--nv-text-meta);
 		font-variant-numeric: tabular-nums;
@@ -1411,9 +1421,12 @@
 
 	.cb-head-actions {
 		display: flex;
+		flex-shrink: 0;
 		flex-wrap: wrap;
 		align-items: center;
+		justify-content: flex-end;
 		gap: 6px;
+		max-width: 100%;
 	}
 
 	.cb-copy-btn {
@@ -1957,6 +1970,16 @@
 		}
 	}
 
+	@container (min-width: 561px) {
+		.cb-head-id {
+			flex: 1 1 280px;
+		}
+
+		.cb-head-actions {
+			margin-inline-start: auto;
+		}
+	}
+
 	@container (min-width: 561px) and (max-width: 860px) {
 		.cb-sidebar {
 			width: 184px;
@@ -2097,6 +2120,11 @@
 			padding: 10px;
 		}
 
+		.cb-head-id {
+			flex: 0 0 auto;
+			width: 100%;
+		}
+
 		.cb-delete-icon {
 			width: 44px;
 			height: 44px;
@@ -2126,6 +2154,7 @@
 			display: grid;
 			grid-template-columns: repeat(2, minmax(0, 1fr));
 			width: 100%;
+			margin-inline-start: 0;
 		}
 
 		.cb-head-actions[data-single-top='true'] {

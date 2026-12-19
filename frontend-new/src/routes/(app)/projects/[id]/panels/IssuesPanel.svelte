@@ -361,7 +361,7 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 12px;
+		gap: 14px;
 		color: var(--nv-text);
 	}
 
@@ -459,9 +459,11 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: var(--nv-text-title);
+		font-size: var(--nv-text-meta);
 		font-weight: 600;
-		color: var(--nv-text);
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--nv-text-3);
 	}
 
 	.ip-col-hint {
@@ -485,10 +487,9 @@
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border-radius: var(--nv-r-lg);
+		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 		cursor: grab;
 	}
 
@@ -503,7 +504,7 @@
 	.ip-card-body {
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+		gap: 9px;
 		padding: 12px;
 	}
 
@@ -532,8 +533,8 @@
 	.ip-issue-title {
 		margin: 0;
 		font-size: var(--nv-text-body);
-		font-weight: 600;
-		line-height: 1.35;
+		font-weight: 500;
+		line-height: 1.4;
 		color: var(--nv-text);
 		text-wrap: balance;
 		overflow-wrap: anywhere;
@@ -585,9 +586,9 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: 8px;
-		padding: 10px 12px;
+		padding: 9px 12px;
 		border-top: 1px solid var(--nv-border);
-		background: var(--nv-rail);
+		background: transparent;
 	}
 
 	.ip-col-empty {

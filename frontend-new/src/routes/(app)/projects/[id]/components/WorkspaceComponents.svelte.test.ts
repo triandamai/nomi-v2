@@ -809,6 +809,75 @@ describe('Code Chat & Queue polish regressions', () => {
 		host.remove();
 	});
 
+	it('prevents narrow desktop toolbar overlap between path/meta cluster and action buttons at 580px, 620px, and 740px', async () => {
+		await page.viewport(1280, 800);
+		for (const [width, collapseTree, theme] of [
+			[580, true, 'dark'],
+			[620, true, 'light'],
+			[740, false, 'dark'],
+		] as const) {
+			const host = inRoot(width, 640, theme);
+			await render(CodeBrowser, {
+				target: host,
+				props: {
+					tree: [
+						{ name: 'src', depth: 0, kind: 'folder', path: 'src' },
+						{ name: 'SpecialtyRoasteryCard.svelte', depth: 1, kind: 'file', path: 'src/routes/menu/SpecialtyRoasteryCard.svelte', active: true },
+					],
+					path: 'src/routes/menu/SpecialtyRoasteryCard.svelte',
+					meta: 'read-only · 142 lines',
+					lines: [[{ text: 'export const shop = "Warung Kopi";', kind: 'keyword' }]],
+					content: 'export const shop = "Warung Kopi";',
+					editable: true,
+					onSave: vi.fn(async () => true),
+					onDelete: vi.fn(async () => true),
+					onAskFile: vi.fn(),
+					onAskLines: vi.fn(),
+				},
+			});
+
+			if (collapseTree) {
+				const collapseBtn = page.getByRole('button', { name: 'Hide file tree' });
+				await userEvent.click(collapseBtn);
+				await tick();
+			}
+
+			const headId = host.querySelector('.cb-head-id') as HTMLElement;
+			const headActions = host.querySelector('.cb-head-actions') as HTMLElement;
+			expect(headId).not.toBeNull();
+			expect(headActions).not.toBeNull();
+
+			const idStyle = getComputedStyle(headId);
+			expect(idStyle.overflow).toBe('hidden');
+
+			const idRect = headId.getBoundingClientRect();
+			const actsRect = headActions.getBoundingClientRect();
+			const separatedHoriz = idRect.right <= actsRect.left + 1 || actsRect.right <= idRect.left + 1;
+			const separatedVert = idRect.bottom <= actsRect.top + 1 || actsRect.bottom <= idRect.top + 1;
+			expect(separatedHoriz || separatedVert).toBe(true);
+
+			for (const child of Array.from(headId.children) as HTMLElement[]) {
+				const cr = child.getBoundingClientRect();
+				expect(cr.right).toBeLessThanOrEqual(idRect.right + 1);
+			}
+
+			const actionBtns = Array.from(headActions.querySelectorAll('button')) as HTMLElement[];
+			expect(actionBtns.length).toBeGreaterThanOrEqual(3);
+			for (let i = 0; i < actionBtns.length; i++) {
+				for (let j = i + 1; j < actionBtns.length; j++) {
+					const a = actionBtns[i].getBoundingClientRect();
+					const b = actionBtns[j].getBoundingClientRect();
+					const horizSep = a.right <= b.left + 1 || b.right <= a.left + 1;
+					const vertSep = a.bottom <= b.top + 1 || b.bottom <= a.top + 1;
+					expect(horizSep || vertSep).toBe(true);
+				}
+			}
+
+			expect(host.scrollWidth).toBeLessThanOrEqual(host.clientWidth);
+			host.remove();
+		}
+	});
+
 	it('removes orphaned middot, uses sans-serif names with monospace timers, and stretches member Ask button at 320px in TurnQueueTray', async () => {
 		await page.viewport(320, 740);
 		const host = inRoot(320, 740, 'dark');

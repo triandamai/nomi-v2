@@ -108,7 +108,7 @@
 			return [
 				{ label: m.monitor_visits(), value: analytics?.uniqueVisitors ?? stats?.visitors ?? null, note },
 				{ label: m.monitor_pageviews(), value: analytics?.pageviews ?? null, note },
-				{ label: 'P95', value: stats?.p95 ?? analytics?.p95Load ?? null, note: m.monitor_page_load() },
+				{ label: 'Load speed', value: stats?.p95 ?? analytics?.p95Load ?? null, note: m.monitor_page_load() },
 				{
 					label: m.monitor_uptime(),
 					value: siteNumbers?.uptime ?? null,
@@ -129,7 +129,7 @@
 				value: stats?.errors ?? null,
 				note: stats?.errorShare ? m.monitor_error_share({ share: stats.errorShare }) : undefined,
 			},
-			{ label: 'P95', value: stats?.p95 ?? analytics?.p95Load ?? null, note: m.monitor_p95_note() },
+			{ label: 'Load speed', value: stats?.p95 ?? analytics?.p95Load ?? null, note: m.monitor_p95_note() },
 			{ label: m.monitor_visitors(), value: analytics?.uniqueVisitors ?? stats?.visitors ?? null, note },
 			{ label: m.monitor_pageviews(), value: analytics?.pageviews ?? null, note },
 			{
@@ -433,7 +433,7 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 14px;
+		gap: 16px;
 		color: var(--nv-text);
 	}
 
@@ -476,12 +476,12 @@
 	.mu-root :global(.ch-bar-fill) {
 		width: 100%;
 		max-width: 48px;
-		border-radius: 6px 6px 0 0;
+		border-radius: 7px 7px 0 0;
 	}
 
 	.mu-root :global(.ch-bars) {
 		grid-auto-columns: minmax(32px, 1fr);
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.mu-root :global(.dv-item-meta) {
@@ -506,25 +506,24 @@
 	.mu-kpi-grid {
 		display: grid;
 		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.mu-usage-kpis {
 		display: grid;
 		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.mu-kpi-card {
 		display: flex;
 		flex-direction: column;
-		gap: 4px;
+		gap: 5px;
 		min-width: 0;
-		padding: 12px 14px;
+		padding: 14px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.mu-kpi-label {
@@ -580,7 +579,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 12px 14px;
+		padding: 14px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -606,14 +605,13 @@
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.mu-err-copy {
 		display: flex;
 		flex-direction: column;
 		gap: 4px;
-		padding: 12px 14px;
+		padding: 13px 15px;
 	}
 
 	.mu-err-top {
@@ -649,7 +647,7 @@
 	.mu-err-foot {
 		display: flex;
 		justify-content: flex-end;
-		padding: 10px 14px;
+		padding: 10px 15px;
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
@@ -692,7 +690,7 @@
 	.mu-usage-body {
 		display: flex;
 		flex-direction: column;
-		gap: 14px;
+		gap: 16px;
 		transition: opacity var(--nv-dur-fast) ease;
 	}
 

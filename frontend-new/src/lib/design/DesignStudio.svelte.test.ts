@@ -1436,4 +1436,37 @@ describe('DesignStudio (v4)', () => {
 			vi.unstubAllGlobals();
 		}
 	});
+
+	it('auto-fits direction artboard inside 320px compact mobile canvas after resizing from 390px or desktop without clipping heading', async () => {
+		await page.viewport(390, 844);
+		render(DesignStudio, {
+			target: mountRoot('light'),
+			props: {
+				sessionId: 's1',
+				directions: threeDirections,
+				previews: [],
+				feedback: [],
+				approval: null,
+			},
+		});
+
+		await vi.waitFor(() => {
+			expect(document.querySelectorAll('.op-frame-ring').length).toBeGreaterThanOrEqual(1);
+		});
+
+		await page.viewport(320, 568);
+		await vi.waitFor(() => {
+			const viewer = document.querySelector('.op-viewer') as HTMLElement;
+			const frameRing = document.querySelector('.op-frame-ring') as HTMLElement;
+			expect(viewer).not.toBeNull();
+			expect(frameRing).not.toBeNull();
+			const viewerRect = viewer.getBoundingClientRect();
+			const frameRect = frameRing.getBoundingClientRect();
+			expect(frameRect.left).toBeGreaterThanOrEqual(viewerRect.left - 1);
+			expect(frameRect.right).toBeLessThanOrEqual(viewerRect.right + 1);
+		});
+
+		const zoomText = page.getByTestId('canvas-zoom-label').element().textContent?.trim() ?? '';
+		expect(parseInt(zoomText, 10)).toBeLessThan(100);
+	});
 });

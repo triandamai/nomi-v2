@@ -440,9 +440,14 @@
 	let fittedFor = $state<string | null>(null);
 	let framesFittedFor = $state<string | null>(null);
 	$effect(() => {
-		const modeTag = isSingleArtboard ? 's' : isTablet ? 't' : 'w';
+		const observedW = stageWidth;
+		if (canvasEngine !== 'openpencil' || !stageEl || openPencilModel.frames.length === 0) return;
+		const roomW = stageEl.clientWidth || observedW;
+		if (roomW <= 0) return;
+		const isNarrowMobile = roomW <= 380;
+		const modeTag = isNarrowMobile ? `n${Math.round(roomW)}` : isSingleArtboard ? 's' : isTablet ? 't' : 'w';
 		const key = `${current?.preview_token ?? 'directions'}:${penJson ? 'pen' : 'scene'}:${openPencilModel.frames.length}:${modeTag}`;
-		if (canvasEngine !== 'openpencil' || !stageEl || fittedFor === key || openPencilModel.frames.length === 0) return;
+		if (fittedFor === key) return;
 		fittedFor = key;
 		if (isSingleArtboard && openPencilModel.frames.length > 1) {
 			focusDirectionFrame(activeOpenPencilIndex);
@@ -452,24 +457,32 @@
 	});
 
 	$effect(() => {
+		const observedW = stageWidth;
 		if (canvasEngine !== 'frames' || !current) return;
-		if (!isTablet) {
+		const vw = viewportEl?.clientWidth || observedW || (typeof window !== 'undefined' ? window.innerWidth : 0);
+		const isNarrowMobile = vw > 0 && vw <= 380;
+		if (!isTablet && !isNarrowMobile) {
 			framesFittedFor = null;
 			return;
 		}
-		if (!viewportEl) return;
-		const key = `frames:${current.preview_token}:${device}:t`;
+		if (!viewportEl || vw <= 0) return;
+		const key = `frames:${current.preview_token}:${device}:${isNarrowMobile ? `n${Math.round(vw)}` : 't'}`;
 		if (framesFittedFor === key) return;
-		const vw = viewportEl.clientWidth || stageWidth || (typeof window !== 'undefined' ? window.innerWidth : 0);
-		if (vw <= 0) return;
 		framesFittedFor = key;
 		const cs = typeof getComputedStyle === 'function' ? getComputedStyle(viewportEl) : null;
 		const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 48;
 		const innerW = Math.max(0, vw - padX);
+		const targetW = isSingleArtboard ? Math.max(260, observedW > 0 ? observedW - 24 : innerW) : canvasBoardWidth;
+		if (isNarrowMobile && targetW <= innerW) {
+			zoom = 1;
+			panX = 0;
+			panY = 0;
+			return;
+		}
 		const usable = Math.max(240, innerW - 16);
-		const nextZoom = clampZoom(Math.min(1, usable / canvasBoardWidth));
+		const nextZoom = clampZoom(Math.min(1, usable / targetW));
 		zoom = nextZoom;
-		panX = Math.max(0, (innerW - canvasBoardWidth * nextZoom) / 2);
+		panX = Math.max(0, (innerW - targetW * nextZoom) / 2);
 		panY = 0;
 	});
 
@@ -483,19 +496,23 @@
 	function focusDirectionFrame(index: number) {
 		const frames = openPencilModel.frames;
 		if (!stageEl || frames.length === 0) return;
+		const roomW = stageEl.clientWidth || stageWidth;
+		if (roomW <= 0) return;
 		const frame = frames[index] ?? frames[0];
-		const room = { w: stageEl.clientWidth || 900, h: stageEl.clientHeight || 720 };
+		const room = { w: roomW, h: stageEl.clientHeight || 720 };
 		fitFrameBounds(frame.x, frame.y, frame.x + frame.width, frame.y + frame.height, room);
 	}
 
 	function fitPen() {
 		const frames = openPencilModel.frames;
 		if (!stageEl || frames.length === 0) return;
+		const roomW = stageEl.clientWidth || stageWidth;
+		if (roomW <= 0) return;
 		const left = Math.min(...frames.map((f) => f.x));
 		const top = Math.min(...frames.map((f) => f.y));
 		const right = Math.max(...frames.map((f) => f.x + f.width));
 		const bottom = Math.max(...frames.map((f) => f.y + f.height));
-		const room = { w: stageEl.clientWidth || 900, h: stageEl.clientHeight || 720 };
+		const room = { w: roomW, h: stageEl.clientHeight || 720 };
 		const allZoom = Math.min(fitZoom(room.w, right - left), fitZoom(room.h - FIT_TOP - 40, bottom - top));
 		if (frames.length > 1 && (isSingleArtboard || (right - left) * allZoom > room.w - 32 || (isCompact && allZoom < 0.45))) {
 			focusDirectionFrame(activeOpenPencilIndex);

@@ -321,7 +321,7 @@
 		width: 100%;
 		min-width: 0;
 		flex-direction: column;
-		gap: 12px;
+		gap: 16px;
 		color: var(--nv-text);
 	}
 
@@ -330,12 +330,11 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding: 10px 14px;
+		gap: 12px;
+		padding: 12px 15px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.dp-live-copy {
@@ -422,14 +421,13 @@
 		border-radius: var(--nv-r-lg);
 		border: 1px solid color-mix(in oklab, var(--nv-danger) 35%, transparent);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.dp-fail-head {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
-		padding: 14px;
+		gap: 8px;
+		padding: 15px;
 	}
 
 	.dp-fail-title-row {
@@ -501,7 +499,7 @@
 		display: flex;
 		justify-content: flex-end;
 		gap: 8px;
-		padding: 10px 14px;
+		padding: 10px 15px;
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 		border-radius: 0 0 var(--nv-r-lg) var(--nv-r-lg);
@@ -530,14 +528,13 @@
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
-		box-shadow: var(--nv-specular);
 	}
 
 	.dp-tl-row {
 		display: grid;
 		grid-template-columns: 16px minmax(0, 1fr);
-		gap: 10px;
-		padding: 0 14px;
+		gap: 12px;
+		padding: 0 15px;
 		border-bottom: 1px solid var(--nv-border);
 	}
 
@@ -550,7 +547,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		padding-top: 19px;
+		padding-top: 20px;
 	}
 
 	.dp-tl-dot {
@@ -586,7 +583,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 12px 0;
+		padding: 13px 0;
 	}
 
 	.dp-tl-main {
@@ -594,7 +591,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 3px;
+		gap: 4px;
 	}
 
 	.dp-tl-head {
@@ -610,8 +607,8 @@
 		justify-content: center;
 		min-width: 30px;
 		height: 22px;
-		padding-inline: 7px;
-		border-radius: var(--nv-r-xs);
+		padding-inline: 8px;
+		border-radius: var(--nv-r-sm);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
 		font-size: var(--nv-text-meta);
