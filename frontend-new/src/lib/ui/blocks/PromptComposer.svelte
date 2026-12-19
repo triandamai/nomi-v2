@@ -825,7 +825,7 @@
 		}
 	}
 
-	@media (pointer: coarse) {
+	@media (max-width: 768px), (pointer: coarse) {
 		.pc-input {
 			font-size: 16px;
 		}
@@ -834,19 +834,18 @@
 	@container (max-width: 620px) {
 		.pc-inner {
 			gap: 8px;
-			padding: 13px 13px 10px;
+			padding: 12px 12px 8px;
 		}
 
 		.pc-input {
-			font-size: 16px;
 			line-height: 1.42;
 			min-height: 36px;
 			max-height: 132px;
-			padding-inline: 2px;
+			padding-inline: 4px;
 		}
 
 		.pc-foot {
-			padding-top: 2px;
+			padding-top: 0;
 			border-top: 0;
 		}
 

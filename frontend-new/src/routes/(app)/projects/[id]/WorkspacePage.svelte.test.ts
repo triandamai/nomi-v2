@@ -1089,4 +1089,67 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
 		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
 	});
+
+	it('keeps Build Chat @ summon crew popover unclipped, uses 13.5px desktop placeholder, avoids double-active Console rail row, and extends green split highlight through topbar', async () => {
+		await page.viewport(1280, 800);
+		setupFetch();
+		const baseData = makeData({
+			theme: 'light',
+			liveUrl: 'https://warung-kopi.apps.nomi.build',
+		});
+		(baseData as unknown as { crew: { summary: { total: number; active: number }; rows: unknown[] } }).crew = {
+			summary: { total: 3, active: 0 },
+			rows: [
+				{ id: 'koda', agent: 'koda', name: 'Koda', role: 'Builder', state: 'idle' },
+				{ id: 'sora', agent: 'sora', name: 'Sora', role: 'Designer', state: 'idle' },
+				{ id: 'dana', agent: 'dana', name: 'Dana', role: 'Finance', state: 'idle' },
+			],
+		};
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: { data: baseData },
+		});
+		await new Promise((r) => setTimeout(r, 60));
+
+		const desktopInput = container.querySelector('.ac-stacked .ac-input') as HTMLTextAreaElement;
+		expect(parseFloat(getComputedStyle(desktopInput).fontSize)).toBeLessThanOrEqual(13.5);
+
+		const summonBtn = container.querySelector(
+			'.ac-stacked button[aria-label="Bring another crew member into this chat"]',
+		) as HTMLButtonElement | null;
+		expect(summonBtn).not.toBeNull();
+		await userEvent.click(summonBtn!);
+		await tick();
+
+		const menu = container.querySelector('.ac-summon-menu') as HTMLElement | null;
+		const chatPane = container.querySelector('.sp-leading') as HTMLElement;
+		expect(menu).not.toBeNull();
+		const menuRect = menu!.getBoundingClientRect();
+		const paneRect = chatPane.getBoundingClientRect();
+		expect(menuRect.left).toBeGreaterThanOrEqual(paneRect.left - 1);
+		expect(menuRect.right).toBeLessThanOrEqual(paneRect.right + 1);
+
+		const codeNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim() === 'Code',
+		) as HTMLButtonElement;
+		const consoleNavBtn = Array.from(container.querySelectorAll('nav[aria-label="Project tools"] .ws-tool-row')).find(
+			(el) => el.textContent?.trim().startsWith('Console'),
+		) as HTMLButtonElement;
+		await userEvent.click(codeNavBtn);
+		await userEvent.click(consoleNavBtn);
+		await tick();
+		expect(codeNavBtn.getAttribute('data-active')).toBe('true');
+		expect(consoleNavBtn.getAttribute('aria-pressed')).toBe('true');
+		expect(consoleNavBtn.getAttribute('data-active')).toBeNull();
+		expect(consoleNavBtn.querySelector('.ws-tool-pill')?.getAttribute('data-open')).toBe('true');
+
+		const divider = container.querySelector('.sp-divider') as HTMLElement;
+		const topbar = container.querySelector('.ws-topbar') as HTMLElement;
+		divider.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false }));
+		await tick();
+		expect(topbar.getAttribute('data-split-active')).toBe('true');
+		divider.dispatchEvent(new PointerEvent('pointerleave', { bubbles: false }));
+		await tick();
+		expect(topbar.getAttribute('data-split-active')).toBeNull();
+	});
 });

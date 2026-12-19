@@ -1238,4 +1238,35 @@ describe('Code Chat & Queue polish regressions', () => {
 		expect(getComputedStyle(urlPill).fontFamily).not.toMatch(/monospace|Menlo|SFMono/i);
 		pvHost.remove();
 	});
+
+	it('keeps PreviewStage toolbar to 2 compact rows at 320px with Reload and URL pill on row 1', async () => {
+		const pvHost = inRoot(320, 568, 'dark');
+		await render(PreviewStage, {
+			target: pvHost,
+			props: {
+				title: 'Warung Kopi',
+				frameUrl: 'about:blank',
+				shownUrl: 'warung-kopi-menu.apps.nomi.build',
+				openUrl: 'https://warung-kopi-menu.apps.nomi.build',
+				liveLabel: 'Live',
+				showAddressBar: true,
+				showDeviceSwitch: true,
+				mobileLayout: true,
+			},
+		});
+		const bar = pvHost.querySelector('.pvs-bar') as HTMLElement;
+		const reload = pvHost.querySelector('.pvs-reload-btn') as HTMLElement;
+		const urlPill = pvHost.querySelector('.pvs-url-pill') as HTMLElement;
+		const actions = pvHost.querySelector('.pvs-bar-actions') as HTMLElement;
+
+		const barRect = bar.getBoundingClientRect();
+		const reloadRect = reload.getBoundingClientRect();
+		const urlRect = urlPill.getBoundingClientRect();
+		const actionsRect = actions.getBoundingClientRect();
+
+		expect(Math.abs(reloadRect.top - urlRect.top)).toBeLessThanOrEqual(4);
+		expect(actionsRect.top).toBeGreaterThanOrEqual(urlRect.bottom - 1);
+		expect(barRect.height).toBeLessThanOrEqual(112);
+		pvHost.remove();
+	});
 });

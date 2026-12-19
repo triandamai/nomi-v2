@@ -456,23 +456,50 @@
 		fitPen();
 	});
 
-	$effect(() => {
-		const observedW = stageWidth;
-		if (canvasEngine !== 'frames' || !current) return;
-		const vw = viewportEl?.clientWidth || observedW || (typeof window !== 'undefined' ? window.innerWidth : 0);
-		const isNarrowMobile = vw > 0 && vw <= 380;
-		if (!isTablet && !isNarrowMobile) {
-			framesFittedFor = null;
-			return;
+	const COMPARISON_BOARD_GAP = 16;
+
+	const compareCardW = $derived.by(() => {
+		const count = Math.max(1, directionList.length);
+		const vw = stageWidth || viewportEl?.clientWidth || stageEl?.clientWidth || 860;
+		const innerW = Math.max(240, vw - 48);
+		return Math.floor(Math.max(180, Math.min(360, (innerW - (count - 1) * COMPARISON_BOARD_GAP) / count)));
+	});
+	const compareFrameLogicalW = $derived(device === 'phone' ? 390 : device === 'tablet' ? 640 : 480);
+	const compareFrameScale = $derived(compareCardW / compareFrameLogicalW);
+	const compareCardH = $derived.by(() => {
+		const availH = stageEl?.clientHeight ? Math.max(360, stageEl.clientHeight - 136) : 520;
+		return Math.round(Math.min(720, availH));
+	});
+
+	function framesContentWidth(vwOverride?: number): number {
+		if (showFramesDirectionComparison) {
+			const count = directionList.length;
+			const vw = vwOverride || stageWidth || viewportEl?.clientWidth || stageEl?.clientWidth || 860;
+			const innerW = Math.max(240, vw - 48);
+			const cardW = Math.floor(Math.max(180, Math.min(360, (innerW - (count - 1) * COMPARISON_BOARD_GAP) / count)));
+			return count * cardW + Math.max(0, count - 1) * COMPARISON_BOARD_GAP;
 		}
-		if (!viewportEl || vw <= 0) return;
-		const key = `frames:${current.preview_token}:${device}:${isNarrowMobile ? `n${Math.round(vw)}` : 't'}`;
-		if (framesFittedFor === key) return;
-		framesFittedFor = key;
+		if (isSingleArtboard) {
+			return Math.max(260, stageWidth > 0 ? stageWidth - 24 : canvasBoardWidth);
+		}
+		return canvasBoardWidth;
+	}
+
+	function computeFramesFit() {
+		if (!viewportEl) return;
+		const vw = viewportEl.clientWidth || stageWidth;
+		if (vw <= 0) return;
 		const cs = typeof getComputedStyle === 'function' ? getComputedStyle(viewportEl) : null;
 		const padX = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 48;
 		const innerW = Math.max(0, vw - padX);
-		const targetW = isSingleArtboard ? Math.max(260, observedW > 0 ? observedW - 24 : innerW) : canvasBoardWidth;
+		const isNarrowMobile = vw <= 380;
+		const targetW = framesContentWidth(vw);
+		if (showFramesDirectionComparison && targetW <= innerW) {
+			zoom = 1;
+			panX = Math.max(0, (innerW - targetW) / 2);
+			panY = 0;
+			return;
+		}
 		if (isNarrowMobile && targetW <= innerW) {
 			zoom = 1;
 			panX = 0;
@@ -480,10 +507,30 @@
 			return;
 		}
 		const usable = Math.max(240, innerW - 16);
+		if (targetW <= usable && !showFramesDirectionComparison) {
+			zoom = 1;
+			panX = Math.max(0, (innerW - targetW) / 2);
+			panY = 0;
+			return;
+		}
 		const nextZoom = clampZoom(Math.min(1, usable / targetW));
 		zoom = nextZoom;
 		panX = Math.max(0, (innerW - targetW * nextZoom) / 2);
 		panY = 0;
+	}
+
+	$effect(() => {
+		const observedW = stageWidth;
+		const compare = showFramesDirectionComparison;
+		const dirCount = directionList.length;
+		if (canvasEngine !== 'frames' || !current) return;
+		const vw = viewportEl?.clientWidth || observedW || (typeof window !== 'undefined' ? window.innerWidth : 0);
+		if (!viewportEl || vw <= 0) return;
+		const modeTag = vw <= 380 ? `n${Math.round(vw)}` : compare ? `c${dirCount}:${Math.round(vw)}` : isTablet ? 't' : `d${Math.round(vw)}`;
+		const key = `frames:${current.preview_token}:${device}:${modeTag}`;
+		if (framesFittedFor === key) return;
+		framesFittedFor = key;
+		computeFramesFit();
 	});
 
 	function fitFrameBounds(left: number, top: number, right: number, bottom: number, room: { w: number; h: number }) {
@@ -555,6 +602,11 @@
 		if (next !== 'comment') pinPopoverOpen = false;
 	}
 
+	function canvasFocusable(node: HTMLElement) {
+		node.setAttribute('tabindex', '0');
+		return {};
+	}
+
 	function keydown(event: KeyboardEvent) {
 		if (event.key === 'Escape') {
 			clearSelection();
@@ -578,8 +630,56 @@
 			fitCanvas();
 			return;
 		}
+		if (viewportEl && document.activeElement === viewportEl) {
+			const step = event.shiftKey ? 96 : 32;
+			if (event.key === 'ArrowLeft') {
+				event.preventDefault();
+				panX += step;
+				return;
+			}
+			if (event.key === 'ArrowRight') {
+				event.preventDefault();
+				panX -= step;
+				return;
+			}
+			if (event.key === 'ArrowUp') {
+				event.preventDefault();
+				panY += step;
+				return;
+			}
+			if (event.key === 'ArrowDown') {
+				event.preventDefault();
+				panY -= step;
+				return;
+			}
+		}
 		const next = toolForKey(event);
 		if (next) pickTool(next);
+	}
+
+	function handleMenuKeydown(event: KeyboardEvent, onClose: () => void) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			onClose();
+			return;
+		}
+		const menu = event.currentTarget as HTMLElement | null;
+		const items = menu ? Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')) : [];
+		if (items.length === 0) return;
+		const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			items[(idx + 1) % items.length]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			items[(idx - 1 + items.length) % items.length]?.focus();
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			items[0]?.focus();
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			items[items.length - 1]?.focus();
+		}
 	}
 
 	let sendingDirection = $state(false);
@@ -681,11 +781,15 @@
 			fitPen();
 			return;
 		}
+		if (viewportEl) {
+			computeFramesFit();
+			return;
+		}
 		const boardCount = isSingleArtboard
 			? 1
 			: Math.max(1, (current ? splitPages.flowPages.length + 1 : 0) + directionList.length);
 		const totalWidth = boardCount * (canvasBoardWidth + 32);
-		const vw = viewportEl?.clientWidth ?? 1200;
+		const vw = stageEl?.clientWidth ?? 1200;
 		zoom = fitZoom(vw, totalWidth);
 		panX = 0;
 		panY = 0;
@@ -917,9 +1021,42 @@
 			!penNotice,
 	);
 
-	const showTopRadioStrip = $derived(
-		showDirectionPicker && !showCanvasInlineRadios && penNotice?.kind !== 'failed',
+	const showFramesDirectionComparison = $derived(
+		showDirectionPicker &&
+			canvasEngine === 'frames' &&
+			!isCompact &&
+			!isTablet &&
+			!isSingleArtboard &&
+			directionList.length >= 2,
 	);
+
+	const showTopRadioStrip = $derived(
+		showDirectionPicker && !showCanvasInlineRadios && !showFramesDirectionComparison && penNotice?.kind !== 'failed',
+	);
+
+	function directionFrameSource(
+		dir: StudioDirection,
+		idx: number,
+	): { preview: StudioPreview; pagePath: string; title: string; pageTitle: string } | null {
+		if (!current) return null;
+		const matchedPreview = previews.find((item) => item.direction_id === dir.id);
+		if (matchedPreview) {
+			const page = matchedPreview.pages[0];
+			const pagePath = page?.path ?? ENTRY_PAGE;
+			return { preview: matchedPreview, pagePath, title: dir.name, pageTitle: page?.title ?? dir.name };
+		}
+		const slotPath = idx === 0 ? ENTRY_PAGE : `design-${idx + 1}.html`;
+		const matchedPage =
+			current.pages.find((p) => p.path === slotPath || p.path === `${dir.id}.html`) ??
+			allFramePages[idx] ??
+			allFramePages[0];
+		return {
+			preview: current,
+			pagePath: matchedPage?.path ?? ENTRY_PAGE,
+			title: dir.name,
+			pageTitle: matchedPage?.title ?? dir.name,
+		};
+	}
 
 	const activeOpenPencilIndex = $derived(
 		showDirectionPicker
@@ -1266,7 +1403,13 @@
 				</button>
 			{/snippet}
 			{#snippet content()}
-				<div class="ds-menu-list" role="menu" aria-label={m.studio_export_title({ version: String(current.version) })}>
+				<div
+					class="ds-menu-list"
+					role="menu"
+					aria-label={m.studio_export_title({ version: String(current.version) })}
+					tabindex="-1"
+					onkeydown={(event) => handleMenuKeydown(event, () => (exportMenuOpen = false))}
+				>
 					<span class="ds-menu-heading">{m.studio_export_title({ version: String(current.version) })}</span>
 					{#if isPenPreview(current)}
 						<button type="button" role="menuitem" class="ds-menu-item" onclick={() => void runExport('png')}>
@@ -1302,6 +1445,7 @@
 		</div>
 		<form class="ds-pin-form" onsubmit={savePinFeedback}>
 			<Textarea
+				label={m.studio_feedback_label()}
 				rows={3}
 				maxlength={FEEDBACK_CHARS}
 				bind:value={pinWords}
@@ -1358,8 +1502,9 @@
 								<Icon icon={BadgeCheck} size={12} />
 								<span>{m.studio_approved()}</span>
 							</span>
+							<span class="ds-sub-dir ds-sub-dir-desktop">{activeDirection?.name ?? current.direction_id}</span>
 							<span class="ds-sub-sep" aria-hidden="true">·</span>
-							<span class="ds-sub-ver">v{current.version}</span>
+							<span class="ds-sub-ver">{isCompact ? `v${current.version}` : m.studio_version({ version: current.version })}</span>
 						{:else}
 							<span class="ds-sub-dir">{activeDirection?.name ?? current.direction_id}</span>
 							<span class="ds-sub-sep" aria-hidden="true">·</span>
@@ -1493,7 +1638,7 @@
 				{#if guidedStep === 2 && current && isPenPreview(current) && !hasCanvasError}
 					<div
 						class="ds-palette-grid"
-						role="menu"
+						role="group"
 						aria-label={m.studio_swap_palette_title()}
 						data-testid="palette-swap-popover"
 					>
@@ -1501,8 +1646,8 @@
 							{@const isActive = appliedPaletteId === preset.id}
 							<button
 								type="button"
-								role="menuitem"
 								class="ds-palette-chip"
+								aria-pressed={isActive}
 								data-testid={`palette-preset-${preset.id}`}
 								data-active={isActive ? 'true' : undefined}
 								disabled={swappingPalette || buildingDirection || hasCanvasError}
@@ -1949,7 +2094,10 @@
 						{:else if current}
 							<div
 								bind:this={viewportEl}
+								use:canvasFocusable
 								class="ds-frames-viewport"
+								role="region"
+								aria-label={m.studio_title()}
 								data-nv-dot-canvas
 								data-panning={tool === 'move' ? 'true' : undefined}
 								data-testid="spatial-canvas-viewport"
@@ -1957,38 +2105,98 @@
 								<div
 									class="ds-frames-plane"
 									data-single-artboard={isSingleArtboard ? 'true' : undefined}
+									data-compare={showFramesDirectionComparison ? 'true' : undefined}
 									style:transform={`translate(${panX}px, ${panY}px) scale(${zoom})`}
 									data-testid="spatial-canvas-plane"
 								>
-									{#each renderedFramePages as pageItem (pageItem.path)}
-										<article
-											class="ds-artboard"
-											data-artboard-page={pageItem.path}
-											style:width={isSingleArtboard
-												? stageWidth > 0
-													? `${Math.max(260, stageWidth - 24)}px`
-													: '100%'
-												: `${canvasBoardWidth}px`}
+									{#if showFramesDirectionComparison}
+										<div
+											class="ds-compare-row"
+											role="radiogroup"
+											aria-label={m.studio_direction_picker_label()}
 										>
-											<span class="ds-artboard-label">{pageItem.title}</span>
-											{#key `${current.preview_token}/${pageItem.path}`}
-												<iframe
-													bind:this={canvasFrames[pageItem.path]}
-													class="ds-artboard-frame"
-													data-inert={tool === 'move' ? 'true' : undefined}
-													style:width={isSingleArtboard
-														? stageWidth > 0
-															? `${Math.max(260, stageWidth - 24)}px`
-															: '100%'
-														: `${canvasBoardWidth}px`}
-													src={previewUrl(current, pageItem.path)}
-													sandbox="allow-scripts"
-													referrerpolicy="no-referrer"
-													title={m.studio_frame_title({ title: pageItem.title })}
-												></iframe>
-											{/key}
-										</article>
-									{/each}
+											{#each directionList as dir, idx (dir.id)}
+												{@const chosen = dir.id === effectiveDirectionId}
+												{@const srcInfo = directionFrameSource(dir, idx)}
+												{#if srcInfo}
+													<article
+														class="ds-artboard"
+														data-chosen={chosen ? 'true' : undefined}
+														data-artboard-page={srcInfo.pagePath}
+														style:width={`${compareCardW}px`}
+													>
+														<button
+															bind:this={stripRadioButtons[dir.id]}
+															type="button"
+															role="radio"
+															aria-checked={chosen}
+															tabindex={chosen ? 0 : -1}
+															data-testid={`direction-card-${idx + 1}`}
+															data-chosen={chosen ? 'true' : undefined}
+															class="ds-inline-radio"
+															onclick={() => pickDirectionSlot(dir.id)}
+															onkeydown={(event) => handleStripRadioKeydown(event, idx)}
+														>
+															<span class="ds-radio-dot" data-chosen={chosen ? 'true' : undefined} aria-hidden="true"></span>
+															<span class="ds-inline-radio-slot">{m.studio_direction_slot({ number: String(idx + 1) })}</span>
+															<span class="ds-inline-radio-name">{dir.name}</span>
+														</button>
+														<div
+															class="ds-artboard-frame-box"
+															data-chosen={chosen ? 'true' : undefined}
+															style:width={`${compareCardW}px`}
+															style:height={`${compareCardH}px`}
+														>
+															{#key `${srcInfo.preview.preview_token}/${srcInfo.pagePath}/${dir.id}`}
+																<iframe
+																	bind:this={canvasFrames[`${dir.id}:${srcInfo.pagePath}`]}
+																	class="ds-artboard-frame-scaled"
+																	data-inert={tool === 'move' ? 'true' : undefined}
+																	style:width={`${compareFrameLogicalW}px`}
+																	style:height={`${Math.ceil(compareCardH / compareFrameScale)}px`}
+																	style:transform={`scale(${compareFrameScale})`}
+																	src={previewUrl(srcInfo.preview, srcInfo.pagePath)}
+																	sandbox="allow-scripts"
+																	referrerpolicy="no-referrer"
+																	title={m.studio_frame_title({ title: chosen ? srcInfo.pageTitle : dir.name })}
+																></iframe>
+															{/key}
+														</div>
+													</article>
+												{/if}
+											{/each}
+										</div>
+									{:else}
+										{#each renderedFramePages as pageItem (pageItem.path)}
+											<article
+												class="ds-artboard"
+												data-artboard-page={pageItem.path}
+												style:width={isSingleArtboard
+													? stageWidth > 0
+														? `${Math.max(260, stageWidth - 24)}px`
+														: '100%'
+													: `${canvasBoardWidth}px`}
+											>
+												<span class="ds-artboard-label">{pageItem.title}</span>
+												{#key `${current.preview_token}/${pageItem.path}`}
+													<iframe
+														bind:this={canvasFrames[pageItem.path]}
+														class="ds-artboard-frame"
+														data-inert={tool === 'move' ? 'true' : undefined}
+														style:width={isSingleArtboard
+															? stageWidth > 0
+																? `${Math.max(260, stageWidth - 24)}px`
+																: '100%'
+															: `${canvasBoardWidth}px`}
+														src={previewUrl(current, pageItem.path)}
+														sandbox="allow-scripts"
+														referrerpolicy="no-referrer"
+														title={m.studio_frame_title({ title: pageItem.title })}
+													></iframe>
+												{/key}
+											</article>
+										{/each}
+									{/if}
 								</div>
 							</div>
 						{/if}
@@ -2346,7 +2554,7 @@
 		display: flex;
 		min-width: 0;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.ds-rail-top-left {
@@ -2392,7 +2600,8 @@
 		flex-direction: column;
 		gap: 12px;
 		overflow-y: auto;
-		padding: 18px 16px 24px;
+		overscroll-behavior: contain;
+		padding: 16px 16px 24px;
 		scroll-padding-bottom: 24px;
 	}
 
@@ -2414,8 +2623,8 @@
 	.ds-ready-card {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		padding: 10px 12px;
+		gap: 12px;
+		padding: 12px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
@@ -2432,7 +2641,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 0;
 	}
 
 	.ds-ready-title {
@@ -2452,7 +2661,7 @@
 
 	.ds-sora-bubble {
 		margin: 0;
-		padding: 2px 0;
+		padding: 4px 0;
 		border: 0;
 		background: transparent;
 		font-size: var(--nv-text-body);
@@ -2468,7 +2677,7 @@
 
 	.ds-user-bubble {
 		max-width: 85%;
-		padding: 8px 14px;
+		padding: 8px 16px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface-2);
@@ -2482,7 +2691,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 11px 12px;
+		padding: 12px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
@@ -2529,13 +2738,18 @@
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
 		transform-origin: left center;
-		transition: transform var(--nv-dur-menu) var(--nv-ease-out);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.ds-step-seg-fill {
+			transition: transform var(--nv-dur-menu) var(--nv-ease-out);
+		}
 	}
 
 	.ds-palette-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.ds-palette-chip {
@@ -2543,8 +2757,8 @@
 		min-width: 0;
 		min-height: 40px;
 		align-items: center;
-		gap: 6px;
-		padding: 7px 8px;
+		gap: 8px;
+		padding: 8px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-bg);
@@ -2558,8 +2772,8 @@
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.ds-palette-chip:active:not(:disabled) {
-		transform: scale(0.97);
+	.ds-palette-chip:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ds-palette-chip:disabled {
@@ -2601,7 +2815,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding: 8px 10px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
@@ -2615,7 +2829,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding: 10px 12px;
+		padding: 12px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid color-mix(in oklab, var(--nv-accent) 32%, transparent);
 		background: var(--nv-accent-soft);
@@ -2627,8 +2841,8 @@
 	.ds-rail-footer {
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
-		padding: 12px 14px max(12px, env(safe-area-inset-bottom, 0px));
+		gap: 12px;
+		padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 		flex-shrink: 0;
@@ -2643,15 +2857,15 @@
 	.ds-choice-pills {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.ds-choice-pill {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		min-height: 38px;
-		padding: 6px 12px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -2664,8 +2878,8 @@
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.ds-choice-pill:active:not(:disabled) {
-		transform: scale(0.97);
+	.ds-choice-pill:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ds-choice-pill:disabled {
@@ -2695,7 +2909,13 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 7px 8px 7px 14px;
+		padding: 8px 8px 8px 16px;
+	}
+
+	.ds-composer-inner:focus-within {
+		outline: 2px solid color-mix(in oklab, var(--nv-accent) 45%, transparent);
+		outline-offset: -2px;
+		border-radius: inherit;
 	}
 
 	.ds-composer-input {
@@ -2705,7 +2925,7 @@
 		max-height: 108px;
 		field-sizing: content;
 		resize: none;
-		padding: 5px 0;
+		padding: 4px 0;
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
@@ -2735,8 +2955,8 @@
 		transition: opacity var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.ds-composer-send:active:not(:disabled) {
-		transform: scale(0.95);
+	.ds-composer-send:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ds-composer-send:disabled {
@@ -2775,7 +2995,7 @@
 	}
 
 	.ds-artboard-switcher-bar {
-		padding: 6px 12px;
+		padding: 8px 12px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		flex-shrink: 0;
@@ -2784,7 +3004,7 @@
 	.ds-artboard-switcher {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		overflow-x: auto;
 		touch-action: pan-x pan-y;
 	}
@@ -2796,7 +3016,7 @@
 		min-height: 38px;
 		align-items: center;
 		justify-content: center;
-		padding: 6px 12px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface-2);
@@ -2836,7 +3056,7 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding-block: 2px;
+		padding-block: 4px;
 		overflow-x: auto;
 		touch-action: pan-x pan-y;
 	}
@@ -2847,7 +3067,7 @@
 		align-items: center;
 		gap: 8px;
 		min-height: 40px;
-		padding: 6px 12px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface-2);
@@ -2910,7 +3130,7 @@
 		.ds-radio-strip {
 			display: grid;
 			grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-			gap: 6px;
+			gap: 8px;
 			padding-block: 0;
 			overflow: visible;
 		}
@@ -2920,8 +3140,8 @@
 			min-width: 0;
 			min-height: 44px;
 			justify-content: center;
-			gap: 5px;
-			padding: 6px 6px;
+			gap: 4px;
+			padding: 8px;
 			font-size: var(--nv-text-meta);
 		}
 
@@ -2946,7 +3166,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 0;
 	}
 
 	.ds-heading {
@@ -2989,12 +3209,16 @@
 	}
 
 	.ds-sub-approved {
-		display: inline-flex;
+		display: none;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 3px;
+		gap: 4px;
 		font-weight: 600;
 		color: var(--nv-accent-text);
+	}
+
+	.ds-sub-dir-desktop {
+		display: inline;
 	}
 
 	.ds-sub-sep {
@@ -3015,9 +3239,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		gap: 4px;
 		height: 32px;
-		padding-inline: 9px;
+		padding-inline: 8px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -3032,8 +3256,8 @@
 		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease, transform var(--nv-dur-fast) ease;
 	}
 
-	.ds-top-trigger:active {
-		transform: scale(0.97);
+	.ds-top-trigger:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -3108,16 +3332,16 @@
 	.ds-palette-menu {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 4px;
 		min-width: 224px;
 	}
 
 	.ds-palette-menu {
-		min-width: 264px;
+		min-width: min(264px, calc(100cqi - 24px));
 	}
 
 	.ds-menu-heading {
-		padding: 6px 8px 4px;
+		padding: 8px 8px 4px;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		color: var(--nv-text-3);
@@ -3128,10 +3352,10 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
+		gap: 12px;
 		width: 100%;
 		min-height: 36px;
-		padding: 7px 10px;
+		padding: 8px 12px;
 		border: 1px solid transparent;
 		border-radius: var(--nv-r-sm);
 		background: transparent;
@@ -3174,7 +3398,7 @@
 		display: flex;
 		min-width: 0;
 		flex-direction: column;
-		gap: 1px;
+		gap: 0;
 	}
 
 	.ds-menu-item-title {
@@ -3215,7 +3439,7 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 3px;
+		gap: 4px;
 	}
 
 	.ds-swatch-lg {
@@ -3227,7 +3451,7 @@
 
 	.ds-notice-strip,
 	.ds-handoff-strip {
-		padding: 10px 16px;
+		padding: 12px 16px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 	}
@@ -3238,7 +3462,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.ds-status-copy {
@@ -3266,7 +3490,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
+		padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		flex-shrink: 0;
@@ -3283,13 +3507,21 @@
 		display: inline-flex;
 	}
 
+	@media (min-width: 641px) {
+		.ds-palette-wrap :global(.nv-pop-panel) {
+			top: auto;
+			bottom: calc(100% + 8px);
+			transform-origin: bottom right;
+		}
+	}
+
 	.ds-action-btn {
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 8px;
 		min-height: 38px;
-		padding-inline: 14px;
+		padding-inline: 16px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid transparent;
 		font: 600 var(--nv-text-control) / 1 inherit;
@@ -3314,8 +3546,8 @@
 		min-height: 42px;
 	}
 
-	.ds-action-btn:active:not(:disabled) {
-		transform: scale(0.97);
+	.ds-action-btn:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ds-action-btn:disabled {
@@ -3348,7 +3580,7 @@
 	.ds-palette-status {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		margin: 0;
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
@@ -3377,10 +3609,16 @@
 			width: 100%;
 		}
 
+		.ds-palette-wrap :global(.nv-pop-panel) {
+			inset-inline-start: 0;
+			inset-inline-end: auto;
+			transform-origin: bottom left;
+		}
+
 		.ds-embedded-actions .ds-action-btn {
 			width: 100%;
 			min-height: 44px;
-			padding-inline: 10px;
+			padding-inline: 12px;
 			font-size: var(--nv-text-control);
 		}
 
@@ -3391,8 +3629,8 @@
 
 	@container (max-width: 340px) {
 		.ds-embedded-actions .ds-action-btn {
-			padding-inline: 6px;
-			gap: 5px;
+			padding-inline: 8px;
+			gap: 4px;
 			font-size: var(--nv-text-meta);
 		}
 	}
@@ -3404,6 +3642,7 @@
 		flex-direction: column;
 		align-items: center;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		padding: 24px 16px;
 	}
 
@@ -3420,7 +3659,7 @@
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		text-align: center;
 	}
 
@@ -3435,7 +3674,7 @@
 		display: grid;
 		width: min(1040px, 100%);
 		grid-template-columns: repeat(3, minmax(0, 1fr));
-		gap: 14px;
+		gap: 16px;
 	}
 
 	.ds-skel-card {
@@ -3478,8 +3717,8 @@
 		width: min(420px, 100%);
 		flex-direction: column;
 		align-items: center;
-		gap: 10px;
-		padding: 28px 22px;
+		gap: 12px;
+		padding: 28px 24px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -3533,7 +3772,7 @@
 		position: relative;
 		flex: 1;
 		overflow: hidden;
-		padding: 40px;
+		padding: 24px;
 		touch-action: none;
 		user-select: none;
 		-webkit-user-select: none;
@@ -3550,8 +3789,14 @@
 	.ds-frames-plane {
 		display: inline-flex;
 		align-items: flex-start;
-		gap: 44px;
+		gap: 24px;
 		transform-origin: top left;
+	}
+
+	.ds-compare-row {
+		display: inline-flex;
+		align-items: flex-start;
+		gap: 16px;
 	}
 
 	.ds-frames-plane[data-single-artboard='true'] {
@@ -3564,7 +3809,44 @@
 		flex-shrink: 0;
 		flex-direction: column;
 		gap: 8px;
+		overflow: visible;
+	}
+
+	.ds-inline-radio {
+		display: inline-flex;
+		align-items: center;
+		gap: 8px;
+		align-self: flex-start;
+		max-width: 100%;
+		min-height: 28px;
+		padding: 4px 8px 4px 0;
+		border: 0;
+		background: transparent;
+		color: var(--nv-text-2);
+		font: 500 var(--nv-text-control) / 1.2 inherit;
+		white-space: nowrap;
 		overflow: hidden;
+		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.ds-inline-radio[data-chosen='true'] {
+		color: var(--nv-text);
+		font-weight: 600;
+	}
+
+	.ds-inline-radio-slot {
+		flex-shrink: 0;
+		color: inherit;
+		font-weight: 600;
+	}
+
+	.ds-inline-radio-name {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		color: var(--nv-text-3);
+		font-weight: 400;
 	}
 
 	.ds-artboard-label {
@@ -3587,6 +3869,29 @@
 		box-shadow: var(--nv-shadow-float);
 	}
 
+	.ds-artboard-frame-box {
+		position: relative;
+		overflow: hidden;
+		border-radius: var(--nv-r-md);
+		background: var(--nv-surface);
+		outline: 1px solid var(--nv-border-strong);
+		outline-offset: -1px;
+		box-shadow: var(--nv-shadow-float);
+	}
+
+	.ds-artboard-frame-box[data-chosen='true'] {
+		outline: 2px solid var(--nv-accent);
+		outline-offset: 0;
+	}
+
+	.ds-artboard-frame-scaled {
+		display: block;
+		border: 0;
+		background: var(--nv-surface);
+		transform-origin: top left;
+	}
+
+	.ds-artboard-frame-scaled[data-inert='true'],
 	.ds-artboard-frame[data-inert='true'] {
 		pointer-events: none;
 	}
@@ -3599,8 +3904,8 @@
 		display: flex;
 		width: min(312px, calc(100% - 32px));
 		flex-direction: column;
-		gap: 10px;
-		padding: 14px;
+		gap: 12px;
+		padding: 16px;
 		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-elevated);
@@ -3610,7 +3915,7 @@
 	.ds-pin-head {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
 	.ds-pin-title {
@@ -3628,7 +3933,7 @@
 		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.ds-pin-actions {
@@ -3647,8 +3952,8 @@
 		max-width: calc(100% - 24px);
 		transform: translateX(-50%);
 		align-items: center;
-		gap: 10px;
-		padding: 6px 8px 6px 12px;
+		gap: 12px;
+		padding: 8px 8px 8px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-elevated);
@@ -3702,7 +4007,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		gap: 4px;
 		height: 32px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid transparent;
@@ -3721,11 +4026,11 @@
 	}
 
 	.ds-fit-pill {
-		padding-inline: 10px;
+		padding-inline: 12px;
 	}
 
-	.ds-tool-btn:active,
-	.ds-fit-pill:active {
+	.ds-tool-btn:not(:disabled):active,
+	.ds-fit-pill:not(:disabled):active {
 		transform: scale(0.96);
 	}
 
@@ -3752,7 +4057,7 @@
 		width: 1px;
 		height: 18px;
 		flex-shrink: 0;
-		margin-inline: 3px;
+		margin-inline: 4px;
 		background: var(--nv-border);
 	}
 
@@ -3801,7 +4106,7 @@
 		}
 
 		.ds-rail-scroll {
-			gap: 10px;
+			gap: 12px;
 			padding: 12px 16px 24px;
 		}
 
@@ -3823,7 +4128,7 @@
 
 		.ds-rail-footer {
 			gap: 8px;
-			padding: 10px 16px max(10px, env(safe-area-inset-bottom, 0px));
+			padding: 12px 16px max(12px, env(safe-area-inset-bottom, 0px));
 		}
 
 		.ds-top-trigger {
@@ -3854,6 +4159,13 @@
 		}
 	}
 
+	@media (max-width: 768px), (pointer: coarse) {
+		.ds-composer-input,
+		.ds-pin-form :global(textarea) {
+			font-size: 16px;
+		}
+	}
+
 	@media (max-width: 640px) {
 		.ds-rail {
 			width: 100%;
@@ -3862,7 +4174,7 @@
 
 		.ds-shell :global(.tb-bar) {
 			padding-inline: 12px;
-			gap: 6px;
+			gap: 8px;
 		}
 
 		.ds-shell :global(.ds-back-btn) {
@@ -3872,19 +4184,19 @@
 		}
 
 		.ds-rail-footer {
-			gap: 6px;
+			gap: 8px;
 			padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px));
 		}
 
 		.ds-choice-stack {
-			gap: 6px;
+			gap: 8px;
 		}
 
 		.ds-choice-pills {
 			display: grid;
 			width: 100%;
 			grid-template-columns: repeat(6, minmax(0, 1fr));
-			gap: 6px;
+			gap: 8px;
 		}
 
 		.ds-choice-pill {
@@ -3892,8 +4204,8 @@
 			width: 100%;
 			min-width: 0;
 			justify-content: center;
-			padding: 6px 8px;
-			gap: 5px;
+			padding: 8px;
+			gap: 4px;
 			font-size: var(--nv-text-meta);
 			white-space: nowrap;
 		}
@@ -3919,7 +4231,7 @@
 		.ds-top-trigger {
 			height: 44px;
 			min-height: 44px;
-			padding-inline: 9px;
+			padding-inline: 8px;
 			border-radius: var(--nv-r-md);
 		}
 
@@ -3937,20 +4249,16 @@
 		}
 
 		.ds-embedded-bar {
-			gap: 6px;
+			gap: 8px;
 			max-height: 30dvh;
 			overflow-y: auto;
-			padding: 8px 12px max(10px, env(safe-area-inset-bottom, 0px));
+			overscroll-behavior: contain;
+			padding: 8px 12px max(12px, env(safe-area-inset-bottom, 0px));
 		}
 
 		.ds-mobile-switcher :global(.nv-seg[data-size='md'] .nv-seg-opt) {
 			height: 44px;
 			min-height: 44px;
-		}
-
-		.ds-composer-input,
-		.ds-pin-form :global(textarea) {
-			font-size: 16px;
 		}
 
 		.ds-composer-send {
@@ -3959,8 +4267,8 @@
 		}
 
 		.ds-toolbar {
-			gap: 1px;
-			padding: 3px;
+			gap: 2px;
+			padding: 4px;
 		}
 
 		.ds-tool-btn {
@@ -3970,7 +4278,7 @@
 
 		.ds-fit-pill {
 			height: 44px;
-			padding-inline: 10px;
+			padding-inline: 12px;
 		}
 
 		.ds-zoom-label {
@@ -3978,7 +4286,7 @@
 		}
 
 		.ds-tool-sep {
-			margin-inline: 2px;
+			margin-inline: 4px;
 		}
 
 		.ds-pin-actions,
@@ -4004,22 +4312,30 @@
 	}
 
 	@media (max-width: 440px) {
+		.ds-sub-approved {
+			display: inline-flex;
+		}
+
+		.ds-sub-dir-desktop {
+			display: none;
+		}
+
 		.ds-rail-scroll {
-			gap: 10px;
+			gap: 12px;
 			padding: 12px 12px 24px;
 		}
 
 		.ds-rail-footer {
-			gap: 6px;
-			padding: 8px 10px max(8px, env(safe-area-inset-bottom, 0px));
+			gap: 8px;
+			padding: 8px 12px max(8px, env(safe-area-inset-bottom, 0px));
 		}
 
 		.ds-choice-pills {
-			gap: 6px;
+			gap: 8px;
 		}
 
 		.ds-choice-pill {
-			padding: 6px 6px;
+			padding: 8px;
 			gap: 4px;
 		}
 
@@ -4048,11 +4364,11 @@
 		}
 
 		.ds-choice-pills {
-			gap: 5px;
+			gap: 4px;
 		}
 
 		.ds-choice-pill {
-			padding: 6px 4px;
+			padding: 8px 4px;
 			gap: 4px;
 			font-size: var(--nv-text-meta);
 		}

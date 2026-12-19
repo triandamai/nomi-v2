@@ -177,6 +177,42 @@
 		summonOpen = false;
 	}
 
+	let summonTriggerEl = $state<HTMLButtonElement>();
+
+	function handleSummonMenuKeydown(event: KeyboardEvent) {
+		const menu = event.currentTarget as HTMLElement | null;
+		const items = menu ? Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')) : [];
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			summonOpen = false;
+			summonTriggerEl?.focus();
+			return;
+		}
+		if (items.length === 0) return;
+		const currentIdx = items.indexOf(document.activeElement as HTMLButtonElement);
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			items[(currentIdx + 1) % items.length]?.focus();
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			items[(currentIdx - 1 + items.length) % items.length]?.focus();
+		} else if (event.key === 'Home') {
+			event.preventDefault();
+			items[0]?.focus();
+		} else if (event.key === 'End') {
+			event.preventDefault();
+			items[items.length - 1]?.focus();
+		}
+	}
+
+	$effect(() => {
+		if (!summonOpen || !summonAnchor) return;
+		const anchor = summonAnchor;
+		requestAnimationFrame(() => {
+			anchor.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+		});
+	});
+
 	function findMention() {
 		if (!field) return;
 		const before = value.slice(0, field.selectionStart ?? value.length);
@@ -401,6 +437,7 @@
 	{#if !phone && crewOnly.length > 1}
 		<div bind:this={summonAnchor} class="ac-pop-anchor">
 			<button
+				bind:this={summonTriggerEl}
 				type="button"
 				class="ac-icon-btn"
 				aria-label="Bring another crew member into this chat"
@@ -414,7 +451,13 @@
 				<Icon icon={AtSign} size={layout === 'stacked' ? 15 : 16} />
 			</button>
 			{#if summonOpen}
-				<div class="ac-pop-menu ac-summon-menu" role="menu" aria-label="Add crew to chat">
+				<div
+					class="ac-pop-menu ac-summon-menu"
+					role="menu"
+					aria-label="Add crew to chat"
+					tabindex="-1"
+					onkeydown={handleSummonMenuKeydown}
+				>
 					<span class="ac-pop-head">Bring into this chat</span>
 					{#each crewOnly as opt (opt.name)}
 						<button type="button" role="menuitem" class="ac-mention-row" onclick={() => summonAgent(opt)}>
@@ -436,7 +479,7 @@
 		data-listening={listening ? 'true' : undefined}
 		aria-label={listening ? 'Stop voice input' : m.composer_record()}
 		aria-pressed={listening}
-		title={listening ? 'Listening… click to stop' : m.composer_record()}
+		title={listening ? 'Listening… select to stop' : m.composer_record()}
 		onclick={toggleVoice}
 	>
 		<Icon icon={Mic} size={layout === 'stacked' ? 15 : 16} />
@@ -588,9 +631,9 @@
 	.ac-pill {
 		display: flex;
 		align-items: flex-end;
-		gap: 6px;
+		gap: 8px;
 		min-height: 50px;
-		padding: 7px 8px 7px 10px;
+		padding: 8px 8px 8px 12px;
 		border-radius: 26.5px;
 		background: var(--nv-surface);
 	}
@@ -609,11 +652,18 @@
 		box-shadow: none;
 	}
 
+	@media (forced-colors: active) {
+		.ac-pill-shell:focus-within {
+			outline: 2px solid Highlight;
+			outline-offset: 2px;
+		}
+	}
+
 	.ac-stacked {
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px 10px;
+		padding: 12px;
 		border-radius: calc(var(--nv-r-lg) - 1px);
 		background: var(--nv-surface);
 	}
@@ -626,6 +676,7 @@
 		line-height: 1.45;
 		white-space: normal;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.ac-stacked .ac-input::placeholder {
@@ -641,9 +692,10 @@
 	}
 
 	.ac-stacked-bar {
+		position: relative;
 		display: flex;
 		align-items: center;
-		gap: 2px;
+		gap: 4px;
 		min-width: 0;
 	}
 
@@ -651,13 +703,13 @@
 	.ac-stacked-right {
 		display: inline-flex;
 		align-items: center;
-		gap: 2px;
+		gap: 4px;
 		min-width: 0;
 	}
 
 	.ac-stacked-left {
 		gap: 0;
-		margin-inline-start: -2px;
+		margin-inline-start: 0;
 	}
 
 	.ac-stacked-right {
@@ -675,21 +727,25 @@
 		border-radius: var(--nv-r-sm);
 	}
 
+	.ac-stacked .ac-picker-wrap :global(.mp-wrap) {
+		position: static;
+	}
+
 	.ac-stacked .ac-picker-wrap :global(.mp-trigger) {
 		min-height: 28px;
-		padding-inline: 3px 4px;
-		gap: 3px;
+		padding-inline: 4px;
+		gap: 4px;
 		font-size: 11.5px;
 	}
 
 	.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
-		padding: 1px 4px;
+		padding: 0 4px;
 		font-size: 10px;
 	}
 
 	.ac-stacked .ac-picker-wrap :global(.mp-pop) {
-		width: min(296px, calc(100cqi - 4px));
-		inset-inline-start: -30px;
+		width: min(296px, 100%);
+		inset-inline-start: 0;
 	}
 
 	.ac-stacked .ac-send-btn {
@@ -698,9 +754,15 @@
 		border-radius: 8px;
 	}
 
+	.ac-stacked .ac-pop-anchor {
+		position: static;
+	}
+
 	.ac-stacked .ac-pop-menu {
-		left: 0;
-		right: auto;
+		left: auto;
+		right: 0;
+		width: min(256px, 100%);
+		max-width: 100%;
 	}
 
 	.ac-input {
@@ -708,7 +770,7 @@
 		min-width: 0;
 		min-height: 36px;
 		max-height: 180px;
-		padding: 7px 6px;
+		padding: 8px 4px;
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
@@ -716,6 +778,7 @@
 		line-height: 1.45;
 		resize: none;
 		font-family: inherit;
+		overscroll-behavior: contain;
 	}
 
 	.ac-input::placeholder {
@@ -736,7 +799,7 @@
 		align-items: center;
 		gap: 4px;
 		flex-shrink: 0;
-		padding-bottom: 1px;
+		padding-bottom: 0;
 	}
 
 	.ac-icon-btn {
@@ -762,8 +825,8 @@
 		}
 	}
 
-	.ac-icon-btn:active {
-		transform: scale(0.94);
+	.ac-icon-btn:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ac-mic-btn[data-listening='true'] {
@@ -796,10 +859,10 @@
 	.ac-model-pill {
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
 		height: 32px;
 		max-width: 196px;
-		padding: 0 10px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface-2);
@@ -819,7 +882,11 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ac-model-pill:active {
+	.ac-model-pill :global(svg) {
+		flex-shrink: 0;
+	}
+
+	.ac-model-pill:not(:disabled):active {
 		transform: scale(0.96);
 	}
 
@@ -865,8 +932,8 @@
 		}
 	}
 
-	.ac-send-btn[data-ready='true']:active {
-		transform: scale(0.94);
+	.ac-send-btn[data-ready='true']:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.ac-stop-btn {
@@ -882,45 +949,50 @@
 	.ac-pop-menu {
 		position: absolute;
 		right: 0;
-		bottom: calc(100% + 10px);
+		bottom: calc(100% + 8px);
 		z-index: 60;
 		max-height: 320px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 6px;
-		border-radius: 16px;
+		gap: 4px;
+		padding: 8px;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
-		animation: ac-pop var(--nv-dur-fast) var(--nv-ease-out);
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-panel-shadow), var(--nv-shadow-float);
+		transform-origin: bottom right;
 	}
 
 	.ac-summon-menu {
-		width: 256px;
+		width: min(256px, calc(100cqi - 16px));
 	}
 
-	@keyframes ac-pop {
-		from {
-			opacity: 0;
-			transform: translateY(4px) scale(0.98);
+	@media (prefers-reduced-motion: no-preference) {
+		.ac-pop-menu {
+			transition:
+				opacity var(--nv-dur-fast) var(--nv-ease-out),
+				transform var(--nv-dur-fast) var(--nv-ease-out);
 		}
-		to {
-			opacity: 1;
-			transform: translateY(0) scale(1);
+
+		@starting-style {
+			.ac-pop-menu {
+				opacity: 0;
+				transform: translateY(4px) scale(0.96);
+			}
 		}
 	}
 
 	.ac-pop-head {
-		padding: 6px 10px 4px;
+		padding: 4px 8px;
 		font-size: 11px;
 		font-weight: 600;
 		color: var(--nv-text-3);
 	}
 
 	.ac-blocked {
-		margin: 6px 0 0 14px;
+		margin: 8px 0 0 16px;
 		font-size: 12px;
 		color: var(--nv-text-3);
 	}
@@ -934,28 +1006,31 @@
 		max-width: 300px;
 		max-height: 240px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
-		padding: 6px;
-		border-radius: 16px;
+		gap: 4px;
+		padding: 8px;
+		border-radius: var(--nv-r-lg);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
-		box-shadow: var(--nv-shadow-lg, 0 16px 40px rgba(0, 0, 0, 0.2));
+		background: var(--nv-elevated);
+		box-shadow: var(--nv-panel-shadow), var(--nv-shadow-float);
+		transform-origin: top left;
 	}
 
 	.ac-mention-pop[data-above='true'] {
 		top: auto;
 		bottom: calc(100% + 8px);
+		transform-origin: bottom left;
 	}
 
 	.ac-mention-row {
 		display: flex;
 		align-items: center;
-		gap: 9px;
+		gap: 8px;
 		width: 100%;
-		padding: 7px 10px;
-		border-radius: 10px;
+		padding: 8px 12px;
+		border-radius: var(--nv-r-md);
 		border: 0;
 		background: transparent;
 		color: var(--nv-text);
@@ -964,9 +1039,14 @@
 		transition: background var(--nv-dur-fast) ease;
 	}
 
-	.ac-mention-row:hover,
 	.ac-mention-row[data-active='true'] {
 		background: var(--nv-surface-2);
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.ac-mention-row:hover {
+			background: var(--nv-surface-2);
+		}
 	}
 
 	.ac-mention-name {
@@ -977,6 +1057,8 @@
 	}
 
 	.ac-mention-role {
+		flex: 1;
+		min-width: 0;
 		font-size: 12px;
 		color: var(--nv-text-3);
 		overflow: hidden;
@@ -985,7 +1067,7 @@
 	}
 
 	.ac-wrap[data-phone='true'] {
-		padding: 12px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+		padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 		background: linear-gradient(
 			to top,
 			var(--nv-bg) 68%,
@@ -995,16 +1077,16 @@
 	}
 
 	.ac-wrap[data-phone='true'][data-idle='true']:not([data-layout='stacked']) {
-		padding-inline: 18px;
+		padding-inline: 16px;
 	}
 
 	.ac-wrap[data-phone='true'][data-layout='stacked'] {
-		padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+		padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 	}
 
 	.ac-wrap[data-phone='true'] .ac-pill {
 		min-height: 50px;
-		padding: 7px 8px 7px 10px;
+		padding: 8px 8px 8px 12px;
 		background: color-mix(in oklab, var(--nv-surface) 92%, transparent);
 		backdrop-filter: blur(16px);
 		-webkit-backdrop-filter: blur(16px);
@@ -1044,11 +1126,15 @@
 		margin: 0;
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		padding: 0 4px;
-		font-family: var(--nv-font-mono);
+		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 11px;
 		color: var(--nv-text-3);
+	}
+
+	.ac-notice-line :global(svg) {
+		flex-shrink: 0;
 	}
 
 	.ac-notice-line span {
@@ -1059,24 +1145,29 @@
 		white-space: nowrap;
 	}
 
-	@container (max-width: 440px) {
-		.ac-pill {
-			padding: 6px 5px 6px 6px;
-			gap: 2px;
-		}
-
+	@media (max-width: 768px), (pointer: coarse) {
 		.ac-input {
 			font-size: 16px;
-			padding: 7px 2px 7px 4px;
 		}
 
 		.ac-stacked .ac-input {
 			font-size: 16px;
 			padding: 0;
 		}
+	}
+
+	@container (max-width: 440px) {
+		.ac-pill {
+			padding: 8px 4px 8px 8px;
+			gap: 4px;
+		}
+
+		.ac-pill .ac-input {
+			padding: 8px 4px;
+		}
 
 		.ac-actions {
-			gap: 2px;
+			gap: 4px;
 		}
 
 		.ac-pill .ac-picker-wrap :global(.mp-trigger-name),
@@ -1085,7 +1176,7 @@
 		}
 
 		.ac-pill .ac-picker-wrap :global(.mp-trigger) {
-			padding-inline: 6px;
+			padding-inline: 8px;
 			gap: 2px;
 		}
 	}
@@ -1098,12 +1189,12 @@
 
 	@container (max-width: 340px) {
 		.ac-pill {
-			padding: 5px 4px 5px 5px;
-			gap: 2px;
+			padding: 4px;
+			gap: 4px;
 		}
 
 		.ac-input {
-			padding: 7px 2px 7px 3px;
+			padding: 8px 4px;
 		}
 
 		.ac-wrap:not([data-phone='true']) .ac-pill .ac-icon-btn,
@@ -1113,14 +1204,14 @@
 		}
 
 		.ac-picker-wrap :global(.mp-trigger) {
-			padding-inline: 5px;
+			padding-inline: 4px;
 			gap: 2px;
 		}
 	}
 
 	@media (max-width: 359px) {
 		.ac-wrap[data-phone='true'][data-idle='true'] {
-			padding-inline: 10px;
+			padding-inline: 12px;
 		}
 	}
 </style>

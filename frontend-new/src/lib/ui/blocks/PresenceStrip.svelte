@@ -64,6 +64,13 @@
 		ariaLabel ?? `${members.length} ${members.length === 1 ? 'person' : 'people'} here`,
 	);
 
+	function showSelfBadge(member: PresenceMember): boolean {
+		if (!member.self) return false;
+		const name = member.name.trim().toLowerCase();
+		const tag = youLabel.trim().toLowerCase();
+		return Boolean(tag) && name !== tag && !name.includes(`(${tag})`);
+	}
+
 	function handleFollow(id: string) {
 		open = false;
 		onFollow?.(id);
@@ -76,7 +83,11 @@
 </script>
 
 {#if showAvatars || showBanner}
-	<div class={`ps-root ${className}`.trim()} data-display={display}>
+	<div
+		class={`ps-root ${className}`.trim()}
+		data-display={display}
+		data-open={open ? 'true' : undefined}
+	>
 		{#if showAvatars}
 			{#if members.length === 0}
 				{#if emptyLabel}
@@ -122,7 +133,9 @@
 						<div class="ps-menu">
 							<div class="ps-menu-head">
 								<span class="ps-menu-title">{menuLabel}</span>
-								<span class="ps-menu-count">{members.length}</span>
+								{#if !menuLabel.includes(String(members.length))}
+									<span class="ps-menu-count">{members.length}</span>
+								{/if}
 							</div>
 							<div class="ps-list">
 								{#each members as member (member.id)}
@@ -136,7 +149,7 @@
 										<div class="ps-info">
 											<div class="ps-name-row">
 												<span class="ps-name">{member.name}</span>
-												{#if member.self}
+												{#if showSelfBadge(member)}
 													<Badge tone="neutral">{youLabel}</Badge>
 												{/if}
 											</div>
@@ -195,6 +208,7 @@
 
 <style>
 	.ps-root {
+		position: relative;
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
@@ -203,6 +217,10 @@
 		min-width: 0;
 		max-width: 100%;
 		container-type: inline-size;
+	}
+
+	.ps-root[data-open='true'] {
+		z-index: 30;
 	}
 
 	.ps-root[data-display='avatars'] {
@@ -214,8 +232,8 @@
 	.ps-empty {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
-		padding: 4px 10px;
+		gap: 8px;
+		padding: 4px 12px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -228,7 +246,7 @@
 		display: inline-flex;
 		align-items: center;
 		min-height: 32px;
-		padding: 2px 5px;
+		padding: 0 4px;
 		border-radius: var(--nv-r-pill);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -244,8 +262,8 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ps-trigger:active {
-		transform: scale(0.97);
+	.ps-trigger:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -320,7 +338,7 @@
 		justify-content: center;
 		min-width: 28px;
 		height: 28px;
-		padding-inline: 6px;
+		padding-inline: 8px;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-surface-2);
 		color: var(--nv-text-2);
@@ -332,7 +350,7 @@
 	.ps-menu {
 		display: flex;
 		flex-direction: column;
-		gap: 6px;
+		gap: 8px;
 		min-width: 260px;
 		max-width: 100%;
 		padding: 4px;
@@ -362,15 +380,15 @@
 	.ps-list {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 4px;
 	}
 
 	.ps-row {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		min-height: 44px;
-		padding: 6px 8px;
+		padding: 8px;
 		border-radius: var(--nv-r-sm);
 		transition: background var(--nv-dur-fast) ease;
 	}
@@ -386,13 +404,13 @@
 		flex: 1;
 		min-width: 0;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
 	.ps-name-row {
 		display: flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		min-width: 0;
 	}
 
@@ -419,7 +437,7 @@
 		justify-content: center;
 		flex-shrink: 0;
 		height: 30px;
-		padding: 0 10px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -437,8 +455,8 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ps-action:active {
-		transform: scale(0.97);
+	.ps-action:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -458,9 +476,9 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
+		gap: 12px;
 		width: 100%;
-		padding: 6px 10px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid color-mix(in oklab, var(--nv-accent) 35%, var(--nv-border));
 		background: var(--nv-accent-soft);
@@ -487,7 +505,7 @@
 		flex: 1;
 		min-width: 0;
 		align-items: center;
-		gap: 7px;
+		gap: 8px;
 	}
 
 	.ps-follow-ic {
@@ -523,7 +541,7 @@
 		justify-content: center;
 		flex-shrink: 0;
 		min-height: 30px;
-		padding: 0 10px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border-strong);
 		background: var(--nv-surface);
@@ -540,8 +558,8 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.ps-stop:active {
-		transform: scale(0.97);
+	.ps-stop:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -550,7 +568,7 @@
 		}
 	}
 
-	@media (max-width: 640px) {
+	@media (max-width: 640px), (pointer: coarse) {
 		.ps-trigger {
 			min-height: 44px;
 			padding: 4px 8px;
@@ -568,23 +586,16 @@
 		.ps-action {
 			height: auto;
 			min-height: 44px;
-			padding: 0 14px;
+			padding: 0 16px;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
-		}
-	}
-
-	@container (max-width: 440px) {
-		.ps-trigger {
-			min-height: 44px;
-			padding: 4px 8px;
 		}
 
 		.ps-follow {
 			flex-direction: column;
 			align-items: stretch;
 			gap: 8px;
-			padding: 10px;
+			padding: 12px;
 		}
 
 		.ps-follow-text {
@@ -597,6 +608,31 @@
 			min-height: 44px;
 			font-size: var(--nv-text-control);
 			border-radius: var(--nv-r-md);
+		}
+	}
+
+	@container (max-width: 440px) {
+		.ps-trigger {
+			min-height: 44px;
+			padding: 4px 8px;
+		}
+	}
+
+	@container (max-width: 300px) {
+		.ps-follow {
+			flex-direction: column;
+			align-items: stretch;
+			gap: 8px;
+			padding: 12px;
+		}
+
+		.ps-follow-text {
+			white-space: normal;
+			overflow-wrap: anywhere;
+		}
+
+		.ps-stop {
+			width: 100%;
 		}
 	}
 </style>

@@ -19,10 +19,11 @@ Run this skill as the **mandatory final check** after every UI, layout, componen
 
 ## 1. Viewport & Theme Matrix (Mandatory)
 
-Capture and inspect every touched screen, dialog, popover, dropdown, and context menu in:
-- **Desktop:** `1280×800` (Light & Dark)
-- **Tablet:** `820×1180` (Light or Dark — both if layout adapts at tablet)
-- **Mobile:** `390×844` (Light & Dark) + reflow check at `320px` width
+Capture and inspect every touched screen, tab, dialog, popover, dropdown, hover/drag divider, and context menu in:
+- **Desktop Wide (3-column grids):** `1440×900` (Light & Dark — catches `@container` mobile leaks on 3-column card grids!)
+- **Desktop Split:** `1280×800` (Light & Dark — catches narrow 350px pane clipping & popover containment)
+- **Tablet & Live Breakpoint Resize:** `820×1180` AND live `820 → 768×1024` viewport resize (verifies responsive mode flip & zero topbar collisions)
+- **Mobile:** `390×844` (Light & Dark) + reflow check at `320×568` width
 
 ---
 
@@ -38,9 +39,18 @@ For every captured state, evaluate and assert **zero failures** on all checks be
 3. **Zero squashed inputs or controls:**
    - No visible `input`, `textarea`, URL box, or `button` has `rect.height < 28` on desktop or `< 40` on mobile primary actions (catch `flex: 1` inside a flex-column collapsing `height`).
    - Side-by-side inline siblings (e.g., `[ URL box ] [ Copy link ]`, `[ Search ] [ + ]`, `[ Model ] [ @ ] [ Mic ] [ Send ]`) share matching vertical centers (`Math.abs(aCenterY - bCenterY) <= 2`) and compatible heights.
-4. **Zero off-screen or z-index-buried popovers/menus:**
-   - Every open dropdown, popover, tooltip, and context menu (`[role="menu"]`, `[role="listbox"]`, `[role="dialog"]`) stays completely inside the viewport bounds and is clickable (`document.elementFromPoint(...)` hits the menu/button, NOT a backdrop beneath or above it).
-5. **Zero console errors, page errors, or failed 4xx/5xx requests** during normal interaction.
+4. **Zero off-screen, parent-pane-clipped, or z-index-occluded popovers/menus:**
+   - Every open dropdown, popover, tooltip, and context menu (`[role="menu"]`, `[role="listbox"]`, `[role="dialog"]`, `.ac-summon-menu`, `.mp-pop`, `.ps-menu`) stays completely inside BOTH the **viewport bounds** AND its **enclosing split pane** (never sliced by a split divider or `overflow: hidden` parent).
+   - Run `document.elementFromPoint(x, y)` at **top (top + 12px), middle, and bottom (bottom - 12px)** of EVERY open topbar popover (`SW YO` presence menu, `v3 ▾` version menu) over EVERY stage tab (`Preview`, `Code`, `Design`, `Database`) to prove no sticky/frosted child `<TopBar>` paints on top of it.
+5. **Zero `@container` mobile leakage on Desktop:**
+   - At `1440×900` and `1280×800`, desktop card footer buttons stay compact (`height <= 36px`, auto-width `< 45%` of card width, never stretched 50/50 44px mobile buttons), card headers never wrap status badges onto row 2, and desktop composer inputs stay at desktop font size (`<= 14.5px`, never blown up to `16px`).
+6. **Single-active navigation & continuous split-divider check:**
+   - Only ONE navigation row in a sidebar section carries `data-active="true"` at a time (toggleable drawers like `Console` highlight only their status pill, never duplicating the active card beside `Preview`/`Code`/`Design`).
+   - Hovering or dragging a split-pane resize divider highlights continuously across the full height (including the topbar seam) with 0px misalignment.
+7. **Canvas auto-fit & multi-direction comparison check:**
+   - Embedded `Design` canvases auto-fit artboards cleanly into the stage width on initial load (`board.right <= viewport.right`, never clipped at 100%) and display multiple design directions side-by-side on desktop.
+8. **Zero console errors, page errors, duplicated self-labels (`/You \(you\)|\(you\).*\byou\b/i`), or failed 4xx/5xx requests** during normal interaction.
+9. **4px spacing grid compliance:** Every `gap`, `padding`, and `margin` on touched surfaces follows `.agents/rules/4px-spacing-grid.md` (`4 / 8 / 12 / 16 / 20 / 24 / 32px`).
 
 ---
 

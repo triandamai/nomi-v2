@@ -580,6 +580,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 12px;
+		overscroll-behavior: contain;
+	}
+
+	.pse-body[data-pse-share] {
+		gap: 16px;
 	}
 
 	.pse-summary-list {
@@ -595,8 +600,8 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-		padding: 10px 12px;
+		gap: 12px;
+		padding: 12px;
 		border-bottom: 1px solid var(--nv-border);
 	}
 
@@ -629,10 +634,14 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-		padding: 6px 6px 6px 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-bg);
+		padding: 4px 4px 4px 12px;
+		border-radius: var(--nv-r-lg);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+	}
+
+	.pse-link-bar :global(.nv-btn) {
+		border-radius: var(--nv-r-sm);
 	}
 
 	.pse-link-host {
@@ -641,8 +650,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-		font-size: var(--nv-text-meta);
+		font-family: inherit;
+		font-size: var(--nv-text-control);
+		font-weight: 500;
 		color: var(--nv-text);
 	}
 
@@ -668,22 +678,25 @@
 		overflow: hidden;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
+		background: var(--nv-rail);
 	}
 
 	.pse-og-main {
 		display: flex;
-		align-items: stretch;
+		align-items: center;
+		gap: 12px;
+		padding: 12px;
 		min-width: 0;
 	}
 
 	.pse-og-thumb,
 	.pse-og-empty {
-		width: 88px;
-		min-height: 72px;
+		width: 48px;
+		height: 48px;
 		flex-shrink: 0;
+		border-radius: var(--nv-r-sm);
 		object-fit: cover;
-		background: var(--nv-surface-2);
+		background: var(--nv-surface);
 		outline: 1px solid var(--nv-img-outline);
 		outline-offset: -1px;
 	}
@@ -701,8 +714,7 @@
 		flex: 1;
 		flex-direction: column;
 		justify-content: center;
-		gap: 2px;
-		padding: 10px 12px;
+		gap: 0;
 	}
 
 	.pse-og-host {
@@ -738,13 +750,22 @@
 		border-top: 1px solid var(--nv-border);
 		background: transparent;
 		font-size: var(--nv-text-meta);
-		font-weight: 600;
-		color: var(--nv-accent-text);
-		text-align: left;
+		font-weight: 500;
+		color: var(--nv-text-2);
+		text-align: start;
 		cursor: pointer;
 		touch-action: manipulation;
 		-webkit-tap-highlight-color: transparent;
-		transition: background var(--nv-dur-fast) ease;
+		transition:
+			background var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pse-og-edit-strip:hover {
+			background: var(--nv-surface-hover);
+			color: var(--nv-text);
+		}
 	}
 
 	.pse-og-edit-strip:active {
@@ -761,20 +782,15 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 10px;
-	}
-
-	.pse-invite-card {
-		padding: 10px 12px;
-		border-radius: var(--nv-r-md);
-		border: 1px solid var(--nv-border);
-		background: var(--nv-surface);
+		gap: 12px;
+		padding-top: 12px;
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.pse-invite-head {
 		display: inline-flex;
 		align-items: center;
-		gap: 7px;
+		gap: 8px;
 		min-width: 0;
 	}
 
@@ -789,7 +805,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
 	.pse-row-title {
@@ -802,37 +818,63 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
+		padding-top: 12px;
+		border-top: 1px solid var(--nv-border);
 	}
 
 	.pse-sec-label {
 		font-size: var(--nv-text-meta);
 		font-weight: 600;
 		text-transform: uppercase;
-		letter-spacing: 0.04em;
+		letter-spacing: 0.05em;
 		color: var(--nv-text-3);
 	}
 
 	.pse-targets {
-		display: flex;
-		flex-wrap: wrap;
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
 		gap: 8px;
 	}
 
 	.pse-target-link {
 		display: inline-flex;
+		min-width: 0;
 		align-items: center;
-		gap: 6px;
-		min-height: 38px;
-		padding: 0 12px;
+		justify-content: center;
+		gap: 4px;
+		min-height: 36px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-sm);
-		border: 1px solid var(--nv-border-strong);
-		background: var(--nv-surface);
-		color: var(--nv-text);
+		border: 1px solid var(--nv-border);
+		background: var(--nv-rail);
+		color: var(--nv-text-2);
 		font-size: var(--nv-text-control);
 		font-weight: 500;
 		text-decoration: none;
+		white-space: nowrap;
 		touch-action: manipulation;
-		transition: background var(--nv-dur-fast) ease, border-color var(--nv-dur-fast) ease;
+		-webkit-tap-highlight-color: transparent;
+		transition:
+			background var(--nv-dur-fast) ease,
+			border-color var(--nv-dur-fast) ease,
+			color var(--nv-dur-fast) ease,
+			transform var(--nv-dur-fast) var(--nv-ease-out);
+	}
+
+	.pse-target-link :global(svg) {
+		flex-shrink: 0;
+	}
+
+	@media (hover: hover) and (pointer: fine) {
+		.pse-target-link:hover {
+			background: var(--nv-surface-hover);
+			border-color: var(--nv-border-strong);
+			color: var(--nv-text);
+		}
+	}
+
+	.pse-target-link:active {
+		transform: scale(0.96);
 	}
 
 	.pse-export-list {
@@ -850,8 +892,8 @@
 	.pse-export-row {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		padding: 10px 12px;
+		gap: 12px;
+		padding: 12px;
 		border-bottom: 1px solid var(--nv-border);
 	}
 
@@ -870,7 +912,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
 	.pse-export-ok {
@@ -902,7 +944,6 @@
 	:global([data-nv-root][data-theme='dark']) .pse-summary-list,
 	:global([data-nv-root][data-theme='dark']) .pse-export-list,
 	:global([data-nv-root][data-theme='dark']) .pse-og-card,
-	:global([data-nv-root][data-theme='dark']) .pse-invite-card,
 	:global([data-nv-root][data-theme='dark']) .pse-target-link {
 		background: var(--nv-surface-2);
 		border-color: var(--nv-border-strong);
@@ -952,7 +993,7 @@
 			flex-shrink: 0;
 			border-top: 1px solid var(--nv-border);
 			background: var(--nv-elevated);
-			padding: 10px 16px max(14px, env(safe-area-inset-bottom, 0px));
+			padding: 12px 16px max(16px, env(safe-area-inset-bottom, 0px));
 		}
 
 		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-body]) .nv-dlg-foot::before) {
@@ -972,13 +1013,13 @@
 		}
 
 		.pse-body {
-			gap: 10px;
+			gap: 8px;
 		}
 
 		.pse-og-thumb,
 		.pse-og-empty {
-			width: 80px;
-			height: 74px;
+			width: 44px;
+			height: 44px;
 		}
 
 		.pse-targets {
@@ -1005,30 +1046,36 @@
 		}
 
 		.pse-foot :global(.nv-btn),
-		.pse-link-bar :global(.nv-btn),
 		.pse-invite-card :global(.nv-btn) {
 			min-height: 44px;
 			height: auto;
 			border-radius: var(--nv-r-md);
 			font-size: var(--nv-text-control);
 		}
+
+		.pse-link-bar :global(.nv-btn) {
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-sm);
+			font-size: var(--nv-text-control);
+		}
 	}
 
 	@media (max-width: 420px) {
 		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-grab-wrap) {
-			padding: 8px 0 2px;
+			padding: 8px 0 4px;
 		}
 
 		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-head) {
-			padding: 8px 14px 10px;
+			padding: 8px 16px 12px;
 		}
 
 		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-body) {
-			padding: 10px 14px 12px;
+			padding: 12px 16px 12px;
 		}
 
 		:global([data-nv-root] .nv-dlg-panel[data-size]:has([data-pse-share]) .nv-dlg-foot) {
-			padding: 8px 14px max(12px, env(safe-area-inset-bottom, 0px));
+			padding: 8px 16px max(12px, env(safe-area-inset-bottom, 0px));
 		}
 	}
 
@@ -1052,13 +1099,13 @@
 		}
 
 		.pse-link-bar {
-			padding: 4px 4px 4px 10px;
+			padding: 4px 4px 4px 12px;
 		}
 
 		.pse-og-main {
 			align-items: center;
-			gap: 10px;
-			padding: 8px 10px;
+			gap: 8px;
+			padding: 8px 12px;
 		}
 
 		.pse-og-thumb,
@@ -1071,24 +1118,20 @@
 
 		.pse-og-copy {
 			padding: 0;
-			gap: 1px;
+			gap: 0;
 		}
 
 		.pse-og-edit-strip {
 			min-height: 36px;
-			padding: 0 10px;
+			padding: 0 12px;
 		}
 
 		.pse-vis-row,
 		.pse-invite-card {
 			flex-direction: column;
 			align-items: stretch;
-			gap: 6px;
-		}
-
-		.pse-invite-card {
-			padding: 9px 10px;
 			gap: 8px;
+			padding-top: 8px;
 		}
 
 		.pse-vis-row :global(.nv-seg) {
@@ -1106,11 +1149,12 @@
 		}
 
 		.pse-targets-sec {
-			gap: 6px;
+			gap: 8px;
+			padding-top: 8px;
 		}
 
 		.pse-targets {
-			gap: 6px;
+			gap: 8px;
 		}
 	}
 

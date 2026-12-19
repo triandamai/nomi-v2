@@ -80,7 +80,16 @@
 	);
 
 	const resolvedStatusLabel = $derived(
-		statusLabel ?? (status === 'live' ? `Live · ${version}` : status),
+		statusLabel ??
+			(status === 'live'
+				? `Live · ${version}`
+				: status === 'building'
+					? 'Building'
+					: status === 'attention'
+						? 'Needs attention'
+						: status === 'failed'
+							? 'Failed'
+							: 'Draft'),
 	);
 
 	const resolvedMeta = $derived(
@@ -128,7 +137,7 @@
 		</div>
 
 		<div class="pj-top-end">
-			<Badge tone={resolvedTone} dot>{resolvedStatusLabel}</Badge>
+			<Badge tone={resolvedTone}>{resolvedStatusLabel}</Badge>
 			{#if menu}
 				<div class="pj-menu-slot">
 					{@render menu()}
@@ -215,17 +224,18 @@
 
 	.pj-top {
 		display: flex;
+		flex-wrap: nowrap;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: 10px;
+		gap: 8px;
 	}
 
 	.pj-id {
 		display: flex;
 		min-width: 0;
-		flex: 1;
+		flex: 1 1 0;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 	}
 
 	.pj-mascot {
@@ -238,7 +248,7 @@
 		min-width: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 1px;
+		gap: 0;
 	}
 
 	.pj-name {
@@ -301,6 +311,23 @@
 		align-items: center;
 		gap: 4px;
 		flex-shrink: 0;
+		max-width: 56%;
+	}
+
+	.pj-top-end :global(.nv-badge) {
+		height: 22px;
+		padding-inline: 8px;
+		font-size: 11px;
+		font-weight: 600;
+		min-width: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.pj-top-end :global(.nv-badge[data-tone='warn']) {
+		background: var(--nv-warn-soft);
+		color: var(--nv-warn);
 	}
 
 	.pj-menu-slot {
@@ -325,7 +352,7 @@
 	.pj-meta {
 		display: flex;
 		flex-wrap: wrap;
-		gap: 6px 12px;
+		gap: 4px 12px;
 		font-size: var(--nv-text-meta);
 		color: var(--nv-text-3);
 		font-variant-numeric: tabular-nums;
@@ -338,7 +365,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding-top: 10px;
+		padding-top: 12px;
 		border-top: 1px solid var(--nv-border);
 	}
 
@@ -347,9 +374,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 8px;
 		height: 32px;
-		padding: 0 11px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		font-size: var(--nv-text-control);
 		font-weight: 500;
@@ -367,9 +394,9 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.pj-ghost:active,
-	.pj-open:active {
-		transform: scale(0.97);
+	.pj-ghost:not(:disabled):active,
+	.pj-open:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.pj-ghost {
@@ -414,7 +441,7 @@
 		}
 	}
 
-	@container (max-width: 340px) {
+	@container (max-width: 268px) {
 		.pj-top {
 			flex-wrap: wrap;
 		}
@@ -424,9 +451,28 @@
 		}
 
 		.pj-top-end {
+			max-width: 100%;
 			margin-inline-start: auto;
 		}
 
+		.pj-actions {
+			display: grid;
+			grid-auto-flow: column;
+			grid-auto-columns: minmax(0, 1fr);
+			gap: 8px;
+		}
+
+		.pj-ghost,
+		.pj-open {
+			width: 100%;
+			min-height: 44px;
+			height: auto;
+			border-radius: var(--nv-r-md);
+			font-size: var(--nv-text-control);
+		}
+	}
+
+	@media (max-width: 640px) {
 		.pj-actions {
 			display: grid;
 			grid-auto-flow: column;

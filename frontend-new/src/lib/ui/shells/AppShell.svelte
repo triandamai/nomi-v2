@@ -125,6 +125,8 @@
 	}
 
 	.as-main {
+		position: relative;
+		z-index: 1;
 		display: flex;
 		min-height: 0;
 		min-width: 0;

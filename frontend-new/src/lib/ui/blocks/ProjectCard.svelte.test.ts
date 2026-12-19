@@ -91,4 +91,47 @@ describe('ProjectCard ($lib/ui/blocks/ProjectCard)', () => {
 		await userEvent.click(answerBtn);
 		expect(onAction).toHaveBeenCalledTimes(1);
 	});
+
+	it('keeps 3-column desktop card (326px) single-row without badge wrapping, compact auto-width buttons, and dotless warn-soft pill', async () => {
+		await page.viewport(1440, 900);
+		const onAction = vi.fn();
+		const host = inRoot(350, 'light');
+		await render(ProjectCard, {
+			target: host,
+			props: {
+				name: 'warung-kopi-menu',
+				url: 'warung-kopi-menu.apps.nomi.build',
+				href: '/projects/warung-kopi-menu',
+				summary: 'Daily coffee menu and QRIS ordering board for Warung Kopi Bu Siti.',
+				status: 'attention',
+				statusLabel: 'Koda has a question',
+				statusTone: 'warn',
+				exportHref: '/projects/warung-kopi-menu?open=export',
+				actionLabel: 'Answer',
+				actionTone: 'accent',
+				onAction,
+			},
+		});
+
+		const card = host.querySelector('article[data-pj-card="true"]') as HTMLElement;
+		const idEl = card.querySelector('.pj-id') as HTMLElement;
+		const topEnd = card.querySelector('.pj-top-end') as HTMLElement;
+		const badge = card.querySelector('.nv-badge') as HTMLElement;
+		expect(card.querySelector('.nv-dot')).toBeNull();
+
+		const idRect = idEl.getBoundingClientRect();
+		const endRect = topEnd.getBoundingClientRect();
+		expect(endRect.top).toBeLessThan(idRect.bottom - 4);
+		expect(endRect.right).toBeLessThanOrEqual(card.getBoundingClientRect().right + 1);
+
+		const exportBtn = page.getByRole('link', { name: 'Export' }).element() as HTMLElement;
+		const answerBtn = page.getByRole('button', { name: 'Answer' }).element() as HTMLElement;
+		const cardWidth = card.getBoundingClientRect().width;
+		expect(exportBtn.getBoundingClientRect().height).toBeLessThanOrEqual(36);
+		expect(answerBtn.getBoundingClientRect().height).toBeLessThanOrEqual(36);
+		expect(exportBtn.getBoundingClientRect().width).toBeLessThan(cardWidth * 0.45);
+		expect(answerBtn.getBoundingClientRect().width).toBeLessThan(cardWidth * 0.45);
+
+		expect(badge.textContent?.trim()).toBe('Koda has a question');
+	});
 });

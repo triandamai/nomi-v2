@@ -179,22 +179,123 @@ const WEB_DESIGN_HTML = `<!doctype html>
 <head>
 	<meta charset="utf-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1" />
-	<title>Warung Kopi Design Preview</title>
+	<title>Warung Kopi — Warm Editorial</title>
 	<style>
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: system-ui, sans-serif; background: #faf7f2; color: #1c1917; padding: clamp(14px, 5vw, 32px); }
-		.hero { border-radius: 16px; padding: clamp(18px, 6vw, 32px); background: #1c1917; color: #faf7f2; }
-		.hero h1 { margin: 0 0 10px; font-size: clamp(20px, 6vw, 32px); line-height: 1.2; overflow-wrap: break-word; }
-		.hero p { margin: 0; font-size: clamp(14px, 3.8vw, 16px); line-height: 1.5; color: #d6d3d1; }
-		.cta { display: inline-block; margin-top: 16px; padding: 10px 16px; border-radius: 999px; background: #10b981; color: #06281e; font-weight: 600; }
+		body { margin: 0; font-family: Georgia, 'Times New Roman', serif; background: #faf6f0; color: #261e18; }
+		.top-quote { padding: 36px 24px 28px; text-align: center; border-bottom: 1px solid #e7dfd4; }
+		.top-quote p { margin: 0 auto; max-width: 28ch; font-size: clamp(18px, 4.5vw, 24px); line-height: 1.35; }
+		.ticker { padding: 10px 16px; font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: #78695b; border-bottom: 1px solid #e7dfd4; text-align: center; }
+		.band { padding: 36px 24px; background: #2c2017; color: #faf6f0; }
+		.band h1 { margin: 0 0 12px; font-size: clamp(22px, 6vw, 32px); line-height: 1.15; overflow-wrap: break-word; }
+		.band p { margin: 0 0 16px; font-family: system-ui, sans-serif; font-size: 14px; line-height: 1.5; color: #d6c9bc; }
+		.cta { display: inline-block; padding: 8px 16px; border-radius: 6px; background: #a86b42; color: #fff; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; }
+		.menu { padding: 28px 24px; display: grid; gap: 16px; }
+		.menu h2 { margin: 0; font-size: 22px; line-height: 1.2; }
+		.row { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 0; border-bottom: 1px solid #e7dfd4; font-family: system-ui, sans-serif; font-size: 14px; }
+		.price { font-weight: 600; color: #2c2017; }
+		footer { padding: 24px; background: #2c2017; color: #d6c9bc; font-family: system-ui, sans-serif; font-size: 12px; }
 	</style>
 </head>
 <body>
-	<section class="hero" data-nomi-id="hero-section">
-		<h1>Warm neighbourhood coffee counter</h1>
-		<p>Clear mobile menu built for morning queues and quick QRIS orders.</p>
+	<section class="top-quote" data-nomi-id="hero-section">
+		<p>“Pas buat berhenti sebentar sebelum lanjut jalan. Kopinya tinggal ambil dan bawa.”</p>
+	</section>
+	<div class="ticker">Warung Kopi Bu Siti · Buka 06:30 · Pre-Order QRIS</div>
+	<section class="band">
+		<h1>Ambil jedamu, bawa kopinya.</h1>
+		<p>Warm neighbourhood coffee counter built for morning queues and quick QRIS orders.</p>
 		<span class="cta">Order Es Kopi</span>
 	</section>
+	<section class="menu">
+		<h2>Di pinggir perjalananmu</h2>
+		<div class="row"><span>Es Kopi Susu Gula Aren</span><span class="price">Rp 18.000</span></div>
+		<div class="row"><span>Kopi Tubruk Robusta</span><span class="price">Rp 12.000</span></div>
+		<div class="row"><span>Pisang Goreng Madu</span><span class="price">Rp 15.000</span></div>
+	</section>
+	<footer>Warung Kopi Bu Siti · Morning Counter & Table Order</footer>
+</body>
+</html>`;
+
+const WEB_DESIGN_2_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Warung Kopi — Terracotta Craft</title>
+	<style>
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: Georgia, serif; background: #fdf9f4; color: #362218; }
+		.hero { padding: 32px 24px; background: #d69c84; color: #362218; }
+		.hero h1 { margin: 0 0 20px; font-size: 28px; line-height: 1.15; }
+		.circles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+		.circle { aspect-ratio: 1; border-radius: 999px; background: linear-gradient(135deg, #f3e4d8, #b57b63); display: grid; place-items: center; font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; color: #362218; }
+		.list { padding: 28px 24px; }
+		.list h2 { margin: 0 0 16px; font-size: 24px; line-height: 1.2; }
+		.item { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid #eadad0; font-family: system-ui, sans-serif; }
+		.num { font-weight: 700; color: #b57b63; }
+		.story { padding: 32px 24px; background: #d69c84; color: #362218; }
+		.story h3 { margin: 0 0 8px; font-size: 22px; }
+		.story p { margin: 0; font-family: system-ui, sans-serif; font-size: 13px; line-height: 1.5; }
+	</style>
+</head>
+<body>
+	<section class="hero">
+		<h1>Satu untuk kopi, satu lagi untuk camilan.</h1>
+		<div class="circles">
+			<div class="circle">Es Kopi Aren</div>
+			<div class="circle">Pisang Madu</div>
+		</div>
+	</section>
+	<section class="list">
+		<h2>Mau yang mana dulu?</h2>
+		<div class="item"><span class="num">01</span><strong>Kopi Susu & Tubruk</strong></div>
+		<div class="item"><span class="num">02</span><strong>Camilan Hangat Pagi</strong></div>
+		<div class="item"><span class="num">03</span><strong>Paket Langganan Harian</strong></div>
+	</section>
+	<section class="story">
+		<h3>Jeda kecil di sudut pagi</h3>
+		<p>Pesan dari meja atau ambil langsung di counter tanpa antre panjang.</p>
+	</section>
+</body>
+</html>`;
+
+const WEB_DESIGN_3_HTML = `<!doctype html>
+<html lang="en">
+<head>
+	<meta charset="utf-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1" />
+	<title>Warung Kopi — Clean Swiss</title>
+	<style>
+		* { box-sizing: border-box; }
+		body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f4f3f1; color: #18181b; }
+		.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; background: #e7e5e0; }
+		.tile { height: 84px; border-radius: 6px; background: #fff; border: 1px solid #d4d1cb; display: grid; place-items: center; font-size: 11px; font-weight: 600; color: #52525b; }
+		.dark-band { padding: 28px 20px; background: #6b6865; color: #fff; }
+		.dark-band h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; }
+		.dark-band p { margin: 0; font-size: 13px; color: #e4e4e7; line-height: 1.5; }
+		.cards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 20px; background: #c59b87; }
+		.card { background: #fff; border-radius: 10px; padding: 16px; }
+		.card h2 { margin: 0 0 8px; font-size: 15px; }
+		.card p { margin: 0; font-size: 12px; color: #52525b; line-height: 1.45; }
+		footer { padding: 20px; background: #27272a; color: #a1a1aa; font-size: 12px; }
+	</style>
+</head>
+<body>
+	<div class="gallery">
+		<div class="tile">Espresso</div>
+		<div class="tile">Pour Over</div>
+		<div class="tile">Bakery</div>
+	</div>
+	<section class="dark-band">
+		<h1>Singgahnya sebentar, enaknya ikut jalan.</h1>
+		<p>Menu ringkas dengan harga jelas, stok harian, dan konfirmasi bayar QRIS seketika.</p>
+	</section>
+	<section class="cards">
+		<div class="card"><h2>Lewat pagi? Mampir.</h2><p>Buka setiap hari 06:30–20:00 WIB dengan pickup cepat.</p></div>
+		<div class="card"><h2>Ada yang ingin ditanyakan?</h2><p>Pesan katering kopi atau langganan kantor lewat WhatsApp.</p></div>
+	</section>
+	<footer>Warung Kopi Bu Siti · Clean Swiss System</footer>
 </body>
 </html>`;
 
@@ -630,6 +731,20 @@ const buildProjects = new Map([
 							recommended: true,
 						},
 						{
+							id: 'terracotta-craft',
+							name: 'Terracotta Craft',
+							summary: 'Warm terracotta rhythm with circular drink highlights.',
+							rationale: 'Inviting neighbourhood coffee bar warmth.',
+							trade_offs: ['Warmer tone for minimal brands'],
+							palette: [
+								{ name: 'Blush Cream', hex: '#FDF9F4' },
+								{ name: 'Terracotta', hex: '#D69C84' },
+								{ name: 'Roast', hex: '#362218' },
+							],
+							typography: { heading: 'Fraunces', body: 'Inter' },
+							layout: 'Editorial visual hero with numbered menu rows',
+						},
+						{
 							id: 'clean-swiss',
 							name: 'Clean Swiss',
 							summary: 'High-contrast menu board with bold price alignment.',
@@ -651,7 +766,11 @@ const buildProjects = new Map([
 						direction_id: 'warm-editorial',
 						title: 'Warung Kopi Menu',
 						kind: 'design',
-						pages: [{ path: 'index.html', title: 'Menu home' }],
+						pages: [
+							{ path: 'index.html', title: 'Menu home' },
+							{ path: 'design-2.html', title: 'Terracotta Craft' },
+							{ path: 'design-3.html', title: 'Clean Swiss' },
+						],
 						elements: [{ id: 'hero-section', kind: 'section', label: 'Hero banner', pages: ['index.html'] }],
 						preview_token: WEB_DESIGN_TOKEN,
 						published_url: null,
@@ -1290,14 +1409,18 @@ const server = createServer((req, res) => {
 	}
 	const designPreviewMatch = /^\/api\/design\/preview\/([0-9a-f]{64})(?:\/(.*))?$/.exec(new URL(req.url ?? '/', 'http://stub').pathname);
 	if (designPreviewMatch) {
-		const [, token] = designPreviewMatch;
+		const [, token, subPath = ''] = designPreviewMatch;
 		const html =
 			token === DECK_PREVIEW_TOKEN
 				? DECK_PREVIEW_HTML
 				: token === VIDEO_PREVIEW_TOKEN
 					? VIDEO_PREVIEW_HTML
 					: token === WEB_DESIGN_TOKEN
-						? WEB_DESIGN_HTML
+						? subPath === 'design-2.html'
+							? WEB_DESIGN_2_HTML
+							: subPath === 'design-3.html'
+								? WEB_DESIGN_3_HTML
+								: WEB_DESIGN_HTML
 						: null;
 		if (!html) return res.writeHead(404).end('not found');
 		return res

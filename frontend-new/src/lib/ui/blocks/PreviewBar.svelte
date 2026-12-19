@@ -143,9 +143,46 @@
 		versionsOpen = false;
 		onVersion?.(id);
 	}
+
+	function handleTabsKeydown(event: KeyboardEvent) {
+		if (tabs.length < 2 || !activeTab) return;
+		const idx = tabs.indexOf(activeTab);
+		if (idx < 0) return;
+		let nextIdx = -1;
+		if (event.key === 'ArrowRight' || event.key === 'ArrowDown') nextIdx = (idx + 1) % tabs.length;
+		else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') nextIdx = (idx - 1 + tabs.length) % tabs.length;
+		else if (event.key === 'Home') nextIdx = 0;
+		else if (event.key === 'End') nextIdx = tabs.length - 1;
+		if (nextIdx < 0) return;
+		event.preventDefault();
+		const nextTab = tabs[nextIdx];
+		selectTab(nextTab);
+		const container = event.currentTarget as HTMLElement | null;
+		const btn = container?.querySelector<HTMLButtonElement>(`[data-pb-tab="${nextTab}"]`);
+		btn?.focus();
+	}
+
+	function handleMobileSegKeydown(event: KeyboardEvent) {
+		if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return;
+		event.preventDefault();
+		const next: 'chat' | 'stage' =
+			event.key === 'Home' ? 'chat' : event.key === 'End' ? 'stage' : mobilePane === 'chat' ? 'stage' : 'chat';
+		mobilePane = next;
+		const container = event.currentTarget as HTMLElement | null;
+		const btn = container?.querySelector<HTMLButtonElement>(`[data-pb-pane="${next}"]`);
+		btn?.focus();
+	}
+
+	const consoleErrorSuffix = $derived(
+		consoleErrors > 0 ? ` (${consoleErrors} errors)` : '',
+	);
 </script>
 
-<div class={`pb-shell ${className}`.trim()} data-surface={surface}>
+<div
+	class={`pb-shell ${className}`.trim()}
+	data-surface={surface}
+	data-menu-open={versionsOpen ? 'true' : undefined}
+>
 	<div class="pb-desk">
 		<div class="pb-left">
 			{#if backHref}
@@ -162,12 +199,16 @@
 				<div
 					class="pb-tabs"
 					role={tabRole === 'radio' ? 'radiogroup' : 'tablist'}
+					tabindex="-1"
 					aria-label={tabsAriaLabel}
+					onkeydown={handleTabsKeydown}
 				>
 					{#if tabs.includes('preview')}
 						<button
 							type="button"
 							role={tabRole}
+							data-pb-tab="preview"
+							tabindex={activeTab === 'preview' ? 0 : -1}
 							aria-selected={tabRole === 'tab' ? activeTab === 'preview' : undefined}
 							aria-checked={tabRole === 'radio' ? activeTab === 'preview' : undefined}
 							data-active={activeTab === 'preview' ? 'true' : undefined}
@@ -182,6 +223,8 @@
 						<button
 							type="button"
 							role={tabRole}
+							data-pb-tab="code"
+							tabindex={activeTab === 'code' ? 0 : -1}
 							aria-selected={tabRole === 'tab' ? activeTab === 'code' : undefined}
 							aria-checked={tabRole === 'radio' ? activeTab === 'code' : undefined}
 							data-active={activeTab === 'code' ? 'true' : undefined}
@@ -196,6 +239,8 @@
 						<button
 							type="button"
 							role={tabRole}
+							data-pb-tab="design"
+							tabindex={activeTab === 'design' ? 0 : -1}
 							aria-selected={tabRole === 'tab' ? activeTab === 'design' : undefined}
 							aria-checked={tabRole === 'radio' ? activeTab === 'design' : undefined}
 							data-active={activeTab === 'design' ? 'true' : undefined}
@@ -303,6 +348,7 @@
 					data-open={consoleOpen ? 'true' : undefined}
 					data-err={consoleErrors > 0 ? 'true' : undefined}
 					aria-label="Toggle console"
+					title={`Toggle console${consoleErrorSuffix}`}
 					aria-pressed={consoleOpen}
 					onclick={() => onToggleConsole?.()}
 				>
@@ -391,10 +437,12 @@
 				</div>
 			</div>
 			<div class="pb-m-seg-row">
-				<div class="pb-m-seg" role="tablist" aria-label="Build pane">
+				<div class="pb-m-seg" role="tablist" tabindex="-1" aria-label="Build pane" onkeydown={handleMobileSegKeydown}>
 					<button
 						type="button"
 						role="tab"
+						data-pb-pane="chat"
+						tabindex={mobilePane === 'chat' ? 0 : -1}
 						aria-selected={mobilePane === 'chat'}
 						class="pb-m-seg-btn"
 						onclick={() => (mobilePane = 'chat')}
@@ -404,6 +452,8 @@
 					<button
 						type="button"
 						role="tab"
+						data-pb-pane="stage"
+						tabindex={mobilePane === 'stage' ? 0 : -1}
 						aria-selected={mobilePane === 'stage'}
 						class="pb-m-seg-btn"
 						onclick={() => (mobilePane = 'stage')}
@@ -417,6 +467,7 @@
 					data-open={consoleOpen ? 'true' : undefined}
 					data-err={consoleErrors > 0 ? 'true' : undefined}
 					aria-label="Toggle console"
+					title={`Toggle console${consoleErrorSuffix}`}
 					aria-pressed={consoleOpen}
 					onclick={() => onToggleConsole?.()}
 				>
@@ -445,6 +496,7 @@
 
 <style>
 	.pb-shell {
+		position: relative;
 		width: 100%;
 		min-width: 0;
 		container-type: inline-size;
@@ -452,6 +504,10 @@
 		border: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 		overflow: visible;
+	}
+
+	.pb-shell[data-menu-open='true'] {
+		z-index: 30;
 	}
 
 	.pb-shell[data-surface='flush'] {
@@ -467,15 +523,15 @@
 		min-height: var(--nv-topbar-h);
 		align-items: center;
 		justify-content: space-between;
-		gap: 8px 10px;
+		gap: 8px 12px;
 		padding: 8px 12px;
 	}
 
 	.pb-shell[data-surface='flush'] .pb-desk {
 		height: 100%;
 		flex-wrap: nowrap;
-		gap: 6px;
-		padding: 0 10px;
+		gap: 8px;
+		padding: 0 12px;
 	}
 
 	.pb-mobile {
@@ -494,7 +550,7 @@
 		display: flex;
 		flex-wrap: wrap;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		min-width: 0;
 		max-width: 100%;
 	}
@@ -532,14 +588,14 @@
 		display: inline-flex;
 		flex-wrap: nowrap;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		container-type: normal;
 	}
 
 	.pb-presence :global(.ps-trigger) {
 		border: 0;
 		background: transparent;
-		padding: 2px;
+		padding: 0;
 		box-shadow: none;
 	}
 
@@ -550,20 +606,20 @@
 	}
 
 	.pb-presence :global(.ps-follow) {
-		padding: 3px 8px;
-		gap: 6px;
+		padding: 4px 8px;
+		gap: 8px;
 	}
 
 	.pb-presence :global(.ps-stop) {
 		min-height: 24px;
-		padding: 0 7px;
+		padding: 0 8px;
 	}
 
 	.pb-tabs {
 		display: inline-flex;
 		align-items: center;
 		gap: 2px;
-		padding: 3px;
+		padding: 4px;
 		border-radius: var(--nv-r-md);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-rail);
@@ -583,9 +639,9 @@
 		position: relative;
 		display: inline-flex;
 		align-items: center;
-		gap: 5px;
+		gap: 4px;
 		height: 26px;
-		padding: 0 9px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-xs);
 		border: 1px solid transparent;
 		background: transparent;
@@ -657,9 +713,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		gap: 4px;
 		height: 30px;
-		padding: 0 9px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -707,11 +763,11 @@
 		font-variant-numeric: tabular-nums;
 	}
 
-	.pb-ver:active,
-	.pb-icon:active,
-	.pb-console-btn:active,
+	.pb-ver:not(:disabled):active,
+	.pb-icon:not(:disabled):active,
+	.pb-console-btn:not(:disabled):active,
 	.pb-publish:not(:disabled):active {
-		transform: scale(0.97);
+		transform: scale(0.96);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -736,17 +792,17 @@
 	.pb-ver-list {
 		display: flex;
 		flex-direction: column;
-		gap: 2px;
+		gap: 4px;
 		min-width: 240px;
 	}
 
 	.pb-ver-item {
 		display: flex;
 		align-items: center;
-		gap: 10px;
+		gap: 12px;
 		width: 100%;
 		min-height: 44px;
-		padding: 8px 10px;
+		padding: 8px 12px;
 		border: 0;
 		border-radius: var(--nv-r-sm);
 		background: transparent;
@@ -770,7 +826,7 @@
 	}
 
 	.pb-ver-code {
-		padding: 2px 6px;
+		padding: 4px 8px;
 		border-radius: var(--nv-r-xs);
 		background: var(--nv-surface-2);
 		color: var(--nv-text);
@@ -785,7 +841,7 @@
 		flex: 1;
 		min-width: 0;
 		flex-direction: column;
-		gap: 2px;
+		gap: 0;
 	}
 
 	.pb-ver-summary {
@@ -806,9 +862,9 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
+		gap: 4px;
 		height: 32px;
-		padding: 0 11px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		border: 0;
 		background: var(--nv-accent);
@@ -831,7 +887,7 @@
 	}
 
 	.pb-count {
-		padding: 0 6px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-pill);
 		background: oklch(0 0 0 / 0.18);
 		font-size: var(--nv-text-meta);
@@ -862,8 +918,8 @@
 
 	@container (max-width: 680px) {
 		.pb-shell[data-surface='flush'] .pb-tab {
-			padding: 0 6px;
-			gap: 3px;
+			padding: 0 8px;
+			gap: 4px;
 			font-size: 11.5px;
 		}
 
@@ -873,7 +929,7 @@
 		}
 
 		.pb-shell[data-surface='flush'] .pb-ver {
-			padding: 0 6px;
+			padding: 0 8px;
 			font-size: 11.5px;
 		}
 	}
@@ -887,7 +943,7 @@
 		}
 
 		.pb-shell[data-surface='flush'] .pb-desk {
-			padding: 0 6px;
+			padding: 0 8px;
 			gap: 4px;
 		}
 	}
@@ -908,7 +964,7 @@
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			gap: 6px;
+			gap: 8px;
 			min-width: 0;
 		}
 
@@ -924,7 +980,7 @@
 			display: flex;
 			flex-shrink: 0;
 			align-items: center;
-			gap: 6px;
+			gap: 8px;
 		}
 
 		.pb-m-back,
@@ -957,10 +1013,10 @@
 			background: var(--nv-surface);
 		}
 
-		.pb-m-back:active,
-		.pb-m-tool:active,
-		.pb-m-console:active {
-			transform: scale(0.97);
+		.pb-m-back:not(:disabled):active,
+		.pb-m-tool:not(:disabled):active,
+		.pb-m-console:not(:disabled):active {
+			transform: scale(0.96);
 		}
 
 		.pb-m-name {
@@ -985,7 +1041,7 @@
 		.pb-m-seg-row {
 			display: flex;
 			align-items: center;
-			gap: 6px;
+			gap: 8px;
 			min-width: 0;
 		}
 
@@ -994,8 +1050,8 @@
 			flex: 1;
 			min-width: 0;
 			grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-			gap: 3px;
-			padding: 3px;
+			gap: 4px;
+			padding: 4px;
 			border-radius: var(--nv-r-md);
 			border: 1px solid var(--nv-border);
 			background: var(--nv-rail);
@@ -1038,7 +1094,7 @@
 			gap: 4px;
 			min-width: 44px;
 			min-height: 44px;
-			padding: 0 10px;
+			padding: 0 12px;
 			flex-shrink: 0;
 			border-radius: var(--nv-r-md);
 			border: 1px solid var(--nv-border);
@@ -1089,7 +1145,7 @@
 
 	@container (max-width: 340px) {
 		.pb-publish {
-			padding: 0 9px;
+			padding: 0 8px;
 		}
 	}
 </style>

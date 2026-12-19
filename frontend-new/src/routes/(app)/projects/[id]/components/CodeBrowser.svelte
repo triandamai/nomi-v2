@@ -246,7 +246,7 @@
 	}
 
 	const sanitizedError = $derived(
-		sanitizeHumanError(error, "Couldn't open this file right now. Try again."),
+		sanitizeHumanError(error, 'Couldn’t open this file right now. Try again.'),
 	);
 
 	$effect(() => {
@@ -442,7 +442,12 @@
 			void saveDraft();
 			return;
 		}
-		if (event.key === 'Tab' && editorArea) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			editorArea?.blur();
+			return;
+		}
+		if (event.key === 'Tab' && !event.shiftKey && editorArea) {
 			event.preventDefault();
 			const start = editorArea.selectionStart;
 			const end = editorArea.selectionEnd;
@@ -489,7 +494,7 @@
 		const ok = await onCreate(target);
 		creatingFile = false;
 		if (ok === false) {
-			newFileError = "Couldn't create that file. Try another path.";
+			newFileError = 'Couldn’t create that file. Try another path.';
 			return;
 		}
 		addingFile = false;
@@ -553,7 +558,7 @@
 			importing = false;
 		}
 		if (!res.ok) {
-			importError = sanitizeHumanError(res.error, "Couldn't import those files right now. Try again.");
+			importError = sanitizeHumanError(res.error, 'Couldn’t import those files right now. Try again.');
 			return;
 		}
 		importSuccess = m.code_import_done({ count: res.imported ?? 1 });
@@ -618,6 +623,7 @@
 				<form class="cb-new-form" onsubmit={(e) => void submitNewFile(e)}>
 					<Input
 						bind:value={newFilePath}
+						label={m.code_new_file()}
 						size="sm"
 						placeholder={m.code_new_file_placeholder()}
 						error={newFileError || undefined}
@@ -645,7 +651,7 @@
 						draggable={entry.kind !== 'folder' && Boolean(entry.path)}
 						class="cb-tree-row"
 						data-active={entry.active ? 'true' : undefined}
-						style:padding-inline-start={`${8 + Math.min(entry.depth, 5) * 14}px`}
+						style:padding-inline-start={`${8 + Math.min(entry.depth, 5) * 12}px`}
 						onclick={() => chooseEntry(entry, index)}
 						onkeydown={(event) => handleTreeKeyDown(event, at)}
 						ondragstart={(event) => handleTreeDragStart(event, entry)}
@@ -733,6 +739,7 @@
 					<form class="cb-new-form" onsubmit={(e) => void submitNewFile(e)}>
 						<Input
 							bind:value={newFilePath}
+							label={m.code_new_file()}
 							size="md"
 							placeholder={m.code_new_file_placeholder()}
 							error={newFileError || undefined}
@@ -753,7 +760,7 @@
 							type="button"
 							class="cb-mobile-row"
 							data-active={entry.active ? 'true' : undefined}
-							style:padding-inline-start={`${12 + Math.min(entry.depth, 4) * 14}px`}
+							style:padding-inline-start={`${12 + Math.min(entry.depth, 4) * 12}px`}
 							onclick={() => chooseEntry(entry, index)}
 						>
 							<Icon icon={entry.kind === 'folder' && open ? FolderOpen : ICONS[entry.kind]} size={15} />
@@ -826,7 +833,7 @@
 						class="cb-copy-btn"
 						data-code-copy=""
 						data-copied={copied ? 'true' : undefined}
-						aria-label={copied ? 'Copied' : m.code_copy()}
+						aria-label={copied ? m.copy_done() : m.code_copy()}
 						onclick={triggerCopy}
 					>
 						<span class="cb-swap-wrap" aria-hidden="true">
@@ -837,7 +844,7 @@
 								<Icon icon={Check} size={13} />
 							</span>
 						</span>
-						<span class="cb-copy-label">{m.code_copy()}</span>
+						<span class="cb-copy-label">{copied ? m.copy_done() : m.code_copy()}</span>
 					</button>
 				{/if}
 
@@ -1082,6 +1089,7 @@
 			<input
 				type="file"
 				multiple
+				aria-label={m.code_import_upload_hint()}
 				class="cb-file-input"
 				onchange={(e) => (importFilesList = (e.currentTarget as HTMLInputElement).files)}
 			/>
@@ -1166,7 +1174,7 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 8px;
-		padding: 12px 10px 6px 14px;
+		padding: 12px 12px 8px 16px;
 		border-bottom: 0;
 	}
 
@@ -1198,7 +1206,7 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		gap: 2px;
+		gap: 4px;
 	}
 
 	.cb-icon-btn,
@@ -1234,7 +1242,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px;
+		padding: 12px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-rail);
 	}
@@ -1242,7 +1250,7 @@
 	.cb-new-actions {
 		display: flex;
 		justify-content: flex-end;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.cb-tree {
@@ -1250,16 +1258,17 @@
 		min-height: 0;
 		flex: 1;
 		flex-direction: column;
-		gap: 3px;
+		gap: 4px;
 		overflow-y: auto;
-		padding: 4px 10px 12px;
+		overscroll-behavior: contain;
+		padding: 4px 12px 12px;
 	}
 
 	.cb-tree-row {
 		display: flex;
 		min-height: 32px;
 		align-items: center;
-		gap: 7px;
+		gap: 8px;
 		padding-inline-end: 8px;
 		border-radius: 7px;
 		color: var(--nv-text-2);
@@ -1277,7 +1286,7 @@
 		background: var(--nv-surface);
 		color: var(--nv-text);
 		font-weight: 500;
-		box-shadow: var(--nv-shadow-xs);
+		box-shadow: var(--nv-specular);
 	}
 
 	@media (hover: hover) and (pointer: fine) {
@@ -1339,7 +1348,7 @@
 
 	.cb-del-confirm {
 		flex-shrink: 0;
-		padding: 2px 6px;
+		padding: 4px 8px;
 		border: 0;
 		border-radius: var(--nv-r-xs);
 		background: var(--nv-danger);
@@ -1370,8 +1379,8 @@
 		flex-wrap: nowrap;
 		align-items: center;
 		justify-content: space-between;
-		gap: 6px;
-		padding: 0 10px;
+		gap: 8px;
+		padding: 0 12px;
 		border-bottom: 1px solid var(--nv-border);
 		background: var(--nv-bg);
 	}
@@ -1430,7 +1439,7 @@
 		flex-wrap: wrap;
 		align-items: center;
 		justify-content: flex-end;
-		gap: 6px;
+		gap: 8px;
 		max-width: 100%;
 	}
 
@@ -1440,8 +1449,8 @@
 		flex-shrink: 0;
 		align-items: center;
 		justify-content: center;
-		gap: 5px;
-		padding: 0 10px;
+		gap: 4px;
+		padding: 0 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-border);
 		background: var(--nv-surface);
@@ -1459,8 +1468,8 @@
 			transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.cb-copy-btn:active {
-		transform: scale(0.97);
+	.cb-copy-btn:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.cb-copy-btn[data-copied='true'] {
@@ -1487,30 +1496,34 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		transition:
-			opacity var(--nv-dur-base) var(--nv-ease-out),
-			transform var(--nv-dur-base) var(--nv-ease-out),
-			filter var(--nv-dur-base) var(--nv-ease-out);
+		transition: opacity var(--nv-dur-fast) ease;
 	}
 
 	.cb-swap-icon[data-shown='false'] {
 		opacity: 0;
-		transform: scale(0.5);
-		filter: blur(3px);
 		pointer-events: none;
 	}
 
 	.cb-swap-icon[data-shown='true'] {
 		opacity: 1;
-		transform: scale(1);
-		filter: blur(0);
 	}
 
-	@media (prefers-reduced-motion: reduce) {
+	@media (prefers-reduced-motion: no-preference) {
 		.cb-swap-icon {
-			transition: opacity var(--nv-dur-fast) ease;
-			transform: none;
-			filter: none;
+			transition:
+				opacity var(--nv-dur-base) var(--nv-ease-out),
+				transform var(--nv-dur-base) var(--nv-ease-out),
+				filter var(--nv-dur-base) var(--nv-ease-out);
+		}
+
+		.cb-swap-icon[data-shown='false'] {
+			transform: scale(0.5);
+			filter: blur(3px);
+		}
+
+		.cb-swap-icon[data-shown='true'] {
+			transform: scale(1);
+			filter: blur(0);
 		}
 	}
 
@@ -1542,6 +1555,7 @@
 		gap: 12px;
 		padding: 20px 16px;
 		overflow-y: auto;
+		overscroll-behavior: contain;
 	}
 
 	.cb-empty-tools {
@@ -1558,7 +1572,7 @@
 		overflow: auto;
 		overscroll-behavior: contain;
 		touch-action: pan-x pan-y;
-		padding-block: 10px;
+		padding-block: 12px;
 	}
 
 	.cb-code-fade {
@@ -1690,7 +1704,7 @@
 		display: inline-flex;
 		flex-shrink: 0;
 		align-items: center;
-		padding: 1px 7px;
+		padding: 0 8px;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
@@ -1718,14 +1732,15 @@
 		min-height: 36px;
 		align-items: center;
 		justify-content: center;
-		gap: 7px;
-		padding: 0 14px;
+		gap: 8px;
+		padding: 0 16px;
 		border: 0;
 		border-radius: var(--nv-r-pill);
 		background: var(--nv-accent);
 		color: var(--nv-accent-ink);
 		font-size: var(--nv-text-control);
 		font-weight: 600;
+		font-variant-numeric: tabular-nums;
 		box-shadow: var(--nv-shadow-card);
 		cursor: pointer;
 		touch-action: manipulation;
@@ -1734,8 +1749,8 @@
 		transition: transform var(--nv-dur-fast) var(--nv-ease-out);
 	}
 
-	.cb-selection-cta:active {
-		transform: scale(0.97);
+	.cb-selection-cta:not(:disabled):active {
+		transform: scale(0.96);
 	}
 
 	.cb-editor-wrap {
@@ -1749,22 +1764,21 @@
 	}
 
 	.cb-editor-wrap:focus-within {
-		box-shadow:
-			inset 0 0 0 1px var(--nv-border-strong),
-			inset 0 0 0 2px var(--nv-accent-soft);
+		outline: 2px solid var(--nv-accent);
+		outline-offset: -2px;
 	}
 
 	.cb-editor-gutter {
 		width: 48px;
 		flex-shrink: 0;
 		overflow: hidden;
-		padding: 12px 10px 12px 0;
+		padding: 12px 12px 12px 0;
 		border-inline-end: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		text-align: end;
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 14px;
-		line-height: 24px;
+		line-height: 1.714286;
 		font-variant-numeric: tabular-nums;
 		color: var(--nv-text-3);
 		user-select: none;
@@ -1772,8 +1786,8 @@
 	}
 
 	.cb-editor-ln {
-		height: 24px;
-		line-height: 24px;
+		height: 1.714286em;
+		line-height: 1.714286;
 	}
 
 	.cb-editor-input {
@@ -1782,15 +1796,16 @@
 		flex: 1;
 		resize: none;
 		overflow: auto;
+		overscroll-behavior: contain;
 		white-space: pre;
-		padding: 12px 14px;
+		padding: 12px 16px;
 		border: 0;
 		outline: none;
 		background: var(--nv-bg);
 		color: var(--nv-text);
 		font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
 		font-size: 14px;
-		line-height: 24px;
+		line-height: 1.714286;
 	}
 
 	.cb-editor-input[data-wrap='true'] {
@@ -1894,7 +1909,7 @@
 	.cb-delete-actions {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 	}
 
 	.cb-foot {
@@ -1903,7 +1918,7 @@
 		flex-shrink: 0;
 		align-items: center;
 		gap: 8px;
-		padding: 6px 12px;
+		padding: 8px 12px;
 		border-top: 1px solid var(--nv-border);
 		background: var(--nv-surface);
 		font-size: var(--nv-text-meta);
@@ -1925,7 +1940,7 @@
 	.cb-file-input {
 		width: 100%;
 		min-height: 44px;
-		padding: 8px 10px;
+		padding: 8px 12px;
 		border-radius: var(--nv-r-sm);
 		border: 1px solid var(--nv-input-border);
 		background: var(--nv-bg);
@@ -1936,7 +1951,7 @@
 	.cb-import-ok {
 		display: inline-flex;
 		align-items: center;
-		gap: 6px;
+		gap: 8px;
 		padding: 8px 12px;
 		border-radius: var(--nv-r-sm);
 		background: var(--nv-accent-soft);
@@ -1949,7 +1964,7 @@
 		display: none;
 	}
 
-	@media (pointer: coarse) {
+	@media (max-width: 768px), (pointer: coarse) {
 		.cb-hint-desktop {
 			display: none;
 		}
@@ -1966,12 +1981,12 @@
 		.cb-editor-input,
 		.cb-editor-gutter {
 			font-size: 16px;
-			line-height: 26px;
+			line-height: 1.625;
 		}
 
 		.cb-editor-ln {
-			height: 26px;
-			line-height: 26px;
+			height: 1.625em;
+			line-height: 1.625;
 		}
 	}
 
@@ -2046,7 +2061,7 @@
 
 		.cb-head-actions :global(.cb-ask-btn) {
 			height: 28px;
-			padding: 0 10px;
+			padding: 0 12px;
 			border-radius: 8px;
 			font-size: 12px;
 		}
@@ -2075,14 +2090,6 @@
 	}
 
 	@container (max-width: 560px) {
-		.cb-hint-desktop {
-			display: none;
-		}
-
-		.cb-hint-touch {
-			display: inline;
-		}
-
 		.cb-sidebar,
 		.cb-tree-toggle {
 			display: none;
@@ -2106,8 +2113,8 @@
 		.cb-mobile-picker-bar {
 			display: flex;
 			align-items: center;
-			gap: 6px;
-			padding: 6px 10px;
+			gap: 8px;
+			padding: 8px 12px;
 			border-bottom: 1px solid var(--nv-border);
 			background: var(--nv-surface);
 		}
@@ -2162,6 +2169,7 @@
 			max-height: 240px;
 			flex-direction: column;
 			overflow-y: auto;
+			overscroll-behavior: contain;
 			border-bottom: 1px solid var(--nv-border);
 			background: var(--nv-surface);
 		}
@@ -2169,8 +2177,8 @@
 		.cb-mobile-list {
 			display: flex;
 			flex-direction: column;
-			padding: 6px;
-			gap: 2px;
+			padding: 8px;
+			gap: 4px;
 		}
 
 		.cb-mobile-row {
@@ -2190,6 +2198,10 @@
 			cursor: pointer;
 		}
 
+		.cb-mobile-row :global(svg) {
+			flex-shrink: 0;
+		}
+
 		.cb-mobile-row[data-active='true'] {
 			background: var(--nv-accent-soft);
 			color: var(--nv-accent-text);
@@ -2199,7 +2211,7 @@
 		.cb-head {
 			flex-direction: column;
 			align-items: stretch;
-			padding: 10px;
+			padding: 12px;
 		}
 
 		.cb-head-id {
@@ -2258,17 +2270,6 @@
 
 		.cb-head-actions :global(.cb-ask-btn) {
 			grid-column: 1 / -1;
-		}
-
-		.cb-editor-input,
-		.cb-editor-gutter {
-			font-size: 16px;
-			line-height: 26px;
-		}
-
-		.cb-editor-ln {
-			height: 26px;
-			line-height: 26px;
 		}
 
 		.cb-selection-cta {
