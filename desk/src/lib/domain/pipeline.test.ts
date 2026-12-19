@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ACTIVE_POLL_MS, SETTLED_POLL_MS, formatDuration, jobState, pipelineDelay, runPill } from './pipeline';
+import { ACTIVE_POLL_MS, SETTLED_POLL_MS, formatDuration, jobState, nextPipelinePollMs, pipelineDelay, runPill } from './pipeline';
 import type { Pipeline, PipelineJob } from './types';
 
 const run = (status: string, conclusion: string | null = null): Pipeline => ({ found: true, runId: 1, status, conclusion, url: 'https://github.com/run/1', jobs: [] });
@@ -10,6 +10,24 @@ describe('pipelineDelay', () => {
 	it('polls fast while the run is not found', () => expect(pipelineDelay({ found: false })).toBe(ACTIVE_POLL_MS));
 	it.each(['queued', 'in_progress', 'waiting', 'requested', 'pending'])('polls fast while %s', (status) => expect(pipelineDelay(run(status))).toBe(ACTIVE_POLL_MS));
 	it('polls slowly once completed', () => expect(pipelineDelay(run('completed', 'success'))).toBe(SETTLED_POLL_MS));
+});
+
+describe('nextPipelinePollMs', () => {
+	it('polls fast before the first answer or while not found', () => {
+		expect(nextPipelinePollMs(null)).toBe(ACTIVE_POLL_MS);
+		expect(nextPipelinePollMs({ found: false })).toBe(ACTIVE_POLL_MS);
+	});
+	it.each(['queued', 'in_progress', 'waiting', 'requested', 'pending'])('polls fast while %s', (status) => {
+		expect(nextPipelinePollMs(run(status))).toBe(ACTIVE_POLL_MS);
+	});
+	it('stops polling once completed', () => {
+		expect(nextPipelinePollMs(run('completed', 'success'))).toBeNull();
+		expect(nextPipelinePollMs(run('completed', 'failure'))).toBeNull();
+	});
+	it('stops polling on errors or rate limits', () => {
+		expect(nextPipelinePollMs(run('in_progress'), { error: true })).toBeNull();
+		expect(nextPipelinePollMs(null, { rateLimited: true })).toBeNull();
+	});
 });
 
 describe('formatDuration', () => {

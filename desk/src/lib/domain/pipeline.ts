@@ -14,6 +14,12 @@ export function pipelineDelay(p: Pipeline | null): number {
 	return SETTLED_POLL_MS;
 }
 
+export function nextPipelinePollMs(p: Pipeline | null, opts?: { error?: boolean; rateLimited?: boolean }): number | null {
+	if (opts?.error || opts?.rateLimited) return null;
+	if (p?.found && p.status === 'completed') return null;
+	return pipelineDelay(p);
+}
+
 export function formatDuration(startedAt: string | null, completedAt: string | null, now = new Date()): string {
 	if (!startedAt) return '';
 	const end = completedAt ? new Date(completedAt) : now;
