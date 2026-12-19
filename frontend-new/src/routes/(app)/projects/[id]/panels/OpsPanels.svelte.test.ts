@@ -443,6 +443,7 @@ describe('IssuesPanel', () => {
 		});
 
 		expect(host.textContent).toContain('Backlog');
+		expect(host.querySelector('.ip-mobile-tabs')).toBeNull();
 		expect(host.textContent).toContain('Ready to dev');
 		expect(host.textContent).toContain('Fix mobile menu price wrap');
 

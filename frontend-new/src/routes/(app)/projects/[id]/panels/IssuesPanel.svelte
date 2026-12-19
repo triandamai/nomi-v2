@@ -44,6 +44,9 @@
 	let dragging = $state<number | null>(null);
 	let overCol = $state<string | null>(null);
 	let mobileFilter = $state<string>('all');
+	let rootWidth = $state(0);
+
+	const showMobileTabs = $derived(rootWidth > 0 && rootWidth <= 560);
 
 	const activeLocale = $derived(locale ?? getLocale());
 	const today = $derived(localDay(now, timeZone));
@@ -182,7 +185,7 @@
 	}
 </script>
 
-<section class={`ip-root ${className}`.trim()} aria-label={m.workspace_issues()}>
+<section bind:clientWidth={rootWidth} class={`ip-root ${className}`.trim()} aria-label={m.workspace_issues()}>
 	{#if failed}
 		<StateBanner
 			kind="error"
@@ -203,32 +206,34 @@
 			detail={m.issues_none_body()}
 		/>
 	{:else}
-		<div class="ip-mobile-tabs" role="tablist" aria-label={m.issues_board_label()}>
-			<button
-				type="button"
-				role="tab"
-				aria-selected={mobileFilter === 'all'}
-				class="ip-tab"
-				data-active={mobileFilter === 'all' ? 'true' : undefined}
-				onclick={() => (mobileFilter = 'all')}
-			>
-				<span>All</span>
-				<span class="ip-tab-count">{totalIssues}</span>
-			</button>
-			{#each normalizedColumns as col (col.id)}
+		{#if showMobileTabs}
+			<div class="ip-mobile-tabs" role="tablist" aria-label={m.issues_board_label()}>
 				<button
 					type="button"
 					role="tab"
-					aria-selected={mobileFilter === col.id}
+					aria-selected={mobileFilter === 'all'}
 					class="ip-tab"
-					data-active={mobileFilter === col.id ? 'true' : undefined}
-					onclick={() => (mobileFilter = col.id)}
+					data-active={mobileFilter === 'all' ? 'true' : undefined}
+					onclick={() => (mobileFilter = 'all')}
 				>
-					<span>{col.head.name}</span>
-					<span class="ip-tab-count">{col.issues.length}</span>
+					<span>All</span>
+					<span class="ip-tab-count">{totalIssues}</span>
 				</button>
-			{/each}
-		</div>
+				{#each normalizedColumns as col (col.id)}
+					<button
+						type="button"
+						role="tab"
+						aria-selected={mobileFilter === col.id}
+						class="ip-tab"
+						data-active={mobileFilter === col.id ? 'true' : undefined}
+						onclick={() => (mobileFilter = col.id)}
+					>
+						<span>{col.head.name}</span>
+						<span class="ip-tab-count">{col.issues.length}</span>
+					</button>
+				{/each}
+			</div>
+		{/if}
 
 		<div
 			class="ip-board"
