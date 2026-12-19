@@ -180,6 +180,23 @@ async fn send_code(state: &AppState, mailer: &dyn nomi_mail::Mailer, user_id: Uu
     Ok(SignInResponse::Verification { verification: VerificationInfo::from(&challenge) })
 }
 
+async fn enforce_challenge_access(pool: &sqlx::PgPool, challenge_id: Uuid) -> Result<(), JsonError> {
+    let challenge = email_code::find(pool, challenge_id).await.map_err(|e| code_error(CodeError::Db(e)))?;
+    let Some(challenge) = challenge else { return Ok(()) };
+    if !challenge.purpose.signs_in() {
+        return Ok(());
+    }
+    let policy = crate::configuration::auth_access_for(pool).await;
+    if policy.blocks_both(&challenge.email) {
+        return Err(json_error(StatusCode::FORBIDDEN, "auth_restricted"));
+    }
+    match challenge.purpose {
+        Purpose::Login if policy.blocks_login(&challenge.email) => Err(json_error(StatusCode::FORBIDDEN, "login_disabled")),
+        Purpose::Register if policy.blocks_registration(&challenge.email) => Err(json_error(StatusCode::FORBIDDEN, "registration_disabled")),
+        _ => Ok(()),
+    }
+}
+
 pub async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -187,6 +204,10 @@ pub async fn register(
 ) -> Result<Json<SignInResponse>, (StatusCode, &'static str)> {
     if crate::disposable_email::is_blocked(&req.email) {
         return Err((StatusCode::BAD_REQUEST, "disposable_email"));
+    }
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    if policy.blocks_registration(&req.email) {
+        return Err((StatusCode::FORBIDDEN, "registration_disabled"));
     }
     let user_id = match register_user(&state.pool, &req.email, &req.password, req.org.into(), &req.attribution).await {
         Ok(user_id) => user_id,
@@ -235,6 +256,10 @@ async fn register_closed(state: &AppState, headers: &HeaderMap, email: &str, pas
         .await
         .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "registration failed"))?;
     let Some(user_id) = closed else { return Err(TAKEN) };
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    if policy.blocks_login(email) {
+        return Err((StatusCode::FORBIDDEN, "login_disabled"));
+    }
     match &state.email_codes {
         EmailCodes::Required(mailer) => send_code(state, mailer.as_ref(), user_id, Purpose::Login, None).await.map_err(|(status, _)| {
             if status == StatusCode::BAD_GATEWAY {
@@ -263,6 +288,10 @@ pub async fn login_handler(
     headers: HeaderMap,
     Json(req): Json<LoginRequest>,
 ) -> Result<Json<SignInResponse>, JsonError> {
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    if policy.blocks_login(&req.email) {
+        return Err(json_error(StatusCode::FORBIDDEN, "login_disabled"));
+    }
     let user_id = check_password(&state.pool, &req.email, &req.password).await.map_err(|e| match e {
         nomi_auth::login::LoginError::InvalidCredentials => json_error(StatusCode::UNAUTHORIZED, "invalid credentials"),
         _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "login failed"),
@@ -291,6 +320,10 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
     if !super::orgs::valid_email(&email) {
         return Err(json_error(StatusCode::BAD_REQUEST, "invalid_email"));
     }
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    if policy.blocks_both(&email) {
+        return Err(json_error(StatusCode::FORBIDDEN, "auth_restricted"));
+    }
     let mailer = code_mailer(&state);
     // An address held by an account closed past its grace is free again: this makes a new account.
     let mut conn = state.pool.acquire().await.map_err(|e| code_error(CodeError::Db(e)))?;
@@ -302,10 +335,16 @@ pub async fn start_handler(State(state): State<AppState>, Json(req): Json<StartR
         .await
         .map_err(|e| code_error(CodeError::Db(e)))?;
     if let Some(user_id) = existing {
+        if policy.blocks_login(&email) {
+            return Err(json_error(StatusCode::FORBIDDEN, "login_disabled"));
+        }
         let locale = req.language.as_deref().and_then(nomi_i18n::Locale::from_code);
         return Ok(Json(send_code(&state, mailer.as_ref(), user_id, Purpose::Login, locale).await?));
     }
 
+    if policy.blocks_registration(&email) {
+        return Err(json_error(StatusCode::FORBIDDEN, "registration_disabled"));
+    }
     if crate::disposable_email::is_blocked(&email) {
         return Err(json_error(StatusCode::BAD_REQUEST, "disposable_email"));
     }
@@ -350,6 +389,7 @@ pub struct VerifyRequest {
 
 /// Finishes a sign-in (or a new account) with the emailed code.
 pub async fn verify_handler(State(state): State<AppState>, headers: HeaderMap, Json(req): Json<VerifyRequest>) -> Result<Json<VerifyResponse>, JsonError> {
+    enforce_challenge_access(&state.pool, req.challenge_id).await?;
     let verified = email_code::verify(&state.pool, req.challenge_id, &req.code).await.map_err(code_error)?;
     if verified.is_new {
         super::orgs::announce_signup_joins(&state.pool, verified.user_id).await;
@@ -364,6 +404,7 @@ pub struct ChallengeRequest {
 
 /// Sends a fresh code for a sign-in that's still waiting.
 pub async fn resend_handler(State(state): State<AppState>, Json(req): Json<ChallengeRequest>) -> Result<Json<VerificationInfo>, JsonError> {
+    enforce_challenge_access(&state.pool, req.challenge_id).await?;
     let (challenge, code) = email_code::resend(&state.pool, req.challenge_id).await.map_err(code_error)?;
     let locale = challenge_locale(&state, &challenge).await;
     email_the_code(code_mailer(&state).as_ref(), &challenge, &code, locale).await?;
@@ -427,6 +468,10 @@ pub struct ForgotRequest {
 /// Starts "forgot password": emails a reset link when the address has an account. It answers the
 /// same either way (and when sending fails), so it can't be used to find out who has an account.
 pub async fn forgot_handler(State(state): State<AppState>, Json(req): Json<ForgotRequest>) -> StatusCode {
+    let policy = crate::configuration::auth_access_for(&state.pool).await;
+    if policy.blocks_login(&req.email) {
+        return StatusCode::NO_CONTENT;
+    }
     let started = match password_reset::start(&state.pool, &req.email).await {
         Ok(started) => started,
         Err(e) => {

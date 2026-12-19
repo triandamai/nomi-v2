@@ -29,6 +29,8 @@ pub enum Kind {
     Choice(&'static [&'static str]),
     /// A domain name such as `nomi.app`: saved lowercased, without a trailing dot.
     Domain,
+    /// Comma-separated domain names such as `nomi.build,partner.id`.
+    DomainList,
 }
 
 #[derive(Debug)]
@@ -299,6 +301,18 @@ pub const BUILD_RUNNER: SectionDef = SectionDef {
     ],
 };
 
+pub const DEFAULT_AUTH_ALLOWED_DOMAINS: &str = "nomi.build";
+
+/// Controls whether new user registration and sign-in are paused except for allowed email domains.
+pub const AUTH_ACCESS: SectionDef = SectionDef {
+    name: "auth_access",
+    fields: &[
+        field("disable_registration", "AUTH_DISABLE_REGISTRATION", Kind::Choice(&["off", "on"])),
+        field("disable_login", "AUTH_DISABLE_LOGIN", Kind::Choice(&["off", "on"])),
+        field("allowed_domains", "AUTH_ALLOWED_DOMAINS", Kind::DomainList),
+    ],
+};
+
 /// The built-in crew members an admin switched off for everyone (Admin → Agents): `off` is their
 /// agent types, comma-separated. Nothing saved: every member is on. Not one of `SECTIONS`: it
 /// has its own page, not a form in Admin → Configuration.
@@ -307,7 +321,7 @@ pub const CREW: SectionDef = SectionDef { name: "crew", fields: &[saved_only("of
 /// The field of `CREW` that lists the members switched off.
 const CREW_OFF: &str = "off";
 
-pub const SECTIONS: [&SectionDef; 17] = [
+pub const SECTIONS: [&SectionDef; 18] = [
     &ATTACHMENTS,
     &STORAGE,
     &GOOGLE,
@@ -325,6 +339,7 @@ pub const SECTIONS: [&SectionDef; 17] = [
     &SUPPORT_FEATURE,
     &HOSTING,
     &BUILD_RUNNER,
+    &AUTH_ACCESS,
 ];
 
 pub fn section_named(name: &str) -> Option<&'static SectionDef> {
@@ -417,6 +432,14 @@ fn check(field: &Field, value: &str) -> Result<(), ConfigError> {
         Kind::Number if !value.parse::<u64>().is_ok_and(|n| n > 0) => fail("use a whole number above 0"),
         Kind::Choice(choices) if !choices.contains(&value) => fail(&format!("use one of {}", choices.join(", "))),
         Kind::Domain if !is_domain(value) => fail("use a domain name such as apps.example.com, without https:// or a path"),
+        Kind::DomainList => {
+            for part in value.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+                if !is_domain(part) {
+                    return fail("use comma-separated domain names such as nomi.build, partner.id, without https:// or a path");
+                }
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
 }
@@ -438,10 +461,33 @@ fn is_domain(value: &str) -> bool {
         && !labels.last().is_some_and(|tld| tld.bytes().all(|b| b.is_ascii_digit()))
 }
 
+fn normalize_domain_list(value: &str) -> String {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for part in value.split(',') {
+        let cleaned = part.trim().trim_start_matches('@').trim_end_matches('.').to_lowercase();
+        if !cleaned.is_empty() && seen.insert(cleaned.clone()) {
+            out.push(cleaned);
+        }
+    }
+    out.join(",")
+}
+
+/// Parses a comma-separated domain list, defaulting to `[DEFAULT_AUTH_ALLOWED_DOMAINS]` when empty.
+pub fn parse_domain_list(value: Option<&str>) -> Vec<String> {
+    let normalized = value.map(normalize_domain_list).unwrap_or_default();
+    if normalized.is_empty() {
+        vec![DEFAULT_AUTH_ALLOWED_DOMAINS.to_string()]
+    } else {
+        normalized.split(',').map(str::to_string).collect()
+    }
+}
+
 /// `value` as it's saved: a domain lowercased, without a trailing dot; anything else as given.
 fn normalize(field: &Field, value: &str) -> String {
     match field.kind {
         Kind::Domain => value.trim_end_matches('.').to_lowercase(),
+        Kind::DomainList => normalize_domain_list(value),
         _ => value.to_string(),
     }
 }
@@ -536,6 +582,7 @@ pub async fn view(pool: &PgPool, key: Option<&[u8; 32]>, def: &'static SectionDe
                     Kind::Secret => "secret",
                     Kind::Choice(_) => "choice",
                     Kind::Domain => "domain",
+                    Kind::DomainList => "text",
                 },
                 choices: match field.kind {
                     Kind::Choice(choices) => choices.to_vec(),
@@ -1029,5 +1076,36 @@ mod tests {
             let kind = BuildRunnerKind::from_name(name).unwrap();
             assert!(BUILD_RUNNER.fields.iter().any(|f| f.name == kind.switch()));
         }
+    }
+
+    #[test]
+    fn auth_access_section_exists_with_expected_fields_and_env_fallbacks() {
+        let section = section_named("auth_access").expect("auth_access must be registered in SECTIONS");
+        assert_eq!(DEFAULT_AUTH_ALLOWED_DOMAINS, "nomi.build");
+        let reg = section.fields.iter().find(|f| f.name == "disable_registration").expect("disable_registration field");
+        assert_eq!(reg.env, Some("AUTH_DISABLE_REGISTRATION"));
+        assert_eq!(reg.kind, Kind::Choice(&["off", "on"]));
+        let login = section.fields.iter().find(|f| f.name == "disable_login").expect("disable_login field");
+        assert_eq!(login.env, Some("AUTH_DISABLE_LOGIN"));
+        assert_eq!(login.kind, Kind::Choice(&["off", "on"]));
+        let domains = section.fields.iter().find(|f| f.name == "allowed_domains").expect("allowed_domains field");
+        assert_eq!(domains.env, Some("AUTH_ALLOWED_DOMAINS"));
+        assert_eq!(domains.kind, Kind::DomainList);
+    }
+
+    #[test]
+    fn domain_list_normalizes_validates_and_defaults_to_nomi_build() {
+        let field = AUTH_ACCESS.fields.iter().find(|f| f.name == "allowed_domains").expect("allowed_domains field");
+        assert_eq!(normalize(field, " @Nomi.Build, partner.id., nomi.build , "), "nomi.build,partner.id");
+        for good in ["nomi.build", "nomi.build,partner.id", "apps.example.co.uk"] {
+            assert!(check(field, good).is_ok(), "{good}");
+        }
+        for bad in ["https://nomi.build", "nomi", "-nomi.build", "*.nomi.build", "nomi.build/x", "10.0.0.1", "nomi.build partner.id"] {
+            assert!(check(field, bad).is_err(), "{bad}");
+        }
+        assert_eq!(parse_domain_list(None), vec!["nomi.build"]);
+        assert_eq!(parse_domain_list(Some("")), vec!["nomi.build"]);
+        assert_eq!(parse_domain_list(Some(" , , ")), vec!["nomi.build"]);
+        assert_eq!(parse_domain_list(Some(" @Nomi.Build, partner.id. ")), vec!["nomi.build", "partner.id"]);
     }
 }

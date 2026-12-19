@@ -24,6 +24,9 @@ const ALERTS: Record<AlertKind, () => string> = {
 	email_failed: m.signin_email_failed,
 	code_email_failed: m.signin_code_email_failed,
 	sign_in_failed: m.signin_failed,
+	registration_disabled: m.auth_registration_disabled,
+	login_disabled: m.auth_login_disabled,
+	auth_restricted: m.auth_access_restricted,
 	forgot_failed: m.forgot_failed,
 	reset_failed: m.reset_failed,
 	firstrun_failed: m.firstrun_failed,
@@ -41,6 +44,9 @@ const GOOGLE: Record<GoogleError, () => string> = {
 	expired: m.google_err_expired,
 	unverified: m.google_err_unverified,
 	invite: m.google_err_invite,
+	registration_disabled: m.auth_registration_disabled,
+	login_disabled: m.auth_login_disabled,
+	auth_restricted: m.auth_access_restricted,
 	failed: m.google_err_failed,
 };
 

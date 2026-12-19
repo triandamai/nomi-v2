@@ -25,6 +25,35 @@ pub async fn apps_base_domain_for(pool: &sqlx::PgPool) -> Option<String> {
     }
 }
 
+pub fn auth_access_from_section(section: &config::Section) -> nomi_auth::access::AuthAccessPolicy {
+    let disable_registration = section.get("disable_registration").as_deref() == Some("on");
+    let disable_login = section.get("disable_login").as_deref() == Some("on");
+    let allowed_domains = config::parse_domain_list(section.get("allowed_domains").as_deref());
+    nomi_auth::access::AuthAccessPolicy::new(disable_registration, disable_login, allowed_domains)
+}
+
+/// Pool-isolated read of `AUTH_ACCESS` merged with process env vars (no shared cache so toggles
+/// take effect immediately across replicas and parallel `sqlx::test` pools stay isolated).
+pub async fn auth_access_for(pool: &sqlx::PgPool) -> nomi_auth::access::AuthAccessPolicy {
+    match config::load(pool, None, &config::AUTH_ACCESS).await {
+        Ok(saved) => auth_access_from_section(&saved.with_env(|k| std::env::var(k).ok())),
+        Err(error) => {
+            tracing::warn!(error = %error, "failed to load auth_access config; falling back to environment");
+            let mut pairs = Vec::new();
+            if let Ok(v) = std::env::var("AUTH_DISABLE_REGISTRATION") {
+                pairs.push(("disable_registration", v));
+            }
+            if let Ok(v) = std::env::var("AUTH_DISABLE_LOGIN") {
+                pairs.push(("disable_login", v));
+            }
+            if let Ok(v) = std::env::var("AUTH_ALLOWED_DOMAINS") {
+                pairs.push(("allowed_domains", v));
+            }
+            auth_access_from_section(&config::Section::from_pairs(pairs))
+        }
+    }
+}
+
 /// Xendit payment gateway configuration as saved in Admin → Configuration or environment.
 pub async fn xendit_config() -> Option<nomi_payment::xendit::XenditConfig> {
     let xendit = config::current(&config::XENDIT).await;

@@ -50,7 +50,13 @@ async function withPassword(event: RequestEvent, email: string, password: string
 	const response = await callAuth(event.fetch, '/api/auth/login', { email, password });
 	if (!response) return startFailure(503, email, 'password', {}, { kind: 'unreachable' });
 	if (response.status === 401) return startFailure(401, email, 'password', { password: 'wrong_credentials' });
-	if (response.status === 403 && (await readApiError(response.clone())).code === 'beta_closed') redirect(303, `/waitlist?from=sign-in&email=${encodeURIComponent(email)}`);
+	if (response.status === 403) {
+		const error = await readApiError(response.clone());
+		if (error.code === 'beta_closed') redirect(303, `/waitlist?from=sign-in&email=${encodeURIComponent(email)}`);
+		if (error.code === 'login_disabled' || error.code === 'auth_restricted') {
+			return startFailure(403, email, 'password', {}, { kind: error.code });
+		}
+	}
 	if (!response.ok) return startFailure(response.status, email, 'password', {}, await alertFor(response, 'sign_in_failed'));
 
 	const body = (await response.json()) as TokenPair | { verification: Verification };

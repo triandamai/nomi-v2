@@ -29,7 +29,17 @@ export const GET: RequestHandler = async (event) => {
 
 	const response = await callAuth(event.fetch, '/api/auth/google/callback', { code, state });
 	if (!response) redirect(303, back('failed'));
-	if (response.status === 403 && !linking) redirect(303, '/waitlist?from=sign-in');
+	if (response.status === 403 && !linking) {
+		const said = (await response.text().catch(() => '')).toLowerCase();
+		if (said.includes('restricted') || said.includes('auth_restricted')) redirect(303, back('auth_restricted'));
+		if ((said.includes('registration') && said.includes('disabled')) || said.includes('registration_disabled')) {
+			redirect(303, back('registration_disabled'));
+		}
+		if ((said.includes('sign-in') && said.includes('disabled')) || said.includes('login_disabled')) {
+			redirect(303, back('login_disabled'));
+		}
+		redirect(303, '/waitlist?from=sign-in');
+	}
 	if (!response.ok) redirect(303, back(await googleErrorFor(response)));
 
 	const result = (await response.json()) as Finished;
