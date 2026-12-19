@@ -15,11 +15,11 @@ import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.BudgetDto
-import ai.nomi.network.CategoryTotalDto
-import ai.nomi.network.DayTotalDto
-import ai.nomi.network.MoneySummaryDto
-import ai.nomi.network.TransactionDto
+import ai.nomi.data.BudgetDto
+import ai.nomi.data.CategoryTotalDto
+import ai.nomi.data.DayTotalDto
+import ai.nomi.data.MoneySummaryDto
+import ai.nomi.data.TransactionDto
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable

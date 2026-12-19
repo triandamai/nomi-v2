@@ -4,12 +4,23 @@ import ai.nomi.app.screens.projects.ProjectFilter
 import ai.nomi.app.screens.projects.ProjectsUiState
 import ai.nomi.app.screens.projects.ProjectsViewModel
 import ai.nomi.app.screens.projects.WorkspacesState
-import ai.nomi.data.ProjectsRepository
-import ai.nomi.data.SessionScope
-import ai.nomi.network.ProjectDto
-import ai.nomi.network.ProjectsApi
-import ai.nomi.network.WorkspaceDto
-import ai.nomi.network.WorkspaceListDto
+import ai.nomi.data.ProjectDto
+import ai.nomi.data.SnapshotJson
+import ai.nomi.data.WorkspaceDto
+import ai.nomi.driver.AccountSnapshot
+import ai.nomi.driver.CommandResultData
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.CoreDriverException
+import ai.nomi.driver.CoreError
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.DomainEventType
+import ai.nomi.driver.FakeChatCoreDriver
+import ai.nomi.driver.NetworkErrorKind
+import ai.nomi.driver.ProjectItemView
+import ai.nomi.driver.ProjectsSnapshot
+import ai.nomi.driver.SnapshotData
+import ai.nomi.driver.SnapshotQuery
+import ai.nomi.driver.SyncScope
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -19,69 +30,118 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-class FakeProjectsApi : ProjectsApi {
-    val created = mutableListOf<String?>()
-    var nextCreate: Result<ai.nomi.network.CreatedProjectDto> = Result.success(ai.nomi.network.CreatedProjectDto("p-new", "s-new"))
+private val DefaultProjects = listOf(
+    ProjectDto(
+        id = "p1",
+        sessionId = "s1",
+        name = "Project Alpha",
+        description = "Alpha desc",
+        status = "ready",
+        createdBy = "Ana",
+        openIssues = 2,
+    ),
+    ProjectDto(
+        id = "p2",
+        sessionId = "s2",
+        name = "Project Beta",
+        description = "Beta desc",
+        status = "building",
+        createdBy = "Bob",
+        openIssues = 0,
+    ),
+)
 
-    override suspend fun create(orgId: String?): ai.nomi.network.CreatedProjectDto {
-        created += orgId
-        return nextCreate.getOrThrow()
-    }
+private val BudiWorkspaces = listOf(
+    WorkspaceDto("o1", "Budi Santoso", "owner", members = 1, projects = 3),
+    WorkspaceDto("o2", "Warung Kopi Budi", "member", members = 4, projects = 1),
+)
 
-    var projects = listOf(
-        ProjectDto(
-            id = "p1",
-            sessionId = "s1",
-            name = "Project Alpha",
-            description = "Alpha desc",
-            status = "ready",
-            createdBy = "Ana",
-            openIssues = 2,
-        ),
-        ProjectDto(
-            id = "p2",
-            sessionId = "s2",
-            name = "Project Beta",
-            description = "Beta desc",
-            status = "building",
-            createdBy = "Bob",
-            openIssues = 0,
-        )
-    )
-
-    var listed = 0
-
-    override suspend fun list(orgId: String?): List<ProjectDto> {
-        listed++
-        return projects
-    }
-
-    var workspaceList: Result<WorkspaceListDto> = Result.success(WorkspaceListDto(emptyList(), null))
-    var nextChoose: Result<Unit> = Result.success(Unit)
+private class FakeProjectsDriver {
+    val driver = FakeChatCoreDriver()
+    var projects: List<ProjectDto> = DefaultProjects
+    var workspaces: List<WorkspaceDto> = emptyList()
+    var activeOrgId: String? = null
+    var createError: CoreDriverException? = null
+    var switchWorkspaceError: CoreDriverException? = null
+    var refreshWorkspacesError: CoreDriverException? = null
+    val created = mutableListOf<CoreCommand.CreateProject>()
+    val sent = mutableListOf<Pair<String, String>>()
     val chosen = mutableListOf<String>()
+    var projectsRefreshed = 0
+    var sessionsRefreshed = 0
 
-    override suspend fun workspaces(): WorkspaceListDto = workspaceList.getOrThrow()
-
-    override suspend fun chooseWorkspace(orgId: String) {
-        chosen += orgId
-        nextChoose.getOrThrow()
-        workspaceList = workspaceList.map { it.copy(projectWorkspaceId = orgId) }
+    init {
+        driver.setSnapshotProvider { query, _ ->
+            when (query) {
+                is SnapshotQuery.Projects -> SnapshotData.Projects(
+                    ProjectsSnapshot(
+                        items = projects.map { p ->
+                            ProjectItemView(
+                                id = p.id,
+                                name = p.name,
+                                description = p.description,
+                                state = p.status,
+                                raw = SnapshotJson.encodeToJsonElement(ProjectDto.serializer(), p),
+                            )
+                        },
+                        query = query.query.orEmpty(),
+                    ),
+                )
+                SnapshotQuery.Account -> SnapshotData.Account(
+                    AccountSnapshot(
+                        activeOrgId = activeOrgId,
+                        workspaces = workspaces.map { SnapshotJson.encodeToJsonElement(WorkspaceDto.serializer(), it) },
+                    ),
+                )
+                else -> SnapshotData.Account(AccountSnapshot())
+            }
+        }
+        driver.onCommand { cmd ->
+            when (cmd) {
+                is CoreCommand.Refresh -> {
+                    when (cmd.scope) {
+                        SyncScope.Projects -> projectsRefreshed++
+                        SyncScope.Sessions -> sessionsRefreshed++
+                        SyncScope.Workspaces -> refreshWorkspacesError?.let { throw it }
+                        else -> Unit
+                    }
+                    CommandResultData.Accepted
+                }
+                is CoreCommand.CreateProject -> {
+                    created += cmd
+                    createError?.let { throw it }
+                    CommandResultData.Created(
+                        id = "p-new",
+                        payload = buildJsonObject {
+                            put("project_id", "p-new")
+                            put("session_id", "s-new")
+                        },
+                    )
+                }
+                is CoreCommand.SendMessage -> {
+                    sent += cmd.sessionId to cmd.text
+                    CommandResultData.Queued("local-1", "outbox-1")
+                }
+                is CoreCommand.SwitchWorkspace -> {
+                    chosen += cmd.orgId.orEmpty()
+                    switchWorkspaceError?.let { throw it }
+                    activeOrgId = cmd.orgId
+                    driver.emitEvent(DomainEventType.WorkspaceChanged, DomainEvent.WorkspaceChanged(cmd.orgId))
+                    CommandResultData.Accepted
+                }
+                else -> null
+            }
+        }
     }
 }
-
-private val BudiWorkspaces = WorkspaceListDto(
-    listOf(
-        WorkspaceDto("o1", "Budi Santoso", "owner", members = 1, projects = 3),
-        WorkspaceDto("o2", "Warung Kopi Budi", "member", members = 4, projects = 1),
-    ),
-    projectWorkspaceId = "o1",
-)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ProjectsViewModelTest {
@@ -97,14 +157,12 @@ class ProjectsViewModelTest {
 
     @Test
     fun loadProjectsSetsReadyState() = runTest {
-        val fakeApi = FakeProjectsApi()
-        val session = SessionScope(backgroundScope).also { it.open() }
-        val repo = ProjectsRepository(fakeApi, session)
-        var projectChats = emptyList<String>()
-        val vm = ProjectsViewModel(repo, onProjectChats = { projectChats = it })
+        val fake = FakeProjectsDriver()
+        val vm = ProjectsViewModel(fake.driver)
 
         val state = vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
-        assertEquals(listOf("s1", "s2"), projectChats)
+        assertTrue(vm.isProjectChat("s1"))
+        assertTrue(vm.isProjectChat("s2"))
         assertEquals(2, state.projects.size)
         assertEquals("Project Alpha", state.projects[0].name)
         assertEquals("ready", state.projects[0].status)
@@ -112,10 +170,7 @@ class ProjectsViewModelTest {
 
     @Test
     fun searchFiltersProjects() = runTest {
-        val fakeApi = FakeProjectsApi()
-        val session = SessionScope(backgroundScope).also { it.open() }
-        val repo = ProjectsRepository(fakeApi, session)
-        val vm = ProjectsViewModel(repo)
+        val vm = ProjectsViewModel(FakeProjectsDriver().driver)
 
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
         vm.setSearchQuery("Beta")
@@ -126,11 +181,9 @@ class ProjectsViewModelTest {
 
     @Test
     fun filtersCountAndNarrowByState() = runTest {
-        val session = SessionScope(backgroundScope).also { it.open() }
-        val vm = ProjectsViewModel(ProjectsRepository(FakeProjectsApi(), session))
+        val vm = ProjectsViewModel(FakeProjectsDriver().driver)
         val ready = vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
 
-        // Alpha is "ready" but has open issues: it needs attention, not live.
         assertEquals(2, ready.count(ProjectFilter.All))
         assertEquals(0, ready.count(ProjectFilter.Live))
         assertEquals(1, ready.count(ProjectFilter.Building))
@@ -141,14 +194,13 @@ class ProjectsViewModelTest {
 
     @Test
     fun sortTogglesBetweenUpdatedAndName() = runTest {
-        val api = FakeProjectsApi().apply {
+        val fake = FakeProjectsDriver().apply {
             projects = listOf(
                 ProjectDto(id = "a", name = "Zebra", updatedAt = "2026-11-07T10:00:00Z"),
                 ProjectDto(id = "b", name = "apple", updatedAt = "2026-11-01T10:00:00Z"),
             )
         }
-        val session = SessionScope(backgroundScope).also { it.open() }
-        val vm = ProjectsViewModel(ProjectsRepository(api, session))
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
 
         assertEquals(listOf("Zebra", "apple"), (vm.uiState.value as ProjectsUiState.Ready).filteredProjects.map { it.name })
@@ -158,29 +210,28 @@ class ProjectsViewModelTest {
 
     @Test
     fun startBuildingCreatesAProjectSendsThePromptAndOpensIt() = runTest {
-        val api = FakeProjectsApi()
-        val session = SessionScope(backgroundScope).also { it.open() }
-        val sent = mutableListOf<Pair<String, String>>()
+        val fake = FakeProjectsDriver()
         var opened: String? = null
-        val vm = ProjectsViewModel(ProjectsRepository(api, session), sendFirstMessage = { id, text -> sent += id to text })
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
 
         vm.setPrompt("  a booking page  ")
         vm.startBuilding { opened = it }
         vm.newProject.first { !it.starting }
 
-        assertEquals(listOf<String?>(null), api.created)
-        assertEquals(listOf("s-new" to "a booking page"), sent)
+        assertEquals(1, fake.created.size)
+        assertEquals(listOf("s-new" to "a booking page"), fake.sent)
         assertEquals("s-new", opened)
         assertEquals("", vm.newProject.value.prompt)
     }
 
     @Test
     fun aProjectThatCantStartSaysSo() = runTest {
-        val api = FakeProjectsApi().apply { nextCreate = Result.failure(IllegalStateException("409")) }
-        val session = SessionScope(backgroundScope).also { it.open() }
+        val fake = FakeProjectsDriver().apply {
+            createError = CoreDriverException(CoreError.ConflictError("conflict", "Couldn't create"))
+        }
         var opened: String? = null
-        val vm = ProjectsViewModel(ProjectsRepository(api, session))
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
 
         vm.setPrompt("x")
@@ -195,8 +246,11 @@ class ProjectsViewModelTest {
 
     @Test
     fun theChipNamesTheWorkspaceProjectsComeFrom() = runTest {
-        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+        }
+        val vm = ProjectsViewModel(fake.driver)
 
         val state = vm.workspaces.first { it.workspaces.isNotEmpty() }
         assertEquals("Budi Santoso", state.chosen?.name)
@@ -205,13 +259,14 @@ class ProjectsViewModelTest {
 
     @Test
     fun noWorkspacesOrAListThatFailsHasNoChip() = runTest {
-        val empty = ProjectsViewModel(ProjectsRepository(FakeProjectsApi(), SessionScope(backgroundScope).also { it.open() }))
+        val empty = ProjectsViewModel(FakeProjectsDriver().driver)
         empty.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
         assertEquals(null, empty.workspaces.value.chosen)
 
-        val api = FakeProjectsApi().apply { workspaceList = Result.failure(IllegalStateException("offline")) }
-        val failed = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
-        // The projects still load when the workspaces can't.
+        val fake = FakeProjectsDriver().apply {
+            refreshWorkspacesError = CoreDriverException(CoreError.NetworkError(NetworkErrorKind.Offline, userMessage = "offline"))
+        }
+        val failed = ProjectsViewModel(fake.driver)
         assertEquals(2, failed.uiState.filterIsInstance<ProjectsUiState.Ready>().first().projects.size)
         assertEquals(null, failed.workspaces.value.chosen)
         assertTrue(failed.workspaces.value.workspaces.isEmpty())
@@ -219,30 +274,34 @@ class ProjectsViewModelTest {
 
     @Test
     fun choosingAWorkspaceListsItsProjectsAndSaysSo() = runTest {
-        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+        }
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
         vm.workspaces.first { it.workspaces.isNotEmpty() }
-        val listedBefore = api.listed
-        api.projects = api.projects.take(1)
+        val refreshedBefore = fake.projectsRefreshed
+        fake.projects = fake.projects.take(1)
 
         val said = CompletableDeferred<String>()
         vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
 
         assertEquals("Warung Kopi Budi", said.await())
-        assertEquals(listOf("o2"), api.chosen)
+        assertEquals(listOf("o2"), fake.chosen)
         assertEquals("Warung Kopi Budi", vm.workspaces.first { it.chosenId == "o2" }.chosen?.name)
         vm.uiState.first { (it as? ProjectsUiState.Ready)?.projects?.size == 1 }
-        assertTrue(api.listed > listedBefore)
+        assertTrue(fake.projectsRefreshed > refreshedBefore)
     }
 
     @Test
     fun aWorkspaceThatCantBeChosenSaysSoAndKeepsTheList() = runTest {
-        val api = FakeProjectsApi().apply {
-            workspaceList = Result.success(BudiWorkspaces)
-            nextChoose = Result.failure(IllegalStateException("404"))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+            switchWorkspaceError = CoreDriverException(CoreError.NotFoundError("org", "o2", "Not found"))
         }
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
         vm.workspaces.first { it.workspaces.isNotEmpty() }
 
@@ -255,13 +314,16 @@ class ProjectsViewModelTest {
 
     @Test
     fun choosingTheWorkspaceAlreadyChosenDoesNothing() = runTest {
-        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+        }
+        val vm = ProjectsViewModel(fake.driver)
         vm.workspaces.first { it.workspaces.isNotEmpty() }
 
         vm.chooseWorkspace("o1", onChosen = {}, onFailed = {})
 
-        assertTrue(api.chosen.isEmpty())
+        assertTrue(fake.chosen.isEmpty())
     }
 
     @Test
@@ -273,46 +335,53 @@ class ProjectsViewModelTest {
 
     @Test
     fun aListWithNoneChosenStillOffersTheChoice() = runTest {
-        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces.copy(projectWorkspaceId = null)) }
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = null
+        }
+        val vm = ProjectsViewModel(fake.driver)
 
         val state = vm.workspaces.first { it.workspaces.isNotEmpty() }
         assertEquals(null, state.chosen)
         assertTrue(state.needsChoice)
         assertTrue(!vm.workspaces.value.copy(workspaces = emptyList()).needsChoice)
-        assertTrue(!BudiWorkspaces.let { WorkspacesState(it.workspaces, it.projectWorkspaceId) }.needsChoice)
+        assertTrue(!WorkspacesState(BudiWorkspaces, "o1").needsChoice)
     }
 
     @Test
     fun choosingAWorkspaceReadsTheChatsAgain() = runTest {
-        val api = FakeProjectsApi().apply { workspaceList = Result.success(BudiWorkspaces) }
-        var chatsRead = 0
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }), refreshChats = { chatsRead++ })
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+        }
+        val vm = ProjectsViewModel(fake.driver)
         vm.uiState.filterIsInstance<ProjectsUiState.Ready>().first()
         vm.workspaces.first { it.workspaces.isNotEmpty() }
+        val sessionsBefore = fake.sessionsRefreshed
 
         val said = CompletableDeferred<String>()
         vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
         said.await()
         vm.workspaces.first { it.chosenId == "o2" }
 
-        assertEquals(1, chatsRead)
+        assertEquals(sessionsBefore + 1, fake.sessionsRefreshed)
     }
 
     @Test
     fun aChoiceThatFailsLeavesTheChatsAlone() = runTest {
-        val api = FakeProjectsApi().apply {
-            workspaceList = Result.success(BudiWorkspaces)
-            nextChoose = Result.failure(IllegalStateException("404"))
+        val fake = FakeProjectsDriver().apply {
+            workspaces = BudiWorkspaces
+            activeOrgId = "o1"
+            switchWorkspaceError = CoreDriverException(CoreError.NotFoundError("org", "o2", "Not found"))
         }
-        var chatsRead = 0
-        val vm = ProjectsViewModel(ProjectsRepository(api, SessionScope(backgroundScope).also { it.open() }), refreshChats = { chatsRead++ })
+        val vm = ProjectsViewModel(fake.driver)
         vm.workspaces.first { it.workspaces.isNotEmpty() }
+        val sessionsBefore = fake.sessionsRefreshed
 
         val said = CompletableDeferred<String>()
         vm.chooseWorkspace("o2", onChosen = { said.complete(it) }, onFailed = { said.complete("failed") })
         said.await()
 
-        assertEquals(0, chatsRead)
+        assertEquals(sessionsBefore, fake.sessionsRefreshed)
     }
 }

@@ -6,7 +6,7 @@ import ai.nomi.designsystem.ds.mobile.TabBar
 import ai.nomi.designsystem.ds.thread.PHONE_ASK_CARD_TAG
 import ai.nomi.designsystem.icon.Lucide
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.CrewMemberDto
+import ai.nomi.data.CrewMemberDto
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth

@@ -1,21 +1,25 @@
 package ai.nomi.app
 
+import ai.nomi.data.AppStateStore
 import ai.nomi.data.NativeGoogleSignInResult
-import ai.nomi.data.SessionGate
+import ai.nomi.driver.AuthStep
+import ai.nomi.driver.CoreCommand
+import ai.nomi.driver.CoreDriverException
+import ai.nomi.driver.CoreError
+import ai.nomi.driver.DomainEvent
+import ai.nomi.driver.DomainEventType
+import ai.nomi.driver.NetworkErrorKind
 import ai.nomi.feature.auth.SignInStep
 import ai.nomi.feature.auth.SignInViewModel
-import ai.nomi.network.EmailCodeError
-import ai.nomi.network.EmailCodeException
-import ai.nomi.network.SignInResult
-import ai.nomi.network.VerificationInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import org.koin.core.Koin
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
-import org.koin.core.Koin
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -34,34 +38,36 @@ class SignInViewModelTest {
     fun start() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         koin = startKoin { modules(graph.modules) }.koin
+        runBlocking { koin.get<AppStateStore>().bootstrap() }
     }
 
     @AfterTest
     fun stop() {
-        kotlinx.coroutines.runBlocking {
-            org.koin.mp.KoinPlatformTools.defaultContext().getOrNull()?.get<ai.nomi.data.SessionScope>()?.close()
-        }
         stopKoin()
         Dispatchers.resetMain()
     }
 
     @Test
-    fun successful_sign_in_signs_the_gate_in_and_begins_the_engine_session() {
+    fun successful_sign_in_signs_the_app_state_in() {
         val vm = koin.get<SignInViewModel>()
         vm.onEmailChange("a@b.c")
         vm.onPasswordChange("pw")
 
         vm.submit()
 
-        assertTrue(koin.get<SessionGate>().signedIn.value)
-        assertEquals(1, graph.engine.begins)
-        assertEquals(listOf("a@b.c" to "pw"), graph.auth.signIns)
+        assertTrue(koin.get<AppStateStore>().signedIn.value)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.LoginWithPassword("a@b.c", "pw")))
         assertFalse(vm.state.value.busy)
     }
 
     @Test
     fun email_code_challenge_is_shown_and_nothing_starts() {
-        graph.auth.nextSignIn = SignInResult.EmailCode(VerificationInfo("c1", "login", "a***@b.c", 600, 60, 3))
+        graph.loginHandler = { _, _ ->
+            graph.authStep = AuthStep.AwaitingEmailCode
+            graph.maskedEmail = "a***@b.c"
+            graph.resendAfterSecs = 60
+            graph.driver.emitEvent(DomainEventType.AuthFlowUpdated, DomainEvent.AuthFlowUpdated("awaiting_email_code"))
+        }
         val vm = koin.get<SignInViewModel>()
         vm.onEmailChange("a@b.c")
         vm.onPasswordChange("pw")
@@ -69,8 +75,7 @@ class SignInViewModelTest {
         vm.submit()
 
         assertEquals("a***@b.c", vm.state.value.challenge?.email)
-        assertFalse(koin.get<SessionGate>().signedIn.value)
-        assertEquals(0, graph.engine.begins)
+        assertFalse(koin.get<AppStateStore>().signedIn.value)
     }
 
     @Test
@@ -80,7 +85,7 @@ class SignInViewModelTest {
         vm.submit()
 
         assertNotNull(vm.state.value.error)
-        assertTrue(graph.auth.signIns.isEmpty())
+        assertTrue(graph.driver.executedCommands.none { it is CoreCommand.LoginWithPassword })
         assertNull(vm.state.value.challenge)
     }
 
@@ -93,7 +98,7 @@ class SignInViewModelTest {
 
         vm.sendResetLink()
 
-        assertEquals(listOf("a@b.c"), graph.auth.forgotten)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.RequestPasswordReset("a@b.c", "en")))
         assertEquals(SignInStep.ResetSent, vm.state.value.step)
         assertEquals("a@b.c", vm.state.value.resetSentTo)
         assertEquals("Reset link sent.", vm.state.value.toast)
@@ -109,9 +114,9 @@ class SignInViewModelTest {
         vm.openForgot()
         vm.sendResetLink()
         assertEquals("Enter your email.", vm.state.value.error)
-        assertTrue(graph.auth.forgotten.isEmpty())
+        assertTrue(graph.driver.executedCommands.none { it is CoreCommand.RequestPasswordReset })
 
-        graph.auth.nextForgot = Result.failure(IllegalStateException("offline"))
+        graph.forgotError = CoreDriverException(CoreError.NetworkError(NetworkErrorKind.Offline, userMessage = "offline"))
         vm.onEmailChange("a@b.c")
         vm.sendResetLink()
         assertEquals(SignInStep.Forgot, vm.state.value.step)
@@ -125,18 +130,19 @@ class SignInViewModelTest {
 
         vm.continueWithGoogle { NativeGoogleSignInResult.IdToken(idToken = "id-tok-123", nonce = "raw-nonce-1") }
 
-        assertEquals(listOf<Pair<String, String?>>("id-tok-123" to "raw-nonce-1"), graph.auth.googleIdTokens)
-        assertTrue(koin.get<SessionGate>().signedIn.value)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.SignInWithGoogleIdToken("id-tok-123", "raw-nonce-1")))
+        assertTrue(koin.get<AppStateStore>().signedIn.value)
         assertFalse(vm.state.value.googleBusy)
     }
 
     @Test
     fun google_desktop_completed_starts_session() {
+        graph.userId = "test-user"
         val vm = koin.get<SignInViewModel>()
 
         vm.continueWithGoogle { NativeGoogleSignInResult.Completed }
 
-        assertTrue(koin.get<SessionGate>().signedIn.value)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.RestoreSession))
         assertFalse(vm.state.value.googleBusy)
     }
 
@@ -147,7 +153,7 @@ class SignInViewModelTest {
 
         assertFalse(vm.state.value.googleBusy)
         assertEquals("Google sign-in was cancelled.", vm.state.value.error)
-        assertFalse(koin.get<SessionGate>().signedIn.value)
+        assertFalse(koin.get<AppStateStore>().signedIn.value)
     }
 
     @Test
@@ -160,7 +166,12 @@ class SignInViewModelTest {
     }
 
     private fun atCodeStep(): SignInViewModel {
-        graph.auth.nextSignIn = SignInResult.EmailCode(VerificationInfo("c1", "login", "a***@b.c", 600, 60, 3))
+        graph.loginHandler = { _, _ ->
+            graph.authStep = AuthStep.AwaitingEmailCode
+            graph.maskedEmail = "a***@b.c"
+            graph.resendAfterSecs = 60
+            graph.driver.emitEvent(DomainEventType.AuthFlowUpdated, DomainEvent.AuthFlowUpdated("awaiting_email_code"))
+        }
         return koin.get<SignInViewModel>().apply {
             onEmailChange("a@b.c")
             onPasswordChange("pw")
@@ -169,15 +180,14 @@ class SignInViewModelTest {
     }
 
     @Test
-    fun right_code_signs_in_and_begins_the_engine_session() {
+    fun right_code_signs_in() {
         val vm = atCodeStep()
         vm.onCodeChange(" 12a3-456 ")
 
         vm.submitCode()
 
-        assertEquals(listOf("c1" to "123456"), graph.auth.verified)
-        assertTrue(koin.get<SessionGate>().signedIn.value)
-        assertEquals(1, graph.engine.begins)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.VerifyEmailCode("123456")))
+        assertTrue(koin.get<AppStateStore>().signedIn.value)
     }
 
     @Test
@@ -187,14 +197,14 @@ class SignInViewModelTest {
 
         vm.submitCode()
 
-        assertTrue(graph.auth.verified.isEmpty())
+        assertTrue(graph.driver.executedCommands.none { it is CoreCommand.VerifyEmailCode })
         assertEquals(SIX_DIGITS, vm.state.value.error)
     }
 
     @Test
     fun wrong_code_says_how_many_tries_are_left_and_stays_on_the_code_step() {
         val vm = atCodeStep()
-        graph.auth.nextCode = Result.failure(EmailCodeException(EmailCodeError.WrongCode(2)))
+        graph.verifyCodeError = wrongCodeException(2)
         vm.onCodeChange("000000")
 
         vm.submitCode()
@@ -202,13 +212,13 @@ class SignInViewModelTest {
         assertEquals("That code isn't right. 2 tries left.", vm.state.value.error)
         assertEquals("", vm.state.value.code)
         assertFalse(vm.state.value.mustStartOver)
-        assertFalse(koin.get<SessionGate>().signedIn.value)
+        assertFalse(koin.get<AppStateStore>().signedIn.value)
     }
 
     @Test
     fun expired_or_locked_sign_in_can_only_start_over() {
         val vm = atCodeStep()
-        graph.auth.nextCode = Result.failure(EmailCodeException(EmailCodeError.TooManyAttempts))
+        graph.verifyCodeError = tooManyAttemptsException()
         vm.onCodeChange("000000")
 
         vm.submitCode()
@@ -218,20 +228,18 @@ class SignInViewModelTest {
         assertNull(vm.state.value.challenge)
         assertEquals("a@b.c", vm.state.value.email)
         assertEquals("", vm.state.value.password)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.CancelEmailVerification))
     }
 
     @Test
     fun resend_replaces_the_challenge_or_explains_the_wait() {
         val vm = atCodeStep()
-        graph.auth.nextResend = Result.success(VerificationInfo("c2", "login", "a***@b.c", 600, 60, 1))
-
         vm.resendCode()
 
-        assertEquals(listOf("c1"), graph.auth.resends)
-        assertEquals("c2", vm.state.value.challenge?.challengeId)
+        assertTrue(graph.driver.executedCommands.contains(CoreCommand.ResendEmailCode))
         assertEquals("New code sent. The old one no longer works.", vm.state.value.notice)
 
-        graph.auth.nextResend = Result.failure(EmailCodeException(EmailCodeError.Wait(42)))
+        graph.resendCodeError = resendWaitException(42)
         vm.resendCode()
         assertEquals("Wait 42 seconds before asking for another code.", vm.state.value.error)
     }

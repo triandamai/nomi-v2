@@ -20,7 +20,7 @@ import ai.nomi.designsystem.ds.mobile.PhoneButton
 import ai.nomi.designsystem.ds.mobile.PhoneButtonVariant
 import ai.nomi.designsystem.ds.settings.PhonePlanCard
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.network.PlanOptionDto
+import ai.nomi.data.PlanOptionDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -132,7 +132,7 @@ internal fun PlanContent(
                     activePlans.forEach { plan ->
                         PlanOptionCard(
                             plan = plan,
-                            action = resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
+                            action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
                             busy = state.busyPlanId == plan.id,
                             onUpgrade = { onUpgrade(plan.id) },
                             onJoinWaitlist = { onJoinWaitlist(plan.id) },
@@ -152,7 +152,7 @@ internal fun PlanContent(
                 activePlans.forEach { plan ->
                     PlanOptionCard(
                         plan = plan,
-                        action = resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
+                        action = state.actions[plan.id] ?: resolvePlanAction(plan, overview.currentPlanId, currentMonthlyTokens, overview.checkoutAvailable, overview.waitlist),
                         busy = state.busyPlanId == plan.id,
                         onUpgrade = { onUpgrade(plan.id) },
                         onJoinWaitlist = { onJoinWaitlist(plan.id) },

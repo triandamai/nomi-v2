@@ -25,8 +25,8 @@ import ai.nomi.designsystem.ds.projects.PhoneWorkspace
 import ai.nomi.designsystem.ds.projects.PhoneWorkspaceList
 import ai.nomi.designsystem.ds.projects.ProjectActions
 import ai.nomi.designsystem.icon.Lucide
-import ai.nomi.network.ProjectDto
-import ai.nomi.network.WorkspaceDto
+import ai.nomi.data.ProjectDto
+import ai.nomi.data.WorkspaceDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box

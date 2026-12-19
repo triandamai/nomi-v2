@@ -15,7 +15,7 @@ import ai.nomi.designsystem.icon.NomiIcon
 import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.designsystem.theme.NomiTheme
-import ai.nomi.network.ProfileDto
+import ai.nomi.data.ProfileDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement

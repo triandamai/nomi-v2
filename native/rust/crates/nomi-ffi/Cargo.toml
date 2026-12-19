@@ -1,0 +1,19 @@
+[package]
+name = "nomi-ffi"
+description = "UniFFI hybrid envelope bindings exposing nomi-engine and nomi-core to Kotlin"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "nomi_sdk"
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+nomi-core = { path = "../nomi-core" }
+nomi-engine = { path = "../nomi-engine" }
+uniffi.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time", "macros"] }
+serde_json.workspace = true
+thiserror.workspace = true

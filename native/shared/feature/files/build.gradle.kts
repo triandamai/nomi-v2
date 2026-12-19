@@ -9,6 +9,7 @@ kotlin {
         implementation(projects.shared.designsystem)
         api(projects.shared.data)
         implementation(libs.coroutines.core)
+        implementation(libs.serialization.json)
     }
     sourceSets.androidMain.dependencies {
         // The system's document picker (ActivityResult).

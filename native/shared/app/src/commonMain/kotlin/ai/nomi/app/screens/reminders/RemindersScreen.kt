@@ -15,9 +15,9 @@ import ai.nomi.designsystem.icon.NomiIcons
 import ai.nomi.designsystem.layout.NomiPage
 import ai.nomi.designsystem.shape.AgentShape
 import ai.nomi.designsystem.shape.agentIdentity
-import ai.nomi.network.ReminderDto
-import ai.nomi.network.RemindersResponseDto
-import ai.nomi.network.ScheduledTaskDto
+import ai.nomi.data.ReminderDto
+import ai.nomi.data.RemindersResponseDto
+import ai.nomi.data.ScheduledTaskDto
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
