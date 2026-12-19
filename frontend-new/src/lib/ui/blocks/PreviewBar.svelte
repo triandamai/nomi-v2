@@ -505,6 +505,10 @@
 		gap: 4px;
 	}
 
+	.pb-shell[data-surface='flush'] .pb-left {
+		flex-shrink: 0;
+	}
+
 	.pb-right {
 		justify-content: flex-end;
 		margin-inline-start: auto;

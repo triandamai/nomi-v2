@@ -184,9 +184,10 @@
 	let viewportMobile = $state(
 		typeof window === 'undefined' ? untrack(() => Boolean(data.phone)) : window.innerWidth <= 768,
 	);
+	const isMobile = $derived(phoneMq.current || viewportMobile);
 	const phone = {
 		get current() {
-			return phoneMq.current || viewportMobile;
+			return isMobile;
 		},
 	};
 	let lastPhone = untrack(() => phone.current);
@@ -3091,10 +3092,10 @@
 							tabs={['preview', 'code', 'design']}
 							activeTab={ws.sheet ? null : previewBarTab}
 							device={ws.device}
-							showDeviceToggle={!ws.sheet && ws.view === 'preview' && Boolean(ws.frame)}
+							showDeviceToggle={!isSinglePaneTablet && !ws.sheet && ws.view === 'preview' && Boolean(ws.frame)}
 							version={`v${ws.liveNumber ?? ws.rows[0]?.version ?? ws.project.version}`}
 							versions={previewBarVersions}
-							showVersion={ws.rows.length > 0 || (ws.project.version ?? 0) > 0}
+							showVersion={!isSinglePaneTablet && (ws.rows.length > 0 || (ws.project.version ?? 0) > 0)}
 							showShare={Boolean(ws.liveUrl)}
 							showExport={true}
 							shareLabel={m.workspace_share()}

@@ -367,10 +367,11 @@ const buildSessions = new Map([
 			],
 			queue: [
 				{
-					job_id: 'job-q-1',
+					id: 'job-q-1',
 					text: 'Add a promo banner for morning coffee bundle.',
-					author: 'Mario Prasetyo',
-					state: 'waiting',
+					who: 'Mario Prasetyo',
+					mine: true,
+					state: 'queued',
 					created_at: '2026-12-18T10:18:00Z',
 				},
 			],
@@ -1508,7 +1509,7 @@ const server = createServer((req, res) => {
 			if (section === 'queue') {
 				if (req.method === 'POST' && tail.endsWith('/first')) {
 					const jobId = decodeURIComponent(tail.slice(0, -'/first'.length));
-					const idx = session.queue.findIndex((item) => item.job_id === jobId);
+					const idx = session.queue.findIndex((item) => (item.id ?? item.job_id) === jobId);
 					if (idx > 0) {
 						const [picked] = session.queue.splice(idx, 1);
 						session.queue.unshift(picked);
@@ -1517,7 +1518,7 @@ const server = createServer((req, res) => {
 				}
 				if (req.method === 'DELETE' && tail) {
 					const jobId = decodeURIComponent(tail);
-					session.queue = session.queue.filter((item) => item.job_id !== jobId);
+					session.queue = session.queue.filter((item) => (item.id ?? item.job_id) !== jobId);
 					return sendJson(res, 200, { asks: session.queue });
 				}
 				return sendJson(res, 200, { asks: session.queue });

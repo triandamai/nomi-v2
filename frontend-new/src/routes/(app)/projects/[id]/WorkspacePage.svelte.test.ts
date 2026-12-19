@@ -1035,4 +1035,58 @@ describe('WorkspacePage (unified v4 Desktop, Tablet, Mobile)', () => {
 		await tick();
 		expect(container.querySelector('.ws-m-sheet')).toBeNull();
 	});
+
+	it('keeps 820px tablet topbar non-overlapping with peers and switches cleanly to mobile on live 820 to 768 resize', async () => {
+		await page.viewport(820, 1180);
+		mockLiveState.people = [
+			{ user_id: 'u2', name: 'Sari Wulandari', view: 'code', path: 'index.html' },
+			{ user_id: 'u3', name: 'Yohan Ong', view: 'preview', path: '' },
+		];
+		setupFetch({
+			queue: [
+				{
+					job_id: 'job-q-1',
+					text: 'Add promo banner',
+					author: 'Mario Prasetyo',
+					state: 'waiting',
+					created_at: '2026-12-18T10:18:00Z',
+				},
+			],
+		});
+		const { container } = await render(WorkspacePage, {
+			target: mountTarget(),
+			props: {
+				data: makeData({
+					theme: 'light',
+					liveUrl: 'https://warung-kopi.apps.nomi.build',
+					unpublishedChanges: 2,
+				}),
+			},
+		});
+		await new Promise((r) => setTimeout(r, 80));
+
+		const pbLeftChildren = Array.from(
+			container.querySelectorAll('.ws-topbar-right .pb-left > *'),
+		).filter((el) => (el as HTMLElement).getBoundingClientRect().width > 0) as HTMLElement[];
+		const pbRightChildren = Array.from(
+			container.querySelectorAll('.ws-topbar-right .pb-right > *'),
+		).filter((el) => (el as HTMLElement).getBoundingClientRect().width > 0) as HTMLElement[];
+
+		const leftMaxRight = Math.max(...pbLeftChildren.map((el) => el.getBoundingClientRect().right));
+		const rightMinLeft = Math.min(...pbRightChildren.map((el) => el.getBoundingClientRect().left));
+		expect(leftMaxRight).toBeLessThanOrEqual(rightMinLeft + 1);
+
+		const orderedTopbarItems = [...pbLeftChildren, ...pbRightChildren];
+		for (let i = 0; i < orderedTopbarItems.length - 1; i += 1) {
+			const cur = orderedTopbarItems[i].getBoundingClientRect();
+			const next = orderedTopbarItems[i + 1].getBoundingClientRect();
+			expect(cur.right).toBeLessThanOrEqual(next.left + 1);
+		}
+
+		await page.viewport(768, 1024);
+		await new Promise((r) => setTimeout(r, 80));
+		const rootAt768 = container.querySelector('.ws-root') as HTMLElement;
+		expect(rootAt768.getAttribute('data-mobile')).toBe('true');
+		expect(container.querySelector('.ws-m-build-bar')).not.toBeNull();
+	});
 });

@@ -613,7 +613,7 @@
 		display: flex;
 		flex-direction: column;
 		gap: 8px;
-		padding: 10px 12px;
+		padding: 10px 10px;
 		border-radius: calc(var(--nv-r-lg) - 1px);
 		background: var(--nv-surface);
 	}
@@ -656,7 +656,8 @@
 	}
 
 	.ac-stacked-left {
-		margin-inline-start: -4px;
+		gap: 0;
+		margin-inline-start: -2px;
 	}
 
 	.ac-stacked-right {
@@ -676,14 +677,14 @@
 
 	.ac-stacked .ac-picker-wrap :global(.mp-trigger) {
 		min-height: 28px;
-		padding-inline: 4px 5px;
-		gap: 4px;
-		font-size: 12px;
+		padding-inline: 3px 4px;
+		gap: 3px;
+		font-size: 11.5px;
 	}
 
 	.ac-stacked .ac-picker-wrap :global(.mp-trigger-think) {
-		padding: 1px 5px;
-		font-size: 10.5px;
+		padding: 1px 4px;
+		font-size: 10px;
 	}
 
 	.ac-stacked .ac-picker-wrap :global(.mp-pop) {
